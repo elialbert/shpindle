@@ -86,8 +86,8 @@ extension ReadiumEPUBHost {
     /// so `coreBody` stays compact and the WI-10b TTS-follow wrap reads as one line.
     @ViewBuilder
     func readyNavigator(publication: ReadiumShared.Publication) -> some View {
-        // WI-7: read `theme` + `typography` + `epubLayout` directly here so
-        // SwiftUI tracks all three as `@Observable` dependencies of this body — a
+        // WI-7: read `theme` + `typography` directly here so SwiftUI tracks
+        // both as `@Observable` dependencies of this body — a
         // Display-settings change mutates one of them, re-runs the body, and
         // re-builds the representable with fresh preferences, which
         // `updateUIViewController` then re-submits.
@@ -96,7 +96,6 @@ extension ReadiumEPUBHost {
             preferences: ReadiumEPUBReaderViewModel.epubPreferences(
                 theme: settingsStore.theme,
                 typography: settingsStore.typography,
-                layout: settingsStore.epubLayout,
                 // Gate-4 round-1: feed the per-format-calibrated `.epub` size (the
                 // same calibration band the legacy EPUB engine renders through) so
                 // perceived font size stays consistent across the two engines.

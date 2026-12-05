@@ -15,9 +15,9 @@
 //   throws (the SwiftData-safe posture documented on `VReaderLocator`).
 //
 // WI-7 (preferences): adds the FULL `EPUBPreferences` mapping that translates
-// vreader's existing reader settings — `ReaderThemeV2` + `TypographySettings` +
-// `EPUBLayoutPreference` — into the preferences the Readium navigator applies
-// live. Key decisions:
+// vreader's existing reader settings — `ReaderThemeV2` + `TypographySettings`
+// — into the preferences the Readium navigator applies live (always paged,
+// task 0001). Key decisions:
 // - Theme: vreader's 5 themes collapse onto Readium's 3 bases (`paper → .light`,
 //   `sepia → .sepia`, `dark`/`oled`/`photo → .dark`) AND each carries vreader's
 //   EXACT `backgroundColor`/`inkColor` as explicit `Color` overrides. Readium's
@@ -113,7 +113,6 @@ extension ReadiumEPUBReaderViewModel {
     nonisolated static func epubPreferences(
         theme: ReaderThemeV2,
         typography: TypographySettings,
-        layout: EPUBLayoutPreference,
         calibratedFontSizePt: CGFloat,
         transparentBackground: Bool = false,
         isCJKContent: Bool = false
@@ -143,7 +142,9 @@ extension ReadiumEPUBReaderViewModel {
             lineHeight: Double(typography.lineSpacing),
             pageMargins: defaultPageMargins,
             publisherStyles: false,
-            scroll: layout == .scroll,
+            // Task 0001: EPUB is paged-only. If scrolling returns it will be
+            // this Readium preference, not the removed custom WebView engine.
+            scroll: false,
             // Feature #95 + Bug #336 reopen: flush-justify ONLY for CJK
             // content (no inter-word spaces → no gaps). Latin gets nil = the
             // ReadiumCSS natural default (ragged-right), which the hyphenation

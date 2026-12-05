@@ -13,7 +13,7 @@
 // DEBUG-only — entire file compiled out of Release.
 //
 // Split from RealDebugBridgeContext.swift for the 300-line LOC guideline
-// (mirrors RealDebugBridgeContext+ScrollBoundary.swift / +Navigate.swift).
+// (mirrors RealDebugBridgeContext+Navigate.swift).
 //
 // @coordinates-with: DebugBridge.swift, DebugCommand.swift,
 //   DebugBridgeNotifications.swift,

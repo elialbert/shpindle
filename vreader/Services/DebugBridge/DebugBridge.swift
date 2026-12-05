@@ -135,16 +135,6 @@ protocol DebugBridgeContext {
     /// path. No-op when no TXT/MD reader is presented or no Nth highlight
     /// exists (matches `navigate` / `seek` / `present`).
     func locate(highlightIndex: Int) async throws
-    /// Feature #71 WI-6b — drive `EPUBContinuousScrollCoordinator.handleBoundarySignal`
-    /// CU-free. The production `continuousScrollObserverJS` is rAF-throttled and
-    /// rAF is paused on the headless/virtual-display test environment, so a
-    /// synthetic touch scroll never triggers a boundary report; this posts the
-    /// signal directly. The handler posts `.debugBridgeScrollBoundaryCommand`;
-    /// the live `EPUBReaderContainerView` observer builds an
-    /// `EPUBScrollBoundarySignal` and calls `coordinator.handleBoundarySignal`.
-    /// If no matching continuous-mode EPUB reader is loaded, the action is a
-    /// no-op (matches `navigate` / `seek` / `search`).
-    func scrollBoundary(spineIndex: Int, near: DebugCommand.ScrollBoundaryEdge) async throws
     /// Feature #17 — drive PDF highlight CREATION CU-free so the
     /// selection-driven highlight → PDFAnnotation render + persist can be
     /// device-verified WITHOUT a real long-press-drag text selection. The
@@ -157,15 +147,6 @@ protocol DebugBridgeContext {
     /// renders AND persists. If no PDF reader is loaded, no observer fires —
     /// the URL is silently a no-op (matches `highlight` / `navigate` / `seek`).
     func pdfHighlight(page: Int, rect: NormalizedRect, color: String?) async throws
-    /// Feature #75 WI-5a — switch the active EPUB reader's layout preference
-    /// CU-free so RTL / vertical-rl PAGED paging can be device-verified without
-    /// driving the segmented `Picker(.segmented)` (untappable under XCUITest on
-    /// iOS 26). The handler posts `.debugBridgeSetLayoutCommand`; the live
-    /// `EPUBReaderContainerView` observer sets `settingsStore.epubLayout` — the
-    /// SAME binding the picker drives. If no EPUB reader is presented, no
-    /// observer fires — the URL is silently a no-op (matches `navigate` /
-    /// `seek` / `present`).
-    func setLayout(layout: DebugCommand.LayoutMode) async throws
     /// Feature #42/#75 — drive a page turn CU-free by posting the shared
     /// `.readerNextPage` / `.readerPreviousPage` notification every native reader
     /// host observes (Readium → `goForward`/`goBackward`; legacy EPUB/Foliate
@@ -318,12 +299,8 @@ final class DebugBridge {
             try await context.navigate(spineIndex: spineIndex, fraction: fraction)
         case .locate(let highlightIndex):
             try await context.locate(highlightIndex: highlightIndex)
-        case .scrollBoundary(let spineIndex, let near):
-            try await context.scrollBoundary(spineIndex: spineIndex, near: near)
         case .pdfHighlight(let page, let rect, let color):
             try await context.pdfHighlight(page: page, rect: rect, color: color)
-        case .setLayout(let layout):
-            try await context.setLayout(layout: layout)
         case .page(let direction):
             try await context.page(direction: direction)
         }

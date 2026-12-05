@@ -128,14 +128,6 @@ struct EPUBWebViewBridge: UIViewRepresentable {
     var pendingJS: String?
     /// Called after pendingJS has been evaluated so the container can clear state.
     var onPendingJSCompleted: (@MainActor () -> Void)?
-    /// Feature #71 WI-5: continuous cross-chapter scroll config. `nil` ⇒ the
-    /// legacy one-chapter-per-`loadFileURL` path (paged + the existing
-    /// single-chapter scroll behaviour), unchanged. When non-nil, `makeUIView`
-    /// injects the section-aware observer (in place of `progressTrackingJS`),
-    /// registers the `continuousScrollHandler` channel, and the coordinator
-    /// routes each boundary signal to `config.coordinator` (window transitions)
-    /// while feeding the windowed spine-index + fraction to `onProgressChange`.
-    var continuousScroll: EPUBContinuousScrollConfig?
     /// Whether paged layout is enabled (CSS multi-column pagination).
     var isPaged: Bool = false
     /// Page index to navigate to in paged mode (0-based).
@@ -147,21 +139,6 @@ struct EPUBWebViewBridge: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onProgressChange: onProgressChange, onLoadError: onLoadError)
-    }
-
-    /// Bug #1561: whether the OUTER `WKWebView.scrollView` should own vertical
-    /// scrolling. It must be OFF when a single inner scroller already owns it —
-    /// paged mode (the WKWebView paginates) OR the legacy continuous-stitch path
-    /// (the inner `#vreader-scroll-root` is the designed scroller: the rAF
-    /// `onWindowedPosition` observer, windowing, relocate, and restore all key off
-    /// `root.scrollTop`). Leaving the outer scrollView enabled in continuous mode
-    /// created TWO fighting vertical scrollers — two scroll bars, and the outer
-    /// (which maxes at ~64px) consuming the gesture so the inner column never
-    /// advanced (stuck scroll). Only the legacy single-chapter scroll path
-    /// (`!isPaged && !hasContinuousConfig`) keeps the outer scrollView as its
-    /// scroller (it has no inner overflow column).
-    nonisolated static func outerScrollEnabled(isPaged: Bool, hasContinuousConfig: Bool) -> Bool {
-        !(isPaged || hasContinuousConfig)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -213,35 +190,14 @@ struct EPUBWebViewBridge: UIViewRepresentable {
         }
 
         let weakHandler = WeakScriptMessageHandler(context.coordinator)
-        // Feature #71 WI-5: mode-branched scroll observer. In continuous-scroll
-        // mode the section-aware observer (reporting {visibleSpineIndex,
-        // intraFraction, nearTop/BottomBoundary}) REPLACES the single-document
-        // `progressTrackingJS` so the two don't both fire on the stitched
-        // bootstrap doc and race the windowed progress (Gate-2 round-1 [H3]).
-        // The nil-config (legacy paged + single-chapter scroll) path is byte-
-        // identical to before.
-        if continuousScroll != nil {
-            let observerScript = WKUserScript(
-                source: EPUBContinuousScrollJS.continuousScrollObserverJS,
-                injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
-            )
-            userContentController.addUserScript(observerScript)
-            userContentController.add(weakHandler, name: "continuousScrollHandler")
-            // WI-6b-ii: per-section lifecycle channel — each materialized section
-            // posts {spineIndex, href} so the container restores its highlights
-            // (appended sections never fire didFinish).
-            userContentController.add(weakHandler, name: "sectionMaterialized")
-        } else {
-            // Add scroll progress tracking script (throttled)
-            let script = WKUserScript(
-                source: Self.progressTrackingJS,
-                injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
-            )
-            userContentController.addUserScript(script)
-            userContentController.add(weakHandler, name: "progressHandler")
-        }
+        // Add scroll progress tracking script (throttled)
+        let script = WKUserScript(
+            source: Self.progressTrackingJS,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        )
+        userContentController.addUserScript(script)
+        userContentController.add(weakHandler, name: "progressHandler")
 
         // Add content tap tracking for toolbar toggle
         let tapScript = WKUserScript(
@@ -344,24 +300,13 @@ struct EPUBWebViewBridge: UIViewRepresentable {
         context.coordinator.isPaged = isPaged
         context.coordinator.previousIsPaged = isPaged
         context.coordinator.onPaginationReady = onPaginationReady
-        context.coordinator.continuousScroll = continuousScroll
-        // Feature #71 WI-6b-i: bind the late-binding evaluator handle to this
-        // freshly-created webView so the coordinator's `evaluate` closure (which
-        // captured the same handle) can stitch chapter sections into it. The
-        // bootstrap load in `updateUIView` happens after this, and the bootstrap's
-        // `didFinish` triggers the coordinator's initial materialize — by then the
-        // handle's `webView` is bound.
-        continuousScroll?.handle.webView = webView
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
         webView.accessibilityIdentifier = "epubWebView"
 
-        // Bug #1561: collapse to ONE vertical scroller. Paged mode AND the legacy
-        // continuous-stitch path (`continuousScroll != nil`, whose inner
-        // `#vreader-scroll-root` is the designed scroller) both disable the outer
-        // WKWebView scrollView; only the legacy single-chapter scroll path keeps it.
-        webView.scrollView.isScrollEnabled = Self.outerScrollEnabled(
-            isPaged: isPaged, hasContinuousConfig: continuousScroll != nil)
+        // Paged mode paginates inside the WKWebView, so the outer scrollView
+        // must not scroll.
+        webView.scrollView.isScrollEnabled = !isPaged
 
         return webView
     }
@@ -383,53 +328,9 @@ struct EPUBWebViewBridge: UIViewRepresentable {
         context.coordinator.onPageDidFinishLoad = onPageDidFinishLoad
         context.coordinator.isPaged = isPaged
         context.coordinator.onPaginationReady = onPaginationReady
-        context.coordinator.continuousScroll = continuousScroll
 
-        // Update scroll enabled state when layout mode changes (Bug #1561: the
-        // continuous-stitch path also disables the outer scroller — see makeUIView).
-        webView.scrollView.isScrollEnabled = Self.outerScrollEnabled(
-            isPaged: isPaged, hasContinuousConfig: continuousScroll != nil)
-
-        // Feature #71 WI-6b-i: continuous mode loads ONE bootstrap document and
-        // then stitches chapter sections into it via the coordinator's evaluator
-        // (driven from the bootstrap's `didFinish`). The single-chapter
-        // `loadFileURL` path below never runs in this mode. Load the bootstrap
-        // exactly once — re-loading would wipe the stitched DOM. (Live theme
-        // re-inject + mode-switch teardown are WI-6b-iii.)
-        if continuousScroll != nil {
-            if !context.coordinator.didLoadContinuousBootstrap {
-                context.coordinator.didLoadContinuousBootstrap = true
-                // The bootstrap bakes the CURRENT themeCSS into an anonymous
-                // <style>; `coordinator.themeCSS` (set in makeUIView) already
-                // matches it, so the re-inject below is a no-op on this first
-                // pass and only fires on a LATER live theme/typography change.
-                loadContinuousBootstrap(into: webView)
-            } else if context.coordinator.themeCSS != themeCSS {
-                // Bug #278 / GH #1255: live theme/typography re-inject for
-                // continuous mode. The early `return` below skips the paged
-                // theme-change cascade, so a font-size / line-height / font
-                // change never reached the stitched DOM until reopen. Re-inject
-                // `#vreader-theme` into the bootstrap head via the live
-                // evaluator — its `html, body` rules cascade document-wide,
-                // reaching EVERY materialized <section>, not just one chapter.
-                let reinjectJS = Self.continuousThemeReinjectJS(
-                    previousCSS: context.coordinator.themeCSS, newCSS: themeCSS
-                )
-                context.coordinator.themeCSS = themeCSS
-                reinjectJS.map { js in
-                    webView.evaluateJavaScript(js) { _, error in
-                        if let error { AppLogger.epub.error("continuous theme reinject error: \(error)") }
-                    }
-                }
-            }
-            // Deliberately do NOT record `currentURL` here. Leaving it unchanged
-            // means a later switch OUT of continuous mode (→ paged) sees
-            // `currentURL != contentURL`, so the legacy path force-reloads the
-            // real chapter and wipes the stitched bootstrap. (Full mode-switch
-            // teardown — coordinator generation bump + observer-script swap — is
-            // WI-6b-iii; this only guarantees the DOM is replaced on switch.)
-            return
-        }
+        // Update scroll enabled state when layout mode changes.
+        webView.scrollView.isScrollEnabled = !isPaged
 
         // Issue 5: When isPaged toggles without a URL change, inject/remove pagination CSS live.
         let isPagedChanged = context.coordinator.previousIsPaged != isPaged
@@ -600,38 +501,6 @@ struct EPUBWebViewBridge: UIViewRepresentable {
             Task { @MainActor in
                 onPendingJSCompleted?()
             }
-        }
-    }
-
-    /// Feature #71 WI-6b-i: load the continuous-scroll bootstrap document.
-    ///
-    /// Re-audit finding 3: WKWebView's navigation policy cancels non-`file://`
-    /// navigations and `loadHTMLString(_:baseURL:)` sandboxes `file://`
-    /// subresource access, so a string-loaded bootstrap can't read the rewriter's
-    /// absolute `file://` image / stylesheet refs. We therefore write a
-    /// file-backed bootstrap under the extracted root and `loadFileURL` it with
-    /// `allowingReadAccessTo: baseDirectory`, which grants the document read
-    /// access to the whole extracted tree (chapters + resources). The theme CSS
-    /// is baked into the bootstrap at construction (`bootstrapDocumentHTML`).
-    private func loadContinuousBootstrap(into webView: WKWebView) {
-        let html = EPUBContinuousScrollJS.bootstrapDocumentHTML(themeCSS: themeCSS ?? "")
-        let bootstrapURL = baseDirectory.appendingPathComponent("__vreader_continuous_bootstrap.html")
-        guard let data = html.data(using: .utf8) else {
-            AppLogger.epub.error("continuous bootstrap: failed to encode HTML")
-            onLoadError("Failed to prepare continuous scroll document")
-            return
-        }
-        do {
-            try data.write(to: bootstrapURL)
-            AppLogger.epub.info(
-                "loadContinuousBootstrap: \(bootstrapURL.lastPathComponent, privacy: .public)"
-            )
-            webView.loadFileURL(bootstrapURL, allowingReadAccessTo: baseDirectory)
-        } catch {
-            AppLogger.epub.error(
-                "continuous bootstrap write failed: \(String(describing: error), privacy: .public)"
-            )
-            onLoadError("Failed to prepare continuous scroll document")
         }
     }
 

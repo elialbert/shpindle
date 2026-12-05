@@ -29,11 +29,10 @@ struct ReadiumEPUBPreferencesMappingTests {
     /// input is the host's concern (Gate-4 round-1 — verified at the call site).
     private func prefs(
         theme: ReaderThemeV2 = .paper,
-        typography: TypographySettings = TypographySettings(),
-        layout: EPUBLayoutPreference = .scroll
+        typography: TypographySettings = TypographySettings()
     ) -> EPUBPreferences {
         ReadiumEPUBReaderViewModel.epubPreferences(
-            theme: theme, typography: typography, layout: layout,
+            theme: theme, typography: typography,
             calibratedFontSizePt: typography.fontSize
         )
     }
@@ -61,7 +60,7 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     @Test func textAlign_justifiesForCJKContent() {
         let p = ReadiumEPUBReaderViewModel.epubPreferences(
-            theme: .paper, typography: TypographySettings(), layout: .paged,
+            theme: .paper, typography: TypographySettings(),
             calibratedFontSizePt: 18, isCJKContent: true)
         #expect(p.textAlign == .justify)
     }
@@ -163,7 +162,7 @@ struct ReadiumEPUBPreferencesMappingTests {
         let calibrated = FontSizeCalibrator().calibratedSize(forUnified: 18, target: .epub)
         let p = ReadiumEPUBReaderViewModel.epubPreferences(
             theme: .paper, typography: TypographySettings(fontSize: 18),
-            layout: .paged, calibratedFontSizePt: calibrated
+            calibratedFontSizePt: calibrated
         )
         let fs = try! #require(p.fontSize)
         #expect(fs == Double(calibrated / 18.0))
@@ -214,12 +213,10 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(prefs().publisherStyles == false)
     }
 
-    @Test func scroll_scrollLayout_isTrue() {
-        #expect(prefs(layout: .scroll).scroll == true)
-    }
-
-    @Test func scroll_pagedLayout_isFalse() {
-        #expect(prefs(layout: .paged).scroll == false)
+    /// Task 0001: EPUB is paged-only — the mapping never enables scroll.
+    @Test func scroll_isAlwaysFalse() {
+        #expect(prefs().scroll == false)
+        #expect(prefs(theme: .dark).scroll == false)
     }
 
     @Test func pageMargins_isFinitePositive() {
@@ -232,8 +229,8 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     @Test func mapping_isDeterministic_sameInputsEqualOutput() {
         let typo = TypographySettings(fontSize: 24, lineSpacing: 1.6, fontFamily: .serif)
-        let a = ReadiumEPUBReaderViewModel.epubPreferences(theme: .sepia, typography: typo, layout: .paged, calibratedFontSizePt: 24)
-        let b = ReadiumEPUBReaderViewModel.epubPreferences(theme: .sepia, typography: typo, layout: .paged, calibratedFontSizePt: 24)
+        let a = ReadiumEPUBReaderViewModel.epubPreferences(theme: .sepia, typography: typo, calibratedFontSizePt: 24)
+        let b = ReadiumEPUBReaderViewModel.epubPreferences(theme: .sepia, typography: typo, calibratedFontSizePt: 24)
         #expect(a.theme == b.theme)
         #expect(a.backgroundColor == b.backgroundColor)
         #expect(a.textColor == b.textColor)
@@ -245,11 +242,10 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(a.pageMargins == b.pageMargins)
     }
 
-    // MARK: - WI-5 wrapper still works (scroll-only API)
+    // MARK: - WI-5 default-preferences wrapper (paged)
 
-    @Test func legacyLayoutOnlyWrapper_scroll_stillMapsScroll() {
-        #expect(ReadiumEPUBReaderViewModel.epubPreferences(for: .scroll).scroll == true)
-        #expect(ReadiumEPUBReaderViewModel.epubPreferences(for: .paged).scroll == false)
+    @Test func defaultWrapper_isPaged() {
+        #expect(ReadiumEPUBReaderViewModel.epubPreferences().scroll == false)
     }
 
     // MARK: - WI-7 photo/custom-background compositing (transparent navigator)
@@ -263,7 +259,7 @@ struct ReadiumEPUBPreferencesMappingTests {
     /// (Readium's `Color` is RGB-only with no alpha — nil is the only lever.)
     @Test func transparentBackground_clearsBackgroundColor_keepsTextColor() {
         let p = ReadiumEPUBReaderViewModel.epubPreferences(
-            theme: .photo, typography: TypographySettings(), layout: .paged,
+            theme: .photo, typography: TypographySettings(),
             calibratedFontSizePt: 18, transparentBackground: true
         )
         #expect(p.backgroundColor == nil)
@@ -279,7 +275,7 @@ struct ReadiumEPUBPreferencesMappingTests {
     /// every existing test pins must keep rendering the solid theme background.
     @Test func transparentBackground_defaultsFalse_keepsOpaqueThemeColor() {
         let p = ReadiumEPUBReaderViewModel.epubPreferences(
-            theme: .photo, typography: TypographySettings(), layout: .paged,
+            theme: .photo, typography: TypographySettings(),
             calibratedFontSizePt: 18
         )
         #expect(p.backgroundColor == Color(uiColor: ReaderThemeV2.photo.backgroundColor))

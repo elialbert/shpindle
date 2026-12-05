@@ -5,21 +5,11 @@
 // stale value snapshot; the static helpers are pure and unit-tested in
 // `ReadiumBilingualChapterTrackerTests`.
 //
-// WI-12 behavior delta (Readium engine, `readiumEPUBEngine` flag ON): Readium
-// scroll-mode bilingual enumerates PER-SPINE — one chapter at a time, on
-// scroll-into-view (Readium emits `locationDidChange` at spine boundaries in
-// scroll mode, which drives the same `handleBilingualLocationChange` enumerate
-// the paged path uses). It does NOT reproduce legacy #71's stitched
-// cross-chapter continuous bilingual: Readium has no multi-spine-stitch API, so
-// off-screen spines enumerate only when scrolled into view, not eagerly across
-// the whole book. Legacy #71 (EPUBWebViewBridge, `readiumEPUBEngine` flag OFF)
-// is unaffected and keeps its full continuous-scroll bilingual. A paged↔scroll
-// layout change re-renders the spine (stale `data-vreader-bid` stamps +
-// decorations are discarded), so the layout-change handler RE-ENUMERATES the
-// current spine in BOTH directions.
+// EPUB is paged-only (task 0001): enumerate runs per spine, driven by the
+// navigator's `locationDidChange` (`handleBilingualLocationChange`).
 //
 // @coordinates-with: ReadiumEPUBHost+Bilingual.swift,
-//   ReadiumEPUBHost+BilingualDriver.swift, EPUBLayoutPreference.swift,
+//   ReadiumEPUBHost+BilingualDriver.swift,
 //   dev-docs/plans/20260519-feature-56-bilingual-reading.md (WI-11/WI-12)
 
 #if canImport(UIKit)
@@ -178,36 +168,6 @@ final class ReadiumBilingualChapterTracker {
         supplied ?? lastKnown ?? lastEnumerated
     }
 
-    /// WI-12: bilingual is now supported in BOTH `.paged` and `.scroll`. Readium
-    /// scroll mode enumerates per-spine on scroll-into-view (the orchestrator's
-    /// single-bucket paged block model holds for one spine at a time), so the
-    /// enumerate/inject path is no longer paged-gated. (Was paged-only in WI-11.)
-    /// Retained as the single source of truth for "can the engine do bilingual in
-    /// this layout" so the driver guards read intent, not a bare literal.
-    nonisolated static func isBilingualSupported(forLayout layout: EPUBLayoutPreference) -> Bool {
-        layout == .paged || layout == .scroll
-    }
-
-    /// WI-12: pure decision for an `epubLayout` change while bilingual is enabled.
-    /// A paged↔scroll switch re-renders the spine in Readium (the old
-    /// `data-vreader-bid` stamps + injected decorations are gone), so a fresh
-    /// enumerate of the current spine is required in BOTH directions. The host's
-    /// `.reEnumerate` handler clears any stale decorations before re-enumerating
-    /// (defensive — the new-layout DOM is fresh). Disabled → no-op.
-    ///
-    /// Gate-4 (WI-12 audit) Finding 2: `newLayout` is now load-bearing — it FAILS
-    /// CLOSED. A layout the engine cannot do bilingual in (a future
-    /// `EPUBLayoutPreference` case) returns `.none` even when enabled, rather than
-    /// re-enumerating into an unsupported layout. Both current cases
-    /// (`.paged`/`.scroll`) are supported, so today this returns `.reEnumerate`
-    /// when enabled — but a new case defaults to safe.
-    nonisolated static func layoutChangeAction(
-        newLayout: EPUBLayoutPreference, isEnabled: Bool
-    ) -> BilingualLayoutChangeAction {
-        guard isEnabled, isBilingualSupported(forLayout: newLayout) else { return .none }
-        return .reEnumerate
-    }
-
     /// Gate-4 round-3 MED (Finding B): pure decision for the More-menu enable
     /// toggle. First-enable confirmation must ALWAYS precede enumeration, so a
     /// first enable (`needsSetupSheet`) PRESENTS the layout-independent setup sheet.
@@ -225,17 +185,6 @@ final class ReadiumBilingualChapterTracker {
     nonisolated static func reEnumerateAllowed(needsSetupSheet: Bool) -> Bool {
         !needsSetupSheet
     }
-}
-
-/// WI-12: the action the host takes when `epubLayout` changes while bilingual is
-/// enabled. Pure value so the decision is unit-testable apart from the SwiftUI
-/// `.onChange` plumbing.
-enum BilingualLayoutChangeAction: Equatable {
-    /// Enabled: re-enumerate the current spine so translation reappears in the
-    /// re-rendered (paged↔scroll) layout. The host clears stale decorations first.
-    case reEnumerate
-    /// Disabled, or no observable change — do nothing.
-    case none
 }
 
 /// Gate-4 round-3 MED (Finding B): the action the host takes for a More-menu

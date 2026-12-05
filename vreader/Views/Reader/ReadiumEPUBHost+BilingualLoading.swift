@@ -44,9 +44,6 @@ extension ReadiumEPUBHost {
     /// stale loading), because the eval channel only reaches the visible spine.
     func handleBilingualPrefetchChange(inFlightUnits: Set<TranslationUnitID>) {
         guard let vm = bilingualViewModel, vm.isEnabled else { return }
-        guard ReadiumBilingualChapterTracker.isBilingualSupported(
-            forLayout: settingsStore.epubLayout
-        ) else { return }
         Task {
             guard let locator = currentVReaderLocator(from: nil),
                   let unit = await vm.textProvider?.unit(containing: locator) else { return }

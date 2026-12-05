@@ -20,19 +20,49 @@ import ReadiumNavigator
 @Suite("ReadiumEPUBHost (WI-5)")
 struct ReadiumEPUBHostTests {
 
-    // MARK: - Dispatch routing (pure, flag + layout — feature #85 approach C)
+    // MARK: - Dispatch routing (pure, flag only — task 0001: EPUB is paged-only)
 
-    @Test(arguments: [EPUBLayoutPreference.paged, .scroll])
-    func routeEPUB_flagOff_isLegacyWKWebView(layout: EPUBLayoutPreference) {
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: false, layout: layout) == .epubWKWebView)
+    @Test func routeEPUB_flagOff_isLegacyWKWebView() {
+        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: false) == .epubWKWebView)
     }
 
-    @Test func routeEPUB_flagOn_paged_isReadium() {
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true, layout: .paged) == .epubReadium)
+    @Test func routeEPUB_flagOn_isReadium() {
+        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true) == .epubReadium)
     }
 
-    @Test func routeEPUB_flagOn_scroll_isLegacyForSeamlessStitch() {
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true, layout: .scroll) == .epubWKWebView)
+    /// Task 0001 regression: a stored global `scroll` layout (the shared
+    /// `readerEPUBLayout` key TXT/MD/PDF/AZW3 still honour) loads without
+    /// crashing, and EPUB ignores it — the dispatcher still routes to Readium
+    /// and the navigator preferences are paged.
+    @MainActor @Test func storedScrollPreference_epubStillRoutesToReadiumPaged() throws {
+        let suite = "ReadiumEPUBHostTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("scroll", forKey: ReaderSettingsStore.epubLayoutKey)
+
+        let store = ReaderSettingsStore(defaults: defaults)
+
+        #expect(store.epubLayout == .scroll)  // other formats keep it
+        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true) == .epubReadium)
+        let prefs = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: store.theme,
+            typography: store.typography,
+            calibratedFontSizePt: ReadiumEPUBReaderViewModel.fontSizeBasePt
+        )
+        #expect(prefs.scroll == false)
+    }
+
+    /// Task 0001 regression: an unknown / garbage stored layout value also
+    /// decodes without crashing.
+    @MainActor @Test func storedGarbageLayout_decodesWithoutCrash() throws {
+        let suite = "ReadiumEPUBHostTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("continuous", forKey: ReaderSettingsStore.epubLayoutKey)
+
+        let store = ReaderSettingsStore(defaults: defaults)
+
+        #expect(EPUBLayoutPreference.allCases.contains(store.epubLayout))
     }
 
     /// `resolve(format:)` stays the pure format→default-engine map (the flag
@@ -48,16 +78,10 @@ struct ReadiumEPUBHostTests {
         #expect(ReaderEngine.epubReadium.rawValue == "epubReadium")
     }
 
-    // MARK: - EPUBLayoutPreference → EPUBPreferences(scroll:)
+    // MARK: - EPUBPreferences are always paged (task 0001)
 
-    @Test func preferences_scrollLayout_enablesScroll() {
-        let prefs = ReadiumEPUBReaderViewModel.epubPreferences(for: .scroll)
-        #expect(prefs.scroll == true)
-    }
-
-    @Test func preferences_pagedLayout_disablesScroll() {
-        let prefs = ReadiumEPUBReaderViewModel.epubPreferences(for: .paged)
-        #expect(prefs.scroll == false)
+    @Test func preferences_default_arePaged() {
+        #expect(ReadiumEPUBReaderViewModel.epubPreferences().scroll == false)
     }
 
     // MARK: - Coordinator eval serialization (ReadiumNavigatorEvaluating)

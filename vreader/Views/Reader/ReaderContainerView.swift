@@ -744,24 +744,6 @@ struct ReaderContainerView: View {
                 debugProbe?.landingBloomProbe = { (count: count, peakIntensity: peakIntensity) }
             }
         ))
-        // Feature #75 — CU-free EPUB layout switch (paged/scroll). Lives HERE at
-        // the dispatcher (not inside the EPUB host) so it sets the shared
-        // `settingsStore.epubLayout` that BOTH engines read reactively — the
-        // legacy `EPUBReaderContainerView` (.onChange) AND the Readium
-        // `ReadiumEPUBHost` (.onChange → re-renders the navigator with the new
-        // `EPUBPreferences(scroll:)`). The earlier host-scoped observer only
-        // reached the legacy engine; moving it up unblocks verifying paged
-        // vertical-rl / RTL page nav on the now-default Readium engine.
-        .modifier(ReaderDebugBridgeSetLayoutObserver { layout in
-            // Codex audit: this observer now mounts for EVERY format, so guard on
-            // EPUB — `epubLayout` is EPUB-specific and TXT/MD/Foliate/PDF also
-            // read it, so a `set-layout` fired while a non-EPUB reader is open
-            // must NOT mutate it (preserves the prior EPUB-only behavior). Both
-            // EPUB engines (legacy + Readium) are `.epub`, so the goal — reaching
-            // the Readium host — is unaffected.
-            guard DocumentFingerprint(canonicalKey: book.fingerprintKey)?.format == .epub else { return }
-            settingsStore.epubLayout = layout
-        })
         // Bug #237 — DebugBridge highlight-driver observer lives in the
         // TXT and MD format hosts, NOT here. Format hosts have the source
         // text + chapter index they need to build canonical Locators via
@@ -951,19 +933,10 @@ struct ReaderContainerView: View {
             // legacy keyed `epubWebView`. Selected on the same flag the
             // dispatcher routes on, so eval reaches whichever engine is
             // actually rendering this book.
-            // Feature #85 WI-1: route eval by the SAME flag+layout decision
-            // the dispatcher uses (computed here at probe setup, which
-            // re-runs when `epubLayout` changes), else flag-ON + scroll
-            // renders the legacy host but the probe looks for a Readium
-            // navigator and eval fails (Gate-4 round-1 Medium — harness
-            // regression on the scroll path).
-            let store = settingsStore
             probe.jsEvaluator = { @MainActor script in
-                // Feature #85 WI-1: evaluate the flag+layout routing LIVE at
-                // call time (via the extracted helper, so the type-heavy
-                // probe-setup function stays in budget) so a paged↔scroll
-                // toggle re-targets eval to the engine actually rendering.
-                if Self.epubEvalUsesReadiumEngine(store: store) {
+                // Evaluate the flag routing LIVE at call time so eval reaches
+                // whichever engine is actually rendering.
+                if Self.epubEvalUsesReadiumEngine() {
                     guard let navigator = DebugReaderRegistry.shared.readiumNavigator(for: key, token: token) else {
                         throw DebugReaderProbeError.evalUnsupported(format: "epub")
                     }
@@ -1170,15 +1143,14 @@ struct ReaderContainerView: View {
     /// surfaces and pinned by `ReaderContainerViewEngineDispatchTests`;
     /// `fingerprint.format` is already a typed `BookFormat` so this
     /// dispatch reaches every case unconditionally.
-    /// Feature #85 WI-1: whether EPUB eval should target the Readium navigator
-    /// (paged) vs the legacy keyed WebView (scroll → the #71 stitch), by the
-    /// SAME flag+layout decision the dispatcher uses. Extracted so the
+    /// Whether EPUB eval should target the Readium navigator vs the legacy keyed
+    /// WebView, by the SAME flag decision the dispatcher uses. Extracted so the
     /// type-heavy DebugBridge-probe setup function stays inside the compiler's
     /// type-check budget.
-    static func epubEvalUsesReadiumEngine(store: ReaderSettingsStore) -> Bool {
+    static func epubEvalUsesReadiumEngine() -> Bool {
         ReaderEngine.routeEPUB(
-            readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine),
-            layout: store.epubLayout) == .epubReadium
+            readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
+        ) == .epubReadium
     }
 
     @ViewBuilder
@@ -1194,8 +1166,7 @@ struct ReaderContainerView: View {
             // `case` label — the source-level dispatch guard slices on case
             // boundaries.
             if ReaderEngine.routeEPUB(
-                readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine),
-                layout: settingsStore.epubLayout
+                readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
             ) == .epubReadium {
                 ReadiumEPUBHost(
                     fileURL: resolvedFileURL,

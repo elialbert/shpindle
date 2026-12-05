@@ -115,16 +115,6 @@ extension EPUBWebViewBridge {
         /// page state from the resume page so the actual JS nav flows through
         /// the proven `updateUIView` path and stays in sync.
         var onPaginationReady: (@MainActor (Int, Int?) -> Void)?
-        /// Feature #71 WI-5: non-nil in continuous-scroll mode. The
-        /// `continuousScrollHandler` channel routes each boundary signal to
-        /// `config.coordinator` (window transitions) and feeds the windowed
-        /// whole-book progress to `onProgressChange`. Nil ⇒ legacy single-doc
-        /// `progressHandler` path.
-        var continuousScroll: EPUBContinuousScrollConfig?
-        /// Feature #71 WI-6b-i: set once the bootstrap document has been requested
-        /// so `updateUIView` loads it exactly once (a reload would wipe the
-        /// stitched multi-chapter DOM).
-        var didLoadContinuousBootstrap = false
         private let onProgressChange: @MainActor (Double) -> Void
         private let onLoadError: @MainActor (String) -> Void
 
@@ -216,42 +206,10 @@ extension EPUBWebViewBridge {
                 handleBilingualEnumerateMessage(message.body)
                 return
             }
-            if message.name == "continuousScrollHandler" {
-                handleContinuousScrollMessage(message.body)
-                return
-            }
-            if message.name == "sectionMaterialized" {
-                handleSectionMaterializedMessage(message.body)
-                return
-            }
             guard message.name == "progressHandler",
                   let progress = message.body as? Double else { return }
             Task { @MainActor in
                 onProgressChange(progress)
-            }
-        }
-
-        /// Feature #71 WI-5: parse a `continuousScrollHandler` boundary signal,
-        /// forward it to the window-transition coordinator (WI-4 — materialize /
-        /// evict adjacent chapters), and feed the windowed whole-book progress
-        /// (`(visibleSpineIndex + intraFraction)/spineCount`) to the existing
-        /// `onProgressChange` contract. No-op when the config is absent (the
-        /// channel is only registered in continuous mode, but the guard keeps a
-        /// stray message safe).
-        private func handleContinuousScrollMessage(_ body: Any) {
-            guard let config = continuousScroll,
-                  let signal = EPUBScrollBoundarySignal.parse(body) else { return }
-            let progress = config.windowedProgress(for: signal)
-            // WI-6b-i (re-audit finding 1): hand the container the windowed
-            // {visibleSpineIndex, intraFraction} so it can persist the chapter
-            // the reader scrolled into — `onProgressChange` only carries the
-            // whole-book Double, which can't say which section is on screen.
-            // Fired synchronously (no Task hop) so the position update isn't
-            // reordered behind the window-transition await below.
-            config.onWindowedPosition(signal.visibleSpineIndex, signal.intraFraction)
-            Task { @MainActor in
-                onProgressChange(progress)
-                await config.coordinator.handleBoundarySignal(signal)
             }
         }
 
@@ -289,17 +247,6 @@ extension EPUBWebViewBridge {
             case .none:
                 break
             }
-        }
-
-        /// Feature #71 WI-6b-ii: a chapter section was stitched into the DOM.
-        /// Appended/prepended sections never fire `webView(_:didFinish:)` (only
-        /// the bootstrap doc does), so this is the per-section lifecycle hook the
-        /// container uses to restore that section's highlights (re-rooted into
-        /// the section). No-op when the config is absent.
-        private func handleSectionMaterializedMessage(_ body: Any) {
-            guard let config = continuousScroll,
-                  let signal = EPUBSectionMaterialized.parse(body) else { return }
-            config.onSectionMaterialized(signal.spineIndex, signal.href)
         }
 
         /// Parses a `{id, rect}` payload from the JS `highlightTapHandler`
@@ -517,16 +464,7 @@ extension EPUBWebViewBridge {
                 }
             }
 
-            if let cs = continuousScroll {
-                // Feature #71 WI-6b-i: the bootstrap document finished loading.
-                // Materialize the initial window (anchor chapter ±1) by stitching
-                // sections through the coordinator's evaluator. No single-chapter
-                // scroll-fraction / chapter-top offset restore here — section
-                // seeking against the inner scroll root is WI-6b-iii's job.
-                Task { @MainActor in
-                    await cs.coordinator.materializeInitialWindow()
-                }
-            } else if isPaged {
+            if isPaged {
                 // Paged mode: inject pagination CSS, then query total pages
                 setupPagination(webView: webView)
             } else {

@@ -8,7 +8,7 @@
 //
 // Render scope (WI-5): open + render + scroll/paginate. WI-7: full live
 // theme/font mapping — the body reads `ReaderSettingsStore.theme` +
-// `.typography` + `.epubLayout`, recomputes `EPUBPreferences` on any change, and
+// `.typography`, recomputes (always paged) `EPUBPreferences` on any change, and
 // the representable re-submits them to the navigator. WI-7 photo/custom-bg
 // compositing layers `ThemeBackgroundView` behind the navigator — wrapper +
 // reload observers in `ReadiumEPUBHost+Background`. WI-8 highlight restore +

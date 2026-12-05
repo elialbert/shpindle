@@ -12,7 +12,7 @@
 // of screen edge. DEBUG-only — entire file compiled out of Release.
 //
 // Split from RealDebugBridgeContext.swift for the 300-line LOC guideline
-// (mirrors RealDebugBridgeContext+Navigate.swift / +SetLayout.swift).
+// (mirrors RealDebugBridgeContext+Navigate.swift).
 //
 // @coordinates-with: DebugBridge.swift, DebugCommand.swift,
 //   ReaderNotifications.swift (.readerNextPage / .readerPreviousPage),

@@ -198,19 +198,6 @@ enum DebugCommand: Equatable {
     /// `navigate` / `seek` / `present`).
     case locate(highlightIndex: Int)
 
-    /// Feature #71 WI-6b — `scroll-boundary?spine=<N>&near=<top|bottom>` drives
-    /// `EPUBContinuousScrollCoordinator.handleBoundarySignal(_:)` CU-free. The
-    /// production `continuousScrollObserverJS` is rAF-throttled and rAF is paused
-    /// on the headless/virtual-display test environment, so a synthetic touch
-    /// scroll never triggers a boundary report; this command posts a boundary
-    /// signal directly. `spine` (required, ≥0) is the visible spine index; `near`
-    /// is which materialized-doc boundary the viewport is near (`top` ⇒ extend
-    /// backward, `bottom` ⇒ extend forward). The handler posts
-    /// `.debugBridgeScrollBoundaryCommand`; the live `EPUBReaderContainerView`
-    /// observer builds an `EPUBScrollBoundarySignal` and calls
-    /// `coordinator.handleBoundarySignal` — bypassing the rAF observer.
-    case scrollBoundary(spineIndex: Int, near: ScrollBoundaryEdge)
-
     /// Feature #17 — `pdf-highlight?page=<N>&rect=<x,y,w,h>[&color=<name>]`
     /// drives PDF highlight CREATION CU-free so feature #17's
     /// selection-driven highlight → PDFAnnotation render + persist can be
@@ -228,19 +215,6 @@ enum DebugCommand: Equatable {
     /// `addHighlight` → `PDFAnnotationBridge.createHighlightFromAnchor`) so the
     /// annotation renders AND persists.
     case pdfHighlight(page: Int, rect: NormalizedRect, color: String?)
-
-    /// Feature #75 WI-5a — `set-layout?mode=<paged|scroll>` switches the active
-    /// EPUB reader's layout preference CU-free. Feature #75's RTL / vertical-rl
-    /// paging only manifests in PAGED mode, but XCUITest cannot tap the
-    /// segmented `Picker(.segmented)` layout control on iOS 26 (gh #576), and
-    /// the `--reader-default-layout=` launch arg only pre-seeds the default
-    /// before a book is opened — it does NOT switch an already-open reader. This
-    /// command posts `.debugBridgeSetLayoutCommand`; the live
-    /// `EPUBReaderContainerView` observer sets `settingsStore.epubLayout`, the
-    /// SAME binding the picker drives (its existing `.onChange` relayouts the
-    /// reader). No-op when no EPUB reader is presented (mirrors `navigate` /
-    /// `seek` / `present`).
-    case setLayout(layout: LayoutMode)
 
     /// Feature #42/#75 verification — `page?dir=<next|prev>` drives a page turn
     /// CU-free by posting the shared `.readerNextPage` / `.readerPreviousPage`
@@ -268,16 +242,6 @@ enum DebugCommand: Equatable {
         case summarize
         case chat
         case translate
-    }
-
-    /// EPUB layout selector for the `set-layout` command (feature #75 WI-5a).
-    /// Kept local — mirroring `ThemeMode` — so this file stays a pure
-    /// value-type parser. The handler maps it 1:1 to the in-app
-    /// `EPUBLayoutPreference` by rawValue, so the cases MUST match
-    /// `EPUBLayoutPreference`'s rawValues (`paged` / `scroll`).
-    enum LayoutMode: String, Equatable, CaseIterable {
-        case paged
-        case scroll
     }
 
     /// Page-turn direction for the `page` command (feature #42/#75 verification).
@@ -403,23 +367,6 @@ enum DebugCommand: Equatable {
         case bottom
     }
 
-    /// Which materialized-doc boundary the `scroll-boundary` command reports the
-    /// viewport is near (feature #71 WI-6b — CU-free continuous-scroll boundary
-    /// driver). `top` ⇒ the viewport is within the prefetch margin of the TOP of
-    /// the materialized window (extend backward); `bottom` ⇒ near the BOTTOM
-    /// (extend forward). The handler posts the rawValue in
-    /// `.debugBridgeScrollBoundaryCommand`'s `userInfo`; the
-    /// `EPUBReaderContainerView` observer maps it to the
-    /// `EPUBScrollBoundarySignal`'s `nearTopBoundary` / `nearBottomBoundary`
-    /// flags + `intraFraction` (0.0 at top, 1.0 at bottom).
-    ///
-    /// Kept local (mirroring `ThemeMode` / `ScrollTarget`) so this file stays a
-    /// pure value-type parser with no reader-layer import.
-    enum ScrollBoundaryEdge: String, Equatable, CaseIterable {
-        case top
-        case bottom
-    }
-
     /// Discriminated action carried by `provider`. `add` carries every
     /// field needed to materialize a `ProviderProfile` plus an `active`
     /// flag (`true` → set as active on insert). `remove` keys on display
@@ -455,8 +402,7 @@ enum DebugCommand: Equatable {
 
 /// A normalized highlight rect in PDF page coordinate space — each component
 /// in 0...1, relative to the page bounds (feature #17, the `pdf-highlight`
-/// command). Mirrors the small command-local value types `ScrollBoundaryEdge`
-/// / `ScrollTarget` rather than reaching for `CGRect` at the URL parse
+/// command). Mirrors the small command-local value type `ScrollTarget` rather than reaching for `CGRect` at the URL parse
 /// boundary (the parser stays free of CoreGraphics interpolation concerns;
 /// the observer converts to `CGRect` when building the `.pdf` anchor).
 struct NormalizedRect: Equatable, Sendable {
@@ -981,26 +927,6 @@ extension DebugCommand {
             }
             return .locate(highlightIndex: index)
 
-        case "scroll-boundary":
-            // Feature #71 WI-6b: drive `handleBoundarySignal` CU-free. `spine` is
-            // required and must be a non-negative integer (same validation as
-            // `navigate`'s `spine`). `near` is required; one of top|bottom (mirrors
-            // the ScrollTarget allowlist posture) — anything else is a caller bug
-            // the parser rejects rather than silently no-op.
-            let rawSpine = try requireParam("spine", in: params)
-            guard let spine = Int(rawSpine), spine >= 0 else {
-                throw DebugCommandError.invalidParam(
-                    "spine",
-                    reason: "expected a non-negative integer, got \(rawSpine)"
-                )
-            }
-            let nearRaw = try requireParam("near", in: params)
-            guard let near = ScrollBoundaryEdge(rawValue: nearRaw) else {
-                let valid = ScrollBoundaryEdge.allCases.map(\.rawValue).joined(separator: "|")
-                throw DebugCommandError.invalidParam("near", reason: "expected \(valid), got \(nearRaw)")
-            }
-            return .scrollBoundary(spineIndex: spine, near: near)
-
         case "pdf-highlight":
             // Feature #17: CU-free PDF highlight-creation harness. `page` is
             // required and must be a non-negative integer (the observer
@@ -1039,18 +965,6 @@ extension DebugCommand {
                 throw DebugCommandError.invalidParam("to", reason: "expected \(valid), got \(toRaw)")
             }
             return .scrollSheet(target: target)
-
-        case "set-layout":
-            // Feature #75 WI-5a: switch the active EPUB reader's layout CU-free.
-            // `mode` is required; one of paged|scroll (mirrors the `theme`/`near`
-            // allowlist posture). Empty `mode=` is treated as missing by
-            // requireParam — same as every other command.
-            let modeRaw = try requireParam("mode", in: params)
-            guard let layout = LayoutMode(rawValue: modeRaw) else {
-                let valid = LayoutMode.allCases.map(\.rawValue).joined(separator: "|")
-                throw DebugCommandError.invalidParam("mode", reason: "expected \(valid), got \(modeRaw)")
-            }
-            return .setLayout(layout: layout)
 
         case "page":
             // Feature #42/#75: drive a page turn CU-free by posting the shared
