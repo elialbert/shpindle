@@ -17,11 +17,17 @@ struct ReaderScrubber: View {
     @Binding var progress: Double
     let onSeek: (Double) -> Void
     let discreteSteps: Int?
+    let seekPreviewLabel: ((Double) -> String)?
+    let dragProgress: GestureState<Double?>
+
+    private var displayedProgress: Double {
+        ReadingProgressBar.clampedProgress(dragProgress.wrappedValue ?? progress)
+    }
 
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let clamped = ReadingProgressBar.clampedProgress(progress)
+            let clamped = displayedProgress
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(Color(theme.ruleColor))
@@ -39,23 +45,31 @@ struct ReaderScrubber: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating(dragProgress) { value, preview, _ in
+                        guard seekPreviewLabel != nil, width > 0 else { return }
+                        preview = seekValue(at: value.location.x, width: width)
+                    }
                     .onChanged { value in
-                        guard width > 0 else { return }
-                        let fraction = max(0, min(1, value.location.x / width))
-                        let resolved = ReadingProgressBar.resolveSeekValue(
-                            fraction, discreteSteps: discreteSteps
-                        )
+                        guard seekPreviewLabel == nil, width > 0 else { return }
+                        let resolved = seekValue(at: value.location.x, width: width)
                         progress = resolved
                         onSeek(resolved)
+                    }
+                    .onEnded { value in
+                        guard seekPreviewLabel != nil, width > 0 else { return }
+                        onSeek(seekValue(at: value.location.x, width: width))
                     }
             )
         }
         .frame(height: 24)
         .accessibilityElement()
         .accessibilityLabel("Reading progress scrubber")
-        .accessibilityValue(ReadingProgressBar.formatLabel(
-            progress: ReadingProgressBar.clampedProgress(progress), label: nil
-        ))
+        .accessibilityValue(seekPreviewLabel?(displayedProgress)
+            ?? ReadingProgressBar.formatLabel(progress: displayedProgress, label: nil))
         .accessibilityIdentifier("readingProgressScrubber")
+    }
+
+    private func seekValue(at x: CGFloat, width: CGFloat) -> Double {
+        ReadingProgressBar.resolveSeekValue(x / width, discreteSteps: discreteSteps)
     }
 }

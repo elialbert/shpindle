@@ -210,10 +210,8 @@ struct ReadiumEPUBHost: View {
     /// Whole-book reading progress (0…1) for the scrubber thumb, updated from
     /// each Readium `locationDidChange` (`+BottomChrome`).
     @State var readingProgress: Double = 0
-    /// Bottom-chrome leading label — chapter title / percentage.
-    @State var chromeLeadingLabel: String = ""
-    /// Bottom-chrome trailing label — section position.
-    @State var chromeTrailingLabel: String = ""
+    @State var chromeChapterTitle: String?
+    @State var progressSeekTask: Task<Void, Never>?
 
     var body: some View {
         // WI-7: compose the decorative background BEHIND the navigator, mirroring
