@@ -1,3 +1,5 @@
+> **This is a fork.** [elialbert/vreader](https://github.com/elialbert/vreader) is being turned into the iOS client of a self-hosted, privacy-first EPUB reader that syncs reading positions, highlights, notes and bookmarks with [booksync](https://github.com/elialbert/booksync), a server you run yourself. The fork is narrowing scope to EPUB in paged Readium mode, with no AI features and no telemetry. All credit for the original app goes to [lllyys/vreader](https://github.com/lllyys/vreader); the README below is upstream's and describes upstream's feature set. Agent working rules for this fork are in [AGENTS.md](AGENTS.md).
+
 <p align="center">
   <img src="docs/icon.png" width="120" alt="VReader app icon">
 </p>
