@@ -141,217 +141,10 @@ struct EPUBReaderContainerView: View {
     }
 
     var body: some View {
-        ZStack {
-            // Bug #214 / GH #834: scope `epubReaderContainer` to the
-            // content subtree so the container identifier does not
-            // propagate onto and clobber `ReaderBottomChrome`'s toolbar
-            // button identifiers (`readerDisplayButton` / `readerNotesButton`).
-            // Same root cause + fix as Bug #209 / GH #804 Cause B for
-            // TXT/MDReaderContainerView. Scoped here it still propagates
-            // onto the inner WebView — `Feature11EPUBHighlightVerificationTests`
-            // looks the content view up by `epubReaderContainer` — without
-            // reaching the bottom chrome, a separate ZStack sibling.
-            Group {
-                if viewModel.isLoading {
-                    loadingView
-                } else if let errorMessage = viewModel.errorMessage, viewModel.metadata == nil {
-                    errorView(message: errorMessage)
-                } else if let webViewError {
-                    errorView(message: webViewError)
-                } else if let contentURL, let extractedRoot {
-                    readerContent(contentURL: contentURL, accessRoot: extractedRoot)
-                } else if viewModel.metadata != nil {
-                    // Metadata loaded but content URL not yet resolved
-                    loadingView
-                } else {
-                    Color.clear
-                }
-            }
-            .accessibilityIdentifier("epubReaderContainer")
-
-            // Bottom navigation overlay (Issue 9: spacing: 0 to match PDF/TXT containers)
-            // Hidden when TTS is active to avoid overlap (bug #97)
-            if viewModel.metadata != nil, !viewModel.isLoading, isChromeVisible,
-               (ttsService?.state ?? .idle) == .idle {
-                VStack(spacing: 0) {
-                    Spacer()
-                    bottomOverlay
-                }
-            }
-        }
-        .task {
-            // Phase R4: set up highlight renderer + coordinator
-            highlightRenderer.onInjectJS = { [self] js in
-                pendingHighlightJS = js
-            }
-            if let container = modelContainer {
-                let persistence = PersistenceActor(modelContainer: container)
-                highlightCoordinator = HighlightCoordinator(
-                    renderer: highlightRenderer,
-                    persistence: persistence,
-                    bookFingerprintKey: viewModel.bookFingerprintKey
-                )
-            }
-
-            let task = Task {
-                await viewModel.open(url: fileURL)
-                guard !Task.isCancelled else { return }
-                // Resolve base directories and initial content URL
-                guard viewModel.metadata != nil,
-                      let firstItem = viewModel.currentPosition else { return }
-                do {
-                    let base = try await parser.resourceBaseURL()
-                    let root = try await parser.extractedRootURL()
-                    guard !Task.isCancelled else { return }
-                    resourceBase = base
-                    extractedRoot = root
-                    // Feature #54 Phase D-1: fetch the book's content-replacement
-                    // rules so the bridge applies them (CFI-safe) on each chapter's
-                    // didFinish. Same fetcher the native MD path uses.
-                    replacementRules = await MDReplacementRuleFetcher.rules(
-                        container: modelContainer, bookKey: fingerprintKey ?? ""
-                    )
-                    // Restore intra-chapter scroll position (bug #58).
-                    // The restored position includes progression (0.0-1.0)
-                    // which must be passed to EPUBWebViewBridge as seekScrollFraction
-                    // so the bridge scrolls to the saved offset after loading.
-                    if firstItem.progression > 0 {
-                        seekScrollFraction = firstItem.progression
-                    }
-                    // Ensure chapter file exists before WKWebView loads it (bug #102)
-                    await ensureChapterExtracted(href: firstItem.href)
-                    contentURL = base.appendingPathComponent(firstItem.href)
-                    // Feature #71 WI-6b-i: build the continuous-scroll config
-                    // (window coordinator + evaluator handle) once, AFTER metadata
-                    // + initial position are resolved. No-op in paged mode.
-                    buildContinuousScrollConfig(resourceBase: base)
-                } catch {
-                    if !Task.isCancelled {
-                        webViewError = "Failed to resolve book resources."
-                    }
-                }
-            }
-            openTask = task
-            await task.value
-        }
-        .onDisappear {
-            // Bug #252 / GH #1089: only cancel the in-flight `openTask`
-            // here — the `viewModel.close()` lifecycle moved to
-            // `EPUBReaderHost.onDisappear` so a transient SwiftUI
-            // re-mount of THIS container does not close the parser
-            // out from under the new mount (the host's `@State`
-            // viewModel + parser are shared across container instances).
-            // Without this split, the disappearing instance's close
-            // races the appearing instance's `parser.resourceBaseURL()`
-            // and the appearing instance fails with `.notOpen`,
-            // surfacing as "Failed to resolve book resources." with
-            // zero EPUB log activity in the DebugBridge settle window.
-            openTask?.cancel()
-            openTask = nil
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            switch newPhase {
-            case .background, .inactive:
-                let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-                Task {
-                    await viewModel.onBackground()
-                    if bgTaskID != .invalid {
-                        UIApplication.shared.endBackgroundTask(bgTaskID)
-                    }
-                }
-            case .active:
-                viewModel.onForeground()
-            @unknown default:
-                break
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerBookmarkRequested)) { _ in
-            guard let container = modelContainer,
-                  let locator = viewModel.makeCurrentLocator() else { return }
-            let persistence = PersistenceActor(modelContainer: container)
-            Task {
-                do {
-                    try await persistence.addBookmark(
-                        locator: locator,
-                        title: nil,
-                        toBookWithKey: viewModel.bookFingerprintKey
-                    )
-                    HapticFeedbackProvider().triggerLightImpact()
-                } catch {}
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
-            isChromeVisible.toggle()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
-            guard isPaged else { return }
-            handleSideTapNext()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerPreviousPage)) { _ in
-            guard isPaged else { return }
-            handleSideTapPrevious()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
-            guard let locator = notification.object as? Locator,
-                  let href = locator.href,
-                  let meta = viewModel.metadata,
-                  let base = resourceBase else { return }
-            if let spineIndex = meta.spineItems.firstIndex(where: { $0.href == href }) {
-                // WI-8: continuous scroll drives the coordinator (scroll within the
-                // window, or rebuild the window around an out-of-window target)
-                // instead of the single-chapter `loadFileURL` path, which the
-                // bridge ignores in continuous mode. Without this, TOC / bookmark /
-                // search-result jumps no-op (the WI-6b-i Critical that gated the
-                // feature behind a flag). `progression` carries the intra-chapter
-                // landing fraction; a search `textQuote` highlight in continuous
-                // mode lands by fraction only (the find-in-section highlight is the
-                // deferred GH #1200-adjacent work). The persisted position is
-                // updated ONLY if the coordinator actually navigated (Gate-4
-                // round-2): a jump dropped because the mutation lane was busy must
-                // not move `currentPosition` while the DOM stays put.
-                if let config = continuousScrollConfig {
-                    let fraction = locator.progression ?? 0
-                    Task {
-                        if await config.coordinator.navigate(toSpineIndex: spineIndex, fraction: fraction) {
-                            viewModel.navigateToSpine(index: spineIndex)
-                        }
-                    }
-                    return
-                }
-                viewModel.navigateToSpine(index: spineIndex)
-                webViewError = nil
-                // Issue 6: Reset pagination on locator navigation (same as chapter nav).
-                pageNavigator.reset()
-                currentPaginationPage = nil
-                // Bug #165 / GH #489 (audit round-1 finding [1] High):
-                // a pending backward-chapter-wrap intent must NOT bleed
-                // into an unrelated TOC / search / annotation navigation.
-                // The dedicated entry point names the call-site intent.
-                chapterWrapPendingTarget.cancelBecauseUnrelatedNavigationStarted()
-                // Issue 3: Use locator.progression to scroll within the chapter.
-                // This reuses the existing WI-004d scroll-to-fraction mechanism so
-                // the WebView lands at the correct position, not chapter top.
-                if let progression = locator.progression, progression > 0 {
-                    seekScrollFraction = progression
-                } else {
-                    seekScrollFraction = nil
-                }
-                // Ensure chapter extracted before WKWebView loads it (bug #102)
-                Task { await ensureChapterExtracted(href: href) }
-                contentURL = base.appendingPathComponent(href)
-                // Inject search highlight JS after page loads (bug #43)
-                // Issue 4: Pass progression so JS scrolls before find()
-                if let textQuote = locator.textQuote {
-                    let js = EPUBHighlightBridge.searchHighlightJS(
-                        textQuote: textQuote,
-                        progression: locator.progression
-                    )
-                    if !js.isEmpty {
-                        pendingHighlightJS = js
-                    }
-                }
-            }
-        }
+        // Split from `bodyCore` so neither modifier chain exceeds the Swift
+        // type-checker budget (Xcode 27.2 failed with "unable to type-check
+        // this expression in reasonable time" on the single long chain).
+        bodyCore
         #if DEBUG
         // Bug #273: CU-free harness for WI-8 continuous-mode navigation. The
         // `navigate` DebugBridge command can't build a Locator itself (it has
@@ -509,6 +302,228 @@ struct EPUBReaderContainerView: View {
         // type-inference budget. Release builds replace it with an
         // `EmptyModifier` so no DebugBridge symbols leak.
         .modifier(debugBridgeScrollBoundaryObserverModifier)
+    }
+
+    private var bodyCore: some View {
+        ZStack {
+            // Bug #214 / GH #834: scope `epubReaderContainer` to the
+            // content subtree so the container identifier does not
+            // propagate onto and clobber `ReaderBottomChrome`'s toolbar
+            // button identifiers (`readerDisplayButton` / `readerNotesButton`).
+            // Same root cause + fix as Bug #209 / GH #804 Cause B for
+            // TXT/MDReaderContainerView. Scoped here it still propagates
+            // onto the inner WebView — `Feature11EPUBHighlightVerificationTests`
+            // looks the content view up by `epubReaderContainer` — without
+            // reaching the bottom chrome, a separate ZStack sibling.
+            Group {
+                if viewModel.isLoading {
+                    loadingView
+                } else if let errorMessage = viewModel.errorMessage, viewModel.metadata == nil {
+                    errorView(message: errorMessage)
+                } else if let webViewError {
+                    errorView(message: webViewError)
+                } else if let contentURL, let extractedRoot {
+                    readerContent(contentURL: contentURL, accessRoot: extractedRoot)
+                } else if viewModel.metadata != nil {
+                    // Metadata loaded but content URL not yet resolved
+                    loadingView
+                } else {
+                    Color.clear
+                }
+            }
+            .accessibilityIdentifier("epubReaderContainer")
+
+            // Bottom navigation overlay (Issue 9: spacing: 0 to match PDF/TXT containers)
+            // Hidden when TTS is active to avoid overlap (bug #97)
+            if viewModel.metadata != nil, !viewModel.isLoading, isChromeVisible,
+               (ttsService?.state ?? .idle) == .idle {
+                VStack(spacing: 0) {
+                    Spacer()
+                    bottomOverlay
+                }
+            }
+        }
+        .task {
+            // Phase R4: set up highlight renderer + coordinator
+            highlightRenderer.onInjectJS = { [self] js in
+                pendingHighlightJS = js
+            }
+            if let container = modelContainer {
+                let persistence = PersistenceActor(modelContainer: container)
+                highlightCoordinator = HighlightCoordinator(
+                    renderer: highlightRenderer,
+                    persistence: persistence,
+                    bookFingerprintKey: viewModel.bookFingerprintKey
+                )
+            }
+
+            let task = Task {
+                await viewModel.open(url: fileURL)
+                guard !Task.isCancelled else { return }
+                // Resolve base directories and initial content URL
+                guard viewModel.metadata != nil,
+                      let firstItem = viewModel.currentPosition else { return }
+                do {
+                    let base = try await parser.resourceBaseURL()
+                    let root = try await parser.extractedRootURL()
+                    guard !Task.isCancelled else { return }
+                    resourceBase = base
+                    extractedRoot = root
+                    // Feature #54 Phase D-1: fetch the book's content-replacement
+                    // rules so the bridge applies them (CFI-safe) on each chapter's
+                    // didFinish. Same fetcher the native MD path uses.
+                    replacementRules = await MDReplacementRuleFetcher.rules(
+                        container: modelContainer, bookKey: fingerprintKey ?? ""
+                    )
+                    // Restore intra-chapter scroll position (bug #58).
+                    // The restored position includes progression (0.0-1.0)
+                    // which must be passed to EPUBWebViewBridge as seekScrollFraction
+                    // so the bridge scrolls to the saved offset after loading.
+                    if firstItem.progression > 0 {
+                        seekScrollFraction = firstItem.progression
+                    }
+                    // Ensure chapter file exists before WKWebView loads it (bug #102)
+                    await ensureChapterExtracted(href: firstItem.href)
+                    contentURL = base.appendingPathComponent(firstItem.href)
+                    // Feature #71 WI-6b-i: build the continuous-scroll config
+                    // (window coordinator + evaluator handle) once, AFTER metadata
+                    // + initial position are resolved. No-op in paged mode.
+                    buildContinuousScrollConfig(resourceBase: base)
+                } catch {
+                    if !Task.isCancelled {
+                        webViewError = "Failed to resolve book resources."
+                    }
+                }
+            }
+            openTask = task
+            await task.value
+        }
+        .onDisappear {
+            // Bug #252 / GH #1089: only cancel the in-flight `openTask`
+            // here — the `viewModel.close()` lifecycle moved to
+            // `EPUBReaderHost.onDisappear` so a transient SwiftUI
+            // re-mount of THIS container does not close the parser
+            // out from under the new mount (the host's `@State`
+            // viewModel + parser are shared across container instances).
+            // Without this split, the disappearing instance's close
+            // races the appearing instance's `parser.resourceBaseURL()`
+            // and the appearing instance fails with `.notOpen`,
+            // surfacing as "Failed to resolve book resources." with
+            // zero EPUB log activity in the DebugBridge settle window.
+            openTask?.cancel()
+            openTask = nil
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .background, .inactive:
+                let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+                Task {
+                    await viewModel.onBackground()
+                    if bgTaskID != .invalid {
+                        UIApplication.shared.endBackgroundTask(bgTaskID)
+                    }
+                }
+            case .active:
+                viewModel.onForeground()
+            @unknown default:
+                break
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerBookmarkRequested)) { _ in
+            guard let container = modelContainer,
+                  let locator = viewModel.makeCurrentLocator() else { return }
+            let persistence = PersistenceActor(modelContainer: container)
+            Task {
+                do {
+                    try await persistence.addBookmark(
+                        locator: locator,
+                        title: nil,
+                        toBookWithKey: viewModel.bookFingerprintKey
+                    )
+                    HapticFeedbackProvider().triggerLightImpact()
+                } catch {}
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
+            isChromeVisible.toggle()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
+            guard isPaged else { return }
+            handleSideTapNext()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerPreviousPage)) { _ in
+            guard isPaged else { return }
+            handleSideTapPrevious()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
+            handleNavigateToLocator(notification)
+        }
+    }
+
+    /// `.readerNavigateToLocator` handler. Extracted from the `.onReceive`
+    /// closure in `body` so the body expression stays within the Swift
+    /// type-checker budget (Xcode 27.2 failed with "unable to type-check
+    /// this expression in reasonable time").
+    private func handleNavigateToLocator(_ notification: Notification) {
+        guard let locator = notification.object as? Locator,
+              let href = locator.href,
+              let meta = viewModel.metadata,
+              let base = resourceBase else { return }
+        if let spineIndex = meta.spineItems.firstIndex(where: { $0.href == href }) {
+            // WI-8: continuous scroll drives the coordinator (scroll within the
+            // window, or rebuild the window around an out-of-window target)
+            // instead of the single-chapter `loadFileURL` path, which the
+            // bridge ignores in continuous mode. Without this, TOC / bookmark /
+            // search-result jumps no-op (the WI-6b-i Critical that gated the
+            // feature behind a flag). `progression` carries the intra-chapter
+            // landing fraction; a search `textQuote` highlight in continuous
+            // mode lands by fraction only (the find-in-section highlight is the
+            // deferred GH #1200-adjacent work). The persisted position is
+            // updated ONLY if the coordinator actually navigated (Gate-4
+            // round-2): a jump dropped because the mutation lane was busy must
+            // not move `currentPosition` while the DOM stays put.
+            if let config = continuousScrollConfig {
+                let fraction = locator.progression ?? 0
+                Task {
+                    if await config.coordinator.navigate(toSpineIndex: spineIndex, fraction: fraction) {
+                        viewModel.navigateToSpine(index: spineIndex)
+                    }
+                }
+                return
+            }
+            viewModel.navigateToSpine(index: spineIndex)
+            webViewError = nil
+            // Issue 6: Reset pagination on locator navigation (same as chapter nav).
+            pageNavigator.reset()
+            currentPaginationPage = nil
+            // Bug #165 / GH #489 (audit round-1 finding [1] High):
+            // a pending backward-chapter-wrap intent must NOT bleed
+            // into an unrelated TOC / search / annotation navigation.
+            // The dedicated entry point names the call-site intent.
+            chapterWrapPendingTarget.cancelBecauseUnrelatedNavigationStarted()
+            // Issue 3: Use locator.progression to scroll within the chapter.
+            // This reuses the existing WI-004d scroll-to-fraction mechanism so
+            // the WebView lands at the correct position, not chapter top.
+            if let progression = locator.progression, progression > 0 {
+                seekScrollFraction = progression
+            } else {
+                seekScrollFraction = nil
+            }
+            // Ensure chapter extracted before WKWebView loads it (bug #102)
+            Task { await ensureChapterExtracted(href: href) }
+            contentURL = base.appendingPathComponent(href)
+            // Inject search highlight JS after page loads (bug #43)
+            // Issue 4: Pass progression so JS scrolls before find()
+            if let textQuote = locator.textQuote {
+                let js = EPUBHighlightBridge.searchHighlightJS(
+                    textQuote: textQuote,
+                    progression: locator.progression
+                )
+                if !js.isEmpty {
+                    pendingHighlightJS = js
+                }
+            }
+        }
     }
 
     // MARK: - Subviews
