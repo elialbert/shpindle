@@ -1,30 +1,17 @@
-# CODEOWNERS — require owner review for the agent operating system + security controls.
+# CODEOWNERS for the elialbert/vreader fork.
 #
-# WHY: rule 54 (.claude/rules/54-untrusted-external-content.md) — the real risk from a public
-# `.claude/` is INTEGRITY (a poisoned PR weakening the rules/hooks/scanner), not confidentiality.
-# Assigning these paths to the owner means any change to them needs the owner's review.
-#
-# ENFORCEMENT: this file only takes effect when the default branch's protection rule has
-# **"Require review from Code Owners"** enabled (Settings → Branches → branch protection — a repo
-# setting only the owner can toggle). The agent runs under the owner's credentials, so this gates
-# EXTERNAL contributors, not the owner's own agent-driven merges.
+# Agent rules, CI and build config need the owner's review. Upstream's
+# version named the upstream owner and pointed at agent automation that now
+# lives under archive/upstream-agent-process/.
 
-# --- the agent operating system: binding rules, enforcement hooks, skills, commands, crons ---
-/.claude/                                   @lllyys
-/AGENTS.md                                  @lllyys
-/CLAUDE.md                                  @lllyys
-
-# --- the untrusted-content security controls (scanner + canary) ---
-/scripts/scan-untrusted-content.sh          @lllyys
-/scripts/injection-canary-test.sh           @lllyys
-
-# --- CI / automation supply chain (if/when GitHub Actions are added) ---
-/.github/                                   @lllyys
-
-# --- release / version / build config (publishing path — worker ≠ publisher) ---
-/project.yml                                @lllyys
-/android/version.properties                 @lllyys
-/scripts/run-tests.sh                       @lllyys
-/scripts/run-android-tests.sh               @lllyys
-/scripts/run-android-verify.sh              @lllyys
-/scripts/run-codex.sh                       @lllyys
+/AGENTS.md                                  @elialbert
+/CLAUDE.md                                  @elialbert
+/GEMINI.md                                  @elialbert
+/.claude/                                   @elialbert
+/.codex/                                    @elialbert
+/.gemini/                                   @elialbert
+/.github/                                   @elialbert
+/project.yml                                @elialbert
+/scripts/run-tests.sh                       @elialbert
+/scripts/scan-untrusted-content.sh          @elialbert
+/scripts/injection-canary-test.sh           @elialbert
