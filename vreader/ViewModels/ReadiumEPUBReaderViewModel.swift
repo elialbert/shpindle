@@ -3,10 +3,10 @@
 // DefaultPublicationParser) off the main actor, then hands the resulting
 // `Publication` back to the main actor so `ReadiumEPUBHost` can mount an
 // `EPUBNavigatorViewController`. Holds the open lifecycle state (loading /
-// ready / failed) the host renders, and the pure `epubPreferences(for:)`
-// translation from vreader's `EPUBLayoutPreference` to Readium `EPUBPreferences`.
+// ready / failed) the host renders, and the pure `epubPreferences()`
+// translation to Readium `EPUBPreferences` (always paged — task 0001).
 //
-// Scope (WI-5): open + render + scroll/paginate behind the `readiumEPUBEngine`
+// Scope (WI-5): open + render + paginate behind the `readiumEPUBEngine`
 // flag. Scope (WI-6): reading-position save + restore — the pure Readium
 // `Locator` ↔ `VReaderLocator` envelope mapping pair, a debounced save driven
 // by the coordinator's `locationDidChange`, and a restore that loads the saved
@@ -274,14 +274,13 @@ final class ReadiumEPUBReaderViewModel {
 
     // MARK: - Preferences mapping (pure)
 
-    /// WI-5 layout-only entry point, kept as a thin wrapper over the WI-7 full
-    /// mapping (default theme + typography) so existing callers and the WI-5
-    /// scroll tests stay green. `.scroll` → continuous vertical scroll
-    /// (`scroll: true`); `.paged` → horizontal paginated (`scroll: false`).
-    /// Prefer `epubPreferences(theme:typography:layout:)` (in +Mapping) for the
-    /// full theme/font mapping the host now submits. Pure + static so the mapping
-    /// is unit-testable without a render.
-    nonisolated static func epubPreferences(for layout: EPUBLayoutPreference) -> EPUBPreferences {
+    /// WI-5 default entry point, kept as a thin wrapper over the WI-7 full
+    /// mapping (default theme + typography). EPUB is paged-only (task 0001), so
+    /// the result is always horizontal paginated (`scroll: false`). Prefer
+    /// `epubPreferences(theme:typography:calibratedFontSizePt:)` (in +Mapping)
+    /// for the full theme/font mapping the host submits. Pure + static so the
+    /// mapping is unit-testable without a render.
+    nonisolated static func epubPreferences() -> EPUBPreferences {
         // Default typography is 18pt = `fontSizeBasePt`, so the calibrated EPUB
         // size of the default is the base itself → a 1.0 multiplier. (Callers
         // wanting the calibrated production value use the full overload + the
@@ -289,7 +288,6 @@ final class ReadiumEPUBReaderViewModel {
         epubPreferences(
             theme: .default,
             typography: TypographySettings(),
-            layout: layout,
             calibratedFontSizePt: fontSizeBasePt
         )
     }

@@ -218,29 +218,6 @@ extension Notification.Name {
     ///   clamped 0...1 by the parser. Absent ⇒ chapter start.
     static let debugBridgeNavigateCommand = Notification.Name("vreader.debugBridge.navigateCommand")
 
-    /// Posted by RealDebugBridgeContext.scrollBoundary (feature #71 WI-6b) to
-    /// drive `EPUBContinuousScrollCoordinator.handleBoundarySignal(_:)` CU-free —
-    /// the verification harness for the WI-6b scroll-driven window extension +
-    /// eviction. The production `continuousScrollObserverJS` is rAF-throttled and
-    /// rAF is paused on the headless/virtual-display test environment, so a
-    /// synthetic touch scroll never fires a boundary report; this bypasses the
-    /// rAF observer. The live `EPUBReaderContainerView` observer builds an
-    /// `EPUBScrollBoundarySignal` (`intraFraction` 1.0 at the bottom / 0.0 at the
-    /// top; `nearTopBoundary` / `nearBottomBoundary` set from `near`) and calls
-    /// `coordinator.handleBoundarySignal` — re-entering the SAME WI-6b extension
-    /// path a real scroll boundary hits (no parallel logic). Guarded on
-    /// continuous mode (`continuousScrollConfig != nil`); if no continuous-mode
-    /// EPUB reader is loaded, no observer fires — the URL is silently a no-op
-    /// (mirrors `navigate` / `seek` / `search`).
-    ///
-    /// userInfo:
-    /// - `"spineIndex"`: Int — the visible spine index (non-negative, validated
-    ///   by the parser).
-    /// - `"near"`: String — one of `DebugCommand.ScrollBoundaryEdge`'s rawValues
-    ///   (`top` / `bottom`), validated by the parser. `top` ⇒ extend backward,
-    ///   `bottom` ⇒ extend forward.
-    static let debugBridgeScrollBoundaryCommand = Notification.Name("vreader.debugBridge.scrollBoundaryCommand")
-
     /// Posted by RealDebugBridgeContext.pdfHighlight (feature #17) to create a
     /// PDF highlight CU-free, bypassing the long-press-drag text-selection
     /// gesture path (which needs a real touch / CU, unavailable on the
@@ -267,24 +244,6 @@ extension Notification.Name {
     ///   command included the `color=` parameter; the observer falls back to
     ///   `"yellow"` when absent.
     static let debugBridgePDFHighlightCommand = Notification.Name("vreader.debugBridge.pdfHighlightCommand")
-
-    /// Posted by RealDebugBridgeContext.setLayout (feature #75 WI-5a) to switch
-    /// the active EPUB reader's layout preference CU-free. Feature #75's RTL /
-    /// vertical-rl paging only manifests in PAGED mode, but XCUITest cannot tap
-    /// the segmented `Picker(.segmented)` layout control on iOS 26 (gh #576),
-    /// and the `--reader-default-layout=` launch arg only pre-seeds the default
-    /// before a book opens — it does not switch an already-open reader. The live
-    /// `EPUBReaderContainerView` observer sets `settingsStore.epubLayout` to the
-    /// requested mode — the SAME binding the picker drives, whose existing
-    /// `.onChange(of: settingsStore?.epubLayout)` relayouts the reader (no
-    /// parallel layout path). If no EPUB reader is presented, no observer fires —
-    /// the URL is silently a no-op (mirrors `navigate` / `seek` / `present`).
-    ///
-    /// userInfo:
-    /// - `"mode"`: String — one of `DebugCommand.LayoutMode`'s rawValues
-    ///   (`paged` / `scroll`), validated by the parser. The observer maps it 1:1
-    ///   to `EPUBLayoutPreference(rawValue:)`.
-    static let debugBridgeSetLayoutCommand = Notification.Name("vreader.debugBridge.setLayoutCommand")
 
     /// Posted by `TXTReaderContainerView` (bug #1218) whenever it computes
     /// the converted display text for the current chapter, so the

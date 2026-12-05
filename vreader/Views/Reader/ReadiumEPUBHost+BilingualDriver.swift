@@ -54,9 +54,6 @@ extension ReadiumEPUBHost {
     /// NOT reset the only href source to nil before using it.
     func runBilingualEnumerateForCurrentChapter() {
         guard let vm = bilingualViewModel, vm.isEnabled else { return }
-        guard ReadiumBilingualChapterTracker.isBilingualSupported(
-            forLayout: settingsStore.epubLayout
-        ) else { return }
         // Finding B (defense in depth): NEVER enumerate while the first-enable
         // setup sheet is still pending — that would prefetch/inject under the
         // default language/granularity, skipping confirmation. The sheet is
@@ -99,9 +96,6 @@ extension ReadiumEPUBHost {
         // yet; the post-consume case is covered by the fire-time href re-check.
         bilingualRestoreReassertGate.noteRelocate(href: relocateHref)
         guard let vm = bilingualViewModel, vm.isEnabled else { return }
-        guard ReadiumBilingualChapterTracker.isBilingualSupported(
-            forLayout: settingsStore.epubLayout
-        ) else { return }
         guard bilingualChapterTracker.shouldEnumerate(
             forHref: readiumLocator.href.string, force: false
         ) else { return }
@@ -299,36 +293,6 @@ extension ReadiumEPUBHost {
         bilingualRestoreReassertGate.disarm()
         bilingualRestoreReassertTask?.cancel()
         bilingualRestoreReassertTask = nil
-    }
-
-    /// WI-12: `epubLayout` change handler. A paged↔scroll switch re-renders the
-    /// spine in Readium — the old `data-vreader-bid` stamps + injected decorations
-    /// are discarded with the DOM — so when bilingual is enabled we re-enumerate
-    /// the current spine in BOTH directions. Reset the tracker + clear any stale
-    /// decorations first (defensive: the new-layout DOM is fresh, but a clear keeps
-    /// the orchestrator/commander state consistent), then re-enumerate so the
-    /// translation reappears in the re-rendered layout.
-    func handleEPUBLayoutChange() {
-        guard let vm = bilingualViewModel else { return }
-        // Bug #352: a layout change re-renders + re-positions the spine
-        // itself, so a still-pending restore re-assert must not fire on the
-        // re-layout's re-inject and snap the user back (Codex round-1/3 Medium).
-        cancelBilingualRestoreReassert()
-        switch ReadiumBilingualChapterTracker.layoutChangeAction(
-            newLayout: settingsStore.epubLayout, isEnabled: vm.isEnabled
-        ) {
-        case .reEnumerate:
-            // Clear stale decorations + reset the tracker, then re-enumerate the
-            // current spine. `runBilingualEnumerateForCurrentChapter` forces past
-            // the dedupe, so the reset is belt-and-suspenders for the commander.
-            bilingualChapterTracker.reset()
-            Task {
-                await bilingualCommander.clear()
-                runBilingualEnumerateForCurrentChapter()
-            }
-        case .none:
-            break
-        }
     }
 
     /// `.readerBilingualDidChange` handler — the VM's prefetch landed (or it

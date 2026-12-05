@@ -96,11 +96,8 @@ extension EPUBReaderContainerView {
     /// `viewModel.updatePosition` + `.readerPositionDidChange`), matching the
     /// AZW3/Foliate paged reader's relocate-per-turn contract.
     ///
-    /// No-op until pagination is ready (`totalPages <= 0`) and in continuous
-    /// mode (which has its own windowed progress path); paged mode never runs
-    /// with a continuous config.
+    /// No-op until pagination is ready (`totalPages <= 0`).
     func recordPagedProgress() {
-        guard continuousScrollConfig == nil else { return }
         guard pageNavigator.totalPages > 0,
               let position = viewModel.currentPosition,
               let metadata = viewModel.metadata,

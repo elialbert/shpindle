@@ -2056,67 +2056,23 @@ final class DebugCommandTests: XCTestCase {
         }
     }
 
-    // MARK: - scroll-boundary (feature #71 WI-6b — CU-free continuous-scroll
-    //   boundary-signal harness)
-    //   `vreader-debug://scroll-boundary?spine=<N>&near=<top|bottom>`
+    // MARK: - Task 0001: EPUB scroll-mode debug commands are gone
 
-    func test_parse_scrollBoundaryNearBottom_returnsCommand() throws {
-        let cmd = try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=2&near=bottom")!)
-        XCTAssertEqual(cmd, .scrollBoundary(spineIndex: 2, near: .bottom))
-    }
-
-    func test_parse_scrollBoundaryNearTop_returnsCommand() throws {
-        let cmd = try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=0&near=top")!)
-        XCTAssertEqual(cmd, .scrollBoundary(spineIndex: 0, near: .top))
-    }
-
-    func test_parse_scrollBoundaryMissingSpine_throwsMissingParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?near=bottom")!)) { error in
-            guard case DebugCommandError.missingParam(let name) = error else {
-                XCTFail("expected missingParam, got \(error)")
+    func test_parse_scrollBoundary_isUnknownCommand() {
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=2&near=bottom")!)) { error in
+            guard case DebugCommandError.unknownCommand = error else {
+                XCTFail("expected unknownCommand, got \(error)")
                 return
             }
-            XCTAssertEqual(name, "spine")
         }
     }
 
-    func test_parse_scrollBoundaryNegativeSpine_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=-1&near=bottom")!)) { error in
-            guard case DebugCommandError.invalidParam(let name, _) = error else {
-                XCTFail("expected invalidParam, got \(error)")
+    func test_parse_setLayout_isUnknownCommand() {
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://set-layout?mode=scroll")!)) { error in
+            guard case DebugCommandError.unknownCommand = error else {
+                XCTFail("expected unknownCommand, got \(error)")
                 return
             }
-            XCTAssertEqual(name, "spine")
-        }
-    }
-
-    func test_parse_scrollBoundaryNonIntegerSpine_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=two&near=top")!)) { error in
-            guard case DebugCommandError.invalidParam(let name, _) = error else {
-                XCTFail("expected invalidParam, got \(error)")
-                return
-            }
-            XCTAssertEqual(name, "spine")
-        }
-    }
-
-    func test_parse_scrollBoundaryMissingNear_throwsMissingParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=1")!)) { error in
-            guard case DebugCommandError.missingParam(let name) = error else {
-                XCTFail("expected missingParam, got \(error)")
-                return
-            }
-            XCTAssertEqual(name, "near")
-        }
-    }
-
-    func test_parse_scrollBoundaryInvalidNear_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://scroll-boundary?spine=1&near=sideways")!)) { error in
-            guard case DebugCommandError.invalidParam(let name, _) = error else {
-                XCTFail("expected invalidParam, got \(error)")
-                return
-            }
-            XCTAssertEqual(name, "near")
         }
     }
 
@@ -2441,60 +2397,6 @@ final class DebugCommandTests: XCTestCase {
     func test_parse_scrollSheetDeepPath_throwsUnknownCommand() {
         let url = URL(string: "vreader-debug://scroll-sheet/extra?to=bottom")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
-            guard case DebugCommandError.unknownCommand = error else {
-                XCTFail("expected unknownCommand, got \(error)")
-                return
-            }
-        }
-    }
-
-    // MARK: - set-layout (feature #75 WI-5a — CU-free EPUB layout switch so
-    //   paged-mode vertical-rl / RTL paging can be device-verified without
-    //   driving the segmented Picker, which XCUITest can't tap on iOS 26)
-    //   `vreader-debug://set-layout?mode=<paged|scroll>`
-
-    func test_parse_setLayoutPaged_returnsCommand() throws {
-        let cmd = try DebugCommand.parse(URL(string: "vreader-debug://set-layout?mode=paged")!)
-        XCTAssertEqual(cmd, .setLayout(layout: .paged))
-    }
-
-    func test_parse_setLayoutScroll_returnsCommand() throws {
-        let cmd = try DebugCommand.parse(URL(string: "vreader-debug://set-layout?mode=scroll")!)
-        XCTAssertEqual(cmd, .setLayout(layout: .scroll))
-    }
-
-    func test_parse_setLayoutMissingMode_throwsMissingParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://set-layout")!)) { error in
-            guard case DebugCommandError.missingParam(let name) = error else {
-                XCTFail("expected missingParam, got \(error)")
-                return
-            }
-            XCTAssertEqual(name, "mode")
-        }
-    }
-
-    func test_parse_setLayoutInvalidMode_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://set-layout?mode=sideways")!)) { error in
-            guard case DebugCommandError.invalidParam(let name, _) = error else {
-                XCTFail("expected invalidParam, got \(error)")
-                return
-            }
-            XCTAssertEqual(name, "mode")
-        }
-    }
-
-    func test_parse_setLayoutEmptyMode_throwsMissingParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://set-layout?mode=")!)) { error in
-            guard case DebugCommandError.missingParam(let name) = error else {
-                XCTFail("expected missingParam, got \(error)")
-                return
-            }
-            XCTAssertEqual(name, "mode")
-        }
-    }
-
-    func test_parse_setLayoutDeepPath_throwsUnknownCommand() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://set-layout/extra?mode=paged")!)) { error in
             guard case DebugCommandError.unknownCommand = error else {
                 XCTFail("expected unknownCommand, got \(error)")
                 return

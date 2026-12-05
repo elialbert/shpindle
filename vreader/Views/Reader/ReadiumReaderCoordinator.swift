@@ -30,20 +30,6 @@ final class ReadiumReaderCoordinator: NSObject {
     /// dispatch `goForward` / `goBackward` / `go(to:)` to the live navigator.
     weak var boundNavigator: EPUBNavigatorViewController?
 
-    /// WI-9a: the current reading layout, set by the representable from
-    /// `ReaderSettingsStore.epubLayout` (kept in sync on each preference update).
-    /// `navigator(_:didTapAt:)` passes it to `ReaderTapZoneRouter` so a side-tap
-    /// turns the page only in `.paged` layout (in `.scroll` every tap toggles
-    /// chrome, matching the legacy reader's tap contract).
-    var currentLayout: EPUBLayoutPreference = .paged
-
-    /// Feature #83: a cross-chapter continuous-scroll auto-advance is in flight.
-    /// Set before `goForward`/`goBackward`, cleared when the navigation settles
-    /// (in the same Task) and on `locationDidChange` / detach / layout change.
-    /// Gates out stale-spread boundary messages so a single boundary drag
-    /// advances exactly once (no chapter skip) — Gate-4 fix.
-    var continuousScrollAdvancing: Bool = false
-
     /// WI-7 photo/custom-background compositing: when true, `setupUserScripts`
     /// injects a transparent-`:root` style into each spine WebView so the
     /// composited `ThemeBackgroundView` behind the navigator shows through (set by
@@ -158,9 +144,6 @@ final class ReadiumReaderCoordinator: NSObject {
     /// and drops the navigator delegate + ref so no stale delegate callback
     /// fires after the host leaves the hierarchy.
     func detach() {
-        // Feature #83: clear the continuous-scroll in-flight guard on teardown
-        // so a stale flag can't wedge a future navigator.
-        continuousScrollAdvancing = false
         #if DEBUG
         DebugReaderRegistry.shared.clearActiveReadiumNavigator(
             for: fingerprintKey, token: readerToken
@@ -215,18 +198,18 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     /// WI-9a: Readium reports taps via the `VisualNavigatorDelegate` but does
     /// NOT auto-navigate on tap (the host decides) — which is why a bare reader
     /// tap did nothing before this. Route the tap through the shared
-    /// `ReaderTapZoneRouter` (the same dispatcher the legacy bridges use): in
-    /// `.paged` layout a left/right-zone tap posts `.readerNextPage` /
-    /// `.readerPreviousPage` (→ the host's WI-9a observers → `goForward` /
-    /// `goBackward`), a center tap posts `.readerContentTapped` (chrome toggle);
-    /// in `.scroll` layout every tap toggles chrome. `point` is in the
+    /// `ReaderTapZoneRouter` (the same dispatcher the legacy bridges use). EPUB
+    /// is paged-only (task 0001), so a left/right-zone tap posts
+    /// `.readerNextPage` / `.readerPreviousPage` (→ the host's WI-9a observers →
+    /// `goForward` / `goBackward`) and a center tap posts `.readerContentTapped`
+    /// (chrome toggle). `point` is in the
     /// navigator view's coordinate space, so its `.x` against the view width is
     /// the correct zone fraction.
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         let width = boundNavigator?.view.bounds.width ?? 0
         guard width > 0 else { return }
         ReaderTapZoneRouter.dispatch(
-            x: point.x, totalWidth: width, layout: currentLayout
+            x: point.x, totalWidth: width, layout: .paged
         )
     }
 
@@ -248,10 +231,6 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: Navigator, locationDidChange locator: ReadiumShared.Locator) {
-        // Feature #83: a new spread settled — clear the continuous-scroll
-        // in-flight guard (belt-and-suspenders; the advance Task also clears it)
-        // so the newly-landed resource's boundary can advance.
-        continuousScrollAdvancing = false
         // WI-6: forward the reported locator to the host VM's debounced save so
         // the reading position persists as the user navigates/scrolls.
         onLocationChange?(locator)

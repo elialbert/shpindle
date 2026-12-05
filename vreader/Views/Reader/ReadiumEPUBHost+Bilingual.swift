@@ -1,9 +1,6 @@
 // Purpose: Feature #42 WI-11b/WI-12 — bilingual interlinear wiring for the
-// Readium EPUB host. WI-12 lifted the WI-11 paged-only gate: bilingual now works
-// in BOTH paged and scroll, PER-SPINE (Readium scroll mode enumerates one chapter
-// at a time on scroll-into-view; it does NOT reproduce legacy #71's stitched
-// cross-chapter continuous bilingual — see `ReadiumBilingualChapterTracker.swift`
-// for the full delta). This file owns the parser/VM lifecycle, the More-menu
+// Readium EPUB host. Bilingual runs PER-SPINE in paged layout (EPUB is
+// paged-only since task 0001). This file owns the parser/VM lifecycle, the More-menu
 // toggle + setup sheet.
 // The enumerate→prefetch→inject DRIVER methods live in
 // `ReadiumEPUBHost+BilingualDriver.swift`, and the chapter-tracker dedup state +
@@ -45,7 +42,7 @@ import SwiftUI
 import ReadiumShared
 
 // `ReadiumBilingualChapterTracker` + its pure decision enums
-// (`BilingualLayoutChangeAction`, `BilingualEnableAction`) live in
+// (`BilingualEnableAction`) live in
 // `Bilingual/ReadiumBilingualChapterTracker.swift` (300-line budget).
 
 extension ReadiumEPUBHost {
@@ -283,9 +280,7 @@ extension ReadiumEPUBHost {
 
     /// The bilingual body modifiers, factored out of `ReadiumEPUBHost.body` for the
     /// 300-line budget. Owns the More-menu toggle observer, the prefetch-landed
-    /// re-inject observer, the first-enable setup sheet, and the `epubLayout`-change
-    /// handler (WI-12: re-enumerate the current spine on a paged↔scroll switch).
-    /// Works in both paged and scroll (per-spine). Reuses the designed
+    /// re-inject observer and the first-enable setup sheet. Reuses the designed
     /// `BilingualSetupSheet` (rule 51).
     func bilingualSurfaces<Content: View>(_ content: Content) -> some View {
         content
@@ -311,12 +306,6 @@ extension ReadiumEPUBHost {
                 let inFlight = notification.userInfo?["inFlightUnits"]
                     as? Set<TranslationUnitID> ?? []
                 handleBilingualPrefetchChange(inFlightUnits: inFlight)
-            }
-            // WI-12: a paged↔scroll switch while bilingual is enabled re-renders the
-            // spine in Readium, discarding the injected decorations + bid stamps, so
-            // we re-enumerate the current spine in either direction.
-            .onChange(of: settingsStore.epubLayout) { _, _ in
-                handleEPUBLayoutChange()
             }
             // Bug #304 (Codex Gate-4): a theme switch while bilingual is enabled
             // must refresh the injected `.vreader-bilingual` `<style>` so the

@@ -9,15 +9,9 @@
 //     Readium href, then the last-known locator href, then the last-enumerated
 //     href — so a first-enable on the currently-rendered chapter resolves a unit
 //     instead of nil.
-//   - WI-12 per-spine parity: `isBilingualSupported(forLayout:)` is now true for
-//     BOTH `.paged` and `.scroll` (Readium scroll mode enumerates per-spine on
-//     scroll-into-view; it does NOT reproduce legacy #71's stitched cross-chapter
-//     continuous bilingual). A layout change while enabled RE-ENUMERATES in BOTH
-//     directions (Readium re-renders the spine on a layout change → stale stamps
-//     are gone).
 //
 // @coordinates-with: ReadiumEPUBHost+Bilingual.swift,
-//   ReadiumEPUBHost+BilingualDriver.swift, EPUBLayoutPreference.swift
+//   ReadiumEPUBHost+BilingualDriver.swift
 
 #if canImport(UIKit)
 import Testing
@@ -142,47 +136,6 @@ struct ReadiumBilingualChapterTrackerTests {
         let href = ReadiumBilingualChapterTracker.selectedHref(
             supplied: nil, lastKnown: nil, lastEnumerated: nil)
         #expect(href == nil)
-    }
-
-    // MARK: - WI-12: per-spine bilingual supported in BOTH layouts
-
-    @Test("bilingual is supported in the paged layout")
-    func bilingualSupportedPaged() {
-        #expect(ReadiumBilingualChapterTracker.isBilingualSupported(forLayout: .paged) == true)
-    }
-
-    @Test("bilingual is now supported in the scroll layout (WI-12 per-spine parity)")
-    func bilingualSupportedScroll() {
-        // WI-12: Readium scroll mode enumerates per-spine on scroll-into-view, so
-        // bilingual is supported in scroll too (was false in WI-11's paged-only gate).
-        #expect(ReadiumBilingualChapterTracker.isBilingualSupported(forLayout: .scroll) == true)
-    }
-
-    // MARK: - WI-12: layout-change re-enumerates in BOTH directions
-
-    @Test("paged→scroll while enabled re-enumerates the current spine (Readium re-renders)")
-    func layoutChangePagedToScrollReEnumerates() {
-        // WI-12: a layout change re-renders the spine, so the old data-vreader-bid
-        // stamps + decorations are gone — a fresh enumerate is required in BOTH
-        // directions (was `.clearAndReset` in WI-11's paged-only gate).
-        let action = ReadiumBilingualChapterTracker.layoutChangeAction(
-            newLayout: .scroll, isEnabled: true)
-        #expect(action == .reEnumerate)
-    }
-
-    @Test("scroll→paged while enabled re-enumerates the current spine")
-    func layoutChangeScrollToPagedReEnumerates() {
-        let action = ReadiumBilingualChapterTracker.layoutChangeAction(
-            newLayout: .paged, isEnabled: true)
-        #expect(action == .reEnumerate)
-    }
-
-    @Test("a layout change while DISABLED does nothing (no stale decorations to manage)")
-    func layoutChangeDisabledNoop() {
-        #expect(ReadiumBilingualChapterTracker.layoutChangeAction(
-            newLayout: .scroll, isEnabled: false) == BilingualLayoutChangeAction.none)
-        #expect(ReadiumBilingualChapterTracker.layoutChangeAction(
-            newLayout: .paged, isEnabled: false) == BilingualLayoutChangeAction.none)
     }
 
     // MARK: - WI-12: first-enable confirmation must ALWAYS precede enumeration.
@@ -408,35 +361,6 @@ struct ReadiumBilingualChapterTrackerTests {
         // proceeds.
         tracker.setBlocksOwner(href: "chapterB.xhtml")
         #expect(tracker.blocksMatch(locatorHref: "chapterB.xhtml") == true)
-    }
-
-    // MARK: - Gate-4 (WI-12 audit) Finding 2: layoutChangeAction uses newLayout to
-    // FAIL CLOSED for any future unsupported layout case.
-
-    @Test("layoutChangeAction fails closed (.none) for an unsupported layout even when enabled")
-    func layoutChangeFailsClosedForUnsupportedLayout() {
-        // The two current EPUBLayoutPreference cases (.paged/.scroll) are both
-        // supported, so this asserts the supported branch returns .reEnumerate when
-        // enabled — and that the decision is keyed on `newLayout` via
-        // isBilingualSupported, so a future unsupported case would return .none.
-        for layout in EPUBLayoutPreference.allCases {
-            let supported = ReadiumBilingualChapterTracker.isBilingualSupported(forLayout: layout)
-            let action = ReadiumBilingualChapterTracker.layoutChangeAction(
-                newLayout: layout, isEnabled: true)
-            if supported {
-                #expect(action == .reEnumerate)
-            } else {
-                #expect(action == BilingualLayoutChangeAction.none)
-            }
-        }
-    }
-
-    @Test("layoutChangeAction is .none when disabled regardless of layout support")
-    func layoutChangeNoneWhenDisabledAllLayouts() {
-        for layout in EPUBLayoutPreference.allCases {
-            #expect(ReadiumBilingualChapterTracker.layoutChangeAction(
-                newLayout: layout, isEnabled: false) == BilingualLayoutChangeAction.none)
-        }
     }
 }
 #endif

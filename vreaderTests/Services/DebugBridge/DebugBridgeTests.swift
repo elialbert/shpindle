@@ -90,18 +90,6 @@ final class DebugBridgeTests: XCTestCase {
     }
 
     @MainActor
-    func test_handle_scrollBoundaryURL_callsHandler() async {
-        // Feature #71 WI-6b: scroll-boundary?spine&near routes to the
-        // scrollBoundary handler.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://scroll-boundary?spine=2&near=bottom")!)
-
-        XCTAssertEqual(context.calls, [.scrollBoundary(spineIndex: 2, near: .bottom)])
-    }
-
-    @MainActor
     func test_handle_pdfHighlightURL_callsPDFHighlightHandlerWithNilColor() async {
         // Feature #17: pdf-highlight?page&rect routes to the pdfHighlight handler.
         let context = RecordingDebugBridgeContext()
@@ -471,14 +459,8 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
     func locate(highlightIndex: Int) async throws {
         await record("locate:\(highlightIndex)")
     }
-    func scrollBoundary(spineIndex: Int, near: DebugCommand.ScrollBoundaryEdge) async throws {
-        await record("scroll-boundary:\(spineIndex):\(near.rawValue)")
-    }
     func pdfHighlight(page: Int, rect: NormalizedRect, color: String?) async throws {
         await record("pdf-highlight:\(page):\(rect.x),\(rect.y),\(rect.w),\(rect.h):\(color ?? "nil")")
-    }
-    func setLayout(layout: DebugCommand.LayoutMode) async throws {
-        await record("set-layout:\(layout.rawValue)")
     }
     func page(direction: DebugCommand.PageDirection) async throws {
         await record("page:\(direction.rawValue)")
@@ -520,9 +502,7 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
         case scrollSheet(target: DebugCommand.ScrollTarget)
         case navigate(spineIndex: Int, fraction: Double?)
         case locate(highlightIndex: Int)
-        case scrollBoundary(spineIndex: Int, near: DebugCommand.ScrollBoundaryEdge)
         case pdfHighlight(page: Int, rect: NormalizedRect, color: String?)
-        case setLayout(layout: DebugCommand.LayoutMode)
         case page(direction: DebugCommand.PageDirection)
     }
 
@@ -579,14 +559,8 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
     func locate(highlightIndex: Int) async throws {
         calls.append(.locate(highlightIndex: highlightIndex))
     }
-    func scrollBoundary(spineIndex: Int, near: DebugCommand.ScrollBoundaryEdge) async throws {
-        calls.append(.scrollBoundary(spineIndex: spineIndex, near: near))
-    }
     func pdfHighlight(page: Int, rect: NormalizedRect, color: String?) async throws {
         calls.append(.pdfHighlight(page: page, rect: rect, color: color))
-    }
-    func setLayout(layout: DebugCommand.LayoutMode) async throws {
-        calls.append(.setLayout(layout: layout))
     }
     func page(direction: DebugCommand.PageDirection) async throws {
         calls.append(.page(direction: direction))

@@ -38,13 +38,4 @@ struct ReaderScrollIndicatorPolicyTests {
         #expect(!deep.showsVerticalScrollIndicator)
         #expect(!shallow.showsVerticalScrollIndicator)
     }
-
-    @Test func continuousBootstrapHidesTheStitchedRootsScrollbar() {
-        // The stitched window's overlay scrollbar is misleading (it tracks
-        // the loaded window and jumps on every append/evict) — the
-        // bootstrap CSS must suppress it in both vendor forms.
-        let html = EPUBContinuousScrollJS.bootstrapDocumentHTML(themeCSS: "")
-        #expect(html.contains("::-webkit-scrollbar { display: none;"))
-        #expect(html.contains("scrollbar-width: none;"))
-    }
 }

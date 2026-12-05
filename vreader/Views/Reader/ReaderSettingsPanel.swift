@@ -243,8 +243,8 @@ struct ReaderSettingsPanel: View {
     private var displaySectionList: some View {
         themeSection
         themeBackgroundSection
-        epubLayoutSection
-        if store.epubLayout == .paged {
+        if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
+        if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             pageTurnAnimationSection
             // Bug #156 / GH #456: only render the Auto Page Turn toggle for
             // formats whose reader host actually wires `AutoPageTurner`. Today
@@ -443,7 +443,21 @@ struct ReaderSettingsPanel: View {
         }
     }
 
-    // MARK: - EPUB Layout
+    // MARK: - Layout (TXT / MD / PDF / AZW3)
+
+    /// Task 0001: EPUB is paged-only, so the shared Scroll/Paged picker is
+    /// hidden for EPUB books. Other formats keep their own scroll mode. A nil
+    /// format (previews/tests) keeps the picker.
+    static func showsLayoutPicker(for format: BookFormat?) -> Bool {
+        format != .epub
+    }
+
+    /// Whether the reader renders paged for this format. EPUB always does
+    /// (task 0001), whatever the shared stored preference says; other formats
+    /// follow the stored preference.
+    static func isPagedLayout(_ layout: EPUBLayoutPreference, for format: BookFormat?) -> Bool {
+        format == .epub || layout == .paged
+    }
 
     @ViewBuilder
     private var epubLayoutSection: some View {
