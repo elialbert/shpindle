@@ -196,12 +196,12 @@ enum SelectionPopoverOutsideTapPolicy {
 /// action (a tokenless TXT/MD attach simply omits the closure).
 private struct SelectionPopoverPresenterModifier: ViewModifier {
     let theme: ReaderThemeV2
-    /// Called when the sheet closes by any means (close button,
-    /// drag-down, tap-outside, or after a dispatched action). WI-7c5b:
-    /// the EPUB container uses this to `clear()` its
-    /// `EPUBSelectionTokenCache` so an abandoned selection doesn't
-    /// linger. Safe on the dispatch path too — by then the cache is
-    /// already consumed, so `clear()` is an idempotent no-op.
+    /// Called when the card closes WITHOUT an action (close button or
+    /// tap-outside). WI-7c5b: the EPUB containers use this to `clear()`
+    /// their selection token cache so an abandoned selection doesn't
+    /// linger. Task 0010: NOT called after a dispatched action — the
+    /// action observers (`.onReceive`) run after the action closure, so
+    /// clearing then would drop the token before they resolve it.
     let onDismiss: (() -> Void)?
     @State private var pending: SelectionPopoverRequestPayload?
     /// Bug #338 (Codex round-1 High): the card's frame in global space, kept
@@ -302,15 +302,20 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                     currentPayload: payload
                 )
                 pending = next
-                // Preserve the old `.sheet(onDismiss:)` contract: fire onDismiss
-                // whenever the popover actually closes (here, the action path
-                // resolved to no follow-up). Codex round-3 High: the action
-                // path must also drop the tap-grammar suppression — with NO
-                // dismissal grace (the action tap landed ON the card; there is
-                // no in-flight reader tap to swallow).
+                // Codex round-3 High: a dispatched action drops the tap-grammar
+                // suppression with NO dismissal grace (the action tap landed ON
+                // the card; there is no in-flight reader tap to swallow).
+                //
+                // Task 0010: do NOT fire `onDismiss` here. The hosts' action
+                // observers are SwiftUI `.onReceive`s, which run AFTER this
+                // closure returns; `onDismiss` clears the EPUB/Readium token
+                // cache, so firing it here emptied the cache before the
+                // highlight / note handler could resolve its token, and every
+                // card action silently no-op'd. The action's consumer owns
+                // (and consumes) the token; a token an action leaves unresolved
+                // is replaced by the next selection's `store`.
                 if next == nil {
                     ReaderTapZoneRouter.selectionPopoverVisible = false
-                    onDismiss?()
                 }
             },
             onClose: { dismiss() }
@@ -359,9 +364,11 @@ extension View {
     /// designed floating inset card (Bug #317 — overlay, not a system
     /// sheet). Production bridges post the notification per WI-7c2..7c5.
     ///
-    /// `onDismiss` (WI-7c5b) fires whenever the popover closes — the
-    /// EPUB container passes `{ selectionTokenCache.clear() }` so an
-    /// abandoned long-press selection doesn't linger. TXT / MD /
+    /// `onDismiss` (WI-7c5b) fires when the popover closes without an
+    /// action (close / tap-outside) — the EPUB containers pass
+    /// `{ selectionTokenCache.clear() }` so an abandoned long-press
+    /// selection doesn't linger. Task 0010: never after a dispatched
+    /// action, whose observer must still resolve the token. TXT / MD /
     /// chunked carry their selection identity in `TextSelectionInfo`
     /// itself and omit the closure.
     func selectionPopoverPresenter(

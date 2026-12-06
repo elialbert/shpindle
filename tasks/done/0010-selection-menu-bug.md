@@ -1,9 +1,9 @@
 ---
 id: 0010
 title: Text selection menu: highlight and note actions do nothing
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0010-selection-menu-bug
 ---
 
 # 0010 — Text selection menu: highlight and note actions do nothing
