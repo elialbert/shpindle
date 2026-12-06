@@ -168,6 +168,17 @@ struct ReadiumEPUBHost: View {
         // visibility — restoring parity with every other reader host.
         ZStack {
             backgroundComposited(coreBody)
+            if isChromeVisible, case .ready = viewModel?.state {
+                // Catch page touches above Readium's link, tap, and swipe
+                // handlers while leaving the reader controls interactive.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        NotificationCenter.default.post(name: .readerContentTapped, object: nil)
+                    }
+                    .accessibilityHidden(true)
+            }
             // Gated on ready + chrome-visible + TTS-idle (parity with the other
             // hosts' bottomOverlay — Codex Gate-4 M2).
             if isMarginInfoVisible {

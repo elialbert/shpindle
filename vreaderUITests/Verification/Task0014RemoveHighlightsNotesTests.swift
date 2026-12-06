@@ -43,8 +43,7 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
             app.buttons[AccessibilityID.readerSettingsButton].waitForExistence(timeout: 20),
             "reader chrome should mount once content loads"
         )
-        // Let the Readium spread finish paginating.
-        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 45))
     }
 
     private func reopenBook() {
@@ -69,6 +68,7 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
 
     /// Long-presses at `coord` and taps `colorLabel` to create a highlight.
     private func createHighlight(at coord: XCUICoordinate, colorLabel: String = "Yellow highlight") {
+        dismissReaderChromeIfVisible()
         coord.press(forDuration: 1.2)
         let selCard = app.descendants(matching: .any)["selectionPopover"]
         XCTAssertTrue(selCard.waitForExistence(timeout: 5), "selectionPopover should appear")
@@ -80,10 +80,18 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
     }
 
     private func openHighlightCard(at coord: XCUICoordinate) -> XCUIElement {
+        dismissReaderChromeIfVisible()
         coord.tap()
         let card = app.descendants(matching: .any)["highlightPopoverCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 5), "highlightPopoverCard should open on tap")
         return card
+    }
+
+    private func dismissReaderChromeIfVisible() {
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        guard back.exists else { return }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(back.waitForDisappearance(timeout: 5))
     }
 
     private func openAnnotationsSheet(filterID: String) -> XCUIElement {
