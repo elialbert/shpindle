@@ -43,9 +43,8 @@ struct ReaderBottomChrome: View {
     /// session time no longer lives here; it moved inside the time readout.
     let trailingLabel: String
 
-    /// When supplied, preview this label as the user drags and seek on release.
-    var seekPreviewLabel: ((Double) -> String)? = nil
-    @GestureState private var dragProgress: Double?
+    /// When supplied, show the target through the drag and pending seek.
+    var seekPreview: ReaderScrubPreview? = nil
 
     /// Feature #101: the combined time readout
     /// ("12m read · 6h 40m total"). nil until session time accrues and the
@@ -97,15 +96,14 @@ struct ReaderBottomChrome: View {
     // MARK: - Scrubber + labels
 
     private var scrubberSection: some View {
-        let previewLabel = dragProgress.flatMap { seekPreviewLabel?($0) }
+        let previewLabel = seekPreview.flatMap { preview in preview.progress.map(preview.label) }
         return VStack(spacing: 4) {
             ReaderScrubber(
                 theme: theme,
                 progress: $progress,
                 onSeek: onSeek,
                 discreteSteps: discreteSteps,
-                seekPreviewLabel: seekPreviewLabel,
-                dragProgress: $dragProgress
+                seekPreview: seekPreview
             )
             HStack {
                 Text(previewLabel == nil ? leadingLabel : "")

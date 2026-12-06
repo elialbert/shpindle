@@ -58,3 +58,51 @@ struct ReadiumBottomChromeSeekTests {
         }
     }
 }
+
+@Suite("Reader progress seek state")
+struct ReaderProgressSeekStateTests {
+    @Test func dragPreviewsAndOnlyReleasesRequestSeeks() throws {
+        var state = ReaderProgressSeekState()
+
+        for fraction in [0.3, 0.42, 0.56] {
+            let dragRequest = state.handle(.dragged(fraction))
+            #expect(dragRequest == nil)
+            #expect(state.previewProgress == fraction)
+        }
+
+        let firstRelease = state.handle(.released(0.56))
+        let first = try #require(firstRelease)
+        #expect(first.fraction == 0.56)
+        let endDragRequest = state.handle(.dragged(nil))
+        #expect(endDragRequest == nil)
+        #expect(state.previewProgress == 0.56)
+
+        state.beginNavigation(first)
+        let dragRequest = state.handle(.dragged(0.7))
+        #expect(dragRequest == nil)
+        let secondRelease = state.handle(.released(0.73))
+        let second = try #require(secondRelease)
+        #expect(second != first)
+        state.didRelocate()  // The earlier jump may report after the newer release.
+        state.finish(first)
+        #expect(state.previewProgress == 0.73)
+
+        state.beginNavigation(second)
+        state.didRelocate()
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func failedSeekAndInterruptedDragRestoreActualProgress() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.56))
+        let request = try #require(release)
+        state.beginNavigation(request)
+        let dragRequest = state.handle(.dragged(0.7))
+        #expect(dragRequest == nil)
+        let endDragRequest = state.handle(.dragged(nil))
+        #expect(endDragRequest == nil)
+        #expect(state.previewProgress == 0.56)
+        state.finish(request)
+        #expect(state.previewProgress == nil)
+    }
+}

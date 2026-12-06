@@ -1,16 +1,23 @@
-// Readium EPUB progress uses the publication's whole-book progression for
-// both seeking and displaying the position reported by the navigator.
+// Purpose: Mount the shared bottom chrome for paged Readium EPUBs and use
+// Readium's whole-book progression for both seeking and reporting position.
+// The scrubber previews a drag and holds the released target until relocation.
+//
+// @coordinates-with: ReadiumEPUBHost.swift, ReadiumEPUBHost+Body.swift,
+//   ReadiumEPUBHost+Navigation.swift, ReaderBottomChrome.swift, ReaderScrubber.swift
 #if canImport(UIKit)
 import SwiftUI
 import OSLog
 @preconcurrency import ReadiumShared
 
+/// Converts between the bottom chrome readout and Readium's publication positions.
 enum ReadiumBottomChromeSeek {
+    /// Resolve a whole-book fraction using Readium's position map.
     @MainActor
     static func target(fraction: Double, in publication: Publication) async -> ReadiumShared.Locator? {
         await publication.locate(progression: ReadingProgressBar.clampedProgress(fraction))
     }
 
+    /// Keep the last known whole-book progress if the locator lacks it.
     static func progress(from locator: ReadiumShared.Locator, previous: Double) -> Double {
         ReadingProgressBar.clampedProgress(locator.locations.totalProgression ?? previous)
     }
@@ -20,12 +27,62 @@ enum ReadiumBottomChromeSeek {
         return "\(Int((progress * 100).rounded()))%"
     }
 
+    /// The shared chrome is visible only while the reader is ready and TTS is idle.
     static func shouldShow(isChromeVisible: Bool, isReady: Bool, ttsIsIdle: Bool) -> Bool {
         isChromeVisible && isReady && ttsIsIdle
     }
 }
 
+/// Tracks the drag preview independently of the current page and identifies
+/// requests so a superseded seek cannot clear a newer release.
+struct ReaderProgressSeekState {
+    struct Request: Equatable {
+        let id = UUID()
+        let fraction: Double
+    }
+
+    enum Event {
+        case dragged(Double?)
+        case released(Double)
+    }
+
+    private var dragProgress: Double?
+    private var pending: Request?
+    private var navigating: Request?
+
+    var previewProgress: Double? { dragProgress ?? pending?.fraction }
+
+    mutating func handle(_ event: Event) -> Request? {
+        switch event {
+        case .dragged(let fraction):
+            dragProgress = fraction
+            return nil
+        case .released(let fraction):
+            dragProgress = nil
+            let request = Request(fraction: fraction)
+            pending = request
+            navigating = nil
+            return request
+        }
+    }
+
+    mutating func beginNavigation(_ request: Request) {
+        if pending == request { navigating = request }
+    }
+
+    mutating func didRelocate() {
+        if let navigating { finish(navigating) }
+    }
+
+    mutating func finish(_ request: Request) {
+        guard pending == request else { return }
+        pending = nil
+        navigating = nil
+    }
+}
+
 extension ReadiumEPUBHost {
+    /// Mounts hold-on-release progress alongside the normal chapter and session readouts.
     var bottomChromeOverlay: some View {
         let percentage = ReadiumBottomChromeSeek.percentage(readingProgress)
         return ReaderBottomChrome(
@@ -34,7 +91,11 @@ extension ReadiumEPUBHost {
             onSeek: { seekBottomChrome(toFraction: $0) },
             leadingLabel: chromeChapterTitle ?? percentage,
             trailingLabel: percentage,
-            seekPreviewLabel: ReadiumBottomChromeSeek.percentage,
+            seekPreview: ReaderScrubPreview(
+                progress: progressSeekState.previewProgress,
+                label: ReadiumBottomChromeSeek.percentage,
+                onDrag: { _ = progressSeekState.handle(.dragged($0)) }
+            ),
             timeTrailingLabel: viewModel?.timeReadoutDisplay,
             bookFingerprintKey: fingerprint.canonicalKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
@@ -50,26 +111,44 @@ extension ReadiumEPUBHost {
             isChromeVisible: isChromeVisible, isReady: isReady, ttsIsIdle: ttsIsIdle)
     }
 
+    /// Update the real page from the navigator and retire any submitted seek.
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         let chapter = locator.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         chromeChapterTitle = chapter?.isEmpty == false ? chapter : nil
+        progressSeekState.didRelocate()
     }
 
+    /// Hold the release target through lookup and navigation. Any rejection or
+    /// cancellation drops only its own request and restores the actual position.
     @MainActor
     func seekBottomChrome(toFraction fraction: Double) {
-        guard case .ready(let publication) = viewModel?.state else { return }
-        progressSeekTask?.cancel()
+        guard let request = progressSeekState.handle(.released(fraction)) else { return }
+        let previousTask = progressSeekTask
+        previousTask?.cancel()
         progressSeekTask = Task {
-            let target = await ReadiumBottomChromeSeek.target(fraction: fraction, in: publication)
+            defer { progressSeekState.finish(request) }
+            // Readium accepts one jump at a time. A superseded jump may still
+            // be finishing even after its task is cancelled.
+            await previousTask?.value
+            guard !Task.isCancelled, case .ready(let publication) = viewModel?.state else { return }
+            let target = await ReadiumBottomChromeSeek.target(fraction: request.fraction, in: publication)
             guard !Task.isCancelled else { return }
             guard let target else {
                 Logger(subsystem: "com.vreader.app", category: "ReadiumEPUB")
                     .warning("Could not resolve the reading progress seek")
                 return
             }
-            navCommander.navigate(to: target)
+            progressSeekState.beginNavigation(request)
+            guard await navCommander.seek(to: target), !Task.isCancelled else { return }
+            // Readium deduplicates location callbacks when a jump lands on the
+            // same page. Allow the normal relocate to arrive before falling back.
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return  // Cancellation also restores the real position via defer.
+            }
         }
     }
 }
