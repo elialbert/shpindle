@@ -13,43 +13,87 @@ branch:
 Highlighting now works, but there is no intuitive way to remove a highlight
 or a note. The owner wants that.
 
-## Wanted (Readium EPUB reader; owner may flip the details)
+## What already exists (start here; reuse, don't build a parallel path)
 
-1. **Tap an existing highlight in the page** → the selection card (or a small
-   variant of it) opens for that highlight, showing: the colour swatches with
-   the current colour marked (tap another colour to recolour), **Note** (add or
-   edit the note on it), and a clearly labelled **Remove highlight** action
-   (trash icon). Removing unpaints it at once.
-2. **A highlight with a note:** the same card shows the note text with
-   **Edit** and **Delete note**. Deleting the note keeps the highlight;
-   removing the highlight removes its note too (confirm only in this case,
-   since text would be lost).
-3. **Annotations sheet (Highlights / Notes lists):** swipe-to-delete on each
-   row plus a context-menu **Delete**, and tapping a row jumps to it (keep the
-   jump if it exists already).
-4. **Undo:** after a removal, a short "Highlight removed · Undo" toast for a few
-   seconds. Owner may drop this if it costs much.
-5. Deletions persist across reopen and go through the existing annotation
-   store (soft delete / tombstone if the model has one, so later sync sees
-   the delete).
+The Readium pipeline already has most of this. `EPUBHighlightJS` /
+`EPUBHighlightBridge` are the **legacy** engine (0012 removes them): don't
+touch or reuse them.
 
-## Investigate first
+- Tap on highlight: `ReadiumDecorationHighlightAdapter.swift`
+  (`observeDecorationInteractions` posts `.readerHighlightTapped`) →
+  `ReadiumEPUBHost+Body.swift` `.unifiedHighlightPopoverPresenterIfAvailable`
+  → `HighlightPopoverModifierBody` / `HighlightPopoverActionRouter` /
+  `HighlightActionCardView` (+ `Subviews`, `HighlightPopoverDeleteConfirm`).
+  The card already offers recolour, note add/edit, Copy/Share/Delete, confirm.
+- Removal: `HighlightCoordinator` posts `.readerHighlightRemoved`;
+  persistence is `PersistenceActor.removeHighlight`, `updateHighlightNote`,
+  `removeAnnotation` (hard delete).
+- Lists: `Annotations/HighlightsSheet` (+`Delete`), `NotesDeleteRow`,
+  `NotesDeleteConfirm`, `NotesActionMenu` (custom swipe drawer and ⋯ menu on a
+  ScrollView + LazyVStack, not a List).
 
-- What upstream already offers: there may be a delete path in the annotations
-  list, the legacy EPUB container, or `EPUBHighlightJS`/`EPUBHighlightBridge`
-  (tap-on-highlight handling). Reuse it rather than building a parallel path.
-- How Readium reports taps on decorations (`DecorableNavigator` /
-  `observeDecorationInteractions`) and how that interacts with
-  `ReaderTapZoneRouter` (a tap on a highlight must not also turn the page or
-  toggle the chrome).
+**First, find out why this failed or felt undiscoverable on the device**
+(does the tap reach the card at all on Readium? is the card reachable but
+unclear? does the tap also turn the page?) and record it in the report.
+Then fix and refine below.
+
+## Wanted (Readium EPUB reader; defaults below are owner-may-flip)
+
+1. **Tap an existing highlight** → the existing `HighlightActionCardView`
+   opens for it: colour swatches with the current colour marked (tap to
+   recolour), **Note** (add/edit), and Delete relabelled **Remove highlight**
+   (trash icon). Removing unpaints it at once. Keep Copy/Share.
+2. **Highlight with a note:** the card shows the note text with **Edit** and a
+   new **Delete note** action (today the only way is to empty the text and
+   save). Deleting the note keeps the highlight (`updateHighlightNote` → nil).
+3. **Confirm only when text would be lost:** removing a highlight that has a
+   note asks for confirmation; removing one without a note does not. Same rule
+   in the card and the sheet. Update `HighlightPopoverActionRouterTests` and
+   `HighlightsSheetDeleteTests`, which assert always-confirm today.
+4. **Annotations sheet:** keep the swipe drawer and ⋯ menu, and add a
+   long-press context menu with the same actions. Tapping a row still jumps to
+   it. **In the Notes filter, deleting a note that belongs to a highlight
+   deletes only the note** and keeps the highlight (today
+   `HighlightsSheet+Delete.swift` deletes the whole highlight). The Highlights
+   filter still removes the whole highlight.
+5. **Undo: deferred** (hard delete; re-adding would mint a new id). No toast.
+6. No tombstone, no SwiftData migration, no sync changes: use the existing
+   PersistenceActor calls.
+
+## Tap conflict (must fix)
+
+`ReadiumReaderCoordinator.swift` forwards `didTapAt` to
+`ReaderTapZoneRouter.dispatch` unconditionally; the router suppresses taps
+only while the selection popover is up, not the highlight card. Check whether
+Readium 3.9.0 suppresses `didTapAt` when a decoration activates, and whether
+the tap that dismisses the card leaks through. A tap on a highlight in the
+left, centre or right zone must open the card only: no page turn, no chrome
+toggle. Dismissing the card must not turn the page either.
+
+## Scope
+
+- In scope: the shared popover/card and annotations-sheet components and
+  their tests (other engines see the same card changes); the Readium tap path.
+- Verification is Readium-only.
+- Out of scope: standalone `AnnotationNote` editing (notes not attached to a
+  highlight), undo, sync, the legacy engine.
 
 ## Done when
 
-- UI tests (XCUITest on the bundled fixture is fine): tap highlight → card →
-  recolour persists; tap highlight → Remove → gone after reopen; add note via
-  tapped highlight → edit → delete note keeps highlight; swipe-delete in the
-  Notes list removes it.
-- Tapping a highlight does not turn the page or toggle the chrome.
-- Screenshots of the tapped-highlight card (with and without a note) and the
-  list swipe action.
-- App builds; affected suites pass.
+- Swift Testing unit tests for: conditional confirm (card + sheet), Delete
+  note keeps the highlight, Notes-filter delete removes only the note, tap
+  router suppresses page turn / chrome toggle while the highlight card is up.
+- XCUITests, modelled on
+  `vreaderUITests/Verification/Task0010ReadiumSelectionMenuTests.swift`
+  (seed `.epubFixture`, launch arg
+  `-com.vreader.featureFlags.readiumEPUBEngine YES`), added to
+  `TestPlans/Verification.xctestplan`:
+  - tap highlight → card → recolour persists after reopen;
+  - tap highlight → Remove highlight → gone after reopen;
+  - add note via the card → edit → Delete note → highlight survives reopen;
+  - delete in the Notes list removes the note only;
+  - tapping a highlight in left / centre / right zones neither turns the page
+    nor toggles the chrome.
+- Screenshots of the card (with and without a note) and the list swipe
+  action.
+- App builds; affected suites pass via `scripts/run-tests.sh <suite>`.
