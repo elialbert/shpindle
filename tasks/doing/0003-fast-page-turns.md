@@ -1,9 +1,9 @@
 ---
 id: 0003
 title: Fast page turns (instant by default)
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0003-fast-page-turns
 ---
 
 # 0003 — Fast page turns (instant by default)
