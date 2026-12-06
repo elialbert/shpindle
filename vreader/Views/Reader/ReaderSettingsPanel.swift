@@ -246,6 +246,7 @@ struct ReaderSettingsPanel: View {
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
         if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             pageTurnAnimationSection
+            marginInfoSection
             // Bug #156 / GH #456: only render the Auto Page Turn toggle for
             // formats whose reader host actually wires `AutoPageTurner`. Today
             // that's TXT and MD only — EPUB / PDF / AZW3 / MOBI / Unified hosts
@@ -503,6 +504,24 @@ struct ReaderSettingsPanel: View {
         } header: {
             if bookFormat == .epub {
                 sectionHeader("Page turn")
+            }
+        }
+    }
+
+    // MARK: - Full-screen margin info (task 0007)
+
+    @ViewBuilder
+    private var marginInfoSection: some View {
+        if bookFormat == .epub {
+            Section {
+                Toggle("Percent read", isOn: $store.showMarginPercent)
+                    .accessibilityIdentifier("marginPercentToggle")
+                Toggle("Time", isOn: $store.showMarginClock)
+                    .accessibilityIdentifier("marginClockToggle")
+            } header: {
+                sectionHeader("Full-screen margins")
+            } footer: {
+                sectionFooter("Small readouts in the margins when the toolbar is hidden.")
             }
         }
     }

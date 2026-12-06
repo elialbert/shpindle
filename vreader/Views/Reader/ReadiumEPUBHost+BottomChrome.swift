@@ -127,6 +127,12 @@ extension ReadiumEPUBHost {
             isChromeVisible: isChromeVisible, isReady: isReady, ttsIsIdle: ttsIsIdle)
     }
 
+    /// Task 0007: margin readouts show only in full screen (chrome hidden) once ready.
+    var isMarginInfoVisible: Bool {
+        guard !isChromeVisible, case .ready = viewModel?.state else { return false }
+        return settingsStore.showMarginPercent || settingsStore.showMarginClock
+    }
+
     /// Update the real page from the navigator and retire any submitted seek.
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {

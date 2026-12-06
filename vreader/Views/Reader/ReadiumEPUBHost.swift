@@ -170,6 +170,12 @@ struct ReadiumEPUBHost: View {
             backgroundComposited(coreBody)
             // Gated on ready + chrome-visible + TTS-idle (parity with the other
             // hosts' bottomOverlay — Codex Gate-4 M2).
+            if isMarginInfoVisible {
+                ReaderMarginInfoOverlay(
+                    theme: settingsStore.theme, progress: readingProgress,
+                    showPercent: settingsStore.showMarginPercent,
+                    showClock: settingsStore.showMarginClock)
+            }
             if isBottomChromeVisible {
                 VStack(spacing: 0) {
                     Spacer()
