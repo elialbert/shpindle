@@ -177,6 +177,9 @@ extension ReadiumEPUBHost {
                     )
                 )
             },
+            onRenderedPaginationChange: { href, metrics in
+                inkRenderedPaginationByHref[href] = metrics
+            },
             // WI-8 (new-highlight): cache the finalized selection + surface the
             // designed color-picker popover (handler in `+Highlights`).
             onSelection: { handleReadiumSelection($0) },

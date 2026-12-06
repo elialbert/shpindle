@@ -114,7 +114,8 @@ extension ReadiumEPUBHost {
             linkHistoryControls: ReaderLinkHistoryControls(
                 theme: settingsStore.theme, history: navCommander.linkHistory,
                 onMove: { navCommander.onHistoryMove?($0) }
-            )
+            ),
+            supportsInkDrawing: true
         )
     }
 

@@ -13,12 +13,57 @@ struct InkDrawToolbarView: View {
     let selectedColor: InkHighlightColor
     let tool: InkTool
     let canUndo: Bool
+    var unanchoredCount: Int = 0
+    var onShowUnanchored: (() -> Void)? = nil
     let onSelectColor: (InkHighlightColor) -> Void
     let onUndo: () -> Void
     let onToggleEraser: () -> Void
     let onDone: () -> Void
 
+    nonisolated static func unanchoredBannerLabel(count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1
+            ? "1 drawing on missing page"
+            : "\(count) drawings on missing pages"
+    }
+
     var body: some View {
+        VStack(spacing: 8) {
+            if let bannerLabel = Self.unanchoredBannerLabel(count: unanchoredCount),
+               let onShowUnanchored {
+                unanchoredBannerButton(label: bannerLabel, action: onShowUnanchored)
+            }
+            mainToolbarPill
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inkDrawToolbar")
+    }
+
+    private func unanchoredBannerButton(label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(Color(theme.inkColor))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(toolbarBackground)
+            .clipShape(Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(Color(theme.ruleColor), lineWidth: 0.75)
+            }
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.45 : 0.12), radius: 6, y: 2)
+        }
+        .accessibilityLabel(label)
+        .accessibilityHint("View and manage drawings whose page is missing from this book")
+        .accessibilityIdentifier("inkUnanchoredButton")
+    }
+
+    private var mainToolbarPill: some View {
         HStack(spacing: 10) {
             colorSwatches
             divider
@@ -36,8 +81,6 @@ struct InkDrawToolbarView: View {
                 .strokeBorder(Color(theme.ruleColor), lineWidth: 0.75)
         }
         .shadow(color: Color.black.opacity(theme.isDark ? 0.45 : 0.14), radius: 10, y: 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("inkDrawToolbar")
     }
 
     private var toolbarBackground: Color {
@@ -121,5 +164,84 @@ struct InkDrawToolbarView: View {
         }
         .accessibilityLabel("Done drawing")
         .accessibilityIdentifier("inkDoneButton")
+    }
+}
+
+/// Accessible fallback sheet listing caller-owned ink annotations whose anchor
+/// `href` is absent from the current rendition (§6, finding #10), allowing the
+/// user to inspect and delete them without discarding them automatically.
+struct InkUnanchoredListSheet: View {
+    let records: [InkAnnotationRecord]
+    let onDelete: (UUID) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if records.isEmpty {
+                    ContentUnavailableView(
+                        "No Missing-Page Drawings",
+                        systemImage: "checkmark.circle",
+                        description: Text("All drawings belong to pages in this book.")
+                    )
+                } else {
+                    List {
+                        Section {
+                            ForEach(records) { record in
+                                unanchoredRow(record)
+                            }
+                        } footer: {
+                            Text("These drawings belong to chapters not present in this edition of the book.")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Missing-Page Drawings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: onDismiss)
+                        .accessibilityIdentifier("inkUnanchoredSheetDoneButton")
+                }
+            }
+        }
+        .accessibilityIdentifier("inkUnanchoredSheet")
+    }
+
+    private func unanchoredRow(_ record: InkAnnotationRecord) -> some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(InkHighlightColor.swiftUIColor(for: record.color))
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(record.locator.href)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                let strokeCount = record.strokes.count
+                Text(strokeCount == 1 ? "1 stroke" : "\(strokeCount) strokes")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let snippet = record.locator.text?.after, !snippet.isEmpty {
+                    Text(snippet)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer()
+
+            Button(role: .destructive) {
+                onDelete(record.id)
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Delete drawing from \(record.locator.href)")
+            .accessibilityIdentifier("inkUnanchoredDelete_\(record.id.uuidString)")
+        }
     }
 }

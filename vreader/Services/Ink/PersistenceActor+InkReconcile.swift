@@ -24,8 +24,15 @@ extension PersistenceActor {
             if pendingAnnotationIds.contains(ink.id) {
                 let targetId = ink.id
                 let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first,
-                   existing.rev >= ink.rev {
+                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                    // Preserve pending local values/deletions over server echoes & updates;
+                    // track the server baseline separately (finding #5).
+                    recordServerBaseline(
+                        for: existing,
+                        from: ink,
+                        forceBaselineRev: false,
+                        in: context
+                    )
                     continue
                 }
             }
@@ -36,11 +43,18 @@ extension PersistenceActor {
             let targetId = tombstone.id
             let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
             if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
-                if existing.rev <= tombstone.rev {
-                    existing.deleted = true
-                    existing.rev = tombstone.rev
-                    existing.strokesData = Data()
-                    existing.updatedAt = Date()
+                let knownBaselineRev = max(existing.rev, existing.serverBaselineRev)
+                if knownBaselineRev <= tombstone.rev {
+                    existing.serverBaselineRev = tombstone.rev
+                    existing.serverBaselineDeleted = true
+                    if !pendingAnnotationIds.contains(targetId) {
+                        existing.deleted = true
+                        existing.rev = tombstone.rev
+                        existing.strokesData = Data()
+                        existing.updatedAt = Date()
+                    } else if existing.deleted {
+                        existing.rev = max(existing.rev, tombstone.rev)
+                    }
                 }
             }
         }
@@ -119,15 +133,39 @@ extension PersistenceActor {
 
         for ink in batch.inkUpserts {
             if pendingIds.contains(ink.id) {
-                continue
+                let targetId = ink.id
+                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
+                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                    recordServerBaseline(
+                        for: existing,
+                        from: ink,
+                        forceBaselineRev: true,
+                        in: context
+                    )
+                    continue
+                }
             }
             try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true)
         }
 
+        for tombstone in batch.annotationTombstones {
+            if pendingIds.contains(tombstone.id) {
+                let targetId = tombstone.id
+                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
+                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                    existing.serverBaselineRev = max(existing.serverBaselineRev, tombstone.rev)
+                    existing.serverBaselineDeleted = true
+                }
+            } else {
+                try applyAuthoritativeTombstone(tombstone, in: context)
+            }
+        }
+
         let allLocal = try context.fetch(FetchDescriptor<InkAnnotation>())
         for row in allLocal {
-            // Delete synced local rows (rev > 0) unseen in snapshot with no pending outbox ops.
-            if row.rev > 0 && !seenIds.contains(row.annotationId) && !pendingIds.contains(row.annotationId) {
+            // Delete synced local rows unseen in snapshot with no pending outbox ops.
+            let wasSynced = row.rev > 0 || row.serverBaselineRev > 0
+            if wasSynced && !seenIds.contains(row.annotationId) && !pendingIds.contains(row.annotationId) {
                 context.delete(row)
             }
         }
@@ -156,9 +194,27 @@ extension PersistenceActor {
         let tombstonedIds = Set(batch.annotationTombstones.map(\.id))
 
         for ink in batch.inkUpserts {
-            if pendingByAnnotation[ink.id] == nil {
-                try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true)
+            if pendingByAnnotation[ink.id] != nil {
+                let targetId = ink.id
+                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
+                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                    // Preserve pending local edits/deletions while tracking the new epoch baseline.
+                    recordServerBaseline(
+                        for: existing,
+                        from: ink,
+                        forceBaselineRev: true,
+                        in: context
+                    )
+                    continue
+                }
             }
+            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true)
+        }
+
+        // Apply authoritative snapshot tombstones so restored-snapshot deletions
+        // stop displaying locally (finding #8).
+        for tombstone in batch.annotationTombstones {
+            try applyAuthoritativeTombstone(tombstone, in: context)
         }
 
         // Rebuild outbox with fresh op_ids and base_rev = 0 for local live rows
@@ -276,8 +332,34 @@ extension PersistenceActor {
         let oldOutbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
         let pendingByAnnotation = Dictionary(grouping: oldOutbox, by: \.annotationId)
 
-        // Apply returned tombstones & live ink upserts from the new tenant's snapshot.
+        let targetsEvictedBook: (InkAnnotation) -> Bool = { row in
+            evictedBookIds.contains(row.bookId) ||
+            (row.fileSha256.map { evictedShas.contains($0) } ?? false) ||
+            (!row.bookFingerprintKey.isEmpty && evictedFingerprints.contains(row.bookFingerprintKey))
+        }
+
+        // Apply live ink upserts from the new tenant's snapshot while preserving
+        // pending local values/deletions for retained seen annotations (finding #4).
         for ink in batch.inkUpserts {
+            if pendingByAnnotation[ink.id] != nil {
+                let targetId = ink.id
+                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
+                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                    let sameBookAsSnapshot =
+                        existing.bookId == ink.bookId ||
+                        (existing.fileSha256 != nil && !existing.fileSha256!.isEmpty && existing.fileSha256 == ink.fileSha256) ||
+                        !targetsEvictedBook(existing)
+                    if sameBookAsSnapshot {
+                        recordServerBaseline(
+                            for: existing,
+                            from: ink,
+                            forceBaselineRev: true,
+                            in: context
+                        )
+                        continue
+                    }
+                }
+            }
             try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true)
         }
         for tombstone in batch.annotationTombstones {
@@ -292,13 +374,9 @@ extension PersistenceActor {
         let allInk = try context.fetch(FetchDescriptor<InkAnnotation>())
         var evictedAnnotationIds = tombstonedInkIds
         for row in allInk {
-            let targetsEvictedBook =
-                evictedBookIds.contains(row.bookId) ||
-                (row.fileSha256.map { evictedShas.contains($0) } ?? false) ||
-                (!row.bookFingerprintKey.isEmpty && evictedFingerprints.contains(row.bookFingerprintKey))
-            let isUnseenSyncedRow = row.rev > 0 && !seenInkIds.contains(row.annotationId)
+            let isUnseenSyncedRow = (row.rev > 0 || row.serverBaselineRev > 0) && !seenInkIds.contains(row.annotationId)
 
-            if targetsEvictedBook || isUnseenSyncedRow {
+            if targetsEvictedBook(row) || isUnseenSyncedRow {
                 evictedAnnotationIds.insert(row.annotationId)
                 context.delete(row)
             }
@@ -317,7 +395,8 @@ extension PersistenceActor {
             for row in survivingInk where !evictedAnnotationIds.contains(row.annotationId) {
                 let isSeen = seenInkIds.contains(row.annotationId)
                 let hadPending = pendingByAnnotation[row.annotationId] != nil
-                if !row.deleted && (row.rev == 0 || (isSeen && hadPending)) {
+                let isNeverSynced = row.rev == 0 && row.serverBaselineRev == 0
+                if !row.deleted && (isNeverSynced || (isSeen && hadPending)) {
                     guard let record = decodeInkRecord(row) else { continue }
                     let payload = InkOutboxUpsertPayload(
                         locator: record.locator,

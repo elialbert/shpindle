@@ -64,6 +64,10 @@ struct ReaderBottomChrome: View {
 
     var linkHistoryControls: ReaderLinkHistoryControls? = nil
 
+    /// Task 0023 (finding #9): whether the active reader engine supports ink drawing.
+    /// Only the Readium EPUB engine passes `true`; all other engines omit the Draw button.
+    var supportsInkDrawing: Bool = false
+
     /// Feature #101: the current readout. Seeded from the persisted
     /// per-book choice on appear; toggled by tapping the trailing label.
     @State private var metricsReadout: ReaderMetricsReadout = .pages
@@ -175,9 +179,16 @@ struct ReaderBottomChrome: View {
 
     // MARK: - Toolbar
 
+    /// Returns the toolbar buttons visible for the active reader engine (finding #9).
+    nonisolated static func visibleButtons(supportsInkDrawing: Bool) -> [ReaderBottomChromeButton] {
+        supportsInkDrawing
+            ? ReaderBottomChromeButton.allCases
+            : ReaderBottomChromeButton.allCases.filter { $0 != .draw }
+    }
+
     private var toolbar: some View {
         HStack(spacing: 0) {
-            ForEach(ReaderBottomChromeButton.allCases, id: \.self) { button in
+            ForEach(Self.visibleButtons(supportsInkDrawing: supportsInkDrawing), id: \.self) { button in
                 toolbarButton(button)
                     .frame(maxWidth: .infinity)
             }

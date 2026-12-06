@@ -33,6 +33,9 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     /// `@MainActor @Sendable` so the coordinator can hold it across the
     /// navigator-delegate boundary under strict concurrency.
     var onLocationChange: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)?
+    /// Task 0023: invoked with measured rendered pagination for the active spine
+    /// WebView on load, page turn, rotation, and font/typography changes.
+    var onRenderedPaginationChange: (@MainActor @Sendable (String, InkRenderedPageMetrics) -> Void)?
     /// WI-8 (new-highlight): invoked with a finalized Readium text `Selection`
     /// when the user selects text, so the host can surface the designed
     /// `SelectionPopoverView` color picker and create a highlight. The coordinator
@@ -77,6 +80,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             fingerprintKey: fingerprintKey,
             readerToken: readerToken ?? UUID(),
             onLocationChange: onLocationChange,
+            onRenderedPaginationChange: onRenderedPaginationChange,
             onSelection: onSelection,
             highlightAdapter: highlightAdapter,
             navCommander: navCommander

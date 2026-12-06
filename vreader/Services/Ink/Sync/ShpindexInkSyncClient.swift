@@ -40,12 +40,16 @@ struct ShpindexTeamPullSummary: Equatable, Sendable {
 
 /// Shpindex v1 HTTP sync client for `kind: "ink"` and teammate ink annotations.
 actor ShpindexInkSyncClient {
+    /// Maximum encoded JSON body size for `POST /v1/sync/push` per sync-protocol.md §7.3 (4 MiB).
+    static let defaultMaxPushRequestBytes: Int = 4 * 1024 * 1024
+
     private let baseURL: URL
     private let bearerToken: String
     private let transport: any ShpindexHTTPTransport
     private let store: any InkPersisting
     private let pageLimit: Int
     private let maxPushBatchSize: Int
+    private let maxPushRequestBytes: Int
     private let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexInkSync")
 
     init(
@@ -54,7 +58,8 @@ actor ShpindexInkSyncClient {
         transport: any ShpindexHTTPTransport = URLSessionShpindexTransport(),
         store: any InkPersisting,
         pageLimit: Int = 500,
-        maxPushBatchSize: Int = 500
+        maxPushBatchSize: Int = 500,
+        maxPushRequestBytes: Int = ShpindexInkSyncClient.defaultMaxPushRequestBytes
     ) {
         self.baseURL = baseURL
         self.bearerToken = bearerToken
@@ -62,6 +67,7 @@ actor ShpindexInkSyncClient {
         self.store = store
         self.pageLimit = min(max(1, pageLimit), 1000)
         self.maxPushBatchSize = min(max(1, maxPushBatchSize), 500)
+        self.maxPushRequestBytes = max(1, maxPushRequestBytes)
     }
 
     // MARK: - Combined Sync Cycle
@@ -109,122 +115,185 @@ actor ShpindexInkSyncClient {
 
     // MARK: - Push Outbox (§7.3, §8)
 
+    /// Selects the largest prefix of `ops` bounded by both `maxCount` and `maxBytes`
+    /// encoded JSON request size (always including at least 1 op when `ops` is non-empty
+    /// so a single op never deadlocks the outbox).
+    static func selectPushBatch(
+        from ops: [InkOutboxOpRecord],
+        epoch: String?,
+        maxCount: Int,
+        maxBytes: Int,
+        encoder: JSONEncoder
+    ) throws -> (batch: [InkOutboxOpRecord], bodyData: Data) {
+        let countLimit = max(1, maxCount)
+        let byteLimit = max(1, maxBytes)
+        let emptyEnvelopeBytes = try encoder.encode(ShpindexPushRequest(epoch: epoch, ops: [])).count
+
+        var selected: [InkOutboxOpRecord] = []
+        var wireOps: [ShpindexPushOp] = []
+        var runningBytes = emptyEnvelopeBytes
+
+        for op in ops.prefix(countLimit) {
+            let wireOp = ShpindexPushOp.from(outboxOp: op)
+            let opBytes = try encoder.encode(wireOp).count
+            let separatorBytes = selected.isEmpty ? 0 : 1
+            let projectedBytes = runningBytes + separatorBytes + opBytes
+
+            if !selected.isEmpty && projectedBytes > byteLimit {
+                break
+            }
+            selected.append(op)
+            wireOps.append(wireOp)
+            runningBytes = projectedBytes
+        }
+
+        var bodyData = try encoder.encode(ShpindexPushRequest(epoch: epoch, ops: wireOps))
+        while bodyData.count > byteLimit && selected.count > 1 {
+            selected.removeLast()
+            wireOps.removeLast()
+            bodyData = try encoder.encode(ShpindexPushRequest(epoch: epoch, ops: wireOps))
+        }
+        return (selected, bodyData)
+    }
+
     @discardableResult
     func pushOutbox(allowRecovery: Bool = true) async throws -> ShpindexPushSummary {
         var summary = ShpindexPushSummary()
-        var ops = try await store.fetchPendingInkOutboxOps()
-        guard !ops.isEmpty else { return summary }
+        var retryDeferredOpIds = Set<UUID>()
+        let encoder = compactEncoder()
 
-        let state = try await store.fetchInkSyncState()
-        let batch = Array(ops.prefix(maxPushBatchSize))
-        let wireOps = batch.map { ShpindexPushOp.from(outboxOp: $0) }
-        let requestBody = ShpindexPushRequest(epoch: state.syncEpoch, ops: wireOps)
-        let bodyData = try compactEncoder().encode(requestBody)
+        while true {
+            let allOps = try await store.fetchPendingInkOutboxOps()
+            let candidateOps = allOps.filter { !retryDeferredOpIds.contains($0.opId) }
+            guard !candidateOps.isEmpty else { return summary }
 
-        let url = try buildURL(path: "/v1/sync/push")
-        let req = ShpindexHTTPRequest(
-            method: "POST",
-            url: url,
-            headers: authHeaders(contentType: "application/json"),
-            body: bodyData
-        )
-        let httpResponse = try await transport.send(req)
+            let state = try await store.fetchInkSyncState()
+            let (batch, bodyData) = try Self.selectPushBatch(
+                from: candidateOps,
+                epoch: state.syncEpoch,
+                maxCount: maxPushBatchSize,
+                maxBytes: maxPushRequestBytes,
+                encoder: encoder
+            )
+            guard !batch.isEmpty else { return summary }
 
-        if httpResponse.statusCode == 410 {
-            let reason = parseCursorExpiredReason(from: httpResponse.body) ?? .epochChanged
-            guard allowRecovery else {
-                throw ShpindexSyncError.recoveryLoopExceeded
+            let url = try buildURL(path: "/v1/sync/push")
+            let req = ShpindexHTTPRequest(
+                method: "POST",
+                url: url,
+                headers: authHeaders(contentType: "application/json"),
+                body: bodyData
+            )
+            let httpResponse = try await transport.send(req)
+
+            if httpResponse.statusCode == 410 {
+                let reason = parseCursorExpiredReason(from: httpResponse.body) ?? .epochChanged
+                guard allowRecovery else {
+                    throw ShpindexSyncError.recoveryLoopExceeded
+                }
+                let switchedTenant = try await recoverFromEpochChanged(storedTenantId: state.tenantId)
+                summary.triggeredEpochRecovery = true
+                summary.triggeredTenantAndEpochRecovery = switchedTenant
+                if reason == .tenantAndEpochChanged {
+                    summary.triggeredTenantAndEpochRecovery = true
+                }
+                // Retry pushing the rebuilt outbox once after recovery.
+                let rebuiltOps = try await store.fetchPendingInkOutboxOps()
+                if !rebuiltOps.isEmpty {
+                    let retrySummary = try await pushOutbox(allowRecovery: false)
+                    summary.appliedCount += retrySummary.appliedCount
+                    summary.mergedCount += retrySummary.mergedCount
+                    summary.conflictAdoptedCount += retrySummary.conflictAdoptedCount
+                    summary.goneDeletedCount += retrySummary.goneDeletedCount
+                    summary.rejectedClearedCount += retrySummary.rejectedClearedCount
+                    summary.retryKeptCount += retrySummary.retryKeptCount
+                }
+                return summary
             }
-            let switchedTenant = try await recoverFromEpochChanged(storedTenantId: state.tenantId)
-            summary.triggeredEpochRecovery = true
-            summary.triggeredTenantAndEpochRecovery = switchedTenant
-            if reason == .tenantAndEpochChanged {
-                summary.triggeredTenantAndEpochRecovery = true
+
+            try validateOKResponse(httpResponse)
+            let decoded: ShpindexPushResponse
+            do {
+                decoded = try JSONDecoder().decode(ShpindexPushResponse.self, from: httpResponse.body)
+            } catch {
+                throw ShpindexSyncError.decodingError(error.localizedDescription)
             }
-            // Retry pushing the rebuilt outbox once after recovery.
-            ops = try await store.fetchPendingInkOutboxOps()
-            if !ops.isEmpty {
-                let retrySummary = try await pushOutbox(allowRecovery: false)
-                summary.appliedCount += retrySummary.appliedCount
-                summary.mergedCount += retrySummary.mergedCount
-                summary.conflictAdoptedCount += retrySummary.conflictAdoptedCount
-                summary.goneDeletedCount += retrySummary.goneDeletedCount
-                summary.rejectedClearedCount += retrySummary.rejectedClearedCount
-                summary.retryKeptCount += retrySummary.retryKeptCount
-            }
-            return summary
-        }
 
-        try validateOKResponse(httpResponse)
-        let decoded: ShpindexPushResponse
-        do {
-            decoded = try JSONDecoder().decode(ShpindexPushResponse.self, from: httpResponse.body)
-        } catch {
-            throw ShpindexSyncError.decodingError(error.localizedDescription)
-        }
+            let opById: [String: InkOutboxOpRecord] = Dictionary(
+                uniqueKeysWithValues: batch.map { ($0.opId.uuidString.lowercased(), $0) }
+            )
+            var progressedCount = 0
 
-        let opById: [String: InkOutboxOpRecord] = Dictionary(
-            uniqueKeysWithValues: batch.map { ($0.opId.uuidString.lowercased(), $0) }
-        )
-
-        for result in decoded.results {
-            guard let opIdString = result.opId?.lowercased(),
-                  let op = opById[opIdString] else {
-                continue
-            }
-            switch result.status {
-            case "applied":
-                try await store.applyPushApplied(
-                    opId: op.opId,
-                    annotationId: op.annotationId,
-                    newRev: result.rev ?? op.baseRev,
-                    resolvedBookId: result.bookId
-                )
-                summary.appliedCount += 1
-
-            case "merged":
-                if let entity = try result.entity?.toInkAnnotationRecord() {
-                    try await store.applyPushAdoptEntity(opId: op.opId, entity: entity)
-                } else {
+            for result in decoded.results {
+                guard let opIdString = result.opId?.lowercased(),
+                      let op = opById[opIdString] else {
+                    continue
+                }
+                switch result.status {
+                case "applied":
                     try await store.applyPushApplied(
                         opId: op.opId,
                         annotationId: op.annotationId,
                         newRev: result.rev ?? op.baseRev,
                         resolvedBookId: result.bookId
                     )
-                }
-                summary.mergedCount += 1
+                    summary.appliedCount += 1
+                    progressedCount += 1
 
-            case "conflict":
-                // §7.3 & §8: for `ink`, conflicts are whole-record — adopt the unchanged server entity.
-                if let entity = try result.entity?.toInkAnnotationRecord() {
-                    try await store.applyPushAdoptEntity(opId: op.opId, entity: entity)
-                } else {
+                case "merged":
+                    if let entity = try result.entity?.toInkAnnotationRecord() {
+                        try await store.applyPushAdoptEntity(opId: op.opId, entity: entity)
+                    } else {
+                        try await store.applyPushApplied(
+                            opId: op.opId,
+                            annotationId: op.annotationId,
+                            newRev: result.rev ?? op.baseRev,
+                            resolvedBookId: result.bookId
+                        )
+                    }
+                    summary.mergedCount += 1
+                    progressedCount += 1
+
+                case "conflict":
+                    // §7.3 & §8: for `ink`, conflicts are whole-record — adopt the unchanged server entity.
+                    if let entity = try result.entity?.toInkAnnotationRecord() {
+                        try await store.applyPushAdoptEntity(opId: op.opId, entity: entity)
+                    } else {
+                        try await store.clearRejectedOutboxOp(opId: op.opId)
+                    }
+                    summary.conflictAdoptedCount += 1
+                    progressedCount += 1
+
+                case "gone":
+                    // §7.3 & §8: target is tombstoned or cross-tenant — delete locally & clear op.
+                    try await store.applyPushGone(opId: op.opId, annotationId: op.annotationId)
+                    summary.goneDeletedCount += 1
+                    progressedCount += 1
+
+                case "rejected":
+                    logger.warning(
+                        "Ink push op \(opIdString, privacy: .public) rejected: \(result.error?.errorCode ?? "unknown", privacy: .public)"
+                    )
                     try await store.clearRejectedOutboxOp(opId: op.opId)
+                    summary.rejectedClearedCount += 1
+                    progressedCount += 1
+
+                case "retry":
+                    // §7.3: keep op in outbox and retry in a later sync pass (e.g. `book_not_found`).
+                    retryDeferredOpIds.insert(op.opId)
+                    summary.retryKeptCount += 1
+                    progressedCount += 1
+
+                default:
+                    logger.warning("Unknown push result status: \(result.status, privacy: .public)")
                 }
-                summary.conflictAdoptedCount += 1
+            }
 
-            case "gone":
-                // §7.3 & §8: target is tombstoned or cross-tenant — delete locally & clear op.
-                try await store.applyPushGone(opId: op.opId, annotationId: op.annotationId)
-                summary.goneDeletedCount += 1
-
-            case "rejected":
-                logger.warning(
-                    "Ink push op \(opIdString, privacy: .public) rejected: \(result.error?.errorCode ?? "unknown", privacy: .public)"
-                )
-                try await store.clearRejectedOutboxOp(opId: op.opId)
-                summary.rejectedClearedCount += 1
-
-            case "retry":
-                // §7.3: keep op in outbox and retry later (e.g. `book_not_found` before upload).
-                summary.retryKeptCount += 1
-
-            default:
-                logger.warning("Unknown push result status: \(result.status, privacy: .public)")
+            // Guard against a malformed server response that drops results for all sent ops.
+            if progressedCount == 0 {
+                return summary
             }
         }
-        return summary
     }
 
     // MARK: - Teammate Feed Pull & Snapshot Replacement (§7.4)

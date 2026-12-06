@@ -63,7 +63,30 @@ final class InkDrawingSession {
     /// Last eraser point during an active drag gesture.
     private var lastEraserPoint: CGPoint?
 
+    /// Tail of the serialized persistence queue so concurrent draw/undo/erase/delete
+    /// calls execute strictly in FIFO order without racing across `await`s.
+    private var persistenceTail: Task<Void, Never>?
+
     private let store: (any InkPersisting)?
+
+    private enum PendingPersistenceOp: Sendable {
+        case upsert(InkAnnotationRecord)
+        case delete(annotationId: UUID, bookFingerprintKey: String, bookId: String, fileSha256: String?)
+    }
+
+    private func enqueuePersistence(
+        _ operation: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        let previous = persistenceTail
+        let task = Task<Void, Error> {
+            await previous?.value
+            try await operation()
+        }
+        persistenceTail = Task<Void, Never> {
+            _ = try? await task.value
+        }
+        try await task.value
+    }
 
     var canUndo: Bool { !undoStack.isEmpty }
 
@@ -147,6 +170,27 @@ final class InkDrawingSession {
         }
     }
 
+    /// Synchronously captures and clears `inProgressPoints` into a simplified `InkStroke`
+    /// before any suspension point so a subsequent stroke starting while persistence is in
+    /// flight is never appended to or cleared by the completed stroke.
+    func consumeInProgressStroke(
+        simplificationEpsilon: Double = 25.0
+    ) throws -> InkStroke? {
+        guard tool == .highlighter, !inProgressPoints.isEmpty else {
+            inProgressPoints = []
+            return nil
+        }
+        let capturedPoints = inProgressPoints
+        inProgressPoints = []
+
+        let simplified = InkStrokeSimplifier.simplify(
+            capturedPoints,
+            epsilon: simplificationEpsilon,
+            maxPoints: InkConstants.maxPointsPerRecord
+        )
+        return try InkStroke(points: simplified)
+    }
+
     /// Finalizes the in-progress stroke: simplifies points, appends to the active
     /// session record (or transparently rolls over to a new record when the
     /// 4000-point / 64 KiB budget would be exceeded or color/page/layout changed),
@@ -160,15 +204,11 @@ final class InkDrawingSession {
         fileSha256: String?,
         simplificationEpsilon: Double = 25.0
     ) async throws -> InkAnnotationRecord? {
-        defer { inProgressPoints = [] }
-        guard tool == .highlighter, !inProgressPoints.isEmpty else { return nil }
-
-        let simplified = InkStrokeSimplifier.simplify(
-            inProgressPoints,
-            epsilon: simplificationEpsilon,
-            maxPoints: InkConstants.maxPointsPerRecord
-        )
-        let newStroke = try InkStroke(points: simplified)
+        guard let newStroke = try consumeInProgressStroke(
+            simplificationEpsilon: simplificationEpsilon
+        ) else {
+            return nil
+        }
         return try await commitStroke(
             newStroke,
             pageAnchor: pageAnchor,
@@ -225,7 +265,9 @@ final class InkDrawingSession {
                     ownAnnotations[idx] = updated
                     undoStack.append(InkUndoEntry(recordId: updated.id, stroke: newStroke))
                     if let store {
-                        _ = try await store.saveLocalInkUpsert(updated)
+                        try await enqueuePersistence {
+                            _ = try await store.saveLocalInkUpsert(updated)
+                        }
                     }
                     return updated
                 }
@@ -258,7 +300,9 @@ final class InkDrawingSession {
         activeSessionRecordId = newRecord.id
         undoStack.append(InkUndoEntry(recordId: newRecord.id, stroke: newStroke))
         if let store {
-            _ = try await store.saveLocalInkUpsert(newRecord)
+            try await enqueuePersistence {
+                _ = try await store.saveLocalInkUpsert(newRecord)
+            }
         }
         return newRecord
     }
@@ -287,12 +331,14 @@ final class InkDrawingSession {
                     activeSessionRecordId = nil
                 }
                 if let store {
-                    _ = try await store.saveLocalInkDelete(
-                        annotationId: record.id,
-                        bookFingerprintKey: record.bookFingerprintKey,
-                        bookId: record.bookId,
-                        fileSha256: record.fileSha256
-                    )
+                    try await enqueuePersistence {
+                        _ = try await store.saveLocalInkDelete(
+                            annotationId: record.id,
+                            bookFingerprintKey: record.bookFingerprintKey,
+                            bookId: record.bookId,
+                            fileSha256: record.fileSha256
+                        )
+                    }
                 }
             } else {
                 let updated = InkAnnotationRecord(
@@ -315,7 +361,9 @@ final class InkDrawingSession {
                 )
                 ownAnnotations[idx] = updated
                 if let store {
-                    _ = try await store.saveLocalInkUpsert(updated)
+                    try await enqueuePersistence {
+                        _ = try await store.saveLocalInkUpsert(updated)
+                    }
                 }
             }
             return true
@@ -371,9 +419,11 @@ final class InkDrawingSession {
     ) async throws -> Bool {
         let visibleIds = Set(visibleOwnRecords.map(\.id))
         var erasedAny = false
+        var pendingOps: [PendingPersistenceOp] = []
         let now = Date()
 
-        // Iterate backward so removals don't shift unvisited indices.
+        // Complete ALL in-memory mutations synchronously (zero awaits while holding
+        // array indices), then persist sequentially through the serialized queue.
         for idx in stride(from: ownAnnotations.count - 1, through: 0, by: -1) {
             let record = ownAnnotations[idx]
             guard visibleIds.contains(record.id) else { continue }
@@ -415,14 +465,12 @@ final class InkDrawingSession {
                 if activeSessionRecordId == record.id {
                     activeSessionRecordId = nil
                 }
-                if let store {
-                    _ = try await store.saveLocalInkDelete(
-                        annotationId: record.id,
-                        bookFingerprintKey: record.bookFingerprintKey,
-                        bookId: record.bookId,
-                        fileSha256: record.fileSha256
-                    )
-                }
+                pendingOps.append(.delete(
+                    annotationId: record.id,
+                    bookFingerprintKey: record.bookFingerprintKey,
+                    bookId: record.bookId,
+                    fileSha256: record.fileSha256
+                ))
             } else {
                 let updated = InkAnnotationRecord(
                     id: record.id,
@@ -443,13 +491,55 @@ final class InkDrawingSession {
                     updatedAt: now
                 )
                 ownAnnotations[idx] = updated
-                if let store {
-                    _ = try await store.saveLocalInkUpsert(updated)
+                pendingOps.append(.upsert(updated))
+            }
+        }
+
+        if let store, !pendingOps.isEmpty {
+            let opsToPersist = pendingOps
+            try await enqueuePersistence {
+                for op in opsToPersist {
+                    switch op {
+                    case .upsert(let record):
+                        _ = try await store.saveLocalInkUpsert(record)
+                    case .delete(let annotationId, let bookFingerprintKey, let bookId, let fileSha256):
+                        _ = try await store.saveLocalInkDelete(
+                            annotationId: annotationId,
+                            bookFingerprintKey: bookFingerprintKey,
+                            bookId: bookId,
+                            fileSha256: fileSha256
+                        )
+                    }
                 }
             }
         }
 
         return erasedAny
+    }
+
+    /// Deletes a specific caller-owned ink annotation by ID (used by the unanchored
+    /// missing-page fallback list). Never touches teammate ink.
+    @discardableResult
+    func deleteOwnAnnotation(id: UUID) async throws -> Bool {
+        guard let idx = ownAnnotations.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        let record = ownAnnotations.remove(at: idx)
+        if activeSessionRecordId == id {
+            activeSessionRecordId = nil
+        }
+        undoStack.removeAll { $0.recordId == id }
+        if let store {
+            try await enqueuePersistence {
+                _ = try await store.saveLocalInkDelete(
+                    annotationId: record.id,
+                    bookFingerprintKey: record.bookFingerprintKey,
+                    bookId: record.bookId,
+                    fileSha256: record.fileSha256
+                )
+            }
+        }
+        return true
     }
 
     // MARK: - Page Partitioning (§6)

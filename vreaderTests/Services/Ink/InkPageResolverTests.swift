@@ -155,4 +155,142 @@ struct InkPageResolverTests {
         #expect(partition.onCurrentPage == [locValid])
         #expect(partition.unanchoredMissingHref == [locMissing])
     }
+
+    // MARK: - Rendered Screen Page Pagination (Finding #2)
+
+    @Test("Finding #2: multiple rendered screen pages inside one publication position do not share ink")
+    func renderedScreenPagesSeparateInkWithinSinglePublicationPosition() throws {
+        // Chapter has ONLY ONE Readium publication position (pos 10 at prog 0.0),
+        // yet renders into 4 distinct screen pages (vw=393, sw=1572).
+        let href = "OEBPS/ch1.xhtml"
+        let renderedMetrics: [String: InkRenderedPageMetrics] = [
+            href: InkRenderedPageMetrics(pageCount: 4, scrollOffsetX: 0, viewportWidth: 393, scrollWidth: 1572)
+        ]
+        let pubPositions: [String: [InkPublicationPosition]] = [
+            href: [InkPublicationPosition(position: 10, progression: 0.0)]
+        ]
+
+        let inkPage0 = try InkAnchorBuilder.makeAnchor(href: href, progression: 0.0, position: 10)
+        let inkPage1 = try InkAnchorBuilder.makeAnchor(href: href, progression: 0.25, position: 10)
+        let inkPage3 = try InkAnchorBuilder.makeAnchor(href: href, progression: 0.75, position: 10)
+        let allInk = [inkPage0, inkPage1, inkPage3]
+
+        // On screen page 0 (prog = 0.0): ONLY inkPage0 is visible.
+        let onPage0 = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: href,
+            locatorProgression: 0.0,
+            locatorPosition: 10,
+            renderedMetricsByHref: renderedMetrics,
+            publicationPositionsByHref: pubPositions
+        )
+        #expect(onPage0.currentPageIndex == 0)
+        let part0 = InkPageResolver.partition(
+            items: allInk, locatorOf: { $0 },
+            currentHref: href, currentPageIndex: onPage0.currentPageIndex,
+            availableHrefs: [href], pagesByHref: onPage0.pagesByHref
+        )
+        #expect(part0.onCurrentPage == [inkPage0])
+
+        // On screen page 1 (prog = 0.25): ONLY inkPage1 is visible (inkPage0 must NOT appear!).
+        let onPage1 = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: href,
+            locatorProgression: 0.25,
+            locatorPosition: 10,
+            renderedMetricsByHref: renderedMetrics,
+            publicationPositionsByHref: pubPositions
+        )
+        #expect(onPage1.currentPageIndex == 1)
+        let part1 = InkPageResolver.partition(
+            items: allInk, locatorOf: { $0 },
+            currentHref: href, currentPageIndex: onPage1.currentPageIndex,
+            availableHrefs: [href], pagesByHref: onPage1.pagesByHref
+        )
+        #expect(part1.onCurrentPage == [inkPage1])
+
+        // On screen page 2 (prog = 0.50): NO ink is visible.
+        let onPage2 = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: href,
+            locatorProgression: 0.50,
+            locatorPosition: 10,
+            renderedMetricsByHref: renderedMetrics,
+            publicationPositionsByHref: pubPositions
+        )
+        #expect(onPage2.currentPageIndex == 2)
+        let part2 = InkPageResolver.partition(
+            items: allInk, locatorOf: { $0 },
+            currentHref: href, currentPageIndex: onPage2.currentPageIndex,
+            availableHrefs: [href], pagesByHref: onPage2.pagesByHref
+        )
+        #expect(part2.onCurrentPage.isEmpty)
+    }
+
+    @Test("Finding #2: rendered page slices stay accurate across rotation and font-size repagination")
+    func renderedScreenPagesUpdateAcrossRotationAndFontChanges() throws {
+        let href = "OEBPS/ch1.xhtml"
+        // Ink authored on page 2 of a 6-page portrait chapter (progression = 2/6 = 0.3333...).
+        let ink = try InkAnchorBuilder.makeAnchor(href: href, progression: 2.0 / 6.0, position: 10)
+
+        // Portrait 18pt: 6 rendered pages -> resolves to page 2.
+        let portrait = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: href,
+            locatorProgression: 2.0 / 6.0,
+            locatorPosition: 10,
+            renderedMetricsByHref: [href: InkRenderedPageMetrics(pageCount: 6, scrollOffsetX: 786, viewportWidth: 393, scrollWidth: 2358)],
+            publicationPositionsByHref: [:]
+        )
+        #expect(portrait.currentPageIndex == 2)
+        #expect(
+            InkPageResolver.resolve(locator: ink, availableHrefs: [href], pagesByHref: portrait.pagesByHref)
+                == .resolved(href: href, pageIndex: 2, fallback: .exactProgression)
+        )
+
+        // Rotated to landscape: 4 rendered pages -> 0.3333 falls in [0.25, 0.50) -> page 1 only.
+        let landscape = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: href,
+            locatorProgression: 0.25,
+            locatorPosition: 10,
+            renderedMetricsByHref: [href: InkRenderedPageMetrics(pageCount: 4, scrollOffsetX: 852, viewportWidth: 852, scrollWidth: 3408)],
+            publicationPositionsByHref: [:]
+        )
+        #expect(landscape.currentPageIndex == 1)
+        #expect(
+            InkPageResolver.resolve(locator: ink, availableHrefs: [href], pagesByHref: landscape.pagesByHref)
+                == .resolved(href: href, pageIndex: 1, fallback: .exactProgression)
+        )
+
+        // Larger font size: 10 rendered pages -> 0.3333 falls in [0.30, 0.40) -> page 3 only.
+        let largeFont = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: href,
+            locatorProgression: 0.30,
+            locatorPosition: 10,
+            renderedMetricsByHref: [href: InkRenderedPageMetrics(pageCount: 10, scrollOffsetX: 1179, viewportWidth: 393, scrollWidth: 3930)],
+            publicationPositionsByHref: [:]
+        )
+        #expect(largeFont.currentPageIndex == 3)
+        #expect(
+            InkPageResolver.resolve(locator: ink, availableHrefs: [href], pagesByHref: largeFont.pagesByHref)
+                == .resolved(href: href, pageIndex: 3, fallback: .exactProgression)
+        )
+    }
+
+    @Test("Finding #2: subpixel scrollWidth rounding matches Readium scrollX/scrollWidth without boundary drift")
+    func subpixelScrollWidthBoundaryPrecisionAndJSDecoding() throws {
+        // scrollWidth is 1px wider than 6 * 393 = 2358 -> Readium reports page 1 progression = 393/2359 < 1/6!
+        let metricsPlus1 = try #require(InkRenderedPageMetrics.decode(from: [6, 393, 393, 2359]))
+        #expect(metricsPlus1.pageCount == 6)
+        #expect(InkRenderedPagePagination.currentPageIndex(locatorProgression: 393.0 / 2359.0, metrics: metricsPlus1) == 1)
+        #expect(InkRenderedPagePagination.currentPageIndex(locatorProgression: 1965.0 / 2359.0, metrics: metricsPlus1) == 5)
+
+        // scrollWidth is 1px narrower than 6 * 393 = 2358 -> last page maxScroll = 2357 - 393 = 1964.
+        let metricsMinus1 = try #require(InkRenderedPageMetrics.decode(from: [6, 1964, 393, 2357]))
+        #expect(InkRenderedPagePagination.currentPageIndex(locatorProgression: 1964.0 / 2357.0, metrics: metricsMinus1) == 5)
+        // Nil progression falls back cleanly to scrollOffsetX / scrollWidth.
+        #expect(InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: metricsMinus1) == 5)
+
+        // Invalid JS payloads are rejected cleanly.
+        #expect(InkRenderedPageMetrics.decode(from: nil) == nil)
+        #expect(InkRenderedPageMetrics.decode(from: [6, 0, 0, 2358]) == nil)
+        #expect(InkRenderedPageMetrics.decode(from: [true, 0, 393, 2358]) == nil)
+        #expect(InkRenderedPageMetrics.decode(from: [6, Double.nan, 393, 2358]) == nil)
+    }
 }

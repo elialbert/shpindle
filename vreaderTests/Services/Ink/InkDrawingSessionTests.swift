@@ -9,6 +9,103 @@ import Testing
 import UIKit
 @testable import vreader
 
+/// Controllable suspending `InkPersisting` stub used to test actor reentrancy
+/// and persistence ordering without relying on `Task.sleep` (findings #1 and #7).
+private actor SuspendingInkStore: InkPersisting {
+    enum Event: Equatable, Sendable {
+        case upsertStart(UUID)
+        case upsertEnd(UUID)
+        case deleteStart(UUID)
+        case deleteEnd(UUID)
+    }
+
+    private(set) var events: [Event] = []
+    private var activeCallCount = 0
+    private(set) var maxConcurrentCalls = 0
+    private var pauseNextCall = false
+    private var enteredContinuation: CheckedContinuation<Void, Never>?
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    func armPauseOnNextPersistenceCall() {
+        pauseNextCall = true
+    }
+
+    func waitUntilPausedCallEntered() async {
+        if releaseContinuation != nil { return }
+        await withCheckedContinuation { cont in
+            enteredContinuation = cont
+        }
+    }
+
+    func releasePausedCall() {
+        releaseContinuation?.resume()
+        releaseContinuation = nil
+    }
+
+    private func suspendIfArmed() async {
+        guard pauseNextCall else { return }
+        pauseNextCall = false
+        await withCheckedContinuation { cont in
+            releaseContinuation = cont
+            enteredContinuation?.resume()
+            enteredContinuation = nil
+        }
+    }
+
+    func saveLocalInkUpsert(_ record: InkAnnotationRecord) async throws -> InkOutboxOpRecord {
+        activeCallCount += 1
+        maxConcurrentCalls = max(maxConcurrentCalls, activeCallCount)
+        events.append(.upsertStart(record.id))
+        await suspendIfArmed()
+        events.append(.upsertEnd(record.id))
+        activeCallCount -= 1
+        return InkOutboxOpRecord(
+            opId: UUID(), annotationId: record.id, bookId: record.bookId,
+            bookFingerprintKey: record.bookFingerprintKey, fileSha256: record.fileSha256,
+            action: .upsert, baseRev: record.rev, payload: nil, createdAt: Date(), sequence: 1
+        )
+    }
+
+    func saveLocalInkDelete(
+        annotationId: UUID, bookFingerprintKey: String, bookId: String?, fileSha256: String?
+    ) async throws -> InkOutboxOpRecord? {
+        activeCallCount += 1
+        maxConcurrentCalls = max(maxConcurrentCalls, activeCallCount)
+        events.append(.deleteStart(annotationId))
+        await suspendIfArmed()
+        events.append(.deleteEnd(annotationId))
+        activeCallCount -= 1
+        return InkOutboxOpRecord(
+            opId: UUID(), annotationId: annotationId, bookId: bookId,
+            bookFingerprintKey: bookFingerprintKey, fileSha256: fileSha256,
+            action: .delete, baseRev: 0, payload: nil, createdAt: Date(), sequence: 1
+        )
+    }
+
+    func fetchLiveInkAnnotations(bookFingerprintKey: String, bookId: String?, fileSha256: String?) async throws -> [InkAnnotationRecord] { [] }
+    func fetchAllInkAnnotations(includeDeleted: Bool) async throws -> [InkAnnotationRecord] { [] }
+    func fetchInkAnnotation(id: UUID) async throws -> InkAnnotationRecord? { nil }
+    func fetchTeammateInkAnnotations(bookFingerprintKey: String?, bookId: String?, fileSha256: String?) async throws -> [TeammateInkAnnotationRecord] { [] }
+    func fetchAllTeammateInkAnnotations() async throws -> [TeammateInkAnnotationRecord] { [] }
+    func fetchPendingInkOutboxOps() async throws -> [InkOutboxOpRecord] { [] }
+    func fetchInkSyncState() async throws -> InkSyncCursorState {
+        InkSyncCursorState(syncCursor: nil, syncEpoch: nil, tenantId: nil, teamCursor: nil, headRev: 0, teamHeadRev: 0)
+    }
+    func fetchSyncedBooks() async throws -> [ShpindexBookRecord] { [] }
+    func upsertSyncedBooks(_ books: [ShpindexBookRecord]) async throws {}
+    func applyPushApplied(opId: UUID, annotationId: UUID, newRev: Int64, resolvedBookId: String?) async throws {}
+    func applyPushAdoptEntity(opId: UUID, entity: InkAnnotationRecord) async throws {}
+    func applyPushGone(opId: UUID, annotationId: UUID) async throws {}
+    func clearRejectedOutboxOp(opId: UUID) async throws {}
+    func applyIncrementalSyncPull(_ batch: InkPullChangeBatch) async throws {}
+    func applyIncrementalTeamPull(_ batch: TeamInkChangeBatch) async throws {}
+    func replaceTeammateInkSnapshot(records: [TeammateInkAnnotationRecord], cursor: String, headRev: Int64) async throws {}
+    func applyPrunedSnapshotResync(_ batch: InkPullChangeBatch) async throws {}
+    func applyEpochChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {}
+    func applyTenantChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {}
+    func applyTenantAndEpochChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {}
+}
+
 @Suite("Ink drawing session, undo, eraser, and gesture gating (task 0023)")
 struct InkDrawingSessionTests {
 
@@ -272,5 +369,194 @@ struct InkDrawingSessionTests {
         coordinator.setDrawModeActive(false)
         #expect(!coordinator.isDrawModeActive)
         #expect(dummyPan.isEnabled == true)
+    }
+
+    // MARK: - Review Finding Regressions (#1, #7, #10)
+
+    @Test("Finding #1: concurrent erase calls never trap across awaits and serialize persistence")
+    @MainActor
+    func concurrentEraseDoesNotCrashAndSerializesPersistence() async throws {
+        let store = SuspendingInkStore()
+        let session = InkDrawingSession(store: store)
+        session.beginDrawModeSession()
+
+        let anchor = try sampleAnchor()
+        let layout = try InkLayout(aspectRatio: 1.0, fontSize: 18.0)
+        let box = CGSize(width: 200, height: 200)
+
+        // Create two separate records (via color switch) at y=5000 (100px) and y=2000 (40px).
+        let s1 = try InkStroke(flatCoordinates: [0, 5000, 10_000, 5000])
+        let r1 = try await session.commitStroke(
+            s1, pageAnchor: anchor, layout: layout,
+            bookId: "book-1", bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa"
+        )
+        session.selectColor(.green)
+        let s2 = try InkStroke(flatCoordinates: [0, 2000, 10_000, 2000])
+        let r2 = try await session.commitStroke(
+            s2, pageAnchor: anchor, layout: layout,
+            bookId: "book-1", bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa"
+        )
+        let snapshotVisible = session.ownAnnotations
+        #expect(snapshotVisible.count == 2)
+
+        // Arm a suspension on the first erase's persistence write, then launch a
+        // second overlapping erase before the first completes.
+        await store.armPauseOnNextPersistenceCall()
+        let erase1 = Task { @MainActor in
+            try await session.erase(
+                segmentFrom: CGPoint(x: 100, y: 35),
+                to: CGPoint(x: 100, y: 105),
+                contentBoxSize: box,
+                visibleOwnRecords: snapshotVisible,
+                extraTolerancePx: 4.0
+            )
+        }
+        await store.waitUntilPausedCallEntered()
+
+        // While erase1 is suspended inside persistence, erase2 arrives with the stale
+        // visible snapshot — must not trap on out-of-bounds indices or double-delete!
+        let erase2 = Task { @MainActor in
+            try await session.erase(
+                segmentFrom: CGPoint(x: 100, y: 35),
+                to: CGPoint(x: 100, y: 105),
+                contentBoxSize: box,
+                visibleOwnRecords: snapshotVisible,
+                extraTolerancePx: 4.0
+            )
+        }
+        await store.releasePausedCall()
+
+        let hit1 = try await erase1.value
+        let hit2 = try await erase2.value
+        #expect(hit1)
+        #expect(!hit2)
+        #expect(session.ownAnnotations.isEmpty)
+
+        // Persistence calls must have been strictly serialized (max concurrency == 1),
+        // and each record deleted exactly once.
+        #expect(await store.maxConcurrentCalls == 1)
+        let deleteStarts = await store.events.compactMap { event -> UUID? in
+            if case .deleteStart(let id) = event { return id }
+            return nil
+        }
+        #expect(Set(deleteStarts) == Set([r1.id, r2.id]))
+        #expect(deleteStarts.count == 2)
+    }
+
+    @Test("Finding #7: finishing one stroke captures & clears before first await so next stroke is preserved")
+    @MainActor
+    func finishStrokeClearsBeforeAwaitPreservingNextStroke() async throws {
+        let store = SuspendingInkStore()
+        let session = InkDrawingSession(store: store)
+        session.beginDrawModeSession()
+
+        let anchor = try sampleAnchor()
+        let layout = try InkLayout(aspectRatio: 1.0, fontSize: 18.0)
+        let box = CGSize(width: 200, height: 200)
+
+        // Draw stroke 1.
+        session.beginStroke(at: CGPoint(x: 20, y: 20), contentBoxSize: box)
+        session.continueStroke(to: CGPoint(x: 100, y: 20), contentBoxSize: box)
+
+        await store.armPauseOnNextPersistenceCall()
+        let finishFirst = Task { @MainActor in
+            try await session.finishStroke(
+                pageAnchor: anchor, layout: layout,
+                bookId: "book-1", bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa"
+            )
+        }
+        await store.waitUntilPausedCallEntered()
+
+        // inProgressPoints MUST already be cleared before persistence finishes!
+        #expect(session.inProgressPoints.isEmpty)
+
+        // Start stroke 2 while stroke 1 is still awaiting persistence.
+        session.beginStroke(at: CGPoint(x: 40, y: 160), contentBoxSize: box)
+        session.continueStroke(to: CGPoint(x: 160, y: 160), contentBoxSize: box)
+        let expectedSecondPoints = session.inProgressPoints
+        #expect(expectedSecondPoints.count == 2)
+
+        // Complete stroke 1's persistence — stroke 2's inProgressPoints must remain intact!
+        await store.releasePausedCall()
+        let firstRecord = try await finishFirst.value
+        #expect(firstRecord?.strokes.count == 1)
+        #expect(session.inProgressPoints == expectedSecondPoints)
+
+        // Now finish stroke 2 and confirm both strokes are saved cleanly and distinctly.
+        let secondRecord = try await session.finishStroke(
+            pageAnchor: anchor, layout: layout,
+            bookId: "book-1", bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa"
+        )
+        #expect(secondRecord?.strokes.count == 2)
+        #expect(session.inProgressPoints.isEmpty)
+        #expect(secondRecord?.strokes[0].points.first?.y == 1000) // 20/200 * 10000
+        #expect(secondRecord?.strokes[1].points.first?.y == 8000) // 160/200 * 10000
+    }
+
+    @Test("Finding #10: unanchored missing-href ink is surfaced in toolbar banner and deletable without touching teammate ink")
+    @MainActor
+    func unanchoredMissingHrefFallbackAndDeletion() async throws {
+        let persistence = try makePersistence()
+        let session = InkDrawingSession(store: persistence)
+        session.beginDrawModeSession()
+
+        let missingAnchor = try InkAnchorBuilder.makeAnchor(href: "OEBPS/removed-chapter.xhtml", progression: 0.4)
+        let validAnchor = try InkAnchorBuilder.makeAnchor(href: "OEBPS/ch1.xhtml", progression: 0.1)
+        let layout = try InkLayout(aspectRatio: 0.65, fontSize: 18.0)
+
+        let unanchored = try await session.commitStroke(
+            try InkStroke(flatCoordinates: [1000, 1000, 2000, 1000]),
+            pageAnchor: missingAnchor, layout: layout,
+            bookId: "book-1", bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa"
+        )
+        let anchored = try await session.commitStroke(
+            try InkStroke(flatCoordinates: [3000, 3000, 4000, 3000]),
+            pageAnchor: validAnchor, layout: layout,
+            bookId: "book-1", bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa"
+        )
+        let teammate = TeammateInkAnnotationRecord(
+            userId: "mate-1", annotationId: UUID(), bookId: "book-1",
+            bookFingerprintKey: "epub:aaa:100", fileSha256: "aaa",
+            locator: missingAnchor, color: "blue", opacity: 0.35, width: 0.03,
+            strokes: [try InkStroke(flatCoordinates: [500, 500, 900, 500])],
+            layout: layout, rev: 10, clientCreatedAt: nil, createdAt: nil, updatedAt: nil
+        )
+        session.teammateAnnotations = [teammate]
+
+        let pages = ["OEBPS/ch1.xhtml": InkChapterPageSlice.uniformSlices(pageCount: 2)]
+        let before = session.visibleInk(
+            currentHref: "OEBPS/ch1.xhtml",
+            currentPageIndex: 0,
+            availableHrefs: ["OEBPS/ch1.xhtml"],
+            pagesByHref: pages
+        )
+        #expect(before.own.map(\.id) == [anchored.id])
+        #expect(before.unanchoredOwn.map(\.id) == [unanchored.id])
+
+        // Verify toolbar banner copy for 0, 1, and multiple unanchored drawings.
+        #expect(InkDrawToolbarView.unanchoredBannerLabel(count: 0) == nil)
+        #expect(InkDrawToolbarView.unanchoredBannerLabel(count: 1) == "1 drawing on missing page")
+        #expect(InkDrawToolbarView.unanchoredBannerLabel(count: 3) == "3 drawings on missing pages")
+
+        // Delete the unanchored drawing through the session fallback action.
+        let deleted = try await session.deleteOwnAnnotation(id: unanchored.id)
+        #expect(deleted)
+        #expect((try await session.deleteOwnAnnotation(id: unanchored.id)) == false)
+
+        let after = session.visibleInk(
+            currentHref: "OEBPS/ch1.xhtml",
+            currentPageIndex: 0,
+            availableHrefs: ["OEBPS/ch1.xhtml"],
+            pagesByHref: pages
+        )
+        #expect(after.unanchoredOwn.isEmpty)
+        #expect(after.own.map(\.id) == [anchored.id])
+        #expect(session.teammateAnnotations == [teammate])
+
+        let stored = try await persistence.fetchInkAnnotation(id: unanchored.id)
+        #expect(stored?.deleted == true)
+        let outbox = try await persistence.fetchPendingInkOutboxOps()
+        #expect(outbox.last?.action == .delete)
+        #expect(outbox.last?.annotationId == unanchored.id)
     }
 }

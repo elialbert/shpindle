@@ -35,6 +35,11 @@ final class ReadiumReaderCoordinator: NSObject {
     var pageTurnPanSign: CGFloat = -1
     /// Task 0023: when true, disables page-turn taps, swipes, text selection, and link taps.
     var isDrawModeActive = false
+    /// Task 0023: rendered screen-page measurement state for §6 ink page resolution.
+    var lastRenderedHref: String?
+    var inkPaginationGeneration = 0
+    var inkPaginationTask: Task<Void, Never>?
+    var onRenderedPaginationChange: (@MainActor @Sendable (String, InkRenderedPageMetrics) -> Void)?
 
     /// WI-7 photo/custom-background compositing: when true, `setupUserScripts`
     /// injects a transparent-`:root` style into each spine WebView so the
@@ -101,6 +106,7 @@ final class ReadiumReaderCoordinator: NSObject {
         fingerprintKey: String,
         readerToken: UUID,
         onLocationChange: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)? = nil,
+        onRenderedPaginationChange: (@MainActor @Sendable (String, InkRenderedPageMetrics) -> Void)? = nil,
         // WI-8 (new-highlight): the host's selection sink — surfaces the designed
         // color-picker popover and creates a highlight on color tap. nil for a
         // non-highlight call site (DebugBridge eval seam construction).
@@ -117,6 +123,7 @@ final class ReadiumReaderCoordinator: NSObject {
         self.fingerprintKey = fingerprintKey
         self.readerToken = readerToken
         self.onLocationChange = onLocationChange
+        self.onRenderedPaginationChange = onRenderedPaginationChange
         self.onSelection = onSelection
         self.highlightAdapter = highlightAdapter
         self.navCommander = navCommander
@@ -144,6 +151,9 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)
         }
+        navCommander?.onRefreshInkPagination = { [weak self] in
+            self?.measureRenderedPagination(delay: 200_000_000)
+        }
     }
 
     /// High (bug #252 lesson): host-teardown hook called from the
@@ -165,6 +175,11 @@ final class ReadiumReaderCoordinator: NSObject {
 
     func detach() {
         resetLineFit()
+        inkPaginationTask?.cancel()
+        inkPaginationTask = nil
+        inkPaginationGeneration += 1
+        lastRenderedHref = nil
+        onRenderedPaginationChange = nil
         if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
         rotationObserver = nil
         #if DEBUG
@@ -261,6 +276,10 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // WI-6: forward the reported locator to the host VM's debounced save so
         // the reading position persists as the user navigates/scrolls.
         onLocationChange?(locator)
+        // Task 0023: measure the actual rendered screen-page count of the active spine.
+        let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
+        lastRenderedHref = normalizedHref
+        measureRenderedPagination(forHref: normalizedHref, delay: 0)
         // WI-7 (Gate-4 round-3): a spread just rendered — assert the AUTHORITATIVE
         // transparency state into its `localStorage` + style. This makes a fresh
         // navigator open correct even when a prior session left stale storage for

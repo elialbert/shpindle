@@ -247,7 +247,7 @@ struct ReaderContainerView: View {
                 annotationsRoute = AnnotationsSheetRoute.route(forChromeButton: .notes)
             },
             onDisplay: { showSettings = true },
-            onDraw: { toggleDrawMode() }
+            onDraw: supportsInkDrawing ? { toggleDrawMode() } : nil
         )
         // Feature #60 WI-6c: the More-menu popover posts the five
         // `.readerMore*` notifications; each maps 1:1 from a
@@ -745,9 +745,37 @@ struct ReaderContainerView: View {
         }
     }
 
+    /// Task 0023 (finding #9): ink drawing is only supported by the Readium EPUB engine.
+    nonisolated static func supportsInkDrawing(
+        format: BookFormat,
+        readiumFlagEnabled: Bool
+    ) -> Bool {
+        let engine = ReaderEngine.resolve(format: format)
+        if engine == .epubReadium {
+            return true
+        }
+        if engine == .epubWKWebView {
+            return ReaderEngine.routeEPUB(readiumFlagEnabled: readiumFlagEnabled) == .epubReadium
+        }
+        return false
+    }
+
+    /// Whether the currently open book's reader engine supports ink drawing.
+    var supportsInkDrawing: Bool {
+        Self.supportsInkDrawing(
+            format: resolvedFingerprintFormat,
+            readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
+        )
+    }
+
     /// Task 0023: entering draw mode dismisses settings/chrome overlays so the
     /// page stays unobstructed; exiting restores normal reader interaction.
+    /// No-ops on engines that do not mount the ink drawing toolbar/overlay.
     private func toggleDrawMode() {
+        guard supportsInkDrawing else {
+            isDrawModeActive = false
+            return
+        }
         withAnimation(.easeInOut(duration: 0.2)) {
             isDrawModeActive.toggle()
             if isDrawModeActive {

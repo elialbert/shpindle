@@ -67,6 +67,10 @@ extension ReadiumEPUBHost {
                                 selectedColor: session.selectedColor,
                                 tool: session.tool,
                                 canUndo: session.canUndo,
+                                unanchoredCount: visible.unanchoredOwn.count,
+                                onShowUnanchored: {
+                                    showUnanchoredInkSheet = true
+                                },
                                 onSelectColor: { session.selectColor($0) },
                                 onUndo: {
                                     Task { @MainActor in
@@ -79,6 +83,7 @@ extension ReadiumEPUBHost {
                                 },
                                 onToggleEraser: { session.toggleEraser() },
                                 onDone: {
+                                    showUnanchoredInkSheet = false
                                     session.endDrawModeSession()
                                     onExitDrawMode?()
                                 }
@@ -87,6 +92,28 @@ extension ReadiumEPUBHost {
                         }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                }
+                .onChange(of: proxy.size) { _, _ in
+                    invalidateRenderedInkPagination()
+                }
+                .sheet(isPresented: $showUnanchoredInkSheet) {
+                    let currentVisible = visibleInkForCurrentPage(
+                        session: session,
+                        publication: publication
+                    )
+                    InkUnanchoredListSheet(
+                        records: currentVisible.unanchoredOwn,
+                        onDelete: { annotationId in
+                            Task { @MainActor in
+                                do {
+                                    _ = try await session.deleteOwnAnnotation(id: annotationId)
+                                } catch {
+                                    Self.inkHostLogger.error("Failed to delete unanchored ink: \(error.localizedDescription, privacy: .public)")
+                                }
+                            }
+                        },
+                        onDismiss: { showUnanchoredInkSheet = false }
+                    )
                 }
             }
             .allowsHitTesting(isDrawModeActive)
@@ -116,7 +143,16 @@ extension ReadiumEPUBHost {
         )
     }
 
-    /// Resolves caller & teammate ink annotations visible on the current Readium page.
+    /// Invalidates cached rendered page counts across all chapters when layout
+    /// changes (rotation, viewport resize, font/typography change) and schedules
+    /// a fresh measurement of the active spine WebView.
+    func invalidateRenderedInkPagination() {
+        inkRenderedPaginationByHref = [:]
+        navCommander.onRefreshInkPagination?()
+    }
+
+    /// Resolves caller & teammate ink annotations visible on the current Readium
+    /// rendered screen page (never treating publication positions as screen pages).
     func visibleInkForCurrentPage(
         session: InkDrawingSession,
         publication: ReadiumShared.Publication
@@ -130,38 +166,24 @@ extension ReadiumEPUBHost {
         }
         let currentHref = InkAnchorBuilder.normalizeHref(currentLocator.href.string)
         let availableHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
-        let slices = inkPagesByHref[currentHref] ?? [
-            InkChapterPageSlice(
-                pageIndex: 0,
-                startProgression: 0.0,
-                endProgression: 1.0,
-                positions: currentLocator.locations.position.map { $0...$0 }
-            )
-        ]
-        var pagesMap = inkPagesByHref
-        pagesMap[currentHref] = slices
-
-        let currentPageIndex: Int
-        if let anchor = try? InkAnchorBuilder.makeAnchor(from: currentLocator),
-           case .resolved(_, let idx, _) = InkPageResolver.resolve(
-               locator: anchor,
-               availableHrefs: availableHrefs,
-               pagesByHref: pagesMap
-           ) {
-            currentPageIndex = idx
-        } else {
-            currentPageIndex = 0
-        }
+        let resolved = InkRenderedPagePagination.resolveCurrentPageAndSlices(
+            currentHref: currentHref,
+            locatorProgression: currentLocator.locations.progression,
+            locatorPosition: currentLocator.locations.position,
+            renderedMetricsByHref: inkRenderedPaginationByHref,
+            publicationPositionsByHref: inkPublicationPositionsByHref
+        )
 
         return session.visibleInk(
             currentHref: currentHref,
-            currentPageIndex: currentPageIndex,
+            currentPageIndex: resolved.currentPageIndex,
             availableHrefs: availableHrefs,
-            pagesByHref: pagesMap
+            pagesByHref: resolved.pagesByHref
         )
     }
 
-    /// Loads caller + teammate ink annotations and seeds per-href page slices from Readium positions.
+    /// Loads caller + teammate ink annotations and seeds publication position metadata
+    /// (used only to attach position ranges onto actual rendered screen-page slices).
     func loadInkForOpenPublication(_ publication: ReadiumShared.Publication) async {
         let persistence = PersistenceActor(modelContainer: modelContainer)
         let session = inkSession ?? InkDrawingSession(store: persistence)
@@ -176,35 +198,28 @@ extension ReadiumEPUBHost {
             Self.inkHostLogger.error("Failed to load ink annotations: \(error.localizedDescription, privacy: .public)")
         }
 
-        // Build per-href page slices from Readium's publication position list for §6 resolution.
+        // Capture publication positions as metadata only (for §6 position disambiguation/fallback).
+        // Actual page boundaries come from live rendered WebView metrics in `inkRenderedPaginationByHref`.
         let positionsByOrder = await publication.positionsByReadingOrder()
         if case .success(let groups) = positionsByOrder {
-            var map: [String: [InkChapterPageSlice]] = [:]
+            var map: [String: [InkPublicationPosition]] = [:]
             for group in groups where !group.isEmpty {
                 let href = InkAnchorBuilder.normalizeHref(group[0].href.string)
                 let count = group.count
-                var slices: [InkChapterPageSlice] = []
-                slices.reserveCapacity(count)
+                var items: [InkPublicationPosition] = []
+                items.reserveCapacity(count)
                 for (index, locator) in group.enumerated() {
-                    let start = locator.locations.progression ?? (Double(index) / Double(count))
-                    let end: Double
-                    if index + 1 < count, let nextProg = group[index + 1].locations.progression {
-                        end = nextProg
-                    } else {
-                        end = 1.0
-                    }
-                    let posRange = locator.locations.position.map { $0...$0 }
-                    slices.append(InkChapterPageSlice(
-                        pageIndex: index,
-                        startProgression: start,
-                        endProgression: max(start, end),
-                        positions: posRange
-                    ))
+                    guard let pos = locator.locations.position, pos >= 1 else { continue }
+                    let prog = locator.locations.progression ?? (Double(index) / Double(count))
+                    items.append(InkPublicationPosition(position: pos, progression: prog))
                 }
-                map[href] = slices
+                if !items.isEmpty {
+                    map[href] = items
+                }
             }
-            inkPagesByHref = map
+            inkPublicationPositionsByHref = map
         }
+        navCommander.onRefreshInkPagination?()
     }
 
     func reloadInkAnnotations() async {
@@ -261,6 +276,17 @@ extension ReadiumEPUBHost {
                 session.inProgressPoints = []
                 return
             }
+            // Capture and clear the completed stroke synchronously BEFORE launching
+            // async persistence so a rapidly started next stroke is never merged or cleared.
+            let capturedStroke: InkStroke?
+            do {
+                capturedStroke = try session.consumeInProgressStroke()
+            } catch {
+                Self.inkHostLogger.error("Ink stroke capture failed: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            guard let newStroke = capturedStroke else { return }
+
             let calibratedPt = Double(settingsStore.calibrator.calibratedSize(
                 forUnified: settingsStore.typography.fontSize,
                 target: .epub
@@ -279,7 +305,8 @@ extension ReadiumEPUBHost {
                         fontSize: clampedFont,
                         layoutId: InkConstants.readiumLayoutId
                     )
-                    _ = try await session.finishStroke(
+                    _ = try await session.commitStroke(
+                        newStroke,
                         pageAnchor: anchor,
                         layout: layout,
                         bookId: fingerprint.canonicalKey,

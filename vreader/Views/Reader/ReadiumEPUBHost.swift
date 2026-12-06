@@ -163,7 +163,9 @@ struct ReadiumEPUBHost: View {
     // MARK: - Task 0023: translucent highlighter ink state
 
     @State var inkSession: InkDrawingSession?
-    @State var inkPagesByHref: [String: [InkChapterPageSlice]] = [:]
+    @State var inkRenderedPaginationByHref: [String: InkRenderedPageMetrics] = [:]
+    @State var inkPublicationPositionsByHref: [String: [InkPublicationPosition]] = [:]
+    @State var showUnanchoredInkSheet = false
 
     var body: some View {
         // WI-7: compose the decorative background BEHIND the navigator, mirroring
@@ -221,6 +223,9 @@ struct ReadiumEPUBHost: View {
             } else {
                 inkSession?.endDrawModeSession()
             }
+        }
+        .onChange(of: settingsStore.typography) { _, _ in
+            invalidateRenderedInkPagination()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
             Task { @MainActor in

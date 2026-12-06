@@ -51,4 +51,26 @@ struct ReaderBottomChromeTests {
             #expect(raw.hasPrefix("vreader."))
         }
     }
+
+    @Test("Finding #9: Draw button is only visible when the active engine supports ink drawing")
+    func drawButtonGatedByEngineSupport() {
+        #expect(
+            ReaderBottomChrome.visibleButtons(supportsInkDrawing: true)
+                == [.contents, .notes, .draw, .display]
+        )
+        #expect(
+            ReaderBottomChrome.visibleButtons(supportsInkDrawing: false)
+                == [.contents, .notes, .display]
+        )
+    }
+
+    @Test("Finding #9: Only the Readium EPUB engine enables ink drawing")
+    func inkDrawingOnlyEnabledForReadiumEPUBEngine() {
+        #expect(ReaderContainerView.supportsInkDrawing(format: .epub, readiumFlagEnabled: true) == true)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .epub, readiumFlagEnabled: false) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .txt, readiumFlagEnabled: true) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .md, readiumFlagEnabled: true) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .pdf, readiumFlagEnabled: true) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .azw3, readiumFlagEnabled: true) == false)
+    }
 }

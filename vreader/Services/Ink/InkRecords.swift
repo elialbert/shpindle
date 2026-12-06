@@ -21,10 +21,52 @@ struct InkAnnotationRecord: Equatable, Hashable, Sendable, Identifiable {
     let layout: InkLayout
     let clientData: Data?
     let rev: Int64
+    let serverBaselineRev: Int64
+    let serverBaselineDeleted: Bool
     let deleted: Bool
     let clientCreatedAt: Date
     let createdAt: Date
     let updatedAt: Date
+
+    init(
+        id: UUID,
+        bookId: String,
+        bookFingerprintKey: String,
+        fileSha256: String?,
+        locator: InkLocator,
+        color: String,
+        opacity: Double,
+        width: Double,
+        strokes: [InkStroke],
+        layout: InkLayout,
+        clientData: Data?,
+        rev: Int64,
+        serverBaselineRev: Int64? = nil,
+        serverBaselineDeleted: Bool = false,
+        deleted: Bool,
+        clientCreatedAt: Date,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.bookId = bookId
+        self.bookFingerprintKey = bookFingerprintKey
+        self.fileSha256 = fileSha256
+        self.locator = locator
+        self.color = color
+        self.opacity = opacity
+        self.width = width
+        self.strokes = strokes
+        self.layout = layout
+        self.clientData = clientData
+        self.rev = rev
+        self.serverBaselineRev = serverBaselineRev ?? rev
+        self.serverBaselineDeleted = serverBaselineDeleted
+        self.deleted = deleted
+        self.clientCreatedAt = clientCreatedAt
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
 
     var totalPoints: Int {
         InkPayloadValidator.totalPoints(in: strokes)

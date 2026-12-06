@@ -40,6 +40,11 @@ final class InkAnnotation {
     var clientData: Data?
     /// Server revision (`0` if never synced).
     var rev: Int64
+    /// Highest server revision observed from pulls/snapshots/push results, tracked
+    /// separately from local pending edits so echoes never clobber unsynced local state.
+    var serverBaselineRev: Int64 = 0
+    /// Whether the latest observed server baseline is a tombstone.
+    var serverBaselineDeleted: Bool = false
     /// Local tombstone flag (`true` once deleted).
     var deleted: Bool
     var clientCreatedAt: Date
@@ -59,6 +64,8 @@ final class InkAnnotation {
         layoutData: Data,
         clientData: Data? = nil,
         rev: Int64 = 0,
+        serverBaselineRev: Int64? = nil,
+        serverBaselineDeleted: Bool = false,
         deleted: Bool = false,
         clientCreatedAt: Date = Date(),
         createdAt: Date = Date(),
@@ -76,6 +83,8 @@ final class InkAnnotation {
         self.layoutData = layoutData
         self.clientData = clientData
         self.rev = rev
+        self.serverBaselineRev = serverBaselineRev ?? rev
+        self.serverBaselineDeleted = serverBaselineDeleted
         self.deleted = deleted
         self.clientCreatedAt = clientCreatedAt
         self.createdAt = createdAt
