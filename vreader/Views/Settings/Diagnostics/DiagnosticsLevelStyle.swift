@@ -119,6 +119,7 @@ enum DiagnosticsDayGrouper {
 
         let dateLabelFormatter = DateFormatter()
         dateLabelFormatter.calendar = calendar
+        dateLabelFormatter.timeZone = calendar.timeZone  // else labels use the device zone
         dateLabelFormatter.locale = calendar.locale ?? Locale.current
         dateLabelFormatter.dateFormat = "d MMMM"
 

@@ -36,12 +36,24 @@ final class RealDebugBridgeContextTests: XCTestCase {
         try FileManager.default.createDirectory(at: sandboxDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: fixtureBundleDir, withIntermediateDirectories: true)
 
-        importer = BookImporter(persistence: persistence, sandboxBooksDirectory: sandboxDir)
+        // Standalone flags: the shared ones persist in UserDefaults.standard,
+        // so a leftover override would change what these tests import.
+        importer = makeImporter(kindleConvertOnImport: true)
 
         // Unique UserDefaults suite per test so theme tests don't pollute global state
         // or each other.
         defaultsSuiteName = "DebugBridgeTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: defaultsSuiteName)
+    }
+
+    private func makeImporter(kindleConvertOnImport: Bool) -> BookImporter {
+        let flags = FeatureFlags(environment: .prod)
+        flags.setOverride(kindleConvertOnImport, for: .kindleConvertOnImport)
+        return BookImporter(
+            persistence: persistence,
+            sandboxBooksDirectory: sandboxDir,
+            featureFlags: flags
+        )
     }
 
     override func tearDown() async throws {
@@ -216,14 +228,13 @@ final class RealDebugBridgeContextTests: XCTestCase {
     }
 
     /// Bug #143 / GH #310: end-to-end seed of the bundled `mini-azw3` fixture
-    /// imports through the real `BookImporter` onto the `BookFormat.azw3`
-    /// (Foliate) path. Uses `Bundle.main` directly — the production bundle the
-    /// app reads — so the pre-build rsync of `vreader/Resources/DebugFixtures/`
+    /// imports through the real `BookImporter`. Uses `Bundle.main` directly —
+    /// the production bundle the app reads — so the pre-build rsync of `vreader/Resources/DebugFixtures/`
     /// is actually exercised and the catalog ↔ binary ↔ format triple is
     /// verified end-to-end. This is the slice that `DebugFixtureCatalogTests`
     /// alone cannot prove.
     @MainActor
-    func test_seed_miniAzw3_importsAzw3FromBundle() async throws {
+    func test_seed_miniAzw3_conversionEnabled_importsAsEpub() async throws {
         // Default fixtureBundle = Bundle.main, which contains
         // `DebugFixtures/mini-azw3.azw3` after the Debug-only pre-build rsync.
         let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
@@ -232,8 +243,25 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
         let books = try await persistence.fetchAllLibraryBooks()
         XCTAssertEqual(books.count, 1, "seed must import exactly one AZW3 book")
+        // With Kindle-convert-on-import (#42 P2 G2) the .azw3 source is converted
+        // to EPUB (source identity is kept separately via the azw3 source key).
+        XCTAssertEqual(books.first?.format, "epub",
+                       "BookImporter converts .azw3 to EPUB when kindleConvertOnImport is on")
+    }
+
+    @MainActor
+    func test_seed_miniAzw3_conversionDisabled_importsNativeAzw3() async throws {
+        let context = RealDebugBridgeContext(
+            persistence: persistence,
+            importer: makeImporter(kindleConvertOnImport: false)
+        )
+
+        try await context.seed(fixture: "mini-azw3")
+
+        let books = try await persistence.fetchAllLibraryBooks()
+        XCTAssertEqual(books.count, 1, "seed must import exactly one AZW3 book")
         XCTAssertEqual(books.first?.format, "azw3",
-                       "BookImporter must resolve .azw3 extension to BookFormat.azw3 (Foliate path)")
+                       "BookImporter must resolve .azw3 to BookFormat.azw3 (Foliate path)")
     }
 
     // MARK: - error propagation through DebugBridge.lastError

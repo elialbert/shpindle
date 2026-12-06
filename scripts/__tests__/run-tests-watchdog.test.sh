@@ -95,5 +95,62 @@ if grep -q -- "-x xcodebuild" "$PGREP_LOG"; then ok "default sibling check is 'p
 if [ "$RC" -eq 3 ] && grep -q -- "-x SWBBuildService" "$PKILL_LOG"; then ok "default path: no sibling → daemon cleared"; else fail "default path (rc=$RC): $(cat "$PKILL_LOG")"; fi
 rm -f "$BIN/pgrep"
 
+# stub xcrun: no booted sim, one shut-down iPhone 17 Pro; boot behaviour varies
+FAKE="00000000-0000-0000-0000-000000000000"
+stub_xcrun() { # $1=body of `simctl boot`
+    cat > "$BIN/xcrun" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  "simctl list devices available") echo "    iPhone 17 Pro ($FAKE) (Shutdown)" ;;
+  "simctl boot $FAKE") $1 ;;
+esac
+EOF
+    chmod +x "$BIN/xcrun"
+}
+stub_xcodebuild() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$BIN/xcodebuild"; chmod +x "$BIN/xcodebuild"; }
+run() { env PATH="$BIN:$PATH" TIMEOUT_SECS="${T:-30}" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" "$@" 2>&1; }
+
+# 5. fallback boot: a failure or a hang is explicit, and xcodebuild never starts
+XB_LOG="$TMP/xcodebuild.log"
+stub_xcodebuild "echo \"\$1\" >> '$XB_LOG'"
+unset TEST_UDID
+: > "$XB_LOG"; stub_xcrun "exit 1"
+OUT="$(run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 2 ] && grep -q "RESULT: BOOT_FAILED" <<<"$OUT" && [ ! -s "$XB_LOG" ]; then ok "boot error → BOOT_FAILED"; else fail "boot error (rc=$RC): $OUT"; fi
+stub_xcrun "sleep 300"
+START=$SECONDS; OUT="$(BOOT_TIMEOUT_SECS=2 run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 2 ] && [ ! -s "$XB_LOG" ] && [ $((SECONDS-START)) -lt 30 ]; then ok "hung boot → bounded BOOT_FAILED"; else fail "hung boot (rc=$RC, $((SECONDS-START))s): $OUT"; fi
+stub_xcrun "exit 0"
+START=$SECONDS; OUT="$(run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 0 ] && [ $((SECONDS-START)) -lt 20 ]; then ok "good boot → runs, no lingering timers"; else fail "good boot (rc=$RC, $((SECONDS-START))s): $OUT"; fi
+rm -f "$BIN/xcrun"
+export TEST_UDID="FAKE-UDID-0000"
+
+# 6. timeout in the SECOND phase: test-without-building and its grandchild die
+CHILD="$TMP/child.pid"; rm -f "$CHILD"
+stub_xcodebuild "[ \"\$1\" = build-for-testing ] && exit 0
+bash -c 'sleep 300 & echo \$! > \"$CHILD\"; wait'"
+OUT="$(T=3 run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 3 ] && [ -s "$CHILD" ] && ! kill -0 "$(cat "$CHILD")" 2>/dev/null; then ok "second-phase timeout kills the whole group"; else fail "second phase (rc=$RC, child=$(cat "$CHILD" 2>/dev/null))"; fi
+
+# 7. a success banner never overrides a nonzero exit; a signal exit is not TIMEOUT
+stub_xcodebuild 'echo "** TEST EXECUTE SUCCEEDED **"; exit 65'
+OUT="$(run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 1 ] && grep -q "RESULT: FAILED (exit 65)" <<<"$OUT"; then ok "nonzero exit beats success banner"; else fail "banner override (rc=$RC): $OUT"; fi
+stub_xcodebuild 'exit 143'
+OUT="$(run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 1 ]; then ok "exit 143 without watchdog → FAILED"; else fail "143 (rc=$RC): $OUT"; fi
+
+# 8. bad --only is a usage error
+usage_case() {
+    OUT="$(run "$@")"; RC=$?
+    if [ "$RC" -eq 64 ] && grep -q "^usage:" <<<"$OUT"; then ok "'$*' → exit 64"; else fail "'$*' (rc=$RC): $OUT"; fi
+}
+usage_case --only
+usage_case --only ""
+usage_case --only --no-build
+usage_case --only=
+usage_case --only=--no-build
+
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILURE(S)"; exit 1; fi

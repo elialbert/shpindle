@@ -15,7 +15,7 @@ final class DebugFixtureCatalogTests: XCTestCase {
         XCTAssertEqual(Set(names), [
             "war-and-peace", "bloom-sample", "mini-epub3", "mini-azw3", "mini-markdown",
             "multi-chapter-epub", "multi-page-pdf",
-            "mini-epub2", "mini-rtl", "mini-cjk", "mini-cjk-vlong",
+            "mini-epub2", "mini-rtl", "mini-cjk", "mini-cjk-vlong", "divider-azw3",
         ])
     }
 
