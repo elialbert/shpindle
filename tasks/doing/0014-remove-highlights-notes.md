@@ -1,9 +1,9 @@
 ---
 id: 0014
 title: Intuitive way to remove (and edit) highlights and notes
-owner: unassigned
+owner: agy
 depends-on: 0010 (merged)
-branch:
+branch: task/0014-remove-highlights-notes
 ---
 
 # 0014 — Remove highlights and notes
