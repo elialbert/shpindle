@@ -23,6 +23,8 @@ struct InkAnnotationRecord: Equatable, Hashable, Sendable, Identifiable {
     let rev: Int64
     let serverBaselineRev: Int64
     let serverBaselineDeleted: Bool
+    let hasSynced: Bool
+    let syncedTenantId: String?
     let deleted: Bool
     let clientCreatedAt: Date
     let createdAt: Date
@@ -43,11 +45,15 @@ struct InkAnnotationRecord: Equatable, Hashable, Sendable, Identifiable {
         rev: Int64,
         serverBaselineRev: Int64? = nil,
         serverBaselineDeleted: Bool = false,
+        hasSynced: Bool? = nil,
+        syncedTenantId: String? = nil,
         deleted: Bool,
         clientCreatedAt: Date,
         createdAt: Date,
         updatedAt: Date
     ) {
+        let resolvedBaselineRev = serverBaselineRev ?? rev
+        let normalizedTenantId = syncedTenantId.flatMap { $0.isEmpty ? nil : $0 }
         self.id = id
         self.bookId = bookId
         self.bookFingerprintKey = bookFingerprintKey
@@ -60,8 +66,10 @@ struct InkAnnotationRecord: Equatable, Hashable, Sendable, Identifiable {
         self.layout = layout
         self.clientData = clientData
         self.rev = rev
-        self.serverBaselineRev = serverBaselineRev ?? rev
+        self.serverBaselineRev = resolvedBaselineRev
         self.serverBaselineDeleted = serverBaselineDeleted
+        self.hasSynced = hasSynced ?? (rev > 0 || resolvedBaselineRev > 0 || normalizedTenantId != nil)
+        self.syncedTenantId = normalizedTenantId
         self.deleted = deleted
         self.clientCreatedAt = clientCreatedAt
         self.createdAt = createdAt

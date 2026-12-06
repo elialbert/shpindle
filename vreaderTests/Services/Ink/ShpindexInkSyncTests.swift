@@ -893,6 +893,183 @@ struct ShpindexInkSyncTests {
         #expect(seenAfterPull.serverBaselineRev == 8)
     }
 
+    @Test("P2 (fix3): epoch recovery followed by tenant_changed before push evicts rebased old-tenant ink even when book is retained")
+    func epochRecoveryThenTenantChangedEvictsRebasedOldTenantInkOnRetainedBook() async throws {
+        let persistence = try makePersistence()
+        let transport = ScriptedShpindexTransport()
+        let client = ShpindexInkSyncClient(baseURL: baseURL, bearerToken: "tok", transport: transport, store: persistence)
+
+        let oldSyncedId = UUID()
+        let localOnlyOnRetainedBookId = UUID()
+
+        // Seed tenantA epoch ep1 with book-uuid-1 and one synced annotation at high rev 1001.
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":999,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}},
+            {"type":"annotation","id":"\(oldSyncedId.uuidString.lowercased())","rev":1001,"deleted":false,
+             "data":{"book_id":"book-uuid-1","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4}},
+                     "color":"blue","strokes":[[300,300,400,400]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha111"}}
+          ],
+          "cursor":"i:ep1:tenantA:1001","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":1001
+        }
+        """)
+        _ = try await client.pullChanges()
+
+        // Also create a truly never-synced local annotation on the same book.
+        _ = try await persistence.saveLocalInkUpsert(try sampleInkRecord(
+            id: localOnlyOnRetainedBookId, bookId: "book-uuid-1",
+            fingerprintKey: "epub:sha111:1024", fileSha256: "sha111", color: "orange", rev: 0
+        ))
+
+        // Step 1: Same-tenant epoch_changed (ep1 -> ep2, still tenantA).
+        // Restored snapshot retains book-uuid-1, omits oldSyncedId (so its revs rebase to 0 and an upsert is queued).
+        await transport.enqueueJSON(statusCode: 410, json: #"{"error":"cursor_expired","reason":"epoch_changed"}"#)
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":4,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}}
+          ],
+          "cursor":"i:ep2:tenantA:4","epoch":"ep2","tenant_id":"tenantA","has_more":false,"head_rev":4
+        }
+        """)
+        let epochSummary = try await client.pullChanges()
+        #expect(epochSummary.recoveryReason == .epochChanged)
+
+        let rebasedOld = try #require(try await persistence.fetchInkAnnotation(id: oldSyncedId))
+        #expect(rebasedOld.rev == 0)
+        #expect(rebasedOld.serverBaselineRev == 0)
+        #expect(rebasedOld.hasSynced == true)
+        #expect(rebasedOld.syncedTenantId == "tenantA")
+        let localAfterEpoch = try #require(try await persistence.fetchInkAnnotation(id: localOnlyOnRetainedBookId))
+        #expect(localAfterEpoch.hasSynced == false)
+        #expect(localAfterEpoch.syncedTenantId == nil)
+        let opsAfterEpoch = try await persistence.fetchPendingInkOutboxOps()
+        #expect(Set(opsAfterEpoch.map(\.annotationId)) == Set([oldSyncedId, localOnlyOnRetainedBookId]))
+
+        // Step 2: BEFORE the rebuilt push runs, tenant changes (tenantA -> tenantB).
+        // book-uuid-1 stays available under the SAME book ID, while oldSyncedId is absent from tenantB.
+        await transport.enqueueJSON(statusCode: 410, json: #"{"error":"cursor_expired","reason":"tenant_changed"}"#)
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":10,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}}
+          ],
+          "cursor":"i:ep2:tenantB:10","epoch":"ep2","tenant_id":"tenantB","has_more":false,"head_rev":10
+        }
+        """)
+        await transport.enqueueJSON(json: #"{"changes":[],"cursor":"ti:ep2:tenantB:1:10","has_more":false,"head_rev":10}"#)
+
+        let tenantSummary = try await client.pullChanges()
+        #expect(tenantSummary.recoveryReason == .tenantChanged)
+
+        // Old-tenant row MUST be evicted despite its rebased zero revisions; truly never-synced row survives.
+        #expect(try await persistence.fetchInkAnnotation(id: oldSyncedId) == nil)
+        #expect(try await persistence.fetchInkAnnotation(id: localOnlyOnRetainedBookId) != nil)
+
+        let opsAfterTenant = try await persistence.fetchPendingInkOutboxOps()
+        #expect(opsAfterTenant.map(\.annotationId) == [localOnlyOnRetainedBookId])
+
+        // Step 3: Push outbox into tenantB — old-tenant row MUST NOT be uploaded.
+        await transport.enqueue { request in
+            let body = request.body ?? Data()
+            let json = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
+            let ops = (json["ops"] as? [[String: Any]]) ?? []
+            let results: [[String: Any]] = ops.enumerated().map { idx, op in
+                [
+                    "op_id": op["op_id"] as? String ?? "",
+                    "status": "applied",
+                    "rev": 11 + idx,
+                    "id": op["id"] as? String ?? "",
+                    "book_id": "book-uuid-1",
+                ]
+            }
+            let respData = try JSONSerialization.data(withJSONObject: ["results": results, "head_rev": 11 + ops.count])
+            return ShpindexHTTPResponse(statusCode: 200, body: respData)
+        }
+
+        let pushSummary = try await client.pushOutbox()
+        #expect(pushSummary.appliedCount == 1)
+
+        let pushReq = try #require(await transport.recordedRequests.last)
+        let pushBody = try #require(pushReq.body)
+        let pushJSON = try #require(JSONSerialization.jsonObject(with: pushBody) as? [String: Any])
+        let pushedOps = try #require(pushJSON["ops"] as? [[String: Any]])
+        #expect(pushedOps.count == 1)
+        #expect(pushedOps[0]["id"] as? String == localOnlyOnRetainedBookId.uuidString.lowercased())
+    }
+
+    @Test("P2 (fix3): epoch recovery followed by push-triggered tenant_and_epoch_changed evicts rebased old-tenant ink on retained book")
+    func epochRecoveryThenPushTriggeredTenantSwitchEvictsRebasedOldTenantInkOnRetainedBook() async throws {
+        let persistence = try makePersistence()
+        let transport = ScriptedShpindexTransport()
+        let client = ShpindexInkSyncClient(baseURL: baseURL, bearerToken: "tok", transport: transport, store: persistence)
+
+        let oldSyncedId = UUID()
+
+        // Seed tenantA epoch ep1 with book-uuid-1 and one synced annotation.
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":999,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}},
+            {"type":"annotation","id":"\(oldSyncedId.uuidString.lowercased())","rev":1001,"deleted":false,
+             "data":{"book_id":"book-uuid-1","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4}},
+                     "color":"blue","strokes":[[300,300,400,400]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha111"}}
+          ],
+          "cursor":"i:ep1:tenantA:1001","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":1001
+        }
+        """)
+        _ = try await client.pullChanges()
+
+        // Step 1: Same-tenant epoch recovery (ep1 -> ep2, tenantA) omits oldSyncedId and rebases its revisions to 0.
+        await transport.enqueueJSON(statusCode: 410, json: #"{"error":"cursor_expired","reason":"epoch_changed"}"#)
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":4,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}}
+          ],
+          "cursor":"i:ep2:tenantA:4","epoch":"ep2","tenant_id":"tenantA","has_more":false,"head_rev":4
+        }
+        """)
+        _ = try await client.pullChanges()
+        #expect((try await persistence.fetchPendingInkOutboxOps()).map(\.annotationId) == [oldSyncedId])
+
+        // Step 2: Push hits 410 epoch_changed; full snapshot returns tenantB / ep3 with book-uuid-1 retained & oldSyncedId absent.
+        await transport.enqueueJSON(statusCode: 410, json: #"{"error":"cursor_expired","reason":"epoch_changed"}"#)
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":2,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}}
+          ],
+          "cursor":"i:ep3:tenantB:2","epoch":"ep3","tenant_id":"tenantB","has_more":false,"head_rev":2
+        }
+        """)
+        await transport.enqueueJSON(json: #"{"changes":[],"cursor":"ti:ep3:tenantB:1:2","has_more":false,"head_rev":2}"#)
+
+        let pushResult = try await client.pushOutbox()
+        #expect(pushResult.triggeredEpochRecovery)
+        #expect(pushResult.triggeredTenantAndEpochRecovery)
+        #expect(pushResult.appliedCount == 0)
+
+        // Old-tenant row and its pending op MUST be evicted, with NO retry POST to tenantB.
+        #expect(try await persistence.fetchInkAnnotation(id: oldSyncedId) == nil)
+        #expect((try await persistence.fetchPendingInkOutboxOps()).isEmpty)
+        let pushRequests = (await transport.recordedRequests).filter { $0.method == "POST" && $0.url.path.hasSuffix("/v1/sync/push") }
+        #expect(pushRequests.count == 1)
+    }
+
     @Test("Finding #5: incremental pull preserves pending local values and deletions over server echoes while tracking baseline")
     func incrementalPullPreservesPendingValuesOverEchoesAndTracksBaseline() async throws {
         let persistence = try makePersistence()

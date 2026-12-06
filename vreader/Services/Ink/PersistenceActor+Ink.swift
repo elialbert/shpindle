@@ -112,6 +112,8 @@ extension PersistenceActor: InkPersisting {
                 rev: record.rev,
                 serverBaselineRev: record.serverBaselineRev,
                 serverBaselineDeleted: record.serverBaselineDeleted,
+                hasSynced: record.hasSynced,
+                syncedTenantId: record.syncedTenantId,
                 deleted: false,
                 clientCreatedAt: record.clientCreatedAt,
                 createdAt: record.createdAt,
@@ -282,6 +284,10 @@ extension PersistenceActor: InkPersisting {
         if let row = try context.fetch(descriptor).first {
             row.rev = max(row.rev, newRev)
             row.serverBaselineRev = max(row.serverBaselineRev, newRev)
+            row.hasSynced = true
+            if let tenantId = currentTenantId(in: context) {
+                row.syncedTenantId = tenantId
+            }
             if let resolvedBookId, !resolvedBookId.isEmpty {
                 row.bookId = resolvedBookId
             }
@@ -297,7 +303,12 @@ extension PersistenceActor: InkPersisting {
     func applyPushAdoptEntity(opId: UUID, entity: InkAnnotationRecord) async throws {
         let context = ModelContext(modelContainer)
         deleteOutboxEntry(opId: opId, in: context)
-        try upsertServerInkAnnotation(entity, in: context, forceOverwrite: true)
+        try upsertServerInkAnnotation(
+            entity,
+            in: context,
+            forceOverwrite: true,
+            tenantId: currentTenantId(in: context)
+        )
         try context.save()
         postAnnotationsDidChange()
     }
@@ -337,6 +348,18 @@ extension PersistenceActor: InkPersisting {
         let fresh = InkSyncState()
         context.insert(fresh)
         return fresh
+    }
+
+    func currentTenantId(in context: ModelContext) -> String? {
+        let key = InkSyncState.defaultKey
+        let predicate = #Predicate<InkSyncState> { $0.stateKey == key }
+        var descriptor = FetchDescriptor<InkSyncState>(predicate: predicate)
+        descriptor.fetchLimit = 1
+        guard let tenantId = (try? context.fetch(descriptor).first?.tenantId),
+              !tenantId.isEmpty else {
+            return nil
+        }
+        return tenantId
     }
 
     func deleteOutboxEntry(opId: UUID, in context: ModelContext) {
@@ -413,12 +436,14 @@ extension PersistenceActor: InkPersisting {
     func upsertServerInkAnnotation(
         _ record: InkAnnotationRecord,
         in context: ModelContext,
-        forceOverwrite: Bool
+        forceOverwrite: Bool,
+        tenantId: String? = nil
     ) throws {
         let strokesData = try InkPayloadValidator.validateStrokes(record.strokes)
         let encoder = JSONEncoder()
         let locatorData = try encoder.encode(record.locator)
         let layoutData = try encoder.encode(record.layout)
+        let normalizedTenantId = tenantId.flatMap { $0.isEmpty ? nil : $0 } ?? record.syncedTenantId
 
         let targetId = record.id
         let predicate = #Predicate<InkAnnotation> { $0.annotationId == targetId }
@@ -433,6 +458,10 @@ extension PersistenceActor: InkPersisting {
         )
 
         if let existing = try context.fetch(descriptor).first {
+            existing.hasSynced = true
+            if let normalizedTenantId {
+                existing.syncedTenantId = normalizedTenantId
+            }
             if !forceOverwrite && max(existing.rev, existing.serverBaselineRev) >= record.rev {
                 return
             }
@@ -469,6 +498,8 @@ extension PersistenceActor: InkPersisting {
                 rev: record.rev,
                 serverBaselineRev: record.rev,
                 serverBaselineDeleted: record.deleted,
+                hasSynced: true,
+                syncedTenantId: normalizedTenantId,
                 deleted: record.deleted,
                 clientCreatedAt: record.clientCreatedAt,
                 createdAt: record.createdAt,
@@ -488,8 +519,14 @@ extension PersistenceActor: InkPersisting {
         from serverRecord: InkAnnotationRecord,
         forceBaselineRev: Bool,
         rebaseRev: Bool = false,
+        tenantId: String? = nil,
         in context: ModelContext
     ) {
+        let normalizedTenantId = tenantId.flatMap { $0.isEmpty ? nil : $0 } ?? serverRecord.syncedTenantId
+        existing.hasSynced = true
+        if let normalizedTenantId {
+            existing.syncedTenantId = normalizedTenantId
+        }
         if forceBaselineRev || serverRecord.rev >= existing.serverBaselineRev {
             existing.serverBaselineRev = serverRecord.rev
             existing.serverBaselineDeleted = serverRecord.deleted
@@ -517,6 +554,7 @@ extension PersistenceActor: InkPersisting {
     /// Applies an authoritative server tombstone to a local row (finding #8).
     func applyAuthoritativeTombstone(
         _ tombstone: (id: UUID, bookId: String?, rev: Int64),
+        tenantId: String? = nil,
         in context: ModelContext
     ) throws {
         let targetId = tombstone.id
@@ -526,6 +564,10 @@ extension PersistenceActor: InkPersisting {
             existing.rev = tombstone.rev
             existing.serverBaselineRev = tombstone.rev
             existing.serverBaselineDeleted = true
+            existing.hasSynced = true
+            if let tenantId, !tenantId.isEmpty {
+                existing.syncedTenantId = tenantId
+            }
             existing.strokesData = Data()
             existing.updatedAt = Date()
         }
@@ -583,6 +625,8 @@ extension PersistenceActor: InkPersisting {
             rev: row.rev,
             serverBaselineRev: row.serverBaselineRev,
             serverBaselineDeleted: row.serverBaselineDeleted,
+            hasSynced: row.hasSynced,
+            syncedTenantId: row.syncedTenantId,
             deleted: row.deleted,
             clientCreatedAt: row.clientCreatedAt,
             createdAt: row.createdAt,

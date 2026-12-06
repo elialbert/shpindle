@@ -45,6 +45,13 @@ final class InkAnnotation {
     var serverBaselineRev: Int64 = 0
     /// Whether the latest observed server baseline is a tombstone.
     var serverBaselineDeleted: Bool = false
+    /// Whether this row has ever been synced with a shpindex server.
+    /// Persisted separately from `rev`/`serverBaselineRev` so epoch rebases
+    /// that reset revisions to 0 never erase tenant-eviction provenance.
+    var hasSynced: Bool = false
+    /// Tenant ID this row was last synced with, if known (preserved across
+    /// same-tenant epoch rebases; updated when observed/applied on a tenant).
+    var syncedTenantId: String? = nil
     /// Local tombstone flag (`true` once deleted).
     var deleted: Bool
     var clientCreatedAt: Date
@@ -66,11 +73,15 @@ final class InkAnnotation {
         rev: Int64 = 0,
         serverBaselineRev: Int64? = nil,
         serverBaselineDeleted: Bool = false,
+        hasSynced: Bool? = nil,
+        syncedTenantId: String? = nil,
         deleted: Bool = false,
         clientCreatedAt: Date = Date(),
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
+        let resolvedBaselineRev = serverBaselineRev ?? rev
+        let normalizedTenantId = syncedTenantId.flatMap { $0.isEmpty ? nil : $0 }
         self.annotationId = annotationId
         self.bookId = bookId
         self.bookFingerprintKey = bookFingerprintKey
@@ -83,12 +94,22 @@ final class InkAnnotation {
         self.layoutData = layoutData
         self.clientData = clientData
         self.rev = rev
-        self.serverBaselineRev = serverBaselineRev ?? rev
+        self.serverBaselineRev = resolvedBaselineRev
         self.serverBaselineDeleted = serverBaselineDeleted
+        self.hasSynced = hasSynced ?? (rev > 0 || resolvedBaselineRev > 0 || normalizedTenantId != nil)
+        self.syncedTenantId = normalizedTenantId
         self.deleted = deleted
         self.clientCreatedAt = clientCreatedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+}
+
+extension InkAnnotation {
+    /// True if this row has ever been synced with a server, even when an epoch
+    /// rebase has reset its `rev` and `serverBaselineRev` to 0.
+    var hasSyncedProvenance: Bool {
+        hasSynced || syncedTenantId != nil || rev > 0 || serverBaselineRev > 0
     }
 }
 
