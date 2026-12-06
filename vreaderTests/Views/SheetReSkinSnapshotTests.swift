@@ -276,6 +276,7 @@ struct SheetReSkinSnapshotTests {
             "replacementRules",
             "httpTTS",
             "diagnostics",
+            "thirdPartyNotices",
             "helpFeedback",
             "version"
         ])

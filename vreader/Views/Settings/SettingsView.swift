@@ -96,6 +96,7 @@ struct SettingsView: View {
             SettingsRowPalette.replacementRules.paletteKey,
             SettingsRowPalette.httpTTS.paletteKey,
             SettingsRowPalette.diagnostics.paletteKey,
+            SettingsRowPalette.thirdPartyNotices.paletteKey,
             SettingsRowPalette.helpFeedback.paletteKey,
             SettingsRowPalette.version.paletteKey
         ]
@@ -312,6 +313,20 @@ struct SettingsView: View {
                 )
             }
             .accessibilityIdentifier("settingsDiagnostics")
+
+            NavigationLink {
+                ThirdPartyNoticesView(theme: theme)
+            } label: {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: SettingsRowPalette.thirdPartyNotices.symbolName),
+                    iconBackground: SettingsRowPalette.thirdPartyNotices.background.color,
+                    title: "Third-Party Notices",
+                    detail: "Fonts and open-source licenses",
+                    showsChevron: false
+                )
+            }
+            .accessibilityIdentifier("settingsThirdPartyNotices")
 
             SettingsIconRow(
                 theme: theme,

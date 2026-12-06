@@ -47,12 +47,11 @@ struct TypefacePillToggle: View {
         let previewFont: Font
     }
 
-    /// The pill's option set — the current `fontFamilySection`
-    /// segmented picker's three options, in its declaration order
-    /// (`vreader/Views/Reader/ReaderSettingsPanel.swift`). Faithful
-    /// re-skin: NOT the design's 2 options, NOT all 5
-    /// `ReaderFontFamily` cases (feature #66 plan §2).
+    /// Task 0004: offers the bundled Literata reading font (default) alongside
+    /// the three existing font choices (`System` / `Serif` / `Monospace`).
     static let options: [Option] = [
+        Option(family: .literata, label: "Literata",
+               previewFont: Font(ReaderTypography.body(for: .literata, size: pillLabelSize))),
         Option(family: .system, label: "System", previewFont: .system(size: pillLabelSize)),
         Option(family: .serif, label: "Serif",
                previewFont: .system(size: pillLabelSize, design: .serif)),
@@ -126,7 +125,10 @@ struct TypefacePillToggle: View {
             Text(option.label)
                 .font(option.previewFont)
                 .fontWeight(selected ? .semibold : .medium)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .foregroundStyle(Color(theme.inkColor))
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .frame(minHeight: 44)

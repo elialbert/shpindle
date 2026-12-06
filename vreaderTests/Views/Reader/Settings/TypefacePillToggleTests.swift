@@ -26,34 +26,29 @@ struct TypefacePillToggleTests {
 
     // MARK: - Option set
 
-    /// The pill presents exactly the option set the current
-    /// `fontFamilySection` segmented picker presents — the three
-    /// historical cases, in the picker's declaration order. NOT the
-    /// design's 2 options, NOT all 5 `ReaderFontFamily` cases (plan §2).
-    @Test func options_matchCurrentFontFamilyPicker() {
+    /// Task 0004: the pill offers Literata (default) alongside the three
+    /// existing choices (`System` / `Serif` / `Monospace`).
+    @Test func options_includeLiterataAndExistingChoices() {
         let families = TypefacePillToggle.options.map(\.family)
-        #expect(families == [.system, .serif, .monospace])
+        #expect(families == [.literata, .system, .serif, .monospace])
     }
 
-    /// The pill is a faithful re-skin of the *current* control — it
-    /// must NOT silently reduce to the design's 2-option set.
-    @Test func options_doNotReduceToDesignTwoOptions() {
-        #expect(TypefacePillToggle.options.count == 3)
-        #expect(TypefacePillToggle.options.count != 2)
+    /// The pill keeps Literata plus all three existing font choices (4 total).
+    @Test func options_keepsAllFourReadingFontChoices() {
+        #expect(TypefacePillToggle.options.count == 4)
     }
 
-    /// Every pill option carries a non-empty human label, matching the
-    /// segmented picker's titles (System / Serif / Monospace).
+    /// Every pill option carries a non-empty human label.
     @Test func options_eachHasANonEmptyLabel() {
         for option in TypefacePillToggle.options {
             #expect(!option.label.isEmpty)
         }
     }
 
-    /// The labels match the segmented picker the pill replaces.
-    @Test func options_labelsMatchExistingPickerTitles() {
+    /// The labels show Literata first followed by the existing choices.
+    @Test func options_labelsMatchExpectedTitles() {
         let labels = TypefacePillToggle.options.map(\.label)
-        #expect(labels == ["System", "Serif", "Monospace"])
+        #expect(labels == ["Literata", "System", "Serif", "Monospace"])
     }
 
     // MARK: - Selection → binding

@@ -12,7 +12,25 @@ import UIKit
     // The default theme is `.paper` (was the legacy `ReaderTheme.light`,
     // which the migration alias maps to `.paper`).
     @Test func defaultTheme() { #expect(makeStore().theme == .paper) }
-    @Test func defaultTypography() { let s = makeStore(); #expect(s.typography.fontSize == 16) } // Bug #290
+    @Test func defaultTypography() {
+        let s = makeStore()
+        #expect(s.typography.fontSize == 16) // Bug #290
+        #expect(s.typography.fontFamily == .literata) // Task 0004
+        #expect(s.typography.lineSpacing == 1.5) // Task 0004
+    }
+
+    @Test func existingPersistedTypographyWinsOverNewDefaults() {
+        let n = "RSS-existing-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: n)!
+        let legacyJSON = #"{"fontSize":20,"lineSpacing":1.3,"fontFamily":"system","cjkSpacing":false}"#
+        d.set(Data(legacyJSON.utf8), forKey: ReaderSettingsStore.typographyKey)
+
+        let store = ReaderSettingsStore(defaults: d)
+        #expect(store.typography.fontSize == 20)
+        #expect(store.typography.lineSpacing == 1.3)
+        #expect(store.typography.fontFamily == .system)
+        d.removePersistentDomain(forName: n)
+    }
     #if canImport(UIKit)
     @Test func uiFontForSystemFamily() { #expect(makeStore().uiFont.pointSize == 16) } // Bug #290
     @Test func uiBackgroundColorMatchesTheme() {

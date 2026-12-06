@@ -784,7 +784,7 @@ struct ReaderSettingsPanel: View {
             return .system(size: size)
         case .monospace:
             return .system(size: size, design: .monospaced)
-        case .serif, .sourceSerif4, .inter:
+        case .literata, .serif, .sourceSerif4, .inter:
             return Font(ReaderTypography.body(
                 for: store.typography.fontFamily, size: size
             ))

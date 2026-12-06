@@ -52,10 +52,10 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(prefs(theme: vTheme).theme?.rawValue == expectedRaw)
     }
 
-    // Bug #336 reopen: justify is CJK-gated. Latin/default → nil (the
-    // ReadiumCSS natural ragged-right); CJK → flush justify (#95 preserved).
-    @Test func textAlign_isNilForLatinContent() {
-        #expect(prefs().textAlign == nil)
+    // Task 0004: Kindle-like defaults justify body text (both Latin and CJK)
+    // paired with hyphenation so Latin text flows cleanly without wide gaps.
+    @Test func textAlign_justifiesForLatinContent() {
+        #expect(prefs().textAlign == .justify)
     }
 
     @Test func textAlign_justifiesForCJKContent() {
@@ -181,7 +181,24 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     // MARK: - fontFamily mapping
 
-    @Test func fontFamily_system_isNil() {
+    @Test func fontFamily_literata_isReadiumLiterata() {
+        let p = prefs(typography: TypographySettings(fontFamily: .literata))
+        #expect(p.fontFamily == .literata)
+        #expect(p.fontFamily?.rawValue == "Literata")
+    }
+
+    @Test func defaultTypography_appliesLiterataAndKindleDefaults() {
+        let p = prefs()
+        #expect(p.fontFamily == .literata)
+        #expect(p.textAlign == .justify)
+        #expect(p.hyphens == true)
+        #expect(p.lineHeight == 1.5)
+        #expect(p.pageMargins == ReadiumEPUBReaderViewModel.defaultPageMargins)
+        #expect(p.scroll == false)
+        #expect(p.publisherStyles == false)
+    }
+
+    @Test func fontFamily_system_isSansSerif() {
         // .system → .sansSerif (Gate-4 round-1): with publisherStyles=false a nil
         // family would fall back to Readium's old-style serif, not vreader's SF.
         #expect(prefs(typography: TypographySettings(fontFamily: .system)).fontFamily == .sansSerif)
@@ -219,10 +236,43 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(prefs(theme: .dark).scroll == false)
     }
 
-    @Test func pageMargins_isFinitePositive() {
-        let m = try! #require(prefs().pageMargins)
-        #expect(m > 0)
+    @Test func pageMargins_isModerateKindleDefault() throws {
+        let m = try #require(prefs().pageMargins)
         #expect(m.isFinite)
+        #expect(m > 1.0)
+        #expect(m <= 1.5)
+        #expect(m == 1.25)
+    }
+
+    // MARK: - Bundled Readium font-family declarations (Task 0004)
+
+    @Test func bundledFontFamilyDeclarations_registersLiterataAllFourWeights() throws {
+        let declarations = ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
+        let literata = try #require(
+            declarations.first(where: { $0.fontFamily == .literata }),
+            "Expected Literata CSSFontFamilyDeclaration to be registered"
+        )
+        #expect(literata.alternates == [.serif])
+
+        let html = "<html><head></head><body><p>Hello</p></body></html>"
+        var servedNames: [String] = []
+        let injected = try literata.inject(in: html) { fileURL in
+            let name = fileURL.lastPathSegment ?? "unknown"
+            servedNames.append(name)
+            return HTTPURL(string: "http://localhost/assets/fonts/\(name)")!
+        }
+
+        #expect(Set(servedNames) == [
+            "Literata-Regular.ttf",
+            "Literata-Italic.ttf",
+            "Literata-Bold.ttf",
+            "Literata-BoldItalic.ttf",
+        ])
+        #expect(injected.contains("font-family: \"Literata\""))
+        #expect(injected.contains("font-style: normal"))
+        #expect(injected.contains("font-style: italic"))
+        #expect(injected.contains("font-weight: 400"))
+        #expect(injected.contains("font-weight: 700"))
     }
 
     // MARK: - Determinism

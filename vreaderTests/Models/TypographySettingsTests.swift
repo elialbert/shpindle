@@ -27,12 +27,14 @@ struct TypographySettingsTests {
 
     @Test func defaultLineSpacing() {
         let settings = TypographySettings()
-        #expect(settings.lineSpacing == 1.4)
+        #expect(settings.lineSpacing == 1.5)
+        #expect(settings.lineSpacing == TypographySettings.defaultLineSpacing)
     }
 
     @Test func defaultFontFamily() {
         let settings = TypographySettings()
-        #expect(settings.fontFamily == .system)
+        #expect(settings.fontFamily == .literata)
+        #expect(settings.fontFamily == TypographySettings.defaultFontFamily)
     }
 
     @Test func defaultCJKSpacingOff() {
@@ -159,12 +161,13 @@ struct TypographySettingsTests {
 
     // MARK: - Font Family
 
-    /// Per Feature #60 WI-1: `ReaderFontFamily` extended additively from
-    /// 3 to 5 cases. Historical `.system` / `.serif` / `.monospace` kept
-    /// for per-book-persistence compat; added `.sourceSerif4` and
-    /// `.inter` as the visual-identity-v2 body + chrome faces.
+    /// Per Feature #60 WI-1 + Task 0004: `ReaderFontFamily` extended additively
+    /// to 6 cases. Historical `.system` / `.serif` / `.monospace` kept for
+    /// per-book-persistence compat; `.sourceSerif4` / `.inter` for visual
+    /// identity v2; `.literata` as the bundled Kindle-like EPUB default.
     @Test func fontFamilyAllCases() {
-        #expect(ReaderFontFamily.allCases.count == 5)
+        #expect(ReaderFontFamily.allCases.count == 6)
+        #expect(ReaderFontFamily.allCases.contains(.literata))
         #expect(ReaderFontFamily.allCases.contains(.system))
         #expect(ReaderFontFamily.allCases.contains(.serif))
         #expect(ReaderFontFamily.allCases.contains(.monospace))
@@ -218,8 +221,8 @@ struct TypographySettingsTests {
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
 
         #expect(decoded.fontSize == 16) // Bug #290: default lowered 18 → 16
-        #expect(decoded.lineSpacing == 1.4)
-        #expect(decoded.fontFamily == .system)
+        #expect(decoded.lineSpacing == 1.5) // Task 0004: Kindle-like default
+        #expect(decoded.fontFamily == .literata)
         #expect(decoded.cjkSpacing == false)
     }
 
@@ -248,10 +251,19 @@ struct TypographySettingsTests {
         #expect(decoded.fontFamily == .serif)
     }
 
-    @Test func decodeUnknownFontFamilyFallsBackToSystem() throws {
+    @Test func decodeUnknownFontFamilyFallsBackToDefault() throws {
         let json = #"{"fontSize":18,"lineSpacing":1.4,"fontFamily":"comic-sans","cjkSpacing":false}"#
         let data = Data(json.utf8)
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
+        #expect(decoded.fontFamily == TypographySettings.defaultFontFamily)
+    }
+
+    @Test func decodeExistingSavedUserSettingsWinOverNewDefaults() throws {
+        let json = #"{"fontSize":18,"lineSpacing":1.3,"fontFamily":"system","cjkSpacing":false}"#
+        let data = Data(json.utf8)
+        let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
+        #expect(decoded.fontSize == 18)
+        #expect(decoded.lineSpacing == 1.3)
         #expect(decoded.fontFamily == .system)
     }
 
@@ -260,8 +272,8 @@ struct TypographySettingsTests {
         let data = Data(json.utf8)
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
         #expect(decoded.fontSize == 22)
-        #expect(decoded.lineSpacing == 1.4)
-        #expect(decoded.fontFamily == .system)
+        #expect(decoded.lineSpacing == 1.5)
+        #expect(decoded.fontFamily == .literata)
         #expect(decoded.cjkSpacing == false)
     }
 
@@ -270,8 +282,8 @@ struct TypographySettingsTests {
         let data = Data(json.utf8)
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
         #expect(decoded.fontSize == 16) // Bug #290: default lowered 18 → 16
-        #expect(decoded.lineSpacing == 1.4)
-        #expect(decoded.fontFamily == .system)
+        #expect(decoded.lineSpacing == 1.5)
+        #expect(decoded.fontFamily == .literata)
         #expect(decoded.cjkSpacing == false)
     }
 }

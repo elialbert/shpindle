@@ -287,7 +287,7 @@ final class ReaderSettingsStore {
         switch typography.fontFamily {
         case .system:
             c.fontName = nil
-        case .serif, .monospace, .sourceSerif4, .inter:
+        case .literata, .serif, .monospace, .sourceSerif4, .inter:
             c.fontName = ReaderTypography.body(
                 for: typography.fontFamily, size: typography.fontSize
             ).fontName
