@@ -237,7 +237,7 @@ targets:
       # settings only support flat key/value pairs.
       path: vreader/SupportingFiles/Info.plist
       properties:
-        CFBundleDisplayName: vreader
+        CFBundleDisplayName: Shpindle
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}

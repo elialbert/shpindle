@@ -1,10 +1,10 @@
 ---
 id: 0017
 title: Rebrand to Shpindle (README, display name, app icon)
-owner:
+owner: agy (coordinator t1b)
 depends-on: shpindex PR #21 (spool logo in elialbert/shpindex docs/brand/), vreader 0007 and 0009 merged
 spec: none
-branch:
+branch: task/0017-branding-shpindle
 ---
 
 # 0017 — Rebrand vreader → Shpindle
