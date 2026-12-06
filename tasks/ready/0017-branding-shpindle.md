@@ -35,9 +35,11 @@ it is meant to be paired with the server, and why.
    - **Status:** public, but designed mainly for Eli's personal use right
      now. Not on the App Store, and features may change or disappear.
    - **Paired with Shpindex** (github.com/elialbert/shpindex, a self-hosted
-     sync server). Why: books, reading positions, highlights and notes live
-     on a server you control, with no vendor account; position follows you
-     between devices; a household can share a library.
+     sync server). Why: the plan is for books, reading positions, highlights
+     and notes to live on a server you control, with no vendor account, so
+     position follows you between devices and a household can share a
+     library. Say plainly that the app's sync client is **not built yet**
+     (planned).
    - Credit and licence: keep upstream attribution and the existing LICENSE
      and THIRD_PARTY_NOTICES untouched.
 
@@ -58,4 +60,3 @@ leave links to upstream lllyys/vreader alone.)
 - Build and unit tests are green; `xcodegen generate` produces no stray diff.
 - Simulator screenshots of the home-screen icon and the library screen go in
   `~/factory-wt/shots-0017/` for the coordinator to check.
-- Version bump as the tail commit, per AGENTS.md.
