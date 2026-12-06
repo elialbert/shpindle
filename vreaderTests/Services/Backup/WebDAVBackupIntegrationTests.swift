@@ -30,7 +30,7 @@ struct WebDAVBackupIntegrationSuite {
     // MARK: - Fixture builders
 
     private func makePersistence() throws -> (ModelContainer, PersistenceActor) {
-        let schema = Schema(SchemaV5.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         return (container, PersistenceActor(modelContainer: container))
@@ -239,7 +239,7 @@ struct WebDAV46RoundTripSuite {
         sandbox: URL,
         cleanupBlobsRoot: String
     ) {
-        let schema = Schema(SchemaV5.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)

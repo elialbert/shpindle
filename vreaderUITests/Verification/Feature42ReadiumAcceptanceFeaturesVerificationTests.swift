@@ -1,7 +1,7 @@
 // Purpose: Feature #42 WI-13 — Phase-1 acceptance pass (Readium EPUB engine,
 // flag FORCED ON). This file covers the SEARCH-NAV / THEME-FONT / TTS-FOLLOW /
-// HIGHLIGHT-RESTORE criteria CU-free, plus the documented-partial criteria
-// (highlight CREATE + bilingual translation content) whose CU-free drive is not
+// HIGHLIGHT-RESTORE criteria CU-free, plus the documented-partial criterion
+// (highlight CREATE) whose CU-free drive is not
 // reachable in the runner. The RENDER / POSITION / PHOTO-BG / NAVIGATION
 // criteria live in `Feature42ReadiumAcceptanceRenderVerificationTests`.
 //
@@ -9,7 +9,7 @@
 // Authoritative CU-free evidence for the bridge-dependent assertions is the
 // HOST driver recorded in dev-docs/verification/feature-42-20260529.md.
 //
-// Documented-partial criteria (recorded as partial, NOT forced into a brittle
+// Documented-partial criterion (recorded as partial, NOT forced into a brittle
 // pass):
 //   • Highlight CREATE — under Readium, a highlight is created from a finalized
 //     WKWebView text selection (`.readerHighlightRequested`); there is NO
@@ -22,10 +22,6 @@
 //     `highlightCount` field — the signal the restore path reads — is wired and
 //     queryable under the Readium engine (NOT an end-to-end restore proof; see
 //     `test_c4_highlightSnapshotWiring`'s doc).
-//   • Bilingual TRANSLATION CONTENT — needs a configured AI provider; the
-//     enumerate→inject decoration pipeline is unit-covered (`ReadiumBilingual
-//     CommanderTests`, `ReadiumBilingualEvalAdapterTests`). Translation content
-//     is provider-gated and out of scope for a deterministic CU-free run.
 //
 // @coordinates-with: ReadiumEPUBHost+Navigation.swift,
 //   ReadiumEPUBHost+TTSFollow.swift, ReadiumDecorationHighlightAdapter.swift,
@@ -226,22 +222,5 @@ final class Feature42ReadiumAcceptanceFeaturesVerificationTests: XCTestCase {
             XCTAssertTrue(h.contains("#note"),
                           "the noteref should target an in-publication footnote anchor (got '\(h)')")
         }
-    }
-
-    // MARK: - Criterion 6 — Bilingual pipeline (enumerate; provider-gated content)
-
-    /// Documented-partial: bilingual TRANSLATION CONTENT needs a configured AI
-    /// provider. The enumerate→inject decoration PIPELINE is unit-covered
-    /// (ReadiumBilingualCommanderTests / ReadiumBilingualEvalAdapterTests). This
-    /// test records that the criterion is provider-gated by asserting the
-    /// pipeline's structural precondition: the corpus chapter exposes
-    /// enumerable paragraph blocks the commander would decorate.
-    func test_c6_bilingual_enumerableBlocksPresent() throws {
-        try XCTSkipUnless(bridgeReachable(), skipReason())
-        XCTAssertTrue(openCorpus(fixture: "mini-cjk", key: Corpus.cjk))
-        let pCount = evalEPUB("document.querySelectorAll('p').length", tag: "bil-pc")
-        XCTAssertEqual(pCount as? Int, 3,
-                       "bilingual enumerate operates over the chapter's paragraph blocks " +
-                       "(translation content is provider-gated — see test doc)")
     }
 }

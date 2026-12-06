@@ -140,7 +140,6 @@ enum LaunchHelper {
         seed: TestSeedState = .books,
         colorScheme: TestColorScheme = .system,
         dynamicType: TestDynamicType = .default,
-        enableAI: Bool = false,
         enableSync: Bool = false,
         reduceMotion: Bool = false,
         resetPreferences: Bool = false,
@@ -150,7 +149,6 @@ enum LaunchHelper {
             seed: seed,
             colorScheme: colorScheme,
             dynamicType: dynamicType,
-            enableAI: enableAI,
             enableSync: enableSync,
             reduceMotion: reduceMotion,
             resetPreferences: resetPreferences,
@@ -165,13 +163,12 @@ enum LaunchHelper {
 ///   - seed: Database seed state (default: `.books`).
 ///   - colorScheme: Color scheme override (default: `.system`).
 ///   - dynamicType: Dynamic Type size override (default: `.default`).
-///   - enableAI: Whether to enable AI feature flag (default: `false`).
 ///   - enableSync: Whether to enable sync feature flag (default: `false`).
 ///   - reduceMotion: Whether to simulate reduce motion (default: `false`).
 ///   - resetPreferences: Wipe known UserDefaults keys before seeding
 ///     (default: `false`). Bug #152 / GH #426 — opt in for tests
 ///     that depend on empty-state UI assertions (OPDS catalogs,
-///     theme, AI consent, etc.).
+///     theme, etc.).
 ///   - extraLaunchArguments: Additional launch args appended verbatim
 ///     after the helper-controlled flags. Feature #45 WI-4c — gives
 ///     verification tests an escape hatch for arg combinations the
@@ -185,7 +182,6 @@ func vreaderUITests_launchApp(
     seed: TestSeedState = .books,
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
-    enableAI: Bool = false,
     enableSync: Bool = false,
     reduceMotion: Bool = false,
     resetPreferences: Bool = false,
@@ -202,10 +198,6 @@ func vreaderUITests_launchApp(
 
     if let typeArg = dynamicType.launchArgument {
         args.append(typeArg)
-    }
-
-    if enableAI {
-        args.append("--enable-ai")
     }
 
     if enableSync {
@@ -234,7 +226,6 @@ func launchApp(
     seed: TestSeedState = .books,
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
-    enableAI: Bool = false,
     enableSync: Bool = false,
     reduceMotion: Bool = false,
     resetPreferences: Bool = false,
@@ -244,7 +235,6 @@ func launchApp(
         seed: seed,
         colorScheme: colorScheme,
         dynamicType: dynamicType,
-        enableAI: enableAI,
         enableSync: enableSync,
         reduceMotion: reduceMotion,
         resetPreferences: resetPreferences,

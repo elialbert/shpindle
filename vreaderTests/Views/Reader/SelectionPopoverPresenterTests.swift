@@ -263,37 +263,6 @@ struct SelectionPopoverDismissPolicyTests {
         #expect(next == nil)
     }
 
-    @Test(".dispatched on any reader notification clears (not coupled to a specific name)")
-    func dispatchedAnyName() {
-        let payload = makePayload()
-        // Sanity: the dismiss policy is "any dispatch dismisses" —
-        // not "only highlight dismisses". Note + Translate routes
-        // should also dismiss when WI-7b's deferred cases eventually
-        // shrink to zero.
-        #expect(SelectionPopoverDismissPolicy.nextPending(
-            after: .dispatched(.readerAnnotationRequested),
-            currentPayload: payload
-        ) == nil)
-        #expect(SelectionPopoverDismissPolicy.nextPending(
-            after: .dispatched(.readerTranslateRequested),
-            currentPayload: payload
-        ) == nil)
-    }
-
-    @Test("Feature #78: .dispatched(.readerAskAIRequested) dismisses the sheet")
-    func dispatchedAskAIDismisses() {
-        let payload = makePayload()
-        // Feature #78 wired .askAI → .dispatched, so per the "any dispatch
-        // dismisses" policy the popover now closes when the user taps Ask AI
-        // (the AI panel takes over). Previously it was .deferredNotYetWired
-        // and kept the sheet open.
-        let next = SelectionPopoverDismissPolicy.nextPending(
-            after: .dispatched(.readerAskAIRequested),
-            currentPayload: payload
-        )
-        #expect(next == nil)
-    }
-
     @Test("Feature #78: .dispatched(.readerReadAloudRequested) dismisses the sheet")
     func dispatchedReadDismisses() {
         let payload = makePayload()

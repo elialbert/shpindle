@@ -7,7 +7,7 @@
 // unit-testable without a live WKWebView — mirrors
 // `FoliateSpikeView.Coordinator.setStylesJS(forCSS:)`.
 //
-// @coordinates-with: FoliateBilingualContainerView.swift,
+// @coordinates-with: FoliateContainerView.swift,
 //   FoliateSpikeView.swift (the .foliateRequestSeekFraction observer),
 //   FoliateBottomChromeWiringTests.swift,
 //   vreader/Services/Foliate/JS/foliate-host.js (readerAPI.goToFraction)

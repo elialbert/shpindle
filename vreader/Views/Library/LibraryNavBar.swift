@@ -25,9 +25,6 @@ import SwiftUI
 struct LibraryNavBar: View {
     /// Active library view mode — drives the grid/list toggle glyph.
     let viewMode: LibraryViewMode
-    /// Whether AI chat is available (feature-flag + key gated). When
-    /// false the AI pill is omitted entirely — no disabled chrome.
-    let isAIChatAvailable: Bool
     /// Whether the Search pill should be shown. False for an empty
     /// library — there is nothing to search, so the pill is omitted
     /// rather than left as a dead control.
@@ -40,7 +37,6 @@ struct LibraryNavBar: View {
     let onViewModeToggle: () -> Void
     let onCollections: () -> Void
     let onOPDSCatalogs: () -> Void
-    let onAIChat: () -> Void
     let onImport: () -> Void
 
     var body: some View {
@@ -90,14 +86,6 @@ struct LibraryNavBar: View {
                 accessibilityIdentifier: "opdsCatalogsToolbarButton",
                 action: onOPDSCatalogs
             )
-            if isAIChatAvailable {
-                LibraryPillButton(
-                    systemImage: "bubble.left.and.bubble.right",
-                    accessibilityLabel: "AI Chat",
-                    accessibilityIdentifier: "aiChatToolbarButton",
-                    action: onAIChat
-                )
-            }
             LibraryPillButton(
                 systemImage: "plus",
                 accessibilityLabel: "Import books",

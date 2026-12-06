@@ -82,12 +82,12 @@ enum AnnotationsSheetRoute: Equatable, Hashable, Identifiable, Sendable {
     /// just highlights).
     ///
     /// Only the two annotations-related buttons resolve to a route;
-    /// `.display` / `.ai` open their own surfaces and return `nil`.
+    /// `.display` opens their own surfaces and return `nil`.
     static func route(forChromeButton button: ReaderBottomChromeButton) -> AnnotationsSheetRoute? {
         switch button {
         case .contents: return .toc(initialTab: .contents)
         case .notes:    return .highlights(initialFilter: .all)
-        case .display, .ai: return nil
+        case .display: return nil
         }
     }
 
@@ -103,12 +103,7 @@ enum AnnotationsSheetRoute: Equatable, Hashable, Identifiable, Sendable {
         case .presentAnnotationsExport:
             return .highlights(initialFilter: .highlights)
         case .toggleReadAloud, .toggleAutoPageTurn,
-             .toggleBilingual, .presentTranslationSettings,
-             .presentReTranslatePicker,
              .presentBookDetails, .presentShareSheet:
-            // Feature #56 WI-8: bilingual and re-translate effects
-            // are owned by the per-format containers (the bilingual
-            // VM lives there); neither maps to the annotations sheet.
             return nil
         }
     }

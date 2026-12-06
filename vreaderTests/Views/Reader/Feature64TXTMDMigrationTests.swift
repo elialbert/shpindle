@@ -65,7 +65,7 @@ struct Feature64TXTMDMigrationTests {
         // The container is non-nil but the HighlightMutating is nil (the
         // coordinator has not been wired yet) — the helper returns the view
         // unchanged rather than attaching a half-wired popover.
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let view = Color.clear.unifiedHighlightPopoverPresenterIfAvailable(
@@ -81,7 +81,7 @@ struct Feature64TXTMDMigrationTests {
 
     @Test("unifiedHighlightPopoverPresenterIfAvailable attaches with a real container + mutating")
     func attachHelperAttachesWhenContainerAndMutatingPresent() throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let view = Color.clear.unifiedHighlightPopoverPresenterIfAvailable(

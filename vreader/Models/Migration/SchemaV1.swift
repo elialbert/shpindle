@@ -57,13 +57,13 @@ enum SchemaV1: VersionedSchema {
 
     static var models: [any PersistentModel.Type] {
         [
-            Book.self,
-            ReadingPosition.self,
-            Bookmark.self,
-            Highlight.self,
-            AnnotationNote.self,
-            ReadingSession.self,
-            ReadingStats.self,
+            SchemaV10.Book.self,
+            SchemaV10.ReadingPosition.self,
+            SchemaV10.Bookmark.self,
+            SchemaV10.Highlight.self,
+            SchemaV10.AnnotationNote.self,
+            SchemaV10.ReadingSession.self,
+            SchemaV10.ReadingStats.self,
         ]
     }
 }
@@ -71,24 +71,29 @@ enum SchemaV1: VersionedSchema {
 /// Migration plan for vreader schema evolution.
 /// Schemas listed oldest-to-newest; stages define how to migrate between them.
 ///
-/// NOTE: SwiftData lightweight migration for additive optional fields does not
-/// require explicit MigrationStage when both VersionedSchema types reference the
-/// same live model types. The migration plan lists schemas in order; SwiftData
-/// infers the column addition automatically.
+/// NOTE: SchemaV1–V10 reference the FROZEN pre-0009 model types
+/// (`SchemaV10.Book` etc., see `Legacy/`), which is what they all resolved to
+/// before task 0009 removed the AI models from the live types. Only SchemaV11
+/// references the live models. Never point a legacy schema at a live type: the
+/// next live-model change would silently rewrite history and strand old stores.
 enum VReaderMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
-        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self]
+        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self, SchemaV11.self]
     }
 
     static var stages: [MigrationStage] {
-        // No explicit stages — every shipped schema change is additive
-        // (lightweight). V9→V10 (feature #108) adds the optional
+        // V10→V11 (task 0009) is the only explicit stage: it drops the AI
+        // entities (`ChapterTranslation`, `ChatSession`) and
+        // `Book.chatSessions`, a pure removal, so lightweight.
+        //
+        // Every earlier shipped schema change is additive (lightweight)
+        // with no stage. V9→V10 (feature #108) adds the optional
         // `Book.sourceCanonicalKey` column — a genuine entity-shape change, so
         // SwiftData's lightweight migration fires automatically (no custom
         // stage). Feature #109's NFC locator-key recompute is, by contrast, NOT
         // a migration stage: it changes no entity shape, so a custom stage could
         // never fire — it runs as a one-shot launch backfill
         // (`LocatorKeyBackfillMigration`).
-        []
+        [.lightweight(fromVersion: SchemaV10.self, toVersion: SchemaV11.self)]
     }
 }

@@ -46,15 +46,6 @@ extension ReaderContainerView {
     ///
     /// - `.annotations(route)` → sets `annotationsRoute` (the bottom-chrome
     ///   Contents/Notes buttons set this too).
-    /// - `.ai(initialTab, detent)` → sets `aiInitialTab` + `showAIPanel = true`,
-    ///   gated on `resolvedAICoordinator.isAIAvailable` (the chrome's AI
-    ///   gate). `ensureAIReady()` runs via the `.onChange(of: showAIPanel)`
-    ///   already wired on the body (the same path the chrome AI tap takes).
-    ///   `detent` (Bug #256) sets `aiPanelDetent` — the `.medium`/`.large`
-    ///   bound to the AI sheet's `presentationDetents(_:selection:)`. A nil
-    ///   detent resets the binding to `.medium`, so a prior `detent=large`
-    ///   never leaks into a later default open (the binding is `@State`, which
-    ///   would otherwise persist across opens).
     /// - `.settings` → sets `showSettings = true` (the Display chrome button).
     ///
     /// An unrecognized `sheet` or `detent` string (shouldn't happen — the
@@ -80,33 +71,6 @@ extension ReaderContainerView {
         switch effect {
         case .annotations(let route):
             annotationsRoute = route
-        case .ai(let initialTab, let aiDetent):
-            // Mirror the chrome's AI gate (`onAI` in
-            // `readerToolbarActionObservers`) — a no-op when AI isn't
-            // configured rather than presenting an empty sheet.
-            guard resolvedAICoordinator.isAIAvailable else {
-                log.info("present observer: AI sheet requested but AI unavailable — no-op")
-                return
-            }
-            // Gate-4 round-1 M1: this is a selectionless cold open (no
-            // text-selection drives it), so mirror the production
-            // selectionless-translate path (`ReaderOpenAITranslateObserver`):
-            // ensure the AI VMs exist, then clear stale Translate-tab state
-            // when opening on `.translate`. Without the reset, a prior
-            // selection's translated text + result would still be visible —
-            // which would corrupt the very verification this command exists
-            // to enable. Summarize / Chat carry no stale-translate concern,
-            // so the reset is scoped to the translate tab to match production.
-            ensureAIReady()
-            if initialTab == .translate {
-                resolvedAICoordinator.translationViewModel?.reset()
-            }
-            aiInitialTab = initialTab
-            // Bug #256: set the active detent BEFORE presenting so the sheet
-            // mounts at the requested detent. A nil request resets to `.medium`
-            // (the default) so a prior `detent=large` open doesn't carry over.
-            aiPanelDetent = aiDetent.presentationDetent
-            showAIPanel = true
         case .settings:
             showSettings = true
         }

@@ -2,7 +2,7 @@
 // DebugBridge `present` command's (SheetKind, tab) to the reader-host
 // presentation effect (Bug #253 verification harness). Pins the fidelity
 // invariant: the effect resolves to the SAME `annotationsRoute` /
-// `showAIPanel` / `showSettings` the production chrome buttons set, so the
+// `showSettings` the production chrome buttons set, so the
 // harness exercises the real presentation path (no parallel logic).
 
 #if DEBUG
@@ -48,45 +48,6 @@ final class DebugPresentSheetEffectTests: XCTestCase {
             XCTAssertEqual(effect, .annotations(.highlights(initialFilter: expected)),
                            "highlights filter \(raw) must route to \(expected)")
         }
-    }
-
-    // MARK: - ai → showAIPanel + aiInitialTab
-
-    func test_resolve_aiNoTab_defaultsToSummarize() {
-        let effect = DebugPresentSheetEffect.resolve(sheet: .ai, tab: nil)
-        XCTAssertEqual(effect, .ai(initialTab: .summarize, detent: nil))
-    }
-
-    func test_resolve_aiEachTab_routesToTab() {
-        let cases: [(String, AIReaderTab)] = [
-            ("summarize", .summarize),
-            ("translate", .translate),
-            ("chat", .chat),
-        ]
-        for (raw, expected) in cases {
-            let effect = DebugPresentSheetEffect.resolve(sheet: .ai, tab: raw)
-            XCTAssertEqual(effect, .ai(initialTab: expected, detent: nil),
-                           "AI tab \(raw) must route to \(expected)")
-        }
-    }
-
-    // MARK: - ai detent (Bug #256 — reveal below-fold Translate result card)
-
-    func test_resolve_aiWithLargeDetent_threadsDetentIntoEffect() {
-        let effect = DebugPresentSheetEffect.resolve(sheet: .ai, tab: "translate", detent: .large)
-        XCTAssertEqual(effect, .ai(initialTab: .translate, detent: .large))
-    }
-
-    func test_resolve_aiWithMediumDetent_threadsDetentIntoEffect() {
-        let effect = DebugPresentSheetEffect.resolve(sheet: .ai, tab: "summarize", detent: .medium)
-        XCTAssertEqual(effect, .ai(initialTab: .summarize, detent: .medium))
-    }
-
-    func test_resolve_aiNilDetent_leavesDetentNil() {
-        // No detent → the effect carries nil so the observer leaves the
-        // default presentation (.medium) untouched.
-        let effect = DebugPresentSheetEffect.resolve(sheet: .ai, tab: nil, detent: nil)
-        XCTAssertEqual(effect, .ai(initialTab: .summarize, detent: nil))
     }
 
     // MARK: - settings → showSettings

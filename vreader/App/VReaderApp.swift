@@ -84,7 +84,7 @@ struct VReaderApp: App {
         #endif
 
         do {
-            let schema = Schema(SchemaV10.models)
+            let schema = Schema(SchemaV11.models)
 
             #if DEBUG
             // Use in-memory store for UI testing to ensure clean state
@@ -156,44 +156,6 @@ struct VReaderApp: App {
                 LocatorKeyBackfillMigration.run(container: container, defaults: .standard)
             }
 
-            // Feature #56 WI-2: wire the bilingual-reading translation cache
-            // (`ChapterTranslationStore.shared`) to the app's own
-            // `ModelContainer` — the same store file + migration/config
-            // selection. Self-building a second container would split-brain
-            // the cache when the app runs in-memory (UI tests). `configure`
-            // is actor-isolated, so it runs in a Task; bilingual mode is
-            // feature-flag-gated off and only reachable long after launch,
-            // so the store is configured well before any caller touches it.
-            Task { await ChapterTranslationStore.shared.configure(modelContainer: container) }
-
-            // Feature #56 WI-14: wire the global translate-entire-book
-            // coordinator (`BookTranslationCoordinator.shared`) with a
-            // service that consumes the same store + a per-app
-            // `AIService` (one per app — matches the bilingual prefetch
-            // construction pattern in `TXTReaderContainerView+Bilingual`
-            // et al). `promptVersion` is the canonical bilingual-v1
-            // value, kept aligned with chapter bilingual mode so cache
-            // rows are shared between chapter mode and whole-book mode.
-            Task {
-                let aiService = AIService(
-                    featureFlags: FeatureFlags.shared,
-                    consentManager: AIConsentManager(),
-                    keychainService: KeychainService(),
-                    profileStore: ProviderProfileStore.shared)
-                let service = ChapterTranslationService(
-                    sender: aiService,
-                    store: ChapterTranslationStore.shared,
-                    promptVersion: "bilingual-v1")
-                // Feature #98: the requester lets the job renew a background
-                // grace window per unit so backgrounding doesn't kill it;
-                // the resolver (WI-2) lets resumeInterruptedJob rebuild the
-                // PERSISTED profile's config at the next reader open.
-                let backgroundTasks = await MainActor.run { UIApplication.shared }
-                await BookTranslationCoordinator.shared.configure(
-                    service: service, backgroundTasks: backgroundTasks,
-                    resolver: aiService)
-            }
-
             // Feature #54 WI-5: one-shot migration retiring the
             // Native/Unified reading mode — removes the
             // `readerReadingMode` UserDefaults key and strips the
@@ -209,25 +171,19 @@ struct VReaderApp: App {
                 perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
             )
 
-            #if DEBUG
-            // Bug #237 (+ follow-up): the --enable-ai launch flag enables AI
-            // verification surfaces. Run AITestSetup OUTSIDE the isUITesting gate
-            // so it also applies to CU-free DebugBridge verification (XCUITest
-            // passes --uitesting; `simctl openurl vreader-debug://…` runs do not).
-            // Forwarding to AITestOverride alone only short-circuits
-            // AIReaderAvailability (the UI gate) — but AIService.sendRequest gates
-            // DIRECTLY on featureFlags.aiAssistant + consentManager.hasConsent, so
-            // live AI requests (bilingual translate, summarize, chat) otherwise
-            // throw featureDisabled/consentRequired. AITestSetup sets all three.
-            AITestSetup.apply(
-                enableAI: config.enableAI,
-                mockAI: config.mockAI,
-                mockAITranslateDelayMS: config.mockAITranslateDelayMS,
-                mockAIFailTranslate: config.mockAIFailTranslate,
-                featureFlags: .shared,
-                consentManager: AIConsentManager()
-            )
+            // Task 0009: synchronous, idempotent cleanup of retired AI
+            // UserDefaults keys, Keychain API keys, and per-book bilingual
+            // JSON fields. Skip on in-memory UI-test launches so ephemeral
+            // test runs do not touch host Keychain state.
+            if !isInMemoryStore {
+                AIRetirementCleanup.run(
+                    defaults: .standard,
+                    keychain: KeychainService(),
+                    perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
+                )
+            }
 
+            #if DEBUG
             // Feature #42 Phase 2 (DEBUG): force convert-on-import ON for a
             // verification run regardless of any persisted override. Since the G2
             // flip (2026-06-02) the flag is default-ON, so this is now mainly a
@@ -281,17 +237,6 @@ struct VReaderApp: App {
                 // unconditionally (both branches) so a prior launch's
                 // value in the same process doesn't leak.
                 TTSTestOverride.useMockSynthesizer = config.ttsTestMode
-
-                // Bug #237 (+ follow-up): the --enable-ai launch flag enables AI
-                // verification surfaces. Forwarding it to AITestOverride alone
-                // only short-circuits AIReaderAvailability (the UI gate) — but
-                // AIService.sendRequest gates DIRECTLY on featureFlags.aiAssistant
-                // + consentManager.hasConsent, so live AI requests (bilingual
-                // translate, summarize, chat) still threw featureDisabled/
-                // consentRequired. AITestSetup sets all three so CU-free AI
-                // verification exercises the full request path.
-                // (Applied above, OUTSIDE the isUITesting gate, so --enable-ai
-                //  also works for CU-free DebugBridge verification.)
 
                 let persistence = PersistenceActor(modelContainer: container)
                 let seedConfig = config
@@ -614,20 +559,6 @@ struct TestLaunchConfig: Sendable {
     let defaultEPUBLayout: EPUBLayoutPreference?
     let colorSchemeOverride: ColorScheme?
     let dynamicTypeOverride: DynamicTypeSize?
-    let enableAI: Bool
-    /// `--mock-ai` — inject the DEBUG deterministic key-free `MockAIProvider`
-    /// so AI flows (chat #86, bilingual #85, multi-turn hang repro #323) are
-    /// CU-free verifiable without entering a real API key.
-    let mockAI: Bool
-    /// `--mock-ai-translate-delay-ms=<N>` — feature #77 Gate-5b. Hold the mock
-    /// provider's `sendRequest` in-flight for N ms so the bilingual loading
-    /// shimmer is snapshottable CU-free before the translation lands. 0 = instant.
-    let mockAITranslateDelayMS: Int
-    /// `--mock-ai-fail-translate` — Bug #341. Make the mock provider throw a
-    /// deterministic provider failure on every `.translate` request (other
-    /// actions keep succeeding) so a CU-free run can prove a FAILED
-    /// re-translate leaves the cached translation intact.
-    let mockAIFailTranslate: Bool
     let enableSync: Bool
     let reduceMotion: Bool
     /// `--tts-test-mode` — feature #45 WI-4e. Swap `AVSpeechSynthesizer`
@@ -671,14 +602,6 @@ struct TestLaunchConfig: Sendable {
             dynamicType = nil
         }
 
-        // Parse --mock-ai-translate-delay-ms=<N>. Last occurrence wins; invalid
-        // → 0. Feature #77 Gate-5b shimmer-window widening (see field doc).
-        var mockAITranslateDelayMS = 0
-        for arg in arguments where arg.hasPrefix("--mock-ai-translate-delay-ms=") {
-            let value = String(arg.dropFirst("--mock-ai-translate-delay-ms=".count))
-            mockAITranslateDelayMS = Int(value) ?? 0
-        }
-
         // Parse --reader-default-layout=<value>. Last occurrence wins.
         // Invalid raw values fall through to nil (no override).
         var defaultEPUBLayout: EPUBLayoutPreference? = nil
@@ -711,10 +634,6 @@ struct TestLaunchConfig: Sendable {
             defaultEPUBLayout: defaultEPUBLayout,
             colorSchemeOverride: colorScheme,
             dynamicTypeOverride: dynamicType,
-            enableAI: args.contains("--enable-ai"),
-            mockAI: args.contains("--mock-ai"),
-            mockAITranslateDelayMS: mockAITranslateDelayMS,
-            mockAIFailTranslate: args.contains("--mock-ai-fail-translate"),
             enableSync: args.contains("--enable-sync"),
             reduceMotion: args.contains("--reduce-motion"),
             ttsTestMode: args.contains("--tts-test-mode"),
@@ -744,10 +663,6 @@ struct TestLaunchConfig: Sendable {
         defaultEPUBLayout: nil,
         colorSchemeOverride: nil,
         dynamicTypeOverride: nil,
-        enableAI: false,
-        mockAI: false,
-        mockAITranslateDelayMS: 0,
-        mockAIFailTranslate: false,
         enableSync: false,
         reduceMotion: false,
         ttsTestMode: false,

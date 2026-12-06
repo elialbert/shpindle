@@ -106,7 +106,7 @@ struct BackupCollectorRestorerSuite {
 
     /// Creates an isolated SchemaV4 in-memory ModelContainer.
     private func makeContainer() throws -> ModelContainer {
-        let schema = Schema(SchemaV4.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }

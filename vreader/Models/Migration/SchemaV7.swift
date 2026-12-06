@@ -16,17 +16,17 @@ enum SchemaV7: VersionedSchema {
 
     static var models: [any PersistentModel.Type] {
         [
-            Book.self,
-            ReadingPosition.self,
-            Bookmark.self,
-            Highlight.self,
-            AnnotationNote.self,
-            ReadingSession.self,
-            ReadingStats.self,
-            BookCollection.self,
-            BookSource.self,
-            ContentReplacementRule.self,
-            ChapterTranslation.self,
+            SchemaV10.Book.self,
+            SchemaV10.ReadingPosition.self,
+            SchemaV10.Bookmark.self,
+            SchemaV10.Highlight.self,
+            SchemaV10.AnnotationNote.self,
+            SchemaV10.ReadingSession.self,
+            SchemaV10.ReadingStats.self,
+            SchemaV10.BookCollection.self,
+            SchemaV10.BookSource.self,
+            SchemaV10.ContentReplacementRule.self,
+            SchemaV10.ChapterTranslation.self,
         ]
     }
 }

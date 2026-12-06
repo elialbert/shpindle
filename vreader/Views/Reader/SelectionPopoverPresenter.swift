@@ -125,9 +125,8 @@ enum SelectionPopoverDismissPolicy {
     /// What value `pending` should take after `router.route(...)`
     /// returns `result`. `nil` clears the sheet (dispatched);
     /// returning the same `currentPayload` keeps it open
-    /// (deferred — see plan v8 / Codex Gate 4 round 1 Medium:
-    /// `.askAI` / `.read` have no production pipeline yet, auto-
-    /// dismissing would silently swallow the tap).
+    /// (deferred — an action with no production pipeline yet must not
+    /// auto-dismiss and silently swallow the tap).
     static func nextPending(
         after result: SelectionPopoverActionRouter.Result,
         currentPayload: SelectionPopoverRequestPayload

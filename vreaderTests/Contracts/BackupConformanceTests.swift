@@ -1,6 +1,6 @@
 // Feature #113 WI-3 — Swift side of the cross-platform backup-format conformance. Decodes every
 // section in the SHARED golden vector `contracts/vectors/backup-sections.json` into its iOS DTO
-// (BackupSectionDTOs.swift + BackupReadingHistory.swift + BackupAIConversations.swift +
+// (BackupSectionDTOs.swift + BackupReadingHistory.swift +
 // BackupProvider.swift's BackupMetadata), re-encodes, and asserts the re-encode's PARSED JSON
 // equals the vector's — semantic equality (key order / whitespace / JSON-number formatting
 // insignificant). The Kotlin conformance (android/identity .../BackupConformanceTest) asserts
@@ -39,7 +39,8 @@ struct BackupConformanceTests {
     /// Decode the named section into [T], re-encode, and assert the parsed JSON matches the vector.
     private func roundTrips<T: Codable>(_ type: T.Type, _ name: String) throws {
         let sections = try Self.sections()
-        let sectionObj = try #require(sections[name] as? [String: Any], "missing vector section \(name)")
+        var sectionObj = try #require(sections[name] as? [String: Any], "missing vector section \(name)")
+        if name == "per-book-settings" { sectionObj = Self.droppingRetiredBilingualKeys(sectionObj) }
         let sectionData = try JSONSerialization.data(withJSONObject: sectionObj)
         let dto = try Self.decoder.decode(T.self, from: sectionData)
         let reData = try Self.encoder.encode(dto)
@@ -49,6 +50,23 @@ struct BackupConformanceTests {
         // JsonElement equality.
         #expect(jsonEqual(sectionObj as Any, reObj),
                 "section '\(name)' did not round-trip to the golden vector")
+    }
+
+    /// The shared golden vector (also used by Android) still carries the retired
+    /// `bilingual*` per-book keys. iOS no longer models them (AI removal, task 0009),
+    /// so they are decoded-and-ignored; strip them from the expected side.
+    private static func droppingRetiredBilingualKeys(_ section: [String: Any]) -> [String: Any] {
+        var section = section
+        guard let entries = section["entries"] as? [[String: Any]] else { return section }
+        section["entries"] = entries.map { entry -> [String: Any] in
+            var entry = entry
+            if var override = entry["override"] as? [String: Any] {
+                override = override.filter { !$0.key.hasPrefix("bilingual") }
+                entry["override"] = override
+            }
+            return entry
+        }
+        return section
     }
 
     /// Recursive JSON equality that keeps JSON `Bool` distinct from numeric `NSNumber`
@@ -83,7 +101,6 @@ struct BackupConformanceTests {
     @Test func perBookSettings() throws { try roundTrips(BackupPerBookSettingsEnvelope.self, "per-book-settings") }
     @Test func replacementRules() throws { try roundTrips(BackupReplacementRulesEnvelope.self, "replacement-rules") }
     @Test func readingHistory() throws { try roundTrips(BackupReadingHistoryEnvelope.self, "reading-history") }
-    @Test func aiConversations() throws { try roundTrips(BackupAIConversationsEnvelope.self, "ai-conversations") }
     @Test func metadata() throws { try roundTrips(BackupMetadata.self, "metadata") }
 
     @Test("Schema constants match the vector + the contract")

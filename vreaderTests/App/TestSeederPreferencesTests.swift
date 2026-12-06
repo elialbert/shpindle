@@ -60,19 +60,6 @@ struct TestSeederPreferencesTests {
         #expect(defaults.data(forKey: "readerTapZoneConfig") == nil)
     }
 
-    @Test func clearsAIKeys() {
-        let defaults = makeSuite()
-        defaults.set(Data([0x01]), forKey: "com.vreader.ai.configuration")
-        defaults.set(true, forKey: "com.vreader.ai.consentGranted")
-        defaults.set(Date(), forKey: "com.vreader.ai.consentDate")
-
-        TestSeeder.clearKnownPreferences(in: defaults)
-
-        #expect(defaults.data(forKey: "com.vreader.ai.configuration") == nil)
-        #expect(defaults.object(forKey: "com.vreader.ai.consentGranted") == nil)
-        #expect(defaults.object(forKey: "com.vreader.ai.consentDate") == nil)
-    }
-
     @Test func clearsWebDAVAndHTTPTTSKeys() {
         let defaults = makeSuite()
         defaults.set(true, forKey: "com.vreader.webdav.wifiOnly")

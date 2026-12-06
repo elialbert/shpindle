@@ -49,12 +49,11 @@ extension NSUbiquitousKeyValueStore: CloudKeyValueStore, @retroactive @unchecked
 final class NSUKVSBridge {
 
     /// Maps local UserDefaults key → cloud (NSUKVS) key.
-    /// Only these 5 keys are ever synced.
+    /// Only these 4 keys are ever synced.
     static let syncedKeys: [String: String] = [
         "librarySortOrder": "library.sortOrder",
         "libraryViewMode": "library.viewMode",
         "readerTheme": "reader.theme",
-        "aiEnabled": "ai.enabled",
         "syncSchemaVersion": "schemaVersion",
     ]
 

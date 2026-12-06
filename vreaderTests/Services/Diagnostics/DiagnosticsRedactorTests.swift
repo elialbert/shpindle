@@ -37,7 +37,7 @@ struct DiagnosticsRedactorTests {
         }
     }
 
-    @Test func redactsOpenAIKey() {
+    @Test func redactsSkStyleKey() {
         let out = DiagnosticsRedactor.redact("provider key sk-proj-AbCdEf1234567890XyZqrs failed")
         #expect(!out.contains("sk-proj-AbCdEf1234567890XyZqrs"))
     }

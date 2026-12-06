@@ -43,9 +43,7 @@ extension LibraryView {
                 } label: {
                     BookCardView(
                         book: book,
-                        coverVersion: coverPickCoordinator.coverVersion,
-                        translateProgress: translationProgressByBook[book.fingerprintKey]
-                            ?? .idle(total: 0))
+                        coverVersion: coverPickCoordinator.coverVersion)
                 }
                 .buttonStyle(.plain)
                 .contextMenu {

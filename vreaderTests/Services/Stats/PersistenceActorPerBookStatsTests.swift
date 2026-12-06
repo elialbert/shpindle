@@ -10,7 +10,7 @@ import Testing
 @testable import vreader
 
 private func makeContainer() throws -> ModelContainer {
-    let schema = Schema(SchemaV6.models)
+    let schema = Schema(SchemaV11.models)
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     return try ModelContainer(for: schema, configurations: [config])
 }

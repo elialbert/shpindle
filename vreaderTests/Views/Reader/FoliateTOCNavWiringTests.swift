@@ -1,7 +1,7 @@
 // Purpose: Bug #262 / GH #1136 — RED tests for the AZW3/MOBI live-Foliate
 // TOC-data + locator-navigation wiring. Bug #260 mounted the bottom chrome
 // (Contents / Notes / Display / AI + scrubber) but left two affordances
-// hollow on the LIVE path (`FoliateBilingualContainerView` → `FoliateSpikeView`;
+// hollow on the LIVE path (`FoliateContainerView` → `FoliateSpikeView`;
 // `FoliateReaderContainerView` is DEAD code):
 //
 //   Symptom A — empty Contents: `ReaderTOCFactory.buildTOC` returns [] for
@@ -22,7 +22,7 @@
 // Coordinator's `handleMessage(name:body:)` directly + the pure helpers,
 // without a live WKWebView.
 //
-// @coordinates-with: FoliateSpikeView.swift, FoliateBilingualContainerView.swift,
+// @coordinates-with: FoliateSpikeView.swift, FoliateContainerView.swift,
 //   FoliateNavSeek.swift, FoliateTOCConverter.swift, FoliateMessageParser.swift,
 //   ReaderTOCBuilder.swift, ReaderNotifications.swift
 

@@ -81,16 +81,8 @@ struct FoliateSpikeView: View {
             textColor: themeColors?.ink,
             backgroundColor: themeColors?.background
         )
-        // Bug #304: append the `.vreader-bilingual` interlinear rule so the
-        // bilingual blocks the Foliate bilingual JS injects get the designed
-        // style (AZW3/MOBI render via Foliate `setStyles`, which never threaded
-        // `epubOverrideCSS`). Harmless when no bilingual content exists.
-        // Feature #77: also append the loading-shimmer rule so the in-flight
-        // shimmer the bilingual JS injects renders (harmless when absent).
         let parts = [
             base,
-            store?.theme.bilingualBlockCSSRule(),
-            store?.theme.bilingualLoadingCSSRule(),
             // Bug #340: themed selection wash inside the Foliate iframe —
             // parity with the legacy EPUB engine's ::selection rule.
             store?.theme.selectionCSSRule()
@@ -273,14 +265,6 @@ private struct FoliateSpikeWebView: UIViewRepresentable {
             // evaluates (the iife's Promise creation), not when the
             // awaited init resolves.
             "layout-ready",
-            // Feature #56 WI-11: AZW3/MOBI bilingual enumerate
-            // channel. `readerAPI.bilingualEnumerate()` posts an
-            // ordered `[{bid, text}]` array after stamping each
-            // translatable block in the current section's rendered
-            // DOM. Handled in the Coordinator's `handleMessage`
-            // switch and forwarded to the SwiftUI layer via
-            // `.foliateBilingualBlocksEnumerated`.
-            "bilingualEnumerate",
         ] {
             config.userContentController.add(WeakScriptMessageHandler(coordinator), name: name)
         }
@@ -528,14 +512,6 @@ extension FoliateSpikeView {
         /// WebView so the rendered annotation appears immediately.
         nonisolated(unsafe) private var foliateJSCreateToken: NSObjectProtocol?
 
-        /// Feature #56 WI-11: observer for
-        /// `.foliateRequestBilingualEvalJS`. The bilingual container
-        /// posts arbitrary JS payloads (enumerate / inject / clear)
-        /// scoped by fingerprintKey; this observer evaluates them
-        /// against the live `WKWebView`. Same lifecycle / queue
-        /// pattern as the highlight observers above.
-        nonisolated(unsafe) private var foliateBilingualEvalToken: NSObjectProtocol?
-
         /// Bug #239 — observer for `.readerNextPage`. Side-tap in paged
         /// AZW3/MOBI: `ReaderTapZoneRouter.dispatch(...)` (driven by the
         /// foliate-host.js content-tap handler's `{x, w}` payload) posts
@@ -562,7 +538,7 @@ extension FoliateSpikeView {
 
         /// Bug #262 — observer for `.foliateRequestSeekTarget`. A shared
         /// TOC / Notes / Highlight row tap (relayed by
-        /// `FoliateBilingualContainerView`) posts a navigation `target`
+        /// `FoliateContainerView`) posts a navigation `target`
         /// (CFI or href, filtered by `fingerprintKey`); this observer
         /// evaluates `readerAPI.goTo('<escaped>')` against the live
         /// `WKWebView`. JS is built by `FoliateNavSeek.goToTargetJS`
@@ -620,24 +596,6 @@ extension FoliateSpikeView {
                     self.webView?.evaluateJavaScript(js, completionHandler: nil)
                 }
             }
-            // Feature #56 WI-11: the bilingual container posts arbitrary
-            // JS payloads (enumerate / inject / clear) here. Same queue
-            // (`.main`) + `MainActor.assumeIsolated` pattern as the
-            // sibling create/delete observers.
-            self.foliateBilingualEvalToken = NotificationCenter.default.addObserver(
-                forName: .foliateRequestBilingualEvalJS,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                guard let self = self,
-                      let info = notification.userInfo,
-                      let js = info["js"] as? String, !js.isEmpty,
-                      let key = info["fingerprintKey"] as? String,
-                      key == self.fingerprintKey else { return }
-                MainActor.assumeIsolated {
-                    self.webView?.evaluateJavaScript(js, completionHandler: nil)
-                }
-            }
             // Bug #239 — paged-mode side-tap → page-turn observers. The
             // content-tap handler (foliate-host.js → spike's `tap` case →
             // `ReaderTapZoneRouter.dispatch`) posts `.readerNextPage` /
@@ -688,7 +646,7 @@ extension FoliateSpikeView {
                 }
             }
             // Bug #262 — TOC / Notes / Highlight row-tap navigation. The
-            // bilingual container relays `.readerNavigateToLocator` here as a
+            // Foliate container relays `.readerNavigateToLocator` here as a
             // resolved `target` (CFI or href). Filtered by `fingerprintKey`
             // (like the seek-fraction observer) so a stale navigation from an
             // outgoing reader cannot jump a freshly-opened second reader. The
@@ -715,9 +673,6 @@ extension FoliateSpikeView {
                 NotificationCenter.default.removeObserver(token)
             }
             if let token = foliateJSCreateToken {
-                NotificationCenter.default.removeObserver(token)
-            }
-            if let token = foliateBilingualEvalToken {
                 NotificationCenter.default.removeObserver(token)
             }
             // Bug #239 — release the side-tap → page-turn observers so a
@@ -769,7 +724,7 @@ extension FoliateSpikeView {
                     let title = dict["title"] as? String ?? "Unknown"
                     onBookReady(title)
                     // Bug #262 / GH #1136: forward the parsed Foliate-js TOC
-                    // so the live container (`FoliateBilingualContainerView`)
+                    // so the live container (`FoliateContainerView`)
                     // can build the bottom-chrome Contents list. Pre-fix the
                     // handler dropped everything but `title` (the
                     // `onBookReady: (String) -> Void` boundary), leaving the
@@ -1001,14 +956,9 @@ extension FoliateSpikeView {
                     DebugReaderRegistry.shared.markReaderSettled(for: key, token: token)
                 }
                 #endif
-                // Feature #56 WI-11 (Gate-4 audit H1): forward
-                // relocate to the bilingual container so a page turn
-                // *within* an already-loaded section (no
-                // section-load fires) still updates the current-unit
-                // tracking. Without this forward, prefetch / inject
-                // could target a stale section after the user
-                // page-turned into a new section that was already
-                // pre-loaded in paginated mode.
+                // Forward relocate to the Foliate container so a page turn
+                // *within* an already-loaded section still updates the
+                // current-section tracking.
                 if let key = self.fingerprintKey,
                    let parsed = FoliateMessageParser.parseRelocate(body) {
                     var userInfo: [AnyHashable: Any] = [
@@ -1058,55 +1008,6 @@ extension FoliateSpikeView {
                             object: locator
                         )
                     }
-                }
-
-            case "bilingualEnumerate":
-                // Feature #56 WI-11: forward the parsed payload to
-                // the SwiftUI host via
-                // `.foliateBilingualBlocksEnumerated`. Filtered by
-                // `fingerprintKey` so concurrent Foliate readers do
-                // not cross-fire (same pattern as `annotation-show`
-                // / `create-overlay`).
-                //
-                // Gate-4 round-3 audit fix: the
-                // payload now carries `requestedSectionIndex` so the
-                // container can call `clearBlocks(forSection:)` when
-                // a previously-populated section re-enumerates empty.
-                if let key = self.fingerprintKey {
-                    let payload = FoliateBilingualPipeline.parseEnumeratePayload(body)
-                    var userInfo: [AnyHashable: Any] = [
-                        "blocks": payload.blocks,
-                        "fingerprintKey": key,
-                    ]
-                    if let req = payload.requestedSectionIndex {
-                        userInfo["requestedSectionIndex"] = req
-                    }
-                    NotificationCenter.default.post(
-                        name: .foliateBilingualBlocksEnumerated,
-                        object: nil,
-                        userInfo: userInfo
-                    )
-                }
-
-            case "section-load":
-                // Feature #56 WI-11: forward to the SwiftUI host so
-                // the bilingual container can refresh its enumerate
-                // payload against the freshly-loaded section. The
-                // outer view filters by fingerprintKey and posts an
-                // enumerate JS payload back via
-                // `.foliateRequestBilingualEvalJS`. Pre-WI-11 this
-                // case dropped silently.
-                if let key = self.fingerprintKey,
-                   let dict = body as? [String: Any],
-                   let index = dict["index"] as? Int {
-                    NotificationCenter.default.post(
-                        name: .foliateSectionLoaded,
-                        object: nil,
-                        userInfo: [
-                            "sectionIndex": index,
-                            "fingerprintKey": key,
-                        ]
-                    )
                 }
 
             default:

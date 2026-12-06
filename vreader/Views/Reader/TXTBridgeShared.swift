@@ -2,10 +2,10 @@
 // Extracted from both bridge coordinators (WI-002) — zero logic change.
 //
 // Key decisions:
-// - Selection-notification routing (postSelectionNotification + the WI-12b
-//   bilingual mapping and bug-#350 synthetic-start projection) lives in
+// - Selection-notification routing (postSelectionNotification + the
+//   bug-#350 synthetic-start projection) lives in
 //   TXTBridgeShared+SelectionMapping.swift.
-// - buildReaderEditMenu builds the shared Highlight, Add Note, Define, and Translate menu.
+// - buildReaderEditMenu builds the shared Highlight, Add Note, and Define menu.
 // - postContentTappedNotification extracts the identical tap handler body.
 // - gestureRecognizerShouldRecognizeSimultaneously extracts the identical delegate answer.
 // - highlightLongPressName + simultaneousRecognitionAllowed gate feature #55 WI-6's
@@ -29,27 +29,15 @@ enum TXTBridgeShared {
     /// #53's delete menu, never the system text-selection / edit menu.
     static let highlightLongPressName = "vreader.feature55.highlightLongPress"
 
-    /// Builds the shared edit menu with Highlight, Add Note, Define, and
-    /// Translate actions.
+    /// Builds the shared edit menu with Highlight, Add Note and Define
+    /// actions.
     ///
-    /// - Parameter isAITranslateAvailable: When false, the Translate action is
-    ///   omitted entirely. Callers should pass `AIReaderAvailability.isAvailable(...)`
-    ///   so that revoking AI consent (bug #90) hides the entry point instead
-    ///   of letting the user discover the failure mid-action.
-    /// - Parameter bilingualSegmentMap: feature #56 WI-12b — source↔display
-    ///   offset map forwarded to every action's `postSelectionNotification`
-    ///   call so the menu's selection-actions carry source-domain offsets
-    ///   even with bilingual interlinear on. Default identity = byte-
-    ///   identical pass-through.
     @MainActor
     static func buildReaderEditMenu(
         range: NSRange,
         textView: UITextView,
         suggestedActions: [UIMenuElement],
-        chunkOffset: Int = 0,
-        isAITranslateAvailable: Bool = true,
-        bilingualSegmentMap: BilingualDisplaySegmentMap =
-            BilingualDisplaySegmentMap.identity(sourceLength: 0)
+        chunkOffset: Int = 0
     ) -> UIMenu? {
         guard range.length > 0 else { return UIMenu(children: suggestedActions) }
 
@@ -60,7 +48,7 @@ enum TXTBridgeShared {
             guard let textView else { return }
             postSelectionNotification(
                 .readerHighlightRequested, from: textView, range: range,
-                chunkOffset: chunkOffset, bilingualSegmentMap: bilingualSegmentMap
+                chunkOffset: chunkOffset
             )
         }
 
@@ -71,7 +59,7 @@ enum TXTBridgeShared {
             guard let textView else { return }
             postSelectionNotification(
                 .readerAnnotationRequested, from: textView, range: range,
-                chunkOffset: chunkOffset, bilingualSegmentMap: bilingualSegmentMap
+                chunkOffset: chunkOffset
             )
         }
 
@@ -82,24 +70,11 @@ enum TXTBridgeShared {
             guard let textView else { return }
             postSelectionNotification(
                 .readerDefineRequested, from: textView, range: range,
-                chunkOffset: chunkOffset, bilingualSegmentMap: bilingualSegmentMap
+                chunkOffset: chunkOffset
             )
         }
 
-        var lookupChildren: [UIMenuElement] = [defineAction]
-        if isAITranslateAvailable {
-            let translateAction = UIAction(
-                title: DictionaryLookup.translateMenuTitle,
-                image: UIImage(systemName: "character.book.closed")
-            ) { [weak textView] _ in
-                guard let textView else { return }
-                postSelectionNotification(
-                    .readerTranslateRequested, from: textView, range: range,
-                    chunkOffset: chunkOffset, bilingualSegmentMap: bilingualSegmentMap
-                )
-            }
-            lookupChildren.append(translateAction)
-        }
+        let lookupChildren: [UIMenuElement] = [defineAction]
 
         let annotationMenu = UIMenu(
             title: "", options: .displayInline,

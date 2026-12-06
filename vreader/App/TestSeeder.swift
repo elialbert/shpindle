@@ -817,10 +817,6 @@ enum TestSeeder {
         "opds.savedCatalogs",
         // HTTP TTS
         "httpTTSConfig",
-        // AI
-        "com.vreader.ai.configuration",
-        "com.vreader.ai.consentGranted",
-        "com.vreader.ai.consentDate",
         // WebDAV
         "com.vreader.webdav.wifiOnly",
         // WebDAV multi-profile (#52 WI-1 / WI-2 / WI-5):

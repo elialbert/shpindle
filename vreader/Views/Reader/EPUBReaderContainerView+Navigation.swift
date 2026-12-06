@@ -11,7 +11,7 @@ import SwiftUI
 extension EPUBReaderContainerView {
 
     /// Feature #60 WI-6b: shared bottom chrome (scrubber + labels +
-    /// Contents/Notes/Display/AI toolbar) replaces the legacy
+    /// Contents/Notes/Display toolbar) replaces the legacy
     /// ReadingProgressBar + chapter-navigation row. Chapter prev/next
     /// relocates to the Contents (TOC) toolbar button per the v2
     /// design; the "Chapter X of Y" position shows in the leading

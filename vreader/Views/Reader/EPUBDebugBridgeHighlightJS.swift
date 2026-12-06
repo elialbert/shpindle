@@ -71,7 +71,7 @@ enum EPUBDebugBridgeHighlightJS {
     ///
     /// The JS:
     ///   1. Walks visible text nodes (skipping `data-vreader-decoration`
-    ///      so bilingual mode doesn't shift the offset, matching the
+    ///      nodes so they don't shift the offset, matching the
     ///      production XPath serializer in `EPUBHighlightJS.swift`).
     ///   2. Snaps `TARGET_START` / `TARGET_END` to scalar boundaries —
     ///      Codex Gate-4 Round-1 Medium fix: a UTF-16 offset that lands
@@ -112,8 +112,9 @@ enum EPUBDebugBridgeHighlightJS {
             var TARGET_START = \(startUTF16);
             var TARGET_END = \(endUTF16);
 
-            // Feature #56 WI-10 (R-EPUB-CFI): bilingual mode injects
-            // `<div data-vreader-decoration>` siblings. Skip them so
+            // Decoration siblings (`<div data-vreader-decoration>`) are
+            // skipped — highlights persisted by earlier builds were
+            // anchored with the same filter. Skip them so
             // the index of every following text node matches what the
             // production XPath serializer (EPUBHighlightJS.selectionTrackingJS)
             // produces.

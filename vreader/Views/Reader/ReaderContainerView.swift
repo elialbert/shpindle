@@ -15,21 +15,13 @@
 // - TOC entries computed per format: EPUB from spine items, PDF from outline tree, TXT from Legado rules.
 // - Search sheet wired with SearchService, SearchViewModel, and SearchView.
 // - Book content is indexed for search on first open using format-specific extractors.
-// - AI button conditionally shown when feature flag is ON and API key exists (WI-010).
-// - AIReaderPanel presented as sheet for summarization, translation, and chat (WI-010, WI-012).
-// - AITranslationViewModel created alongside AIAssistantViewModel for bilingual translation.
-// - AIChatViewModel created with book fingerprint and book content context.
-// - Book text loaded for AI; AIContextExtractor extracts ~2500 chars around current position.
-// - EPUB text extracted via EPUBParser + EPUBTextExtractor.stripHTML (not raw ZIP read).
-// - AI panel locator uses live reader position via .readerPositionDidChange notification.
-//
 // - ThemeBackgroundView shown behind reader content when useCustomBackground is ON.
 //
 // @coordinates-with: ReaderTopChrome.swift, ReaderBottomChrome.swift, ReaderFormatHosts.swift,
 //   TOCSheet.swift, HighlightsSheet.swift, AnnotationsSheetRoute.swift,
 //   ReaderSettingsStore.swift, ReaderSettingsPanel.swift,
 //   DocumentFingerprint.swift, SearchView.swift, ThemeBackgroundView.swift,
-//   ReaderAICoordinator.swift, ReaderSearchCoordinator.swift,
+//   ReaderSearchCoordinator.swift,
 //   ReaderUnifiedCoordinator.swift, ReaderTOCBuilder.swift
 
 import SwiftUI
@@ -43,9 +35,6 @@ struct ReaderContainerView: View {
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.modelContext) var modelContext
-    /// Feature #86 WI-4: persistence for the AI Chat sources cache (the
-    /// `PersistenceActor`, which conforms to the three annotation-persisting
-    /// protocols). Nil in previews / no-store contexts → sources simply stay empty.
     // `internal` (not `private`): the feature #101 WI-2b reading-time
     // mirror in `+Sheets.swift` fetches per-book stats through it.
     @Environment(\.persistenceActor) var persistenceActor
@@ -63,7 +52,7 @@ struct ReaderContainerView: View {
     /// mirrored off `.readerSessionTimeDidChange` (~1 post/min from the
     /// lifecycle helper) so Book details' "This session" row has the
     /// latest value the moment the sheet opens — the same mirror pattern
-    /// as `.readerBilingualDidChange` → chrome state. nil = no live
+    /// as other reader events → chrome state. nil = no live
     /// session yet (the row shows "—").
     @State var currentSessionDisplay: String?
     /// Feature #101 WI-2b: the Reading time group's persisted inputs
@@ -98,64 +87,6 @@ struct ReaderContainerView: View {
     /// Feature #60 WI-6c: whether the system share sheet for the book
     /// file is presented — driven by the More-menu's "Share book" row.
     @State var showShareSheet = false
-    @State var showAIPanel = false
-    /// Bug #308 (Feature #82): the in-reader AI readiness sheet, presented from
-    /// the bottom-bar AI button when AI is unconfigured (instead of a no-op).
-    @State var showAIReadiness = false
-    /// Bug #308: when readiness completes, open the AI panel — but only AFTER
-    /// the readiness sheet fully dismisses (sibling-sheet handoff; opening both
-    /// in one update drops the panel). Set on ready, consumed in `onDismiss`.
-    @State var pendingOpenAIPanelAfterReadiness = false
-    @State var aiInitialTab: AIReaderTab = .summarize
-    /// Feature #78 (Ask-AI on selection): the selected text awaiting seed into
-    /// the AI Chat input. When AI is configured it's seeded immediately; when
-    /// unconfigured it's parked here so it SURVIVES the readiness handoff and is
-    /// drained when the AI panel actually opens. Cleared on a non-handoff
-    /// readiness dismissal (abandoned) so a stale selection can't leak into a
-    /// later AI open.
-    @State var pendingAskAIText: String?
-    /// Bug #314: the text-selection awaiting the Translate tab. Set by the
-    /// `.readerTranslateRequested` consumer; applied (or cleared) on the AI
-    /// panel open in `onChange(of: showAIPanel)` so a COLD open never inherits a
-    /// stale `hasExplicitSelection` from a prior selection-translate (the
-    /// translation VM is reused across opens). nil on every non-selection open.
-    @State var pendingTranslateSelection: String?
-    #if DEBUG
-    /// Bug #256 — the AI sheet's active detent, bound to its
-    /// `presentationDetents(_:selection:)`. DEBUG-only: only the DebugBridge
-    /// `present?sheet=ai&detent=large` command drives it (to reveal the
-    /// below-`.medium`-fold Translate result card CU-free). Defaults to
-    /// `.medium`, so absent the command the sheet presents exactly as the
-    /// Release build does. The binding is created lazily in `aiSheet`; the
-    /// observer resets it to `.medium` on each fresh open so a prior
-    /// `detent=large` doesn't leak into a later default open.
-    @State var aiPanelDetent: PresentationDetent = .medium
-    #endif
-    /// Feature #56 WI-14 — the host-owned translate-entire-book view
-    /// model + the resolved per-format text provider published by the
-    /// active reader container. Set lazily on the first Book Details
-    /// open. Lifetime tied to `ReaderContainerView` so a confirm-alert
-    /// → status-sheet → cancel handoff survives Book Details dismiss.
-    @State var translateBookVM: BookTranslationViewModel?
-    /// Feature #56 WI-15 — the per-chapter re-translation view model + the
-    /// list of `ProviderProfile`s the picker offers. The VM is constructed
-    /// lazily on the first `.readerMoreReTranslateChapter` notification and
-    /// held for the reader's lifetime so a picker → progress → complete →
-    /// re-open cycle reuses the same selection state. The profile list is
-    /// loaded fresh at picker-open time (Codex Gate-4-pattern from WI-14:
-    /// the active profile may have changed between opens).
-    @State var reTranslateVM: ChapterReTranslateViewModel?
-    @State var reTranslateProviderProfiles: [ProviderProfile] = []
-
-    /// Latest text provider published by the active reader container.
-    /// TXT / EPUB / MD / Foliate containers post
-    /// `.readerBookTranslationTextProviderAvailable` with their provider
-    /// the moment it's ready (chapter index built, EPUB spine parsed,
-    /// etc.); the host caches it here. The provider config snapshot is
-    /// NOT cached — it's resolved fresh at confirm time so profile/model
-    /// changes between Book Details open and translate tap are picked
-    /// up (Codex Gate-4 medium finding).
-    @State var translateBookTextProvider: (any ChapterTextProviding)?
     @State private var showDictionary = false
     @State private var dictionaryWord: String = ""
     /// Controls whether the navigation bar chrome is visible. Tap content to toggle.
@@ -176,10 +107,11 @@ struct ReaderContainerView: View {
     @State var ttsService = TTSService()
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
+    /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
+    @State var ttsLoadedText: String?
 
     // MARK: - Coordinators
 
-    @State var aiCoordinator: ReaderAICoordinator?
     @State var searchCoordinator = ReaderSearchCoordinator()
     /// Feature #61 WI-4: drives the Book Details sheet's cover-replace
     /// PhotosPicker flow. Owned here (not inside `BookDetailsSheet`) so
@@ -187,7 +119,7 @@ struct ReaderContainerView: View {
     /// `coverVersion` bump re-renders the cover.
     @State var coverPickCoordinator = CoverPickCoordinator()
 
-    /// Shared content cache — loads book text once, shared across AI/search/TTS.
+    /// Shared content cache — loads book text once, shared across search/TTS.
     @State var contentCache = BookContentCache()
 
     /// Bug #142: per-reader instance token. Generated once per
@@ -198,35 +130,6 @@ struct ReaderContainerView: View {
     /// Used by the DEBUG-only registry API; the field itself is plain
     /// state with no Release-build cost beyond a UUID.
     @State private var readerToken: UUID = UUID()
-
-    // MARK: - Feature #56 WI-10: bilingual reading parent state
-    //
-    // The bilingual VM lives in the per-format host (EPUB / Foliate /
-    // TXT / MD / PDF), but the chrome (pill, More popover bilingual
-    // row state) lives on the parent container. The host posts
-    // `.readerBilingualDidChange` whenever its state changes; the
-    // parent mirrors `isEnabled` + `targetLanguage` here so the
-    // chrome can render without crossing the host boundary.
-
-    /// Whether bilingual mode is active for the open book — mirrors
-    /// the per-format host's VM state via `.readerBilingualDidChange`.
-    /// Drives the `BilingualPill` render path in `ReaderTopChrome`.
-    @State var bilingualActive: Bool = false
-
-    /// The bilingual target language key (one of `BilingualLanguage.all`).
-    /// Mirrored alongside `bilingualActive`; the pill resolves the
-    /// glyph from this key via the registry's fallback.
-    @State var bilingualLanguage: String?
-    /// Feature #99 WI-3: the granularity mirror (rawValue) — rides the
-    /// extended `.readerBilingualDidChange` payload; feeds the More-menu
-    /// settings sub-line ("Chinese · Paragraph · Claude").
-    @State var bilingualGranularity: String?
-    /// Feature #99 WI-3: the active AI provider's display name, resolved
-    /// from the `ProviderProfileStore` actor each time the More popover
-    /// opens (generation-stamped — a superseded open's completion is
-    /// dropped). nil drops the provider segment from the sub-line.
-    @State var providerDisplayName: String?
-    @State var providerNameFetchGeneration = 0
 
     /// Feature #57: handle to the live `FoliateSpikeView.Coordinator`
     /// for AZW3/MOBI books, populated by the spike's `makeCoordinator()`.
@@ -289,27 +192,6 @@ struct ReaderContainerView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            // Feature #56 WI-14: reader-side translate-entire-book
-            // banner — appears when a global translate job is in flight
-            // for the open book. Tapping the banner body opens the
-            // status sheet; the trailing close pill presents the cancel
-            // confirmation. Anchored under the chrome.
-            if let vm = translateBookVM, vm.progress.isRunning {
-                VStack {
-                    Spacer().frame(height: 88)
-                    ReaderTranslateBanner(
-                        progress: vm.progress,
-                        targetLanguageLabel: "Chinese",
-                        theme: settingsStore.theme,
-                        onOpen: { vm.openStatusSheet() },
-                        onCancel: { vm.requestCancel() })
-                        .padding(.horizontal, 14)
-                    Spacer()
-                }
-                .transition(.opacity)
-                .allowsHitTesting(true)
-            }
-
             // TTS control bar at the bottom (WI-B03)
             if ttsService.state != .idle {
                 VStack {
@@ -345,7 +227,7 @@ struct ReaderContainerView: View {
         // posts these instead of threading handler closures through
         // every per-format host view. Contents/Notes open the
         // annotations panel on the matching tab; Display opens reader
-        // settings; AI opens the assistant when configured. Bundled
+        // settings. Bundled
         // into one modifier so `body` stays inside the type-checker's
         // complexity budget.
         .readerToolbarActionObservers(
@@ -358,17 +240,7 @@ struct ReaderContainerView: View {
             onNotes: {
                 annotationsRoute = AnnotationsSheetRoute.route(forChromeButton: .notes)
             },
-            onDisplay: { showSettings = true },
-            onAI: {
-                if resolvedAICoordinator.isAIAvailable {
-                    showAIPanel = true
-                } else {
-                    // Bug #308 (Feature #82): instead of a silent no-op, route the
-                    // unconfigured tap to the in-reader AI readiness sheet so the
-                    // user can enable AI + grant consent + add a provider in place.
-                    showAIReadiness = true
-                }
-            }
+            onDisplay: { showSettings = true }
         )
         // Feature #60 WI-6c: the More-menu popover posts the five
         // `.readerMore*` notifications; each maps 1:1 from a
@@ -395,44 +267,6 @@ struct ReaderContainerView: View {
         // `ReaderThemeV2`, so the token is read directly.
         .preferredColorScheme(settingsStore.theme.preferredColorScheme)
         .ignoresSafeArea(edges: .top)
-        .sheet(isPresented: $showAIPanel, onDismiss: {
-            aiInitialTab = .summarize
-            #if DEBUG
-            // Bug #256: reset the DebugBridge-driven detent to the production
-            // default on dismiss, so a prior `present?sheet=ai&detent=large`
-            // open never carries `.large` into a later default open (toolbar /
-            // selection-translate / readerOpenAITranslate). DEBUG-only — the
-            // binding only exists in DEBUG; Release has no detent state.
-            aiPanelDetent = .medium
-            #endif
-        }) { aiSheet }
-        // Bug #308 (Feature #82): the readiness sheet for the unconfigured
-        // AI-button tap. On the ready transition it dismisses + opens the AI
-        // panel — the availability gate now mirrors the active-provider
-        // per-profile key, so the panel actually opens (no loop back).
-        .sheet(isPresented: $showAIReadiness, onDismiss: {
-            // Sibling-sheet handoff: open the AI panel only after readiness has
-            // fully dismissed (matches the #81 .sheet(onDismiss:) pattern).
-            if pendingOpenAIPanelAfterReadiness {
-                pendingOpenAIPanelAfterReadiness = false
-                showAIPanel = true
-            } else {
-                // Feature #78: readiness ABANDONED (dismissed without becoming
-                // ready). Drop any parked Ask-AI seed + restore the default tab
-                // so a stale selection / `.chat` target can't leak into a later
-                // manual AI open.
-                pendingAskAIText = nil
-                aiInitialTab = .summarize
-            }
-        }) {
-            ReaderAIReadinessSheet(
-                theme: settingsStore.theme,
-                onReady: {
-                    pendingOpenAIPanelAfterReadiness = true
-                    showAIReadiness = false
-                }
-            )
-        }
         .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { notification in
             guard let info = notification.object as? TextSelectionInfo else { return }
             if let word = DictionaryLookup.extractWord(from: info.selectedText) {
@@ -440,172 +274,27 @@ struct ReaderContainerView: View {
                 showDictionary = true
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .readerTranslateRequested)) { notification in
-            guard let info = notification.object as? TextSelectionInfo else { return }
-            // Bug #90: even if a stale UI path or out-of-tree caller posts the
-            // notification, refuse to open the panel when AI consent isn't
-            // granted. The toolbar button + edit-menu translate action both
-            // gate on AIReaderAvailability.isAvailable already; this is the
-            // defense-in-depth layer at the sheet-presentation seam.
-            guard resolvedAICoordinator.isAIAvailable else { return }
-            ensureAIReady()
-            // Bug #314: park the selection for the apply path.
-            pendingTranslateSelection = info.selectedText
-            aiInitialTab = .translate // bug #95
-            // Bug #314 (re-fix): if the panel is ALREADY open, `onChange(of:
-            // showAIPanel)` will NOT fire (no state change), so apply the selection
-            // NOW — otherwise a selection-translate-while-open dropped to the cold
-            // context path (front-matter). For a closed panel, opening it triggers
-            // onChange, which calls the same `applyPendingTranslateSelection()`.
-            if showAIPanel {
-                applyPendingTranslateSelection()
-            } else {
-                showAIPanel = true
-            }
-        }
-        // Feature #78: "Ask AI" / "Read" on a selection. Extracted to a
-        // ViewModifier so the body stays under SwiftUI's type-inference budget
-        // (mirrors `ReaderOpenAITranslateObserver`). The Ask-AI seed flows
-        // through `pendingAskAIText` + the `onChange(of: showAIPanel)` drain
-        // (which fetches the chat VM AFTER ensureAIReady), so no stale-VM capture.
-        .modifier(ReaderAskAIReadObserver(
-            isAIAvailable: resolvedAICoordinator.isAIAvailable,
-            setPendingAskAIText: { pendingAskAIText = $0 },
-            setInitialTab: { aiInitialTab = $0 },
-            setShowAIPanel: { showAIPanel = $0 },
-            setShowAIReadiness: { showAIReadiness = $0 },
+        .modifier(ReaderReadAloudObserver(
             speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }
         ))
         .sheet(isPresented: $showDictionary) {
             DictionarySheet(word: dictionaryWord)
         }
-        // Feature #56 WI-13: PDF below-page bilingual panel's
-        // offline-state "Open AI tab" button posts
-        // `.readerOpenAITranslate` to open the AI sheet on the
-        // `.translate` tab without a selection. Routed through a
-        // dedicated `ViewModifier` so the body stays under SwiftUI's
-        // type-inference budget after WI-14's additions.
-        .modifier(ReaderOpenAITranslateObserver(
-            isAIAvailable: resolvedAICoordinator.isAIAvailable,
-            translationViewModel: resolvedAICoordinator.translationViewModel,
-            ensureAIReady: { ensureAIReady() },
-            setInitialTab: { aiInitialTab = $0 },
-            setShowAIPanel: { showAIPanel = $0 }
-        ))
-        // AI setup + text loading deferred until AI/TTS is invoked (bug #64)
-        .onChange(of: showAIPanel) { _, isShowing in
-            if isShowing {
-                ensureAIReady()
-                // Feature #78: drain a parked Ask-AI seed now that the panel is
-                // opening and `ensureAIReady()` has created the chat VM (fetched
-                // AFTER ensureAIReady — avoids the cold-first-tap nil-VM drop).
-                // Unifies the seed path for both the AI-available open and the
-                // post-readiness handoff open.
-                if let text = pendingAskAIText {
-                    pendingAskAIText = nil
-                    resolvedAICoordinator.chatViewModel?.seedInput(text)
-                }
-                // Bug #314: apply (or clear) the explicit translate-selection on
-                // EVERY open — a cold open (toolbar / readiness / Ask-AI) parks no
-                // selection, so `hasExplicitSelection` is cleared and the Translate
-                // tab falls back to the context window; a selection-translate parked
-                // one, so it's translated verbatim. Whitespace-only → cleared.
-                // (Shared with the already-open path in the `.readerTranslateRequested`
-                // handler — see `applyPendingTranslateSelection()`.)
-                applyPendingTranslateSelection()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerBilingualDidChange)) { notification in
-            // Feature #56 WI-10: mirror the per-format host's
-            // bilingual VM state into the parent so the chrome
-            // (pill + More-menu row) can render without crossing the
-            // host boundary. The host posts on enable/disable +
-            // language/granularity change; the userInfo carries the
-            // book's `fingerprintKey` so an unrelated host (e.g. a
-            // second reader off-screen) does not pollute this state.
-            let key = notification.userInfo?["fingerprintKey"] as? String
-            guard key == book.fingerprintKey else { return }
-            let enabled = notification.userInfo?["isEnabled"] as? Bool
-            let language = notification.userInfo?["targetLanguage"] as? String
-            // The current `postDidChange()` in BilingualReadingViewModel
-            // only sends `fingerprintKey`; fall back to a paint based
-            // on the presence of the notification — if we got here for
-            // this book, the host wants the chrome refreshed. The
-            // explicit fields are forward-looking for richer payloads.
-            if let enabled { bilingualActive = enabled }
-            if let language { bilingualLanguage = language }
-            // Feature #99 WI-3: the granularity key is additive (older
-            // posts lack it) — only overwrite when present.
-            if let granularity = notification.userInfo?["granularity"] as? String {
-                bilingualGranularity = granularity
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(
-            for: .readerBookTranslationTextProviderAvailable)) { notification in
-            // Feature #56 WI-14 — the active per-format reader container
-            // has constructed its ChapterTextProviding adapter and is
-            // publishing it to the host so the Book Details translate-
-            // book entry point can use it. Cache the provider for this
-            // book; the VM is constructed lazily so we don't pay the
-            // cost for users who never open Book Details. **Provider
-            // config is NOT resolved here** — a user may not tap the
-            // translate row for minutes, and the active profile could
-            // have changed in the meantime. We re-resolve at confirm
-            // time so the snapshot reflects the user's choices at the
-            // moment they commit (Codex Gate-4 medium-finding follow-up).
-            let key = notification.userInfo?["fingerprintKey"] as? String
-            guard key == book.fingerprintKey else { return }
-            guard let provider = notification.object as? (any ChapterTextProviding) else { return }
-            translateBookTextProvider = provider
-            if translateBookVM == nil {
-                let vm = BookTranslationViewModel(
-                    bookFingerprintKey: book.fingerprintKey,
-                    coordinator: BookTranslationCoordinator.shared)
-                translateBookVM = vm
-                // Reader-side observation — keeps `ReaderTranslateBanner`
-                // in sync regardless of whether Book Details is open.
-                // Without this the banner only updated while the Book
-                // Details overlay was mounted (Codex Gate-4 round-2 H1).
-                Task { @MainActor in await vm.startObserving() }
-            }
-            // Feature #98 WI-2: provider arrival is the resume trigger
-            // for an expiry-interrupted whole-book job (the only moment
-            // a text provider exists). The coordinator's one-job-per-book
-            // invariant absorbs duplicate calls; on an actual resume,
-            // re-subscribe the VM — its previous stream (if any)
-            // finished at the expiry.
-            let resumeKey = book.fingerprintKey
-            Task { @MainActor in
-                let resumed = await BookTranslationCoordinator.shared
-                    .resumeInterruptedJob(
-                        bookFingerprintKey: resumeKey, textProvider: provider)
-                if resumed { await translateBookVM?.restartObserving() }
-            }
-        }
         // Bug #262 / GH #1136: the live AZW3/MOBI Contents source. Folded
         // into a dedicated `ViewModifier` (not an inline `.onReceive`)
         // because the body expression is already at SwiftUI's type-inference
         // ceiling — an inline observer trips "unable to type-check in
-        // reasonable time" (the same constraint the `ReaderReTranslateObserver`
-        // modifier below already works around).
+        // reasonable time".
         .modifier(FoliateTOCAvailableObserver(
             bookFingerprintKey: book.fingerprintKey,
             onEntries: { entries in
                 tocEntries = entries
                 tocDidLoad = true
-                // Feature #86 WI-1: sync the TOC to the AI coordinator + refresh,
-                // so a TOC that lands AFTER text upgrades the chat to chapter scope.
-                resolvedAICoordinator.tocEntries = entries
-                resolvedAICoordinator.refreshChatContext()
             }
         ))
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
             currentLocator = locator
-            resolvedAICoordinator.currentLocator = locator
-            // Feature #86 WI-1: re-resolve the chapter on every relocate via the
-            // funnel — never a section snapshot that a scroll would freeze in.
-            resolvedAICoordinator.refreshChatContext()
             #if DEBUG
             // Bug #257: surface the live reading position into the DebugBridge
             // probe so `snapshot.position` reflects where the reader actually
@@ -615,16 +304,6 @@ struct ReaderContainerView: View {
             debugProbe?.livePositionString = Self.debugPositionString(for: locator)
             #endif
         }
-        // Feature #56 WI-15: per-chapter re-translation picker. The
-        // observer fires on `.readerMoreReTranslateChapter`, resolves the
-        // current unit, builds the VM lazily, and raises the sheet.
-        // Factored into `ReaderReTranslateObserver` so the body stays under
-        // SwiftUI's type-inference budget (WI-13 / WI-14 precedent).
-        .modifier(ReaderReTranslateObserver(
-            isPresented: reTranslatePickerBinding,
-            sheetContent: { reTranslateSheetContent },
-            onTrigger: { handleReTranslateChapterRequested() }
-        ))
         #if DEBUG
         // Bug #144: pull bridge-driven theme changes into the live store.
         // `RealDebugBridgeContext.theme(_:_:)` writes UserDefaults via a
@@ -692,7 +371,7 @@ struct ReaderContainerView: View {
         }
         // Bug #238 — drive the in-reader search sheet from outside the
         // chrome. Factored into a dedicated `ViewModifier` (same precedent
-        // as `ReaderOpenAITranslateObserver`) so adding the new observer
+        // as `ReaderReadAloudObserver`) so adding the new observer
         // doesn't push `body` over SwiftUI's type-inference budget.
         .modifier(ReaderDebugBridgeSearchObserver(
             onCommand: { query, index in
@@ -857,11 +536,6 @@ struct ReaderContainerView: View {
         // modifier (ReaderContainerView+Sheets) — this body is near the
         // type-checker's expression-complexity ceiling.
         .modifier(bookDetailsReadingTimeMirror)
-        // Feature #99 WI-4: the re-translate confirmation banner (one
-        // self-contained chain link — observer + overlay + auto-dismiss).
-        .modifier(BilingualRetranslateBannerHost(
-            theme: settingsStore.theme,
-            bookFingerprintKey: book.fingerprintKey))
         // Search setup deferred until search sheet opens (bug #64)
         .onChange(of: showSearch) { _, isShowing in
             if isShowing { ensureSearchReady() }
@@ -1045,30 +719,6 @@ struct ReaderContainerView: View {
         DocumentFingerprint(canonicalKey: book.fingerprintKey)?.format ?? resolvedBookFormat
     }
 
-    /// Feature #86 WI-4: the annotation stores for the AI sources cache — the
-    /// `PersistenceActor` (which conforms to all three persisting protocols), or
-    /// nil when no store is injected.
-    private var aiAnnotationStores: (any AnnotationPersisting & HighlightPersisting & BookmarkPersisting)? {
-        persistenceActor
-    }
-
-    /// Lazily creates the AI coordinator on first access.
-    var resolvedAICoordinator: ReaderAICoordinator {
-        if let existing = aiCoordinator { return existing }
-        let coordinator = ReaderAICoordinator(
-            fallbackTitle: book.title,
-            bookFormat: resolvedBookFormat,
-            fingerprintKey: book.fingerprintKey,
-            annotationStores: aiAnnotationStores,   // Feature #86 WI-4 (nil when no persistence)
-            chatSessionStore: persistenceActor       // Feature #88 (nil when no persistence)
-        )
-        // SwiftUI will apply the mutation at the end of the render pass
-        DispatchQueue.main.async {
-            aiCoordinator = coordinator
-        }
-        return coordinator
-    }
-
     // MARK: - Chrome Toggle (bug #62 v3)
 
     /// Toggles chrome overlay visibility. Content is pixel-stable because we use
@@ -1225,11 +875,10 @@ struct ReaderContainerView: View {
                 ttsService: ttsService
             )
         case .foliateWeb:
-            // Feature #56 WI-11: wraps the live AZW3/MOBI spike
-            // in the bilingual container. Bug #260: `ttsService` is
+            // Wraps the live AZW3/MOBI spike. Bug #260: `ttsService` is
             // threaded so the bottom chrome hides while TTS plays
             // (it would otherwise stack over the TTS control bar).
-            FoliateBilingualContainerView(
+            FoliateContainerView(
                 bookURL: resolvedFileURL,
                 fingerprintKey: book.fingerprintKey,
                 readerToken: readerToken,
@@ -1270,71 +919,16 @@ struct ReaderContainerView: View {
     }
 }
 
-/// Feature #56 WI-13: dedicated `ViewModifier` for the
-/// `.readerOpenAITranslate` notification. The PDF below-page bilingual
-/// panel's offline-state "Open AI tab" button posts this; the
-/// container resets stale Translate-tab state and opens the AI sheet
-/// on the `.translate` tab without a selection. Factored out of
+/// Dedicated `ViewModifier` for the selection-popover "Read"
+/// (`.readerReadAloudRequested`) action. Factored out of
 /// `ReaderContainerView.body` so the body stays under SwiftUI's
-/// type-inference budget after WI-14's translate-book additions.
-private struct ReaderOpenAITranslateObserver: ViewModifier {
-    let isAIAvailable: Bool
-    let translationViewModel: AITranslationViewModel?
-    let ensureAIReady: () -> Void
-    let setInitialTab: (AIReaderTab) -> Void
-    let setShowAIPanel: (Bool) -> Void
-
-    func body(content: Content) -> some View {
-        content.onReceive(
-            NotificationCenter.default.publisher(for: .readerOpenAITranslate)
-        ) { _ in
-            // Gated on AI availability (matches the
-            // `.readerTranslateRequested` defense-in-depth precedent).
-            guard isAIAvailable else { return }
-            ensureAIReady()
-            // Gate-4 round-1 M1: clear stale Translate-tab state
-            // before opening cold — `.readerTranslateRequested`
-            // overwrites `originalText` with a fresh selection, but
-            // the no-selection path here would leave the prior
-            // selection's text + result visible. Reset the
-            // translation VM to its idle state.
-            translationViewModel?.reset()
-            setInitialTab(.translate)
-            setShowAIPanel(true)
-        }
-    }
-}
-
-/// Feature #78: dedicated `ViewModifier` for the selection-popover "Ask AI"
-/// (`.readerAskAIRequested`) and "Read" (`.readerReadAloudRequested`) actions.
-/// Factored out of `ReaderContainerView.body` so the body stays under SwiftUI's
-/// type-inference budget. Ask-AI parks the selected text + targets the Chat tab,
-/// then opens the panel (AI available) or routes to readiness (Feature #82 — the
-/// seed survives the handoff; the host's `onChange(of: showAIPanel)` drain seeds
-/// the chat AFTER `ensureAIReady`, so the chat VM is never captured stale).
-/// "Read" speaks the selection via TTS (preempts the book session, no resume).
-private struct ReaderAskAIReadObserver: ViewModifier {
-    let isAIAvailable: Bool
-    let setPendingAskAIText: (String?) -> Void
-    let setInitialTab: (AIReaderTab) -> Void
-    let setShowAIPanel: (Bool) -> Void
-    let setShowAIReadiness: (Bool) -> Void
+/// type-inference budget. "Read" speaks the selection via TTS (preempts the
+/// book session, no resume).
+private struct ReaderReadAloudObserver: ViewModifier {
     let speakSelection: (String) -> Void
 
     func body(content: Content) -> some View {
         content
-            .onReceive(NotificationCenter.default.publisher(for: .readerAskAIRequested)) { notification in
-                guard let info = notification.object as? TextSelectionInfo else { return }
-                let text = info.selectedText
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                setPendingAskAIText(text)
-                setInitialTab(.chat)
-                if isAIAvailable {
-                    setShowAIPanel(true)
-                } else {
-                    setShowAIReadiness(true)
-                }
-            }
             .onReceive(NotificationCenter.default.publisher(for: .readerReadAloudRequested)) { notification in
                 guard let info = notification.object as? TextSelectionInfo else { return }
                 let text = info.selectedText
@@ -1343,5 +937,3 @@ private struct ReaderAskAIReadObserver: ViewModifier {
             }
     }
 }
-
-

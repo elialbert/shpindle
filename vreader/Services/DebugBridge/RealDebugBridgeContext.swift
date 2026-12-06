@@ -76,16 +76,6 @@ final class RealDebugBridgeContext: DebugBridgeContext {
     /// tests inject a unique suite to avoid polluting global state. Internal
     /// so the +Snapshot extension can read it.
     let userDefaults: UserDefaults
-    /// AI provider profile store. Defaults to the app-scoped singleton
-    /// `ProviderProfileStore.shared` so the `provider` command mutates the
-    /// same state Settings → AI reads. Tests inject a per-test instance with
-    /// an isolated UserDefaults suite + no-op migrator. Internal so the
-    /// `+Provider` extension can reach it.
-    let providerStore: ProviderProfileStore
-    /// Keychain for per-profile API keys (Bug #243). Internal so the
-    /// `+Provider` extension can use it. Defaults to the production
-    /// service identifier; tests inject a unique identifier per test to
-    /// keep keys isolated.
     let keychain: KeychainService
     /// Internal so extension files (Settle/Snapshot/Eval) can log under the
     /// same category — keeps log lines indistinguishable from pre-split.
@@ -96,14 +86,12 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         importer: BookImporting,
         fixtureBundle: Bundle = .main,
         userDefaults: UserDefaults = .standard,
-        providerStore: ProviderProfileStore = .shared,
         keychain: KeychainService = KeychainService()
     ) {
         self.persistence = persistence
         self.importer = importer
         self.fixtureBundle = fixtureBundle
         self.userDefaults = userDefaults
-        self.providerStore = providerStore
         self.keychain = keychain
     }
 
@@ -408,29 +396,6 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         log.info(
             "search: posted notification query=\(query, privacy: .public) index=\(index.map(String.init) ?? "nil", privacy: .public)"
         )
-    }
-
-    /// Feature #77 — drive interlinear bilingual mode CU-free. Posts
-    /// `.debugBridgeBilingualCommand`; the per-format `+Bilingual` host
-    /// observers enable/disable (bypassing the setup sheet) or write a status
-    /// readout. No-op when no reader is loaded (same posture as `search`).
-    func bilingual(action: DebugCommand.BilingualAction) async throws {
-        var userInfo: [AnyHashable: Any] = [:]
-        switch action {
-        case .enable(let lang, let granularity):
-            userInfo["action"] = "enable"
-            if let lang { userInfo["lang"] = lang }
-            if let granularity { userInfo["granularity"] = granularity }
-        case .disable:
-            userInfo["action"] = "disable"
-        case .status(let dest):
-            userInfo["action"] = "status"
-            userInfo["dest"] = dest
-        }
-        NotificationCenter.default.post(
-            name: .debugBridgeBilingualCommand, object: nil, userInfo: userInfo
-        )
-        log.info("bilingual: posted notification action=\(userInfo["action"] as? String ?? "?", privacy: .public)")
     }
 
     /// Bug #237 — create a highlight over a UTF-16 range in the active reader,

@@ -1,5 +1,5 @@
 // Purpose: Composition tests for the feature #60 WI-10 re-skin of the
-// 5 app sheets (Display / TOC / Annotations / AI / App Settings).
+// 4 app sheets (Display / TOC / Annotations / App Settings).
 //
 // These are COMPOSITION assertions, NOT pixel snapshots: they pin each
 // re-skinned sheet's section set + ordering against the design bundle
@@ -24,9 +24,9 @@ struct SheetReSkinSnapshotTests {
 
     // MARK: - Section contract (design `vreader-panels.jsx`)
 
-    @Test("There are exactly 5 re-skinned sheets")
-    func fiveReSkinnedSheets() {
-        #expect(ReaderSheetKind.allCases.count == 5)
+    @Test("There are exactly 4 re-skinned sheets")
+    func fourReSkinnedSheets() {
+        #expect(ReaderSheetKind.allCases.count == 4)
     }
 
     @Test("Display sheet sections match the design order")
@@ -65,21 +65,10 @@ struct SheetReSkinSnapshotTests {
         #expect(ReaderSheetKind.annotations.designTitle == "Annotations")
     }
 
-    @Test("AI sheet sections are the three mode tabs")
-    func aiSheetSections() {
-        #expect(ReaderSheetKind.aiAssistant.sections
-            == ["Summarize", "Chat", "Translate"])
-    }
-
-    @Test("AI sheet has no standard title bar (custom header)")
-    func aiSheetHasNoTitleBar() {
-        #expect(ReaderSheetKind.aiAssistant.designTitle == nil)
-    }
-
     @Test("App Settings sheet sections match the design groups")
     func appSettingsSheetSections() {
         #expect(ReaderSheetKind.appSettings.sections
-            == ["Cloud & Sync", "AI", "Reading", "Support"])
+            == ["Cloud & Sync", "Reading", "Support"])
     }
 
     @Test("App Settings sheet title is the design 'Settings'")
@@ -147,7 +136,7 @@ struct SheetReSkinSnapshotTests {
         _ = chrome.body
     }
 
-    @Test("Sheet chrome builds without a title bar (AI custom header)")
+    @Test("Sheet chrome builds without a title bar (custom header)")
     func sheetChromeBuildsWithoutTitle() {
         let chrome = ReaderSheetChrome(theme: .dark, title: nil) {
             Text("body")
@@ -244,8 +233,7 @@ struct SheetReSkinSnapshotTests {
         let view = SettingsView()
         _ = view.body
         // The re-skinned settings sheet declares the Cloud & Sync /
-        // Reading / Support groups directly; the design's "AI" group is
-        // delegated to the feature-#50 `AISettingsSection` composite. The
+        // Reading / Support groups directly. The
         // #1597 design (feature #96 WI-2) regrouped the former "About"
         // group under "Support" (Diagnostics + retained About rows).
         #expect(view.sectionsForTesting
@@ -264,8 +252,7 @@ struct SheetReSkinSnapshotTests {
     func settingsView_rowPaletteKeys_match_designOrder() {
         // WI-4 mounts the SettingsProfileCard as the first Form row, then
         // restyles the three core groups (Cloud & Sync / Reading / About)
-        // to SettingsIconRow using SettingsRowPalette. AI group is WI-5
-        // and is excluded from this seam (it lives in AISettingsSection).
+        // to SettingsIconRow using SettingsRowPalette.
         // Pinned to the plan's "WI-4 Test catalogue" assertion:
         // ["webDAVBackup", "bookSources", "replacementRules",
         //  "httpTTS", "helpFeedback", "version"].
@@ -321,7 +308,7 @@ struct SheetReSkinSnapshotTests {
     /// Feature #62's `TOCSheet` / `HighlightsSheet` take a container
     /// directly (they construct their own view models internally).
     static func inMemoryContainer() -> ModelContainer {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try! ModelContainer(for: schema, configurations: [config])
     }

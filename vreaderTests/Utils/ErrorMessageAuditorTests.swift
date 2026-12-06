@@ -86,55 +86,6 @@ struct ErrorMessageAuditorTests {
         #expect(msg.contains("secure storage"))
     }
 
-    // MARK: - AIError
-
-    @Test func aiFeatureDisabled() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.featureDisabled)
-        #expect(msg == "AI features are currently disabled.")
-    }
-
-    @Test func aiConsentRequired() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.consentRequired)
-        #expect(msg == "Please grant consent to use AI features.")
-    }
-
-    @Test func aiApiKeyMissing() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.apiKeyMissing)
-        #expect(msg.contains("API key") || msg.contains("Settings"))
-    }
-
-    @Test func aiProviderError() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.providerError("HTTP 500 Internal Server Error"))
-        #expect(!msg.contains("HTTP 500"))
-        #expect(msg.contains("AI") || msg.contains("provider"))
-    }
-
-    @Test func aiNetworkError() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.networkError("POSIX connect() timeout"))
-        #expect(!msg.contains("POSIX"))
-        #expect(msg.contains("network") || msg.contains("connection"))
-    }
-
-    @Test func aiRateLimited() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.rateLimited(retryAfterSeconds: 30))
-        #expect(msg.contains("try again"))
-    }
-
-    @Test func aiRateLimitedNoRetry() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.rateLimited(retryAfterSeconds: nil))
-        #expect(msg.contains("try again"))
-    }
-
-    @Test func aiContextExtractionFailed() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.contextExtractionFailed)
-        #expect(msg.contains("text") || msg.contains("context"))
-    }
-
-    @Test func aiInvalidResponse() {
-        let msg = ErrorMessageAuditor.sanitize(AIError.invalidResponse)
-        #expect(msg.contains("response"))
-    }
-
     // MARK: - SyncError
 
     @Test func syncDisabled() {

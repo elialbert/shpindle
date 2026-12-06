@@ -1,12 +1,10 @@
 // Purpose: Card rendering helpers extracted from `BookDetailsSheet.swift`
-// to keep that file under the rule-50 ~300-line guideline (feature #56
-// WI-14's `translateBookViewModel` + `translateBookTextProvider` props
-// pushed it over). The metadata card, actions card, and section
+// to keep that file under the rule-50 ~300-line guideline . The metadata card, actions card, and section
 // scaffolding are pure presentation — no state of their own — so they
 // move as-is without behavior change.
 //
 // @coordinates-with: BookDetailsSheet.swift, BookDetailsMetadataRow.swift,
-//   BookDetailsActionRow.swift, TranslateBookActionRow.swift,
+//   BookDetailsActionRow.swift,
 //   ReaderThemeV2.swift
 
 #if canImport(UIKit)
@@ -44,25 +42,13 @@ extension BookDetailsSheet {
     }
 
     /// The Actions card body — rows separated by hairline dividers.
-    /// The `.translateBook` row is rendered through `TranslateBookActionRow`
-    /// (status-aware icon + sublabel) rather than the generic
-    /// `BookDetailsActionRow` — the design specifies a richer state per
-    /// progress phase.
     @ViewBuilder
     var actionCard: some View {
         let rows = actionRows
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-            if row.kind == .translateBook, let vm = translateBookViewModel {
-                TranslateBookActionRow(
-                    progress: vm.progress,
-                    targetLanguageLabel: translateBookTargetLanguage,
-                    theme: theme,
-                    onTap: { handleAction(.translateBook) })
-            } else {
-                BookDetailsActionRow(model: row, theme: theme, onTap: {
-                    handleAction(row.kind)
-                })
-            }
+            BookDetailsActionRow(model: row, theme: theme, onTap: {
+                handleAction(row.kind)
+            })
             if index < rows.count - 1 {
                 rowDivider
             }

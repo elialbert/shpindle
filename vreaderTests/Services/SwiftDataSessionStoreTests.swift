@@ -12,7 +12,7 @@ struct SwiftDataSessionStoreTests {
 
     /// Creates an in-memory ModelContainer for testing.
     private func makeContainer() throws -> ModelContainer {
-        let schema = Schema(SchemaV1.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }

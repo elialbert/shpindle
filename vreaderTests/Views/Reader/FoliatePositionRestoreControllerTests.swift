@@ -2,7 +2,7 @@
 // gate that gives the LIVE AZW3/MOBI Foliate path cross-session reading
 // position persistence (Bug #265 / GH #1148).
 //
-// The live FoliateBilingualContainerView never persisted or restored
+// The live FoliateContainerView never persisted or restored
 // position (the wiring lived only in dead FoliateReaderHost/ViewModel).
 // This controller encapsulates the two non-trivial decisions:
 //   1. restore-target resolution — load the saved Locator, resolve a
@@ -12,7 +12,7 @@
 //      only persist changes for THIS book.
 //
 // @coordinates-with: FoliatePositionRestoreController.swift,
-//   FoliateBilingualContainerView+Position.swift, MockPositionStore.swift
+//   FoliateContainerView+Position.swift, MockPositionStore.swift
 
 import Testing
 @testable import vreader

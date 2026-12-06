@@ -166,10 +166,4 @@ struct DictionaryLookupTests {
     @Test func defineMenuTitle_returnsCorrectTitle() {
         #expect(DictionaryLookup.defineMenuTitle == "Define")
     }
-
-    // MARK: - translateMenuTitle
-
-    @Test func translateMenuTitle_returnsCorrectTitle() {
-        #expect(DictionaryLookup.translateMenuTitle == "Translate")
-    }
 }

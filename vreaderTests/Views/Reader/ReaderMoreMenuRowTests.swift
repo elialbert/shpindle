@@ -8,10 +8,6 @@
 // Design source:
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
 // + `design-notes/reader-search-and-more-menu.md` §2
-// + `design-notes/feature-60-followups.md` §2.3 (bilingual row's
-//   3-way Off / On / Unavailable presentation reinstated in WI-8)
-// + `design-notes/needs-design-issues.md` §#864 (per-chapter
-//   re-translate row, conditional on `bilingualOn`).
 //
 // @coordinates-with: ReaderMoreMenuRow.swift, ReaderMorePopover.swift,
 //   ReaderNotifications.swift
@@ -20,53 +16,33 @@ import Testing
 import Foundation
 @testable import vreader
 
-@Suite("Feature #60 WI-6c / Feature #56 WI-8 — ReaderMoreMenuRow contract")
+@Suite("Feature #60 WI-6c — ReaderMoreMenuRow contract")
 struct ReaderMoreMenuRowTests {
 
     // MARK: - Cardinality + order
 
-    @Test("Menu enumerates the seven design rows (Bilingual + Re-translate reinstated)")
+    @Test("Menu enumerates the five design rows")
     func rowCount() {
-        // WI-8 reinstates the Bilingual row (formerly deferred under
-        // GH #790) and adds the conditional Re-translate row. The
-        // declared enum carries both as cases; `visibleRows` gates
-        // Re-translate on bilingual on/off.
-        #expect(ReaderMoreMenuRow.allCases.count == 8)
+        // Read aloud / Auto-turn / Book details / Share / Export.
+        #expect(ReaderMoreMenuRow.allCases.count == 5)
     }
 
     @Test("Row order matches the design bundle (vreader-more.jsx + feature-60-followups §2.3)")
     func rowOrder() {
-        // Top → bottom: Read aloud / Auto-turn pages / Bilingual mode /
-        // Re-translate chapter (conditional) / (divider) / Book details /
-        // Share book / Export annotations.
-        // Feature #99 adds the Translation settings row inside the
-        // bilingual cluster, between the toggle and re-translate rows.
+        // Top → bottom: Read aloud / Auto-turn pages / (divider) /
+        // Book details / Share book / Export annotations.
         #expect(ReaderMoreMenuRow.allCases == [
-            .readAloud, .autoTurnPages, .bilingual, .translationSettings,
-            .reTranslateChapter,
+            .readAloud, .autoTurnPages,
             .bookDetails, .shareBook, .exportAnnotations,
         ])
     }
 
-    @Test("Bilingual mode IS a shipped row (WI-8 reinstates it — formerly GH #790)")
-    func bilingualRowShipped() {
-        // The WI-6c "deferred" note is gone — design §2.3 lands the
-        // 3-way TrailingControl that gives the row real backing state.
-        // Pin its presence + raw value so a future regression that
-        // removes the case is a deliberate, tested change.
-        #expect(ReaderMoreMenuRow.allCases.contains(.bilingual))
-        #expect(ReaderMoreMenuRow.bilingual.rawValue == "bilingual")
-    }
-
     // MARK: - Divider placement
 
-    @Test("Static divider anchor is Bilingual mode")
+    @Test("Static divider anchor is Auto-turn pages")
     func dividerPlacement() {
-        // The static `dividerAfter` is the canonical cluster boundary
-        // when the conditional re-translate row is hidden. When the
-        // re-translate row is visible, the runtime anchor slides one
-        // row down — covered by `ReaderMoreMenuBilingualTests`.
-        #expect(ReaderMoreMenuRow.dividerAfter == .bilingual)
+        // The divider separates the reading-mode cluster from the book actions.
+        #expect(ReaderMoreMenuRow.dividerAfter == .autoTurnPages)
     }
 
     // MARK: - Toggle vs tap rows
@@ -74,13 +50,9 @@ struct ReaderMoreMenuRowTests {
     @Test("Auto-turn pages is the only row reporting isToggle=true")
     func toggleRowIdentity() {
         // The legacy `isToggle` boolean is preserved for backward
-        // compat. Only Auto-turn returns `true` — the bilingual row's
-        // 3-way presentation (off-toggle / on-toggle / no-toggle when
-        // AI unavailable) is queried via `trailingControl(_:)` instead.
+        // compat. Only Auto-turn returns `true` — 
         #expect(ReaderMoreMenuRow.autoTurnPages.isToggle)
         #expect(!ReaderMoreMenuRow.readAloud.isToggle)
-        #expect(!ReaderMoreMenuRow.bilingual.isToggle)
-        #expect(!ReaderMoreMenuRow.reTranslateChapter.isToggle)
         #expect(!ReaderMoreMenuRow.bookDetails.isToggle)
         #expect(!ReaderMoreMenuRow.shareBook.isToggle)
         #expect(!ReaderMoreMenuRow.exportAnnotations.isToggle)

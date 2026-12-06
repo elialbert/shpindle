@@ -1,28 +1,25 @@
 // Purpose: Runtime feature flags with per-environment defaults, debug overrides,
 // and thread-safe shared singleton.
-// Flags gate features like AI assistant and sync that are disabled in V1.
+// Flags gate features like sync that are disabled in V1.
 //
 // Key decisions:
-// - Reference type (class) so AIService/SyncService see live changes via .shared.
+// - Reference type (class) so SyncService sees live changes via .shared.
 // - Thread-safe via OSAllocatedUnfairLock (iOS 16+, os framework).
 // - `static let shared` singleton configured once at startup via configure(environment:).
-// - Persisted flags (`aiAssistant`, `readiumEPUBEngine`,
-//   `kindleConvertOnImport`) write their overrides to UserDefaults for cross-launch
-//   stickiness; see `persistedFlags`.
+// - Persisted flags (`readiumEPUBEngine`, `kindleConvertOnImport`) write their
+//   overrides to UserDefaults for cross-launch stickiness; see `persistedFlags`.
 // - Non-persisted overrides remain session-scoped.
 // - Convenience init(environment:) creates standalone instances for testing.
 //
-// @coordinates-with: AppConfiguration.swift, AIService.swift, SyncService.swift
+// @coordinates-with: AppConfiguration.swift, SyncService.swift
 
 import Foundation
 import os
 
 /// Identifies a specific feature flag.
 enum FeatureFlagKey: String, Sendable, CaseIterable {
-    case aiAssistant
     case sync
     case searchIndexingVerboseLogs
-    case bilingualReading
     /// Feature #42: route EPUB rendering to the Readium Swift Toolkit engine
     /// instead of the legacy `EPUBWebViewBridge`. **Default ON since the WI-14
     /// human-gated G2 flip (2026-06-01)** — Readium is now the default reflowable
@@ -37,13 +34,6 @@ enum FeatureFlagKey: String, Sendable, CaseIterable {
     /// override OFF to keep native AZW3 import + Foliate rendering. Affects only NEW
     /// imports — already-imported native `.azw3` books are unchanged.
     case kindleConvertOnImport
-    /// Feature #91: agentic tool-calling in AI chat. When ON (AND the active
-    /// provider `supportsToolUse`), the chat routes through `AgenticChatDriver` —
-    /// the model can call read-only tools (search current/other books, get book
-    /// content) and the loop runs silently, surfacing only the final answer.
-    /// **Ships dark (default OFF)** until verified; a persisted override turns it
-    /// on. When off or unsupported, the chat behaves exactly as today.
-    case agenticTools
 }
 
 /// Runtime feature flags with environment-based defaults, override support,
@@ -53,7 +43,7 @@ enum FeatureFlagKey: String, Sendable, CaseIterable {
 /// ```swift
 /// FeatureFlags.shared.configure(environment: config.environment)
 /// ```
-/// Then read flags via `FeatureFlags.shared.isEnabled(.aiAssistant)`.
+/// Then read flags via `FeatureFlags.shared.isEnabled(.sync)`.
 ///
 /// **Testing**: Create standalone instances with `FeatureFlags(environment:)`.
 nonisolated final class FeatureFlags: Sendable {
@@ -69,7 +59,7 @@ nonisolated final class FeatureFlags: Sendable {
     private static let persistenceKeyPrefix = "com.vreader.featureFlags."
 
     /// Flags that are persisted to UserDefaults when overridden.
-    private static let persistedFlags: Set<FeatureFlagKey> = [.aiAssistant, .readiumEPUBEngine, .kindleConvertOnImport, .agenticTools]
+    private static let persistedFlags: Set<FeatureFlagKey> = [.readiumEPUBEngine, .kindleConvertOnImport]
 
     // MARK: - Shared Singleton
 
@@ -138,20 +128,11 @@ nonisolated final class FeatureFlags: Sendable {
         }
     }
 
-    /// Whether the AI assistant feature is enabled.
-    var aiAssistant: Bool { isEnabled(.aiAssistant) }
-
-    /// Feature #91: agentic tool-calling in AI chat (default OFF — see the enum doc).
-    var agenticTools: Bool { isEnabled(.agenticTools) }
-
     /// Whether sync is enabled.
     var sync: Bool { isEnabled(.sync) }
 
     /// Whether verbose search indexing logs are enabled.
     var searchIndexingVerboseLogs: Bool { isEnabled(.searchIndexingVerboseLogs) }
-
-    /// Whether bilingual reading mode is enabled (feature #56).
-    var bilingualReading: Bool { isEnabled(.bilingualReading) }
 
     /// Feature #42: render EPUB via the Readium engine. **Default ON since the
     /// WI-14 G2 flip (2026-06-01)** (see the enum doc + `defaultValue`); a
@@ -161,8 +142,8 @@ nonisolated final class FeatureFlags: Sendable {
     // MARK: - Override Management
 
     /// Sets a runtime override for a feature flag.
-    /// Persisted flags (`aiAssistant`, `readiumEPUBEngine` — see `persistedFlags`)
-    /// are written to UserDefaults; others remain session-scoped.
+    /// Persisted flags (`readiumEPUBEngine`, `kindleConvertOnImport` — see
+    /// `persistedFlags`) are written to UserDefaults; others remain session-scoped.
     ///
     /// - Parameters:
     ///   - value: The override value.
@@ -208,8 +189,6 @@ nonisolated final class FeatureFlags: Sendable {
     /// Returns the default value for a flag based on environment.
     private static func defaultValue(for key: FeatureFlagKey, environment: AppEnvironment) -> Bool {
         switch key {
-        case .aiAssistant:
-            return false
         case .sync:
             return false
         case .searchIndexingVerboseLogs:
@@ -219,37 +198,10 @@ nonisolated final class FeatureFlags: Sendable {
             case .prod:
                 return false
             }
-        case .bilingualReading:
-            // Ships dark — enabled progressively via override (aiAssistant pattern).
-            return false
         case .readiumEPUBEngine:
-            // Feature #42 WI-14 (human-gated G2): default ON. The Readium Swift
-            // Toolkit `EPUBNavigatorViewController` is now the default reflowable
-            // EPUB engine. Parity is implemented: render / RTL / CJK-vertical /
-            // position save+restore (VReaderLocator) / theme+font / search-nav
-            // (all ✅ in the WI-13 acceptance pass) + bilingual (decorations) +
-            // both paged and scroll modes. Two WI-13 criteria are env-gated
-            // (highlight CREATE needs a real touch gesture; bilingual TRANSLATION
-            // needs an AI provider) — both implementation paths are unit-covered;
-            // only their end-to-end CU-free verification was deferred. Human G2
-            // sign-off given 2026-06-01. Users can revert to the legacy
-            // `EPUBWebViewBridge` via the persisted override (see the enum doc).
             return true
         case .kindleConvertOnImport:
-            // Feature #42 Phase 2 (human-gated G2 flip, 2026-06-02): default ON.
-            // AZW3/MOBI/PRC now convert to first-class EPUB on import (rendered via
-            // the default Readium engine) instead of importing native-to-Foliate.
-            // The MOBI→EPUB converter + the gated `BookImporter` wiring were
-            // device-verified at WI-5 (`dev-docs/verification/feature-42-p2-wi5-20260602.md`,
-            // result=pass), and #307 preserves the Kindle-convert origin across a
-            // dedupe re-import. Symmetric with the Phase-1 `readiumEPUBEngine` flip.
-            // Users can revert to native Foliate-rendered Kindle via the persisted
-            // override OFF (see `persistedFlags`).
             return true
-        case .agenticTools:
-            // Feature #91: ships dark — enabled via the persisted override after
-            // device verification (the aiAssistant pattern).
-            return false
         }
     }
 }

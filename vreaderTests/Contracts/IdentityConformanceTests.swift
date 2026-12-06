@@ -1,6 +1,6 @@
 // Feature #104 Spike A WI-2 — Swift side of the dual-platform identity
 // conformance lane. Asserts the Swift reference implementations
-// (DocumentFingerprint, ChapterTranslationRecord) produce the SAME outputs
+// (DocumentFingerprint) produce the SAME outputs
 // as the SHARED golden vectors in `contracts/vectors/` — the identical
 // vectors the Kotlin conformance suite (contracts/conformance/kotlin)
 // asserts against. Both suites green against one vector set ⇒ the
@@ -130,30 +130,6 @@ struct IdentityConformanceTests {
             )
             #expect(totalLoc.validate() == .nonFiniteProgression)
         }
-    }
-
-    @Test("ChapterTranslationRecord.lookupKey matches the golden vectors")
-    func cacheKeyVectors() throws {
-        let json = try Self.loadJSON("cache-key.json")
-        let vectors = try #require(json["vectors"] as? [[String: Any]])
-        #expect(!vectors.isEmpty)
-        var emitted = ""
-        for v in vectors {
-            let key = ChapterTranslationRecord.lookupKey(
-                bookFingerprintKey: v["bookFingerprintKey"] as! String,
-                unitStorageKey: v["unitStorageKey"] as! String,
-                targetLanguage: v["targetLanguage"] as! String,
-                promptVersion: v["promptVersion"] as! String
-            )
-            #expect(key == v["expectedLookupKey"] as! String)
-            emitted += key + "\n"
-        }
-        // Emit for the run.sh cross-diff (bug #355) — fail loud on write error.
-        let outDir = Self.vectorsDir().deletingLastPathComponent()
-            .appendingPathComponent("conformance/.out")
-        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-        try emitted.write(to: outDir.appendingPathComponent("swift-cachekey.txt"),
-                          atomically: true, encoding: .utf8)
     }
 }
 #endif

@@ -12,7 +12,7 @@ An iOS reader for EPUB, AZW3/MOBI (Kindle), PDF, TXT, and Markdown — built ent
 
 ## About
 
-VReader is a modern reading app designed for iPhone and iPad, built entirely by AI coding agents (Claude Code + Codex CLI) with human direction on requirements and testing. It supports EPUB, AZW3/MOBI (Kindle), PDF, TXT, and Markdown with annotations, full-text search, AI assistant, TTS, book source scraping, and WebDAV backup.
+VReader is a modern reading app designed for iPhone and iPad, built entirely by AI coding agents (Claude Code + Codex CLI) with human direction on requirements and testing. It supports EPUB, AZW3/MOBI (Kindle), PDF, TXT, and Markdown with annotations, full-text search, TTS, book source scraping, and WebDAV backup.
 
 > **Android port (in progress).** Per [ADR-0001](docs/decisions/0001-android-port-strategy.md), vreader is becoming **two independently-shippable native apps** — the iOS app (Swift, repo root) and a native Android app (Kotlin + Jetpack Compose, under `android/`) — that share identity / library / backup contracts (`contracts/`), not a cross-platform rewrite. Foundation phases (#103 path-scoped automation, #104/#105 identity + reader spikes — verified, #107 dev-loop tooling) are done; the Android app (#106) has shipped its foundation-bar **plumbing** (`android/v0.1.0`–`v0.1.4`): the Compose app shell, the shared `:identity` module (conformance-proven against iOS), Room persistence, EPUB import (SAF → app-private storage → local-artifact fingerprint), and the resume bridge. Its **user-visible surfaces** (Library list #1744, EPUB reader host #1745) are design-gated under rule 51 and resume once their `claude.ai/design` bundles land. See [`docs/architecture.md`](docs/architecture.md#android-app-android--feature-106-foundation-bar) and the [iOS↔Android parity ledger](docs/parity/README.md). The dev workflow (`scripts/run-android-tests.sh`, the platform classifier, `/fix-issue`/`/feature-workflow` routing) is Android-aware.
 
@@ -37,14 +37,7 @@ VReader's v2 visual identity — a reading-focused design system with a Source S
 
 What sets VReader apart from a conventional e-reader:
 
-1. **In-reader AI assistant, bring-your-own-LLM** — chat, summarize, and translate against *your* OpenAI-compatible API key. Nothing is locked to a single vendor or hidden behind a subscription.
-2. **Agentic AI chat with tool-calling** *(opt-in)* — when enabled, the assistant can search the current book, reach into your other books, and pull content on demand to answer, instead of replying from a fixed context window.
-3. **Bilingual interlinear reading** — every paragraph rendered source-over-target across all formats, with a persistent on-disk translation cache so re-opens are instant.
-4. **Whole-book AI translation** — pre-translate an entire book in the background, with per-chapter re-translation and per-chapter provider/style override.
-5. **Multiple AI providers, your choice per task** — configure any number of provider profiles (Anthropic, OpenAI-compatible, or local), each with its own model, base URL, and keychain-held key plus a Test Connection check; point chat and translation at different backends.
-6. **Per-book AI conversation sessions, synced over WebDAV** — multiple named, persisted chat threads per book that you can switch, rename, and delete, with the full AI history backed up and restored across devices.
-7. **Transparent AI with source disclosure** — every chat reply carries a "Drew on" row naming exactly what it consulted (chapter scope, your highlights, bookmarks), so answers are auditable rather than a black box.
-8. **WebDAV materializing restore** — back up books, annotations, reading positions, reading history, and AI history to any WebDAV server and restore on a fresh device. 
+1. **WebDAV materializing restore** — back up books, annotations, reading positions and reading history to any WebDAV server and restore on a fresh device. 
 
 ## Features
 
@@ -76,18 +69,8 @@ What sets VReader apart from a conventional e-reader:
 - **Full-text search** — SQLite FTS5 with CJK tokenization, persistent index
 - **Reading progress bar** — Draggable scrubber (continuous, page-based, chapter-based)
 - **Table of contents** — EPUB nav/NCX, PDF outline, TXT auto-detection (25 Legado rules), MD headings; a **filter field** narrows the chapter list by title as you type (case-insensitive, diacritic-folded, CJK substring), so long-TOC books stay navigable
-- **Dictionary** — System dictionary lookup + AI translation on text selection
+- **Dictionary** — System dictionary lookup on text selection
 
-### AI
-
-- **Summarization** — scoped summaries (Section / Chapter / Book-so-far) via OpenAI-compatible API, now **bilingual**: a language + Single/Bilingual control on the Summarize tab renders the summary in the source language, the target language, or interlinear (both stacked, dashed divider), with a dual-skeleton loading state and a "Retry translation / Keep original" recovery card if the translation step fails
-- **Chat** — Multi-turn conversation with book context, with **switchable conversation sessions per book**: a slim session bar under the Chat tab (active conversation title + "New") opens a Conversations sheet to browse, switch, rename, and delete past threads — chat history is persisted (SwiftData) instead of a single ephemeral thread
-- **Translation** — Bilingual interlinear (9 languages) with persistent disk cache, "Translate entire book" background job, and per-chapter re-translation with provider/style override. Set up the translation provider inline from the bilingual sheet's "Set up" / "Change…" button — a scoped in-reader AI Providers list, no trip to Settings
-- **General chat** — AI chat without book context
-- **Multiple providers** — configure any number of AI provider profiles (Anthropic, OpenAI-compatible, or local), each with its own model, base URL, and keychain-stored key; a Test Connection check validates a profile before you rely on it, and chat / summarize / translate can each target a different provider
-- **Agentic tool-calling** *(opt-in; off by default)* — when enabled and the active provider supports tool use, chat routes through an agentic driver that can search the current book, search and pull content from your other books, and gather context on demand to answer (feature #91)
-- **Source disclosure** — each chat reply carries a "Drew on" provenance row naming exactly what context it consulted (chapter scope, highlights, bookmarks), so the assistant's answers are auditable instead of opaque (feature #86)
-- **Stop control** — interrupt an in-flight AI request on any tab: the Chat composer's send disc, the Translate language pill, and the Summarize indicator each morph into a Stop control while a request is in flight (tapping aborts; a partial chat reply is kept)
 
 ### Library
 
@@ -110,9 +93,8 @@ What sets VReader apart from a conventional e-reader:
 
 ### Sync & Backup
 
-- **WebDAV backup** — Archive to any WebDAV server (Nutstore compatible) — books, annotations, reading positions, reading history, and **AI conversation history** all round-trip and restore on a fresh device. For a self-hosted Mac setup with iCloud Drive sync, see [`lllyys/vreader-webdav-host`](https://github.com/lllyys/vreader-webdav-host). Tailscale-fronted servers work over plain HTTP; if the Test Connection returns `502` while `localhost` succeeds, your Mac's system HTTP proxy is intercepting Tailscale traffic — add `*.ts.net` and `100.64.0.0/10` to its bypass list.
+- **WebDAV backup** — Archive to any WebDAV server (Nutstore compatible) — books, annotations, reading positions, reading history all round-trip and restore on a fresh device. For a self-hosted Mac setup with iCloud Drive sync, see [`lllyys/vreader-webdav-host`](https://github.com/lllyys/vreader-webdav-host). Tailscale-fronted servers work over plain HTTP; if the Test Connection returns `502` while `localhost` succeeds, your Mac's system HTTP proxy is intercepting Tailscale traffic — add `*.ts.net` and `100.64.0.0/10` to its bypass list.
 - **Per-book settings** — Font, theme, spacing overrides per book (JSON-persisted)
-- **Translation settings re-entry** — change the bilingual target language or granularity any time via the More menu's "Translation settings" row or tapping the EN↔中 pill; the edit-framed sheet shows cached-language badges (switching back is instant) and re-translate cost strips
 - **Theme backgrounds** — Custom background images via PhotosPicker with per-theme opacity
 - **Diagnostics** — Settings → Support → Diagnostics shows the current session's app log (errors + key events) with level and category chip filters; a share button exports the log as a `.txt` for bug reports. Capture is always on (OSLog, subsystem `com.vreader.app`); secrets, tokens, and file paths are scrubbed before anything leaves the app (feature #96)
 
@@ -135,7 +117,6 @@ What sets VReader apart from a conventional e-reader:
 | TXT         | TextKit 1 (UITextView) + chunked UITableView                                                    |
 | Markdown    | NSAttributedString rendering via MDParser                                                       |
 | Search      | SQLite FTS5 with CJK tokenization                                                               |
-| AI          | OpenAI-compatible API (summarize, chat, translate)                                              |
 | TTS         | AVSpeechSynthesizer + HTTP cloud TTS                                                            |
 | Backup      | WebDAV client                                                                                   |
 | Encoding    | ICU + heuristic detection (UTF-8/GBK/Big5/Shift-JIS)                                            |
@@ -172,12 +153,12 @@ vreader/
 │   ├── Reader/          # Reader container, format bridges, chrome overlay
 │   │   └── Annotations/ # TOCSheet, HighlightsSheet, AnnotationsSheetRoute
 │   ├── Annotations/     # AddNoteSheet, AnnotationEditSheet
-│   └── Settings/        # ReaderSettingsPanel, AI/TTS/WebDAV settings
+│   └── Settings/        # ReaderSettingsPanel, TTS/WebDAV settings
 ├── Services/
 │   ├── TXT/, EPUB/, MD/ # Format-specific parsing and loading
 │   ├── Foliate/         # AZW3/MOBI via Foliate-js (scheme handler, adapters, JS bundle)
 │   ├── Search/          # FTS5 indexing, text extraction
-│   ├── AI/, TTS/        # AI service, TTS providers
+│   ├── TTS/            # TTS providers
 │   ├── Backup/          # WebDAV client, BackupProvider
 │   ├── Sync/            # CloudKit infrastructure (built but not wired — feature #10 WONT DO)
 │   ├── DebugBridge/     # DEBUG-only: vreader-debug:// URL scheme + active-reader registry

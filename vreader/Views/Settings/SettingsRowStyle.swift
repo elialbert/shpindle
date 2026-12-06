@@ -29,7 +29,7 @@
 //   trail instead of value+chevron.
 //
 // @coordinates-with: SettingsRowPalette.swift, SettingsView.swift,
-//   AISettingsSection.swift, ReaderThemeV2.swift, SettingsToggleRow.swift,
+//   ReaderThemeV2.swift, SettingsToggleRow.swift,
 //   SettingsIconRowTests.swift,
 //   `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`
 

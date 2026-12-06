@@ -10,7 +10,8 @@ import Foundation
 /// All section JSONs share a `schemaVersion` field so future revs can branch on it.
 ///
 /// What the COLLECTOR emits. v2 (feature #58 WI-5) adds the `reading-history.json`
-/// section; v3 (feature #89) adds the `ai-conversations.json` section. The
+/// section; v3 added an `ai-conversations.json` section that this app no longer
+/// writes or reads (AI features were removed; restore ignores it). The
 /// pre-v3 sections are byte-identical across v1/v2/v3 (only this integer differs
 /// — no field migration), so a v1/v2 archive still restores (the newer section
 /// is simply absent).
@@ -290,9 +291,3 @@ struct BackupLibraryEntry: Codable, Sendable, Equatable {
 // The `reading-history.json` section's DTOs — `BackupReadingHistoryEnvelope`,
 // `BackupReadingSession`, `BackupReadingStats` — live in `BackupReadingHistory.swift`
 // to keep this file under the ~300-line guideline. New in backup schema v2.
-
-// MARK: - AI Conversations (feature #89)
-
-// The `ai-conversations.json` section's DTOs — `BackupAIConversationsEnvelope`,
-// `BackupChatSession` — live in `BackupAIConversations.swift` (same reason as
-// reading-history). New in backup schema v3.

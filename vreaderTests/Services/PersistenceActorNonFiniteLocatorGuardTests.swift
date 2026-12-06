@@ -17,7 +17,7 @@ import SwiftData
 struct PersistenceActorNonFiniteLocatorGuardTests {
 
     private func container() throws -> ModelContainer {
-        try ModelContainer(for: Schema(SchemaV9.models),
+        try ModelContainer(for: Schema(SchemaV11.models),
                            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
     }
 

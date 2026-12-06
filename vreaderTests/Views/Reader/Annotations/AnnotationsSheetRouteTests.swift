@@ -189,23 +189,17 @@ struct AnnotationsSheetRouteTests {
 
     // MARK: - Negative routes — non-annotations buttons / effects yield nil
 
-    @Test("Display and AI chrome buttons do not route to an annotations sheet")
-    func displayAndAIButtonsYieldNil() {
-        // Only Contents + Notes open an annotations sheet; Display / AI
-        // open their own surfaces. Pinned so future branch drift fails.
+    @Test("Display chrome button does not route to an annotations sheet")
+    func displayButtonYieldsNil() {
+        // Only Contents + Notes open an annotations sheet; Display
+        // opens its own surface. Pinned so future branch drift fails.
         #expect(AnnotationsSheetRoute.route(forChromeButton: .display) == nil)
-        #expect(AnnotationsSheetRoute.route(forChromeButton: .ai) == nil)
     }
 
     @Test("Non-export More-menu effects do not route to an annotations sheet")
     func nonExportMoreMenuEffectsYieldNil() {
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .toggleReadAloud) == nil)
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .toggleAutoPageTurn) == nil)
-        // Feature #56 WI-8: the bilingual and re-translate effects
-        // belong to the per-format containers, not the annotations
-        // sheet.
-        #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .toggleBilingual) == nil)
-        #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .presentReTranslatePicker) == nil)
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .presentBookDetails) == nil)
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .presentShareSheet) == nil)
     }

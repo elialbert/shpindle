@@ -112,52 +112,13 @@ struct ReadiumEPUBHost: View {
     /// selection is stashed here — the same shape as legacy `pendingSelectionEvent`).
     @State var pendingReadiumNoteSelection: Selection?
 
-    // MARK: - WI-11b/WI-12 bilingual (per-spine interlinear via the eval channel)
+    // MARK: - EPUB parser (spine hrefs for TTS follow + position broadcast)
 
-    // All non-`private` so the `ReadiumEPUBHost+Bilingual` / `+BilingualDriver`
-    // extensions (separate files) read/write them — `@State` cannot live in an
-    // extension. Owned here (like `navCommander` / `highlightAdapter`) so the same
-    // instances survive body recomputation. WI-12: works in both paged and scroll,
-    // per-spine (no stitched cross-chapter bilingual — that stays legacy #71 only).
-
-    /// Host-owned eval sink; the coordinator binds its production eval on `attach`
-    /// and clears it on `detach`. Drives enumerate/inject/clear.
-    @State var bilingualCommander = ReadiumBilingualCommander()
-    /// Engine-agnostic block↔translation orchestrator (reused from #56); the PAGED
-    /// global `-1` bucket via `updateBlocks(_:)`.
-    @State var bilingualOrchestrator = EPUBBilingualOrchestrator()
-    /// Per-book bilingual VM (toggle / language / granularity / translation cache /
-    /// prefetch). Built once the EPUBParser spine is known.
-    @State var bilingualViewModel: BilingualReadingViewModel?
-    /// vreader's own EPUB parser, opened alongside the Readium open so the
-    /// `EPUBChapterTextProvider` (keyed on OPF-relative spine hrefs) can extract
-    /// per-spine source text — Readium does not expose raw spine HTML to app code.
-    @State var bilingualParser: EPUBParser?
-    /// The OPF-relative spine hrefs the provider keys on, captured at parser open
-    /// so the extension can normalize a Readium container-relative href (seam #3).
-    @State var bilingualSpineHrefs: [String] = []
-    /// First-enable setup-sheet flag (reuses the designed `BilingualSetupSheet` —
-    /// rule 51 satisfied).
-    @State var showBilingualSetupSheet = false
-    /// The setup-sheet's working language/granularity state.
-    @State var bilingualSetupState = BilingualSetupSheetState(
-        languageKey: BilingualReadingViewModel.defaultTargetLanguage,
-        granularity: .paragraph
-    )
-    /// Feature #99 WI-4: the setup sheet's frame (first-enable vs
-    /// edit) + the edit frame's cached-language inputs + the
-    /// generation-stamped fetch (a superseded presentation's completion
-    /// is dropped).
-    @State var bilingualSetupMode: BilingualSetupSheetMode = .firstEnable
-    @State var bilingualCachedLanguages: Set<String> = []
-    @State var bilingualCachedLanguagesFetcher = BilingualCachedLanguagesFetcher()
-    /// Chapter-change dedupe + pure decision logic. A reference type so the
-    /// `onLocationChange` closure mutates the live instance, not a stale snapshot.
-    @State var bilingualChapterTracker = ReadiumBilingualChapterTracker()
-    /// Gate-4 HIGH-1: the most recent Readium locator (captured in
-    /// `onLocationChange`). The toggle/confirm first-enable reads it so the
-    /// enumerate resolves the VISIBLE chapter instead of nil; also the locator for
-    /// a prefetch-landed inject that carries none of its own.
+    /// vreader's own EPUB parser, opened alongside the Readium open (see `+SpineParser`).
+    @State var epubParser: EPUBParser?
+    /// OPF-relative spine hrefs captured at parser open.
+    @State var epubSpineHrefs: [String] = []
+    /// The most recent Readium locator (captured in `onLocationChange`).
     @State var lastKnownReadiumLocator: ReadiumShared.Locator?
 
     /// Feature #85 WI-1: a CROSS-ENGINE restore position (an engine-neutral
@@ -169,27 +130,6 @@ struct ReadiumEPUBHost: View {
     /// is attached there, so `navCommander.navigate` is valid). Nil for the
     /// normal same-engine envelope restore.
     @State var pendingCrossEngineRestore: Locator?
-
-    /// Bug #352: the saved position to re-assert AFTER the first bilingual
-    /// inject. With bilingual ON, the navigator restores against the
-    /// source-only spine, then the inject grows content under the page so
-    /// the held page drifts backward (a deep position reopens at the
-    /// chapter start). The gate (armed at open when a restore target
-    /// exists) fires once on the restore-landing spine's first inject;
-    /// `reassertRestorePosition` re-navigates so Readium re-resolves the
-    /// fraction-based progression against the injected DOM.
-    @State var bilingualRestoreReassertGate = BilingualRestoreReassertGate()
-
-    /// Bug #352: the cross-engine restore's converted Readium target,
-    /// stashed when the one-shot cross-engine restore navigates, so the
-    /// post-inject re-assert can re-apply it (the same-engine path
-    /// re-asserts `restoredLocator` directly).
-    @State var crossEngineRestoreReadiumTarget: ReadiumShared.Locator?
-
-    /// Bug #352 (Codex round-3 Medium): the delayed (reflow-settle) re-assert
-    /// navigate, held so it can be cancelled if the user navigates away or the
-    /// host tears down inside the settle window. See `cancelBilingualRestoreReassert`.
-    @State var bilingualRestoreReassertTask: Task<Void, Never>?
 
     /// WI-7 photo/custom-background compositing: tracks whether a decorative
     /// background image is stored for the current theme. Reloaded on appear and
@@ -221,13 +161,13 @@ struct ReadiumEPUBHost: View {
         // ThemeBackgroundView }; reader }`). When transparency is active the
         // navigator renders clear-bodied over this layer. The compositing
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
-        // 300-line budget; bilingual body modifiers live in `bilingualSurfaces`.
+        // 300-line budget.
         //
         // Bug #299: overlay the shared bottom chrome (scrubber + Contents / Notes
-        // / Display / AI toolbar) on top, gated on the dispatcher's chrome
+        // / Display toolbar) on top, gated on the dispatcher's chrome
         // visibility — restoring parity with every other reader host.
         ZStack {
-            backgroundComposited(bilingualSurfaces(coreBody))
+            backgroundComposited(coreBody)
             // Gated on ready + chrome-visible + TTS-idle (parity with the other
             // hosts' bottomOverlay — Codex Gate-4 M2).
             if isBottomChromeVisible {
@@ -241,7 +181,7 @@ struct ReadiumEPUBHost: View {
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
         // attached HERE so the card draws ABOVE the bottom chrome; attached to
         // `coreBody` it sat beneath the chrome, which covered (and ate taps
-        // on) the card's Note / Translate / Ask AI / Read row.
+        // on) the card's Note / Read row.
         .modifier(highlightObservers)
     }
 }

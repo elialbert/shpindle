@@ -62,11 +62,10 @@ struct NSUKVSBridgeTests {
     @Test @MainActor func pushAllMirrorsAllSyncedKeysToCloud() {
         let (bridge, local, cloud) = makeBridge()
 
-        // Set all 5 synced local keys
+        // Set all 4 synced local keys
         local.set("title", forKey: "librarySortOrder")
         local.set("grid", forKey: "libraryViewMode")
         local.set("sepia", forKey: "readerTheme")
-        local.set("true", forKey: "aiEnabled")
         local.set("4", forKey: "syncSchemaVersion")
 
         bridge.pushAll()
@@ -74,7 +73,6 @@ struct NSUKVSBridgeTests {
         #expect(cloud.string(forKey: "library.sortOrder") == "title")
         #expect(cloud.string(forKey: "library.viewMode") == "grid")
         #expect(cloud.string(forKey: "reader.theme") == "sepia")
-        #expect(cloud.string(forKey: "ai.enabled") == "true")
         #expect(cloud.string(forKey: "schemaVersion") == "4")
     }
 
@@ -93,7 +91,6 @@ struct NSUKVSBridgeTests {
         cloud["library.sortOrder"] = "author"
         cloud["library.viewMode"] = "list"
         cloud["reader.theme"] = "dark"
-        cloud["ai.enabled"] = "false"
         cloud["schemaVersion"] = "5"
 
         bridge.pullAll()
@@ -101,7 +98,6 @@ struct NSUKVSBridgeTests {
         #expect(local.string(forKey: "librarySortOrder") == "author")
         #expect(local.string(forKey: "libraryViewMode") == "list")
         #expect(local.string(forKey: "readerTheme") == "dark")
-        #expect(local.string(forKey: "aiEnabled") == "false")
         #expect(local.string(forKey: "syncSchemaVersion") == "5")
     }
 
@@ -246,7 +242,7 @@ struct NSUKVSBridgeTests {
     // MARK: - Synced Keys Map Completeness
 
     @Test func syncedKeysContainsFiveEntries() {
-        #expect(NSUKVSBridge.syncedKeys.count == 5)
+        #expect(NSUKVSBridge.syncedKeys.count == 4)
     }
 
     @Test func syncedKeysContainsExpectedLocalKeys() {
@@ -254,7 +250,6 @@ struct NSUKVSBridgeTests {
             "librarySortOrder",
             "libraryViewMode",
             "readerTheme",
-            "aiEnabled",
             "syncSchemaVersion"
         ]
         #expect(Set(NSUKVSBridge.syncedKeys.keys) == expectedLocalKeys)
@@ -265,7 +260,6 @@ struct NSUKVSBridgeTests {
             "library.sortOrder",
             "library.viewMode",
             "reader.theme",
-            "ai.enabled",
             "schemaVersion"
         ]
         #expect(Set(NSUKVSBridge.syncedKeys.values) == expectedCloudKeys)

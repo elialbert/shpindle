@@ -1,6 +1,6 @@
-// Purpose: Feature #60 WI-6c / Feature #56 WI-8 — supporting parts
+// Purpose: Feature #60 WI-6c — supporting parts
 // for the reader More-menu popover: the inline toggle switch rendered
-// in the toggle rows (Auto-turn, Bilingual off/on), and the
+// in the toggle rows (Auto-turn), and the
 // `ReaderMoreMenuActionObservers` modifier that bundles every
 // More-menu notification observer for the host. Split out of
 // `ReaderMorePopover.swift` to keep both files under the ~300-line
@@ -61,9 +61,7 @@ struct ReaderMoreToggle: View {
 /// that posted it via `ReaderMoreMenuRow(notification:)` (the inverse
 /// of `.notification`) and hands the row to a single
 /// `(ReaderMoreMenuRow) -> Void` callback, so the host has one action
-/// funnel for the entire row set. WI-8 adds the bilingual +
-/// re-translate-chapter observers so the new rows route through the
-/// same funnel as the legacy five.
+/// funnel for the entire row set.
 struct ReaderMoreMenuActionObservers: ViewModifier {
     let onAction: (ReaderMoreMenuRow) -> Void
 
@@ -75,9 +73,6 @@ struct ReaderMoreMenuActionObservers: ViewModifier {
         content
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreReadAloud), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreToggleAutoTurn), perform: dispatch)
-            .onReceive(NotificationCenter.default.publisher(for: .readerMoreBilingual), perform: dispatch)
-            .onReceive(NotificationCenter.default.publisher(for: .readerMoreTranslationSettings), perform: dispatch)
-            .onReceive(NotificationCenter.default.publisher(for: .readerMoreReTranslateChapter), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreBookDetails), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreShareBook), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreExportAnnotations), perform: dispatch)
@@ -93,8 +88,7 @@ struct ReaderMoreMenuActionObservers: ViewModifier {
 }
 
 extension View {
-    /// Attaches the More-menu action observers (Feature #60 WI-6c /
-    /// Feature #56 WI-8). See `ReaderMoreMenuActionObservers`.
+    /// Attaches the More-menu action observers (Feature #60 WI-6c). See `ReaderMoreMenuActionObservers`.
     func readerMoreMenuActionObservers(
         onAction: @escaping (ReaderMoreMenuRow) -> Void
     ) -> some View {

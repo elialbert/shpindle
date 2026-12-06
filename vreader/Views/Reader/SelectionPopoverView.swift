@@ -44,7 +44,7 @@ struct SelectionPopoverView: View {
     /// Single funnel for every user tap. The callback receives a
     /// `SelectionPopoverAction` (WI-3 dispatch enum) describing
     /// which row was tapped. The caller is responsible for routing
-    /// the action to the highlight / note / translate / AI / TTS
+    /// the action to the highlight / note / TTS
     /// pipelines.
     let onAction: (SelectionPopoverAction) -> Void
 

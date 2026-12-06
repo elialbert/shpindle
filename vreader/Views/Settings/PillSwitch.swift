@@ -21,7 +21,7 @@
 //   `SettingsIconRow.resolvedTitleColorForTesting` precedent).
 //
 // @coordinates-with: SettingsRowStyle.swift, SettingsToggleRow.swift,
-//   AISettingsSection.swift, ReaderThemeV2.swift, PillSwitchTests.swift,
+//   ReaderThemeV2.swift, PillSwitchTests.swift,
 //   `dev-docs/designs/vreader-fidelity-v1/project/vreader-retranslate.jsx`
 
 import SwiftUI

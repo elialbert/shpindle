@@ -48,10 +48,6 @@ protocol DebugBridgeContext {
     /// notification observed by the active reader. If no reader is
     /// loaded, the action is a no-op (matches `tts` / `theme`).
     func search(query: String, index: Int?) async throws
-    /// Feature #77 — drive interlinear bilingual mode (enable/disable/status)
-    /// on the active reader via `.debugBridgeBilingualCommand`. No-op when no
-    /// reader is loaded (matches `search` / `tts`).
-    func bilingual(action: DebugCommand.BilingualAction) async throws
     /// Bug #237 — create a highlight over a UTF-16 range in the active
     /// reader, bypassing the long-press + SelectionPopoverView gesture
     /// path that XCUITest cannot synthesize on iOS 26. The handler posts
@@ -59,36 +55,14 @@ protocol DebugBridgeContext {
     /// a Locator + persists the highlight + re-paints. If no reader is
     /// loaded, the action is a no-op (matches `tts` / `search`).
     func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws
-    /// Bug #243 — configure an AI provider profile programmatically.
-    /// `add` inserts a new `ProviderProfile`, saves its API key to the
-    /// per-profile Keychain account, and optionally sets it active.
-    /// `remove` deletes the profile with the given display name (and its
-    /// keychain entry). `clear` wipes every profile + every keychain
-    /// entry. Mutations propagate through `ProviderProfileStore`'s usual
-    /// `.providerProfilesDidChange` notification, so any in-app picker
-    /// resyncs without an additional bridge-level notification.
-    func provider(action: DebugCommand.ProviderAction) async throws
     /// Bug #253 — present a reader sheet from outside the chrome so its
     /// rendered content becomes CU-free verifiable via `snapshot` + `eval`.
     /// The handler posts `.debugBridgePresentSheet`; the active reader's
-    /// observer maps the `(sheet, tab, detent)` to the SAME `@State` / route
-    /// the chrome buttons set (no parallel presentation logic). `detent`
-    /// (Bug #256) is `ai`-only and, when supplied, sets the SAME
-    /// `presentationDetents(selection:)` binding a user drag reaches — so the
-    /// Translate-tab below-fold result card becomes CU-free capturable. If no
+    /// observer maps `(sheet, tab, detent)` to the SAME `@State` / route
+    /// the chrome buttons set (no parallel presentation logic). If no
     /// reader is loaded, the action is a no-op (matches `tts` / `search` /
     /// `highlight`).
     func present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?) async throws
-    /// Bug #255 — fire an AI action on the *presented* AI sheet from outside
-    /// the chrome so the AI-response-card render states become CU-free
-    /// verifiable via `snapshot` + `eval`. The handler posts
-    /// `.debugBridgeAIAction`; the AI panel's observer invokes the SAME
-    /// view-model path the chrome buttons trigger (`runSummarize` /
-    /// `sendMessage` / `translate`) — no parallel AI call. `scope` is
-    /// summarize-only; `text` is the chat message / translate language
-    /// override. If no AI sheet is presented, the action is a no-op (matches
-    /// `present` / `tts` / `search`).
-    func aiAction(action: DebugCommand.AIActionKind, scope: SummaryScope?, text: String?) async throws
     /// Bug #263 — seed synthetic `ReadingSession` rows so the reading
     /// dashboard (Feature #58) renders non-zero per-window totals CU-free.
     /// The handler inserts one session per bounded time band attached to
@@ -101,7 +75,7 @@ protocol DebugBridgeContext {
     /// Bug #267 — drive the active Foliate (AZW3/MOBI) reader to a fractional
     /// position so the harness can reach a *distinguishable non-start* position
     /// for the Bug #265 save→reopen→restore round-trip. The handler posts
-    /// `.debugBridgeSeekFraction`; the live `FoliateBilingualContainerView`
+    /// `.debugBridgeSeekFraction`; the live `FoliateContainerView`
     /// observer forwards it to the SAME `.foliateRequestSeekFraction` channel
     /// the bottom-chrome scrubber uses (`readerAPI.goToFraction`), injecting its
     /// own `fingerprintKey`. If no Foliate reader is loaded, the action is a
@@ -276,16 +250,10 @@ final class DebugBridge {
             try await context.tts(action: action)
         case .search(let query, let index):
             try await context.search(query: query, index: index)
-        case .bilingual(let action):
-            try await context.bilingual(action: action)
         case .highlight(let start, let end, let color):
             try await context.highlight(startUTF16: start, endUTF16: end, color: color)
-        case .provider(let action):
-            try await context.provider(action: action)
         case .present(let sheet, let tab, let detent):
             try await context.present(sheet: sheet, tab: tab, detent: detent)
-        case .aiAction(let action, let scope, let text):
-            try await context.aiAction(action: action, scope: scope, text: text)
         case .seedSessions(let bookFingerprintKey, let secondsPerSession):
             try await context.seedReadingSessions(
                 bookFingerprintKey: bookFingerprintKey,

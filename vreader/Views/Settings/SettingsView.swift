@@ -2,7 +2,7 @@
 // Re-skinned for feature #60 visual-identity v2 (WI-10): the design's
 // `Sheet` chrome (`ReaderSheetChrome`) with a centred "Settings" title
 // and a Done trailing slot, a theme-tinted surface, and the four design
-// section groups (Cloud & Sync / AI / Reading / About).
+// section groups (Cloud & Sync / Reading / About).
 //
 // Feature #67 WI-4: mounts the design's profile-header card
 // (`SettingsProfileCard`) as the first `Form` row, restyles the
@@ -18,9 +18,7 @@
 //   so the row `NavigationLink`s still push their detail screens; the
 //   `ReaderSheetChrome` title bar sits above it. Pushed detail screens
 //   show their own nav bar for the back button.
-// - The `Form` keeps every existing `NavigationLink` destination; the
-//   AI group is the feature-#50 `AISettingsSection` composite (its
-//   restyle ships in feature #67 WI-5).
+// - The `Form` keeps every existing `NavigationLink` destination.
 // - The profile card is rendered as the FIRST row of the `Form`,
 //   inside its own header-less `Section` with `.listRowBackground(.clear)`,
 //   explicit insets, and a hidden separator — so it renders as the
@@ -37,12 +35,10 @@
 //   Posting + observing the same notification keeps the architecture-bus
 //   contract intact while satisfying the design's "Settings → Stats"
 //   entry-point.
-// - AISettingsViewModel created once and owned by this view.
 // - About section shows app version from Bundle.
 //
 // @coordinates-with: LibraryView.swift, ReaderSheetChrome.swift,
-//   SheetSectionContract.swift, AISettingsSection.swift,
-//   AISettingsViewModel.swift, ReplacementRulesView.swift,
+//   SheetSectionContract.swift, ReplacementRulesView.swift,
 //   BookSourceListView.swift, WebDAVSettingsView.swift,
 //   HTTPTTSSettingsView.swift, SettingsProfileCard.swift,
 //   SettingsHeaderViewModel.swift, SettingsRowStyle.swift,
@@ -61,7 +57,6 @@ struct SettingsView: View {
     @Environment(\.persistenceActor) private var persistenceActor
     @Environment(\.modelContext) var modelContext
 
-    @State private var viewModel = AISettingsViewModel()
     @State private var headerViewModel = SettingsHeaderViewModel()
 
     /// The Stats-dashboard sheet's state machine — owns the
@@ -76,19 +71,15 @@ struct SettingsView: View {
     var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
     /// The section labels this view declares *directly*, in render
-    /// order — exposed for the WI-10 composition test. The design
-    /// `SettingsSheet` shows four groups; this sheet renders the
-    /// Cloud & Sync / Reading / About groups itself and delegates the
-    /// "AI" group to the established feature-#50 `AISettingsSection`
-    /// composite.
+    /// order — exposed for the WI-10 composition test. This sheet
+    /// renders the Cloud & Sync / Reading / About groups.
     var sectionsForTesting: [String] {
         ["Cloud & Sync", "Reading", "Support"]
     }
 
     /// The `SettingsRowPalette` spec keys for each row this view
     /// directly renders, in render order — exposed for the feature #67
-    /// WI-4 composition test. The AI group's keys (WI-5) are owned by
-    /// `AISettingsSection.rowPaletteKeysForTesting`.
+    /// WI-4 composition test. 
     var rowPaletteKeysForTesting: [String] {
         [
             SettingsRowPalette.webDAVBackup.paletteKey,
@@ -172,7 +163,6 @@ struct SettingsView: View {
             Form {
                 profileCardSection
                 cloudAndSyncSection
-                aiSection
                 readingSection
                 supportSection
             }
@@ -242,12 +232,6 @@ struct SettingsView: View {
             SettingsSectionHeader(theme: theme, title: "Cloud & Sync")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
-    }
-
-    // MARK: - AI (design `SettingsSheet` group 2)
-
-    private var aiSection: some View {
-        AISettingsSection(viewModel: viewModel)
     }
 
     // MARK: - Reading (design `SettingsSheet` group 3)

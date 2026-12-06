@@ -1,18 +1,14 @@
-// Purpose: Feature #60 WI-6c / Feature #56 WI-8 — the reader More-menu
+// Purpose: Feature #60 WI-6c — the reader More-menu
 // popover. An anchored popover from the `⋯` button in
 // `ReaderTopChrome`, replacing the WI-6b interim wiring (`⋯` →
 // settings sheet). Rows split by a hairline divider: Read aloud /
-// Auto-turn pages / Bilingual mode (3-way Off / On / Unavailable) /
-// (Re-translate chapter — conditional on bilingual on) | Book details
-// / Share book / Export annotations.
+// Auto-turn pages | Book details / Share book / Export annotations.
 //
 // Layout pinned to the committed design bundle:
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
 // (`MorePopover`) and `design-notes/reader-search-and-more-menu.md`
 // §2 (width 268, radius 16, notch pointing to the trigger, per-theme
-// rendering for all 5 themes). The bilingual row's 3-way presentation
-// is `design-notes/feature-60-followups.md` §2.3; the re-translate
-// row is `design-notes/needs-design-issues.md` §#864.
+// rendering for all 5 themes).
 //
 // Row identity, ordering, divider placement, labels, icons, toggle vs
 // tap, sub-detail text, and notification routing all live in
@@ -24,16 +20,14 @@
 //
 // @coordinates-with: ReaderMoreMenuRow.swift, ReaderMorePopoverParts.swift,
 //   ReaderTopChrome.swift, ReaderThemeV2.swift,
-//   ReaderContainerView+Sheets.swift, ReaderNotifications.swift,
-//   BilingualReadingViewModel.swift
+//   ReaderContainerView+Sheets.swift, ReaderNotifications.swift
 
 #if canImport(UIKit)
 import SwiftUI
 
-/// Anchored More-menu popover (Feature #60 WI-6c, Feature #56 WI-8).
+/// Anchored More-menu popover (Feature #60 WI-6c).
 /// Composed in `ReaderContainerView`'s chrome overlay above
-/// `ReaderTopChrome`. The view owns no state — TTS / auto-turn /
-/// bilingual state is passed in, and every tap is funnelled through a
+/// `ReaderTopChrome`. The view owns no state — TTS / auto-turn state is passed in, and every tap is funnelled through a
 /// posted notification + the `onClose` callback.
 struct ReaderMorePopover: View {
     /// Visual-identity-v2 theme tokens for the active book.
@@ -53,29 +47,8 @@ struct ReaderMorePopover: View {
     /// format excludes `.tts` (AZW3 / MOBI) — otherwise the menu
     /// surfaces a silent dead-end control. `nil` keeps every row, for
     /// previews / tests / legacy call sites (see
-    /// `ReaderMoreMenuRow.visibleRows(for:bilingualOn:)`).
+    /// `ReaderMoreMenuRow.visibleRows(for:)`).
     let formatCapabilities: FormatCapabilities?
-    /// Feature #56 WI-8: bilingual presentation for the active book.
-    /// Drives the bilingual row's 3-way `TrailingControl`
-    /// (off-toggle / on-toggle / no-toggle) and the conditional
-    /// re-translate row's visibility. Defaults to `.off` for legacy
-    /// callers; production wires this via
-    /// `BilingualReadingViewModel.isEnabled` (plus a feature-flag /
-    /// AI-provider availability check for `.unavailable`).
-    let bilingualState: BilingualRowState
-    /// Feature #99 WI-3: display context for the bilingual cluster's
-    /// settings row sub-line. Presentation-only pass-through — the
-    /// container builds it (Gate-2 H2 seam). nil renders no sub-line.
-    let bilingualContext: ReaderMoreMenuBilingualContext?
-    /// Feature #99 WI-3: the open book's fingerprint key, attached to
-    /// every row-tap notification's userInfo so keyed observers (the
-    /// `.readerMoreTranslationSettings` contract) can filter. nil
-    /// (previews / legacy tests) posts no payload.
-    let bookFingerprintKey: String?
-    /// Feature #99 WI-4: the open book's title — rides the
-    /// `.readerMoreTranslationSettings` payload so the edit sheet's
-    /// context strip can name the book without a host-side lookup.
-    let bookTitle: String?
     /// Top inset (points) at which the popover floats — passed from
     /// the host so the popover clears the top chrome. The design's
     /// `top: 92` baseline is for the prototype's fixed-height chrome;
@@ -92,20 +65,12 @@ struct ReaderMorePopover: View {
     /// (`vreader-more.jsx`: `width: 12, height: 12`).
     private let notchSize: CGFloat = 12
 
-    /// Backward-compatible initializer used by previews / older tests
-    /// that don't pass a bilingual state. Defaults the bilingual row
-    /// to its `.off` presentation (toggle off, "Translate inline"
-    /// sub-detail, no re-translate row).
     init(
         theme: ReaderThemeV2,
         ttsPlaying: Bool,
         autoTurnOn: Bool,
         autoTurnInterval: Double,
         formatCapabilities: FormatCapabilities?,
-        bilingualState: BilingualRowState = .off,
-        bilingualContext: ReaderMoreMenuBilingualContext? = nil,
-        bookFingerprintKey: String? = nil,
-        bookTitle: String? = nil,
         topInset: CGFloat,
         onClose: @escaping () -> Void
     ) {
@@ -114,10 +79,6 @@ struct ReaderMorePopover: View {
         self.autoTurnOn = autoTurnOn
         self.autoTurnInterval = autoTurnInterval
         self.formatCapabilities = formatCapabilities
-        self.bilingualContext = bilingualContext
-        self.bookFingerprintKey = bookFingerprintKey
-        self.bookTitle = bookTitle
-        self.bilingualState = bilingualState
         self.topInset = topInset
         self.onClose = onClose
     }
@@ -142,49 +103,23 @@ struct ReaderMorePopover: View {
 
     // MARK: - Popover card
 
-    /// Whether bilingual mode is currently on for the active book —
-    /// derived from `bilingualState`. Used to filter the conditional
-    /// `reTranslateChapter` row in `resolvedRows`.
-    private var bilingualOn: Bool {
-        if case .on = bilingualState { return true }
-        return false
-    }
-
     /// The rows this popover renders — capability-gated for the active
-    /// format and bilingual-gated for the re-translate row. Exposed
+    /// format. Exposed
     /// (not `private`) so wiring tests can prove the popover actually
     /// consults its inputs rather than rendering
     /// `ReaderMoreMenuRow.allCases` unconditionally.
     var resolvedRows: [ReaderMoreMenuRow] {
-        ReaderMoreMenuRow.visibleRows(
-            for: formatCapabilities,
-            bilingualOn: bilingualOn
-        )
+        ReaderMoreMenuRow.visibleRows(for: formatCapabilities)
     }
 
     private var popoverCard: some View {
         // Filter capability-gated rows (e.g. drop `Read aloud` for a
-        // format without a wired TTS path — PDF) and gate the
-        // re-translate row on bilingual on/off before rendering. The
-        // divider follows the runtime cluster boundary — last visible
-        // bilingual-cluster row, falling back defensively if both
-        // are filtered out.
+        // format without a wired TTS path — PDF) before rendering.
         let rows = resolvedRows
         let dividerAnchor = ReaderMoreMenuRow.dividerAnchor(in: rows)
         return VStack(spacing: 0) {
             ForEach(rows, id: \.self) { row in
-                // Feature #99: when the settings row is visible, it and
-                // the bilingual toggle render inside ONE accent-tinted
-                // cluster group (design BSMorePopover) — the settings
-                // row is skipped in the flat loop and drawn by the
-                // cluster at the bilingual row's position.
-                if row == .translationSettings {
-                    EmptyView()
-                } else if row == .bilingual, rows.contains(.translationSettings) {
-                    bilingualClusterGroup
-                } else {
-                    rowButton(row)
-                }
+                rowButton(row)
                 if let anchor = dividerAnchor, row == anchor {
                     divider
                 }

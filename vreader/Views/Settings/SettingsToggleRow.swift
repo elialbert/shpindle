@@ -16,11 +16,10 @@
 //   `SettingsIconRow`'s `marginTop: 1` (the toggle row's design source is
 //   `vreader-ai-toggles.jsx`, not `vreader-panels.jsx`).
 // - **`Binding<Bool>` trailing `PillSwitch`.** The row owns no state;
-//   the on/off comes from the bound value (the view model's
-//   `isAIEnabled` / `hasConsent`).
+//   the on/off comes from the bound value (the caller's view model).
 // - **`toggleAccessibilityIdentifier`** is applied to the `PillSwitch`'s
 //   underlying `Toggle` (the real actionable control), not the row
-//   container — so UI-test identifiers (`aiToggle` / `consentToggle`)
+//   container — so UI-test identifiers
 //   land on the element a test actually taps (the feature #60 WI-9
 //   wiring-preservation lesson; Codex Gate-4 High finding).
 // - Static `*ForTesting` metric mirrors + a `toggleForTesting()` seam
@@ -29,7 +28,7 @@
 //   precedent).
 //
 // @coordinates-with: SettingsRowStyle.swift, SettingsRowPalette.swift,
-//   PillSwitch.swift, AISettingsSection.swift, ReaderThemeV2.swift,
+//   PillSwitch.swift, ReaderThemeV2.swift,
 //   SettingsIconRowTests.swift,
 //   `dev-docs/designs/vreader-fidelity-v1/project/vreader-ai-toggles.jsx`
 

@@ -7,7 +7,7 @@
 // metadata, single-section book) are unit-testable without a SwiftUI
 // render path.
 //
-// @coordinates-with: FoliateBilingualContainerView+BottomChrome.swift,
+// @coordinates-with: FoliateContainerView+BottomChrome.swift,
 //   ReaderBottomChrome.swift, FoliateBottomChromeWiringTests.swift
 
 import Foundation

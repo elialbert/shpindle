@@ -10,11 +10,6 @@ struct FeatureFlagsTests {
 
     // MARK: - Default Values in Prod
 
-    @Test func aiAssistantDefaultOffInProd() {
-        let flags = FeatureFlags(environment: .prod)
-        #expect(flags.isEnabled(.aiAssistant) == false)
-    }
-
     @Test func syncDefaultOffInProd() {
         let flags = FeatureFlags(environment: .prod)
         #expect(flags.isEnabled(.sync) == false)
@@ -43,32 +38,7 @@ struct FeatureFlagsTests {
         #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
     }
 
-    @Test func bilingualReadingDefaultOffInProd() {
-        // Ships dark (like aiAssistant) so it can be enabled progressively.
-        let flags = FeatureFlags(environment: .prod)
-        #expect(flags.isEnabled(.bilingualReading) == false)
-        #expect(flags.bilingualReading == false)
-    }
-
-    @Test func bilingualReadingDefaultOffInDevAndStaging() {
-        #expect(FeatureFlags(environment: .dev).bilingualReading == false)
-        #expect(FeatureFlags(environment: .staging).bilingualReading == false)
-    }
-
-    @Test func bilingualReadingHonorsRuntimeOverride() {
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .bilingualReading)
-        #expect(flags.bilingualReading == true)
-        flags.removeOverride(for: .bilingualReading)
-        #expect(flags.bilingualReading == false)
-    }
-
     // MARK: - Default Values in Dev
-
-    @Test func aiAssistantDefaultOffInDev() {
-        let flags = FeatureFlags(environment: .dev)
-        #expect(flags.isEnabled(.aiAssistant) == false)
-    }
 
     @Test func syncDefaultOffInDev() {
         let flags = FeatureFlags(environment: .dev)
@@ -89,12 +59,6 @@ struct FeatureFlagsTests {
 
     // MARK: - Runtime Overrides
 
-    @Test func overrideAIAssistantOn() {
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .aiAssistant)
-        #expect(flags.isEnabled(.aiAssistant) == true)
-    }
-
     @Test func overrideSyncOn() {
         let flags = FeatureFlags(environment: .prod)
         flags.setOverride(true, for: .sync)
@@ -109,25 +73,25 @@ struct FeatureFlagsTests {
 
     @Test func removeOverrideRestoresDefault() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .aiAssistant)
-        #expect(flags.isEnabled(.aiAssistant) == true)
-        flags.removeOverride(for: .aiAssistant)
-        #expect(flags.isEnabled(.aiAssistant) == false)
+        flags.setOverride(true, for: .sync)
+        #expect(flags.isEnabled(.sync) == true)
+        flags.removeOverride(for: .sync)
+        #expect(flags.isEnabled(.sync) == false)
     }
 
     @Test func removeOverrideForNonexistentKey() {
         // Should not crash
         let flags = FeatureFlags(environment: .prod)
-        flags.removeOverride(for: .aiAssistant)
-        #expect(flags.isEnabled(.aiAssistant) == false)
+        flags.removeOverride(for: .sync)
+        #expect(flags.isEnabled(.sync) == false)
     }
 
     @Test func clearAllOverrides() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .aiAssistant)
+        flags.setOverride(true, for: .searchIndexingVerboseLogs)
         flags.setOverride(true, for: .sync)
         flags.clearAllOverrides()
-        #expect(flags.isEnabled(.aiAssistant) == false)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
         #expect(flags.isEnabled(.sync) == false)
     }
 
@@ -135,18 +99,18 @@ struct FeatureFlagsTests {
 
     @Test func multipleOverridesIndependent() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .aiAssistant)
+        flags.setOverride(true, for: .searchIndexingVerboseLogs)
         flags.setOverride(false, for: .sync)
-        #expect(flags.isEnabled(.aiAssistant) == true)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == true)
         #expect(flags.isEnabled(.sync) == false)
     }
 
     @Test func overrideCanBeToggled() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .aiAssistant)
-        #expect(flags.isEnabled(.aiAssistant) == true)
-        flags.setOverride(false, for: .aiAssistant)
-        #expect(flags.isEnabled(.aiAssistant) == false)
+        flags.setOverride(true, for: .sync)
+        #expect(flags.isEnabled(.sync) == true)
+        flags.setOverride(false, for: .sync)
+        #expect(flags.isEnabled(.sync) == false)
     }
 
     // MARK: - Sendable
@@ -159,46 +123,11 @@ struct FeatureFlagsTests {
     // MARK: - Flag Enum
 
     @Test func flagKeysAreExhaustive() {
-        #expect(FeatureFlagKey.allCases.count == 7)
-        #expect(FeatureFlagKey.allCases.contains(.aiAssistant))
+        #expect(FeatureFlagKey.allCases.count == 4)
         #expect(FeatureFlagKey.allCases.contains(.sync))
         #expect(FeatureFlagKey.allCases.contains(.searchIndexingVerboseLogs))
-        #expect(FeatureFlagKey.allCases.contains(.bilingualReading))
         #expect(FeatureFlagKey.allCases.contains(.readiumEPUBEngine))
         #expect(FeatureFlagKey.allCases.contains(.kindleConvertOnImport))
-        #expect(FeatureFlagKey.allCases.contains(.agenticTools))
-    }
-
-    // MARK: - Feature #91: agenticTools
-
-    @Test func agenticToolsDefaultOffEverywhere() {
-        // Ships dark — the chat is unchanged until the override turns it on.
-        for env in [AppEnvironment.prod, .staging, .dev] {
-            #expect(FeatureFlags(environment: env).isEnabled(.agenticTools) == false)
-            #expect(FeatureFlags(environment: env).agenticTools == false)
-        }
-    }
-
-    @Test func agenticToolsOverridePersists() {
-        // Gate-4 r2 Medium: prove `.agenticTools` is actually in `persistedFlags` —
-        // a persisted ON override must survive a reload, beating the OFF default.
-        // Persist `true` (NOT the OFF default) so the reload assertion is
-        // discriminating: a regression dropping `.agenticTools` from
-        // `persistedFlags` would read the OFF default and fail this test.
-        let suiteName = "test.agenticTools.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let flags = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        flags.setOverride(true, for: .agenticTools)
-        #expect(defaults.bool(forKey: "com.vreader.featureFlags.agenticTools") == true)
-
-        // A fresh instance over the same defaults reads the persisted ON override.
-        let reloaded = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        #expect(reloaded.agenticTools == true)
-        // Removing the persisted override restores the OFF default.
-        reloaded.removeOverride(for: .agenticTools)
-        #expect(reloaded.agenticTools == false)
     }
 
     // MARK: - Feature #42: readiumEPUBEngine
@@ -277,10 +206,10 @@ struct FeatureFlagsTests {
         FeatureFlags.shared.clearAllOverrides()
 
         // Set override on shared
-        FeatureFlags.shared.setOverride(true, for: .aiAssistant)
+        FeatureFlags.shared.setOverride(true, for: .sync)
 
         // Read from the same shared — should see the change
-        #expect(FeatureFlags.shared.isEnabled(.aiAssistant) == true)
+        #expect(FeatureFlags.shared.isEnabled(.sync) == true)
 
         // Clean up
         FeatureFlags.shared.clearAllOverrides()
@@ -288,30 +217,11 @@ struct FeatureFlagsTests {
 
     @Test func defaultValuesPreserved() {
         let flags = FeatureFlags(environment: .prod)
-        #expect(flags.isEnabled(.aiAssistant) == false)
         #expect(flags.isEnabled(.sync) == false)
         #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
 
         let devFlags = FeatureFlags(environment: .dev)
         #expect(devFlags.isEnabled(.searchIndexingVerboseLogs) == true)
-    }
-
-    @Test func aiAssistantOverridePersistsToUserDefaults() {
-        let suiteName = "com.vreader.test.featureflags.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-
-        let flags = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        flags.setOverride(true, for: .aiAssistant)
-
-        // Check that UserDefaults has the value
-        #expect(defaults.bool(forKey: "com.vreader.featureFlags.aiAssistant") == true)
-
-        // Another instance with same defaults should see the persisted value
-        let flags2 = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        #expect(flags2.isEnabled(.aiAssistant) == true)
-
-        // Clean up
-        defaults.removePersistentDomain(forName: suiteName)
     }
 
     @Test func nonPersistedFlagDoesNotWriteToDefaults() {
@@ -332,9 +242,7 @@ struct FeatureFlagsTests {
 
     @Test func convenienceAccessorsMatchIsEnabled() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .aiAssistant)
         flags.setOverride(true, for: .sync)
-        #expect(flags.aiAssistant == flags.isEnabled(.aiAssistant))
         #expect(flags.sync == flags.isEnabled(.sync))
         #expect(flags.searchIndexingVerboseLogs == flags.isEnabled(.searchIndexingVerboseLogs))
     }

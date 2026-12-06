@@ -10,7 +10,7 @@
 // Strategy (Gate-2 Medium): CONTEXT-DRIVEN — redact known auth contexts +
 // well-known secret shapes + filesystem paths. It deliberately does NOT
 // blanket-redact long hex/base64 runs (that over-redacts hashes / ids), and a
-// keychain ACCOUNT LABEL (`com.vreader.ai.apiKey.<UUID>`) is an identifier, not
+// keychain ACCOUNT LABEL (`com.vreader.webdav.password.<UUID>`) is an identifier, not
 // the secret, so it is left intact.
 //
 // @coordinates-with: DiagnosticsLogStore.swift
@@ -64,7 +64,7 @@ enum DiagnosticsRedactor {
             r(#"(["']?\#(keys)["']?\s*[:=]\s*")[^"]*(")"#, "$1\(p)$2"),
             // Keyed secrets, UNQUOTED value (query / kv form).
             r(#"(["']?\#(keys)["']?\s*[:=]\s*)[^\s"',&}]+"#, "$1\(p)"),
-            // OpenAI-style keys: sk-… (and sk-proj-…)
+            // Secret API keys: sk-… (and sk-proj-…)
             r(#"\bsk-[A-Za-z0-9_-]{12,}"#, p),
             // JWT: three base64url segments
             r(#"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#, p),

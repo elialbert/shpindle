@@ -32,7 +32,7 @@ struct WebDAVProviderFactoryProfileDispatchTests {
     /// In-memory PersistenceActor; not exercised by the factory beyond
     /// being passed through, so a vanilla actor is fine.
     private func makePersistence() -> PersistenceActor {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try! ModelContainer(for: schema, configurations: [config])
         return PersistenceActor(modelContainer: container)
