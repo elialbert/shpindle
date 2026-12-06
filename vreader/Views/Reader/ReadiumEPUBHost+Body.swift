@@ -359,6 +359,9 @@ extension ReadiumEPUBHost {
     }
 
     func onHostDisappear() {
+        progressSeekTask?.cancel()
+        progressSeekTask = nil
+        progressSeekState = ReaderProgressSeekState()
         // Bug #352: drop any pending restore re-assert on teardown — disarm
         // AND cancel the delayed navigate so it can't fire against a
         // re-mounted host (Codex round-1/3 Medium).

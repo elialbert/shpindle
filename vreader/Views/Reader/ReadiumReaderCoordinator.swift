@@ -125,7 +125,8 @@ final class ReadiumReaderCoordinator: NSObject {
             next: { [weak self] in self?.goToNextPage() },
             previous: { [weak self] in self?.goToPreviousPage() },
             navigate: { [weak self] locator in self?.navigate(to: locator) },
-            clearSelection: { [weak self] in self?.clearActiveSelection() }
+            clearSelection: { [weak self] in self?.clearActiveSelection() },
+            seek: { [weak self] locator in await self?.performNavigation(to: locator) ?? false }
         )
         // WI-11b: bind the bilingual eval sink to this coordinator's production
         // eval method so the host's bilingual extension can drive the

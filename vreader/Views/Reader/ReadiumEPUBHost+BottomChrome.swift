@@ -1,75 +1,101 @@
-// Purpose: Bug #299 — the Readium EPUB host's bottom reader chrome. Mounts the
-// shared `ReaderBottomChrome` (progress scrubber + Contents / Notes / Display /
-// AI toolbar) on the Readium host, which previously mounted NONE — leaving the
-// whole bottom toolbar + reading progress unreachable for EPUB (the primary
-// format) after the `readiumEPUBEngine` default flip (2026-06-01). Restores
-// parity with the legacy `EPUBReaderContainerView.bottomOverlay` + the Foliate
-// #260 mount.
-//
-// The toolbar buttons post `.readerOpen*` notifications that `ReaderContainerView`
-// already observes (`readerToolbarActionObservers`), so wiring Contents / Notes /
-// Display / AI needs no closure plumbing here. The scrubber seeks by mapping its
-// whole-book 0…1 fraction to a spine index + intra-chapter progression and
-// navigating there via the SAME WI-9a `vreader Locator → Readium Locator`
-// resolution the TTS-follow + jump paths use (`readiumLocator(fromVReader:)`).
-// That reuse avoids Readium's `publication.positions()` (a nonisolated async
-// call that can't take the non-Sendable `Publication` off `@MainActor`).
+// Purpose: Mount the shared bottom chrome for paged Readium EPUBs and use
+// Readium's whole-book progression for both seeking and reporting position.
+// The scrubber previews a drag and holds the released target until relocation.
 //
 // @coordinates-with: ReadiumEPUBHost.swift, ReadiumEPUBHost+Body.swift,
-//   ReadiumEPUBHost+Navigation.swift, ReadiumEPUBHost+TTSFollow.swift,
-//   ReaderBottomChrome.swift
-
+//   ReadiumEPUBHost+Navigation.swift, ReaderBottomChrome.swift, ReaderScrubber.swift
 #if canImport(UIKit)
 import SwiftUI
-import ReadiumShared
+import OSLog
+@preconcurrency import ReadiumShared
 
-/// Pure math for the Readium bottom-chrome scrubber (extracted so it is
-/// unit-testable without a live navigator). Display + seek use the SAME
-/// equal-weight spine model so a dragged fraction and the relocate that follows
-/// stay consistent (Codex Gate-4 M1 — no exact `positions()` map, which can't
-/// take the non-Sendable `Publication` off `@MainActor`).
+/// Converts between the bottom chrome readout and Readium's publication positions.
 enum ReadiumBottomChromeSeek {
-    /// Seek: whole-book fraction → `(spine index, intra-chapter progression)`.
-    static func target(fraction: Double, spineCount: Int) -> (index: Int, intra: Double) {
-        guard spineCount > 0 else { return (0, 0) }
-        let clamped = max(0, min(1, fraction))
-        let scaled = clamped * Double(spineCount)
-        let index = min(spineCount - 1, max(0, Int(scaled)))
-        let intra = max(0, min(1, scaled - Double(index)))
-        return (index, intra)
+    /// Resolve a whole-book fraction using Readium's position map.
+    @MainActor
+    static func target(fraction: Double, in publication: Publication) async -> ReadiumShared.Locator? {
+        await publication.locate(progression: ReadingProgressBar.clampedProgress(fraction))
     }
 
-    /// Display: `(spine index, intra)` → equal-weight whole-book fraction. The
-    /// inverse of `target`, so display and seek agree.
-    static func progress(index: Int, intra: Double, spineCount: Int) -> Double {
-        guard spineCount > 0 else { return 0 }
-        let i = min(max(0, index), spineCount - 1)
-        return max(0, min(1, (Double(i) + max(0, min(1, intra))) / Double(spineCount)))
+    /// Keep the last known whole-book progress if the locator lacks it.
+    static func progress(from locator: ReadiumShared.Locator, previous: Double) -> Double {
+        ReadingProgressBar.clampedProgress(locator.locations.totalProgression ?? previous)
     }
 
-    /// Visibility gate parity (Codex Gate-4 M2): the bottom chrome shows only
-    /// when the host is ready, the shared chrome is visible, and TTS is idle
-    /// (the parent `TTSControlBar` owns the bottom while speaking/paused).
+    static func percentage(_ fraction: Double) -> String {
+        let progress = ReadingProgressBar.clampedProgress(fraction)
+        return "\(Int((progress * 100).rounded()))%"
+    }
+
+    /// The shared chrome is visible only while the reader is ready and TTS is idle.
     static func shouldShow(isChromeVisible: Bool, isReady: Bool, ttsIsIdle: Bool) -> Bool {
         isChromeVisible && isReady && ttsIsIdle
     }
 }
 
-extension ReadiumEPUBHost {
+/// Tracks the drag preview independently of the current page and identifies
+/// requests so a superseded seek cannot clear a newer release.
+struct ReaderProgressSeekState {
+    struct Request: Equatable {
+        let id = UUID()
+        let fraction: Double
+    }
 
-    /// Bug #299: the shared bottom chrome for the Readium EPUB host. Continuous
-    /// scrubber (no `discreteSteps` — Readium reports a smooth `totalProgression`).
-    @ViewBuilder
+    enum Event {
+        case dragged(Double?)
+        case released(Double)
+    }
+
+    private var dragProgress: Double?
+    private var pending: Request?
+    private var navigating: Request?
+
+    var previewProgress: Double? { dragProgress ?? pending?.fraction }
+
+    mutating func handle(_ event: Event) -> Request? {
+        switch event {
+        case .dragged(let fraction):
+            dragProgress = fraction
+            return nil
+        case .released(let fraction):
+            dragProgress = nil
+            let request = Request(fraction: fraction)
+            pending = request
+            navigating = nil
+            return request
+        }
+    }
+
+    mutating func beginNavigation(_ request: Request) {
+        if pending == request { navigating = request }
+    }
+
+    mutating func didRelocate() {
+        if let navigating { finish(navigating) }
+    }
+
+    mutating func finish(_ request: Request) {
+        guard pending == request else { return }
+        pending = nil
+        navigating = nil
+    }
+}
+
+extension ReadiumEPUBHost {
+    /// Mounts hold-on-release progress alongside the normal chapter and session readouts.
     var bottomChromeOverlay: some View {
-        ReaderBottomChrome(
+        let percentage = ReadiumBottomChromeSeek.percentage(readingProgress)
+        return ReaderBottomChrome(
             theme: settingsStore.theme,
-            progress: Binding(get: { readingProgress }, set: { readingProgress = $0 }),
+            progress: .constant(readingProgress),
             onSeek: { seekBottomChrome(toFraction: $0) },
-            leadingLabel: chromeLeadingLabel,
-            // Feature #101: the trailing slot is the pages readout (Readium's
-            // percent fallback); session time (#345) moved inside the
-            // tap-cycled time readout.
-            trailingLabel: chromeTrailingLabel,
+            leadingLabel: chromeChapterTitle ?? percentage,
+            trailingLabel: percentage,
+            seekPreview: ReaderScrubPreview(
+                progress: progressSeekState.previewProgress,
+                label: ReadiumBottomChromeSeek.percentage,
+                onDrag: { _ = progressSeekState.handle(.dragged($0)) }
+            ),
             timeTrailingLabel: viewModel?.timeReadoutDisplay,
             bookFingerprintKey: fingerprint.canonicalKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
@@ -85,54 +111,45 @@ extension ReadiumEPUBHost {
             isChromeVisible: isChromeVisible, isReady: isReady, ttsIsIdle: ttsIsIdle)
     }
 
-    /// Update the scrubber thumb + labels from a Readium relocate. Uses the SAME
-    /// equal-weight spine model as the seek (Codex Gate-4 M1): the relocate
-    /// locator is resolved to its spine index via the host's proven
-    /// `currentVReaderLocator` normalization, then `progress(index:intra:)` gives
-    /// the whole-book fraction. Falls back to Readium's exact `totalProgression`
-    /// only when the spine match is unavailable.
+    /// Update the real page from the navigator and retire any submitted seek.
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
-        if let v = currentVReaderLocator(from: locator),
-           let href = v.href,
-           !bilingualSpineHrefs.isEmpty,
-           let idx = bilingualSpineHrefs.firstIndex(of: href) {
-            readingProgress = ReadiumBottomChromeSeek.progress(
-                index: idx, intra: v.progression ?? 0, spineCount: bilingualSpineHrefs.count)
-        } else {
-            readingProgress = max(0, min(1, locator.locations.totalProgression ?? readingProgress))
-        }
-        let pct = Int((readingProgress * 100).rounded())
+        readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         let chapter = locator.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        chromeLeadingLabel = (chapter?.isEmpty == false) ? chapter! : "\(pct)%"
-        chromeTrailingLabel = "\(pct)%"
+        chromeChapterTitle = chapter?.isEmpty == false ? chapter : nil
+        progressSeekState.didRelocate()
     }
 
-    /// Seek to a whole-book fraction. Maps it onto a spine index + intra-chapter
-    /// progression (equal-weight, same model as the display) and reuses the WI-9a
-    /// `readiumLocator(fromVReader:spineHrefs:)` resolution + the nav commander to
-    /// drive `navigator.go(to:)`. The optimistic `readingProgress` write keeps the
-    /// thumb where the user dragged until the next relocate.
+    /// Hold the release target through lookup and navigation. Any rejection or
+    /// cancellation drops only its own request and restores the actual position.
     @MainActor
     func seekBottomChrome(toFraction fraction: Double) {
-        let clamped = max(0, min(1, fraction))
-        readingProgress = clamped
-        guard !bilingualSpineHrefs.isEmpty else { return }
-
-        let (idx, intra) = ReadiumBottomChromeSeek.target(
-            fraction: clamped, spineCount: bilingualSpineHrefs.count)
-        let vLocator = Locator(
-            bookFingerprint: fingerprint,
-            href: bilingualSpineHrefs[idx],
-            progression: intra,
-            totalProgression: clamped, cfi: nil, page: nil,
-            charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
-            textQuote: nil, textContextBefore: nil, textContextAfter: nil
-        )
-        guard let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: vLocator, spineHrefs: bilingualSpineHrefs
-        ) else { return }
-        navCommander.navigate(to: readiumLocator)
+        guard let request = progressSeekState.handle(.released(fraction)) else { return }
+        let previousTask = progressSeekTask
+        previousTask?.cancel()
+        progressSeekTask = Task {
+            defer { progressSeekState.finish(request) }
+            // Readium accepts one jump at a time. A superseded jump may still
+            // be finishing even after its task is cancelled.
+            await previousTask?.value
+            guard !Task.isCancelled, case .ready(let publication) = viewModel?.state else { return }
+            let target = await ReadiumBottomChromeSeek.target(fraction: request.fraction, in: publication)
+            guard !Task.isCancelled else { return }
+            guard let target else {
+                Logger(subsystem: "com.vreader.app", category: "ReadiumEPUB")
+                    .warning("Could not resolve the reading progress seek")
+                return
+            }
+            progressSeekState.beginNavigation(request)
+            guard await navCommander.seek(to: target), !Task.isCancelled else { return }
+            // Readium deduplicates location callbacks when a jump lands on the
+            // same page. Allow the normal relocate to arrive before falling back.
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return  // Cancellation also restores the real position via defer.
+            }
+        }
     }
 }
 #endif

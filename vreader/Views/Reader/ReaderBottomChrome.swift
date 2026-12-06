@@ -43,6 +43,9 @@ struct ReaderBottomChrome: View {
     /// session time no longer lives here; it moved inside the time readout.
     let trailingLabel: String
 
+    /// When supplied, show the target through the drag and pending seek.
+    var seekPreview: ReaderScrubPreview? = nil
+
     /// Feature #101: the combined time readout
     /// ("12m read · 6h 40m total"). nil until session time accrues and the
     /// book totals attach — the trailing label pins the pages readout and
@@ -93,15 +96,17 @@ struct ReaderBottomChrome: View {
     // MARK: - Scrubber + labels
 
     private var scrubberSection: some View {
-        VStack(spacing: 4) {
+        let previewLabel = seekPreview.flatMap { preview in preview.progress.map(preview.label) }
+        return VStack(spacing: 4) {
             ReaderScrubber(
                 theme: theme,
                 progress: $progress,
                 onSeek: onSeek,
-                discreteSteps: discreteSteps
+                discreteSteps: discreteSteps,
+                seekPreview: seekPreview
             )
             HStack {
-                Text(leadingLabel)
+                Text(previewLabel == nil ? leadingLabel : "")
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
@@ -115,7 +120,7 @@ struct ReaderBottomChrome: View {
                     metricsReadout = next
                     persistReadoutChoice(next)
                 } label: {
-                    Text(metricsReadout.displayLabel(
+                    Text(previewLabel ?? metricsReadout.displayLabel(
                         pages: trailingLabel, time: timeTrailingLabel))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)

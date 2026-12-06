@@ -10,6 +10,13 @@
 
 import SwiftUI
 
+/// Readout and drag updates supplied by readers that seek on release.
+struct ReaderScrubPreview {
+    let progress: Double?
+    let label: (Double) -> String
+    let onDrag: (Double?) -> Void
+}
+
 /// The bottom-chrome progress scrubber (Feature #60 WI-6b). Internal so
 /// only the reader chrome composes it.
 struct ReaderScrubber: View {
@@ -17,11 +24,17 @@ struct ReaderScrubber: View {
     @Binding var progress: Double
     let onSeek: (Double) -> Void
     let discreteSteps: Int?
+    let seekPreview: ReaderScrubPreview?
+    @GestureState private var isDragging = false
+
+    private var displayedProgress: Double {
+        ReadingProgressBar.clampedProgress(seekPreview?.progress ?? progress)
+    }
 
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let clamped = ReadingProgressBar.clampedProgress(progress)
+            let clamped = displayedProgress
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(Color(theme.ruleColor))
@@ -39,23 +52,38 @@ struct ReaderScrubber: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, dragging, _ in
+                        dragging = seekPreview != nil
+                    }
                     .onChanged { value in
                         guard width > 0 else { return }
-                        let fraction = max(0, min(1, value.location.x / width))
-                        let resolved = ReadingProgressBar.resolveSeekValue(
-                            fraction, discreteSteps: discreteSteps
-                        )
-                        progress = resolved
-                        onSeek(resolved)
+                        let resolved = seekValue(at: value.location.x, width: width)
+                        if let seekPreview {
+                            seekPreview.onDrag(resolved)
+                        } else {
+                            progress = resolved
+                            onSeek(resolved)
+                        }
+                    }
+                    .onEnded { value in
+                        guard seekPreview != nil, width > 0 else { return }
+                        onSeek(seekValue(at: value.location.x, width: width))
                     }
             )
         }
         .frame(height: 24)
+        .onChange(of: isDragging) { _, dragging in
+            // Gesture state also resets when the drag is interrupted.
+            if !dragging { seekPreview?.onDrag(nil) }
+        }
         .accessibilityElement()
         .accessibilityLabel("Reading progress scrubber")
-        .accessibilityValue(ReadingProgressBar.formatLabel(
-            progress: ReadingProgressBar.clampedProgress(progress), label: nil
-        ))
+        .accessibilityValue(seekPreview?.label(displayedProgress)
+            ?? ReadingProgressBar.formatLabel(progress: displayedProgress, label: nil))
         .accessibilityIdentifier("readingProgressScrubber")
+    }
+
+    private func seekValue(at x: CGFloat, width: CGFloat) -> Double {
+        ReadingProgressBar.resolveSeekValue(x / width, discreteSteps: discreteSteps)
     }
 }

@@ -1,9 +1,9 @@
 ---
 id: 0002
 title: Progress slider: live readout while dragging, jump on release
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0002-progress-slider
 ---
 
 # 0002 — Progress slider: live readout while dragging, jump on release

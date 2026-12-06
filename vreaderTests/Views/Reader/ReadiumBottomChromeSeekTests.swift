@@ -1,78 +1,108 @@
-// Bug #299: the Readium bottom-chrome scrubber's seek math — maps a whole-book
-// fraction onto an equal-weight spine index + intra-chapter progression. Pure +
-// CI-safe (no navigator). Regression coverage for the scrubber seek that the
-// restored bottom chrome drives.
-
+import ReadiumShared
 import Testing
 @testable import vreader
 
-@Suite("Readium bottom-chrome seek mapping (Bug #299)")
+@Suite("Readium bottom-chrome progress")
 struct ReadiumBottomChromeSeekTests {
-
-    @Test("fraction 0 → first chapter, start")
-    func startOfBook() {
-        let t = ReadiumBottomChromeSeek.target(fraction: 0, spineCount: 5)
-        #expect(t.index == 0)
-        #expect(t.intra == 0)
-    }
-
-    @Test("fraction 1 → last chapter")
-    func endOfBook() {
-        let t = ReadiumBottomChromeSeek.target(fraction: 1, spineCount: 5)
-        #expect(t.index == 4)  // clamped to last spine index
-        #expect(t.intra == 1)
-    }
-
-    @Test("fraction 0.5 of a 2-chapter book → start of chapter 2")
-    func midpointTwoChapters() {
-        let t = ReadiumBottomChromeSeek.target(fraction: 0.5, spineCount: 2)
-        #expect(t.index == 1)
-        #expect(t.intra == 0)
-    }
-
-    @Test("intra-chapter progression is the within-chapter remainder")
-    func intraProgression() {
-        // 0.3 of a 2-chapter book → 0.6 of the book → chapter 0 (0…0.5 maps idx 0),
-        // intra = 0.6 within chapter 0.
-        let t = ReadiumBottomChromeSeek.target(fraction: 0.3, spineCount: 2)
-        #expect(t.index == 0)
-        #expect(abs(t.intra - 0.6) < 1e-9)
-    }
-
-    @Test("out-of-range fractions clamp")
-    func clamps() {
-        #expect(ReadiumBottomChromeSeek.target(fraction: -1, spineCount: 3).index == 0)
-        let hi = ReadiumBottomChromeSeek.target(fraction: 2, spineCount: 3)
-        #expect(hi.index == 2)
-    }
-
-    @Test("empty spine → safe default")
-    func emptySpine() {
-        let t = ReadiumBottomChromeSeek.target(fraction: 0.5, spineCount: 0)
-        #expect(t.index == 0)
-        #expect(t.intra == 0)
-    }
-
-    // M1: display `progress` is the inverse of seek `target` — they agree, so a
-    // dragged fraction and the relocate that follows don't snap.
-    @Test("display progress is the inverse of seek target (no snap)")
-    func displaySeekRoundTrip() {
-        for spineCount in [1, 2, 5, 13] {
-            for f in stride(from: 0.0, through: 1.0, by: 0.1) {
-                let t = ReadiumBottomChromeSeek.target(fraction: f, spineCount: spineCount)
-                let back = ReadiumBottomChromeSeek.progress(
-                    index: t.index, intra: t.intra, spineCount: spineCount)
-                #expect(abs(back - max(0, min(1, f))) < 1e-9)
-            }
+    @MainActor
+    @Test func seekUsesBookProgressAndReadoutFollowsTheLandedPage() async throws {
+        let shortChapter = ReadiumShared.Locator(
+            href: AnyURL(string: "short.xhtml")!, mediaType: .xhtml,
+            locations: .init(progression: 0, totalProgression: 0))
+        let longChapter = ReadiumShared.Locator(
+            href: AnyURL(string: "long.xhtml")!, mediaType: .xhtml,
+            locations: .init(progression: 0, totalProgression: 0.2))
+        var services = PublicationServicesBuilder()
+        services.setPositionsServiceFactory { _ in
+            PositionsFixture(chapters: [[shortChapter], [longChapter]])
         }
+        let publication = Publication(
+            manifest: Manifest(
+                metadata: Metadata(title: "Unequal chapters"),
+                readingOrder: [
+                    Link(href: "short.xhtml", mediaType: .xhtml),
+                    Link(href: "long.xhtml", mediaType: .xhtml)
+                ]),
+            servicesBuilder: services
+        )
+
+        let target = try #require(await ReadiumBottomChromeSeek.target(
+            fraction: 0.56, in: publication))
+        #expect(target.href == longChapter.href)
+        let progression = try #require(target.locations.progression)
+        #expect(abs(progression - 0.45) < 1e-9)
+        #expect(ReadiumBottomChromeSeek.percentage(0.56) == "56%")
+
+        let landed = target.copy(locations: { $0.totalProgression = 0.554 })
+        let page = ReadiumBottomChromeSeek.progress(from: landed, previous: 0)
+        #expect(ReadiumBottomChromeSeek.percentage(page) == "55%")
+        let next = landed.copy(locations: { $0.totalProgression = 0.573 })
+        #expect(ReadiumBottomChromeSeek.percentage(
+            ReadiumBottomChromeSeek.progress(from: next, previous: page)) == "57%")
+        let withoutTotal = next.copy(locations: { $0.totalProgression = nil })
+        #expect(ReadiumBottomChromeSeek.progress(from: withoutTotal, previous: page) == page)
     }
 
-    // M2: the visibility gate matches the other hosts (ready + visible + TTS idle).
-    @Test("visibility gate requires ready + chrome-visible + TTS idle")
-    func visibilityGate() {
+    @Test func visibilityGate() {
         #expect(ReadiumBottomChromeSeek.shouldShow(isChromeVisible: true, isReady: true, ttsIsIdle: true))
         #expect(!ReadiumBottomChromeSeek.shouldShow(isChromeVisible: false, isReady: true, ttsIsIdle: true))
         #expect(!ReadiumBottomChromeSeek.shouldShow(isChromeVisible: true, isReady: false, ttsIsIdle: true))
         #expect(!ReadiumBottomChromeSeek.shouldShow(isChromeVisible: true, isReady: true, ttsIsIdle: false))
+    }
+
+    private struct PositionsFixture: PositionsService {
+        let chapters: [[ReadiumShared.Locator]]
+
+        func positionsByReadingOrder() async -> ReadResult<[[ReadiumShared.Locator]]> {
+            .success(chapters)
+        }
+    }
+}
+
+@Suite("Reader progress seek state")
+struct ReaderProgressSeekStateTests {
+    @Test func dragPreviewsAndOnlyReleasesRequestSeeks() throws {
+        var state = ReaderProgressSeekState()
+
+        for fraction in [0.3, 0.42, 0.56] {
+            let dragRequest = state.handle(.dragged(fraction))
+            #expect(dragRequest == nil)
+            #expect(state.previewProgress == fraction)
+        }
+
+        let firstRelease = state.handle(.released(0.56))
+        let first = try #require(firstRelease)
+        #expect(first.fraction == 0.56)
+        let endDragRequest = state.handle(.dragged(nil))
+        #expect(endDragRequest == nil)
+        #expect(state.previewProgress == 0.56)
+
+        state.beginNavigation(first)
+        let dragRequest = state.handle(.dragged(0.7))
+        #expect(dragRequest == nil)
+        let secondRelease = state.handle(.released(0.73))
+        let second = try #require(secondRelease)
+        #expect(second != first)
+        state.didRelocate()  // The earlier jump may report after the newer release.
+        state.finish(first)
+        #expect(state.previewProgress == 0.73)
+
+        state.beginNavigation(second)
+        state.didRelocate()
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func failedSeekAndInterruptedDragRestoreActualProgress() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.56))
+        let request = try #require(release)
+        state.beginNavigation(request)
+        let dragRequest = state.handle(.dragged(0.7))
+        #expect(dragRequest == nil)
+        let endDragRequest = state.handle(.dragged(nil))
+        #expect(endDragRequest == nil)
+        #expect(state.previewProgress == 0.56)
+        state.finish(request)
+        #expect(state.previewProgress == nil)
     }
 }

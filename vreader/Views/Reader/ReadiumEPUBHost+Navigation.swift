@@ -46,6 +46,7 @@ final class ReadiumNavCommander {
     private var onNextPage: (@MainActor @Sendable () -> Void)?
     private var onPreviousPage: (@MainActor @Sendable () -> Void)?
     private var onNavigate: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)?
+    private var onSeek: (@MainActor @Sendable (ReadiumShared.Locator) async -> Bool)?
     /// WI-8 (new-highlight): dismisses the navigator's live text selection after
     /// a highlight is created, so the native Readium edit menu clears with the
     /// popover. Bound by the coordinator on `attach`; no-op after `detach`.
@@ -58,11 +59,13 @@ final class ReadiumNavCommander {
         next: @escaping @MainActor @Sendable () -> Void,
         previous: @escaping @MainActor @Sendable () -> Void,
         navigate: @escaping @MainActor @Sendable (ReadiumShared.Locator) -> Void,
-        clearSelection: @escaping @MainActor @Sendable () -> Void
+        clearSelection: @escaping @MainActor @Sendable () -> Void,
+        seek: (@MainActor @Sendable (ReadiumShared.Locator) async -> Bool)? = nil
     ) {
         onNextPage = next
         onPreviousPage = previous
         onNavigate = navigate
+        onSeek = seek
         onClearSelection = clearSelection
     }
 
@@ -72,12 +75,18 @@ final class ReadiumNavCommander {
         onNextPage = nil
         onPreviousPage = nil
         onNavigate = nil
+        onSeek = nil
         onClearSelection = nil
     }
 
     func nextPage() { onNextPage?() }
     func previousPage() { onPreviousPage?() }
     func navigate(to locator: ReadiumShared.Locator) { onNavigate?(locator) }
+    /// Reports a rejected jump so the scrubber can restore the current position.
+    func seek(to locator: ReadiumShared.Locator) async -> Bool {
+        await onSeek?(locator) ?? false
+    }
+
     func clearSelection() { onClearSelection?() }
 }
 
@@ -111,9 +120,13 @@ extension ReadiumReaderCoordinator {
     /// Jumps to a Readium locator (TOC / bookmark / search result) via `go(to:)`.
     func navigate(to readiumLocator: ReadiumShared.Locator) {
         Task { [weak self] in
-            guard let navigator = self?.boundNavigator else { return }
-            _ = await navigator.go(to: readiumLocator, options: NavigatorGoOptions(animated: true))
+            _ = await self?.performNavigation(to: readiumLocator)
         }
+    }
+
+    func performNavigation(to locator: ReadiumShared.Locator) async -> Bool {
+        guard !Task.isCancelled, let navigator = boundNavigator else { return false }
+        return await navigator.go(to: locator, options: NavigatorGoOptions(animated: true))
     }
 
     /// WI-8 (new-highlight): clears the navigator's live text selection (a
