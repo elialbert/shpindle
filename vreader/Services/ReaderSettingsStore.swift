@@ -15,6 +15,8 @@ final class ReaderSettingsStore {
     static let autoPageTurnIntervalKey = "readerAutoPageTurnInterval"
     static let pageTurnAnimationKey = "readerPageTurnAnimation"
     static let chineseConversionKey = "readerChineseConversion"
+    static let showMarginPercentKey = "readerShowMarginPercent"
+    static let showMarginClockKey = "readerShowMarginClock"
 
     /// Canonical list of every UserDefaults key this store persists. Single
     /// source of truth so consumers that need to clear/enumerate reader settings
@@ -25,6 +27,7 @@ final class ReaderSettingsStore {
         themeKey, typographyKey, useCustomBackgroundKey, backgroundOpacityKey,
         epubLayoutKey, autoPageTurnKey, autoPageTurnIntervalKey,
         pageTurnAnimationKey, chineseConversionKey,
+        showMarginPercentKey, showMarginClockKey,
     ]
 
     /// The reader color theme. Feature #60 WI-11: migrated from the
@@ -62,6 +65,13 @@ final class ReaderSettingsStore {
     /// Chinese Simplified/Traditional conversion direction (E04).
     var chineseConversion: ChineseConversionDirection {
         didSet { guard !suppressPersistence else { return }; defaults.set(chineseConversion.rawValue, forKey: Self.chineseConversionKey) }
+    }
+    /// Task 0007: full-screen margin readouts. Both default ON.
+    var showMarginPercent: Bool {
+        didSet { guard !suppressPersistence else { return }; defaults.set(showMarginPercent, forKey: Self.showMarginPercentKey) }
+    }
+    var showMarginClock: Bool {
+        didSet { guard !suppressPersistence else { return }; defaults.set(showMarginClock, forKey: Self.showMarginClockKey) }
     }
     var typography: TypographySettings {
         didSet { guard !suppressPersistence else { return }; if let data = try? JSONEncoder().encode(typography) { defaults.set(data, forKey: Self.typographyKey) } }
@@ -101,6 +111,8 @@ final class ReaderSettingsStore {
         self.pageTurnAnimation = Self.loadPageTurnAnimation(defaults)
         self.chineseConversion = Self.loadChineseConversion(defaults)
         self.autoPageTurn = defaults.bool(forKey: Self.autoPageTurnKey)
+        self.showMarginPercent = defaults.object(forKey: Self.showMarginPercentKey) as? Bool ?? true
+        self.showMarginClock = defaults.object(forKey: Self.showMarginClockKey) as? Bool ?? true
         // Bug #222: assign the backing store directly (mirrors `_backgroundOpacity`
         // below). `loadAutoPageTurnInterval` already clamps to 1...60, and
         // `autoPageTurnInterval` is now a computed property — assigning it here

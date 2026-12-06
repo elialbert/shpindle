@@ -1,9 +1,9 @@
 ---
 id: 0007
 title: Full-screen margin info: percent read and the time
-owner: unassigned
+owner: claude
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0007-fullscreen-margin-info
 ---
 
 # 0007 — Full-screen margin info: percent read and the time

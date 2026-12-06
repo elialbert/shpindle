@@ -280,6 +280,8 @@ import UIKit
             ReaderSettingsStore.autoPageTurnIntervalKey,
             ReaderSettingsStore.pageTurnAnimationKey,
             ReaderSettingsStore.chineseConversionKey,
+            ReaderSettingsStore.showMarginPercentKey,
+            ReaderSettingsStore.showMarginClockKey,
         ]
         let actual = ReaderSettingsStore.allPersistedDefaultsKeys
         #expect(Set(actual) == expected, "allPersistedDefaultsKeys drifted from the *Key constants")
