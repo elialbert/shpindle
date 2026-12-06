@@ -479,14 +479,31 @@ struct ReaderSettingsPanel: View {
     @ViewBuilder
     private var pageTurnAnimationSection: some View {
         Section {
-            ThemedSegmentedPicker(
-                options: [("None", PageTurnAnimation.none),
-                          ("Slide", PageTurnAnimation.slide),
-                          ("Cover", PageTurnAnimation.cover)],
-                selection: $store.pageTurnAnimation,
-                theme: sheetTheme,
-                accessibilityLabel: "Page turn animation"
-            )
+            if bookFormat == .epub {
+                ThemedSegmentedPicker(
+                    options: [("Instant", PageTurnAnimation.none),
+                              ("Quick slide", PageTurnAnimation.slide)],
+                    selection: Binding(
+                        get: { store.pageTurnAnimation.animatesReadiumPageTurn ? .slide : .none },
+                        set: { store.pageTurnAnimation = $0 }
+                    ),
+                    theme: sheetTheme,
+                    accessibilityLabel: "Page turn"
+                )
+            } else {
+                ThemedSegmentedPicker(
+                    options: [("None", PageTurnAnimation.none),
+                              ("Slide", PageTurnAnimation.slide),
+                              ("Cover", PageTurnAnimation.cover)],
+                    selection: $store.pageTurnAnimation,
+                    theme: sheetTheme,
+                    accessibilityLabel: "Page turn animation"
+                )
+            }
+        } header: {
+            if bookFormat == .epub {
+                sectionHeader("Page turn")
+            }
         }
     }
 

@@ -18,6 +18,9 @@ enum PageTurnAnimation: String, Codable, Sendable, CaseIterable {
     case none
     case slide
     case cover
+
+    /// Readium supports an instant turn or a slide.
+    var animatesReadiumPageTurn: Bool { self == .slide }
 }
 
 /// Performs page turn transitions between views.

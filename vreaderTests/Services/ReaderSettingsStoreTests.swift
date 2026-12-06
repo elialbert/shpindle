@@ -143,6 +143,21 @@ import UIKit
         #expect(ReaderSettingsStore(defaults: d).autoPageTurnInterval == 12.0)
         d.removePersistentDomain(forName: n)
     }
+    @Test func epubPageTurnDefaultsToInstantAndPersistsQuickSlide() throws {
+        let suite = "RSS-page-turn-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = ReaderSettingsStore(defaults: defaults)
+        #expect(!store.pageTurnAnimation.animatesReadiumPageTurn)
+
+        store.pageTurnAnimation = .slide
+        #expect(ReaderSettingsStore(defaults: defaults).pageTurnAnimation.animatesReadiumPageTurn)
+
+        store.pageTurnAnimation = .none
+        #expect(!ReaderSettingsStore(defaults: defaults).pageTurnAnimation.animatesReadiumPageTurn)
+    }
+
     @Test func persistenceRoundTrip() {
         let n = "RSS-p-\(UUID().uuidString)"; let d = UserDefaults(suiteName: n)!
         var s1 = ReaderSettingsStore(defaults: d); s1.theme = .sepia; s1.typography.fontSize = 24

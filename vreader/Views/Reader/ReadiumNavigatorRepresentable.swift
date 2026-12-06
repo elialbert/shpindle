@@ -73,6 +73,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     var selectionAccentCSS: String = ""
     var selectionTextCSS: String = ""
     var selectionTintColor: UIColor?
+    var pageTurnAnimation: PageTurnAnimation = .none
 
     func makeCoordinator() -> ReadiumReaderCoordinator {
         ReadiumReaderCoordinator(
@@ -121,6 +122,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
                 initialLocation: initialLocation,
                 config: config
             )
+            context.coordinator.pageTurnAnimation = pageTurnAnimation
             navigator.delegate = context.coordinator
             context.coordinator.attach(navigator: navigator)
             // WI-8: bind the highlight adapter to the same navigator + the
@@ -169,6 +171,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // recomputes `preferences` on every Display-settings change, so this
         // re-submit applies the new theme/font/line-height to the live navigator
         // without a reopen.
+        context.coordinator.pageTurnAnimation = pageTurnAnimation
         if let navigator = controller as? EPUBNavigatorViewController {
             // Gate-4 audit High: drive the transparency state through the
             // coordinator so a LIVE disable removes the injected style from
