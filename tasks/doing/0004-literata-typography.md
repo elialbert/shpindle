@@ -1,9 +1,9 @@
 ---
 id: 0004
 title: Kindle-like reading typography with Literata
-owner: unassigned
+owner: agy (coordinator t1b)
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0004-literata-typography
 ---
 
 # 0004 — Kindle-like reading typography with Literata
