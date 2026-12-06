@@ -1,98 +1,81 @@
-// Purpose: Tests for PageTurnAnimator — page turn animation types and logic.
-// Validates animation enum codability, reduce-motion respect, and direction semantics.
+// Purpose: Tests for the one page-turn style — a very fast directional slide,
+// or a cross-fade under Reduce Motion (task 0021).
 //
 // @coordinates-with PageTurnAnimator.swift
 
 import Testing
-import Foundation
+import UIKit
 @testable import vreader
 
 @Suite("PageTurnAnimator")
+@MainActor
 struct PageTurnAnimatorTests {
 
-    // MARK: - PageTurnAnimation Codable
-
-    @Test func animation_codable_roundTrip_none() throws {
-        let original = PageTurnAnimation.none
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(PageTurnAnimation.self, from: data)
-        #expect(decoded == original)
+    private func makeViews() -> (host: UIView, page: UIView) {
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let page = UIView(frame: host.bounds)
+        host.addSubview(page)
+        return (host, page)
     }
 
-    @Test func animation_codable_roundTrip_slide() throws {
-        let original = PageTurnAnimation.slide
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(PageTurnAnimation.self, from: data)
-        #expect(decoded == original)
+    @Test func durationIsVeryFast() {
+        #expect((0.12...0.15).contains(PageTurnAnimator.duration))
     }
 
-    @Test func animation_codable_roundTrip_cover() throws {
-        let original = PageTurnAnimation.cover
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(PageTurnAnimation.self, from: data)
-        #expect(decoded == original)
+    @Test(arguments: [
+        (PageTurnAnimator.Direction.forward, false, CGFloat(-1)),
+        (.backward, false, 1),
+        (.forward, true, 1),
+        (.backward, true, -1),
+    ])
+    func slideSignFollowsReadingDirection(
+        direction: PageTurnAnimator.Direction, rtl: Bool, expected: CGFloat
+    ) {
+        #expect(PageTurnAnimator.slideSign(direction, rightToLeft: rtl) == expected)
     }
 
-    @Test func animation_rawValue_none() {
-        #expect(PageTurnAnimation.none.rawValue == "none")
+    @Test func slideMovesOldPageOutAndNewPageIn() {
+        let (host, page) = makeViews()
+        let old = UIView(frame: host.bounds)
+        let transition = PageTurnTransition(
+            outgoing: old, incoming: [page], in: host, slideSign: -1, reduceMotion: false)
+        transition.setProgress(0.25)
+        #expect(old.transform.tx == -100)
+        #expect(page.transform.tx == 300)
+        #expect(page.alpha == 1)
     }
 
-    @Test func animation_rawValue_slide() {
-        #expect(PageTurnAnimation.slide.rawValue == "slide")
+    @Test func reduceMotionCrossFadesWithoutMoving() {
+        let (host, page) = makeViews()
+        let old = UIView(frame: host.bounds)
+        let transition = PageTurnTransition(
+            outgoing: old, incoming: [page], in: host, slideSign: -1, reduceMotion: true)
+        transition.setProgress(0.25)
+        #expect(old.transform == .identity)
+        #expect(page.transform == .identity)
+        #expect(abs(old.alpha - 0.75) < 0.001)
+        #expect(abs(page.alpha - 0.25) < 0.001)
     }
 
-    @Test func animation_rawValue_cover() {
-        #expect(PageTurnAnimation.cover.rawValue == "cover")
+    @Test func finishLeavesOnlyTheNewPage() {
+        let (host, page) = makeViews()
+        let old = UIView(frame: host.bounds)
+        let transition = PageTurnTransition(
+            outgoing: old, incoming: [page], in: host, slideSign: -1, reduceMotion: false)
+        transition.animate(to: 1) {}
+        transition.finish()
+        #expect(old.superview == nil)
+        #expect(page.transform == .identity)
+        #expect(page.alpha == 1)
     }
 
-    // MARK: - Direction
-
-    @Test func direction_forward_backward_distinct() {
-        let forward = PageTurnAnimator.Direction.forward
-        let backward = PageTurnAnimator.Direction.backward
-        #expect(forward != backward)
-    }
-
-    // MARK: - Animation Duration
-
-    @Test func animation_none_durationIsZero() {
-        #expect(PageTurnAnimator.duration(for: .none) == 0)
-    }
-
-    @Test func animation_slide_duration_300ms() {
-        #expect(PageTurnAnimator.duration(for: .slide) == 0.3)
-    }
-
-    @Test func animation_cover_duration_300ms() {
-        #expect(PageTurnAnimator.duration(for: .cover) == 0.3)
-    }
-
-    @Test func animation_respectsReduceMotion_returnsZero() {
-        // When reduceMotion is simulated, all durations should be 0
-        #expect(PageTurnAnimator.duration(for: .slide, reduceMotion: true) == 0)
-        #expect(PageTurnAnimator.duration(for: .cover, reduceMotion: true) == 0)
-        #expect(PageTurnAnimator.duration(for: .none, reduceMotion: true) == 0)
-    }
-
-    @Test func animation_respectsReduceMotion_nonReduced_normalDuration() {
-        #expect(PageTurnAnimator.duration(for: .slide, reduceMotion: false) == 0.3)
-        #expect(PageTurnAnimator.duration(for: .cover, reduceMotion: false) == 0.3)
-    }
-
-    // MARK: - All Cases
-
-    @Test func animation_allCases() {
-        let cases = PageTurnAnimation.allCases
-        #expect(cases.count == 3)
-        #expect(cases.contains(.none))
-        #expect(cases.contains(.slide))
-        #expect(cases.contains(.cover))
-    }
-
-    // MARK: - Sendable
-
-    @Test func animation_isSendable() {
-        let animation: Sendable = PageTurnAnimation.slide
-        #expect(animation is PageTurnAnimation)
+    @Test func heldNewPageStaysHitTestable() {
+        let (host, page) = makeViews()
+        let old = UIView(frame: host.bounds)
+        old.isUserInteractionEnabled = true
+        _ = PageTurnTransition(
+            outgoing: old, incoming: [page], in: host, slideSign: -1, reduceMotion: false)
+        // Taps during a turn must still reach the page.
+        #expect(host.hitTest(CGPoint(x: 10, y: 10), with: nil) === page)
     }
 }

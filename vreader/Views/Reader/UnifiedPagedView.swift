@@ -27,8 +27,6 @@ struct UnifiedPagedView: UIViewRepresentable {
     let pageText: String?
     /// Attributed text for the current page (rich formatting from MD/EPUB).
     let pageAttributedText: NSAttributedString?
-    /// Page turn animation style (B11). Defaults to .none for backward compatibility.
-    var pageTurnAnimation: PageTurnAnimation = .none
 
     func makeUIView(context: Context) -> UnifiedPagedContainer {
         let container = UnifiedPagedContainer()
@@ -57,10 +55,7 @@ struct UnifiedPagedView: UIViewRepresentable {
         let oldPage = context.coordinator.lastPage
         if oldPage != currentPage && oldPage >= 0 {
             let direction: PageTurnAnimator.Direction = currentPage > oldPage ? .forward : .backward
-            container.animatePageChange(
-                animation: pageTurnAnimation,
-                direction: direction
-            ) {
+            container.animatePageChange(direction: direction) {
                 self.applyContent(to: container.textView)
             }
         } else {
@@ -116,6 +111,8 @@ final class UnifiedPagedContainer: UIView {
         return tv
     }()
 
+    private var transition: PageTurnTransition?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(textView)
@@ -129,32 +126,11 @@ final class UnifiedPagedContainer: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not implemented") }
 
-    func animatePageChange(
-        animation: PageTurnAnimation,
-        direction: PageTurnAnimator.Direction,
-        applyContent: () -> Void
-    ) {
-        guard animation != .none else {
-            applyContent()
-            return
-        }
-
-        let snapshot = textView.snapshotView(afterScreenUpdates: false) ?? UIView()
-        snapshot.frame = textView.frame
-        addSubview(snapshot)
-
-        applyContent()
-
-        PageTurnAnimator.transition(
-            from: snapshot,
-            to: textView,
-            animation: animation,
-            direction: direction
-        ) {
-            Task { @MainActor in
-                snapshot.removeFromSuperview()
-            }
-        }
+    /// Applies the new content and slides to it, cutting off any running turn.
+    func animatePageChange(direction: PageTurnAnimator.Direction, applyContent: () -> Void) {
+        transition?.finish()
+        transition = PageTurnTransition.replaceContent(
+            of: textView, in: self, direction: direction, apply: applyContent)
     }
 }
 #endif

@@ -3,7 +3,7 @@
 // Issue 6: EPUB chapter navigation resets currentPaginationPage.
 // Issue 7: PaginationCache wired into UnifiedTextRendererViewModel.
 // Issue 8: Native TXT/MD paged mode uses NativeTextPaginator.
-// Issue 9: AutoPageTurner + PageTurnAnimator wired for use.
+// Issue 9: AutoPageTurner wired for use.
 // Issue 10: EPUB unified loading reports skipped chapters.
 //
 // @coordinates-with: EPUBWebViewBridge.swift, EPUBReaderContainerView.swift,
@@ -258,7 +258,7 @@ struct NativeTextPaginatorIntegrationTests {
     }
 }
 
-// MARK: - Issue 9: AutoPageTurner + PageTurnAnimator availability
+// MARK: - Issue 9: AutoPageTurner availability
 
 @Suite("PhaseBMediumAudit — Issue 9: AutoPageTurner wiring readiness")
 struct AutoPageTurnerWiringTests {
@@ -272,19 +272,6 @@ struct AutoPageTurnerWiringTests {
         turner.start(navigator: nav)
         #expect(turner.state == .running)
         turner.stop()
-    }
-
-    @Test @MainActor
-    func pageTurnAnimatorDurationRespectsSetting() {
-        // Verify animations work with explicit reduceMotion flag
-        let slideDuration = PageTurnAnimator.duration(for: .slide, reduceMotion: false)
-        #expect(slideDuration == 0.3)
-
-        let coverDuration = PageTurnAnimator.duration(for: .cover, reduceMotion: false)
-        #expect(coverDuration == 0.3)
-
-        let noneDuration = PageTurnAnimator.duration(for: .none, reduceMotion: false)
-        #expect(noneDuration == 0)
     }
 
     @Test("ReaderSettingsStore has autoPageTurn setting")

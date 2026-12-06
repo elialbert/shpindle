@@ -1,10 +1,10 @@
 // Purpose: Integration tests for wiring NativeTextPaginator, AutoPageTurner,
-// and PageTurnAnimator into TXT/MD containers.
+// into TXT/MD containers.
 // Validates that paged mode produces correct page counts, navigation works,
-// auto page turning wires correctly, and animation setting persists.
+// and auto page turning wires correctly.
 //
 // @coordinates-with: NativeTextPaginator.swift, AutoPageTurner.swift,
-//   PageTurnAnimator.swift, ReaderSettingsStore.swift, NativeTextPagedView.swift
+//   NativeTextPagedView.swift
 
 import Testing
 import Foundation
@@ -12,61 +12,6 @@ import Foundation
 import UIKit
 #endif
 @testable import vreader
-
-// MARK: - ReaderSettingsStore pageTurnAnimation Tests
-
-@Suite("ReaderSettingsStore - pageTurnAnimation")
-@MainActor
-struct ReaderSettingsStore_PageTurnAnimationTests {
-    private func makeStore() -> ReaderSettingsStore {
-        ReaderSettingsStore(defaults: UserDefaults(suiteName: "RSS-PTA-\(UUID().uuidString)")!)
-    }
-
-    @Test func defaultPageTurnAnimation_isNone() {
-        let store = makeStore()
-        #expect(store.pageTurnAnimation == .none)
-    }
-
-    @Test func pageTurnAnimation_persistsToDefaults() {
-        let suiteName = "RSS-PTA-persist-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-
-        var store1 = ReaderSettingsStore(defaults: defaults)
-        store1.pageTurnAnimation = .slide
-
-        let store2 = ReaderSettingsStore(defaults: defaults)
-        #expect(store2.pageTurnAnimation == .slide)
-
-        defaults.removePersistentDomain(forName: suiteName)
-    }
-
-    @Test func pageTurnAnimation_invalidRawValue_fallsBackToNone() {
-        let suiteName = "RSS-PTA-invalid-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.set("fancy", forKey: ReaderSettingsStore.pageTurnAnimationKey)
-
-        let store = ReaderSettingsStore(defaults: defaults)
-        #expect(store.pageTurnAnimation == .none)
-
-        defaults.removePersistentDomain(forName: suiteName)
-    }
-
-    @Test func pageTurnAnimation_allValues_roundTrip() {
-        let suiteName = "RSS-PTA-all-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-
-        for animation in PageTurnAnimation.allCases {
-            var store = ReaderSettingsStore(defaults: defaults)
-            store.pageTurnAnimation = animation
-
-            let reloaded = ReaderSettingsStore(defaults: defaults)
-            #expect(reloaded.pageTurnAnimation == animation,
-                    "\(animation.rawValue) should persist and reload")
-        }
-
-        defaults.removePersistentDomain(forName: suiteName)
-    }
-}
 
 // MARK: - NativeTextPageNavigator Tests
 

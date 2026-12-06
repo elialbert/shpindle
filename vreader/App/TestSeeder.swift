@@ -810,7 +810,6 @@ enum TestSeeder {
         "readerEPUBLayout",
         "readerAutoPageTurn",
         "readerAutoPageTurnInterval",
-        "readerPageTurnAnimation",
         "readerChineseConversion",
         "readerTapZoneConfig",
         // OPDS

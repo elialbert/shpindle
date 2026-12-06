@@ -143,19 +143,15 @@ import UIKit
         #expect(ReaderSettingsStore(defaults: d).autoPageTurnInterval == 12.0)
         d.removePersistentDomain(forName: n)
     }
-    @Test func epubPageTurnDefaultsToInstantAndPersistsQuickSlide() throws {
+    @Test func removedPageTurnSettingIsCleanedUp() throws {
         let suite = "RSS-page-turn-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("slide", forKey: "readerPageTurnAnimation")
 
-        let store = ReaderSettingsStore(defaults: defaults)
-        #expect(!store.pageTurnAnimation.animatesReadiumPageTurn)
+        _ = ReaderSettingsStore(defaults: defaults)
 
-        store.pageTurnAnimation = .slide
-        #expect(ReaderSettingsStore(defaults: defaults).pageTurnAnimation.animatesReadiumPageTurn)
-
-        store.pageTurnAnimation = .none
-        #expect(!ReaderSettingsStore(defaults: defaults).pageTurnAnimation.animatesReadiumPageTurn)
+        #expect(defaults.object(forKey: "readerPageTurnAnimation") == nil)
     }
 
     @Test func persistenceRoundTrip() {
@@ -278,7 +274,6 @@ import UIKit
             ReaderSettingsStore.epubLayoutKey,
             ReaderSettingsStore.autoPageTurnKey,
             ReaderSettingsStore.autoPageTurnIntervalKey,
-            ReaderSettingsStore.pageTurnAnimationKey,
             ReaderSettingsStore.chineseConversionKey,
             ReaderSettingsStore.showMarginPercentKey,
             ReaderSettingsStore.showMarginClockKey,

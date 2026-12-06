@@ -1,128 +1,130 @@
-// Purpose: Page turn animation types and transition logic.
-// Supports none (instant), slide (translate X), and cover (3D transform).
-// Respects UIAccessibility.isReduceMotionEnabled.
+// Purpose: The one page-turn style (task 0021): a very fast directional slide,
+// or an equally fast cross-fade under Reduce Motion.
 //
 // Key decisions:
-// - Enum-based API — no instances, all static methods.
-// - Animations are UIView-based (UIView.animate).
-// - Reduce motion collapses all animations to instant swap.
-// - 300ms duration for slide and cover matches iOS conventions.
+// - The new page is already rendered in place; `outgoing` is a snapshot of the
+//   old page laid over it. Nothing waits for the animation to finish.
+// - `finish()` jumps to the end state at once, so a new turn never queues
+//   behind a running animation.
+// - `finish()` also drops the snapshot: owners may keep a finished transition,
+//   and it must not keep a full page image alive.
+// - Interaction stays enabled while animating, so taps are never swallowed.
 //
-// @coordinates-with ReaderContainerView.swift, AutoPageTurner.swift
+// @coordinates-with PageTurnDriver.swift, NativeTextPagedView.swift,
+//   UnifiedPagedView.swift
 
 #if canImport(UIKit)
 import UIKit
 
-/// Available page turn animation styles.
-enum PageTurnAnimation: String, Codable, Sendable, CaseIterable {
-    case none
-    case slide
-    case cover
-
-    /// Readium supports an instant turn or a slide.
-    var animatesReadiumPageTurn: Bool { self == .slide }
-}
-
-/// Performs page turn transitions between views.
 enum PageTurnAnimator {
-
-    // MARK: - Types
-
     enum Direction: Sendable, Equatable {
         case forward
         case backward
+
+        var reversed: Direction { self == .forward ? .backward : .forward }
     }
 
-    // MARK: - Duration
+    static let duration: TimeInterval = 0.13
 
-    /// Returns the animation duration for a given style.
-    /// - Parameters:
-    ///   - animation: The animation style.
-    ///   - reduceMotion: Whether reduce-motion is active. Defaults to system setting.
-    /// - Returns: Duration in seconds.
-    static func duration(
-        for animation: PageTurnAnimation,
-        reduceMotion: Bool? = nil
-    ) -> TimeInterval {
-        let isReduced = reduceMotion ?? UIAccessibility.isReduceMotionEnabled
-        if isReduced { return 0 }
-
-        switch animation {
-        case .none: return 0
-        case .slide: return 0.3
-        case .cover: return 0.3
-        }
+    /// -1 when pages move left (forward in left-to-right books), +1 when right.
+    static func slideSign(_ direction: Direction, rightToLeft: Bool) -> CGFloat {
+        (direction == .forward) != rightToLeft ? -1 : 1
     }
+}
 
-    // MARK: - Transition
+/// One turn from the `outgoing` snapshot to the `incoming` views.
+/// Progress 0 shows the old page, 1 the new one.
+@MainActor
+final class PageTurnTransition {
+    let slideSign: CGFloat
+    let width: CGFloat
+    /// nil once finished.
+    private var outgoing: UIView?
+    private let incoming: [UIView]
+    private let reduceMotion: Bool
 
-    /// Perform a page turn transition from one view to another.
-    ///
-    /// - Parameters:
-    ///   - from: The current (outgoing) view.
-    ///   - to: The new (incoming) view.
-    ///   - animation: The animation style.
-    ///   - direction: Forward or backward.
-    ///   - reduceMotion: Override for reduce-motion check. Defaults to system setting.
-    ///   - completion: Called when the transition finishes.
-    @MainActor static func transition(
-        from: UIView,
-        to: UIView,
-        animation: PageTurnAnimation,
-        direction: Direction,
-        reduceMotion: Bool? = nil,
-        completion: @escaping @Sendable () -> Void
+    /// Adds `outgoing` on top of `container`'s content.
+    init(
+        outgoing: UIView, incoming: [UIView], in container: UIView,
+        slideSign: CGFloat, reduceMotion: Bool
     ) {
-        let dur = duration(for: animation, reduceMotion: reduceMotion)
+        self.outgoing = outgoing
+        self.incoming = incoming
+        self.slideSign = slideSign
+        self.width = container.bounds.width
+        self.reduceMotion = reduceMotion
+        outgoing.isUserInteractionEnabled = false
+        container.addSubview(outgoing)
+        hold()
+    }
 
-        guard dur > 0 else {
-            // Instant swap
-            from.isHidden = true
-            to.isHidden = false
-            completion()
-            return
+    /// Shows only the old page while the new one renders underneath. Not fully
+    /// transparent: UIKit stops hit-testing below alpha 0.01.
+    func hold() {
+        guard let outgoing else { return }
+        outgoing.transform = .identity
+        outgoing.alpha = 1
+        incoming.forEach {
+            $0.transform = .identity
+            $0.alpha = 0.02
         }
+    }
 
-        let containerWidth = from.superview?.bounds.width ?? from.bounds.width
-        let sign: CGFloat = direction == .forward ? 1 : -1
-
-        switch animation {
-        case .none:
-            from.isHidden = true
-            to.isHidden = false
-            completion()
-
-        case .slide:
-            // Incoming view starts off-screen
-            to.transform = CGAffineTransform(translationX: sign * containerWidth, y: 0)
-            to.isHidden = false
-
-            UIView.animate(withDuration: dur, delay: 0, options: .curveEaseInOut) {
-                from.transform = CGAffineTransform(translationX: -sign * containerWidth, y: 0)
-                to.transform = .identity
-            } completion: { _ in
-                from.isHidden = true
-                from.transform = .identity
-                completion()
-            }
-
-        case .cover:
-            // Incoming view slides over outgoing with shadow
-            to.transform = CGAffineTransform(translationX: sign * containerWidth, y: 0)
-            to.layer.shadowColor = UIColor.black.cgColor
-            to.layer.shadowOpacity = 0.3
-            to.layer.shadowOffset = CGSize(width: -sign * 4, height: 0)
-            to.layer.shadowRadius = 8
-            to.isHidden = false
-
-            UIView.animate(withDuration: dur, delay: 0, options: .curveEaseInOut) {
-                to.transform = .identity
-            } completion: { _ in
-                from.isHidden = true
-                to.layer.shadowOpacity = 0
-                completion()
+    func setProgress(_ progress: CGFloat) {
+        guard let outgoing else { return }
+        if reduceMotion {
+            outgoing.alpha = 1 - progress
+            incoming.forEach { $0.alpha = progress }
+        } else {
+            let travelled = slideSign * width * progress
+            outgoing.transform = CGAffineTransform(translationX: travelled, y: 0)
+            incoming.forEach {
+                $0.transform = CGAffineTransform(translationX: travelled - slideSign * width, y: 0)
+                $0.alpha = 1
             }
         }
+    }
+
+    func animate(to progress: CGFloat, completion: @escaping @MainActor () -> Void) {
+        UIView.animate(
+            withDuration: PageTurnAnimator.duration, delay: 0,
+            options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.setProgress(progress)
+        } completion: { finished in
+            // An interrupted animation was already finished by whoever cut it off.
+            if finished { completion() }
+        }
+    }
+
+    func finish() {
+        outgoing?.layer.removeAllAnimations()
+        outgoing?.removeFromSuperview()
+        outgoing = nil
+        incoming.forEach {
+            $0.layer.removeAllAnimations()
+            $0.transform = .identity
+            $0.alpha = 1
+        }
+    }
+
+    /// Turn for views that swap their content synchronously (TXT/MD paged).
+    static func replaceContent(
+        of view: UIView, in container: UIView, direction: PageTurnAnimator.Direction,
+        apply: () -> Void
+    ) -> PageTurnTransition {
+        let snapshot = view.snapshotView(afterScreenUpdates: false) ?? UIView()
+        snapshot.frame = view.frame
+        apply()
+        container.clipsToBounds = true
+        let transition = PageTurnTransition(
+            outgoing: snapshot, incoming: [view], in: container,
+            slideSign: PageTurnAnimator.slideSign(direction, rightToLeft: false),
+            reduceMotion: UIAccessibility.isReduceMotionEnabled
+        )
+        transition.setProgress(0)
+        transition.animate(to: 1) { transition.finish() }
+        return transition
     }
 }
 #endif

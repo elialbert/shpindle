@@ -71,7 +71,6 @@ extension TXTReaderContainerView {
                         fullAttributedText: attributedText,
                         config: settingsStore?.txtViewConfig ?? TXTViewConfig(),
                         currentPage: uiState.pagedCurrentPage,
-                        pageTurnAnimation: settingsStore?.pageTurnAnimation ?? .none,
                         layout: settingsStore?.epubLayout
                     )
 

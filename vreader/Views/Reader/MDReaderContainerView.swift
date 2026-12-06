@@ -10,7 +10,7 @@
 // - Passes rendered NSAttributedString to bridge for rich display.
 // - Paged mode (B08): uses NativeTextPageNavigator + NativeTextPagedView.
 // - AutoPageTurner (B10): wired when autoPageTurn is enabled + paged layout.
-// - PageTurnAnimator (B11): animation style from settingsStore.pageTurnAnimation.
+// - PageTurnAnimator (B11): one fixed fast slide.
 // - Phase R3: shared UI state (highlights, pagination, progress) lives in TextReaderUIState.
 //
 // @coordinates-with: MDReaderViewModel.swift, TXTTextViewBridge.swift,
@@ -395,7 +395,6 @@ struct MDReaderContainerView: View {
                     fullAttributedText: attributedString,
                     config: settingsStore?.txtViewConfig ?? TXTViewConfig(),
                     currentPage: uiState.pagedCurrentPage,
-                    pageTurnAnimation: settingsStore?.pageTurnAnimation ?? .none,
                     layout: settingsStore?.epubLayout
                 )
 

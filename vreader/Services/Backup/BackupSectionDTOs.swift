@@ -147,7 +147,6 @@ enum BackupSettingsKeys {
         "readerEPUBLayout",
         "readerAutoPageTurn",
         "readerAutoPageTurnInterval",
-        "readerPageTurnAnimation",
         "readerChineseConversion",
     ]
 }

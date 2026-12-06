@@ -29,8 +29,10 @@ final class ReadiumReaderCoordinator: NSObject {
     /// (not `private`) so the WI-9a `+Navigation` extension's nav methods can
     /// dispatch `goForward` / `goBackward` / `go(to:)` to the live navigator.
     weak var boundNavigator: EPUBNavigatorViewController?
-    var pageTurnAnimation: PageTurnAnimation = .none
+    var pageTurns: PageTurnDriver?
     var pageTurnPan: UIPanGestureRecognizer?
+    /// Slide direction of the drag in progress.
+    var pageTurnPanSign: CGFloat = -1
 
     /// WI-7 photo/custom-background compositing: when true, `setupUserScripts`
     /// injects a transparent-`:root` style into each spine WebView so the
@@ -122,7 +124,7 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController) {
         self.boundNavigator = navigator
         observeRotationForLineFit()
-        installPageTurnPan(on: navigator.view)
+        installPageTurns(on: navigator)
         // WI-9a: bind the host's nav sink to this coordinator's nav methods so
         // the host's `.readerNextPage` / `.readerPreviousPage` /
         // `.readerNavigateToLocator` observers drive the live navigator.
@@ -162,6 +164,8 @@ final class ReadiumReaderCoordinator: NSObject {
             pageTurnPan.view?.removeGestureRecognizer(pageTurnPan)
             self.pageTurnPan = nil
         }
+        pageTurns?.invalidate()
+        pageTurns = nil
         boundNavigator?.delegate = nil
         boundNavigator = nil
         onLocationChange = nil
