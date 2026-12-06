@@ -2,7 +2,7 @@
 id: 0017
 title: Rebrand to Shpindle (README, display name, app icon)
 owner:
-depends-on: booksync 0017 (spindle mark in elialbert/shpindex docs/brand/), vreader 0007 and 0009 merged
+depends-on: shpindex PR #21 (spool logo in elialbert/shpindex docs/brand/), vreader 0007 and 0009 merged
 spec: none
 branch:
 ---
@@ -17,12 +17,17 @@ it is meant to be paired with the server, and why.
 
 ## Wanted
 
-1. **App icon.** Copy `docs/brand/shpindle.svg` and `shpindle-1024.png` from
-   booksync (raw.githubusercontent.com/elialbert/shpindex/main/docs/brand/)
+1. **App icon.** Eli's spool logo (2026-12-06) replaces the earlier spindle
+   mark. Copy `docs/brand/spool.png` (1024, transparent) and
+   `spool-appicon-1024.png` (1024, opaque on cream #f3ece0, no alpha) from
+   shpindex (raw.githubusercontent.com/elialbert/shpindex/main/docs/brand/)
    into `docs/brand/`. Replace the AppIcon asset-catalogue images with
-   renders from it, covering every size and appearance the current AppIcon
-   set declares; a single 1024 universal image is fine if the set uses that.
-   Replace `docs/icon.png`.
+   `spool-appicon-1024.png` (or downscales of it), covering every size and
+   appearance the current AppIcon set declares; a single 1024 universal image
+   is fine if the set uses that. For dark/tinted appearances, if declared, use
+   `spool.png` on a dark slate #141b22 background. Replace `docs/icon.png`.
+   Where the app has an accent/tint colour, use spool blue #3f6482 (dark mode
+   wood #e0ae66) only if it is a single asset-colour change; otherwise leave it.
 2. **Display name:** `CFBundleDisplayName` becomes **Shpindle** (in
    `project.yml`, then `xcodegen generate`). Update any user-visible "VReader"
    strings in the UI (about screen, settings, launch screen, alerts) to
