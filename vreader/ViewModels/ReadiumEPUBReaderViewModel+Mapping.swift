@@ -63,6 +63,12 @@ import Foundation
 import ReadiumShared
 import ReadiumNavigator
 
+extension ReadiumNavigator.FontFamily {
+    /// Bundled Literata serif reading typeface (SIL OFL 1.1, Task 0004).
+    /// Registered via `EPUBNavigatorViewController.Configuration.fontFamilyDeclarations`.
+    nonisolated static var literata: FontFamily { FontFamily(rawValue: "Literata") }
+}
+
 extension ReadiumEPUBReaderViewModel {
 
     // MARK: - Full preferences mapping (WI-7)
@@ -74,9 +80,11 @@ extension ReadiumEPUBReaderViewModel {
     /// `.epub` size, not the raw unified pt — see `epubPreferences`.)
     nonisolated static var fontSizeBasePt: CGFloat { 18.0 }
 
-    /// Default horizontal page-margin factor (Readium publisher default). The
-    /// host's `.ignoresSafeArea()` + navigator safe-area insets handle #163.
-    nonisolated static var defaultPageMargins: Double { 1.0 }
+    /// Default horizontal page-margin factor (Task 0004: moderate Kindle-like
+    /// margins — 1.25× ReadiumCSS's `--RS__pageGutter`, giving ~25px margins on
+    /// phone portrait and ~50px on tablet portrait). The host's
+    /// `.ignoresSafeArea()` + navigator safe-area insets handle #163.
+    nonisolated static var defaultPageMargins: Double { 1.25 }
 
     /// Translates vreader's reader settings into a full Readium `EPUBPreferences`
     /// the navigator applies live. Pure + `nonisolated static` so the mapping is
@@ -145,12 +153,11 @@ extension ReadiumEPUBReaderViewModel {
             // Task 0001: EPUB is paged-only. If scrolling returns it will be
             // this Readium preference, not the removed custom WebView engine.
             scroll: false,
-            // Feature #95 + Bug #336 reopen: flush-justify ONLY for CJK
-            // content (no inter-word spaces → no gaps). Latin gets nil = the
-            // ReadiumCSS natural default (ragged-right), which the hyphenation
-            // above still tidies. Headings are exempted separately via the
-            // coordinator's heading-alignment user script (facet 2).
-            textAlign: isCJKContent ? .justify : nil,
+            // Task 0004: Kindle-like defaults justify body text paired with
+            // `hyphens: true` above so Latin lines break cleanly at hyphenation
+            // points. Headings stay un-justified via the coordinator's heading
+            // alignment user script.
+            textAlign: .justify,
             textColor: Color(uiColor: theme.inkColor),
             theme: readiumTheme(for: theme)
         )
@@ -204,11 +211,47 @@ extension ReadiumEPUBReaderViewModel {
         for family: ReaderFontFamily
     ) -> ReadiumNavigator.FontFamily? {
         switch family {
+        case .literata: return .literata
         case .system: return .sansSerif
         case .serif, .sourceSerif4: return .serif
         case .monospace: return .monospace
         case .inter: return .sansSerif
         }
+    }
+
+    /// Task 0004: registers bundled Literata static TTF weights (regular,
+    /// italic, bold, bold-italic) with Readium so its internal `WebViewServer`
+    /// serves the local files and injects `@font-face` rules into each EPUB
+    /// spine document. Falls back to `.serif` for glyphs outside Literata
+    /// (e.g., CJK). Pure over `bundle` for unit testing.
+    nonisolated static func bundledFontFamilyDeclarations(
+        bundle: Bundle = .main
+    ) -> [AnyHTMLFontFamilyDeclaration] {
+        let faceSpecs: [(resource: String, style: CSSFontStyle, weight: CSSStandardFontWeight)] = [
+            ("Literata-Regular", .normal, .normal),
+            ("Literata-Italic", .italic, .normal),
+            ("Literata-Bold", .normal, .bold),
+            ("Literata-BoldItalic", .italic, .bold),
+        ]
+        let faces: [CSSFontFace] = faceSpecs.compactMap { spec in
+            guard let url = bundle.url(forResource: spec.resource, withExtension: "ttf"),
+                  let fileURL = FileURL(url: url) else {
+                return nil
+            }
+            return CSSFontFace(
+                file: fileURL,
+                style: spec.style,
+                weight: .standard(spec.weight)
+            )
+        }
+        guard !faces.isEmpty else { return [] }
+        return [
+            CSSFontFamilyDeclaration(
+                fontFamily: .literata,
+                alternates: [.serif],
+                fontFaces: faces
+            ).eraseToAnyHTMLFontFamilyDeclaration()
+        ]
     }
 
     /// Wraps a Readium `Locator` in a durable `VReaderLocator` envelope tagged

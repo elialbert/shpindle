@@ -49,6 +49,16 @@ enum ReaderTypography {
     /// returns a usable UIFont at the requested point size.
     static func body(for family: ReaderFontFamily, size: CGFloat) -> UIFont {
         switch family {
+        case .literata:
+            let literataCandidates = [
+                "Literata-Regular",  // canonical PostScript name (3.103 static TTF)
+                "Literata",          // family-name lookup
+            ]
+            for name in literataCandidates {
+                if let face = UIFont(name: name, size: size) { return face }
+            }
+            if let georgia = UIFont(name: "Georgia", size: size) { return georgia }
+            return UIFont.systemFont(ofSize: size)
         case .system:
             return UIFont.systemFont(ofSize: size)
         case .serif:
@@ -110,6 +120,8 @@ enum ReaderTypography {
     /// 5; WI-4 will switch ReaderTheme to delegate here.
     static func cssFontStack(for family: ReaderFontFamily) -> String {
         switch family {
+        case .literata:
+            return "'Literata', Georgia, 'Times New Roman', serif"
         case .system:
             return "-apple-system, system-ui, sans-serif"
         case .serif:

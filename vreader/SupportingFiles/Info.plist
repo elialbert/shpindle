@@ -83,6 +83,10 @@
 	</dict>
 	<key>UIAppFonts</key>
 	<array>
+		<string>Literata-Regular.ttf</string>
+		<string>Literata-Italic.ttf</string>
+		<string>Literata-Bold.ttf</string>
+		<string>Literata-BoldItalic.ttf</string>
 		<string>SourceSerif4-Regular.otf</string>
 		<string>SourceSerif4-It.otf</string>
 		<string>SourceSerif4-Bold.otf</string>

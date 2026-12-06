@@ -112,7 +112,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // navigator's selection didSet, independent of this list.
         let config = EPUBNavigatorViewController.Configuration(
             preferences: preferences,
-            editingActions: []
+            editingActions: [],
+            fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
         do {
             let navigator = try EPUBNavigatorViewController(

@@ -130,6 +130,14 @@ enum SettingsRowPalette {
         background: RGBComponents(r: 0x5b, g: 0x67, b: 0x70)
     )
 
+    /// Third-Party Notices — warm slate tile `#6a6258` with a document glyph
+    /// (`doc.text`) surfacing bundled font and library licenses (Task 0004).
+    static let thirdPartyNotices = SettingsRowSpec(
+        paletteKey: "thirdPartyNotices",
+        symbolName: "doc.text",
+        background: RGBComponents(r: 0x6a, g: 0x62, b: 0x58)
+    )
+
     // MARK: - AI group (WI-5 provider + WI-6 toggle rows)
 
     /// AI Provider — the design's `Icons.Sparkle` glyph + `#8c2f2f`

@@ -116,19 +116,44 @@ struct ReaderTypographyTests {
                 "Expected the bundled Inter face, got family \(font.familyName) / \(font.fontName)")
     }
 
-    /// All 7 bundled faces must be registered with the system and
+    /// After Task 0004 bundles Literata `.ttf` faces + registers them under
+    /// `UIAppFonts`, `.literata` resolves to the REAL bundled face —
+    /// `familyName == "Literata"`, not a Georgia fallback.
+    @Test
+    func body_literata_resolvesToBundledFace() {
+        let font = ReaderTypography.body(for: .literata, size: 17)
+        #expect(font.familyName == "Literata",
+                "Expected the bundled Literata face, got family \(font.familyName) / \(font.fontName)")
+    }
+
+    /// Task 0004: the SIL Open Font License file for Literata must be bundled
+    /// inside the app bundle alongside the font files.
+    @Test
+    func bundledLiterataLicenseFile_existsInMainBundle() throws {
+        let url = try #require(
+            Bundle.main.url(forResource: "Literata-LICENSE", withExtension: "txt"),
+            "Literata-LICENSE.txt must be bundled in vreader.app"
+        )
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.contains("SIL OPEN FONT LICENSE"))
+        #expect(text.contains("Literata"))
+    }
+
+    /// All 11 bundled faces must be registered with the system and
     /// resolvable by their exact PostScript name — the form
     /// `UIFont(name:size:)` (and `ReaderTypography`) looks them up by.
-    /// PostScript names verified against the shipped `.otf` `name`
-    /// tables (Source Serif 4.005 / Inter 4.1).
+    /// PostScript names verified against the shipped `name` tables
+    /// (Literata 3.103 / Source Serif 4.005 / Inter 4.1).
     @Test(arguments: [
+        "Literata-Regular", "Literata-Italic",
+        "Literata-Bold", "Literata-BoldItalic",
         "SourceSerif4-Regular", "SourceSerif4-It",
         "SourceSerif4-Bold", "SourceSerif4-BoldIt",
         "Inter-Regular", "Inter-Medium", "Inter-SemiBold",
     ])
     func bundledFace_resolvesByPostScriptName(_ postScriptName: String) {
         #expect(UIFont(name: postScriptName, size: 17) != nil,
-                "Bundled face '\(postScriptName)' is not registered — check UIAppFonts in project.yml and that the .otf shipped in Resources/Fonts/")
+                "Bundled face '\(postScriptName)' is not registered — check UIAppFonts in project.yml and that the font shipped in Resources/Fonts/")
     }
 
     // MARK: - Existing-family preservation (regression guard)
@@ -159,6 +184,15 @@ struct ReaderTypographyTests {
     /// the EPUB WKWebView renders correctly even if the font isn't
     /// bundled yet. Tested at the WI-1 boundary; WI-4 wires the stack
     /// into the actual CSS injection.
+    @Test
+    func cssFontStack_literata_listsFamilyFirstThenSerifFallback() {
+        let stack = ReaderTypography.cssFontStack(for: .literata)
+        #expect(stack.contains("Literata"),
+                "Stack must name Literata first; got \(stack)")
+        #expect(stack.contains("serif"),
+                "Stack must end with the serif generic family; got \(stack)")
+    }
+
     @Test
     func cssFontStack_sourceSerif4_listsFamilyFirstThenSerifFallback() {
         let stack = ReaderTypography.cssFontStack(for: .sourceSerif4)
@@ -206,17 +240,19 @@ struct ReaderTypographyTests {
 @Suite("ReaderFontFamily extension — Feature #60 WI-1")
 struct ReaderFontFamilyExtensionTests {
 
-    /// Five cases now: 3 historical + 2 new. Future-additions catch via
-    /// the count check; allCases ensures no case is silently dropped.
+    /// Six cases now: 3 historical + 2 WI-1 + Literata (Task 0004).
+    /// Future-additions catch via the count check; allCases ensures no case is
+    /// silently dropped.
     @Test
-    func allCases_containsExactlyFiveFamilies() {
+    func allCases_containsExactlySixFamilies() {
         let cases = ReaderFontFamily.allCases
-        #expect(cases.count == 5)
-        #expect(Set(cases) == [.system, .serif, .monospace, .sourceSerif4, .inter])
+        #expect(cases.count == 6)
+        #expect(Set(cases) == [.literata, .system, .serif, .monospace, .sourceSerif4, .inter])
     }
 
     @Test
     func rawValue_isSemanticName_forNewCases() {
+        #expect(ReaderFontFamily.literata.rawValue == "literata")
         #expect(ReaderFontFamily.sourceSerif4.rawValue == "sourceSerif4")
         #expect(ReaderFontFamily.inter.rawValue == "inter")
     }
@@ -241,6 +277,7 @@ struct ReaderFontFamilyExtensionTests {
     @Test
     func decode_newRawValues_decodeCorrectly() throws {
         let cases: [(json: String, expected: ReaderFontFamily)] = [
+            ("\"literata\"",     .literata),
             ("\"sourceSerif4\"", .sourceSerif4),
             ("\"inter\"",        .inter),
         ]

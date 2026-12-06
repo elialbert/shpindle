@@ -21,15 +21,14 @@ import Foundation
 ///   - `.serif` — Georgia
 ///   - `.monospace` — Menlo
 ///
-/// Feature #60 WI-1 additions (extension; the existing three cases
-/// are unchanged and existing persisted rawValues continue to decode):
-///   - `.sourceSerif4` — bundled body face for the new visual identity
-///     (resolves to Georgia when the binary isn't registered with the
-///     system; WI-1b ships the `.otf` files via a separate asset PR)
-///   - `.inter` — bundled chrome face for the new visual identity
-///     (resolves to the platform system font when the binary isn't
-///     registered; WI-1b ships the `.otf` files)
+/// Feature #60 WI-1 + Task 0004 additions (extension; existing cases are
+/// unchanged and existing persisted rawValues continue to decode):
+///   - `.literata` — bundled Google Play Books serif body face (SIL OFL 1.1),
+///     default EPUB reading font
+///   - `.sourceSerif4` — bundled body face for the visual identity
+///   - `.inter` — bundled chrome face for the visual identity
 enum ReaderFontFamily: String, Codable, CaseIterable, Sendable {
+    case literata
     case system
     case serif
     case monospace
@@ -65,6 +64,16 @@ struct TypographySettings: Codable, Sendable, Equatable {
     /// Allowed line spacing multiplier range.
     static let lineSpacingRange: ClosedRange<CGFloat> = 1.0...2.0
 
+    /// Default reading line spacing multiplier (Task 0004: Kindle-like 1.4–1.5
+    /// leading, aligned to the 0.1 slider grid). Single source for init +
+    /// Codable fallback.
+    static let defaultLineSpacing: CGFloat = 1.5
+
+    /// Default reading font family (Task 0004: bundled Literata). Single source
+    /// for init + Codable fallback; previously persisted user choices win on
+    /// decode.
+    static let defaultFontFamily: ReaderFontFamily = .literata
+
     // MARK: - Properties
 
     /// Font size in points. Clamped to `fontSizeRange`.
@@ -94,8 +103,8 @@ struct TypographySettings: Codable, Sendable, Equatable {
 
     init(
         fontSize: CGFloat = TypographySettings.defaultFontSize,
-        lineSpacing: CGFloat = 1.4,
-        fontFamily: ReaderFontFamily = .system,
+        lineSpacing: CGFloat = TypographySettings.defaultLineSpacing,
+        fontFamily: ReaderFontFamily = TypographySettings.defaultFontFamily,
         cjkSpacing: Bool = false
     ) {
         self._fontSize = Self.clamp(fontSize, to: Self.fontSizeRange)
@@ -116,15 +125,15 @@ struct TypographySettings: Codable, Sendable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rawFontSize = (try? container.decodeIfPresent(CGFloat.self, forKey: .fontSize)) ?? Self.defaultFontSize
-        let rawLineSpacing = (try? container.decodeIfPresent(CGFloat.self, forKey: .lineSpacing)) ?? 1.4
+        let rawLineSpacing = (try? container.decodeIfPresent(CGFloat.self, forKey: .lineSpacing)) ?? Self.defaultLineSpacing
         self._fontSize = Self.clamp(rawFontSize, to: Self.fontSizeRange)
         self._lineSpacing = Self.clamp(rawLineSpacing, to: Self.lineSpacingRange)
-        // Decode fontFamily with fallback to .system for unknown raw values
+        // Decode fontFamily with fallback to default for missing/unknown raw values
         if let rawFamily = try? container.decodeIfPresent(String.self, forKey: .fontFamily),
            let family = ReaderFontFamily(rawValue: rawFamily) {
             self.fontFamily = family
         } else {
-            self.fontFamily = .system
+            self.fontFamily = Self.defaultFontFamily
         }
         self.cjkSpacing = (try? container.decodeIfPresent(Bool.self, forKey: .cjkSpacing)) ?? false
     }
