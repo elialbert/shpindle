@@ -14,7 +14,7 @@ import UIKit
     @Test func defaultTheme() { #expect(makeStore().theme == .paper) }
     @Test func defaultTypography() {
         let s = makeStore()
-        #expect(s.typography.fontSize == 16) // Bug #290
+        #expect(s.typography.fontSize == 17) // Task 0020
         #expect(s.typography.fontFamily == .literata) // Task 0004
         #expect(s.typography.lineSpacing == 1.5) // Task 0004
     }
@@ -32,7 +32,7 @@ import UIKit
         d.removePersistentDomain(forName: n)
     }
     #if canImport(UIKit)
-    @Test func uiFontForSystemFamily() { #expect(makeStore().uiFont.pointSize == 16) } // Bug #290
+    @Test func uiFontForSystemFamily() { #expect(makeStore().uiFont.pointSize == 17) } // Task 0020
     @Test func uiBackgroundColorMatchesTheme() {
         var s = makeStore(); s.theme = .dark; var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         s.uiBackgroundColor.getRed(&r, green: &g, blue: &b, alpha: &a); #expect(r < 0.2)

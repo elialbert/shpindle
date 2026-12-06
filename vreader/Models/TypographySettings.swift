@@ -55,11 +55,19 @@ struct TypographySettings: Codable, Sendable, Equatable {
     /// addressed by this raise.
     static let fontSizeRange: ClosedRange<CGFloat> = 12...64
 
-    /// Default reading body font size (points). Bug #290: lowered 18 → 16 — the
-    /// #280 calibration is correct (18pt == TXT cap-height parity), but the
-    /// default VALUE read uniformly too large out of the box. Single source for
-    /// the init default + the Codable fallback so they can't drift.
-    static let defaultFontSize: CGFloat = 16
+    /// Default reading body font size (points).
+    ///
+    /// Task 0020 (owner-may-flip readability default): bumped one step (+6.25%,
+    /// 16 → 17pt) to bring Literata's x-height closer to Kindle Bookerly at the
+    /// default size. Single source for init default + Codable fallback;
+    /// existing users' persisted `fontSize` still wins on decode.
+    static let defaultFontSize: CGFloat = 17
+
+    /// Discrete font-size stops offered by the Display panel slider (Task 0020,
+    /// owner-may-flip). 10 stops from 14pt to 32pt: ~6% steps around the 17pt
+    /// default, progressive steps at larger sizes, and a lower ceiling than the
+    /// storage range's 64pt so dragging snaps cleanly without jitter.
+    static let fontSizeStops: [CGFloat] = [14, 15, 16, 17, 18, 20, 22, 25, 28, 32]
 
     /// Allowed line spacing multiplier range.
     static let lineSpacingRange: ClosedRange<CGFloat> = 1.0...2.0

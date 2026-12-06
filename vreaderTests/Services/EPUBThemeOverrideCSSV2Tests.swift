@@ -63,12 +63,12 @@ struct EPUBThemeOverrideCSSV2Tests {
                 "Sepia outer bg on html")
         #expect(css.contains("body { background-color: rgb(237,223,194)"),
                 "Sepia paper on body")
-        #expect(css.contains("color: rgb(58,41,19)"), "Sepia ink")
+        #expect(css.contains("color: rgb(34,22,8)"), "Sepia ink")
         #expect(css.contains("a:link { color: rgb(122,58,31)"),
                 "Sepia accent on a:link")
-        #expect(css.contains("a:visited { color: rgba(58,41,19,0.68)"),
+        #expect(css.contains("a:visited { color: rgba(34,22,8,0.68)"),
                 "Sepia sub on a:visited (Feature #84: ink@0.68)")
-        #expect(css.contains("border: 1px solid rgba(58,41,19,0.15)"),
+        #expect(css.contains("border: 1px solid rgba(34,22,8,0.15)"),
                 "Sepia rule on td/th border")
     }
 
@@ -78,10 +78,10 @@ struct EPUBThemeOverrideCSSV2Tests {
                 "Dark outer bg on html")
         #expect(css.contains("body { background-color: rgb(33,32,28)"),
                 "Dark paper on body")
-        #expect(css.contains("color: rgb(216,210,197)"), "Dark ink")
+        #expect(css.contains("color: rgb(228,222,210)"), "Dark ink")
         #expect(css.contains("a:link { color: rgb(214,136,90)"),
                 "Dark accent on a:link")
-        #expect(css.contains("a:visited { color: rgba(216,210,197,0.50)"),
+        #expect(css.contains("a:visited { color: rgba(228,222,210,0.50)"),
                 "Dark sub on a:visited")
     }
 
@@ -91,7 +91,7 @@ struct EPUBThemeOverrideCSSV2Tests {
                 "OLED outer bg on html — true black")
         #expect(css.contains("body { background-color: rgb(5,5,5)"),
                 "OLED paper on body")
-        #expect(css.contains("color: rgb(185,182,176)"), "OLED ink")
+        #expect(css.contains("color: rgb(208,208,208)"), "OLED ink")
         #expect(css.contains("a:link { color: rgb(214,136,90)"),
                 "OLED accent on a:link (shared with dark)")
     }
@@ -102,7 +102,7 @@ struct EPUBThemeOverrideCSSV2Tests {
                 "Photo outer bg on html")
         #expect(css.contains("body { background-color: rgba(20,16,12,0.55)"),
                 "Photo paper alpha overlay on body — translucent over outer bg")
-        #expect(css.contains("color: rgb(232,224,208)"), "Photo ink")
+        #expect(css.contains("color: rgb(242,235,224)"), "Photo ink")
         #expect(css.contains("a:link { color: rgb(232,180,101)"),
                 "Photo accent on a:link (warm gold)")
     }

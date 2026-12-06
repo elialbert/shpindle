@@ -236,12 +236,26 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(prefs(theme: .dark).scroll == false)
     }
 
-    @Test func pageMargins_isModerateKindleDefault() throws {
+    @Test func pageMargins_isFivePercentPhoneDefault() throws {
         let m = try #require(prefs().pageMargins)
         #expect(m.isFinite)
-        #expect(m > 1.0)
-        #expect(m <= 1.5)
-        #expect(m == 1.25)
+        #expect(m == 1.0)
+        #expect(m == ReadiumEPUBReaderViewModel.defaultPageMargins)
+    }
+
+    @Test func justifiedTypographyCSS_setsNegativeWordSpacingAndHyphenationLimits() {
+        #expect(ReadiumEPUBReaderViewModel.justifiedWordSpacingEm == -0.02)
+        let css = ReadiumReaderCoordinator.justifiedTypographyCSS
+        #expect(css.contains("word-spacing:-0.02em !important;"))
+        #expect(css.contains("-webkit-hyphenate-limit-before:3;"))
+        #expect(css.contains("-webkit-hyphenate-limit-after:3;"))
+        #expect(css.contains("-webkit-hyphenate-limit-lines:2;"))
+        #expect(css.contains("hyphenate-limit-chars:6 3 3;"))
+        #expect(css.contains("h1,h2,h3,h4,h5,h6,pre,code"))
+        #expect(css.contains("word-spacing:normal !important;"))
+        #expect(ReadiumReaderCoordinator.justifiedTypographyStyleJS.contains(
+            ReadiumReaderCoordinator.justifiedTypographyStyleID
+        ))
     }
 
     // MARK: - Bundled Readium font-family declarations (Task 0004)

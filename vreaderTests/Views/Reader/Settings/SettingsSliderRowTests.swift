@@ -211,6 +211,67 @@ struct SettingsSliderRowTests {
         #expect(value == 38) // midpoint of 12...64
     }
 
+    // MARK: - Stepped stops mode (Task 0020)
+
+    @Test func progressInStops_mapsEveryStopEvenlyAcrossTrack() {
+        let stops = TypographySettings.fontSizeStops
+        let intervals = CGFloat(stops.count - 1)
+        for (index, stop) in stops.enumerated() {
+            let expected = CGFloat(index) / intervals
+            let actual = SettingsSliderRow.progress(for: stop, inStops: stops)
+            #expect(abs(actual - expected) < 0.0001)
+        }
+    }
+
+    @Test func progressInStops_interpolatesLegacyInBetweenValuesAndClampsBounds() {
+        let stops: [CGFloat] = [14, 16, 18, 22]
+        // 19 is 1/4 of the way from 18 (index 2) to 22 (index 3): (2 + 0.25) / 3 = 0.75.
+        #expect(abs(SettingsSliderRow.progress(for: 19, inStops: stops) - 0.75) < 0.0001)
+        // Out-of-bounds values clamp without escaping the track.
+        #expect(SettingsSliderRow.progress(for: 10, inStops: stops) == 0)
+        #expect(SettingsSliderRow.progress(for: 64, inStops: stops) == 1)
+        // Degenerate stops never divide by zero.
+        #expect(SettingsSliderRow.progress(for: 17, inStops: []) == 0)
+        #expect(SettingsSliderRow.progress(for: 17, inStops: [17]) == 0)
+    }
+
+    @Test func valueAtFractionInStops_snapsToNearestDiscreteStop() {
+        let stops = TypographySettings.fontSizeStops
+        #expect(SettingsSliderRow.value(atFraction: 0, inStops: stops) == stops.first)
+        #expect(SettingsSliderRow.value(atFraction: 1, inStops: stops) == stops.last)
+        #expect(SettingsSliderRow.value(atFraction: -0.5, inStops: stops) == stops.first)
+        #expect(SettingsSliderRow.value(atFraction: 1.5, inStops: stops) == stops.last)
+        // Index 3 of 10 stops is the default 17pt (fraction 3/9 = 1/3).
+        #expect(SettingsSliderRow.value(atFraction: 3.0 / 9.0, inStops: stops) == 17)
+        // Slightly off-center still snaps cleanly to the same stop (no jitter).
+        #expect(SettingsSliderRow.value(atFraction: 3.2 / 9.0, inStops: stops) == 17)
+        #expect(SettingsSliderRow.value(atFraction: 3.6 / 9.0, inStops: stops) == 18)
+    }
+
+    @Test func nearestStopIndex_resolvesExactInBetweenAndOutOfRangeValues() {
+        let stops = TypographySettings.fontSizeStops
+        #expect(SettingsSliderRow.nearestStopIndex(for: 17, inStops: stops) == 3)
+        #expect(SettingsSliderRow.nearestStopIndex(for: 10, inStops: stops) == 0)
+        #expect(SettingsSliderRow.nearestStopIndex(for: 64, inStops: stops) == stops.count - 1)
+        #expect(SettingsSliderRow.nearestStopIndex(for: 23, inStops: stops) == 6) // 22 is closer than 25
+    }
+
+    @Test @MainActor func initWithStops_storesSortedStopsAndDerivedRange() {
+        let store = ReaderSettingsStore(defaults: Self.isolatedDefaults())
+        let row = SettingsSliderRow(
+            value: Binding(
+                get: { store.typography.fontSize },
+                set: { store.typography.fontSize = $0 }
+            ),
+            stops: TypographySettings.fontSizeStops,
+            leading: .text("Aa", size: 12),
+            trailing: .text("Aa", size: 22),
+            accessibilityLabel: "Font size"
+        )
+        #expect(row.stops == TypographySettings.fontSizeStops)
+        #expect(row.range == 14...32)
+    }
+
     // MARK: - Helpers
 
     private static func isolatedDefaults() -> UserDefaults {
