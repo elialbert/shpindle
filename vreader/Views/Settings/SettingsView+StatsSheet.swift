@@ -81,7 +81,7 @@ extension SettingsView {
         if let dashboardVM = statsPresenter.dashboardViewModel {
             ReadingDashboardView(
                 viewModel: dashboardVM,
-                theme: paperTheme,
+                theme: theme,
                 onDismiss: { statsPresenter.dismiss() }
             )
         } else {
@@ -89,7 +89,7 @@ extension SettingsView {
             // because `present()` builds the VM before flipping
             // `isShowing = true`.
             ProgressView()
-                .background(Color(paperTheme.sheetSurfaceColor))
+                .background(Color(theme.sheetSurfaceColor))
         }
     }
 

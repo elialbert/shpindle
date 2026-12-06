@@ -2,20 +2,8 @@
 // sheet's designed `sub` token (`theme.subColor`) instead of the system
 // `secondaryLabel`.
 //
-// The Settings sheet pins the `.paper` light theme but sets no
-// `.preferredColorScheme`, so a plain `Section("…")` header resolves
-// `secondaryLabel` to a faint light-gray in system Dark Mode — ~1.07:1 over the
-// cream sheet surface (`#fcf8f0`), barely visible. #297 painted the row CARDS
-// (`.listRowBackground`) but left the headers on the system color. Painting the
-// designed `sub` token restores legibility regardless of system appearance —
-// the same token the reader panel's `*SectionLabel` and the #285/#1292 contrast
-// work use for secondary chrome. Kept Settings-local (no cross-feature import of
-// the reader's `BilingualSectionLabel`).
-//
-// The font/casing are inherited from the enclosing `Form` section-header text
-// style (SwiftUI applies it to a custom header view); only the COLOR is
-// overridden — so this is a restore-to-designed recolor, not a typography
-// redesign (Rule 51 exempt).
+// Uses the sheet theme's secondary ink on both light and dark surfaces.
+// The enclosing Form provides the typography and casing.
 //
 // @coordinates-with: SettingsView.swift, AISettingsSection.swift, ReaderThemeV2.swift
 

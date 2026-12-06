@@ -50,10 +50,9 @@ import SwiftUI
 struct AISettingsSection: View {
     @Bindable var viewModel: AISettingsViewModel
 
-    /// The sheet theme — Settings is always `.paper`. Held as a
-    /// constant so the rows carry the same theme `SettingsView` uses;
-    /// matches the WI-4 precedent of `SettingsView.paperTheme`.
-    private let theme: ReaderThemeV2 = .paper
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
     var body: some View {
         Section {

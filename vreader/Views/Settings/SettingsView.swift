@@ -1,7 +1,7 @@
 // Purpose: Main settings sheet presented from the library toolbar.
 // Re-skinned for feature #60 visual-identity v2 (WI-10): the design's
 // `Sheet` chrome (`ReaderSheetChrome`) with a centred "Settings" title
-// and a Done trailing slot, a paper surface, and the four design
+// and a Done trailing slot, a theme-tinted surface, and the four design
 // section groups (Cloud & Sync / AI / Reading / About).
 //
 // Feature #67 WI-4: mounts the design's profile-header card
@@ -13,9 +13,7 @@
 //
 // Key decisions:
 // - Presented as a sheet from the gear icon in the LibraryView nav bar.
-// - The Library is not theme-switchable, so the sheet uses the `.paper`
-//   theme — matching the design `SettingsSheet`'s `THEMES.paper`
-//   default.
+// - The sheet matches the Library's light or dark appearance.
 // - An inner `NavigationStack` is kept (with its root nav bar hidden)
 //   so the row `NavigationLink`s still push their detail screens; the
 //   `ReaderSheetChrome` title bar sits above it. Pushed detail screens
@@ -72,15 +70,10 @@ struct SettingsView: View {
     /// the per-open builder; tests substitute a stub builder.
     @State var statsPresenter = SettingsStatsPresenter()
 
-    /// The design theme for this sheet — the Library is not
-    /// theme-switchable, so it uses the `.paper` light palette per the
-    /// design `SettingsSheet` default.
-    private let theme: ReaderThemeV2 = .paper
+    @Environment(\.colorScheme) private var colorScheme
 
-    /// The sheet's `.paper` theme — exposed to the
-    /// `+StatsSheet.swift` extension so it can render the dashboard
-    /// over the same surface without re-declaring the constant.
-    var paperTheme: ReaderThemeV2 { theme }
+    /// Shared with the reading stats sheet so both use the same palette.
+    var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
     /// The section labels this view declares *directly*, in render
     /// order — exposed for the WI-10 composition test. The design

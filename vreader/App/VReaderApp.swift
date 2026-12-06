@@ -12,6 +12,8 @@ struct VReaderApp: App {
     /// Feature #47 WI-3b.
     @UIApplicationDelegateAdaptor(VReaderAppDelegate.self) private var appDelegate
 
+    @AppStorage(ReaderSettingsStore.themeKey) private var persistedReaderTheme: String?
+
     private let modelContainer: ModelContainer?
     private let initError: String?
     /// Cached content view to avoid recreating the ViewModel on every `body` evaluation.
@@ -454,6 +456,19 @@ struct VReaderApp: App {
 
     var body: some Scene {
         WindowGroup {
+            appContent
+                .background {
+                    // Supply the window default while allowing the active reader
+                    // to prefer its resolved per-book appearance.
+                    Color.clear.preferredColorScheme(
+                        ReaderThemeV2.appColorScheme(persistedTheme: persistedReaderTheme)
+                    )
+                }
+        }
+    }
+
+    private var appContent: some View {
+        Group {
             if let modelContainer, let contentView {
                 #if DEBUG
                 contentView
