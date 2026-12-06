@@ -23,23 +23,59 @@ enum ReaderMarginInfo {
     }
 }
 
+extension ReaderMarginInfo {
+    /// Readium's default reflowable content insets (EPUBNavigatorViewController.Configuration
+    /// `contentInset`; vreader does not override them): compact vertical size
+    /// class 34pt, regular 62pt, each raised to the window safe area.
+    static let compactInset: CGFloat = 34
+    static let regularInset: CGFloat = 62
+    static let labelHeight: CGFloat = 14
+    static let labelGap: CGFloat = 4
+
+    /// The top/bottom insets the navigator reserves around the text block.
+    static func contentInsets(
+        isCompactHeight: Bool, safeTop: CGFloat, safeBottom: CGFloat
+    ) -> (top: CGFloat, bottom: CGFloat) {
+        let base = isCompactHeight ? compactInset : regularInset
+        return (max(safeTop, base), max(safeBottom, base))
+    }
+
+    /// Padding that seats the clock inside the top margin (label's bottom edge
+    /// `labelGap` above the text block, never above the screen edge).
+    static func clockTopPadding(contentTop: CGFloat) -> CGFloat {
+        max(0, contentTop - labelHeight - labelGap)
+    }
+
+    /// Padding that seats the percent inside the bottom margin, just below the text block.
+    static func percentBottomPadding(contentBottom: CGFloat) -> CGFloat {
+        max(0, contentBottom - labelHeight - labelGap)
+    }
+}
+
 /// Top (time) and bottom (percent) margin labels, themed with `subColor`.
 struct ReaderMarginInfoOverlay: View {
     let theme: ReaderThemeV2
     let progress: Double
     let showPercent: Bool
     let showClock: Bool
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        VStack {
+        let safe = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }.first ?? .zero
+        let insets = ReaderMarginInfo.contentInsets(
+            isCompactHeight: verticalSizeClass == .compact,
+            safeTop: safe.top, safeBottom: safe.bottom)
+        return VStack {
             if showClock { clock }
             Spacer()
             if showPercent { percent }
         }
-        // Status bar is hidden in full screen, so the safe area is 0 at the top;
-        // sit below the Dynamic Island (~48pt) and above the text block.
-        .padding(.top, 56)
-        .padding(.bottom, 18)
+        // Same margin geometry as the Readium navigator (see `contentInsets`), so
+        // the labels sit in the margins and never over text in any orientation.
+        .padding(.top, ReaderMarginInfo.clockTopPadding(contentTop: insets.top))
+        .padding(.bottom, ReaderMarginInfo.percentBottomPadding(contentBottom: insets.bottom))
+        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
