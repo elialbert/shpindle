@@ -1,9 +1,9 @@
 ---
 id: 0009
 title: Remove all AI features
-owner: unassigned
+owner: agy (coordinator t1b)
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0009-remove-ai-features
 ---
 
 # 0009 — Remove all AI features
