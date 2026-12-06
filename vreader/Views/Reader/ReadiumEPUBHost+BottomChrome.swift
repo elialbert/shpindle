@@ -22,9 +22,18 @@ enum ReadiumBottomChromeSeek {
         ReadingProgressBar.clampedProgress(locator.locations.totalProgression ?? previous)
     }
 
-    static func percentage(_ fraction: Double) -> String {
+    static func labels(_ fraction: Double) -> (
+        read: String, remaining: String, readAccessibility: String, remainingAccessibility: String
+    ) {
         let progress = ReadingProgressBar.clampedProgress(fraction)
-        return "\(Int((progress * 100).rounded()))%"
+        let read = Int((progress * 100).rounded())
+        let remaining = 100 - read
+        return (
+            read: "\(read)%",
+            remaining: "\(remaining)% left",
+            readAccessibility: "\(read) percent read",
+            remainingAccessibility: "\(remaining) percent remaining"
+        )
     }
 
     /// The shared chrome is visible only while the reader is ready and TTS is idle.
@@ -82,20 +91,23 @@ struct ReaderProgressSeekState {
 }
 
 extension ReadiumEPUBHost {
-    /// Mounts hold-on-release progress alongside the normal chapter and session readouts.
+    /// Shows read and remaining progress for the current page or the active seek preview.
     var bottomChromeOverlay: some View {
-        let percentage = ReadiumBottomChromeSeek.percentage(readingProgress)
+        let preview = progressSeekState.previewProgress
+        let labels = ReadiumBottomChromeSeek.labels(preview ?? readingProgress)
         return ReaderBottomChrome(
             theme: settingsStore.theme,
             progress: .constant(readingProgress),
             onSeek: { seekBottomChrome(toFraction: $0) },
-            leadingLabel: chromeChapterTitle ?? percentage,
-            trailingLabel: percentage,
+            leadingLabel: labels.read,
+            trailingLabel: labels.remaining,
             seekPreview: ReaderScrubPreview(
-                progress: progressSeekState.previewProgress,
-                label: ReadiumBottomChromeSeek.percentage,
+                progress: preview,
+                label: { ReadiumBottomChromeSeek.labels($0).read },
                 onDrag: { _ = progressSeekState.handle(.dragged($0)) }
             ),
+            leadingAccessibilityLabel: labels.readAccessibility,
+            trailingAccessibilityLabel: labels.remainingAccessibility,
             timeTrailingLabel: viewModel?.timeReadoutDisplay,
             bookFingerprintKey: fingerprint.canonicalKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
@@ -115,8 +127,6 @@ extension ReadiumEPUBHost {
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
-        let chapter = locator.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        chromeChapterTitle = chapter?.isEmpty == false ? chapter : nil
         progressSeekState.didRelocate()
     }
 
