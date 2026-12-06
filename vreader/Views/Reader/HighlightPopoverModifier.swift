@@ -1,8 +1,8 @@
-// Purpose: Feature #64 WI-4 — the unified highlight-action popover's SwiftUI
-// driver: `HighlightPopoverPresenting` (the anchored-card presenter protocol),
-// `HighlightPopoverRequest` (the `.readerHighlightTapped` parse helper),
-// `HighlightShareItem` + `HighlightActivityView` (the host-view-independent
-// share channel), and `HighlightPopoverModifier` (the `ViewModifier`).
+// Purpose: Feature #64 WI-4 — the unified highlight-action popover's protocol
+// (`HighlightPopoverPresenting`), notification parse helper
+// (`HighlightPopoverRequest`), share channel (`HighlightShareItem` +
+// `HighlightActivityView`), and `View` attach helpers. The `ViewModifier` body
+// lives in `HighlightPopoverModifierBody.swift`.
 //
 // The modifier observes `.readerHighlightTapped`, drives a
 // `HighlightPopoverViewModel`, routes the published content to the anchored
@@ -126,5 +126,63 @@ struct HighlightActivityView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+// MARK: - Attach helpers
+
+extension View {
+    /// Feature #64 WI-4 — attach the unified highlight-action popover to a
+    /// reader container. The modifier observes `.readerHighlightTapped`,
+    /// resolves the tapped highlight, and presents the anchored card or the
+    /// bottom sheet.
+    func unifiedHighlightPopoverPresenter(
+        viewModel: HighlightPopoverViewModel,
+        router: HighlightPopoverActionRouter,
+        cardPresenter: any HighlightPopoverPresenting = UIKitHighlightPopoverPresenter(),
+        theme: ReaderThemeV2,
+        chapter: String? = nil,
+        hostViewProvider: @escaping () -> UIView?
+    ) -> some View {
+        modifier(
+            HighlightPopoverModifier(
+                viewModel: viewModel,
+                router: router,
+                cardPresenter: cardPresenter,
+                theme: theme,
+                chapter: chapter,
+                hostViewProvider: hostViewProvider
+            )
+        )
+    }
+
+    /// Feature #64 WI-4 — container-friendly attach point. Builds the
+    /// `HighlightPopoverViewModel` (over the `PersistenceActor` `HighlightLookup`)
+    /// and the `HighlightPopoverActionRouter` (over the supplied
+    /// `HighlightMutating`) when `modelContainer` is non-nil; otherwise the
+    /// view is returned unchanged (inert in a SwiftUI preview / test).
+    @ViewBuilder
+    func unifiedHighlightPopoverPresenterIfAvailable(
+        modelContainer: ModelContainer?,
+        bookFingerprintKey: String,
+        mutating: (any HighlightMutating)?,
+        theme: ReaderThemeV2,
+        chapter: String? = nil,
+        hostViewProvider: @escaping () -> UIView? = { nil }
+    ) -> some View {
+        if let modelContainer, let mutating {
+            self.unifiedHighlightPopoverPresenter(
+                viewModel: HighlightPopoverViewModel(
+                    persistence: PersistenceActor(modelContainer: modelContainer),
+                    bookFingerprintKey: bookFingerprintKey
+                ),
+                router: HighlightPopoverActionRouter(mutating: mutating),
+                theme: theme,
+                chapter: chapter,
+                hostViewProvider: hostViewProvider
+            )
+        } else {
+            self
+        }
+    }
 }
 #endif

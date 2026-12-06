@@ -91,6 +91,10 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             guard let tapEvent = Self.tapEvent(
                 forDecorationId: event.decoration.id, rect: event.rect, point: event.point
             ) else { return }
+            // Task 0014: belt-and-suspenders suppression while the async
+            // highlight lookup runs, so any concurrent `didTapAt` cannot turn
+            // the page or toggle chrome before the card mounts.
+            ReaderTapZoneRouter.armDismissGrace()
             NotificationCenter.default.post(
                 name: .readerHighlightTapped, object: tapEvent
             )

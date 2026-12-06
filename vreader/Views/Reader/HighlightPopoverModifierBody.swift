@@ -1,28 +1,12 @@
-// Purpose: Feature #64 WI-4 — `HighlightPopoverModifier` (the SwiftUI
-// `ViewModifier` driving the unified highlight-action popover) and its
-// container-side attach helpers.
-//
-// Lives alongside `HighlightPopoverModifier.swift` (the protocol + parse
-// helper + share types) — split so each file stays under the ~300-line
-// guideline. `HighlightPopoverModifier` here is the actual `ViewModifier`.
-//
-// Flow:
-//   .readerHighlightTapped  →  HighlightPopoverViewModel.handleTap  (async
-//        lookup, out-of-order-guarded)  →  publishes HighlightPopoverContent
-//   →  HighlightPopoverActionRouter.present  (takes over interaction state)
-//   →  routed to the anchored `HighlightPopoverPresenting` card (.card) or a
-//      SwiftUI `.sheet` (.sheet) per `HighlightPopoverPresenter.resolvedForm`.
-//
-// Two state holders, disjoint jobs: the view model owns the *lookup*; the
-// router owns the *interaction* (mode / draft / outcome routing). The modifier
-// bridges them and drives the anchored presenter's `presentCard` /
-// `updateCard` / `dismissCard`.
-//
-// Supersedes feature #55's `NotePreviewModifier` (deleted in WI-10).
+// Purpose: Feature #64 WI-4 / Task 0014 — `HighlightPopoverModifier`, the
+// SwiftUI `ViewModifier` driving the unified highlight-action popover. Bridges
+// `HighlightPopoverViewModel` (async lookup) and `HighlightPopoverActionRouter`
+// (interaction state), drives `HighlightPopoverPresenting` / `.sheet`, and
+// coordinates `ReaderTapZoneRouter.highlightPopoverVisible` + dismiss grace.
 //
 // @coordinates-with: HighlightPopoverModifier.swift, HighlightPopoverViewModel.swift,
 //   HighlightPopoverActionRouter.swift, HighlightActionCardView.swift,
-//   HighlightPopoverPresenter.swift, UIKitHighlightPopoverPresenter.swift (WI-5)
+//   HighlightPopoverPresenter.swift, ReaderTapZoneRouter.swift
 
 #if canImport(UIKit)
 import SwiftUI
@@ -120,7 +104,13 @@ struct HighlightPopoverModifier: ViewModifier {
                     )
                 }
             }
-            .onDisappear { pendingEditTask?.cancel(); pendingEditTask = nil }
+            .onDisappear {
+                pendingEditTask?.cancel(); pendingEditTask = nil
+                if router.isPresented || sheetContent != nil {
+                    ReaderTapZoneRouter.highlightPopoverVisible = false
+                    ReaderTapZoneRouter.dismissGraceDeadline = .distantPast
+                }
+            }
             .onChange(of: viewModel.presented) { _, newValue in
                 if let newValue {
                     // Feature #1121: open in `.editing` for an Edit-handoff
@@ -132,7 +122,6 @@ struct HighlightPopoverModifier: ViewModifier {
             }
             .onChange(of: router.content) { _, _ in routePresentation() }
             .onChange(of: router.mode) { _, _ in syncLiveCard() }
-            .onChange(of: router.noteDraft) { _, _ in syncLiveCard() }
             .onChange(of: router.pressedColor) { _, _ in syncLiveCard() }
             .sheet(item: $sheetContent, onDismiss: { sheetDidDismiss() }) { content in
                 HighlightActionCardView(
@@ -162,6 +151,10 @@ struct HighlightPopoverModifier: ViewModifier {
     /// dismissal completion so two modals never stack (R2-F7).
     private func routePresentation() {
         guard let content = router.content else {
+            // Task 0014: release highlight-card suppression with a short grace
+            // so the outside tap that dismissed the card cannot leak through
+            // to `didTapAt` and turn the page or toggle chrome.
+            releaseHighlightTapSuppression()
             tearDownSurfaces {
                 if let text = router.pendingShareText {
                     router.clearPendingShare()
@@ -170,6 +163,7 @@ struct HighlightPopoverModifier: ViewModifier {
             }
             return
         }
+        ReaderTapZoneRouter.highlightPopoverVisible = true
         let host = hostViewProvider()
         let lineCount = content.note?
             .components(separatedBy: .newlines).count ?? 0
@@ -262,6 +256,7 @@ struct HighlightPopoverModifier: ViewModifier {
             router.dismiss()
             viewModel.dismiss()
         }
+        releaseHighlightTapSuppression()
     }
 
     // MARK: - Action dispatch
@@ -278,74 +273,21 @@ struct HighlightPopoverModifier: ViewModifier {
     /// Tears down every popover surface and the view-model + router state.
     /// Used by plain-dismiss paths (× button, scrim tap, sheet drag-down).
     private func dismissEverything() {
+        releaseHighlightTapSuppression()
         sheetContent = nil
         pendingPostSheetDismiss = nil
         cardPresenter.dismissCard()
         router.dismiss()
         viewModel.dismiss()
     }
-}
 
-// MARK: - Attach helpers
-
-extension View {
-    /// Feature #64 WI-4 — attach the unified highlight-action popover to a
-    /// reader container. The modifier observes `.readerHighlightTapped`,
-    /// resolves the tapped highlight, and presents the anchored card or the
-    /// bottom sheet.
-    func unifiedHighlightPopoverPresenter(
-        viewModel: HighlightPopoverViewModel,
-        router: HighlightPopoverActionRouter,
-        cardPresenter: any HighlightPopoverPresenting = UIKitHighlightPopoverPresenter(),
-        theme: ReaderThemeV2,
-        chapter: String? = nil,
-        hostViewProvider: @escaping () -> UIView?
-    ) -> some View {
-        modifier(
-            HighlightPopoverModifier(
-                viewModel: viewModel,
-                router: router,
-                cardPresenter: cardPresenter,
-                theme: theme,
-                chapter: chapter,
-                hostViewProvider: hostViewProvider
-            )
-        )
-    }
-
-    /// Feature #64 WI-4 — container-friendly attach point. Builds the
-    /// `HighlightPopoverViewModel` (over the `PersistenceActor` `HighlightLookup`)
-    /// and the `HighlightPopoverActionRouter` (over the supplied
-    /// `HighlightMutating`) when `modelContainer` is non-nil; otherwise the
-    /// view is returned unchanged (inert in a SwiftUI preview / test).
-    ///
-    /// `mutating` is the format's highlight-mutation boundary — a
-    /// `HighlightCoordinator` for the `HighlightRenderer`-backed formats, the
-    /// Foliate mutator for AZW3/MOBI (WI-9). `hostViewProvider` defaults to
-    /// `{ nil }` — a container that passes `{ nil }` gets the bottom-sheet
-    /// form (`resolvedForm` degrades the card with no host).
-    @ViewBuilder
-    func unifiedHighlightPopoverPresenterIfAvailable(
-        modelContainer: ModelContainer?,
-        bookFingerprintKey: String,
-        mutating: (any HighlightMutating)?,
-        theme: ReaderThemeV2,
-        chapter: String? = nil,
-        hostViewProvider: @escaping () -> UIView? = { nil }
-    ) -> some View {
-        if let modelContainer, let mutating {
-            self.unifiedHighlightPopoverPresenter(
-                viewModel: HighlightPopoverViewModel(
-                    persistence: PersistenceActor(modelContainer: modelContainer),
-                    bookFingerprintKey: bookFingerprintKey
-                ),
-                router: HighlightPopoverActionRouter(mutating: mutating),
-                theme: theme,
-                chapter: chapter,
-                hostViewProvider: hostViewProvider
-            )
-        } else {
-            self
+    /// Drops `highlightPopoverVisible` and arms the one-shot grace window so
+    /// an outside tap that dismissed the popover cannot leak into page turns
+    /// or chrome toggles.
+    private func releaseHighlightTapSuppression() {
+        if ReaderTapZoneRouter.highlightPopoverVisible {
+            ReaderTapZoneRouter.highlightPopoverVisible = false
+            ReaderTapZoneRouter.armDismissGrace()
         }
     }
 }

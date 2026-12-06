@@ -50,7 +50,12 @@
         "Feature26TextToSpeechVerificationTests\/test_verify_feature_26_epub_start_pause_resume_stop_cycle()",
         "Feature55NotePreviewVerificationTests\/test_verify_feature_55_txt_tap_annotated_text_shows_note_preview()",
         "Feature55NotePreviewVerificationTests\/test_verify_feature_55_md_tap_annotated_text_shows_note_preview()",
-        "Feature55NotePreviewVerificationTests\/test_verify_feature_55_epub_tap_annotated_text_shows_note_preview()"
+        "Feature55NotePreviewVerificationTests\/test_verify_feature_55_epub_tap_annotated_text_shows_note_preview()",
+        "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_recolor_persistsAfterReopen()",
+        "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_removeHighlight_goneAfterReopen()",
+        "Task0014RemoveHighlightsNotesTests\/test_cardNote_addEditDeleteNote_highlightSurvivesReopen()",
+        "Task0014RemoveHighlightsNotesTests\/test_notesList_deleteRemovesNoteOnly()",
+        "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_leftCentreRightZones_noPageTurnNoChromeToggle()"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",

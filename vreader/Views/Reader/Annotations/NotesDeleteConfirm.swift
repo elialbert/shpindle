@@ -33,18 +33,42 @@ struct NotesDeleteConfirm: View {
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
-    private var isStandalone: Bool { kind == .standalone }
     private var danger: Color { NotesDeleteInk.danger(theme) }
+
+    private var titleText: String {
+        switch kind {
+        case .highlight:     return "Remove this highlight?"
+        case .highlightNote: return "Delete this note?"
+        case .standalone:    return "Delete this note?"
+        }
+    }
+
+    private var bodyText: String {
+        switch kind {
+        case .highlight:
+            return "The highlight and its note will be removed. Can't be undone."
+        case .highlightNote:
+            return "The highlight stays on the page. Can't be undone."
+        case .standalone:
+            return "The note comes off the chapter. Can't be undone."
+        }
+    }
+
+    private var confirmTitle: String {
+        switch kind {
+        case .highlight:     return "Remove"
+        case .highlightNote: return "Delete"
+        case .standalone:    return "Delete"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isStandalone ? "Delete this note?" : "Delete this highlight?")
+            Text(titleText)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(theme.inkColor))
                 .padding(.bottom, 2)
-            Text(isStandalone
-                 ? "The note comes off the chapter. Can't be undone."
-                 : "The color, the note, and the underline come off the page. Can't be undone.")
+            Text(bodyText)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Color(theme.subColor))
                 .fixedSize(horizontal: false, vertical: true)
@@ -74,7 +98,7 @@ struct NotesDeleteConfirm: View {
                                 .controlSize(.mini)
                                 .tint(.white)
                         }
-                        Text(isBusy ? "Deleting…" : "Delete")
+                        Text(isBusy ? "Deleting…" : confirmTitle)
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.white)
                     }

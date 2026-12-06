@@ -181,6 +181,7 @@ struct HighlightsSheet: View {
         let isActive = filter == activeFilter
         Button {
             activeFilter = filter
+            dismissRowState()
         } label: {
             HStack(spacing: 6) {
                 Text(filter.rawValue)
@@ -262,7 +263,7 @@ struct HighlightsSheet: View {
             onMore: { openMenu(for: item.id) },
             onEdit: { edit(item) },
             onCopy: { copy(item) },
-            onDelete: { beginDeleteConfirmation(for: item.id) },
+            onDelete: { requestDelete(item) },
             onRevealSwipe: { revealSwipe(for: item.id) },
             onDismiss: { dismissRowState() }
         ) {

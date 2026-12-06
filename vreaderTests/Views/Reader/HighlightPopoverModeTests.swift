@@ -16,12 +16,15 @@ struct HighlightPopoverModeTests {
         #expect(HighlightPopoverMode.reading != .editing)
         #expect(HighlightPopoverMode.editing != .confirmingDelete)
         #expect(HighlightPopoverMode.reading != .confirmingDelete)
+        #expect(HighlightPopoverMode.reading != .confirmingDeleteNote)
+        #expect(HighlightPopoverMode.confirmingDelete != .confirmingDeleteNote)
     }
 
     @Test func mode_sameCaseEquates() {
         #expect(HighlightPopoverMode.reading == .reading)
         #expect(HighlightPopoverMode.editing == .editing)
         #expect(HighlightPopoverMode.confirmingDelete == .confirmingDelete)
+        #expect(HighlightPopoverMode.confirmingDeleteNote == .confirmingDeleteNote)
     }
 
     @Test func form_casesAreDistinct() {

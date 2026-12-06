@@ -94,13 +94,58 @@ struct HighlightPopoverActionRouterTests {
         HighlightPopoverActionRouter(mutating: mutating)
     }
 
-    // MARK: Mode transitions
+    // MARK: Mode transitions & conditional confirm (Task 0014)
 
-    @Test func requestDelete_entersConfirmingDelete() async {
-        let router = makeRouter()
-        router.present(routerContent())
+    @Test func requestDelete_withNote_entersConfirmingDeleteWithoutDeleting() async {
+        let mutating = MutatingMock()
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: "keep this thought"))
         await router.route(.requestDelete)
         #expect(router.mode == .confirmingDelete)
+        #expect(mutating.deleteCalls.isEmpty)
+        #expect(router.isPresented)
+    }
+
+    @Test func requestDelete_withoutNote_deletesImmediatelyWithoutConfirm() async {
+        let mutating = MutatingMock()
+        let id = UUID()
+        mutating.deleteOutcome = .success(routerRecord(id: id))
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(id: id, note: nil))
+        await router.route(.requestDelete)
+        #expect(mutating.deleteCalls == [id])
+        #expect(!router.isPresented)
+    }
+
+    @Test func requestDelete_whitespaceOnlyNote_deletesImmediatelyWithoutConfirm() async {
+        let mutating = MutatingMock()
+        let id = UUID()
+        mutating.deleteOutcome = .success(routerRecord(id: id))
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(id: id, note: "   \n\t  "))
+        await router.route(.requestDelete)
+        #expect(mutating.deleteCalls == [id])
+        #expect(!router.isPresented)
+    }
+
+    @Test func requestDelete_withoutNote_failed_staysOpenInReading() async {
+        let mutating = MutatingMock()
+        mutating.deleteOutcome = .failed
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: nil))
+        await router.route(.requestDelete)
+        #expect(mutating.deleteCalls.count == 1)
+        #expect(router.isPresented)
+        #expect(router.mode == .reading)
+    }
+
+    @Test func requestDelete_withoutNote_notFound_dismisses() async {
+        let mutating = MutatingMock()
+        mutating.deleteOutcome = .notFound
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: nil))
+        await router.route(.requestDelete)
+        #expect(!router.isPresented)
     }
 
     @Test func cancelEdit_returnsToReading() async {
@@ -229,15 +274,16 @@ struct HighlightPopoverActionRouterTests {
         #expect(!router.isPresented)
     }
 
-    // MARK: confirmDelete
+    // MARK: confirmDelete (annotated highlight)
 
     @Test func confirmDelete_success_deletesAndDismisses() async {
         let mutating = MutatingMock()
         let id = UUID()
-        mutating.deleteOutcome = .success(routerRecord(id: id))
+        mutating.deleteOutcome = .success(routerRecord(id: id, note: "a note"))
         let router = makeRouter(mutating: mutating)
-        router.present(routerContent(id: id))
+        router.present(routerContent(id: id, note: "a note"))
         await router.route(.requestDelete)
+        #expect(router.mode == .confirmingDelete)
         await router.route(.confirmDelete)
         #expect(mutating.deleteCalls == [id])
         #expect(!router.isPresented)
@@ -249,7 +295,7 @@ struct HighlightPopoverActionRouterTests {
         let mutating = MutatingMock()
         mutating.deleteOutcome = .notFound
         let router = makeRouter(mutating: mutating)
-        router.present(routerContent())
+        router.present(routerContent(note: "a note"))
         await router.route(.requestDelete)
         await router.route(.confirmDelete)
         #expect(!router.isPresented)
@@ -261,12 +307,86 @@ struct HighlightPopoverActionRouterTests {
         let mutating = MutatingMock()
         mutating.deleteOutcome = .failed
         let router = makeRouter(mutating: mutating)
-        router.present(routerContent())
+        router.present(routerContent(note: "a note"))
         await router.route(.requestDelete)
         #expect(router.mode == .confirmingDelete)
         await router.route(.confirmDelete)
         #expect(router.isPresented)
         #expect(router.mode == .reading)
+    }
+
+    // MARK: deleteNote (Task 0014 — keeps highlight)
+
+    @Test func requestDeleteNote_withNote_entersConfirmingDeleteNote() async {
+        let mutating = MutatingMock()
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: "my note"))
+        await router.route(.requestDeleteNote)
+        #expect(router.mode == .confirmingDeleteNote)
+        #expect(mutating.updateNoteCalls.isEmpty)
+        #expect(mutating.deleteCalls.isEmpty)
+    }
+
+    @Test func requestDeleteNote_withoutNote_isNoOp() async {
+        let mutating = MutatingMock()
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: nil))
+        await router.route(.requestDeleteNote)
+        #expect(router.mode == .reading)
+        #expect(mutating.updateNoteCalls.isEmpty)
+    }
+
+    @Test func confirmDeleteNote_success_clearsNoteAndKeepsHighlight() async {
+        let mutating = MutatingMock()
+        let id = UUID()
+        mutating.noteOutcome = .success(routerRecord(id: id, note: nil, color: "yellow"))
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(id: id, note: "note to drop", color: "yellow"))
+        await router.route(.requestDeleteNote)
+        await router.route(.confirmDeleteNote)
+
+        #expect(mutating.updateNoteCalls.count == 1)
+        #expect(mutating.updateNoteCalls.first?.id == id)
+        #expect(mutating.updateNoteCalls.first?.note == nil)
+        #expect(mutating.deleteCalls.isEmpty)
+        #expect(router.isPresented)
+        #expect(router.content?.id == id)
+        #expect(router.content?.note == nil)
+        #expect(router.content?.isEmpty == true)
+        #expect(router.mode == .reading)
+    }
+
+    @Test func confirmDeleteNote_failed_staysOpenInReadingWithNoteIntact() async {
+        let mutating = MutatingMock()
+        mutating.noteOutcome = .failed
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: "keep me"))
+        await router.route(.requestDeleteNote)
+        await router.route(.confirmDeleteNote)
+        #expect(router.isPresented)
+        #expect(router.mode == .reading)
+        #expect(router.content?.note == "keep me")
+    }
+
+    @Test func confirmDeleteNote_notFound_dismisses() async {
+        let mutating = MutatingMock()
+        mutating.noteOutcome = .notFound
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: "gone"))
+        await router.route(.requestDeleteNote)
+        await router.route(.confirmDeleteNote)
+        #expect(!router.isPresented)
+    }
+
+    @Test func cancelEdit_fromConfirmingDeleteNote_returnsToReading() async {
+        let mutating = MutatingMock()
+        let router = makeRouter(mutating: mutating)
+        router.present(routerContent(note: "my note"))
+        await router.route(.requestDeleteNote)
+        #expect(router.mode == .confirmingDeleteNote)
+        await router.route(.cancelEdit)
+        #expect(router.mode == .reading)
+        #expect(mutating.updateNoteCalls.isEmpty)
     }
 
     // MARK: copy & share

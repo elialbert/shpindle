@@ -34,12 +34,17 @@ struct HighlightPopoverActionTests {
         #expect(HighlightPopoverAction.share == .share)
         #expect(HighlightPopoverAction.requestDelete == .requestDelete)
         #expect(HighlightPopoverAction.confirmDelete == .confirmDelete)
+        #expect(HighlightPopoverAction.requestDeleteNote == .requestDeleteNote)
+        #expect(HighlightPopoverAction.confirmDeleteNote == .confirmDeleteNote)
     }
 
     @Test func distinctCases_differ() {
         #expect(HighlightPopoverAction.beginEdit != .cancelEdit)
         #expect(HighlightPopoverAction.copy != .share)
         #expect(HighlightPopoverAction.requestDelete != .confirmDelete)
+        #expect(HighlightPopoverAction.requestDeleteNote != .confirmDeleteNote)
+        #expect(HighlightPopoverAction.requestDelete != .requestDeleteNote)
+        #expect(HighlightPopoverAction.confirmDelete != .confirmDeleteNote)
         #expect(HighlightPopoverAction.changeColor(.yellow) != .beginEdit)
         #expect(HighlightPopoverAction.saveNote("x") != .beginEdit)
     }

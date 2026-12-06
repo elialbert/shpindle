@@ -109,9 +109,20 @@ final class HighlightPopoverActionRouter {
         case let .saveNote(draft):
             await handleSaveNote(draft, current: current)
         case .requestDelete:
-            mode = .confirmingDelete
+            // Task 0014: confirm only when user-authored note text would be lost.
+            // A plain highlight without a note is removed immediately.
+            if current.isEmpty {
+                await handleConfirmDelete(current: current)
+            } else {
+                mode = .confirmingDelete
+            }
         case .confirmDelete:
             await handleConfirmDelete(current: current)
+        case .requestDeleteNote:
+            guard !current.isEmpty else { return }
+            mode = .confirmingDeleteNote
+        case .confirmDeleteNote:
+            await handleConfirmDeleteNote(current: current)
         case .copy:
             UIPasteboard.general.string = current.highlightedText
             dismiss()
@@ -175,6 +186,19 @@ final class HighlightPopoverActionRouter {
             // A genuine persistence failure keeps the popover (and the
             // highlight) — return to the reading mode out of the confirm
             // sub-state so the user can retry.
+            mode = .reading
+        }
+    }
+
+    private func handleConfirmDeleteNote(current: HighlightPopoverContent) async {
+        let outcome = await mutating.updateNote(highlightID: current.id, note: nil)
+        switch outcome {
+        case let .success(record):
+            refreshContent(from: record)
+            mode = .reading
+        case .notFound:
+            dismiss()
+        case .failed:
             mode = .reading
         }
     }

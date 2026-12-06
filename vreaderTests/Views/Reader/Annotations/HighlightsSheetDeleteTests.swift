@@ -99,26 +99,80 @@ struct HighlightsSheetDeleteTests {
         #expect(stored.isEmpty)
     }
 
-    // MARK: - Confirm gates the delete
+    // MARK: - Conditional confirm & Notes-filter policy (Task 0014)
 
-    @Test("The confirm strip phase precedes the delete — menu → confirm → deleting")
-    func confirmGatesDelete() {
-        let rowId = UUID()
-        // Tapping Delete in the menu moves to confirm (NOT straight to delete).
-        let confirming = NotesRowState.resting.openingMenu(for: rowId).confirmingDelete(for: rowId)
-        #expect(confirming.phase(for: rowId) == .confirming)
-        // Only confirming → deleting commits.
-        let deleting = confirming.deleting(rowId)
-        #expect(deleting.phase(for: rowId) == .deleting)
-        // Cancel from confirm returns to rest WITHOUT a delete.
-        #expect(confirming.dismissed() == .resting)
+    @Test("Conditional confirm: highlight without note skips confirm; with note or standalone confirms")
+    func conditionalConfirmPolicy() async throws {
+        let s = try await seed()
+        let (hVM, aVM) = await loadVMs(key: s.key, container: s.container)
+        let plainHighlight = try #require(hVM.highlights.first { $0.highlightId == s.highlightIds[0] })
+        let notedHighlight = try #require(hVM.highlights.first { $0.highlightId == s.highlightIds[1] })
+        let standalone = try #require(aVM.annotations.first { $0.annotationId == s.annotationId })
+
+        // Plain highlight (no note) never confirms in All or Highlights.
+        #expect(!HighlightsSheetDeletePolicy.requiresConfirmation(for: .highlight(plainHighlight), filter: .all))
+        #expect(!HighlightsSheetDeletePolicy.requiresConfirmation(for: .highlight(plainHighlight), filter: .highlights))
+
+        // Highlight WITH note always confirms (whether removing highlight or deleting note).
+        #expect(HighlightsSheetDeletePolicy.requiresConfirmation(for: .highlight(notedHighlight), filter: .all))
+        #expect(HighlightsSheetDeletePolicy.requiresConfirmation(for: .highlight(notedHighlight), filter: .highlights))
+        #expect(HighlightsSheetDeletePolicy.requiresConfirmation(for: .highlight(notedHighlight), filter: .notes))
+
+        // Standalone note always confirms.
+        #expect(HighlightsSheetDeletePolicy.requiresConfirmation(for: .standalone(standalone), filter: .all))
+        #expect(HighlightsSheetDeletePolicy.requiresConfirmation(for: .standalone(standalone), filter: .notes))
+
+        // Targets: Notes filter clears only the note on a highlight; Highlights/All remove the highlight.
+        #expect(HighlightsSheetDeletePolicy.target(for: .highlight(notedHighlight), filter: .notes) == .clearHighlightNote)
+        #expect(HighlightsSheetDeletePolicy.target(for: .highlight(notedHighlight), filter: .highlights) == .removeHighlight)
+        #expect(HighlightsSheetDeletePolicy.target(for: .highlight(notedHighlight), filter: .all) == .removeHighlight)
+        #expect(HighlightsSheetDeletePolicy.target(for: .standalone(standalone), filter: .notes) == .removeStandaloneAnnotation)
+    }
+
+    @Test("Notes filter delete removes only the note and keeps the highlight")
+    func notesFilterDeleteRemovesOnlyNoteAndKeepsHighlight() async throws {
+        let s = try await seed()
+        let sheet = makeSheet(key: s.key, container: s.container)
+        let notedId = s.highlightIds[1]
+
+        let result = await sheet.deleteInFilterForTesting(itemId: notedId, filter: .notes)
+
+        // Gone from the Notes stream...
+        #expect(!result.notesStream.contains { $0.id == notedId })
+        // ...but the highlight STILL exists in Highlights stream and persistence with nil note!
+        #expect(result.highlightsStream.contains { $0.id == notedId })
+        let persistence = PersistenceActor(modelContainer: s.container)
+        let stored = try await persistence.fetchHighlights(forBookWithKey: s.key)
+        let surviving = try #require(stored.first { $0.highlightId == notedId })
+        #expect(surviving.note == nil)
+        #expect(surviving.selectedText == "passage two")
+        #expect(stored.count == 2)
+    }
+
+    @Test("Highlights filter delete removes the entire highlight even when it has a note")
+    func highlightsFilterDeleteRemovesWholeHighlight() async throws {
+        let s = try await seed()
+        let sheet = makeSheet(key: s.key, container: s.container)
+        let notedId = s.highlightIds[1]
+
+        let result = await sheet.deleteInFilterForTesting(itemId: notedId, filter: .highlights)
+
+        #expect(!result.highlightsStream.contains { $0.id == notedId })
+        #expect(!result.notesStream.contains { $0.id == notedId })
+        let persistence = PersistenceActor(modelContainer: s.container)
+        let stored = try await persistence.fetchHighlights(forBookWithKey: s.key)
+        #expect(!stored.contains { $0.highlightId == notedId })
+        #expect(stored.count == 1)
     }
 
     // MARK: - Menu exposes Edit / Copy / Delete
 
-    @Test("The action menu builds with all three items for both kinds")
-    func actionMenuBuildsBothKinds() {
-        for kind in [NotesActionKind.highlight, .standalone] {
+    @Test("The action menu builds with all three items for all action kinds")
+    func actionMenuBuildsAllKinds() {
+        #expect(NotesActionKind.highlight.deleteLabel == "Remove highlight")
+        #expect(NotesActionKind.highlightNote.deleteLabel == "Delete note")
+        #expect(NotesActionKind.standalone.deleteLabel == "Delete note")
+        for kind in [NotesActionKind.highlight, .highlightNote, .standalone] {
             let menu = NotesActionMenu(
                 theme: .paper, kind: kind,
                 onEdit: {}, onCopy: {}, onDelete: {}

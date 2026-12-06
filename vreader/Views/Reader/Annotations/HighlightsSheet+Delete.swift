@@ -1,21 +1,12 @@
-// Purpose: Bug #249 / GH #1080 — `HighlightsSheet`'s delete + copy actions
-// and the per-row interaction handlers for the committed delete affordance
-// (`dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`).
+// Purpose: Bug #249 / Task 0014 — `HighlightsSheet`'s delete, copy, and edit
+// handlers for the per-row affordances (⋯ menu, swipe drawer, long-press
+// context menu, and inline confirm strip). Delete delegates target & confirm
+// decisions to `HighlightsSheetDeletePolicy`: plain highlights remove
+// immediately, annotated highlights / notes confirm, and the Notes filter
+// deletes only the note on a highlight while keeping the highlight.
 //
-// Split out of `HighlightsSheet.swift` to keep the main view file under the
-// ~300-line guideline (`.claude/rules/50-codebase-conventions.md` §9) — the
-// same `+Export` / `+Support` cross-file pattern.
-//
-// The delete routes through the already-loaded `HighlightListViewModel.
-// removeHighlight` / `AnnotationListViewModel.removeAnnotation` (the data
-// path the feature #62 WI-5 migration left intact); Copy mirrors the
-// in-reader popover's `.copy` semantics (`HighlightPopoverActionRouter` —
-// `UIPasteboard.general.string`). Edit is a navigate-to-passage handoff (the
-// sheet does not embed an editor — the design hands editing off to the
-// existing `HighlightActionCard` / note editor).
-//
-// @coordinates-with: HighlightsSheet.swift, NotesRowState.swift,
-//   NotesActionMenu.swift, HighlightListViewModel.swift,
+// @coordinates-with: HighlightsSheet.swift, HighlightsSheetDeletePolicy.swift,
+//   NotesRowState.swift, NotesActionMenu.swift, HighlightListViewModel.swift,
 //   AnnotationListViewModel.swift
 
 #if canImport(UIKit)
@@ -31,8 +22,18 @@ extension HighlightsSheet {
         rowState = rowState.openingMenu(for: rowId)
     }
 
-    /// Begin delete confirmation on `rowId` (from the menu's Delete item or
-    /// the swipe drawer's Delete cell). Shows the inline confirm strip.
+    /// Handles a Delete tap from the ⋯ menu, swipe drawer, or context menu.
+    /// Confirms only when user-authored note text would be lost; otherwise
+    /// deletes immediately (Task 0014).
+    func requestDelete(_ item: AnnotationStreamItem) {
+        if HighlightsSheetDeletePolicy.requiresConfirmation(for: item, filter: activeFilter) {
+            beginDeleteConfirmation(for: item.id)
+        } else {
+            Task { await confirmDelete(item) }
+        }
+    }
+
+    /// Begin delete confirmation on `rowId` (shows the inline confirm strip).
     func beginDeleteConfirmation(for rowId: UUID) {
         rowState = rowState.confirmingDelete(for: rowId)
     }
@@ -76,13 +77,17 @@ extension HighlightsSheet {
         await confirmDelete(item)
     }
 
-    /// Copy the row's text to the pasteboard (the menu's Copy item). A
-    /// highlight copies its quoted passage; a standalone note copies its
-    /// body — mirroring the in-reader popover's `.copy`.
+    /// Copy the row's text to the pasteboard. In the Notes filter a highlight
+    /// copies its note body; otherwise a highlight copies its quoted passage
+    /// and a standalone note copies its body.
     func copy(_ item: AnnotationStreamItem) {
         switch item {
         case .highlight(let record):
-            UIPasteboard.general.string = record.selectedText
+            if activeFilter == .notes, let note = record.note, !note.isEmpty {
+                UIPasteboard.general.string = note
+            } else {
+                UIPasteboard.general.string = record.selectedText
+            }
         case .standalone(let record):
             UIPasteboard.general.string = record.content
         }
@@ -125,29 +130,31 @@ extension HighlightsSheet {
 
     // MARK: - Delete plumbing
 
-    /// Runs the actual remove through the loaded view model. Returns whether
-    /// the VM reports success (its `errorMessage` stays nil). The VMs remove
-    /// the record from both `PersistenceActor` storage and their in-memory
-    /// array, and post the reader-sync notifications (`.readerHighlightRemoved`
-    /// + the Foliate JS-strip for `.epub`-anchored highlights).
+    /// Runs the policy-resolved delete through the loaded view model.
     private func performDelete(_ item: AnnotationStreamItem) async -> Bool {
-        switch item {
-        case .highlight(let record):
-            guard let vm = highlightVM else { return false }
+        switch HighlightsSheetDeletePolicy.target(for: item, filter: activeFilter) {
+        case .removeHighlight:
+            guard case .highlight(let record) = item, let vm = highlightVM else { return false }
             await vm.removeHighlight(highlightId: record.highlightId)
             return vm.errorMessage == nil
-        case .standalone(let record):
-            guard let vm = annotationVM else { return false }
+        case .clearHighlightNote:
+            guard case .highlight(let record) = item, let vm = highlightVM else { return false }
+            await vm.updateNote(highlightId: record.highlightId, note: nil)
+            return vm.errorMessage == nil
+        case .removeStandaloneAnnotation:
+            guard case .standalone(let record) = item, let vm = annotationVM else { return false }
             await vm.removeAnnotation(annotationId: record.annotationId)
             return vm.errorMessage == nil
         }
     }
 
-    /// Maps a stream item to its action kind for the menu / confirm copy.
+    /// Maps a stream item + active filter to its action kind for menu/confirm copy.
     func actionKind(for item: AnnotationStreamItem) -> NotesActionKind {
         switch item {
-        case .highlight:  return .highlight
-        case .standalone: return .standalone
+        case .highlight:
+            return activeFilter == .notes ? .highlightNote : .highlight
+        case .standalone:
+            return .standalone
         }
     }
 
@@ -241,11 +248,12 @@ extension HighlightsSheet {
                 onConfirm: { Task { await confirmDelete(item) } }
             )
         case .error:
+            let kind = actionKind(for: item)
             NotesRowError(
                 theme: theme,
-                message: actionKind(for: item) == .standalone
-                    ? "Couldn't delete the note. Tap retry."
-                    : "Couldn't delete. Tap retry.",
+                message: kind == .highlight
+                    ? "Couldn't remove highlight. Tap retry."
+                    : "Couldn't delete the note. Tap retry.",
                 onRetry: { Task { await retryDelete(item) } },
                 onUndo: { dismissRowState() }
             )
@@ -266,63 +274,4 @@ extension HighlightsSheet {
         }
     }
 }
-
-// MARK: - Testing hooks
-
-#if DEBUG
-extension HighlightsSheet {
-
-    /// Loads the view models, deletes the highlight through the real
-    /// `removeHighlight` path, and returns the resulting stream (newest-first
-    /// All filter) — for the bug-249 delete-effect test. Mirrors the
-    /// `loadStreamForTesting` hook: returns the value rather than mutating
-    /// `@State` (which is not observable outside a render tree).
-    func deleteHighlightForTesting(highlightId: UUID) async -> [AnnotationStreamItem] {
-        let (hVM, aVM) = await loadVMsForTesting()
-        await hVM.removeHighlight(highlightId: highlightId)
-        return AnnotationStreamBuilder.stream(
-            highlights: hVM.highlights, annotations: aVM.annotations, filter: .all
-        )
-    }
-
-    /// As `deleteHighlightForTesting`, for a standalone annotation.
-    func deleteAnnotationForTesting(annotationId: UUID) async -> [AnnotationStreamItem] {
-        let (hVM, aVM) = await loadVMsForTesting()
-        await aVM.removeAnnotation(annotationId: annotationId)
-        return AnnotationStreamBuilder.stream(
-            highlights: hVM.highlights, annotations: aVM.annotations, filter: .all
-        )
-    }
-
-    /// Loads the VMs, copies the highlight's quote to the pasteboard.
-    func copyHighlightForTesting(highlightId: UUID) async {
-        let (hVM, _) = await loadVMsForTesting()
-        guard let record = hVM.highlights.first(where: { $0.highlightId == highlightId }) else { return }
-        copy(.highlight(record))
-    }
-
-    /// Loads the VMs, copies the standalone note's body to the pasteboard.
-    func copyAnnotationForTesting(annotationId: UUID) async {
-        let (_, aVM) = await loadVMsForTesting()
-        guard let record = aVM.annotations.first(where: { $0.annotationId == annotationId }) else { return }
-        copy(.standalone(record))
-    }
-
-    /// Builds + loads a fresh pair of VMs over the sheet's container — the
-    /// shared setup for the delete/copy hooks.
-    private func loadVMsForTesting() async -> (HighlightListViewModel, AnnotationListViewModel) {
-        let persistence = PersistenceActor(modelContainer: modelContainer)
-        let hVM = HighlightListViewModel(
-            bookFingerprintKey: bookFingerprintKey,
-            store: persistence, totalTextLengthUTF16: nil
-        )
-        let aVM = AnnotationListViewModel(
-            bookFingerprintKey: bookFingerprintKey, store: persistence
-        )
-        await hVM.loadHighlights()
-        await aVM.loadAnnotations()
-        return (hVM, aVM)
-    }
-}
-#endif
 #endif

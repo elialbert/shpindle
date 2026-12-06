@@ -18,8 +18,10 @@
 // - `.changeColor` carries `NamedHighlightColor` so the routing handler sees
 //   the chosen color directly without re-decoding the raw storage string.
 // - `requestDelete` and `confirmDelete` are distinct: `requestDelete` enters
-//   the `confirmingDelete` mode (showing the inline confirm sub-state),
-//   `confirmDelete` is the user's confirmation that actually deletes.
+//   the `confirmingDelete` mode when the highlight has a note (text would be
+//   lost), or removes immediately when it has no note; `confirmDelete` commits
+//   removal. `requestDeleteNote` / `confirmDeleteNote` delete only the note
+//   while keeping the highlight.
 //
 // @coordinates-with: NamedHighlightColor.swift, HighlightActionCardView.swift,
 //   HighlightPopoverModifier.swift
@@ -42,8 +44,13 @@ enum HighlightPopoverAction: Equatable, Sendable {
     case copy
     /// User tapped Share — open the system share sheet.
     case share
-    /// User tapped Delete — enter the `confirmingDelete` sub-state.
+    /// User tapped Remove highlight — confirms if the highlight carries a note,
+    /// otherwise removes immediately.
     case requestDelete
-    /// User confirmed deletion in the confirm sub-state — actually delete.
+    /// User confirmed highlight removal in the confirm sub-state.
     case confirmDelete
+    /// User tapped Delete note — enters `confirmingDeleteNote` (note text would be lost).
+    case requestDeleteNote
+    /// User confirmed note deletion — clears the note while keeping the highlight.
+    case confirmDeleteNote
 }
