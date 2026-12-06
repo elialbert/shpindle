@@ -1,9 +1,9 @@
 ---
 id: 0008
 title: Library and app chrome follow the reader's theme
-owner: unassigned
+owner: codex
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0008-library-theme
 ---
 
 # 0008 — Library and app chrome follow the reader's theme
