@@ -49,14 +49,20 @@ import Foundation
         #expect(r.top == 70 && r.bottom == 80)
     }
 
-    @Test(arguments: [true, false], [0.0, 21, 34, 59, 80])
-    func readoutStaysInsideBottomMargin(compact: Bool, safe: Double) {
+    @Test(arguments: [true, false], [0.0, 21, 34, 59, 62, 80, 100])
+    func readoutStaysAboveHomeIndicator(compact: Bool, safe: Double) {
         let i = ReaderMarginInfo.contentInsets(isCompactHeight: compact, safeTop: safe, safeBottom: safe)
         let pad = ReaderMarginInfo.readoutBottomPadding(contentBottom: i.bottom, safeBottom: safe)
+        #expect(pad >= safe)
         #expect(pad >= 0)
-        #expect(pad + ReaderMarginInfo.labelHeight <= i.bottom)
-        // Label bottom clears the home indicator whenever the margin allows.
-        #expect(pad >= min(safe, i.bottom - ReaderMarginInfo.labelHeight))
+        // Inside the margin whenever the margin has room for the label above the safe area.
+        if i.bottom - safe >= ReaderMarginInfo.labelHeight {
+            #expect(pad + ReaderMarginInfo.labelHeight <= i.bottom)
+        }
+    }
+
+    @Test func readoutPaddingWhenMarginEqualsSafeArea() {
+        #expect(ReaderMarginInfo.readoutBottomPadding(contentBottom: 34, safeBottom: 34) == 34)
     }
 
     @Test func readoutTextJoinsClockAndPercent() {
@@ -82,8 +88,43 @@ import Foundation
 
     @Test func lineFitNeverExceedsHalfALine() {
         for h in stride(from: 600.0, to: 900.0, by: 1.7) {
-            let e = ReaderMarginInfo.lineFitExtra(viewportHeight: h, pitch: 21.3)
-            #expect(e >= 0 && e <= 21.3 / 2 + 0.5)
+            let e = ReaderMarginInfo.lineFitExtra(viewportHeight: h, pitch: 21.3, scale: 3)
+            #expect(e >= 0 && e <= 21.3 / 2)
         }
+    }
+
+    @Test func lineFitNeverLosesALineOnFractionalRemainder() {
+        // 741.8 / 21 -> 35 lines (735), remainder 6.8; old rounding gave 7 and lost a line.
+        for scale in [1.0, 2.0, 3.0] {
+            let e = ReaderMarginInfo.lineFitExtra(viewportHeight: 741.8, pitch: 21, scale: scale)
+            #expect(741.8 - 2 * e >= 735)
+            #expect(e == (6.8 / 2 * scale).rounded(.down) / scale)
+        }
+        for h in stride(from: 300.0, to: 1000.0, by: 0.37) {
+            let e = ReaderMarginInfo.lineFitExtra(viewportHeight: h, pitch: 21, scale: 3)
+            let lines = (h / 21).rounded(.down)
+            #expect(h - 2 * e >= lines * 21 - 1e-9)
+        }
+    }
+
+    @Test func pitchFallsBackToFontSizeThenNil() {
+        #expect(ReaderMarginInfo.resolvedPitch(lineHeight: 24, fontSize: 16) == 24)
+        #expect(ReaderMarginInfo.resolvedPitch(lineHeight: nil, fontSize: 20) == 24)
+        #expect(ReaderMarginInfo.resolvedPitch(lineHeight: .nan, fontSize: 10) == 12)
+        #expect(ReaderMarginInfo.resolvedPitch(lineHeight: 0, fontSize: 10) == 12)
+        #expect(ReaderMarginInfo.resolvedPitch(lineHeight: nil, fontSize: nil) == nil)
+        #expect(ReaderMarginInfo.resolvedPitch(lineHeight: -1, fontSize: .infinity) == nil)
+    }
+
+    @Test func decodeMeasurement() {
+        let ok = ReaderMarginInfo.decodeLineFitMeasurement([21.0, 16.0, 700.0] as [Any])
+        #expect(ok?.pitch == 21 && ok?.height == 700)
+        let normal = ReaderMarginInfo.decodeLineFitMeasurement([NSNull(), 20.0, 700.0] as [Any])
+        #expect(normal?.pitch == 24)
+        #expect(ReaderMarginInfo.decodeLineFitMeasurement([NSNull(), NSNull(), 700.0] as [Any]) == nil)
+        #expect(ReaderMarginInfo.decodeLineFitMeasurement([21.0, 16.0, 0.0] as [Any]) == nil)
+        #expect(ReaderMarginInfo.decodeLineFitMeasurement([21.0, 16.0] as [Any]) == nil)
+        #expect(ReaderMarginInfo.decodeLineFitMeasurement(nil) == nil)
+        #expect(ReaderMarginInfo.decodeLineFitMeasurement("x") == nil)
     }
 }

@@ -43,6 +43,11 @@ final class ReadiumReaderCoordinator: NSObject {
     /// whole number of lines (see `+LineFit`).
     var lineFitExtra: CGFloat = 0
     var rotationObserver: NSObjectProtocol?
+    /// Bumped whenever a pending measurement must be discarded (new refit,
+    /// inset applied, detach).
+    var lineFitGeneration = 0
+    var lineFitTask: Task<Void, Never>?
+    var lastFitPreferences: EPUBPreferences?
 
     /// Feature #54 Phase D-1: the enabled content-replacement rules for this
     /// book (set by the representable; mutate via `setReplacementRules` for live
@@ -143,6 +148,7 @@ final class ReadiumReaderCoordinator: NSObject {
     /// and drops the navigator delegate + ref so no stale delegate callback
     /// fires after the host leaves the hierarchy.
     func detach() {
+        resetLineFit()
         if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
         rotationObserver = nil
         #if DEBUG

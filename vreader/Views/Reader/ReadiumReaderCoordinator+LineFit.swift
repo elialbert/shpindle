@@ -2,6 +2,8 @@
 // fills whole lines, so the leftover (< 1 line) lands under the last line.
 // We measure the body line pitch + page height, then add half the leftover to
 // the top and bottom insets so the text block is a whole number of lines.
+// Measurements are generation-tokened: a result is applied only if nothing
+// changed (refit, applied inset, detach, navigator) since it started.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReaderMarginInfo.swift
 
@@ -22,24 +24,66 @@ extension ReadiumReaderCoordinator {
             bottom: base.bottom + lineFitExtra, right: safe.right)
     }
 
+    /// Paragraph, else body; line-height may be null ("normal") so font size
+    /// is reported for the 1.2x fallback. Never throws.
+    private static let lineFitScript = """
+    (function(){try{var e=document.querySelector('p')||document.body;
+    if(!e){return null;}var cs=getComputedStyle(e);
+    var lh=parseFloat(cs.lineHeight),fs=parseFloat(cs.fontSize);
+    return [isFinite(lh)?lh:null,isFinite(fs)?fs:null,window.innerHeight];}catch(x){return null;}})()
+    """
+
     /// Measure the visible spread and, if the leftover changed, re-inset.
-    func refitLines() {
+    /// `delay` waits for repagination (rotation, font change) first.
+    func refitLines(delay: UInt64 = 0) {
         guard let navigator = boundNavigator else { return }
-        let script = """
-        (function(){var e=document.querySelector('p')||document.body;
-        return [parseFloat(getComputedStyle(e).lineHeight), window.innerHeight];})()
-        """
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard case let .success(value) = await navigator.evaluateJavaScript(script),
-                  let pair = value as? [Double], pair.count == 2 else { return }
-            let height = CGFloat(pair[1]) + 2 * self.lineFitExtra
-            let extra = ReaderMarginInfo.lineFitExtra(viewportHeight: height, pitch: CGFloat(pair[0]))
-            guard abs(extra - self.lineFitExtra) >= 0.5 else { return }
-            self.lineFitExtra = extra
-            // Spread views re-read the delegate inset when their safe area changes.
-            navigator.additionalSafeAreaInsets = UIEdgeInsets(top: extra, left: 0, bottom: extra, right: 0)
+        lineFitTask?.cancel()
+        lineFitGeneration += 1
+        let generation = lineFitGeneration
+        let extraAtStart = lineFitExtra
+        lineFitTask = Task { @MainActor [weak self, weak navigator] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            guard let navigator, !Task.isCancelled, self?.lineFitGeneration == generation else { return }
+            let result = await navigator.evaluateJavaScript(Self.lineFitScript)
+            guard let self, !Task.isCancelled, self.lineFitGeneration == generation,
+                  self.boundNavigator === navigator else { return }
+            guard case let .success(value) = result,
+                  let m = ReaderMarginInfo.decodeLineFitMeasurement(value) else {
+                self.applyLineFit(0, to: navigator)  // unusable: clear the previous fit
+                return
+            }
+            // innerHeight was measured under `extraAtStart`; add it back.
+            let extra = ReaderMarginInfo.lineFitExtra(
+                viewportHeight: m.height + 2 * extraAtStart, pitch: m.pitch,
+                scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
+            guard abs(extra - extraAtStart) >= 0.5 else { return }
+            self.applyLineFit(extra, to: navigator)
         }
+    }
+
+    private func applyLineFit(_ extra: CGFloat, to navigator: EPUBNavigatorViewController) {
+        guard extra != lineFitExtra else { return }
+        lineFitGeneration += 1  // drop any measurement taken under the old inset
+        lineFitExtra = extra
+        // Spread views re-read the delegate inset when their safe area changes.
+        navigator.additionalSafeAreaInsets = UIEdgeInsets(top: extra, left: 0, bottom: extra, right: 0)
+    }
+
+    /// Teardown: cancel pending work and give the insets back.
+    func resetLineFit() {
+        lineFitTask?.cancel()
+        lineFitTask = nil
+        lineFitGeneration += 1
+        lineFitExtra = 0
+        lastFitPreferences = nil
+        boundNavigator?.additionalSafeAreaInsets = .zero
+    }
+
+    /// Called on every representable update; refits only when preferences differ.
+    func preferencesChanged(_ preferences: EPUBPreferences) {
+        defer { lastFitPreferences = preferences }
+        guard let last = lastFitPreferences, last != preferences else { return }
+        refitLines(delay: 600_000_000)
     }
 
     func observeRotationForLineFit() {
@@ -47,10 +91,7 @@ extension ReadiumReaderCoordinator {
         rotationObserver = NotificationCenter.default.addObserver(
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                self?.refitLines()
-            }
+            Task { @MainActor [weak self] in self?.refitLines(delay: 600_000_000) }
         }
     }
 }
