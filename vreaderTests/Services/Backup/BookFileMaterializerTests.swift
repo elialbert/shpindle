@@ -9,6 +9,7 @@
 
 import Testing
 import Foundation
+import os
 import CryptoKit
 @testable import vreader
 
@@ -17,12 +18,13 @@ struct BookFileMaterializerTests {
 
     // MARK: - Stub blob reader
 
-    /// Collects progress callbacks from the @Sendable closure into an array.
-    /// Actor-isolated because the materializer's progress callback is @Sendable
-    /// and may fire from any context.
-    actor ProgressCollector {
-        private(set) var values: [Double] = []
-        func record(_ value: Double) { values.append(value) }
+    /// Collects progress callbacks synchronously, in call order. Lock-guarded
+    /// because the materializer's progress callback is @Sendable, so a plain
+    /// array can't be captured.
+    final class ProgressCollector: Sendable {
+        private let storage = OSAllocatedUnfairLock<[Double]>(initialState: [])
+        var values: [Double] { storage.withLock { $0 } }
+        func record(_ value: Double) { storage.withLock { $0.append(value) } }
     }
 
     actor StubBlobReader: BackupBlobReading {
@@ -126,13 +128,10 @@ struct BookFileMaterializerTests {
         let (materializer, _, _, _, _) = try await Self.makeRig()
         let collector = ProgressCollector()
         let results = await materializer.materialize([]) { value in
-            Task { await collector.record(value) }
+            collector.record(value)
         }
-        // Drain the inflight Tasks before reading.
-        await Task.yield()
-        await Task.yield()
         #expect(results.isEmpty)
-        let updates = await collector.values
+        let updates = collector.values
         #expect(updates.contains(0.0))
         #expect(updates.contains(1.0))
     }
@@ -527,17 +526,10 @@ struct BookFileMaterializerTests {
         }
         let collector = ProgressCollector()
         let results = await materializer.materialize(entries) { value in
-            Task { await collector.record(value) }
-        }
-        // Drain inflight Task.appends: poll (bounded) until the final update
-        // lands. A fixed number of yields is flaky on a loaded machine.
-        let deadline = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < deadline {
-            if await collector.values.contains(1.0) { break }
-            await Task.yield()
+            collector.record(value)
         }
         #expect(results.count == 3)
-        let updates = await collector.values
+        let updates = collector.values
         #expect(updates.first == 0.0)
         #expect(updates.last == 1.0)
         // Monotonic non-decreasing.
