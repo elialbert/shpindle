@@ -131,9 +131,7 @@ struct BookFileMaterializerTests {
             collector.record(value)
         }
         #expect(results.isEmpty)
-        let updates = collector.values
-        #expect(updates.contains(0.0))
-        #expect(updates.contains(1.0))
+        #expect(collector.values == [0.0, 1.0])
     }
 
     // MARK: - Happy path: fresh download
@@ -529,12 +527,7 @@ struct BookFileMaterializerTests {
             collector.record(value)
         }
         #expect(results.count == 3)
-        let updates = collector.values
-        #expect(updates.first == 0.0)
-        #expect(updates.last == 1.0)
-        // Monotonic non-decreasing.
-        for i in 1..<updates.count {
-            #expect(updates[i] >= updates[i - 1])
-        }
+        // Exact sequence: one start tick, one tick per entry, in order.
+        #expect(collector.values == [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0])
     }
 }

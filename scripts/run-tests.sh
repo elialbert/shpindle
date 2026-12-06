@@ -92,12 +92,26 @@ if [ -z "$UDID" ]; then
     set +m
     wait "$pid"
     boot_rc=$?
+    booted_now=""
+    if [ "$boot_rc" -ne 0 ]; then
+      # A concurrent run may have booted it first; that is not a failure.
+      # Bounded too (15 s): a hung simctl query must not hang the wrapper.
+      q="$(mktemp -t run-tests-boot.XXXXXX)"
+      xcrun simctl list devices booted >"$q" 2>/dev/null </dev/null &
+      qp=$!
+      ( sleep 15; kill -9 "$qp" ) >/dev/null 2>&1 &
+      qw=$!
+      wait "$qp" 2>/dev/null
+      kill "$qw" 2>/dev/null
+      wait "$qw" 2>/dev/null
+      grep -q "$UDID" "$q" && booted_now=1
+      rm -f "$q"
+    fi
     kill_groups
     wait "$wd" 2>/dev/null
     pid=""
     wd=""
-    # A concurrent run may have booted it first; that is not a failure.
-    if [ "$boot_rc" -ne 0 ] && ! xcrun simctl list devices booted 2>/dev/null | grep -q "$UDID"; then
+    if [ "$boot_rc" -ne 0 ] && [ -z "$booted_now" ]; then
       echo "RUN-TESTS RESULT: BOOT_FAILED (simctl boot $UDID exit $boot_rc)"
       exit 2
     fi
