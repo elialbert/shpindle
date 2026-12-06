@@ -1,5 +1,5 @@
 // Purpose: Task 0007 — small low-contrast readouts (time, percent read) drawn in
-// the top/bottom margins while the reader is full screen (chrome hidden).
+// the bottom margin while the reader is full screen (chrome hidden).
 // Formatting is pure/static for unit tests; the clock ticks once a minute.
 //
 // @coordinates-with: ReadiumEPUBHost.swift, ReaderSettingsStore.swift
@@ -40,19 +40,36 @@ extension ReaderMarginInfo {
         return (max(safeTop, base), max(safeBottom, base))
     }
 
-    /// Padding that seats the clock inside the top margin (label's bottom edge
-    /// `labelGap` above the text block, never above the screen edge).
-    static func clockTopPadding(contentTop: CGFloat) -> CGFloat {
-        max(0, contentTop - labelHeight - labelGap)
+    /// Padding that seats the bottom readout inside the bottom margin, centred
+    /// between the text block's bottom edge and the screen edge, and never
+    /// below the home-indicator safe area (the label's bottom edge stays at or
+    /// above `safeBottom`).
+    static func readoutBottomPadding(contentBottom: CGFloat, safeBottom: CGFloat) -> CGFloat {
+        let centred = (contentBottom - labelHeight) / 2
+        return max(0, max(centred, min(safeBottom, contentBottom - labelHeight)))
     }
 
-    /// Padding that seats the percent inside the bottom margin, just below the text block.
-    static func percentBottomPadding(contentBottom: CGFloat) -> CGFloat {
-        max(0, contentBottom - labelHeight - labelGap)
+    /// Per-side extra inset (pt) that makes the text block's height a whole
+    /// number of lines. `viewportHeight` is the page height at the base insets,
+    /// `pitch` the body line pitch. Whole-line pagination otherwise leaves the
+    /// remainder (up to one line) under the last line, so the bottom margin
+    /// reads larger than the top; splitting it between top and bottom evens
+    /// them out. 0 when the inputs are unusable.
+    static func lineFitExtra(viewportHeight: CGFloat, pitch: CGFloat) -> CGFloat {
+        guard pitch.isFinite, viewportHeight.isFinite, pitch >= 8, viewportHeight > pitch else { return 0 }
+        let remainder = viewportHeight.truncatingRemainder(dividingBy: pitch)
+        return remainder.rounded() / 2
+    }
+
+    /// "9:41 AM · 43%", or whichever parts are enabled; nil when neither is.
+    static func readoutText(clock: String?, percent: String?) -> String? {
+        let parts = [clock, percent].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
-/// Top (time) and bottom (percent) margin labels, themed with `subColor`.
+/// Bottom-margin readout ("9:41 AM · 43%"), themed with `subColor`. Nothing is
+/// drawn in the top margin.
 struct ReaderMarginInfoOverlay: View {
     let theme: ReaderThemeV2
     let progress: Double
@@ -67,33 +84,29 @@ struct ReaderMarginInfoOverlay: View {
             isCompactHeight: verticalSizeClass == .compact,
             safeTop: safe.top, safeBottom: safe.bottom)
         return VStack {
-            if showClock { clock }
             Spacer()
-            if showPercent { percent }
+            readout
         }
         // Same margin geometry as the Readium navigator (see `contentInsets`), so
-        // the labels sit in the margins and never over text in any orientation.
-        .padding(.top, ReaderMarginInfo.clockTopPadding(contentTop: insets.top))
-        .padding(.bottom, ReaderMarginInfo.percentBottomPadding(contentBottom: insets.bottom))
+        // the label sits in the bottom margin and never over text in any orientation.
+        .padding(.bottom, ReaderMarginInfo.readoutBottomPadding(
+            contentBottom: insets.bottom, safeBottom: safe.bottom))
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private var clock: some View {
+    private var readout: some View {
         TimelineView(.everyMinute) { context in
-            label(ReaderMarginInfo.timeText(context.date), id: "marginInfoClock")
+            let text = ReaderMarginInfo.readoutText(
+                clock: showClock ? ReaderMarginInfo.timeText(context.date) : nil,
+                percent: showPercent ? ReaderMarginInfo.percentText(progress) : nil)
+            if let text {
+                Text(text)
+                    .font(.system(size: 11, weight: .regular).monospacedDigit())
+                    .foregroundStyle(Color(theme.subColor))
+                    .accessibilityIdentifier("marginInfoReadout")
+            }
         }
-    }
-
-    private var percent: some View {
-        label(ReaderMarginInfo.percentText(progress), id: "marginInfoPercent")
-    }
-
-    private func label(_ text: String, id: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .regular).monospacedDigit())
-            .foregroundStyle(Color(theme.subColor))
-            .accessibilityIdentifier(id)
     }
 }

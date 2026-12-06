@@ -73,16 +73,14 @@ struct ReaderBottomChrome: View {
             Spacer(minLength: 0)
             linkHistoryControls
 
-            VStack(spacing: 14) {
+            VStack(spacing: 8) {
                 scrubberSection
                 toolbar
             }
-            .padding(.top, 14)
-            // Design baseline is 28pt (`vreader-reader.jsx` paddingBottom).
-            // On home-indicator devices the real inset (~34) is larger and
-            // wins; on zero-inset layouts we keep the 28pt design baseline
-            // rather than collapsing to a too-low value.
-            .padding(.bottom, max(ReaderSafeAreaResolver.windowSafeAreaBottom, 28))
+            .padding(.top, 10)
+            // The bar already sits above the home-indicator safe area (its
+            // background extends under it), so only a small gap is needed.
+            .padding(.bottom, 4)
             .background(chromeBackground)
             .overlay(alignment: .top) {
                 Color(theme.ruleColor).frame(height: 0.5)
@@ -196,15 +194,16 @@ struct ReaderBottomChrome: View {
         return Button {
             NotificationCenter.default.post(name: Self.notification(for: button), object: nil)
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 Image(systemName: Self.symbol(for: button))
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(iconColor)
                 Text(Self.label(for: button))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(labelColor)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
+            .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier(button.accessibilityIdentifier)

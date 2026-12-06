@@ -39,6 +39,11 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Default `false` keeps the opaque theme-color path unchanged.
     var transparentBackground = false
 
+    /// Task 0007: per-side extra top/bottom inset that makes the text block a
+    /// whole number of lines (see `+LineFit`).
+    var lineFitExtra: CGFloat = 0
+    var rotationObserver: NSObjectProtocol?
+
     /// Feature #54 Phase D-1: the enabled content-replacement rules for this
     /// book (set by the representable; mutate via `setReplacementRules` for live
     /// changes). Applied CFI-safely to each rendered spine's text nodes by the
@@ -109,6 +114,7 @@ final class ReadiumReaderCoordinator: NSObject {
 
     func attach(navigator: EPUBNavigatorViewController) {
         self.boundNavigator = navigator
+        observeRotationForLineFit()
         installPageTurnPan(on: navigator.view)
         // WI-9a: bind the host's nav sink to this coordinator's nav methods so
         // the host's `.readerNextPage` / `.readerPreviousPage` /
@@ -137,6 +143,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// and drops the navigator delegate + ref so no stale delegate callback
     /// fires after the host leaves the hierarchy.
     func detach() {
+        if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
+        rotationObserver = nil
         #if DEBUG
         DebugReaderRegistry.shared.clearActiveReadiumNavigator(
             for: fingerprintKey, token: readerToken
@@ -228,6 +236,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // the same origin (the self-gating applier alone would honor the stale
         // value). Idempotent + cheap; the `+Transparency` extension owns it.
         syncTransparentState()
+        refitLines()
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()

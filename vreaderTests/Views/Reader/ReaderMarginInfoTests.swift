@@ -49,12 +49,41 @@ import Foundation
         #expect(r.top == 70 && r.bottom == 80)
     }
 
-    @Test(arguments: [true, false], [0.0, 21, 59, 80])
-    func labelsStayInsideMargins(compact: Bool, safe: Double) {
+    @Test(arguments: [true, false], [0.0, 21, 34, 59, 80])
+    func readoutStaysInsideBottomMargin(compact: Bool, safe: Double) {
         let i = ReaderMarginInfo.contentInsets(isCompactHeight: compact, safeTop: safe, safeBottom: safe)
-        let top = ReaderMarginInfo.clockTopPadding(contentTop: i.top)
-        let bottom = ReaderMarginInfo.percentBottomPadding(contentBottom: i.bottom)
-        #expect(top >= 0 && top + ReaderMarginInfo.labelHeight <= i.top)
-        #expect(bottom >= 0 && bottom + ReaderMarginInfo.labelHeight <= i.bottom)
+        let pad = ReaderMarginInfo.readoutBottomPadding(contentBottom: i.bottom, safeBottom: safe)
+        #expect(pad >= 0)
+        #expect(pad + ReaderMarginInfo.labelHeight <= i.bottom)
+        // Label bottom clears the home indicator whenever the margin allows.
+        #expect(pad >= min(safe, i.bottom - ReaderMarginInfo.labelHeight))
+    }
+
+    @Test func readoutTextJoinsClockAndPercent() {
+        #expect(ReaderMarginInfo.readoutText(clock: "9:41 AM", percent: "43%") == "9:41 AM \u{B7} 43%")
+        #expect(ReaderMarginInfo.readoutText(clock: "9:41 AM", percent: nil) == "9:41 AM")
+        #expect(ReaderMarginInfo.readoutText(clock: nil, percent: "43%") == "43%")
+        #expect(ReaderMarginInfo.readoutText(clock: nil, percent: nil) == nil)
+    }
+
+    @Test func lineFitSplitsTheLeftoverLine() {
+        // 742pt page, 21pt pitch: 35 lines = 735, leftover 7 -> 3.5 per side.
+        let e = ReaderMarginInfo.lineFitExtra(viewportHeight: 742, pitch: 21)
+        #expect(e == 3.5)
+        #expect((742 - 2 * e).truncatingRemainder(dividingBy: 21) == 0)
+    }
+
+    @Test func lineFitIsZeroWhenAlreadyWholeOrUnusable() {
+        #expect(ReaderMarginInfo.lineFitExtra(viewportHeight: 735, pitch: 21) == 0)
+        #expect(ReaderMarginInfo.lineFitExtra(viewportHeight: 735, pitch: .nan) == 0)
+        #expect(ReaderMarginInfo.lineFitExtra(viewportHeight: 735, pitch: 0) == 0)
+        #expect(ReaderMarginInfo.lineFitExtra(viewportHeight: 10, pitch: 21) == 0)
+    }
+
+    @Test func lineFitNeverExceedsHalfALine() {
+        for h in stride(from: 600.0, to: 900.0, by: 1.7) {
+            let e = ReaderMarginInfo.lineFitExtra(viewportHeight: h, pitch: 21.3)
+            #expect(e >= 0 && e <= 21.3 / 2 + 0.5)
+        }
     }
 }
