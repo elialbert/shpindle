@@ -238,6 +238,7 @@
 		22612350C6FC7C43096271E9 /* BackupDataCollectorRestorerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17676C4AE9DD328C39176D8 /* BackupDataCollectorRestorerTests.swift */; };
 		2287B7B6FF0280DDFBF4AFEC /* DiagnosticsLevelStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07A66A20B07F9C4DF4664F87 /* DiagnosticsLevelStyle.swift */; };
 		22AFA7F2AB3B3CDD44B9B363 /* FoliateBilingualPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFCAE49257606689C18D7746 /* FoliateBilingualPipelineTests.swift */; };
+		23606AA54CB7BFF635EF4A11 /* HighlightsSheetDeletePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724637723420E86D96C80066 /* HighlightsSheetDeletePolicy.swift */; };
 		238CEDFC273E8AD0026B77AB /* BackupProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AB2B5F77B95D3402E699DA9 /* BackupProvider.swift */; };
 		23A63DCBEB4986E4D7B7417C /* MockAIProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC83A3B2F5383A9B8E19399 /* MockAIProvider.swift */; };
 		23A8010F873969D18777639F /* TXTChunkedHighlightDeferredTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24D5425530ABBE0DDA4758F /* TXTChunkedHighlightDeferredTimerTests.swift */; };
@@ -653,6 +654,7 @@
 		602EEAD6EE0B44F25DD2939D /* ModelContainerFactoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA662166E4DF1BBD49084B5E /* ModelContainerFactoryTests.swift */; };
 		606A7D33F0DB5643859C0863 /* WebDAVDownloadRequestBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EBDB2B2562F5761C8D52153 /* WebDAVDownloadRequestBuilder.swift */; };
 		6070A8AF12AADF388F7C1383 /* V1toV2MigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939BC09F1D771D2E22301ED3 /* V1toV2MigrationTests.swift */; };
+		609DDC2DB4856166BC57A439 /* Task0014RemoveHighlightsNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FECE26CC4E74E177B533A48 /* Task0014RemoveHighlightsNotesTests.swift */; };
 		60C5982C54DBE790CD21DDFF /* ReadiumTTSFollowMapperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 084985F81373662E33980955 /* ReadiumTTSFollowMapperTests.swift */; };
 		60C9597A3AB3E5C1DF8D5BE8 /* EPUBChapterNavigationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4155E7139CA2623252814A6 /* EPUBChapterNavigationRouter.swift */; };
 		60F28F11E8F15E0FFAF4922C /* LibraryBookItemFileStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4E5558CB75432C026267C1 /* LibraryBookItemFileStateTests.swift */; };
@@ -1162,6 +1164,7 @@
 		AF20C5CD19C345E2CD9D7801 /* PDFChapterTextProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59A9AD0DFA1903B19F49D85 /* PDFChapterTextProvider.swift */; };
 		AF263750044D4A8AD25C3675 /* ChatContextAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E46C9FBB99778BBC01EC556 /* ChatContextAssembler.swift */; };
 		AF32B348898F4110FED715F5 /* BookCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6F1C998AAACA679A10A86D2 /* BookCollection.swift */; };
+		AF50E64094469FA36FC920AD /* ReaderTapZoneRouterHighlightCardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 721D244418A6036A6E2B88BE /* ReaderTapZoneRouterHighlightCardTests.swift */; };
 		AF530BEC6BEA9625240F57C3 /* ChapterPrefetching.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DB79901C559905D3015DD3 /* ChapterPrefetching.swift */; };
 		AF710860E4C45D5A6750EC74 /* SourceSerif4-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = 14FC5A8465BA6BCCB0751270 /* SourceSerif4-Regular.otf */; };
 		AF7D99D9C0CEA266BFD976B8 /* MetadataExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE6C27BECED96A8DA016439 /* MetadataExtractor.swift */; };
@@ -1790,6 +1793,7 @@
 		0FA803CE00067930CCA971D2 /* EPUBBilingualSectionScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUBBilingualSectionScopeTests.swift; sourceTree = "<group>"; };
 		0FAE5F3DCAAE40CD2396765E /* TXTContinuousHighlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TXTContinuousHighlightTests.swift; sourceTree = "<group>"; };
 		0FC1F40A79BFC35C3AE97EF3 /* EPUBBilingualPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUBBilingualPipelineTests.swift; sourceTree = "<group>"; };
+		0FECE26CC4E74E177B533A48 /* Task0014RemoveHighlightsNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task0014RemoveHighlightsNotesTests.swift; sourceTree = "<group>"; };
 		0FF60B935D0DF315B8705C2B /* PaginationCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaginationCacheTests.swift; sourceTree = "<group>"; };
 		103B5BF35C8DC9FB2BE4998F /* PDFPageNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFPageNavigator.swift; sourceTree = "<group>"; };
 		10909449DAD59CD16EE53A7F /* CSSRuleEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSSRuleEvaluator.swift; sourceTree = "<group>"; };
@@ -2447,6 +2451,8 @@
 		71F38445339841523CE79B06 /* AITestSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITestSetup.swift; sourceTree = "<group>"; };
 		71FBA8CFEF94EDBE0398AC4A /* TXTChapterOffsetIndexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TXTChapterOffsetIndexTests.swift; sourceTree = "<group>"; };
 		7205862B286DDE2DD2233F6D /* TXTChunkedReaderBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TXTChunkedReaderBridge.swift; sourceTree = "<group>"; };
+		721D244418A6036A6E2B88BE /* ReaderTapZoneRouterHighlightCardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTapZoneRouterHighlightCardTests.swift; sourceTree = "<group>"; };
+		724637723420E86D96C80066 /* HighlightsSheetDeletePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightsSheetDeletePolicy.swift; sourceTree = "<group>"; };
 		725F9036150B858160ACFF7B /* TXTReaderContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TXTReaderContainerView.swift; sourceTree = "<group>"; };
 		726B2271F9C320E40AA66D67 /* HighlightPopoverActionRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightPopoverActionRouter.swift; sourceTree = "<group>"; };
 		72B8B24C49B7E5DCAC2B9667 /* DeviceIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceIdentityTests.swift; sourceTree = "<group>"; };
@@ -3863,6 +3869,7 @@
 				364D31D2138FFD463A149322 /* Feature67SettingsProfileCardVerificationTests.swift */,
 				AF9DD06845B8C048797E1065 /* Feature86WholeBookChatVerificationTests.swift */,
 				440807B6409A9FB74B223921 /* Task0010ReadiumSelectionMenuTests.swift */,
+				0FECE26CC4E74E177B533A48 /* Task0014RemoveHighlightsNotesTests.swift */,
 				A5938ABCEEC5C647E252D033 /* Helpers */,
 			);
 			path = Verification;
@@ -4047,6 +4054,7 @@
 				83246694DE80F5760F85506E /* ReaderSettingsPanelReadingModeGateTests.swift */,
 				0024CBCAE4AC02A47B58AE48 /* ReaderSettingsPanelTapZonesGateTests.swift */,
 				1D51DC243D8B3F2A404ABA38 /* ReaderSettingsPanelThemePickerTests.swift */,
+				721D244418A6036A6E2B88BE /* ReaderTapZoneRouterHighlightCardTests.swift */,
 				AE98B137F042D616716D4C72 /* ReaderTapZoneRouterTests.swift */,
 				44CDE923DD9CB934E3E42969 /* ReaderTOCTXTAlignmentTests.swift */,
 				63E4737FA3A880C3CC2BA07D /* ReadingProgressBarTests.swift */,
@@ -5982,6 +5990,7 @@
 				92A21498B4BB8CCB388677F3 /* HighlightsSheet+Delete.swift */,
 				50988D487A861C52A06E6159 /* HighlightsSheet+Export.swift */,
 				95BF292C7F9DE8BB24E247E7 /* HighlightsSheet+Support.swift */,
+				724637723420E86D96C80066 /* HighlightsSheetDeletePolicy.swift */,
 				958438144E0D4CC1945E550E /* NotesActionMenu.swift */,
 				CC9DE056A8CDF8A9AB97C000 /* NotesDeleteConfirm.swift */,
 				C758F02F43A58CA4A2A8382D /* NotesDeleteRow.swift */,
@@ -6773,6 +6782,7 @@
 				C32AAC75E3E671C0FB74F84F /* ReaderSettingsStoreCalibrationTests.swift in Sources */,
 				B5114E58420F95EFB408CA82 /* ReaderSettingsStoreTests.swift in Sources */,
 				2F83E3F7A71F46B472372C2B /* ReaderTOCTXTAlignmentTests.swift in Sources */,
+				AF50E64094469FA36FC920AD /* ReaderTapZoneRouterHighlightCardTests.swift in Sources */,
 				9495965E72A2A6BE44BB17ED /* ReaderTapZoneRouterTests.swift in Sources */,
 				6173290A06E9E4303D363AE8 /* ReaderThemeCSSTests.swift in Sources */,
 				7A3B9A992F12E5E187F0794E /* ReaderThemeMigrationTests.swift in Sources */,
@@ -7364,6 +7374,7 @@
 				6153EBE134D9A0A41A48C8A1 /* HighlightsSheet+Export.swift in Sources */,
 				CB78B6A4967B36CF2DC9D9BE /* HighlightsSheet+Support.swift in Sources */,
 				6E72D39EA356341496BCAC4A /* HighlightsSheet.swift in Sources */,
+				23606AA54CB7BFF635EF4A11 /* HighlightsSheetDeletePolicy.swift in Sources */,
 				C72258E7A1E6477E89E27D6E /* ImportError.swift in Sources */,
 				36B37715BB3494F635566157 /* ImportJobQueue.swift in Sources */,
 				98E08494B40D86923451655E /* ImportProvenance.swift in Sources */,
@@ -7916,6 +7927,7 @@
 				2E9BB5052DD152DD52BB0D45 /* TXTReaderPlaceholderTests.swift in Sources */,
 				683D526BEEDC434933BB7A22 /* TXTSearchTapHighlightNavigationTests.swift in Sources */,
 				74EFAD2D47E81C9777BF6BC8 /* Task0010ReadiumSelectionMenuTests.swift in Sources */,
+				609DDC2DB4856166BC57A439 /* Task0014RemoveHighlightsNotesTests.swift in Sources */,
 				AD27484127EA24D230616F48 /* TestConstants.swift in Sources */,
 				A02EBB23E9A748965074B639 /* VReaderUITests.swift in Sources */,
 				C6823452CD15B52E8C40A4AC /* VerificationDebugBridgeHelper.swift in Sources */,
@@ -8001,7 +8013,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1050;
+				CURRENT_PROJECT_VERSION = 1051;
 				GCC_PREPROCESSOR_DEFINITIONS = "$(inherited) USE_LIBXML2=1";
 				HEADER_SEARCH_PATHS = "$(inherited) $(SDKROOT)/usr/include/libxml2 $(SRCROOT)/vreader/Services/Libmobi/src";
 				INFOPLIST_FILE = vreader/SupportingFiles/Info.plist;
@@ -8009,7 +8021,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.68.0;
+				MARKETING_VERSION = 3.69.0;
 				OTHER_LDFLAGS = "$(inherited) -lxml2";
 				PRODUCT_BUNDLE_IDENTIFIER = com.vreader.app;
 				SDKROOT = iphoneos;
@@ -8155,7 +8167,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1050;
+				CURRENT_PROJECT_VERSION = 1051;
 				GCC_PREPROCESSOR_DEFINITIONS = "$(inherited) USE_LIBXML2=1";
 				HEADER_SEARCH_PATHS = "$(inherited) $(SDKROOT)/usr/include/libxml2 $(SRCROOT)/vreader/Services/Libmobi/src";
 				INFOPLIST_FILE = vreader/SupportingFiles/Info.plist;
@@ -8163,7 +8175,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.68.0;
+				MARKETING_VERSION = 3.69.0;
 				OTHER_LDFLAGS = "$(inherited) -lxml2";
 				PRODUCT_BUNDLE_IDENTIFIER = com.vreader.app;
 				SDKROOT = iphoneos;

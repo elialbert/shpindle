@@ -28,11 +28,39 @@
 import SwiftUI
 import UIKit
 
-/// Which card kind a notes-row action applies to — drives the menu labels
-/// and the confirm-strip copy (JSX `kind`).
+/// Which card kind a notes-row action applies to — drives the menu labels,
+/// context-menu labels, and confirm-strip copy.
 enum NotesActionKind: Equatable, Sendable {
+    /// Highlight in All / Highlights filter — delete removes the whole highlight.
     case highlight
+    /// Highlight-backed note in the Notes filter — delete clears only the note.
+    case highlightNote
+    /// Standalone note — delete removes the annotation record.
     case standalone
+
+    var editLabel: String {
+        switch self {
+        case .highlight:     return "Edit note…"
+        case .highlightNote: return "Edit note"
+        case .standalone:    return "Edit note"
+        }
+    }
+
+    var copyLabel: String {
+        switch self {
+        case .highlight:     return "Copy quote"
+        case .highlightNote: return "Copy note"
+        case .standalone:    return "Copy note"
+        }
+    }
+
+    var deleteLabel: String {
+        switch self {
+        case .highlight:     return "Remove highlight"
+        case .highlightNote: return "Delete note"
+        case .standalone:    return "Delete note"
+        }
+    }
 }
 
 // MARK: - Shared destructive ink
@@ -104,17 +132,13 @@ struct NotesActionMenu: View {
     let onCopy: () -> Void
     let onDelete: () -> Void
 
-    private var editLabel: String { kind == .standalone ? "Edit note" : "Edit note…" }
-    private var copyLabel: String { kind == .standalone ? "Copy note" : "Copy quote" }
-    private var deleteLabel: String { kind == .standalone ? "Delete note" : "Delete highlight" }
-
     var body: some View {
         VStack(spacing: 0) {
-            menuItem(editLabel, systemImage: "pencil", action: onEdit,
+            menuItem(kind.editLabel, systemImage: "pencil", action: onEdit,
                      identifier: "notesActionEdit")
-            menuItem(copyLabel, systemImage: "doc.on.doc", action: onCopy,
+            menuItem(kind.copyLabel, systemImage: "doc.on.doc", action: onCopy,
                      identifier: "notesActionCopy")
-            menuItem(deleteLabel, systemImage: "trash", action: onDelete,
+            menuItem(kind.deleteLabel, systemImage: "trash", action: onDelete,
                      isDestructive: true, hasDivider: true,
                      identifier: "notesActionDelete")
         }

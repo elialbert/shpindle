@@ -184,13 +184,14 @@ struct HighlightPopoverColorRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(color.rawValue.capitalized) highlight")
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("highlightPopoverColor-\(color.rawValue)")
     }
 }
 
 // MARK: - Action row
 
-/// Copy · Share · Delete — destructive ink on Delete only.
+/// Copy · Share · Remove highlight — destructive ink on Remove highlight only.
 struct HighlightPopoverActionRow: View {
     let theme: ReaderThemeV2
     let onAction: (HighlightPopoverAction) -> Void
@@ -209,7 +210,7 @@ struct HighlightPopoverActionRow: View {
             actionButton("Share", systemImage: "square.and.arrow.up",
                          tint: Color(theme.inkColor), action: .share,
                          identifier: "highlightPopoverShare")
-            actionButton("Delete", systemImage: "trash",
+            actionButton("Remove highlight", systemImage: "trash",
                          tint: dangerColor, action: .requestDelete,
                          identifier: "highlightPopoverDelete")
         }
@@ -233,6 +234,8 @@ struct HighlightPopoverActionRow: View {
                     .font(.system(size: 16))
                 Text(label)
                     .font(.system(size: 10.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundColor(tint)
             .frame(maxWidth: .infinity)

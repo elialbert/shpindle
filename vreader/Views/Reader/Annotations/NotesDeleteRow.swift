@@ -10,7 +10,9 @@
 //     design rejects — so the swipe is a custom `DragGesture` translate, the
 //     same constraint feature #56 WI-15 documented);
 //   - the ⋯ action menu (`NotesActionMenu`) overlaid top-trailing, gated by a
-//     transparent scrim that dismisses on outside tap.
+//     transparent scrim that dismisses on outside tap;
+//   - a standard SwiftUI `.contextMenu` on long-press (Task 0014) mirroring the
+//     same Edit / Copy / Delete actions.
 //
 // Generic over the card `Content` so one wrapper serves both card kinds.
 //
@@ -53,6 +55,20 @@ struct NotesDeleteRow<Content: View>: View {
             }
 
             content()
+                .contextMenu {
+                    if phase == .default {
+                        Button(action: onEdit) {
+                            Label(kind.editLabel, systemImage: "pencil")
+                        }
+                        Button(action: onCopy) {
+                            Label(kind.copyLabel, systemImage: "doc.on.doc")
+                        }
+                        Divider()
+                        Button(role: .destructive, action: onDelete) {
+                            Label(kind.deleteLabel, systemImage: "trash")
+                        }
+                    }
+                }
                 .offset(x: isSwipe ? -drawerWidth : 0)
                 .animation(.spring(response: 0.32, dampingFraction: 0.85), value: isSwipe)
                 // Bug #296: `.simultaneousGesture` (not `.highPriorityGesture`)

@@ -1,22 +1,14 @@
-// Purpose: Feature #64 WI-4 — `HighlightActionCardView`, the SwiftUI
-// realization of the unified highlight-action popover. One view, two outer
-// shells: the anchored card (`.card`) and the bottom sheet (`.sheet`); the
-// shared content subviews live in `HighlightActionCardSubviews.swift`.
-//
-// Layout pinned to `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-highlight-popover.jsx` (`HighlightActionCard` + `HighlightActionSheet`).
-//
-// Purely presentational — `mode`, `noteDraft`, and `pressedColor` all live in
-// the parent (`HighlightPopoverModifier`), and user taps funnel through a
-// single `(HighlightPopoverAction) -> Void`. The note editor is a *controlled*
-// component (R1-6): the draft is `noteDraft` + `onDraftChange`, not a private
-// `@State`, so a rapid second tap on a different highlight never shows the
-// previous highlight's stale draft.
+// Purpose: Feature #64 WI-4 / Task 0014 — `HighlightActionCardView`, the
+// SwiftUI unified highlight-action popover (`.card` and `.sheet` shells; shared
+// subviews in `HighlightActionCardSubviews.swift`). Shows Edit + Delete note
+// for annotated highlights, and `HighlightNoteDraftEditor` keeps local `@State`
+// keyed by `.id(content.id)` so typing never drops keystrokes while still
+// resetting cleanly on a highlight swap and mirroring changes to `onDraftChange`.
 //
 // @coordinates-with: HighlightActionCardSubviews.swift,
-//   HighlightPopoverContent.swift, HighlightPopoverMode.swift,
-//   HighlightPopoverAction.swift, HighlightPopoverModifier.swift,
-//   ReaderThemeV2.swift, ReaderTypography.swift
+//   HighlightPopoverDeleteConfirm.swift, HighlightPopoverContent.swift,
+//   HighlightPopoverMode.swift, HighlightPopoverAction.swift,
+//   HighlightPopoverModifierBody.swift, ReaderThemeV2.swift
 
 #if canImport(UIKit)
 import SwiftUI
@@ -57,6 +49,7 @@ struct HighlightActionCardView: View {
                     .fill(surfaceColor)
                     .shadow(color: .black.opacity(0.28), radius: 20, x: 0, y: 14)
             )
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("highlightPopoverCard")
     }
 
@@ -75,6 +68,7 @@ struct HighlightActionCardView: View {
             RoundedRectangle(cornerRadius: 18)
                 .fill(surfaceColor)
         )
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("highlightPopoverSheet")
     }
 
@@ -87,7 +81,9 @@ struct HighlightActionCardView: View {
             HighlightPopoverExcerpt(content: content, theme: theme)
 
             if mode == .confirmingDelete {
-                HighlightPopoverDeleteConfirm(theme: theme, onAction: onAction)
+                HighlightPopoverDeleteConfirm(theme: theme, kind: .highlight, onAction: onAction)
+            } else if mode == .confirmingDeleteNote {
+                HighlightPopoverDeleteConfirm(theme: theme, kind: .note, onAction: onAction)
             } else {
                 noteRegion
                 if mode != .editing {
@@ -108,7 +104,7 @@ struct HighlightActionCardView: View {
         switch mode {
         case .editing:
             editingNote
-        case .reading, .confirmingDelete:
+        case .reading, .confirmingDelete, .confirmingDeleteNote:
             if content.isEmpty {
                 emptyNote
             } else {
@@ -118,43 +114,14 @@ struct HighlightActionCardView: View {
     }
 
     private var editingNote: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HighlightNoteDraftEditor(
-                draft: noteDraft,
-                theme: theme,
-                onDraftChange: onDraftChange
-            )
-            HStack(spacing: 4) {
-                Spacer(minLength: 0)
-                Button {
-                    onAction(.cancelEdit)
-                } label: {
-                    Text("Cancel")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Color(theme.subColor))
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 12)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("highlightPopoverEditCancel")
-                Button {
-                    onAction(.saveNote(noteDraft))
-                } label: {
-                    Text("Save")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 14)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(theme.accentColor)))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("highlightPopoverEditSave")
-            }
-            .padding(.top, 6)
-        }
-        .padding(EdgeInsets(top: 0, leading: 12, bottom: 10, trailing: 12))
+        HighlightNoteDraftEditor(
+            initialDraft: noteDraft,
+            theme: theme,
+            onDraftChange: onDraftChange,
+            onCancel: { onAction(.cancelEdit) },
+            onSave: { onAction(.saveNote($0)) }
+        )
+        .id(content.id)
     }
 
     private var emptyNote: some View {
@@ -184,40 +151,65 @@ struct HighlightActionCardView: View {
     }
 
     private var readingNote: some View {
-        Button {
-            onAction(.beginEdit)
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                onAction(.beginEdit)
+            } label: {
                 Text(content.note ?? "")
                     .font(Font(ReaderTypography.body(for: .sourceSerif4, size: 14)))
                     .foregroundColor(Color(theme.inkColor))
                     .lineLimit(6)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                HStack {
-                    Text("Tap to edit")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .tracking(0.6)
-                        .textCase(.uppercase)
-                        .foregroundColor(Color(theme.subColor))
-                    Spacer(minLength: 0)
-                    Image(systemName: "pencil")
-                        .font(.system(size: 11))
-                        .foregroundColor(Color(theme.subColor))
-                }
+                    .contentShape(Rectangle())
             }
-            .padding(EdgeInsets(top: 8, leading: 12, bottom: 10, trailing: 12))
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color(theme.isDark
-                        ? UIColor.white.withAlphaComponent(0.035)
-                        : UIColor.black.withAlphaComponent(0.025)))
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("highlightPopoverReadingNote")
+
+            HStack(spacing: 12) {
+                Button {
+                    onAction(.beginEdit)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11))
+                        Text("Edit")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundColor(Color(theme.subColor))
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("highlightPopoverEditNote")
+
+                Spacer(minLength: 0)
+
+                Button {
+                    onAction(.requestDeleteNote)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                        Text("Delete note")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundColor(NotesDeleteInk.danger(theme))
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("highlightPopoverDeleteNote")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(EdgeInsets(top: 8, leading: 12, bottom: 10, trailing: 12))
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(theme.isDark
+                    ? UIColor.white.withAlphaComponent(0.035)
+                    : UIColor.black.withAlphaComponent(0.025)))
+        )
         .padding(EdgeInsets(top: 0, leading: 12, bottom: 10, trailing: 12))
-        .accessibilityIdentifier("highlightPopoverReadingNote")
     }
 
     // MARK: - Colors
@@ -229,36 +221,83 @@ struct HighlightActionCardView: View {
     }
 }
 
-/// The inline note-editor textarea — a controlled `TextEditor`. The draft is
-/// owned by the presenter (`HighlightPopoverModifier`) and flows in via
-/// `draft` + out via `onDraftChange`, so a rapid highlight swap or a
-/// successful save never shows a stale draft (R1-6).
+/// The inline note-editor section (`TextEditor` + Cancel/Save). Keeps local
+/// `@State` while typing so the UIKit-hosted card never reassigns `rootView`
+/// mid-keystroke (which dropped characters in `TextEditor`), while mirroring
+/// every change up to `onDraftChange` and resetting via `.id(content.id)` on a
+/// highlight swap (R1-6).
 struct HighlightNoteDraftEditor: View {
-    let draft: String
     let theme: ReaderThemeV2
     let onDraftChange: (String) -> Void
+    let onCancel: () -> Void
+    let onSave: (String) -> Void
+    @State private var draftText: String
+
+    init(
+        initialDraft: String,
+        theme: ReaderThemeV2,
+        onDraftChange: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (String) -> Void
+    ) {
+        self.theme = theme
+        self.onDraftChange = onDraftChange
+        self.onCancel = onCancel
+        self.onSave = onSave
+        _draftText = State(initialValue: initialDraft)
+    }
 
     var body: some View {
-        TextEditor(text: Binding(
-            get: { draft },
-            set: { onDraftChange($0) }
-        ))
-        .font(Font(ReaderTypography.body(for: .sourceSerif4, size: 14)))
-        .foregroundColor(Color(theme.inkColor))
-        .scrollContentBackground(.hidden)
-        .frame(minHeight: 84, maxHeight: 132)
-        .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color(theme.isDark
-                    ? UIColor.white.withAlphaComponent(0.05)
-                    : UIColor.black.withAlphaComponent(0.035)))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color(theme.accentColor).opacity(0.27), lineWidth: 1)
-        )
-        .accessibilityIdentifier("highlightPopoverNoteEditor")
+        VStack(alignment: .leading, spacing: 0) {
+            TextEditor(text: $draftText)
+                .font(Font(ReaderTypography.body(for: .sourceSerif4, size: 14)))
+                .foregroundColor(Color(theme.inkColor))
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 84, maxHeight: 132)
+                .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color(theme.isDark
+                            ? UIColor.white.withAlphaComponent(0.05)
+                            : UIColor.black.withAlphaComponent(0.035)))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color(theme.accentColor).opacity(0.27), lineWidth: 1)
+                )
+                .accessibilityIdentifier("highlightPopoverNoteEditor")
+                .onChange(of: draftText) { _, newValue in
+                    onDraftChange(newValue)
+                }
+            HStack(spacing: 4) {
+                Spacer(minLength: 0)
+                Button(action: onCancel) {
+                    Text("Cancel")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Color(theme.subColor))
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("highlightPopoverEditCancel")
+                Button {
+                    onSave(draftText)
+                } label: {
+                    Text("Save")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 14)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(theme.accentColor)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("highlightPopoverEditSave")
+            }
+            .padding(.top, 6)
+        }
+        .padding(EdgeInsets(top: 0, leading: 12, bottom: 10, trailing: 12))
     }
 }
 #endif

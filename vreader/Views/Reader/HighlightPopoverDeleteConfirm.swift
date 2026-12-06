@@ -17,8 +17,16 @@ import SwiftUI
 import UIKit
 
 /// Inline delete-confirmation — replaces the color + action rows.
+/// Reused for both removing an annotated highlight (`.highlight`) and deleting
+/// only a highlight's note (`.note`).
 struct HighlightPopoverDeleteConfirm: View {
+    enum Kind: Equatable, Sendable {
+        case highlight
+        case note
+    }
+
     let theme: ReaderThemeV2
+    var kind: Kind = .highlight
     let onAction: (HighlightPopoverAction) -> Void
 
     private var dangerColor: Color {
@@ -27,13 +35,41 @@ struct HighlightPopoverDeleteConfirm: View {
             : UIColor(red: 0.66, green: 0.23, blue: 0.23, alpha: 1))
     }
 
+    private var titleText: String {
+        switch kind {
+        case .highlight: return "Remove this highlight?"
+        case .note:      return "Delete this note?"
+        }
+    }
+
+    private var bodyText: String {
+        switch kind {
+        case .highlight: return "The highlight and its note will be removed. Can't be undone."
+        case .note:      return "The highlight stays on the page. Can't be undone."
+        }
+    }
+
+    private var confirmLabel: String {
+        switch kind {
+        case .highlight: return "Remove"
+        case .note:      return "Delete note"
+        }
+    }
+
+    private var confirmAction: HighlightPopoverAction {
+        switch kind {
+        case .highlight: return .confirmDelete
+        case .note:      return .confirmDeleteNote
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Delete this highlight?")
+            Text(titleText)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Color(theme.inkColor))
                 .padding(.bottom, 4)
-            Text("The color, the note, and the underline come off the page. Can't be undone.")
+            Text(bodyText)
                 .font(.system(size: 11.5))
                 .foregroundColor(Color(theme.subColor))
                 .fixedSize(horizontal: false, vertical: true)
@@ -56,9 +92,9 @@ struct HighlightPopoverDeleteConfirm: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("highlightPopoverCancelDelete")
                 Button {
-                    onAction(.confirmDelete)
+                    onAction(confirmAction)
                 } label: {
-                    Text("Delete")
+                    Text(confirmLabel)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)

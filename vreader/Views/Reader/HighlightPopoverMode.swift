@@ -34,9 +34,12 @@ enum HighlightPopoverMode: Equatable, Sendable {
     case reading
     /// The inline note editor is open — a textarea + Cancel / Save.
     case editing
-    /// The delete-confirmation sub-state — the action row is replaced by an
-    /// inline Cancel / Confirm-delete pair.
+    /// The highlight-removal confirmation sub-state (shown only when the
+    /// highlight has a note whose text would be lost).
     case confirmingDelete
+    /// The note-deletion confirmation sub-state (clears the note while keeping
+    /// the highlight).
+    case confirmingDeleteNote
 }
 
 /// The popover's presentation realization. Both are depicted in the committed

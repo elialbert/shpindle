@@ -64,15 +64,29 @@ enum ReaderTapZoneRouter {
     /// reports arrive asynchronously (JS bridge / navigator delegate) AFTER
     /// the SwiftUI gesture that closed the card.
     @MainActor static var selectionPopoverVisible = false
+    /// Task 0014: while the highlight action card / sheet is presented,
+    /// reader tap-grammar must be suppressed so neither tapping the highlight
+    /// nor tapping outside to dismiss the card turns the page or toggles chrome.
+    @MainActor static var highlightPopoverVisible = false
     /// One-shot grace deadline: taps reported before this instant are
-    /// swallowed (the dismissing tap itself). Set by the presenter at
-    /// dismissal; cleared lazily by the first post-deadline dispatch.
+    /// swallowed (the dismissing tap itself, or a tap racing decoration
+    /// activation). Set by presenters at dismissal / activation; never
+    /// shortened below an already-active deadline.
     @MainActor static var dismissGraceDeadline: Date = .distantPast
 
-    /// True when reader tap-grammar should be suppressed (popover up, or
-    /// inside the dismissal grace window).
+    /// True when reader tap-grammar should be suppressed (selection popover or
+    /// highlight card up, or inside the dismissal grace window).
     @MainActor static func isSuppressed(now: Date = Date()) -> Bool {
-        selectionPopoverVisible || now < dismissGraceDeadline
+        selectionPopoverVisible || highlightPopoverVisible || now < dismissGraceDeadline
+    }
+
+    /// Arms (or extends) the one-shot tap-suppression grace window without
+    /// shortening an already-longer active grace window.
+    @MainActor static func armDismissGrace(duration: TimeInterval = 0.45, now: Date = Date()) {
+        let candidate = now.addingTimeInterval(duration)
+        if candidate > dismissGraceDeadline {
+            dismissGraceDeadline = candidate
+        }
     }
 
     /// Resolves a tap at `x` on a surface of width `totalWidth` to a

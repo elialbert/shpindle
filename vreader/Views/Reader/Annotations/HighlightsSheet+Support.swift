@@ -151,6 +151,11 @@ extension HighlightsSheet {
 
     /// The shared record-load both testing hooks use.
     private func loadRecordsForTesting() async -> ([HighlightRecord], [AnnotationRecord]) {
+        let (hVM, aVM) = await loadVMsForTesting()
+        return (hVM.highlights, aVM.annotations)
+    }
+
+    private func loadVMsForTesting() async -> (HighlightListViewModel, AnnotationListViewModel) {
         let persistence = PersistenceActor(modelContainer: modelContainer)
         let hVM = HighlightListViewModel(
             bookFingerprintKey: bookFingerprintKey,
@@ -161,7 +166,65 @@ extension HighlightsSheet {
         )
         await hVM.loadHighlights()
         await aVM.loadAnnotations()
-        return (hVM.highlights, aVM.annotations)
+        return (hVM, aVM)
     }
+
+    #if canImport(UIKit)
+    func deleteHighlightForTesting(highlightId: UUID) async -> [AnnotationStreamItem] {
+        let (hVM, aVM) = await loadVMsForTesting()
+        await hVM.removeHighlight(highlightId: highlightId)
+        return AnnotationStreamBuilder.stream(
+            highlights: hVM.highlights, annotations: aVM.annotations, filter: .all
+        )
+    }
+
+    func deleteAnnotationForTesting(annotationId: UUID) async -> [AnnotationStreamItem] {
+        let (hVM, aVM) = await loadVMsForTesting()
+        await aVM.removeAnnotation(annotationId: annotationId)
+        return AnnotationStreamBuilder.stream(
+            highlights: hVM.highlights, annotations: aVM.annotations, filter: .all
+        )
+    }
+
+    func copyHighlightForTesting(highlightId: UUID) async {
+        let (hVM, _) = await loadVMsForTesting()
+        guard let record = hVM.highlights.first(where: { $0.highlightId == highlightId }) else { return }
+        copy(.highlight(record))
+    }
+
+    func copyAnnotationForTesting(annotationId: UUID) async {
+        let (_, aVM) = await loadVMsForTesting()
+        guard let record = aVM.annotations.first(where: { $0.annotationId == annotationId }) else { return }
+        copy(.standalone(record))
+    }
+
+    func deleteInFilterForTesting(
+        itemId: UUID,
+        filter: HighlightsSheetFilter
+    ) async -> (notesStream: [AnnotationStreamItem], highlightsStream: [AnnotationStreamItem]) {
+        let (hVM, aVM) = await loadVMsForTesting()
+        let stream = AnnotationStreamBuilder.stream(
+            highlights: hVM.highlights, annotations: aVM.annotations, filter: filter
+        )
+        if let item = stream.first(where: { $0.id == itemId }) {
+            switch HighlightsSheetDeletePolicy.target(for: item, filter: filter) {
+            case .removeHighlight:
+                if case .highlight(let r) = item { await hVM.removeHighlight(highlightId: r.highlightId) }
+            case .clearHighlightNote:
+                if case .highlight(let r) = item { await hVM.updateNote(highlightId: r.highlightId, note: nil) }
+            case .removeStandaloneAnnotation:
+                if case .standalone(let r) = item { await aVM.removeAnnotation(annotationId: r.annotationId) }
+            }
+        }
+        return (
+            notesStream: AnnotationStreamBuilder.stream(
+                highlights: hVM.highlights, annotations: aVM.annotations, filter: .notes
+            ),
+            highlightsStream: AnnotationStreamBuilder.stream(
+                highlights: hVM.highlights, annotations: aVM.annotations, filter: .highlights
+            )
+        )
+    }
+    #endif
 }
 #endif
