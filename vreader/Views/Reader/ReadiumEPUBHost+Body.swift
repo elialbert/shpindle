@@ -47,9 +47,8 @@ extension ReadiumEPUBHost {
         }
         .task { await openHostTask() }
         // WI-8: highlight observers (selection-popover present + create,
-        // decoration clear, import re-restore) live in the `+Highlights`
-        // extension's `highlightObservers` modifier (300-line budget).
-        .modifier(highlightObservers)
+        // decoration clear, import re-restore) are attached in `body`, OUTSIDE
+        // the ZStack that layers the bottom chrome (task 0010 — see there).
         // Bug #303: select → Note parity — observe `.readerAnnotationRequested`
         // and present the designed `AddNoteSheet` (rule 51 reuse). Lives in the
         // `+Annotations` extension's `annotationObservers` modifier.

@@ -240,6 +240,11 @@ struct ReadiumEPUBHost: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
+        // attached HERE so the card draws ABOVE the bottom chrome; attached to
+        // `coreBody` it sat beneath the chrome, which covered (and ate taps
+        // on) the card's Note / Translate / Ask AI / Read row.
+        .modifier(highlightObservers)
     }
 }
 
