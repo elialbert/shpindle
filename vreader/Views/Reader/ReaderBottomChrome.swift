@@ -43,8 +43,12 @@ struct ReaderBottomChrome: View {
     /// session time no longer lives here; it moved inside the time readout.
     let trailingLabel: String
 
-    /// When supplied, show the target through the drag and pending seek.
+    /// When supplied, keep the scrubber thumb at the drag or pending seek target.
     var seekPreview: ReaderScrubPreview? = nil
+
+    /// Optional spoken labels for the format's position readouts.
+    var leadingAccessibilityLabel: String? = nil
+    var trailingAccessibilityLabel: String? = nil
 
     /// Feature #101: the combined time readout
     /// ("12m read · 6h 40m total"). nil until session time accrues and the
@@ -96,8 +100,7 @@ struct ReaderBottomChrome: View {
     // MARK: - Scrubber + labels
 
     private var scrubberSection: some View {
-        let previewLabel = seekPreview.flatMap { preview in preview.progress.map(preview.label) }
-        return VStack(spacing: 4) {
+        VStack(spacing: 4) {
             ReaderScrubber(
                 theme: theme,
                 progress: $progress,
@@ -106,9 +109,10 @@ struct ReaderBottomChrome: View {
                 seekPreview: seekPreview
             )
             HStack {
-                Text(previewLabel == nil ? leadingLabel : "")
+                Text(leadingLabel)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
                 Spacer(minLength: 8)
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
@@ -120,10 +124,12 @@ struct ReaderBottomChrome: View {
                     metricsReadout = next
                     persistReadoutChoice(next)
                 } label: {
-                    Text(previewLabel ?? metricsReadout.displayLabel(
+                    Text(metricsReadout.displayLabel(
                         pages: trailingLabel, time: timeTrailingLabel))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel(metricsReadout.displayLabel(
+                            pages: trailingAccessibilityLabel ?? trailingLabel, time: timeTrailingLabel))
                 }
                 // Gate-4 r1 Medium: with no time readout the tap is inert —
                 // suppress the pressed flash too, not just the cycle.

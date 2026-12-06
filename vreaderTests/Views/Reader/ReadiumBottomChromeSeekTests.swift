@@ -4,6 +4,17 @@ import Testing
 
 @Suite("Readium bottom-chrome progress")
 struct ReadiumBottomChromeSeekTests {
+    @Test(arguments: [
+        (0.0, 0), (0.004, 0), (0.455, 46), (0.996, 100), (1.0, 100)
+    ])
+    func labelsRoundReadAndUseItsComplement(fraction: Double, read: Int) {
+        let labels = ReadiumBottomChromeSeek.labels(fraction)
+        #expect(labels.read == "\(read)%")
+        #expect(labels.remaining == "\(100 - read)% left")
+        #expect(labels.readAccessibility == "\(read) percent read")
+        #expect(labels.remainingAccessibility == "\(100 - read) percent remaining")
+    }
+
     @MainActor
     @Test func seekUsesBookProgressAndReadoutFollowsTheLandedPage() async throws {
         let shortChapter = ReadiumShared.Locator(
@@ -31,14 +42,14 @@ struct ReadiumBottomChromeSeekTests {
         #expect(target.href == longChapter.href)
         let progression = try #require(target.locations.progression)
         #expect(abs(progression - 0.45) < 1e-9)
-        #expect(ReadiumBottomChromeSeek.percentage(0.56) == "56%")
+        #expect(ReadiumBottomChromeSeek.labels(0.56).read == "56%")
 
         let landed = target.copy(locations: { $0.totalProgression = 0.554 })
         let page = ReadiumBottomChromeSeek.progress(from: landed, previous: 0)
-        #expect(ReadiumBottomChromeSeek.percentage(page) == "55%")
+        #expect(ReadiumBottomChromeSeek.labels(page).read == "55%")
         let next = landed.copy(locations: { $0.totalProgression = 0.573 })
-        #expect(ReadiumBottomChromeSeek.percentage(
-            ReadiumBottomChromeSeek.progress(from: next, previous: page)) == "57%")
+        #expect(ReadiumBottomChromeSeek.labels(
+            ReadiumBottomChromeSeek.progress(from: next, previous: page)).read == "57%")
         let withoutTotal = next.copy(locations: { $0.totalProgression = nil })
         #expect(ReadiumBottomChromeSeek.progress(from: withoutTotal, previous: page) == page)
     }
