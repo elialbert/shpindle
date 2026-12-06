@@ -232,8 +232,11 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
         let books = try await persistence.fetchAllLibraryBooks()
         XCTAssertEqual(books.count, 1, "seed must import exactly one AZW3 book")
-        XCTAssertEqual(books.first?.format, "azw3",
-                       "BookImporter must resolve .azw3 extension to BookFormat.azw3 (Foliate path)")
+        // Kindle-convert-on-import is ON by default (#42 P2 G2): the .azw3 source is
+        // converted to EPUB, so the stored format is "epub" (source identity is kept
+        // separately via the azw3 source key).
+        XCTAssertEqual(books.first?.format, "epub",
+                       "BookImporter converts .azw3 to EPUB on import (kindleConvertOnImport default ON)")
     }
 
     // MARK: - error propagation through DebugBridge.lastError

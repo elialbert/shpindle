@@ -87,3 +87,4 @@ android/app/build/
 
 # bureau rendered board (built by bureau:inspect, never committed)
 /gazette/
+.derived/

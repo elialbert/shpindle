@@ -13,9 +13,19 @@
 #  - Emits one unambiguous final line: "RUN-TESTS RESULT: SUCCEEDED|FAILED|TIMEOUT|NO_BOOTED_SIM".
 #
 # Usage:
-#   scripts/run-tests.sh [only-testing-target]      # default: vreaderTests
-#   TIMEOUT_SECS=1200 scripts/run-tests.sh vreaderTests/DebugCommandTests
-#   TEST_UDID=<udid>   scripts/run-tests.sh
+#   scripts/run-tests.sh                              # full default plan (vreaderTests)
+#   scripts/run-tests.sh --only vreaderTests/DocumentFingerprintTests [--only ...]
+#   scripts/run-tests.sh vreaderTests/Foo             # positional == --only (back-compat)
+#   scripts/run-tests.sh --no-build --only X          # rerun WITHOUT rebuilding
+#   TIMEOUT_SECS=1200 scripts/run-tests.sh ...
+#   TEST_UDID=<udid>  scripts/run-tests.sh ...        # pin a simulator
+#   DERIVED_DATA=<dir>                                # default: ./.derived (gitignored)
+#   PARALLEL=1                                        # parallel XCTest workers (clones sims)
+#
+# Fast path (task 0019): `build-for-testing` into a FIXED derivedDataPath
+# (incremental: ~no-op when nothing changed), then `test-without-building`.
+# An already-booted simulator is reused (never erased); if none is booted the
+# pinned/first available "iPhone 17 Pro" is booted, not created or erased.
 #
 # IMPORTANT (rule 52): do NOT drive the SAME simulator (sim-tap / idb / simctl
 # openurl eval / verification) while this is running. Sim contention is what
@@ -26,17 +36,31 @@ TIMEOUT_SECS="${TIMEOUT_SECS:-900}"
 PROJECT="vreader.xcodeproj"
 SCHEME="vreader"
 
-# Accept one or more -only-testing targets (default: the whole vreaderTests
-# suite). Prefer passing the TARGETED suites that cover your change — the full
-# suite takes >20 min (rule 52, Cause C).
 ONLY_ARGS=()
-if [ "$#" -eq 0 ]; then
-  ONLY_ARGS=(-only-testing:vreaderTests)
-else
-  for t in "$@"; do ONLY_ARGS+=(-only-testing:"$t"); done
-fi
+DO_BUILD=1
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --only) shift; [ "$#" -gt 0 ] || { echo "--only needs a value"; exit 64; }
+            ONLY_ARGS+=(-only-testing:"$1") ;;
+    --only=*) ONLY_ARGS+=(-only-testing:"${1#--only=}") ;;
+    --no-build) DO_BUILD=0 ;;
+    -*) echo "unknown flag: $1"; exit 64 ;;
+    *) ONLY_ARGS+=(-only-testing:"$1") ;;
+  esac
+  shift
+done
+[ "${#ONLY_ARGS[@]}" -eq 0 ] && ONLY_ARGS=(-only-testing:vreaderTests)
+
+DERIVED_DATA="${DERIVED_DATA:-.derived}"
+PAR=(-parallel-testing-enabled NO)
+[ "${PARALLEL:-0}" = "1" ] && PAR=(-parallel-testing-enabled YES)
 
 UDID="${TEST_UDID:-$(xcrun simctl list devices booted 2>/dev/null | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)}"
+if [ -z "$UDID" ]; then
+  # Reuse an existing (shut down) iPhone 17 Pro rather than creating/erasing one.
+  UDID="$(xcrun simctl list devices available 2>/dev/null | grep 'iPhone 17 Pro (' | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
+  [ -n "$UDID" ] && xcrun simctl boot "$UDID" 2>/dev/null
+fi
 if [ -z "$UDID" ]; then
   echo "RUN-TESTS RESULT: NO_BOOTED_SIM"
   exit 2
@@ -49,10 +73,17 @@ LOG="$(mktemp -t run-tests.XXXXXX)"
 trap 'rm -f "$LOG.timedout"' EXIT
 echo "[run-tests] targets=${ONLY_ARGS[*]} udid=$UDID timeout=${TIMEOUT_SECS}s log=$LOG"
 
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project "$PROJECT" -scheme "$SCHEME" \
-  -destination "platform=iOS Simulator,id=$UDID" \
-  "${ONLY_ARGS[@]}" >"$LOG" 2>&1 &
+COMMON=(-project "$PROJECT" -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED_DATA")
+RESULT_ARGS=()
+[ -n "${RESULT_BUNDLE:-}" ] && RESULT_ARGS=(-resultBundlePath "$RESULT_BUNDLE")
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+# One backgrounded job (build then test) so the watchdog owns a single pid.
+(
+  if [ "$DO_BUILD" -eq 1 ]; then
+    xcodebuild build-for-testing "${COMMON[@]}" "${ONLY_ARGS[@]}" || exit $?
+  fi
+  xcodebuild test-without-building "${COMMON[@]}" "${ONLY_ARGS[@]}" "${PAR[@]}" ${RESULT_ARGS[@]+"${RESULT_ARGS[@]}"}
+) >"$LOG" 2>&1 &
 pid=$!
 
 # Watchdog: kill the exact test process tree if it exceeds the deadline.
@@ -110,7 +141,7 @@ echo "----- last log lines -----"
 tail -12 "$LOG"
 echo "--------------------------"
 
-if grep -q "TEST SUCCEEDED" "$LOG"; then
+if grep -qE "TEST (EXECUTE )?SUCCEEDED" "$LOG"; then   # test-without-building prints EXECUTE
   echo "RUN-TESTS RESULT: SUCCEEDED"
   exit 0
 elif [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ] || [ "$rc" -eq 9 ]; then

@@ -39,7 +39,7 @@ struct StatsTimeWindowBarTests {
         cal.timeZone = TimeZone(identifier: "UTC")!
         let start = cal.date(from: DateComponents(year: 2026, month: 5, day: 1))!
         let end   = cal.date(from: DateComponents(year: 2026, month: 5, day: 15))!
-        return ReadingStatsCustomRange(start: start, end: end)
+        return ReadingStatsCustomRange(start: start, end: end, calendar: cal)
     }
 
     private static func utcCalendar() -> Calendar {

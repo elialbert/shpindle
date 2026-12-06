@@ -529,8 +529,13 @@ struct BookFileMaterializerTests {
         let results = await materializer.materialize(entries) { value in
             Task { await collector.record(value) }
         }
-        // Drain inflight Task.appends.
-        for _ in 0..<10 { await Task.yield() }
+        // Drain inflight Task.appends: poll (bounded) until the final update
+        // lands. A fixed number of yields is flaky on a loaded machine.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            if await collector.values.contains(1.0) { break }
+            await Task.yield()
+        }
         #expect(results.count == 3)
         let updates = await collector.values
         #expect(updates.first == 0.0)
