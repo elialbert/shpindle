@@ -13,7 +13,6 @@ final class ReaderSettingsStore {
     static let epubLayoutKey = "readerEPUBLayout"
     static let autoPageTurnKey = "readerAutoPageTurn"
     static let autoPageTurnIntervalKey = "readerAutoPageTurnInterval"
-    static let pageTurnAnimationKey = "readerPageTurnAnimation"
     static let chineseConversionKey = "readerChineseConversion"
     static let showMarginPercentKey = "readerShowMarginPercent"
     static let showMarginClockKey = "readerShowMarginClock"
@@ -26,7 +25,7 @@ final class ReaderSettingsStore {
     static let allPersistedDefaultsKeys: [String] = [
         themeKey, typographyKey, useCustomBackgroundKey, backgroundOpacityKey,
         epubLayoutKey, autoPageTurnKey, autoPageTurnIntervalKey,
-        pageTurnAnimationKey, chineseConversionKey,
+        chineseConversionKey,
         showMarginPercentKey, showMarginClockKey,
     ]
 
@@ -40,10 +39,6 @@ final class ReaderSettingsStore {
     var epubLayout: EPUBLayoutPreference { didSet { guard !suppressPersistence else { return }; defaults.set(epubLayout.rawValue, forKey: Self.epubLayoutKey) } }
     /// Whether auto page turning is enabled (Issue 9).
     var autoPageTurn: Bool { didSet { guard !suppressPersistence else { return }; defaults.set(autoPageTurn, forKey: Self.autoPageTurnKey) } }
-    /// Page turn animation style (B11).
-    var pageTurnAnimation: PageTurnAnimation {
-        didSet { guard !suppressPersistence else { return }; defaults.set(pageTurnAnimation.rawValue, forKey: Self.pageTurnAnimationKey) }
-    }
     /// Interval in seconds between auto page turns (Issue 9). Clamped to 1...60.
     ///
     /// Bug #222: this is a computed `get`/`set` over `_autoPageTurnInterval`,
@@ -105,10 +100,11 @@ final class ReaderSettingsStore {
     let calibrator = FontSizeCalibrator()
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        // Task 0021: the page-turn setting is gone; drop any saved value.
+        defaults.removeObject(forKey: "readerPageTurnAnimation")
         self.theme = Self.loadTheme(defaults)
         self.typography = Self.loadTypography(defaults)
         self.epubLayout = Self.loadEPUBLayout(defaults)
-        self.pageTurnAnimation = Self.loadPageTurnAnimation(defaults)
         self.chineseConversion = Self.loadChineseConversion(defaults)
         self.autoPageTurn = defaults.bool(forKey: Self.autoPageTurnKey)
         self.showMarginPercent = defaults.object(forKey: Self.showMarginPercentKey) as? Bool ?? true
@@ -141,9 +137,6 @@ final class ReaderSettingsStore {
     }
     private static func loadEPUBLayout(_ defaults: UserDefaults) -> EPUBLayoutPreference {
         EPUBLayoutPreference(rawValue: defaults.string(forKey: epubLayoutKey) ?? "") ?? .scroll
-    }
-    private static func loadPageTurnAnimation(_ defaults: UserDefaults) -> PageTurnAnimation {
-        PageTurnAnimation(rawValue: defaults.string(forKey: pageTurnAnimationKey) ?? "") ?? .none
     }
     private static func loadChineseConversion(_ defaults: UserDefaults) -> ChineseConversionDirection {
         ChineseConversionDirection(rawValue: defaults.string(forKey: chineseConversionKey) ?? "") ?? .none
@@ -178,8 +171,6 @@ final class ReaderSettingsStore {
         if typography != newTypography { typography = newTypography }
         let newEPUBLayout = Self.loadEPUBLayout(defaults)
         if epubLayout != newEPUBLayout { epubLayout = newEPUBLayout }
-        let newPageTurn = Self.loadPageTurnAnimation(defaults)
-        if pageTurnAnimation != newPageTurn { pageTurnAnimation = newPageTurn }
         let newChinese = Self.loadChineseConversion(defaults)
         if chineseConversion != newChinese { chineseConversion = newChinese }
         let newAutoPage = defaults.bool(forKey: Self.autoPageTurnKey)

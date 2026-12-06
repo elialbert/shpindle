@@ -102,44 +102,67 @@ final class ReadiumNavCommander {
 extension ReadiumReaderCoordinator {
 
     func goToNextPage() {
-        turnPage(forward: true)
+        pageTurns?.turn(.forward)
     }
 
     func goToPreviousPage() {
-        turnPage(forward: false)
+        pageTurns?.turn(.backward)
     }
 
-    private func turnPage(forward: Bool) {
-        // Resolve the navigator inside the task so a detached reader drops the turn.
-        Task { [weak self] in
-            guard let self, let navigator = boundNavigator,
-                  navCommander?.linkHistory.isNavigating != true else { return }
-            let options = NavigatorGoOptions(
-                animated: pageTurnAnimation.animatesReadiumPageTurn && !UIAccessibility.isReduceMotionEnabled
-            )
-            if forward {
-                await navigator.goForward(options: options)
-            } else {
-                await navigator.goBackward(options: options)
-            }
-        }
-    }
-
-    func installPageTurnPan(on view: UIView) {
+    /// Builds the animated turn driver and the swipe recognizer that feeds it.
+    func installPageTurns(on navigator: EPUBNavigatorViewController) {
+        pageTurns = PageTurnDriver(
+            host: navigator.view,
+            turnPage: { [weak self] forward in
+                // Resolved per turn so a detached reader drops it.
+                guard let self, let navigator = boundNavigator,
+                      navCommander?.linkHistory.isNavigating != true else { return false }
+                // Instant underneath; `PageTurnDriver` supplies the animation.
+                let options = NavigatorGoOptions(animated: false)
+                return forward
+                    ? await navigator.goForward(options: options)
+                    : await navigator.goBackward(options: options)
+            },
+            isRightToLeft: { [weak self] in self?.boundNavigator?.presentation.readingProgression == .rtl }
+        )
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePageTurnPan(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = self
-        view.addGestureRecognizer(pan)
+        navigator.view.addGestureRecognizer(pan)
         pageTurnPan = pan
     }
 
     @objc private func handlePageTurnPan(_ pan: UIPanGestureRecognizer) {
-        guard pan.state == .ended, let navigator = boundNavigator else { return }
+        guard let navigator = boundNavigator, let pageTurns else { return }
         let distance = pan.translation(in: pan.view).x
         let velocity = pan.velocity(in: pan.view).x
-        guard abs(distance) >= 36 || (abs(distance) >= 12 && abs(velocity) >= 350) else { return }
-        let swipedLeft = distance < 0
-        turnPage(forward: swipedLeft != (navigator.presentation.readingProgression == .rtl))
+        let rtl = navigator.presentation.readingProgression == .rtl
+        // Reduce Motion: no finger-following slide, just a cross-fade on release.
+        if UIAccessibility.isReduceMotionEnabled {
+            let swipedLeft = distance < 0
+            guard pan.state == .ended, PageTurnDriver.commitsDrag(
+                distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
+            ) else { return }
+            pageTurns.turn(swipedLeft != rtl ? .forward : .backward)
+            return
+        }
+        switch pan.state {
+        case .began:
+            let direction: PageTurnAnimator.Direction = (velocity < 0) != rtl ? .forward : .backward
+            pageTurnPanSign = PageTurnAnimator.slideSign(direction, rightToLeft: rtl)
+            pageTurns.beginDrag(direction)
+            pageTurns.updateDrag(translationX: distance)
+        case .changed:
+            pageTurns.updateDrag(translationX: distance)
+        case .ended:
+            pageTurns.updateDrag(translationX: distance)
+            pageTurns.endDrag(commit: PageTurnDriver.commitsDrag(
+                distance: distance, velocity: velocity, slideSign: pageTurnPanSign))
+        case .cancelled, .failed:
+            pageTurns.endDrag(commit: false)
+        default:
+            break
+        }
     }
 
     /// Jumps to a Readium locator (TOC / bookmark / search result) via `go(to:)`.
@@ -154,6 +177,7 @@ extension ReadiumReaderCoordinator {
         options: NavigatorGoOptions = NavigatorGoOptions(animated: true)
     ) async -> Bool {
         guard !Task.isCancelled, let navigator = boundNavigator else { return false }
+        pageTurns?.finishCurrent()
         guard let history = navCommander?.linkHistory else {
             return await navigator.go(to: locator, options: options)
         }
@@ -167,6 +191,7 @@ extension ReadiumReaderCoordinator {
         Task { [weak self] in
             guard let self, let navigator = boundNavigator,
                   let origin = navigator.currentLocation else { return }
+            pageTurns?.finishCurrent()
             await navCommander?.linkHistory.move(direction, from: origin) { target in
                 let publication = navigator.publication
                 let href = publication.normalizeLocator(target).href

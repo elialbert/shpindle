@@ -33,8 +33,6 @@ struct NativeTextPagedView: UIViewRepresentable {
     let config: TXTViewConfig
     /// Explicit page index so SwiftUI detects page changes and triggers updateUIView.
     let currentPage: Int
-    /// Page turn animation style.
-    let pageTurnAnimation: PageTurnAnimation
     /// Bug #215 / GH #837: the active layout preference. Threaded into the
     /// container so its tap recognizer routes via `ReaderTapZoneRouter`. In
     /// `.paged` left/right zones produce `.readerNextPage` /
@@ -60,10 +58,7 @@ struct NativeTextPagedView: UIViewRepresentable {
         let oldPage = context.coordinator.lastPage
         if oldPage != currentPage && oldPage >= 0 {
             let direction: PageTurnAnimator.Direction = currentPage > oldPage ? .forward : .backward
-            container.animatePageChange(
-                animation: pageTurnAnimation,
-                direction: direction
-            ) {
+            container.animatePageChange(direction: direction) {
                 self.applyContent(to: container.textView)
             }
         } else {
@@ -129,8 +124,7 @@ final class NativePagedContainer: UIView {
         return tv
     }()
 
-    /// Snapshot view used during page turn animations.
-    private var snapshotView: UIView?
+    private var transition: PageTurnTransition?
 
     /// Bug #215 / GH #837: current layout preference; consulted by the tap
     /// recognizer to decide between page-turn (paged) and chrome-toggle
@@ -196,38 +190,11 @@ final class NativePagedContainer: UIView {
         )
     }
 
-    /// Performs page turn animation: snapshots current content, applies new content,
-    /// then animates the transition.
-    func animatePageChange(
-        animation: PageTurnAnimation,
-        direction: PageTurnAnimator.Direction,
-        applyContent: () -> Void
-    ) {
-        guard animation != .none else {
-            applyContent()
-            return
-        }
-
-        // Snapshot current state
-        let snapshot = textView.snapshotView(afterScreenUpdates: false) ?? UIView()
-        snapshot.frame = textView.frame
-        addSubview(snapshot)
-
-        // Apply new content
-        applyContent()
-
-        // Animate: snapshot is "from", textView is "to"
-        PageTurnAnimator.transition(
-            from: snapshot,
-            to: textView,
-            animation: animation,
-            direction: direction
-        ) {
-            Task { @MainActor in
-                snapshot.removeFromSuperview()
-            }
-        }
-        snapshotView = snapshot
+    /// Applies the new content and slides to it, cutting off any running turn.
+    func animatePageChange(direction: PageTurnAnimator.Direction, applyContent: () -> Void) {
+        transition?.finish()
+        transition = PageTurnTransition.replaceContent(
+            of: textView, in: self, direction: direction, apply: applyContent)
     }
 }
 #endif

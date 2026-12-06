@@ -42,8 +42,7 @@ struct UnifiedTextRenderer: View {
                             viewModel: vm,
                             currentPage: vm.currentPage,
                             pageText: vm.currentPageText,
-                            pageAttributedText: vm.currentPageAttributedText,
-                            pageTurnAnimation: settingsStore.pageTurnAnimation
+                            pageAttributedText: vm.currentPageAttributedText
                         )
                     } else {
                         UnifiedScrollView(viewModel: vm)

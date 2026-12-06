@@ -245,7 +245,6 @@ struct ReaderSettingsPanel: View {
         themeBackgroundSection
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
         if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
-            pageTurnAnimationSection
             marginInfoSection
             // Bug #156 / GH #456: only render the Auto Page Turn toggle for
             // formats whose reader host actually wires `AutoPageTurner`. Today
@@ -472,39 +471,6 @@ struct ReaderSettingsPanel: View {
             )
         } footer: {
             sectionFooter("Scroll uses continuous vertical scrolling. Paged uses horizontal page turns.")
-        }
-    }
-
-    // MARK: - Page Turn Animation (B11)
-
-    @ViewBuilder
-    private var pageTurnAnimationSection: some View {
-        Section {
-            if bookFormat == .epub {
-                ThemedSegmentedPicker(
-                    options: [("Instant", PageTurnAnimation.none),
-                              ("Quick slide", PageTurnAnimation.slide)],
-                    selection: Binding(
-                        get: { store.pageTurnAnimation.animatesReadiumPageTurn ? .slide : .none },
-                        set: { store.pageTurnAnimation = $0 }
-                    ),
-                    theme: sheetTheme,
-                    accessibilityLabel: "Page turn"
-                )
-            } else {
-                ThemedSegmentedPicker(
-                    options: [("None", PageTurnAnimation.none),
-                              ("Slide", PageTurnAnimation.slide),
-                              ("Cover", PageTurnAnimation.cover)],
-                    selection: $store.pageTurnAnimation,
-                    theme: sheetTheme,
-                    accessibilityLabel: "Page turn animation"
-                )
-            }
-        } header: {
-            if bookFormat == .epub {
-                sectionHeader("Page turn")
-            }
         }
     }
 
