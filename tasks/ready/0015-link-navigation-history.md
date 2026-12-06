@@ -3,6 +3,7 @@ id: 0015
 title: Back/forward history for in-book link jumps
 owner: unassigned
 depends-on: none
+spec: dev-docs/designs/vreader-fidelity-v1/project/design-notes/reader-navigation.md (existing navigation; no link-history design, see UI direction)
 branch:
 ---
 

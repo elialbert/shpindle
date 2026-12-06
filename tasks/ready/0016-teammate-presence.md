@@ -3,6 +3,7 @@ id: 0016
 title: Teammate presence - progress marker, page indicator, shaded highlights
 owner: unassigned
 depends-on: booksync 0014 and 0015 (teams, teammate read endpoints); vreader client-side sync (not built yet); 0014 (highlights/notes UI must be settled)
+spec: https://github.com/elialbert/booksync/blob/main/docs/specs/sync-protocol.md (team sections added by booksync task 0014)
 branch:
 ---
 
@@ -32,8 +33,9 @@ member sees the others' positions and annotations, read-only.
    `/v1/books/{id}/team/positions`, `/v1/books/{id}/team/annotations`),
    refreshed on book open and on the sync cadence. Offline: show last known,
    no error UI. Solo user (no team): nothing renders.
-5. A setting to hide teammate presence in vreader (conservative default: on,
-   matching the server default; owner-may-flip).
+5. A local "Show teammate presence" setting, default **on** (owner-may-flip).
+   It only controls what this device displays. Outgoing sharing is the
+   server's per-user `share_with_team` flag, which this task doesn't touch.
 
 ## UI direction
 
@@ -48,5 +50,11 @@ secondary shade.
 
 ## Done when
 
-Unit tests for marker placement and same-page detection; simulator checks with
-a two-user fixture server; simulator screenshot paths in the report.
+Unit tests for marker placement and same-page detection. Tests also prove:
+- teammate annotations can't be edited or deleted, and never enter the user's
+  own sync rows or upload queue;
+- offline, the last cached presence shows with no error UI;
+- a solo user (no team) sees nothing;
+- turning "Show teammate presence" off hides all three features.
+Simulator checks against a two-user fixture server, with screenshot paths in
+the report.
