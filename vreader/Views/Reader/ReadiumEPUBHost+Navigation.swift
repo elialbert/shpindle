@@ -30,6 +30,7 @@
 
 #if canImport(UIKit)
 import Foundation
+import UIKit
 import ReadiumShared
 import ReadiumNavigator
 
@@ -100,29 +101,45 @@ final class ReadiumNavCommander {
 
 extension ReadiumReaderCoordinator {
 
-    /// Turns to the next page (paginated) or scrolls forward (scroll mode) via
-    /// the navigator's `goForward`. No-op + log when no navigator is attached.
-    ///
-    /// Gate-4 Medium: `boundNavigator` is re-read INSIDE the `Task`, not captured
-    /// before the async hop — so if `detach()` (from `dismantleUIViewController`)
-    /// nils it between the intent firing and the task executing, the task
-    /// no-ops instead of driving a torn-down navigator. `boundNavigator` is weak,
-    /// so a deallocated navigator also reads nil.
     func goToNextPage() {
+        turnPage(forward: true)
+    }
+
+    func goToPreviousPage() {
+        turnPage(forward: false)
+    }
+
+    private func turnPage(forward: Bool) {
+        // Resolve the navigator inside the task so a detached reader drops the turn.
         Task { [weak self] in
-            guard let navigator = self?.boundNavigator else { return }
-            guard self?.navCommander?.linkHistory.isNavigating != true else { return }
-            _ = await navigator.goForward(options: NavigatorGoOptions(animated: true))
+            guard let self, let navigator = boundNavigator,
+                  navCommander?.linkHistory.isNavigating != true else { return }
+            let options = NavigatorGoOptions(
+                animated: pageTurnAnimation.animatesReadiumPageTurn && !UIAccessibility.isReduceMotionEnabled
+            )
+            if forward {
+                await navigator.goForward(options: options)
+            } else {
+                await navigator.goBackward(options: options)
+            }
         }
     }
 
-    /// Turns to the previous page / scrolls backward via `goBackward`.
-    func goToPreviousPage() {
-        Task { [weak self] in
-            guard let navigator = self?.boundNavigator else { return }
-            guard self?.navCommander?.linkHistory.isNavigating != true else { return }
-            _ = await navigator.goBackward(options: NavigatorGoOptions(animated: true))
-        }
+    func installPageTurnPan(on view: UIView) {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePageTurnPan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        view.addGestureRecognizer(pan)
+        pageTurnPan = pan
+    }
+
+    @objc private func handlePageTurnPan(_ pan: UIPanGestureRecognizer) {
+        guard pan.state == .ended, let navigator = boundNavigator else { return }
+        let distance = pan.translation(in: pan.view).x
+        let velocity = pan.velocity(in: pan.view).x
+        guard abs(distance) >= 36 || (abs(distance) >= 12 && abs(velocity) >= 350) else { return }
+        let swipedLeft = distance < 0
+        turnPage(forward: swipedLeft != (navigator.presentation.readingProgression == .rtl))
     }
 
     /// Jumps to a Readium locator (TOC / bookmark / search result) via `go(to:)`.
@@ -169,4 +186,27 @@ extension ReadiumReaderCoordinator {
         boundNavigator?.clearSelection()
     }
 }
+extension ReadiumReaderCoordinator: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = pageTurnPan, gestureRecognizer === pan,
+              let navigator = boundNavigator, !navigator.presentation.scroll,
+              navigator.currentSelection == nil else { return false }
+        let velocity = pan.velocity(in: pan.view)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        // Give horizontal page-turn gestures priority over Readium's outer
+        // pagination scroll view and the WebKit scroll views inside it.
+        guard gestureRecognizer === pageTurnPan,
+              let readerView = gestureRecognizer.view,
+              let scrollView = otherGestureRecognizer.view as? UIScrollView else { return false }
+        return scrollView.isDescendant(of: readerView)
+            && otherGestureRecognizer === scrollView.panGestureRecognizer
+    }
+}
+
 #endif
