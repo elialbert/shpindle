@@ -176,31 +176,47 @@ extension ReadiumReaderCoordinator {
         to locator: ReadiumShared.Locator, source: ReadiumJumpSource,
         options: NavigatorGoOptions = NavigatorGoOptions(animated: true)
     ) async -> Bool {
-        guard !Task.isCancelled, let navigator = boundNavigator else { return false }
-        pageTurns?.finishCurrent()
-        guard let history = navCommander?.linkHistory else {
-            return await navigator.go(to: locator, options: options)
-        }
-        let target = navigator.publication.normalizeLocator(locator)
-        return await history.jump(from: navigator.currentLocation, to: target, source: source) {
-            await navigator.go(to: target, options: options)
+        // A jump during another jump is rejected, as the history router would.
+        guard !Task.isCancelled, let navigator = boundNavigator,
+              navCommander?.linkHistory.isNavigating != true else { return false }
+        return await afterPageTurns { [weak self] in
+            // Re-checked: waiting for a turn in flight can outlive both.
+            guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
+            guard let history = navCommander?.linkHistory else {
+                return await navigator.go(to: locator, options: options)
+            }
+            let target = navigator.publication.normalizeLocator(locator)
+            return await history.jump(from: navigator.currentLocation, to: target, source: source) {
+                await navigator.go(to: target, options: options)
+            }
         }
     }
 
     func moveInHistory(_ direction: ReadiumHistoryDirection) {
         Task { [weak self] in
             guard let self, let navigator = boundNavigator,
-                  let origin = navigator.currentLocation else { return }
-            pageTurns?.finishCurrent()
-            await navCommander?.linkHistory.move(direction, from: origin) { target in
-                let publication = navigator.publication
-                let href = publication.normalizeLocator(target).href
-                guard let index = publication.readingOrder.firstIndexWithHREF(href) else { return false }
-                return publication.get(publication.readingOrder[index]) != nil
-            } navigate: { target in
-                await navigator.go(to: target, options: NavigatorGoOptions(animated: true))
+                  let history = navCommander?.linkHistory, !history.isNavigating,
+                  direction == .back ? history.canGoBack : history.canGoForward else { return }
+            await afterPageTurns { [weak self] in
+                guard self?.boundNavigator === navigator,
+                      let origin = navigator.currentLocation else { return }
+                await history.move(direction, from: origin) { target in
+                    let publication = navigator.publication
+                    let href = publication.normalizeLocator(target).href
+                    guard let index = publication.readingOrder.firstIndexWithHREF(href) else { return false }
+                    return publication.get(publication.readingOrder[index]) != nil
+                } navigate: { target in
+                    await navigator.go(to: target, options: NavigatorGoOptions(animated: true))
+                }
             }
         }
+    }
+
+    /// Every locator jump goes through here, so no earlier page turn or drag
+    /// rollback can act on the destination.
+    private func afterPageTurns<T>(_ navigate: @MainActor () async -> T) async -> T {
+        guard let pageTurns else { return await navigate() }
+        return await pageTurns.jump(navigate)
     }
 
     /// WI-8 (new-highlight): clears the navigator's live text selection (a

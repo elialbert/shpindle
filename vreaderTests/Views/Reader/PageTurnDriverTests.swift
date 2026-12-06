@@ -11,12 +11,40 @@ import UIKit
 @MainActor
 struct PageTurnDriverTests {
 
+    /// Parks the first caller after `close()` until `open()`.
+    @MainActor private final class Gate {
+        private var closed = false
+        private var parked: CheckedContinuation<Void, Never>?
+        var isHolding: Bool { parked != nil }
+        func close() { closed = true }
+        func pass() async {
+            guard closed else { return }
+            closed = false
+            await withCheckedContinuation { parked = $0 }
+        }
+        func open() {
+            closed = false
+            parked?.resume()
+            parked = nil
+        }
+        func waitUntilHolding() async {
+            while !isHolding { await Task.yield() }
+        }
+    }
+
+    /// Where a turn is when the jump arrives.
+    enum Phase: CaseIterable { case navigating, painting }
+
     /// Fake navigator: a page number with a first and last page.
     @MainActor private final class Book {
         var page = 5
         var calls: [Bool] = []
+        let navigation = Gate()
+        let paint = Gate()
+        func gate(_ phase: Phase) -> Gate { phase == .navigating ? navigation : paint }
         func turn(_ forward: Bool) async -> Bool {
             calls.append(forward)
+            await navigation.pass()
             await Task.yield()
             let next = page + (forward ? 1 : -1)
             guard (0...10).contains(next) else { return false }
@@ -35,7 +63,10 @@ struct PageTurnDriverTests {
             turnPage: { [book] in await book.turn($0) },
             isRightToLeft: { false },
             reduceMotion: { false },
-            awaitPaint: { await Task.yield() }
+            awaitPaint: { [book] in
+                await book.paint.pass()
+                await Task.yield()
+            }
         )
     }
 
@@ -114,6 +145,112 @@ struct PageTurnDriverTests {
         #expect(book.page == 10)
         #expect(book.calls == [true])
         #expect(host.subviews.count == 1)
+    }
+
+    // MARK: - Locator jumps
+
+    /// Starts a jump to page 0 and returns once it has had a chance to run.
+    private func startJump(_ driver: PageTurnDriver) async -> Task<Void, Never> {
+        let jump = Task { await driver.jump { [book] in book.page = 0 } }
+        for _ in 0..<10 { await Task.yield() }
+        return jump
+    }
+
+    @Test(arguments: Phase.allCases)
+    func jumpDropsInFlightAndQueuedTurns(phase: Phase) async {
+        let driver = makeDriver()
+        book.gate(phase).close()
+        for _ in 0..<3 { driver.turn(.forward) }
+        await book.gate(phase).waitUntilHolding()
+        let jump = await startJump(driver)
+        // The old page is gone at once, but the jump waits for the navigator.
+        #expect(host.subviews.count == 1)
+        #expect(book.page != 0)
+        book.gate(phase).open()
+        await jump.value
+        await driver.waitUntilIdle()
+        #expect(book.calls == [true])
+        #expect(book.page == 0)
+        #expect(host.subviews.count == 1)
+        #expect(host.subviews[0].alpha == 1)
+    }
+
+    @Test(arguments: Phase.allCases)
+    func jumpDropsTheRollbackOfAnUnfinishedDrag(phase: Phase) async {
+        let driver = makeDriver()
+        book.gate(phase).close()
+        driver.beginDrag(.forward)
+        await book.gate(phase).waitUntilHolding()
+        driver.endDrag(commit: false)
+        let jump = await startJump(driver)
+        book.gate(phase).open()
+        await jump.value
+        await driver.waitUntilIdle()
+        #expect(book.calls == [true])
+        #expect(book.page == 0)
+        #expect(host.subviews.count == 1)
+    }
+
+    @Test func jumpDropsAQueuedRollback() async {
+        let driver = makeDriver()
+        driver.beginDrag(.forward)
+        await driver.waitUntilIdle()
+        driver.endDrag(commit: false)
+        driver.finishCurrent()  // queues the turn back
+        await driver.jump { [book] in book.page = 0 }
+        await driver.waitUntilIdle()
+        #expect(book.calls == [true])
+        #expect(book.page == 0)
+        #expect(host.subviews.count == 1)
+    }
+
+    @Test func releasingAFingerAfterAJumpDoesNothing() async {
+        let driver = makeDriver()
+        driver.beginDrag(.forward)
+        await driver.waitUntilIdle()
+        await driver.jump { [book] in book.page = 0 }
+        driver.updateDrag(translationX: -50)
+        driver.endDrag(commit: false)
+        await driver.waitUntilIdle()
+        #expect(book.calls == [true])
+        #expect(book.page == 0)
+        #expect(host.subviews[0].transform == .identity)
+    }
+
+    @Test func turnRequestedDuringAJumpRunsAfterIt() async {
+        let driver = makeDriver()
+        let arrival = Gate()
+        arrival.close()
+        let jump = Task {
+            await driver.jump { [book] in
+                await arrival.pass()
+                book.page = 0
+            }
+        }
+        await arrival.waitUntilHolding()
+        driver.turn(.forward)
+        for _ in 0..<10 { await Task.yield() }
+        #expect(book.calls.isEmpty)
+        arrival.open()
+        await jump.value
+        await driver.waitUntilIdle()
+        #expect(book.page == 1)
+    }
+
+    // MARK: - Memory
+
+    @Test func finishedTurnReleasesItsSnapshot() async {
+        let driver = makeDriver()
+        driver.turn(.forward)
+        await driver.waitUntilIdle()
+        weak var snapshot: UIView?
+        autoreleasepool {
+            snapshot = host.subviews.last
+            #expect(host.subviews.count == 2)
+            driver.finishCurrent()
+            CATransaction.flush()
+        }
+        #expect(snapshot == nil)
     }
 
     @Test(arguments: [

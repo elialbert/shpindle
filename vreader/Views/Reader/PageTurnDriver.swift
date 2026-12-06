@@ -9,6 +9,9 @@
 //   already superseded when its page is ready is not animated at all.
 // - A finger drag turns the page first, then follows the finger; abandoning
 //   the drag slides back and turns the navigator back.
+// - A locator jump voids every earlier turn and rollback, then takes its place
+//   in the same queue: it waits for the navigator call already in flight, and
+//   turns requested meanwhile wait for it.
 //
 // @coordinates-with PageTurnAnimator.swift, ReadiumEPUBHost+Navigation.swift
 
@@ -20,14 +23,17 @@ final class PageTurnDriver {
     private final class Request {
         let direction: PageTurnAnimator.Direction
         let isDrag: Bool
+        /// Stale once a jump has moved the driver to a newer generation.
+        let generation: Int
         var translationX: CGFloat = 0
         /// nil while the finger is still down.
         var commit: Bool?
         var transition: PageTurnTransition?
 
-        init(_ direction: PageTurnAnimator.Direction, isDrag: Bool) {
+        init(_ direction: PageTurnAnimator.Direction, isDrag: Bool, generation: Int) {
             self.direction = direction
             self.isDrag = isDrag
+            self.generation = generation
         }
 
         var progress: CGFloat {
@@ -48,6 +54,9 @@ final class PageTurnDriver {
     /// The turn whose old-page snapshot is currently on screen.
     private var visible: Request?
     private var drag: Request?
+    /// The newest snapshot laid over the page, whatever state its turn is in.
+    private var overlay: PageTurnTransition?
+    private var generation = 0
 
     init(
         host: UIView,
@@ -75,11 +84,11 @@ final class PageTurnDriver {
     }
 
     func turn(_ direction: PageTurnAnimator.Direction) {
-        start(Request(direction, isDrag: false))
+        start(Request(direction, isDrag: false, generation: generation))
     }
 
     func beginDrag(_ direction: PageTurnAnimator.Direction) {
-        let request = Request(direction, isDrag: true)
+        let request = Request(direction, isDrag: true, generation: generation)
         start(request)
         drag = request
     }
@@ -97,7 +106,7 @@ final class PageTurnDriver {
         if visible === request { settle(request) }
     }
 
-    /// Ends the on-screen animation now (before a new turn, jump or teardown).
+    /// Ends the on-screen animation now (before a new turn).
     func finishCurrent() {
         // A drag interrupted with the finger still down counts as turned.
         if let drag, drag.commit == nil {
@@ -112,6 +121,32 @@ final class PageTurnDriver {
         } else {
             transition.finish()
         }
+    }
+
+    /// Voids every queued, running and rolling-back turn and clears the screen
+    /// (before a jump or teardown). A navigator call already made still lands.
+    func invalidate() {
+        generation += 1
+        latest = nil
+        visible = nil
+        drag = nil
+        overlay?.finish()
+        overlay = nil
+    }
+
+    /// Runs a locator jump once the navigator is free. `navigate` stays in the
+    /// caller's task, so cancellation still reaches it.
+    func jump<T>(_ navigate: @MainActor () async -> T) async -> T {
+        invalidate()
+        let previous = tail
+        let (landed, land) = AsyncStream.makeStream(of: Never.self)
+        tail = Task {
+            await previous?.value
+            for await _ in landed {}
+        }
+        defer { land.finish() }
+        await previous?.value
+        return await navigate()
     }
 
     func waitUntilIdle() async {
@@ -138,13 +173,16 @@ final class PageTurnDriver {
     }
 
     private func run(_ request: Request) async {
-        guard let transition = makeTransition(request.direction) else { return }
+        guard request.generation == generation,
+              let transition = makeTransition(request.direction) else { return }
         request.transition = transition
+        overlay = transition
         guard await turnPage(request.direction == .forward) else {
             transition.finish()
             return
         }
         await awaitPaint()
+        guard request.generation == generation else { return }
         guard latest === request else {
             if request.commit == false { await turnBack(request) } else { transition.finish() }
             return
@@ -162,6 +200,7 @@ final class PageTurnDriver {
     }
 
     private func turnBack(_ request: Request) async {
+        guard request.generation == generation else { return }
         _ = await turnPage(request.direction.reversed == .forward)
         await awaitPaint()
         request.transition?.finish()

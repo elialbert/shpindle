@@ -6,6 +6,8 @@
 //   old page laid over it. Nothing waits for the animation to finish.
 // - `finish()` jumps to the end state at once, so a new turn never queues
 //   behind a running animation.
+// - `finish()` also drops the snapshot: owners may keep a finished transition,
+//   and it must not keep a full page image alive.
 // - Interaction stays enabled while animating, so taps are never swallowed.
 //
 // @coordinates-with PageTurnDriver.swift, NativeTextPagedView.swift,
@@ -36,7 +38,8 @@ enum PageTurnAnimator {
 final class PageTurnTransition {
     let slideSign: CGFloat
     let width: CGFloat
-    private let outgoing: UIView
+    /// nil once finished.
+    private var outgoing: UIView?
     private let incoming: [UIView]
     private let reduceMotion: Bool
 
@@ -58,6 +61,7 @@ final class PageTurnTransition {
     /// Shows only the old page while the new one renders underneath. Not fully
     /// transparent: UIKit stops hit-testing below alpha 0.01.
     func hold() {
+        guard let outgoing else { return }
         outgoing.transform = .identity
         outgoing.alpha = 1
         incoming.forEach {
@@ -67,6 +71,7 @@ final class PageTurnTransition {
     }
 
     func setProgress(_ progress: CGFloat) {
+        guard let outgoing else { return }
         if reduceMotion {
             outgoing.alpha = 1 - progress
             incoming.forEach { $0.alpha = progress }
@@ -93,8 +98,9 @@ final class PageTurnTransition {
     }
 
     func finish() {
-        outgoing.layer.removeAllAnimations()
-        outgoing.removeFromSuperview()
+        outgoing?.layer.removeAllAnimations()
+        outgoing?.removeFromSuperview()
+        outgoing = nil
         incoming.forEach {
             $0.layer.removeAllAnimations()
             $0.transform = .identity

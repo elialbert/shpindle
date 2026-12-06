@@ -164,7 +164,7 @@ final class ReadiumReaderCoordinator: NSObject {
             pageTurnPan.view?.removeGestureRecognizer(pageTurnPan)
             self.pageTurnPan = nil
         }
-        pageTurns?.finishCurrent()
+        pageTurns?.invalidate()
         pageTurns = nil
         boundNavigator?.delegate = nil
         boundNavigator = nil
