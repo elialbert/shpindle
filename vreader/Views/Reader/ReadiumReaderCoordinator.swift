@@ -13,7 +13,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import OSLog
-import ReadiumShared
+@preconcurrency import ReadiumShared
 import ReadiumNavigator
 
 @MainActor
@@ -55,7 +55,7 @@ final class ReadiumReaderCoordinator: NSObject {
     /// nav methods into it; `detach` clears it so a late page-turn / jump intent
     /// no-ops after teardown. Optional because a non-nav call site (DebugBridge
     /// eval seam construction) need not supply one.
-    private let navCommander: ReadiumNavCommander?
+    let navCommander: ReadiumNavCommander?
 
     /// WI-11b: the host-owned bilingual eval-channel sink. `attach` binds this
     /// coordinator's production `evaluateForBilingual` method into it; `detach`
@@ -126,8 +126,14 @@ final class ReadiumReaderCoordinator: NSObject {
             previous: { [weak self] in self?.goToPreviousPage() },
             navigate: { [weak self] locator in self?.navigate(to: locator) },
             clearSelection: { [weak self] in self?.clearActiveSelection() },
-            seek: { [weak self] locator in await self?.performNavigation(to: locator) ?? false }
+            seek: { [weak self] locator in await self?.performNavigation(to: locator, source: .scrubber) ?? false }
         )
+        navCommander?.onContentsJump = { [weak self] locator in
+            self?.navigate(to: locator, source: .contents)
+        }
+        navCommander?.onHistoryMove = { [weak self] direction in
+            self?.moveInHistory(direction)
+        }
         // WI-11b: bind the bilingual eval sink to this coordinator's production
         // eval method so the host's bilingual extension can drive the
         // enumerate/inject/clear loop on the live navigator's visible spine.
@@ -228,6 +234,18 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         shouldShowMenuForSelection selection: Selection
     ) -> Bool {
         onSelection?(selection)
+        return false
+    }
+
+    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        guard let navigator = boundNavigator, navCommander != nil else { return true }
+        // Take ownership of Readium's internal-link go(to:) so history commits
+        // only for this jump, after the navigator accepts it.
+        Task { [weak self, weak navigator] in
+            guard let navigator, let target = await navigator.publication.locate(link),
+                  let self, boundNavigator === navigator else { return }
+            _ = await performNavigation(to: target, source: .link, options: .init())
+        }
         return false
     }
 

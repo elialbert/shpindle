@@ -110,7 +110,11 @@ extension ReadiumEPUBHost {
             trailingAccessibilityLabel: labels.remainingAccessibility,
             timeTrailingLabel: viewModel?.timeReadoutDisplay,
             bookFingerprintKey: fingerprint.canonicalKey,
-            perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
+            perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
+            linkHistoryControls: ReaderLinkHistoryControls(
+                theme: settingsStore.theme, history: navCommander.linkHistory,
+                onMove: { navCommander.onHistoryMove?($0) }
+            )
         )
     }
 

@@ -221,7 +221,11 @@ extension ReadiumEPUBHost {
                     fromVReader: vLocator,
                     spineHrefs: publication.readingOrder.map(\.href)
                   ) else { return }
-            navCommander.navigate(to: readiumLocator)
+            if notification.userInfo?[ReaderNavigationIntent.contentsKey] as? Bool == true {
+                navCommander.onContentsJump?(readiumLocator)
+            } else {
+                navCommander.navigate(to: readiumLocator)
+            }
         }
     }
 
@@ -358,6 +362,7 @@ extension ReadiumEPUBHost {
     }
 
     func onHostDisappear() {
+        navCommander.linkHistory.reset()
         progressSeekTask?.cancel()
         progressSeekTask = nil
         progressSeekState = ReaderProgressSeekState()

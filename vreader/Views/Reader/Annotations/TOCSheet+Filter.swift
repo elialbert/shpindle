@@ -141,7 +141,7 @@ extension TOCSheet {
                             isCurrent: pair.index == activeEntryIndex,
                             // Bug #288: dismiss BEFORE navigating so the sheet is
                             // already animating out when `currentLocator` changes.
-                            onTap: { onDismiss(); onNavigate(entry.locator) }
+                            onTap: { onDismiss(); onNavigateContents(entry.locator) }
                         )
                         .id(entry.id)
                         .accessibilityIdentifier("tocRow-\(entry.id)")
