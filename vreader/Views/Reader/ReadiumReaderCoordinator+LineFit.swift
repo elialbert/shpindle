@@ -37,13 +37,18 @@ extension ReadiumReaderCoordinator {
     /// `delay` waits for repagination (rotation, font change) first.
     func refitLines(delay: UInt64 = 0) {
         guard let navigator = boundNavigator else { return }
+        // An immediate refit (locationDidChange) must not pre-empt a pending
+        // delayed one (rotation/prefs): it would measure before repagination.
+        if delay == 0, lineFitDelayPending { return }
         lineFitTask?.cancel()
+        lineFitDelayPending = delay > 0
         lineFitGeneration += 1
         let generation = lineFitGeneration
         let extraAtStart = lineFitExtra
         lineFitTask = Task { @MainActor [weak self, weak navigator] in
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard let navigator, !Task.isCancelled, self?.lineFitGeneration == generation else { return }
+            self?.lineFitDelayPending = false
             let result = await navigator.evaluateJavaScript(Self.lineFitScript)
             guard let self, !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
@@ -56,7 +61,10 @@ extension ReadiumReaderCoordinator {
             let extra = ReaderMarginInfo.lineFitExtra(
                 viewportHeight: m.height + 2 * extraAtStart, pitch: m.pitch,
                 scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
-            guard abs(extra - extraAtStart) >= 0.5 else { return }
+            // Exact compare (sub-pixel noise only): a stale nonzero inset when
+            // the new fit is zero would cost a line. Stable: height is corrected
+            // by `extraAtStart`, so re-measuring yields the same target.
+            guard abs(extra - extraAtStart) > 0.001 else { return }
             self.applyLineFit(extra, to: navigator)
         }
     }
@@ -73,6 +81,7 @@ extension ReadiumReaderCoordinator {
     func resetLineFit() {
         lineFitTask?.cancel()
         lineFitTask = nil
+        lineFitDelayPending = false
         lineFitGeneration += 1
         lineFitExtra = 0
         lastFitPreferences = nil

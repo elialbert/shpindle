@@ -47,6 +47,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// inset applied, detach).
     var lineFitGeneration = 0
     var lineFitTask: Task<Void, Never>?
+    /// True while a delayed (rotation/prefs) refit is waiting to measure.
+    var lineFitDelayPending = false
     var lastFitPreferences: EPUBPreferences?
 
     /// Feature #54 Phase D-1: the enabled content-replacement rules for this

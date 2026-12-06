@@ -37,14 +37,14 @@ extension ReaderMarginInfo {
         isCompactHeight: Bool, safeTop: CGFloat, safeBottom: CGFloat
     ) -> (top: CGFloat, bottom: CGFloat) {
         let base = isCompactHeight ? compactInset : regularInset
-        return (max(safeTop, base), max(safeBottom, base))
+        // The bottom margin always has room for the readout label above the
+        // home-indicator safe area, so the label never enters the text block.
+        return (max(safeTop, base), max(safeBottom + labelHeight, base))
     }
 
     /// Padding that seats the bottom readout centred in the bottom margin, but
-    /// never lower than the home-indicator safe area: the label's bottom edge is
-    /// always at or above `safeBottom`. (When the margin is barely taller than
-    /// the safe area the label may poke into the text block's margin; staying
-    /// clear of the home indicator wins.)
+    /// never lower than the home-indicator safe area. `contentInsets` guarantees
+    /// `contentBottom >= safeBottom + labelHeight`, so the label fits inside.
     static func readoutBottomPadding(contentBottom: CGFloat, safeBottom: CGFloat) -> CGFloat {
         let centred = (contentBottom - labelHeight) / 2
         return max(0, safeBottom, centred)

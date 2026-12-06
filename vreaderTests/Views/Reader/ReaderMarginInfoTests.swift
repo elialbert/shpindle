@@ -39,14 +39,14 @@ import Foundation
 
     @Test func insetsFollowNavigatorByVerticalSizeClass() {
         let c = ReaderMarginInfo.contentInsets(isCompactHeight: true, safeTop: 0, safeBottom: 21)
-        #expect(c.top == 34 && c.bottom == 34)
+        #expect(c.top == 34 && c.bottom == 35)  // 21 + label 14 > 34
         let r = ReaderMarginInfo.contentInsets(isCompactHeight: false, safeTop: 0, safeBottom: 0)
         #expect(r.top == 62 && r.bottom == 62)
     }
 
     @Test func insetsRaisedBySafeArea() {
         let r = ReaderMarginInfo.contentInsets(isCompactHeight: false, safeTop: 70, safeBottom: 80)
-        #expect(r.top == 70 && r.bottom == 80)
+        #expect(r.top == 70 && r.bottom == 94)
     }
 
     @Test(arguments: [true, false], [0.0, 21, 34, 59, 62, 80, 100])
@@ -55,14 +55,13 @@ import Foundation
         let pad = ReaderMarginInfo.readoutBottomPadding(contentBottom: i.bottom, safeBottom: safe)
         #expect(pad >= safe)
         #expect(pad >= 0)
-        // Inside the margin whenever the margin has room for the label above the safe area.
-        if i.bottom - safe >= ReaderMarginInfo.labelHeight {
-            #expect(pad + ReaderMarginInfo.labelHeight <= i.bottom)
-        }
+        // The label always fits inside the bottom margin, clear of the safe area.
+        #expect(i.bottom >= safe + ReaderMarginInfo.labelHeight)
+        #expect(pad + ReaderMarginInfo.labelHeight <= i.bottom)
     }
 
     @Test func readoutPaddingWhenMarginEqualsSafeArea() {
-        #expect(ReaderMarginInfo.readoutBottomPadding(contentBottom: 34, safeBottom: 34) == 34)
+        #expect(ReaderMarginInfo.readoutBottomPadding(contentBottom: 48, safeBottom: 34) == 34)
     }
 
     @Test func readoutTextJoinsClockAndPercent() {
@@ -73,8 +72,10 @@ import Foundation
     }
 
     @Test func lineFitSplitsTheLeftoverLine() {
-        // 742pt page, 21pt pitch: 35 lines = 735, leftover 7 -> 3.5 per side.
-        let e = ReaderMarginInfo.lineFitExtra(viewportHeight: 742, pitch: 21)
+        // 742pt page, 21pt pitch: 35 lines = 735, leftover 7 -> 3.5 per side
+        // (representable at 2x; at 1x it floors to 3).
+        let e = ReaderMarginInfo.lineFitExtra(viewportHeight: 742, pitch: 21, scale: 2)
+        #expect(ReaderMarginInfo.lineFitExtra(viewportHeight: 742, pitch: 21) == 3)
         #expect(e == 3.5)
         #expect((742 - 2 * e).truncatingRemainder(dividingBy: 21) == 0)
     }
@@ -98,7 +99,7 @@ import Foundation
         for scale in [1.0, 2.0, 3.0] {
             let e = ReaderMarginInfo.lineFitExtra(viewportHeight: 741.8, pitch: 21, scale: scale)
             #expect(741.8 - 2 * e >= 735)
-            #expect(e == (6.8 / 2 * scale).rounded(.down) / scale)
+            #expect(abs(e - (6.8 / 2 * scale).rounded(.down) / scale) < 1e-9)
         }
         for h in stride(from: 300.0, to: 1000.0, by: 0.37) {
             let e = ReaderMarginInfo.lineFitExtra(viewportHeight: h, pitch: 21, scale: 3)
