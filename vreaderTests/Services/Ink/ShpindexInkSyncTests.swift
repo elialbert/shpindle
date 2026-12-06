@@ -592,7 +592,7 @@ struct ShpindexInkSyncTests {
 
     // MARK: - Review Finding Regressions (#4, #5, #6, #8)
 
-    @Test("Finding #4: combined tenant_and_epoch_changed preserves pending local strokes and deletions on seen annotations")
+    @Test("Finding #4 & P2: combined tenant_and_epoch_changed preserves pending local changes, rebases rev to new epoch, and supports subsequent push, edit, and pull")
     func combinedTenantAndEpochRecoveryPreservesPendingEditsAndDeletions() async throws {
         let persistence = try makePersistence()
         let transport = ScriptedShpindexTransport()
@@ -601,26 +601,26 @@ struct ShpindexInkSyncTests {
         let editedId = UUID()
         let deletedId = UUID()
 
-        // Seed tenantA epoch ep1 with shared book and two synced annotations.
+        // Seed tenantA epoch ep1 with shared book and two synced annotations at high old-epoch revs (1000, 1001).
         await transport.enqueueJSON(json: """
         {
           "changes": [
-            {"type":"book","id":"book-old","rev":10,"deleted":false,
+            {"type":"book","id":"book-old","rev":999,"deleted":false,
              "data":{"removed":false,"file":{"sha256":"sha-shared","fingerprint":"epub:sha-shared:100"}}},
-            {"type":"annotation","id":"\(editedId.uuidString.lowercased())","rev":11,"deleted":false,
+            {"type":"annotation","id":"\(editedId.uuidString.lowercased())","rev":1000,"deleted":false,
              "data":{"book_id":"book-old","kind":"ink",
                      "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.2}},
                      "color":"yellow","strokes":[[100,100,200,200]],"opacity":0.35,"width":0.03,
                      "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
                      "file_sha256":"sha-shared"}},
-            {"type":"annotation","id":"\(deletedId.uuidString.lowercased())","rev":12,"deleted":false,
+            {"type":"annotation","id":"\(deletedId.uuidString.lowercased())","rev":1001,"deleted":false,
              "data":{"book_id":"book-old","kind":"ink",
                      "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.3}},
                      "color":"blue","strokes":[[300,300,400,400]],"opacity":0.35,"width":0.03,
                      "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
                      "file_sha256":"sha-shared"}}
           ],
-          "cursor":"i:ep1:tenantA:12","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":12
+          "cursor":"i:ep1:tenantA:1001","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":1001
         }
         """)
         _ = try await client.pullChanges()
@@ -629,15 +629,15 @@ struct ShpindexInkSyncTests {
         let localStrokes = [[100, 100, 200, 200], [5000, 5000, 6000, 5000]]
         let origEditOp = try await persistence.saveLocalInkUpsert(try sampleInkRecord(
             id: editedId, bookId: "book-old", fingerprintKey: "epub:sha-shared:100",
-            fileSha256: "sha-shared", color: "green", strokes: localStrokes, rev: 11
+            fileSha256: "sha-shared", color: "green", strokes: localStrokes, rev: 1000
         ))
         let origDeleteOp = try #require(try await persistence.saveLocalInkDelete(
             annotationId: deletedId, bookFingerprintKey: "epub:sha-shared:100",
             bookId: "book-old", fileSha256: "sha-shared"
         ))
 
-        // Pull triggers 410 tenant_and_epoch_changed; new tenantB snapshot STILL has the same book & older
-        // server baselines for both `editedId` (1 stroke, yellow) and `deletedId` (live!).
+        // Pull triggers 410 tenant_and_epoch_changed; new tenantB epoch ep2 snapshot has low revisions (5, 6)
+        // for the same book & older server baselines for both `editedId` (1 stroke, yellow) and `deletedId` (live!).
         await transport.enqueueJSON(statusCode: 410, json: #"{"error":"cursor_expired","reason":"tenant_and_epoch_changed"}"#)
         await transport.enqueueJSON(json: """
         {
@@ -665,17 +665,21 @@ struct ShpindexInkSyncTests {
         let summary = try await client.pullChanges()
         #expect(summary.recoveryReason == .tenantAndEpochChanged)
 
-        // Pending local values for `editedId` MUST be preserved (NOT overwritten by server's older stroke/color).
+        // Pending local values for `editedId` MUST be preserved (NOT overwritten by server's older stroke/color),
+        // AND its revision MUST be rebased from old-epoch 1000 to new-epoch baseline 5.
         let storedEdited = try #require(try await persistence.fetchInkAnnotation(id: editedId))
         #expect(storedEdited.color == "green")
         #expect(storedEdited.strokes.count == 2)
+        #expect(storedEdited.rev == 5)
         #expect(storedEdited.serverBaselineRev == 5)
         #expect(storedEdited.bookId == "book-new")
         #expect(!storedEdited.deleted)
 
-        // Pending local deletion for `deletedId` MUST remain deleted (NOT resurrected to false).
+        // Pending local deletion for `deletedId` MUST remain deleted (NOT resurrected to false),
+        // AND its revision MUST be rebased from old-epoch 1001 to new-epoch baseline 6.
         let storedDeleted = try #require(try await persistence.fetchInkAnnotation(id: deletedId))
         #expect(storedDeleted.deleted == true)
+        #expect(storedDeleted.rev == 6)
         #expect(storedDeleted.serverBaselineRev == 6)
 
         // Rebuilt outbox must carry fresh op_ids, base_rev == 0, local 2-stroke upsert for `editedId`,
@@ -693,6 +697,200 @@ struct ShpindexInkSyncTests {
         #expect(rebuiltDelete.action == .delete)
         #expect(rebuiltDelete.opId != origDeleteOp.opId)
         #expect(rebuiltDelete.baseRev == 0)
+
+        // Push the rebuilt outbox in ep2: server applies them at rev 7 and rev 8 (still << old rev 1000).
+        await transport.enqueueJSON(json: """
+        {
+          "results": [
+            {"op_id":"\(rebuiltEdit.opId.uuidString.lowercased())","status":"applied","rev":7,"id":"\(editedId.uuidString.lowercased())","book_id":"book-new"},
+            {"op_id":"\(rebuiltDelete.opId.uuidString.lowercased())","status":"applied","rev":8,"id":"\(deletedId.uuidString.lowercased())","book_id":"book-new"}
+          ],
+          "head_rev":8
+        }
+        """)
+        let rebuiltPushSummary = try await client.pushOutbox()
+        #expect(rebuiltPushSummary.appliedCount == 2)
+        #expect((try await persistence.fetchPendingInkOutboxOps()).isEmpty)
+
+        // After push, stored revs MUST advance to 7 and 8 (NOT remain stuck at old-epoch 1000 / 1001).
+        let editedAfterPush = try #require(try await persistence.fetchInkAnnotation(id: editedId))
+        #expect(editedAfterPush.rev == 7)
+        #expect(editedAfterPush.serverBaselineRev == 7)
+        #expect(editedAfterPush.color == "green")
+        #expect(editedAfterPush.strokes.count == 2)
+
+        let deletedAfterPush = try #require(try await persistence.fetchInkAnnotation(id: deletedId))
+        #expect(deletedAfterPush.rev == 8)
+        #expect(deletedAfterPush.serverBaselineRev == 8)
+        #expect(deletedAfterPush.deleted == true)
+        #expect(deletedAfterPush.serverBaselineDeleted == true)
+
+        // Follow-up local edit MUST enqueue base_rev == 7 (new epoch), NOT old-epoch 1000!
+        let followUpStrokes = localStrokes + [[7000, 7000, 8000, 7000]]
+        let followUpOp = try await persistence.saveLocalInkUpsert(try sampleInkRecord(
+            id: editedId, bookId: "book-new", fingerprintKey: "epub:sha-shared:100",
+            fileSha256: "sha-shared", color: "pink", strokes: followUpStrokes, rev: editedAfterPush.rev
+        ))
+        #expect(followUpOp.baseRev == 7)
+
+        await transport.enqueueJSON(json: """
+        {
+          "results": [
+            {"op_id":"\(followUpOp.opId.uuidString.lowercased())","status":"applied","rev":9,"id":"\(editedId.uuidString.lowercased())","book_id":"book-new"}
+          ],
+          "head_rev":9
+        }
+        """)
+        let followUpPush = try await client.pushOutbox()
+        #expect(followUpPush.appliedCount == 1)
+
+        let followUpReq = try #require(await transport.recordedRequests.last)
+        let followUpBody = try #require(followUpReq.body)
+        let followUpJSON = try #require(JSONSerialization.jsonObject(with: followUpBody) as? [String: Any])
+        #expect(followUpJSON["epoch"] as? String == "ep2")
+        let followUpWireOps = try #require(followUpJSON["ops"] as? [[String: Any]])
+        #expect(followUpWireOps.count == 1)
+        #expect((followUpWireOps[0]["base_rev"] as? Int) == 7)
+
+        // Subsequent incremental pull at rev 10 (still << old rev 1000) MUST apply cleanly (NOT be silently skipped).
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"annotation","id":"\(editedId.uuidString.lowercased())","rev":10,"deleted":false,
+             "data":{"book_id":"book-new","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.2}},
+                     "color":"purple","strokes":[[900,900,1200,1200]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha-shared"}}
+          ],
+          "cursor":"i:ep2:tenantB:10","epoch":"ep2","tenant_id":"tenantB","has_more":false,"head_rev":10
+        }
+        """)
+        _ = try await client.pullChanges()
+
+        let editedAfterPull = try #require(try await persistence.fetchInkAnnotation(id: editedId))
+        #expect(editedAfterPull.color == "purple")
+        #expect(editedAfterPull.strokes.count == 1)
+        #expect(editedAfterPull.rev == 10)
+        #expect(editedAfterPull.serverBaselineRev == 10)
+    }
+
+    @Test("P2: same-tenant epoch_changed rebases rev for both seen-pending and unseen-live rows")
+    func sameTenantEpochChangedRebasesRevForPendingAndUnseenRows() async throws {
+        let persistence = try makePersistence()
+        let transport = ScriptedShpindexTransport()
+        let client = ShpindexInkSyncClient(baseURL: baseURL, bearerToken: "tok", transport: transport, store: persistence)
+
+        let seenPendingId = UUID()
+        let unseenLiveId = UUID()
+
+        // Seed tenantA epoch ep1 at high old-epoch revisions (1000, 1001).
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":999,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}},
+            {"type":"annotation","id":"\(seenPendingId.uuidString.lowercased())","rev":1000,"deleted":false,
+             "data":{"book_id":"book-uuid-1","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.2}},
+                     "color":"yellow","strokes":[[100,100,200,200]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha111"}},
+            {"type":"annotation","id":"\(unseenLiveId.uuidString.lowercased())","rev":1001,"deleted":false,
+             "data":{"book_id":"book-uuid-1","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4}},
+                     "color":"blue","strokes":[[300,300,400,400]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha111"}}
+          ],
+          "cursor":"i:ep1:tenantA:1001","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":1001
+        }
+        """)
+        _ = try await client.pullChanges()
+
+        // Make a pending local edit on `seenPendingId`. `unseenLiveId` has no pending op,
+        // but will be absent from the restored ep2 snapshot and re-enqueued.
+        _ = try await persistence.saveLocalInkUpsert(try sampleInkRecord(
+            id: seenPendingId, color: "green", strokes: [[100, 100, 200, 200], [4000, 4000, 5000, 4000]], rev: 1000
+        ))
+
+        // Same-tenant 410 epoch_changed: snapshot contains `seenPendingId` at rev 5, omits `unseenLiveId`.
+        await transport.enqueueJSON(statusCode: 410, json: #"{"error":"cursor_expired","reason":"epoch_changed"}"#)
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"book","id":"book-uuid-1","rev":4,"deleted":false,
+             "data":{"removed":false,"file":{"sha256":"sha111","fingerprint":"epub:sha111:1024"}}},
+            {"type":"annotation","id":"\(seenPendingId.uuidString.lowercased())","rev":5,"deleted":false,
+             "data":{"book_id":"book-uuid-1","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.2}},
+                     "color":"yellow","strokes":[[100,100,200,200]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha111"}}
+          ],
+          "cursor":"i:ep2:tenantA:5","epoch":"ep2","tenant_id":"tenantA","has_more":false,"head_rev":5
+        }
+        """)
+
+        let res = try await client.pullChanges()
+        #expect(res.recoveryReason == .epochChanged)
+
+        // Both rows MUST have new-epoch revisions while preserving local payloads.
+        let seenRow = try #require(try await persistence.fetchInkAnnotation(id: seenPendingId))
+        #expect(seenRow.color == "green")
+        #expect(seenRow.strokes.count == 2)
+        #expect(seenRow.rev == 5)
+        #expect(seenRow.serverBaselineRev == 5)
+
+        let unseenRow = try #require(try await persistence.fetchInkAnnotation(id: unseenLiveId))
+        #expect(unseenRow.color == "blue")
+        #expect(unseenRow.rev == 0)
+        #expect(unseenRow.serverBaselineRev == 0)
+
+        // Push rebuilt ops at rev 6 and rev 7.
+        let rebuiltOps = try await persistence.fetchPendingInkOutboxOps()
+        #expect(rebuiltOps.count == 2)
+        let seenOp = try #require(rebuiltOps.first { $0.annotationId == seenPendingId })
+        let unseenOp = try #require(rebuiltOps.first { $0.annotationId == unseenLiveId })
+
+        await transport.enqueueJSON(json: """
+        {
+          "results": [
+            {"op_id":"\(seenOp.opId.uuidString.lowercased())","status":"applied","rev":6,"id":"\(seenPendingId.uuidString.lowercased())","book_id":"book-uuid-1"},
+            {"op_id":"\(unseenOp.opId.uuidString.lowercased())","status":"applied","rev":7,"id":"\(unseenLiveId.uuidString.lowercased())","book_id":"book-uuid-1"}
+          ],
+          "head_rev":7
+        }
+        """)
+        let pushSummary = try await client.pushOutbox()
+        #expect(pushSummary.appliedCount == 2)
+
+        // Next local edit on `unseenLiveId` MUST use base_rev == 7 (not 1001).
+        let editUnseenOp = try await persistence.saveLocalInkUpsert(try sampleInkRecord(
+            id: unseenLiveId, color: "orange", strokes: [[300, 300, 400, 400]], rev: 7
+        ))
+        #expect(editUnseenOp.baseRev == 7)
+
+        // Next incremental pull on `seenPendingId` at rev 8 MUST apply cleanly (not be skipped by 1000).
+        await transport.enqueueJSON(json: """
+        {
+          "changes": [
+            {"type":"annotation","id":"\(seenPendingId.uuidString.lowercased())","rev":8,"deleted":false,
+             "data":{"book_id":"book-uuid-1","kind":"ink",
+                     "locator":{"href":"OEBPS/ch01.xhtml","type":"application/xhtml+xml","locations":{"progression":0.2}},
+                     "color":"pink","strokes":[[700,700,800,800]],"opacity":0.35,"width":0.03,
+                     "layout":{"aspect_ratio":0.65,"font_size":18.0,"layout_id":"readium-epub-paginated-v1"},
+                     "file_sha256":"sha111"}}
+          ],
+          "cursor":"i:ep2:tenantA:8","epoch":"ep2","tenant_id":"tenantA","has_more":false,"head_rev":8
+        }
+        """)
+        _ = try await client.pullChanges()
+
+        let seenAfterPull = try #require(try await persistence.fetchInkAnnotation(id: seenPendingId))
+        #expect(seenAfterPull.color == "pink")
+        #expect(seenAfterPull.rev == 8)
+        #expect(seenAfterPull.serverBaselineRev == 8)
     }
 
     @Test("Finding #5: incremental pull preserves pending local values and deletions over server echoes while tracking baseline")

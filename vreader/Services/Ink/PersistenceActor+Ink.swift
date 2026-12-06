@@ -378,7 +378,11 @@ extension PersistenceActor: InkPersisting {
         return nil
     }
 
-    func upsertSyncedBooks(_ books: [ShpindexBookRecord], in context: ModelContext) {
+    func upsertSyncedBooks(
+        _ books: [ShpindexBookRecord],
+        in context: ModelContext,
+        forceRev: Bool = false
+    ) {
         guard !books.isEmpty else { return }
         let existingAll = (try? context.fetch(FetchDescriptor<ShpindexSyncedBook>())) ?? []
         var byId: [String: ShpindexSyncedBook] = [:]
@@ -388,7 +392,7 @@ extension PersistenceActor: InkPersisting {
             if let existing = byId[book.bookId] {
                 existing.fingerprintKey = book.fingerprintKey ?? existing.fingerprintKey
                 existing.fileSha256 = book.fileSha256 ?? existing.fileSha256
-                existing.rev = max(existing.rev, book.rev)
+                existing.rev = forceRev ? book.rev : max(existing.rev, book.rev)
                 existing.removed = book.removed
                 existing.purged = book.purged
             } else {
@@ -474,18 +478,24 @@ extension PersistenceActor: InkPersisting {
         }
     }
 
-    /// Updates ONLY the tracked server baseline metadata on a local row that has
+    /// Updates the tracked server baseline metadata on a local row that has
     /// pending outbox operations, preserving its uncommitted local payload/deletion
-    /// (findings #4 and #5).
+    /// (findings #4 and #5). When `rebaseRev` is `true` (epoch change), also
+    /// rebases `existing.rev` to the new epoch's baseline so subsequent writes
+    /// and pull comparisons never retain old-epoch revisions.
     func recordServerBaseline(
         for existing: InkAnnotation,
         from serverRecord: InkAnnotationRecord,
         forceBaselineRev: Bool,
+        rebaseRev: Bool = false,
         in context: ModelContext
     ) {
         if forceBaselineRev || serverRecord.rev >= existing.serverBaselineRev {
             existing.serverBaselineRev = serverRecord.rev
             existing.serverBaselineDeleted = serverRecord.deleted
+        }
+        if rebaseRev {
+            existing.rev = serverRecord.rev
         }
         if !serverRecord.bookId.isEmpty {
             existing.bookId = serverRecord.bookId

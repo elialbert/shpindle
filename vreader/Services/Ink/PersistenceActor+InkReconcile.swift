@@ -182,7 +182,7 @@ extension PersistenceActor {
 
     func applyEpochChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {
         let context = ModelContext(modelContainer)
-        upsertSyncedBooks(batch.books, in: context)
+        upsertSyncedBooks(batch.books, in: context, forceRev: true)
 
         let oldOutbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
         let pendingByAnnotation = Dictionary(grouping: oldOutbox, by: \.annotationId)
@@ -198,11 +198,13 @@ extension PersistenceActor {
                 let targetId = ink.id
                 let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
                 if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
-                    // Preserve pending local edits/deletions while tracking the new epoch baseline.
+                    // Preserve pending local edits/deletions while rebasing rev and
+                    // server baseline to the new epoch's snapshot baseline.
                     recordServerBaseline(
                         for: existing,
                         from: ink,
                         forceBaselineRev: true,
+                        rebaseRev: true,
                         in: context
                     )
                     continue
@@ -226,6 +228,14 @@ extension PersistenceActor {
             let hadPending = pendingByAnnotation[row.annotationId] != nil
             let isSeen = seenIds.contains(row.annotationId)
             let isTombstoned = tombstonedIds.contains(row.annotationId)
+
+            if !isSeen && !isTombstoned {
+                // Row is absent from the new epoch's snapshot: rebase revision to 0
+                // so old-epoch revisions cannot shadow future pushes or pulls.
+                row.rev = 0
+                row.serverBaselineRev = 0
+                row.serverBaselineDeleted = false
+            }
 
             if row.deleted {
                 if hadPending && isSeen && !isTombstoned {
@@ -323,7 +333,7 @@ extension PersistenceActor {
                 context.delete(oldBook)
             }
         }
-        upsertSyncedBooks(batch.books, in: context)
+        upsertSyncedBooks(batch.books, in: context, forceRev: rebuildOutboxForEpochChange)
 
         let seenInkIds = Set(batch.inkUpserts.map(\.id))
         let tombstonedInkIds = Set(batch.annotationTombstones.map(\.id))
@@ -354,6 +364,7 @@ extension PersistenceActor {
                             for: existing,
                             from: ink,
                             forceBaselineRev: true,
+                            rebaseRev: rebuildOutboxForEpochChange,
                             in: context
                         )
                         continue
