@@ -1,10 +1,10 @@
 ---
 id: 0015
 title: Back/forward history for in-book link jumps
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: none
 spec: dev-docs/designs/vreader-fidelity-v1/project/design-notes/reader-navigation.md (existing navigation; no link-history design, see UI direction)
-branch:
+branch: task/0015-link-navigation-history
 ---
 
 # 0015 — Back/forward history for in-book link jumps
