@@ -31,14 +31,15 @@ struct V5toV6MigrationTests {
     }
 
     @Test func migrationPlanLength() {
-        // V1…V11 — V11 added by task 0009 (AI entities dropped).
-        #expect(VReaderMigrationPlan.schemas.count == 11)
+        // V1…V12 — V12 added by task 0023 (ink annotations).
+        #expect(VReaderMigrationPlan.schemas.count == 12)
     }
 
     @Test func migrationPlanHasOnlyTheV10toV11Stage() {
         // V5→V6 is a lightweight additive migration (default String + optional String).
-        // SwiftData infers it automatically; the only stage is task 0009's V10→V11.
-        #expect(VReaderMigrationPlan.stages.count == 1)
+        // SwiftData infers V5→V6 automatically; explicit lightweight stages are
+        // task 0009's V10→V11 and task 0023's V11→V12.
+        #expect(VReaderMigrationPlan.stages.count == 2)
     }
 
     // MARK: - Book defaults under V6

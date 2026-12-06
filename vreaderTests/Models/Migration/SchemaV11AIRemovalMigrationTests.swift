@@ -82,7 +82,7 @@ struct SchemaV11AIRemovalMigrationTests {
         let config = ModelConfiguration(url: url)
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: config.url))
         return try ModelContainerFactory.makeContainer(
-            schema: Schema(SchemaV11.models), configuration: config)
+            schema: Schema(SchemaV12.models), configuration: config)
     }
 
     private func expectLibrarySurvived(_ container: ModelContainer) async throws {
@@ -120,12 +120,14 @@ struct SchemaV11AIRemovalMigrationTests {
 
     // MARK: - Structure
 
-    @Test func v11IsTheTailAfterV10WithOneLightweightStage() {
+    @Test func v11FollowsV10WithOneLightweightStage() throws {
         let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
-        #expect(names.last == String(describing: SchemaV11.self))
-        #expect(names.dropLast().last == String(describing: SchemaV10.self))
+        let v10 = try #require(names.firstIndex(of: String(describing: SchemaV10.self)))
+        let v11 = try #require(names.firstIndex(of: String(describing: SchemaV11.self)))
+        #expect(v10 + 1 == v11)
+        #expect(names.last == String(describing: SchemaV12.self))
         #expect(SchemaV11.versionIdentifier == Schema.Version(11, 0, 0))
-        #expect(VReaderMigrationPlan.stages.count == 1)
+        #expect(VReaderMigrationPlan.stages.count == 2)
     }
 
     @Test func legacyV10StillDescribesTheAIEntitiesAndBookChatSessions() throws {

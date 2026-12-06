@@ -33,6 +33,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var pageTurnPan: UIPanGestureRecognizer?
     /// Slide direction of the drag in progress.
     var pageTurnPanSign: CGFloat = -1
+    /// Task 0023: when true, disables page-turn taps, swipes, text selection, and link taps.
+    var isDrawModeActive = false
 
     /// WI-7 photo/custom-background compositing: when true, `setupUserScripts`
     /// injects a transparent-`:root` style into each spine WebView so the
@@ -125,6 +127,7 @@ final class ReadiumReaderCoordinator: NSObject {
         self.boundNavigator = navigator
         observeRotationForLineFit()
         installPageTurns(on: navigator)
+        pageTurnPan?.isEnabled = !isDrawModeActive
         // WI-9a: bind the host's nav sink to this coordinator's nav methods so
         // the host's `.readerNextPage` / `.readerPreviousPage` /
         // `.readerNavigateToLocator` observers drive the live navigator.
@@ -151,6 +154,15 @@ final class ReadiumReaderCoordinator: NSObject {
     /// get this from `unregister(_:)`, which the Readium host never triggers)
     /// and drops the navigator delegate + ref so no stale delegate callback
     /// fires after the host leaves the hierarchy.
+    /// Task 0023: updates draw mode state and gates the page-turn pan recognizer + selection.
+    func setDrawModeActive(_ active: Bool) {
+        isDrawModeActive = active
+        pageTurnPan?.isEnabled = !active
+        if active {
+            boundNavigator?.clearSelection()
+        }
+    }
+
     func detach() {
         resetLineFit()
         if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
@@ -202,6 +214,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     /// navigator view's coordinate space, so its `.x` against the view width is
     /// the correct zone fraction.
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
+        guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
         let width = boundNavigator?.view.bounds.width ?? 0
         guard width > 0 else { return }
         ReaderTapZoneRouter.dispatch(
@@ -222,11 +235,17 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         _ navigator: SelectableNavigator,
         shouldShowMenuForSelection selection: Selection
     ) -> Bool {
+        guard InkDrawModeGestureGate.allowsTextSelection(isDrawModeActive: isDrawModeActive) else {
+            return false
+        }
         onSelection?(selection)
         return false
     }
 
     func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else {
+            return false
+        }
         guard let navigator = boundNavigator, navCommander != nil else { return true }
         // Take ownership of Readium's internal-link go(to:) so history commits
         // only for this jump, after the navigator accepts it.

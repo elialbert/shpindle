@@ -217,6 +217,7 @@ struct ReaderBottomChrome: View {
         switch button {
         case .contents: return .readerOpenContents
         case .notes:    return .readerOpenNotes
+        case .draw:     return .readerToggleDrawMode
         case .display:  return .readerOpenDisplay
         }
     }
@@ -225,6 +226,7 @@ struct ReaderBottomChrome: View {
         switch button {
         case .contents: return "list.bullet"
         case .notes:    return "highlighter"
+        case .draw:     return "pencil.tip"
         case .display:  return "textformat.size"
         }
     }
@@ -233,6 +235,7 @@ struct ReaderBottomChrome: View {
         switch button {
         case .contents: return "Contents"
         case .notes:    return "Notes"
+        case .draw:     return "Draw"
         case .display:  return "Display"
         }
     }

@@ -146,6 +146,7 @@ extension ReadiumEPUBHost {
                 // Remember the live locator (see `currentVReaderLocator`).
                 // Compose — the WI-6 save above still runs.
                 lastKnownReadiumLocator = locator
+                inkSession?.notifyPageChanged()
                 // Feature #85 WI-1: record the freshest engine-neutral position
                 // for the next host to read on a mode toggle / reopen.
                 if let neutral = ReadiumEPUBReaderViewModel.makeVReaderLocator(
@@ -193,15 +194,18 @@ extension ReadiumEPUBHost {
             // legacy engine's ::selection rule and #324's UITextView tint).
             selectionAccentCSS: settingsStore.theme.selectionCSSColors.accent,
             selectionTextCSS: settingsStore.theme.selectionCSSColors.text,
-            selectionTintColor: settingsStore.theme.accentColor
+            selectionTintColor: settingsStore.theme.accentColor,
+            isDrawModeActive: isDrawModeActive
         )
         .ignoresSafeArea()
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) vreader
         // `Locator` href against the publication's reading-order.
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
+            guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
             navCommander.nextPage()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerPreviousPage)) { _ in
+            guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
             navCommander.previousPage()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
@@ -309,6 +313,9 @@ extension ReadiumEPUBHost {
         // decorations are book-wide; the navigator renders only those whose
         // locators fall on visible spine items.
         await highlightCoordinator?.restoreAll()
+        if case .ready(let publication) = vm.state {
+            await loadInkForOpenPublication(publication)
+        }
     }
 
     /// Host teardown (`.onDisappear`). High (bug #252 lesson): the host owns the

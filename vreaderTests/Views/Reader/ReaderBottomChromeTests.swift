@@ -24,6 +24,11 @@ struct ReaderBottomChromeTests {
         #expect(ReaderBottomChrome.notification(for: .notes) == .readerOpenNotes)
     }
 
+    @Test("Draw button posts .readerToggleDrawMode")
+    func drawRoutesToToggleDrawMode() {
+        #expect(ReaderBottomChrome.notification(for: .draw) == .readerToggleDrawMode)
+    }
+
     @Test("Display button posts .readerOpenDisplay")
     func displayRoutesToOpenDisplay() {
         #expect(ReaderBottomChrome.notification(for: .display) == .readerOpenDisplay)

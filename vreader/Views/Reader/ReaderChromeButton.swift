@@ -36,10 +36,11 @@ enum ReaderTopChromeSlot: String, CaseIterable, Equatable {
     }
 }
 
-/// Button identity in the bottom reader chrome toolbar: Contents, Notes, Display.
+/// Button identity in the bottom reader chrome toolbar: Contents, Notes, Draw, Display.
 enum ReaderBottomChromeButton: String, CaseIterable, Equatable {
     case contents
     case notes
+    case draw
     case display
 
     /// Accessibility identifier used by XCUITest + verify-cron
@@ -48,6 +49,7 @@ enum ReaderBottomChromeButton: String, CaseIterable, Equatable {
         switch self {
         case .contents: return "readerContentsButton"
         case .notes:    return "readerNotesButton"
+        case .draw:     return "readerDrawButton"
         case .display:  return "readerDisplayButton"
         }
     }

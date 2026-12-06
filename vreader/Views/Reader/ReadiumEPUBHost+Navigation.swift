@@ -229,6 +229,9 @@ extension ReadiumReaderCoordinator {
 }
 extension ReadiumReaderCoordinator: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard InkDrawModeGestureGate.allowsPageTurnSwipe(isDrawModeActive: isDrawModeActive) else {
+            return false
+        }
         guard let pan = pageTurnPan, gestureRecognizer === pan,
               let navigator = boundNavigator, !navigator.presentation.scroll,
               navigator.currentSelection == nil else { return false }

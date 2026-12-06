@@ -68,6 +68,9 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     var selectionAccentCSS: String = ""
     var selectionTextCSS: String = ""
     var selectionTintColor: UIColor?
+    /// Task 0023: when true, gates off Readium taps, page-turn pans, text selection,
+    /// and link navigation so finger drags exclusively draw/erase translucent ink.
+    var isDrawModeActive: Bool = false
 
     func makeCoordinator() -> ReadiumReaderCoordinator {
         ReadiumReaderCoordinator(
@@ -92,6 +95,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // the first spread's locationDidChange injects the themed wash.
         context.coordinator.selectionAccentCSS = selectionAccentCSS
         context.coordinator.selectionTextCSS = selectionTextCSS
+        context.coordinator.setDrawModeActive(isDrawModeActive)
         // Bug #339: `editingActions` defaults to the FULL system set
         // (`EditingAction.defaultActions`), which surfaced the stock iOS edit
         // menu (Copy/Look Up/Translate) ALONGSIDE the designed selection card —
@@ -178,6 +182,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             // state via the persistent applier. Idempotent + cheap.
             context.coordinator.selectionAccentCSS = selectionAccentCSS
             context.coordinator.selectionTextCSS = selectionTextCSS
+            context.coordinator.setDrawModeActive(isDrawModeActive)
             context.coordinator.syncSelectionStyle()
             if let tint = selectionTintColor, navigator.view.tintColor != tint {
                 navigator.view.tintColor = tint

@@ -54,9 +54,9 @@ struct LocatorKeyBackfillMigrationTests {
     // MARK: - Plan no longer carries a custom stage (#109 pivot)
 
     @Test func migrationPlanHasNoCustomBackfillStage() {
-        // The backfill is a launch job, not a stage; the only stage is task
-        // 0009's lightweight V10→V11.
-        #expect(VReaderMigrationPlan.stages.count == 1)
+        // The backfill is a launch job, not a stage; the explicit stages are
+        // lightweight V10→V11 (task 0009) and V11→V12 (task 0023).
+        #expect(VReaderMigrationPlan.stages.count == 2)
     }
 
     // MARK: - Value-level recompute / repair

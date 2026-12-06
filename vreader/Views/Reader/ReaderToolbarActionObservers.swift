@@ -19,6 +19,7 @@ struct ReaderToolbarActionObservers: ViewModifier {
     let onContents: () -> Void
     let onNotes: () -> Void
     let onDisplay: () -> Void
+    var onDraw: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         content
@@ -31,21 +32,25 @@ struct ReaderToolbarActionObservers: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .readerOpenDisplay)) { _ in
                 onDisplay()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .readerToggleDrawMode)) { _ in
+                onDraw?()
+            }
     }
 }
 
 extension View {
-    /// Attaches the three bottom-chrome toolbar observers (Feature #60
-    /// WI-6b). See `ReaderToolbarActionObservers`.
+    /// Attaches the bottom-chrome toolbar observers. See `ReaderToolbarActionObservers`.
     func readerToolbarActionObservers(
         onContents: @escaping () -> Void,
         onNotes: @escaping () -> Void,
-        onDisplay: @escaping () -> Void
+        onDisplay: @escaping () -> Void,
+        onDraw: (() -> Void)? = nil
     ) -> some View {
         modifier(ReaderToolbarActionObservers(
             onContents: onContents,
             onNotes: onNotes,
-            onDisplay: onDisplay
+            onDisplay: onDisplay,
+            onDraw: onDraw
         ))
     }
 }

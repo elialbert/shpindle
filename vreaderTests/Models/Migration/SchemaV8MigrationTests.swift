@@ -47,9 +47,8 @@ struct SchemaV8MigrationTests {
     }
 
     @Test func migrationPlanHasOnlyTheV10toV11Stage() {
-        // V7→V8 adds one optional Data? field — implicit lightweight migration,
-        // no explicit stage required. The only stage is task 0009's V10→V11.
-        #expect(VReaderMigrationPlan.stages.count == 1)
+        // V7→V8 is implicit lightweight; explicit stages are V10→V11 and V11→V12.
+        #expect(VReaderMigrationPlan.stages.count == 2)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil
@@ -89,7 +88,7 @@ struct SchemaV8MigrationTests {
 
         // Reopen under the current schema with the migration plan.
         let v8 = try ModelContainer(
-            for: Schema(SchemaV11.models),
+            for: Schema(SchemaV12.models),
             migrationPlan: VReaderMigrationPlan.self,
             configurations: [ModelConfiguration(url: storeURL)]
         )

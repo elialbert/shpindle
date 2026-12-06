@@ -87,7 +87,7 @@ enum AnnotationsSheetRoute: Equatable, Hashable, Identifiable, Sendable {
         switch button {
         case .contents: return .toc(initialTab: .contents)
         case .notes:    return .highlights(initialFilter: .all)
-        case .display: return nil
+        case .draw, .display: return nil
         }
     }
 

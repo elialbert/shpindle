@@ -121,6 +121,7 @@ extension ReadiumEPUBHost {
     /// Whether the bottom chrome should be shown — ready + chrome-visible + TTS
     /// idle, matching every other host's `bottomOverlay` gate (Codex Gate-4 M2).
     var isBottomChromeVisible: Bool {
+        guard !isDrawModeActive else { return false }
         let isReady: Bool = { if case .ready = viewModel?.state { return true } else { return false } }()
         let ttsIsIdle = (ttsService?.state ?? .idle) == .idle
         return ReadiumBottomChromeSeek.shouldShow(
@@ -129,7 +130,7 @@ extension ReadiumEPUBHost {
 
     /// Task 0007: margin readouts show only in full screen (chrome hidden) once ready.
     var isMarginInfoVisible: Bool {
-        guard !isChromeVisible, case .ready = viewModel?.state else { return false }
+        guard !isChromeVisible, !isDrawModeActive, case .ready = viewModel?.state else { return false }
         return settingsStore.showMarginPercent || settingsStore.showMarginClock
     }
 
