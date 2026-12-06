@@ -50,21 +50,6 @@ struct MDReaderContainerView: View {
     /// TTS sentence highlighting + auto-scroll coordinator (features #40, #41).
     @State private var ttsHighlightCoordinator: TTSHighlightCoordinator?
 
-    // MARK: - Feature #56 WI-12: bilingual reading state
-    //
-    // Owned here so SwiftUI's lifecycle frees the VM on container
-    // teardown. The wiring lives in `MDReaderContainerView+Bilingual.swift`.
-    @State var bilingualViewModel: BilingualReadingViewModel?
-    @State var showBilingualSetupSheet: Bool = false
-    @State var bilingualSetupState: BilingualSetupSheetState = .defaultValue
-    /// Feature #99 WI-4: the setup sheet's frame (first-enable vs
-    /// edit) + the edit frame's cached-language inputs + the
-    /// generation-stamped fetch (a superseded presentation's completion
-    /// is dropped).
-    @State var bilingualSetupMode: BilingualSetupSheetMode = .firstEnable
-    @State var bilingualCachedLanguages: Set<String> = []
-    @State var bilingualCachedLanguagesFetcher = BilingualCachedLanguagesFetcher()
-
     /// Whether paged mode is active.
     private var isPagedMode: Bool {
         settingsStore?.epubLayout == .paged
@@ -156,15 +141,6 @@ struct MDReaderContainerView: View {
             mutating: highlightCoordinator,
             theme: settingsStore?.theme ?? .paper
         )
-        // Feature #56 WI-12: bilingual reading wiring lives in a
-        // separate extension to keep this file under the file-size
-        // budget (rule 50 §9).
-        .modifier(bilingualSurfacesModifier)
-        // Feature #99 WI-4: keyed re-entry — present the edit-framed
-        // translation-settings sheet.
-        .bilingualTranslationSettingsObserver(
-            bookFingerprintKey: viewModel.bookFingerprintKey
-        ) { handleTranslationSettingsRequest(bookTitle: $0) }
         // Bug #237 — DebugBridge highlight-driver observer. DEBUG-only;
         // attached inside the MD host so the helper can build MD-shaped
         // Locators via LocatorFactory.mdRange and re-paint atomically via

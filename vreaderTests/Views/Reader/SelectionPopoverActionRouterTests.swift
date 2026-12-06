@@ -20,11 +20,10 @@
 // `object` stays a bare `TextSelectionInfo` so the existing TXT/MD
 // `ReaderNotificationModifier` consumers are unaffected.
 //
-// **`.askAI` / `.read` (Feature #78)**: now WIRED — the router dispatches
-// `.readerAskAIRequested` / `.readerReadAloudRequested` (was
-// `.deferredNotYetWired`). These tests assert the dispatch + posted
-// notification. `Result.deferredNotYetWired` remains the generic fallback
-// shape for any future unwired action.
+// **`.read` (Feature #78)**: the router dispatches `.readerReadAloudRequested`.
+// These tests assert the dispatch + posted notification.
+// `Result.deferredNotYetWired` remains the generic fallback shape for any
+// future unwired action.
 
 import Testing
 import Foundation
@@ -71,23 +70,6 @@ struct SelectionPopoverActionRouterTests {
             notificationCenter: center
         )
         #expect(result == .dispatched(.readerAnnotationRequested))
-    }
-
-    @Test("Feature #78: .askAI dispatches .readerAskAIRequested (was deferred)")
-    func askAIDispatchesNotification() {
-        let center = makeIsolatedCenter()
-        nonisolated(unsafe) var posted: Notification?
-        let token = center.addObserver(forName: .readerAskAIRequested, object: nil, queue: nil) {
-            posted = $0
-        }
-        defer { center.removeObserver(token) }
-
-        let result = SelectionPopoverActionRouter.route(
-            action: .askAI, payload: makePayload(), notificationCenter: center)
-
-        #expect(result == .dispatched(.readerAskAIRequested))
-        #expect(posted != nil, "askAI must post .readerAskAIRequested")
-        #expect((posted?.object as? TextSelectionInfo) != nil, "object is the selection")
     }
 
     @Test("Feature #78: .read dispatches .readerReadAloudRequested (was deferred)")
@@ -177,19 +159,6 @@ struct SelectionPopoverActionRouterTests {
         #expect(received.userInfo == nil)
     }
 
-    @Test("translate posts .readerTranslateRequested with selection")
-    func translateRoutes() throws {
-        let received = try captureNotification(name: .readerTranslateRequested) { center in
-            _ = SelectionPopoverActionRouter.route(
-                action: .translate,
-                payload: makePayload(),
-                notificationCenter: center
-            )
-        }
-        let info = try #require(received.object as? TextSelectionInfo)
-        #expect(info.endUTF16 == 1053)
-    }
-
     // MARK: - Request-token pass-through (WI-7c5a)
 
     @Test("highlight with a tokened payload attaches selectionRequestToken (UUID) to userInfo")
@@ -222,19 +191,6 @@ struct SelectionPopoverActionRouterTests {
         #expect(received.userInfo?["selectionRequestToken"] as? UUID == requestToken)
     }
 
-    @Test("translate with a tokened payload attaches selectionRequestToken to userInfo")
-    func translateCarriesRequestToken() throws {
-        let requestToken = UUID()
-        let received = try captureNotification(name: .readerTranslateRequested) { center in
-            _ = SelectionPopoverActionRouter.route(
-                action: .translate,
-                payload: makeTokenedPayload(requestToken),
-                notificationCenter: center
-            )
-        }
-        #expect(received.userInfo?["selectionRequestToken"] as? UUID == requestToken)
-    }
-
     @Test("a tokenless payload attaches NO selectionRequestToken key")
     func tokenlessPayloadOmitsTokenKey() throws {
         // Negative pin: TXT/MD/chunked producers pass a nil token;
@@ -251,20 +207,7 @@ struct SelectionPopoverActionRouterTests {
         #expect(received.userInfo?["selectionRequestToken"] == nil)
     }
 
-    // MARK: - Deferred .askAI / .read do not post
-
-    @Test("askAI does NOT post any of the routed notifications")
-    func askAINeverPosts() {
-        let center = makeIsolatedCenter()
-        let fired = noRoutedNotificationFires(on: center) {
-            _ = SelectionPopoverActionRouter.route(
-                action: .askAI,
-                payload: makePayload(),
-                notificationCenter: center
-            )
-        }
-        #expect(!fired)
-    }
+    // MARK: - .read does not post a routed notification
 
     @Test("read does NOT post any of the routed notifications")
     func readNeverPosts() {
@@ -306,8 +249,8 @@ struct SelectionPopoverActionRouterTests {
         return note
     }
 
-    /// Returns true iff any of the three routed notifications fired
-    /// during `block`. Used for the deferred-action assertions.
+    /// Returns true iff any of the routed notifications fired during
+    /// `block`. Used for the non-posting-action assertions.
     private func noRoutedNotificationFires(
         on center: NotificationCenter,
         _ block: () -> Void
@@ -316,7 +259,6 @@ struct SelectionPopoverActionRouterTests {
         let names: [Notification.Name] = [
             .readerHighlightRequested,
             .readerAnnotationRequested,
-            .readerTranslateRequested,
         ]
         let tokens = names.map { name in
             center.addObserver(forName: name, object: nil, queue: nil) { _ in

@@ -78,12 +78,8 @@ final class PDFReaderViewModel {
 
     // MARK: - Dependencies
 
-    /// Feature #56 WI-13: promoted from `private let` to `let` so the
-    /// PDF bilingual host extension can build a `PDFChapterTextProvider`
-    /// (which needs the `DocumentFingerprint`). Mirrors
-    /// `TXTReaderViewModel.bookFingerprint` and
-    /// `MDReaderViewModel.bookFingerprint`, which are already
-    /// non-private `let`s.
+    /// The book's fingerprint. Mirrors `TXTReaderViewModel.bookFingerprint`
+    /// and `MDReaderViewModel.bookFingerprint`.
     let bookFingerprint: DocumentFingerprint
     let bookFingerprintKey: String
     let lifecycle: ReaderLifecycleHelper

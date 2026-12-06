@@ -11,16 +11,9 @@
 //   triple, so this file compiles in the test target without SwiftUI
 //   and `SettingsRowPaletteTests` can pin the design hex without a
 //   render path (the `SheetSectionContract` precedent).
-// - **Scoped to exactly the rows this sheet renders.** WI-2 declares
-//   the six core-group rows (Cloud & Sync / Reading / About); WI-5
-//   adds the AI Provider row; WI-6 adds the two AI toggle rows
-//   (AI Assistant master gate + Allow AI data sharing consent) now
-//   that design #1068 (`vreader-ai-toggles.jsx`) supplies their
-//   colored-tile treatment. The design's OPDS-catalogs /
-//   translation-languages / Chinese-conversion rows are deliberately
-//   absent — OPDS routes through the Library nav (not this sheet),
-//   and the translation / Chinese-conversion rows are aspirational in
-//   the design but not present on the shipped `SettingsView`.
+// - **Scoped to exactly the rows this sheet renders** — the six
+//   core-group rows (Cloud & Sync / Reading / About). OPDS routes
+//   through the Library nav, not this sheet.
 // - **`RGBComponents` clamps to `0...255`** — an out-of-range channel
 //   can never produce a fractional color value outside `0...1`.
 //
@@ -136,37 +129,5 @@ enum SettingsRowPalette {
         paletteKey: "thirdPartyNotices",
         symbolName: "doc.text",
         background: RGBComponents(r: 0x6a, g: 0x62, b: 0x58)
-    )
-
-    // MARK: - AI group (WI-5 provider + WI-6 toggle rows)
-
-    /// AI Provider — the design's `Icons.Sparkle` glyph + `#8c2f2f`
-    /// (`vreader-panels.jsx` line 869, also `vreader-ai-toggles.jsx`
-    /// line 104-105). The AI energy color.
-    static let aiProvider = SettingsRowSpec(
-        paletteKey: "aiProvider",
-        symbolName: "sparkles",
-        background: RGBComponents(r: 0x8c, g: 0x2f, b: 0x2f)
-    )
-
-    /// AI Assistant master toggle — the design's `Icons.Sparkle` glyph
-    /// + `#8c2f2f` (`vreader-ai-toggles.jsx` line 95-96, Variant A). Same
-    /// chroma as the AI Provider row (the AI energy color); a distinct
-    /// row identity via its own `paletteKey`. WI-6 (design #1068).
-    static let aiAssistant = SettingsRowSpec(
-        paletteKey: "aiAssistant",
-        symbolName: "sparkles",
-        background: RGBComponents(r: 0x8c, g: 0x2f, b: 0x2f)
-    )
-
-    /// Allow AI data sharing (consent) — the design's `ShieldIcon`
-    /// (a shield with an inner checkmark → SF Symbol `checkmark.shield`)
-    /// + `#4a6a8a` (`vreader-ai-toggles.jsx` line 109-110, Variant A).
-    /// The cool-blue "system / safety" family, sitting next to Cloud
-    /// (`#3a8ac8`) and Folder (`#7c6ad6`). WI-6 (design #1068).
-    static let aiDataSharing = SettingsRowSpec(
-        paletteKey: "aiDataSharing",
-        symbolName: "checkmark.shield",
-        background: RGBComponents(r: 0x4a, g: 0x6a, b: 0x8a)
     )
 }

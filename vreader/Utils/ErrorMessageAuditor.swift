@@ -7,7 +7,7 @@
 // - Unknown errors get a generic fallback.
 // - Never exposes file paths, stack traces, or internal identifiers.
 //
-// @coordinates-with: ImportError.swift, AIError.swift, SyncTypes.swift,
+// @coordinates-with: ImportError.swift, SyncTypes.swift,
 //   KeychainService.swift, SearchIndexStore.swift
 
 import Foundation
@@ -31,9 +31,6 @@ enum ErrorMessageAuditor {
 
         case let keychainError as KeychainError:
             return sanitizeKeychain(keychainError)
-
-        case let aiError as AIError:
-            return sanitizeAI(aiError)
 
         case let syncError as SyncError:
             return sanitizeSync(syncError)
@@ -62,34 +59,6 @@ enum ErrorMessageAuditor {
     private static func sanitizeKeychain(_ error: KeychainError) -> String {
         // All keychain errors map to one user-facing message — details are internal.
         "A secure storage error occurred. Please try again."
-    }
-
-    private static func sanitizeAI(_ error: AIError) -> String {
-        switch error {
-        case .featureDisabled:
-            return "AI features are currently disabled."
-        case .consentRequired:
-            return "Please grant consent to use AI features."
-        case .apiKeyMissing:
-            return "No API key configured. Add one in Settings."
-        case .providerError:
-            return "The AI service encountered an error. Please try again."
-        case .networkError:
-            return "A network error occurred. Check your connection and try again."
-        case .rateLimited:
-            return "Too many requests. Please try again later."
-        case .contextExtractionFailed:
-            return "Could not extract text context for AI."
-        case .invalidResponse:
-            return "Received an invalid response from the AI provider."
-        case .cacheMiss:
-            // Internal-only error; should not reach UI. Generic fallback.
-            return genericMessage
-        case .toolUseUnsupported:
-            // Feature #91: capability gate; the chat falls back to the non-tool
-            // path, so this should not surface — generic fallback if it does.
-            return genericMessage
-        }
     }
 
     private static func sanitizeSync(_ error: SyncError) -> String {

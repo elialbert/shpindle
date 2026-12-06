@@ -73,17 +73,6 @@ extension Notification.Name {
     ///   absent, observers run the query only.
     static let debugBridgeSearchCommand = Notification.Name("vreader.debugBridge.searchCommand")
 
-    /// Feature #77 — posted by `RealDebugBridgeContext.bilingual` to drive
-    /// interlinear bilingual mode CU-free. Observed by the per-format
-    /// `+Bilingual` host extensions, which enable/disable (bypassing the setup
-    /// sheet) or write a status readout.
-    /// userInfo:
-    /// - `"action"`: String — "enable" | "disable" | "status".
-    /// - `"lang"`: String? — target-language key for "enable" (nil keeps default).
-    /// - `"granularity"`: String? — "paragraph" | "sentence" for "enable".
-    /// - `"dest"`: String? — readout filename for "status".
-    static let debugBridgeBilingualCommand = Notification.Name("vreader.debugBridge.bilingualCommand")
-
     /// Posted by RealDebugBridgeContext.highlight to create a highlight in
     /// the active reader, bypassing the long-press + SelectionPopoverView
     /// gesture path (Bug #237 verification harness — XCUITest cannot
@@ -113,12 +102,9 @@ extension Notification.Name {
     /// reader's observer (`ReaderContainerView`, Bug #253 wiring) maps the
     /// `(sheet, tab)` to the SAME `@State` / `annotationsRoute` the chrome
     /// buttons set — `TOCSheet` (Contents/Bookmarks), `HighlightsSheet`
-    /// (All/Highlights/Notes/Bookmarks), `AIReaderPanel` (Summarize/
-    /// Translate/Chat), or the reader settings panel — so the harness drives
+    /// (All/Highlights/Notes/Bookmarks), or the reader settings panel — so the harness drives
     /// the real presentation path and the presented sheet's rendered content
-    /// becomes CU-free verifiable via `snapshot` + `eval`. The AI sheet is
-    /// gated on `resolvedAICoordinator.isAIAvailable` (matches the chrome's
-    /// AI gate); when AI isn't configured the URL is a no-op for the AI sheet.
+    /// becomes CU-free verifiable via `snapshot` + `eval`.
     /// If no reader is loaded, observers don't fire — the URL is silently a
     /// no-op (the same `tts` / `search` / `highlight` posture).
     ///
@@ -141,36 +127,10 @@ extension Notification.Name {
     ///   the observer resets the binding to the default `.medium`.
     static let debugBridgePresentSheet = Notification.Name("vreader.debugBridge.presentSheet")
 
-    /// Posted by RealDebugBridgeContext.aiAction to fire an AI action on the
-    /// *presented* AI sheet from outside the chrome (Bug #255 verification
-    /// harness). `present?sheet=ai` opens the panel; this fires the action
-    /// the chrome buttons trigger (Summarize tap / chat send / translate),
-    /// so the AI-response-card render states become CU-free verifiable via
-    /// `snapshot` + `eval`. `AIReaderPanel`'s observer invokes the SAME
-    /// view-model path the button does — `AISummaryTabView.runSummarize` /
-    /// `AIChatView.sendMessage` / `TranslationPanel.translate` — there is no
-    /// parallel AI call. The observer lives in `AIReaderPanel` (not
-    /// `ReaderContainerView`) because the panel holds the locator / full
-    /// text / chapter bounds / format the action needs. If no AI sheet is
-    /// presented, observers don't fire — the URL is silently a no-op
-    /// (mirrors `present` / `tts` / `search`).
-    ///
-    /// userInfo:
-    /// - `"action"`: String — one of `DebugCommand.AIActionKind`'s rawValues
-    ///   (`summarize` / `chat` / `translate`), validated by the parser.
-    /// - `"scope"`: String? — summarize-only; a `SummaryScope` rawValue
-    ///   (`section` / `chapter` / `bookSoFar`). The parser maps the
-    ///   URL-friendly `book` to `bookSoFar` before posting. Present only when
-    ///   the bridge command included `scope=`.
-    /// - `"text"`: String? — the chat message (chat) or translate
-    ///   target-language override (translate). Present only when the bridge
-    ///   command included a non-empty `text=`.
-    static let debugBridgeAIAction = Notification.Name("vreader.debugBridge.aiAction")
-
     /// Posted by RealDebugBridgeContext.seekFraction (Bug #267) to drive the
     /// active Foliate (AZW3/MOBI) reader to a fractional position so the
     /// harness can reach a *distinguishable non-start* position for Bug #265's
-    /// save→reopen→restore round-trip. The live `FoliateBilingualContainerView`
+    /// save→reopen→restore round-trip. The live `FoliateContainerView`
     /// observer re-posts `.foliateRequestSeekFraction` (the SAME channel the
     /// bottom-chrome scrubber uses → `readerAPI.goToFraction`) with its own
     /// `fingerprintKey` injected, because the spike's seek observer filters by

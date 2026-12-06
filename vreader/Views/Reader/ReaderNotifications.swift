@@ -37,7 +37,6 @@ extension Notification.Name {
     static let readerTextSelected = Notification.Name("vreader.readerTextSelected")
     /// Posted by format-specific containers when the reading position changes.
     /// The notification's `object` is the current `Locator`.
-    /// ReaderContainerView observes this to pass the live locator to the AI panel.
     static let readerPositionDidChange = Notification.Name("vreader.readerPositionDidChange")
     /// Posted by TapZoneOverlay when the user taps the "previous page" zone.
     static let readerPreviousPage = Notification.Name("vreader.readerPreviousPage")
@@ -46,15 +45,6 @@ extension Notification.Name {
     /// Posted by text view bridges when the user selects "Define" from the edit menu.
     /// The notification's `object` is a `TextSelectionInfo` with selected text and range.
     static let readerDefineRequested = Notification.Name("vreader.readerDefineRequested")
-    /// Posted by text view bridges when the user selects "Translate" from the edit menu.
-    /// The notification's `object` is a `TextSelectionInfo` with selected text and range.
-    static let readerTranslateRequested = Notification.Name("vreader.readerTranslateRequested")
-    /// Feature #78: posted by `SelectionPopoverActionRouter` when the user taps
-    /// "Ask AI" on a selection. `object` is the `TextSelectionInfo`; `userInfo`
-    /// may carry `"selectionRequestToken"`. The reader host opens the AI panel's
-    /// Chat tab seeded with the selected text (seed survives the unconfigured
-    /// readiness handoff).
-    static let readerAskAIRequested = Notification.Name("vreader.readerAskAIRequested")
     /// Feature #78: posted by `SelectionPopoverActionRouter` when the user taps
     /// "Read" on a selection. `object` is the `TextSelectionInfo`. The TTS host
     /// reads the selection aloud (preempts any active book-reading session).
@@ -88,9 +78,7 @@ extension Notification.Name {
     /// highlight / bookmark / standalone-annotation mutation chokepoint
     /// (add·remove·update) — so it fires once persistence has actually landed,
     /// unlike the request-time `.reader*Requested` notifications which fire before
-    /// the async persistence runs. The AI Chat `ChatAnnotationCache` observes this
-    /// (on `.main`) to refresh its cached annotation records/counts WITHOUT hitting
-    /// SwiftData on every relocate. No payload — observers refetch by book key.
+    /// the async persistence runs.  No payload — observers refetch by book key.
     static let readerAnnotationsDidChange = Notification.Name("vreader.readerAnnotationsDidChange")
     /// Feature #60 WI-6b: posted by the shared `ReaderBottomChrome`
     /// toolbar when the user taps one of its four buttons.
@@ -101,7 +89,6 @@ extension Notification.Name {
     static let readerOpenContents = Notification.Name("vreader.readerOpenContents")
     static let readerOpenNotes = Notification.Name("vreader.readerOpenNotes")
     static let readerOpenDisplay = Notification.Name("vreader.readerOpenDisplay")
-    static let readerOpenAI = Notification.Name("vreader.readerOpenAI")
     /// Feature #60 WI-6c / Feature #56 WI-8: posted by the reader
     /// More-menu popover (`ReaderMorePopover`) when the user taps a row.
     /// `ReaderContainerView` observes these and runs the matching
@@ -118,98 +105,15 @@ extension Notification.Name {
     /// a toggle). `.readerMoreBookDetails` opens the reader Book Details
     /// sheet (`BookDetailsSheet`, feature #61).
     ///
-    /// Feature #56 WI-8 — the bilingual row returns (formerly deferred
-    /// under GH #790): `.readerMoreBilingual` is posted from the
-    /// bilingual row; host containers route it to the
-    /// `BilingualReadingViewModel.setEnabled(...)` toggle, except in
-    /// the `.unavailable` state where the host routes to AI Settings.
-    /// `.readerMoreReTranslateChapter` is posted from the conditional
-    /// re-translate row (design §#864); the host presents
-    /// `ReTranslatePickerSheet`. The re-translate row is only visible
-    /// when bilingual mode is on for the book.
-    ///
-    /// Feature #99: since the popover gained `bookFingerprintKey`, EVERY
-    /// More-menu row post carries `userInfo: ["fingerprintKey": String]`
-    /// when the key is available. Legacy observers ignore the payload;
-    /// only `.readerMoreTranslationSettings` REQUIRES key filtering.
+    /// Feature #99: every More-menu row post carries
+    /// `userInfo: ["fingerprintKey": String]` when the key is available.
     static let readerMoreReadAloud = Notification.Name("vreader.readerMoreReadAloud")
     static let readerMoreToggleAutoTurn = Notification.Name("vreader.readerMoreToggleAutoTurn")
-    static let readerMoreBilingual = Notification.Name("vreader.readerMoreBilingual")
 
-    /// Feature #99: re-entry to the bilingual settings (edit-framed setup
-    /// sheet). Posted by BOTH affordances — the More-menu "Translation
-    /// settings" row and the top-chrome bilingual pill — ALWAYS with
-    /// `userInfo: ["fingerprintKey": String]`; every host observer
-    /// filters on the key (stricter than the payload-free
-    /// `.readerMoreBilingual` so the contract never needs a retrofit).
-    static let readerMoreTranslationSettings = Notification.Name("vreader.readerMoreTranslationSettings")
 
-    /// Feature #99 WI-4: a host's edit-confirm applied a NEW target
-    /// language — `ReaderContainerView` shows the transient
-    /// `BilingualRetranslateBanner`. Payload: `["fingerprintKey": String,
-    /// "language": String, "previousLanguage": String]`.
-    static let readerBilingualRetranslateStarted = Notification.Name("vreader.readerBilingualRetranslateStarted")
-    static let readerMoreReTranslateChapter = Notification.Name("vreader.readerMoreReTranslateChapter")
-    /// Feature #56 WI-14 (declared in WI-8 per plan): posted by
-    /// `BookTranslationCoordinator` whenever a global-book-translation
-    /// run advances. A reader open on a book being translated observes
-    /// this to drive its `ReaderTranslateBanner` (progress / cancel).
-    /// `userInfo` carries `["fingerprintKey": String, "completed": Int,
-    /// "total": Int, "phase": String]`. Defined here so the contract is
-    /// stable when WI-14 lands the producer and reader-side consumer.
-    static let readerBookTranslationProgressDidChange = Notification.Name(
-        "vreader.reader.bookTranslationProgressDidChange"
-    )
-    /// Feature #56 WI-14: posted by the active per-format reader container
-    /// (TXT/MD/EPUB/PDF/Foliate) once its `ChapterTextProviding` adapter
-    /// is constructed. The host `ReaderContainerView` caches the provider
-    /// so the Book Details sheet can hand it to `BookTranslationViewModel`
-    /// without depending on per-format internals. `userInfo` carries
-    /// `["fingerprintKey": String]`; the provider itself is the
-    /// notification `object` (an `any ChapterTextProviding` reference).
-    /// Filtered by fingerprint so concurrent readers do not cross-wire.
-    static let readerBookTranslationTextProviderAvailable = Notification.Name(
-        "vreader.reader.bookTranslationTextProviderAvailable"
-    )
     static let readerMoreBookDetails = Notification.Name("vreader.readerMoreBookDetails")
     static let readerMoreShareBook = Notification.Name("vreader.readerMoreShareBook")
     static let readerMoreExportAnnotations = Notification.Name("vreader.readerMoreExportAnnotations")
-    /// Feature #56 WI-7b: posted by `BilingualReadingViewModel` whenever the
-    /// bilingual state a renderer must react to changes — bilingual toggled
-    /// on/off, or a unit's translation became available (prefetch landed) or
-    /// was recorded unavailable (offline cache-miss). The `userInfo` carries
-    /// `["fingerprintKey": String]` so a renderer filters to its own book.
-    /// Each format renderer (WI-10..13) observes this to re-inject / clear
-    /// the interlinear translation for the affected unit.
-    static let readerBilingualDidChange = Notification.Name("vreader.reader.bilingualDidChange")
-    /// Feature #77: posted by `BilingualReadingViewModel` whenever its
-    /// `inFlightUnits` set changes (prefetch start / finish / cancel / retry /
-    /// re-translate), carrying the FULL current in-flight set so a renderer can
-    /// (re)draw or clear the inline loading shimmer authoritatively — a delta
-    /// signal would leak shimmer after cancel/retry. `userInfo`:
-    /// `["fingerprintKey": String, "inFlightUnits": Set<TranslationUnitID>]`.
-    static let readerBilingualPrefetchDidChange = Notification.Name("vreader.reader.bilingualPrefetchDidChange")
-    /// Feature #56 WI-13: posted by the PDF below-page bilingual panel's
-    /// offline-state Retry button. The PDF host observes and calls
-    /// `BilingualReadingViewModel.retryUnit(currentUnit)` to refetch
-    /// only the offline page's translation (NOT the whole-book
-    /// `resetTriggerState()` — Gate-2 v5 round-1 H2). No payload.
-    static let readerBilingualRetry = Notification.Name("vreader.reader.bilingualRetry")
-    /// Feature #56 WI-13: posted by the PDF below-page bilingual panel's
-    /// offline-state "Open AI tab" button (also reusable by future
-    /// affordances). `ReaderContainerView` observes, gates on
-    /// `resolvedAICoordinator.isAIAvailable` (matches the
-    /// `.readerTranslateRequested` defense-in-depth precedent), and
-    /// sets `aiInitialTab = .translate` + `showAIPanel = true`. No
-    /// payload — opens the AI Translate tab without a selection.
-    static let readerOpenAITranslate = Notification.Name("vreader.reader.openAITranslate")
-    /// Feature #56 WI-15: posted by `ChapterReTranslateViewModel` when a
-    /// re-translation succeeds. The active per-format reader container
-    /// observes (matched by `["fingerprintKey": String]`), updates its
-    /// `BilingualReadingViewModel.translationsByUnit[unit] = segments`,
-    /// and re-renders the affected unit. Payload:
-    /// `["fingerprintKey": String, "unit": TranslationUnitID, "segments": [String]]`.
-    static let readerBilingualReTranslateApplied = Notification.Name("vreader.reader.bilingualReTranslateApplied")
     /// Posted when a footnote link is detected in EPUB content (foliate-js).
     /// Object is [String: String] with "href" and "text" keys.
     static let epubFootnoteDetected = Notification.Name("vreader.epubFootnoteDetected")
@@ -268,43 +172,9 @@ extension Notification.Name {
     /// layer is correct, only the visual restore fails.
     static let foliateOverlayReadyForSection = Notification.Name("vreader.foliateOverlayReadyForSection")
 
-    /// Feature #56 WI-11: posted by `FoliateSpikeView.Coordinator`
-    /// after parsing a `bilingualEnumerate` script-message payload.
-    /// Carries `userInfo = ["blocks": [BilingualBlock], "fingerprintKey": String]`.
-    /// The observer in `FoliateBilingualContainerView` resolves the
-    /// current unit via the bilingual VM and dispatches both the
-    /// translation prefetch and (if a cached translation exists)
-    /// the inject JS through the `foliateRequestBilingualEvalJS`
-    /// observer. Filtered by `fingerprintKey` so concurrent
-    /// AZW3/MOBI readers do not cross-fire.
-    static let foliateBilingualBlocksEnumerated = Notification.Name("vreader.foliateBilingualBlocksEnumerated")
-
-    /// Feature #56 WI-11: posted by the bilingual container to ask
-    /// the live `FoliateSpikeView.Coordinator` to evaluate a JS
-    /// payload (enumerate / inject / clear). Carries
-    /// `userInfo = ["js": String, "fingerprintKey": String]`. The
-    /// Coordinator's observer evaluates the JS against its live
-    /// `WKWebView`. Mirrors the
-    /// `.foliateRequestAnnotationJSCreate` /
-    /// `.foliateRequestAnnotationJSDelete` pattern so the seam
-    /// stays consistent across the highlight + bilingual surfaces.
-    /// Filtered by `fingerprintKey` so concurrent AZW3/MOBI
-    /// readers do not cross-fire.
-    static let foliateRequestBilingualEvalJS = Notification.Name("vreader.foliateRequestBilingualEvalJS")
-
-    /// Feature #56 WI-11: posted by `FoliateSpikeView.Coordinator`
-    /// when Foliate-js fires a `section-load` event (a new section
-    /// has been rendered into the DOM). Carries
-    /// `userInfo = ["sectionIndex": Int, "fingerprintKey": String]`.
-    /// The bilingual container observes this to refresh its
-    /// enumerate payload against the freshly-loaded section.
-    /// Filtered by `fingerprintKey` so concurrent AZW3/MOBI
-    /// readers do not cross-fire.
-    static let foliateSectionLoaded = Notification.Name("vreader.foliateSectionLoaded")
-
     /// Feature #56 WI-11 (Gate-4 audit H1): posted by
     /// `FoliateSpikeView.Coordinator` on every `relocate` event so
-    /// the bilingual container can update its current-section
+    /// the container can update its current-section
     /// tracking even when the position change does not load a new
     /// section (page turn within an already-loaded section in
     /// paginated mode). Carries
@@ -317,13 +187,12 @@ extension Notification.Name {
     static let foliateRelocated = Notification.Name("vreader.foliateRelocated")
 
     /// Bug #260 / GH #1130: posted by the AZW3/MOBI bottom-chrome
-    /// scrubber (in `FoliateBilingualContainerView`) when the user
+    /// scrubber (in `FoliateContainerView`) when the user
     /// drags to seek. Carries
     /// `userInfo = ["fraction": Double, "fingerprintKey": String]`.
     /// `FoliateSpikeView.Coordinator` observes it and evaluates
     /// `readerAPI.goToFraction(<clamped>)` against its live
-    /// `WKWebView`. A dedicated channel (not the bilingual eval
-    /// channel) so the seek path is self-documenting — mirrors the
+    /// `WKWebView`. A dedicated channel so the seek path is self-documenting — mirrors the
     /// Bug #239 `.readerNextPage` / `.readerPreviousPage` precedent.
     /// Filtered by `fingerprintKey` so concurrent AZW3/MOBI readers
     /// do not cross-fire.
@@ -332,7 +201,7 @@ extension Notification.Name {
     /// Bug #262 / GH #1136: posted by `FoliateSpikeView.Coordinator`
     /// on `book-ready` when the parsed Foliate-js `toc` is non-empty.
     /// Carries `userInfo = ["toc": [FoliateTOCItem], "fingerprintKey": String]`.
-    /// `FoliateBilingualContainerView` observes it, converts the tree via
+    /// `FoliateContainerView` observes it, converts the tree via
     /// `FoliateTOCConverter`, and feeds `ReaderContainerView.tocEntries`
     /// (the live AZW3/MOBI Contents source — the file-based
     /// `ReaderTOCFactory.buildTOC` has no Foliate parser, so the TOC only
@@ -342,7 +211,7 @@ extension Notification.Name {
     /// preserved for sparse books.
     static let foliateBookReadyTOC = Notification.Name("vreader.foliateBookReadyTOC")
 
-    /// Bug #262 / GH #1136: posted by `FoliateBilingualContainerView`
+    /// Bug #262 / GH #1136: posted by `FoliateContainerView`
     /// converting `.foliateBookReadyTOC` into flat `[TOCEntry]`. Carries
     /// `userInfo = ["entries": [TOCEntry], "fingerprintKey": String]`.
     /// `ReaderContainerView` observes it and assigns `tocEntries` so the
@@ -350,7 +219,7 @@ extension Notification.Name {
     /// AZW3/MOBI. Filtered by `fingerprintKey`.
     static let foliateTOCAvailable = Notification.Name("vreader.foliateTOCAvailable")
 
-    /// Bug #262 / GH #1136: posted by `FoliateBilingualContainerView` when
+    /// Bug #262 / GH #1136: posted by `FoliateContainerView` when
     /// a shared TOC / Notes / Highlight row tap fires `.readerNavigateToLocator`
     /// for an AZW3/MOBI book. Carries
     /// `userInfo = ["target": String, "fingerprintKey": String]` where

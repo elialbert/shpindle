@@ -207,20 +207,6 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         auditCurrentScreen(app: app, ignoringKeyboardElements: true)
     }
 
-    // MARK: - AI Consent Audit
-
-    /// Accessibility audit on AI consent view.
-    func testAIConsentAudit() throws {
-        app = launchApp(seed: .books, enableAI: true)
-
-        let consentView = app.otherElements[AccessibilityID.aiConsentView]
-        guard consentView.waitForExistence(timeout: 5) else {
-            throw XCTSkip("AI consent view not reachable — navigation path not wired")
-        }
-
-        auditCurrentScreen(app: app)
-    }
-
     // MARK: - PDF Password Prompt Audit
 
     /// Accessibility audit on PDF password prompt.

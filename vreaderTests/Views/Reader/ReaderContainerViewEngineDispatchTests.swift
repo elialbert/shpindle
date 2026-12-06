@@ -242,11 +242,9 @@ struct ReaderContainerViewEngineDispatchTests {
             // Readium host.
             ("case .epubReadium:",   "ReadiumEPUBHost("),
             ("case .pdfKit:",        "PDFReaderHost("),
-            // Feature #56 WI-11: the `.foliateWeb` dispatch now wraps
-            // `FoliateSpikeView` inside `FoliateBilingualContainerView`
-            // so the bilingual VM / orchestrator / setup-sheet wiring
-            // applies without modifying the spike itself.
-            ("case .foliateWeb:",    "FoliateBilingualContainerView(")
+            // The `.foliateWeb` dispatch wraps `FoliateSpikeView` inside
+            // `FoliateContainerView`.
+            ("case .foliateWeb:",    "FoliateContainerView(")
         ]
         for (caseLabel, host) in wiring {
             guard let caseIndex = source.range(of: caseLabel) else {

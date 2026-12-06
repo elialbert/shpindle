@@ -95,13 +95,6 @@ extension EPUBWebViewBridge {
         #endif
         /// Callback for text selection events.
         var onSelectionEvent: (@MainActor (ReaderSelectionEvent) -> Void)?
-        /// Feature #56 WI-10: receives the `EPUBBilingualEnumeratePayload`
-        /// parsed from the JS `bilingualEnumerate` channel after a chapter
-        /// loads. `nil` for non-bilingual call sites; the message handler
-        /// short-circuits there. Feature #71 WI-7 (Gate-4 round-3 MEDIUM 1):
-        /// carries the requested-section identity so an empty scoped enumerate
-        /// clears only that section.
-        var onBilingualEnumerate: (@MainActor (EPUBBilingualEnumeratePayload) -> Void)?
         /// Callback to restore highlights after page loads.
         /// Provides a JS evaluator so the container can inject restore scripts.
         var onPageDidFinishLoad: (@MainActor (@escaping (String) -> Void) -> Void)?
@@ -202,10 +195,6 @@ extension EPUBWebViewBridge {
                 handleHighlightTapMessage(message.body)
                 return
             }
-            if message.name == EPUBBilingualJS.enumerateMessageHandlerName {
-                handleBilingualEnumerateMessage(message.body)
-                return
-            }
             guard message.name == "progressHandler",
                   let progress = message.body as? Double else { return }
             Task { @MainActor in
@@ -267,27 +256,6 @@ extension EPUBWebViewBridge {
                 NotificationCenter.default.post(
                     name: .readerHighlightTapped, object: event
                 )
-            }
-        }
-
-        /// Feature #56 WI-10: parse the `[{bid, text}]` payload posted
-        /// by `EPUBBilingualJS.bilingualEnumerateJS` and forward the
-        /// `[BilingualBlock]` array to the bilingual VM via the
-        /// container's callback. Short-circuits if `onBilingualEnumerate`
-        /// is `nil` — the message handler is registered unconditionally
-        /// for every EPUB reader, so an active reader that never
-        /// invokes the enumerate JS will still receive (and drop) any
-        /// stray payload.
-        private func handleBilingualEnumerateMessage(_ body: Any) {
-            // Feature #71 WI-7 (Gate-4 round-3 MEDIUM 1): parse the FULL payload
-            // (blocks + requested section). The continuous-scroll scoped
-            // enumerate posts `{sectionIndex, blocks}`; the paged path posts the
-            // bare array. Forwarding the requested section lets the container
-            // clear ONLY an emptied section's bucket.
-            let payload = EPUBBilingualPipeline.parseEnumeratePayload(body)
-            guard let callback = onBilingualEnumerate else { return }
-            Task { @MainActor in
-                callback(payload)
             }
         }
 

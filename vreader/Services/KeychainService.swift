@@ -174,6 +174,42 @@ struct KeychainService: Sendable {
         }
     }
 
+    /// Deletes every Keychain item in this service whose account starts with `prefix`
+    /// or equals `exactAccount` (if supplied). Idempotent — no-op when none match.
+    ///
+    /// - Returns: The number of Keychain items deleted.
+    @discardableResult
+    func deleteItems(withAccountPrefix prefix: String) throws -> Int {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: serviceIdentifier,
+            kSecReturnAttributes: kCFBooleanTrue as Any,
+            kSecMatchLimit: kSecMatchLimitAll,
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        switch status {
+        case errSecItemNotFound:
+            return 0
+        case errSecSuccess:
+            let items = (result as? [[String: Any]]) ?? []
+            var deleted = 0
+            for item in items {
+                guard let account = item[kSecAttrAccount as String] as? String,
+                      account.hasPrefix(prefix) else {
+                    continue
+                }
+                try delete(forAccount: account)
+                deleted += 1
+            }
+            return deleted
+        default:
+            throw KeychainError.unexpectedStatus(status)
+        }
+    }
+
     // MARK: - Device ID
 
     /// Returns the persistent device identifier, generating one if needed.

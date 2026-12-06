@@ -1,5 +1,5 @@
 // Purpose: Bug #260 / GH #1130 — RED tests for the AZW3/MOBI bottom
-// chrome wiring. The live Foliate host (`FoliateBilingualContainerView`
+// chrome wiring. The live Foliate host (`FoliateContainerView`
 // → `FoliateSpikeView`) never mounted `ReaderBottomChrome`, so AZW3/MOBI
 // readers had no Contents / Notes / Display / AI toolbar and no
 // reading-progress scrubber. These tests pin the two non-UI seams the
@@ -16,7 +16,7 @@
 //      WKWebView.
 //
 // @coordinates-with: FoliateSpikeView.swift,
-//   FoliateBilingualContainerView.swift, FoliateBottomChromeSeek.swift,
+//   FoliateContainerView.swift, FoliateBottomChromeSeek.swift,
 //   ReaderNotifications.swift, ReaderBottomChrome.swift
 
 #if canImport(UIKit)

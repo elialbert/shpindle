@@ -53,12 +53,6 @@ struct LibraryView: View {
     @State private var bookForDownloadSheet: LibraryBookItem?
     @State var isShowingImporter = false
     @State private var isShowingSettings = false
-    @State private var isShowingAIChat = false
-    /// Bug #93: cache the general-chat VM across sheet open/close cycles
-    /// so multi-turn history is preserved when the user dismisses and
-    /// re-opens the chat. Created lazily on first sheet open and reused
-    /// for the rest of the LibraryView's lifetime.
-    @State private var generalChatVM: AIChatViewModel?
     @State private var isShowingOPDSCatalogs = false
     @State private var isShowingCollections = false
     @State private var activeFilter: LibraryFilter = .allBooks
@@ -76,14 +70,6 @@ struct LibraryView: View {
     /// picker state plus a coverVersion counter the card / row / rail
     /// views observe. Not `private` — `LibraryView+Body.swift` reads it.
     @State var coverPickCoordinator = CoverPickCoordinator()
-    /// Feature #56 WI-14 — per-book translate-entire-book progress
-    /// snapshots mirrored from `BookTranslationCoordinator.shared` via
-    /// `.readerBookTranslationProgressDidChange`. Drives the optional
-    /// `LibraryCardTranslateBadge` overlay on each `BookCardView`.
-    /// Cards without an entry render with the default `.idle` progress
-    /// (badge hidden) so existing rows stay visually identical for
-    /// books that haven't been translated.
-    @State var translationProgressByBook: [String: BookTranslationProgress] = [:]
     /// Tracks NavigationStack path so the library chrome can hide during push transitions.
     @State private var navigationPath = NavigationPath()
     /// Set before appending to navigationPath so the chrome hides before the push animation starts (bug #72).
@@ -138,22 +124,6 @@ struct LibraryView: View {
                     searchQuery = ""
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(
-                for: .readerBookTranslationProgressDidChange)) { notification in
-                // Feature #56 WI-14 — mirror translate-entire-book
-                // progress so each library card's
-                // `LibraryCardTranslateBadge` overlay reflects the live
-                // job state. Filter by `fingerprintKey`; a notification
-                // missing the key (defensive) is ignored.
-                guard let key = notification.userInfo?["fingerprintKey"] as? String,
-                      let completed = notification.userInfo?["completed"] as? Int,
-                      let total = notification.userInfo?["total"] as? Int,
-                      let phaseRaw = notification.userInfo?["phase"] as? String,
-                      let phase = BookTranslationProgress.Phase(rawValue: phaseRaw)
-                else { return }
-                translationProgressByBook[key] = BookTranslationProgress(
-                    phase: phase, completed: completed, total: total)
-            }
             .modifier(LibraryViewObservers(
                 viewModel: viewModel,
                 bookForDownloadSheet: $bookForDownloadSheet,
@@ -168,15 +138,13 @@ struct LibraryView: View {
                 bookForDownloadSheet: $bookForDownloadSheet,
                 isShowingImporter: $isShowingImporter,
                 isShowingSettings: $isShowingSettings,
-                isShowingAIChat: $isShowingAIChat,
                 isShowingOPDSCatalogs: $isShowingOPDSCatalogs,
                 isShowingCollections: $isShowingCollections,
                 activeFilter: $activeFilter,
                 collectionRecords: $collectionRecords,
                 allTags: $allTags,
                 allSeries: $allSeries,
-                coverPickCoordinator: coverPickCoordinator,
-                resolvedGeneralChatVM: resolvedGeneralChatVM
+                coverPickCoordinator: coverPickCoordinator
             ))
         }
     }
@@ -255,7 +223,6 @@ struct LibraryView: View {
     private var navBar: some View {
         LibraryNavBar(
             viewMode: viewModel.viewMode,
-            isAIChatAvailable: isAIChatAvailable,
             isSearchEnabled: !viewModel.isEmpty,
             syncMonitor: syncMonitor,
             onSettings: { isShowingSettings = true },
@@ -268,7 +235,6 @@ struct LibraryView: View {
             onViewModeToggle: { viewModel.toggleViewMode() },
             onCollections: { openCollections() },
             onOPDSCatalogs: { isShowingOPDSCatalogs = true },
-            onAIChat: { isShowingAIChat = true },
             onImport: { isShowingImporter = true }
         )
         .padding(.top, 6)
@@ -378,51 +344,6 @@ struct LibraryView: View {
             allSeries = (try? await persistence.fetchAllSeriesNames()) ?? []
             isShowingCollections = true
         }
-    }
-
-    // MARK: - AI Chat
-
-    /// Whether the AI chat button should be visible in the nav bar.
-    private var isAIChatAvailable: Bool {
-        AIReaderAvailability.isAvailable(
-            featureFlags: FeatureFlags.shared,
-            keychainService: KeychainService(),
-            consentManager: AIConsentManager()
-        )
-    }
-
-    /// Bug #93: lazily resolves the general-chat VM, caching it in
-    /// `@State` so it survives sheet dismiss/re-present.
-    private var resolvedGeneralChatVM: AIChatViewModel {
-        if let existing = generalChatVM { return existing }
-        let vm = makeGeneralChatViewModel()
-        DispatchQueue.main.async {
-            generalChatVM = vm
-        }
-        return vm
-    }
-
-    /// Creates an AIChatViewModel for general (non-book) chat.
-    private func makeGeneralChatViewModel() -> AIChatViewModel {
-        let service = AIService(
-            featureFlags: FeatureFlags.shared,
-            consentManager: AIConsentManager(),
-            keychainService: KeychainService(),
-            profileStore: ProviderProfileStore.shared
-        )
-        let vm = AIChatViewModel(aiService: service, bookFingerprint: nil)
-        // Feature #91: when agenticTools is ON, build a library-only agentic registry
-        // (no open book → no search_current_book; search_other_books + get_book_content
-        // span the whole library) OFF-MAIN, then inject it. nil → non-agentic chat.
-        if FeatureFlags.shared.agenticTools {
-            let persistence = PersistenceActor(modelContainer: modelContext.container)
-            Task { @MainActor [weak vm] in
-                let registry = try? await AgenticToolRegistryBuilder.buildLive(
-                    currentBook: nil, library: persistence)
-                vm?.setAgenticRegistry(registry)
-            }
-        }
-        return vm
     }
 
     // MARK: - Update Checker (D07a)

@@ -1,4 +1,4 @@
-// Purpose: Feature #60 WI-6b — bundles the four bottom-chrome toolbar
+// Purpose: Feature #60 WI-6b — bundles the three bottom-chrome toolbar
 // notification observers into a single modifier. `ReaderContainerView`
 // applies it as one `.modifier(...)` rather than four chained
 // `.onReceive`s — its `body` is already near the Swift type-checker's
@@ -12,14 +12,13 @@
 
 import SwiftUI
 
-/// Feature #60 WI-6b: the four bottom-chrome toolbar notification
+/// Feature #60 WI-6b: the three bottom-chrome toolbar notification
 /// observers as one modifier. See the file header for why this is not
 /// four chained `.onReceive`s at the call site.
 struct ReaderToolbarActionObservers: ViewModifier {
     let onContents: () -> Void
     let onNotes: () -> Void
     let onDisplay: () -> Void
-    let onAI: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -32,26 +31,21 @@ struct ReaderToolbarActionObservers: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .readerOpenDisplay)) { _ in
                 onDisplay()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .readerOpenAI)) { _ in
-                onAI()
-            }
     }
 }
 
 extension View {
-    /// Attaches the four bottom-chrome toolbar observers (Feature #60
+    /// Attaches the three bottom-chrome toolbar observers (Feature #60
     /// WI-6b). See `ReaderToolbarActionObservers`.
     func readerToolbarActionObservers(
         onContents: @escaping () -> Void,
         onNotes: @escaping () -> Void,
-        onDisplay: @escaping () -> Void,
-        onAI: @escaping () -> Void
+        onDisplay: @escaping () -> Void
     ) -> some View {
         modifier(ReaderToolbarActionObservers(
             onContents: onContents,
             onNotes: onNotes,
-            onDisplay: onDisplay,
-            onAI: onAI
+            onDisplay: onDisplay
         ))
     }
 }

@@ -57,10 +57,8 @@ struct WebDAVSettingsView: View {
     /// every parent re-render (e.g. after the editor sheet's `dismiss()`)
     /// allocate a fresh VM with an empty `profiles` array — the list
     /// view then rendered the empty state until `.task { loadProfiles }`
-    /// asynchronously repopulated it. Hoisting to `@State` mirrors the
-    /// AI sibling pattern: `SettingsView` owns its `AISettingsViewModel`
-    /// in `@State` and threads the same instance into `AISettingsSection`
-    /// + `AIProviderListView`, keeping the VM stable across re-renders.
+    /// asynchronously repopulated it. Hoisting to `@State` keeps the VM
+    /// stable across re-renders.
     @State private var profileListVM = WebDAVProfileListViewModel()
 
     @Environment(\.persistenceActor) private var persistenceActor

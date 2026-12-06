@@ -17,11 +17,10 @@
 //
 // CRITICAL alignment: the per-spine offset table is built from the SAME spine
 // text the TTS engine reads — `EPUBTextExtractor.stripHTML` + trim, skip empties,
-// join "\n\n" — via `ReaderAICoordinator.loadBookTextContent`. We reuse the
-// host's already-open `bilingualParser` + `bilingualSpineHrefs` to extract that
+// join "\n\n" — via `ReaderTTSTextLoader`. We reuse the
+// host's already-open `epubParser` + `epubSpineHrefs` to extract that
 // text off-main, so the index matches the engine's offsets. If the index were
-// built from a different stripper (e.g. the block-preserving variant the
-// bilingual path uses) the offsets would drift and the follow would mis-land.
+// built from a different stripper the offsets would drift and the follow would mis-land.
 //
 // Follow only when: TTS state == .speaking AND a mapper is built for THIS book.
 // Stops following on pause/stop (the offset stops advancing; on stop the engine
@@ -34,7 +33,7 @@
 //
 // @coordinates-with: ReadiumEPUBHost.swift, ReadiumTTSFollowMapper.swift,
 //   ReadiumEPUBReaderViewModel+Navigation.swift, ReadiumNavCommander (in
-//   ReadiumEPUBHost+Navigation.swift), ReaderAICoordinator.swift,
+//   ReadiumEPUBHost+Navigation.swift), ReaderTTSTextLoader.swift,
 //   EPUBTextExtractor.swift, TTSService.swift
 
 #if canImport(UIKit)
@@ -56,20 +55,19 @@ extension ReadiumEPUBHost {
     private var ttsFollowFractionThreshold: Double { 0.08 }
 
     /// Builds the per-spine follow offset table from the host's already-open
-    /// `bilingualParser` (the SAME `EPUBParser` + OPF-relative spine the bilingual
-    /// path uses). The extraction + strip runs OFF the main actor via the mapper's
+    /// `epubParser` (`EPUBParser` + OPF-relative spine). The extraction + strip runs OFF the main actor via the mapper's
     /// `nonisolated` builder (Gate-4 round-1 Medium: a per-spine `stripHTML` walk
     /// over a large CJK book must not block the UI). It replicates the TTS feed
     /// exactly — `EPUBTextExtractor.stripHTML` (the whitespace-collapsing variant
-    /// `loadBookTextContent` uses, NOT the block-preserving bilingual one),
+    /// `ReaderTTSTextLoader` uses),
     /// trimmed, empties skipped. Idempotent — an already-built mapper is kept; only
     /// the final `@State` assignment lands on `@MainActor`.
     func buildTTSFollowMapperIfNeeded() async {
         guard ttsService != nil else { return }
         guard ttsFollowMapper == nil else { return }
-        guard let parser = bilingualParser, !bilingualSpineHrefs.isEmpty else { return }
+        guard let parser = epubParser, !epubSpineHrefs.isEmpty else { return }
         let entries = await ReadiumTTSFollowMapper.buildEntries(
-            spineHrefs: bilingualSpineHrefs, parser: parser
+            spineHrefs: epubSpineHrefs, parser: parser
         )
         // Re-check after the off-main hop: a concurrent build (or teardown) may
         // have set the mapper already.

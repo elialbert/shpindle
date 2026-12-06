@@ -1,12 +1,12 @@
 // Purpose: Cross-session reading-position save/restore for the LIVE AZW3/MOBI
 // Foliate path (Bug #265 / GH #1148). Owns the debounced save + the restore
-// gate so `FoliateBilingualContainerView` can persist + restore position the
+// gate so `FoliateContainerView` can persist + restore position the
 // same way every other format does.
 //
 // Why this exists: position persistence for Foliate used to live only in the
 // DEAD `FoliateReaderHost`/`FoliateReaderViewModel` (which composed
 // `ReaderPositionService` + `loadPosition`+seek-on-ready). The live wrapper
-// `FoliateBilingualContainerView` → `FoliateSpikeView` (Feature #56 WI-11)
+// `FoliateContainerView` → `FoliateSpikeView` (Feature #56 WI-11)
 // never re-wired it, so AZW3/MOBI always reopened at the start. This is the
 // third such regression from the wrapper swap, after Bug #260 (bottom chrome)
 // and #262/#1136 (TOC + locator-nav + position reporting).
@@ -25,7 +25,7 @@
 // - Pure-ish + `@MainActor`; persistence injected as `ReadingPositionPersisting`
 //   so the gate + restore logic is unit-testable with `MockPositionStore`.
 //
-// @coordinates-with: FoliateBilingualContainerView+Position.swift,
+// @coordinates-with: FoliateContainerView+Position.swift,
 //   ReaderPositionService.swift, FoliateNavSeek.swift,
 //   ReadingPositionPersisting.swift, PersistenceActor+ReadingPosition.swift
 

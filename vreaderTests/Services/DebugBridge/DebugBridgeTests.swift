@@ -165,51 +165,6 @@ final class DebugBridgeTests: XCTestCase {
     }
 
     @MainActor
-    func test_handle_providerAddURL_callsProviderHandlerWithAddAction() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        let endpoint = "https://openrouter.ai/api/v1".addingPercentEncoding(
-            withAllowedCharacters: .urlQueryAllowed
-        )!
-        await bridge.handle(URL(string:
-            "vreader-debug://provider?action=add&name=OR&kind=openAICompatible&endpoint=\(endpoint)&apiKey=k&active=true"
-        )!)
-
-        XCTAssertEqual(
-            context.calls,
-            [.provider(action: .add(
-                name: "OR",
-                kind: .openAICompatible,
-                endpoint: URL(string: "https://openrouter.ai/api/v1")!,
-                apiKey: "k",
-                model: nil,
-                active: true
-            ))]
-        )
-    }
-
-    @MainActor
-    func test_handle_providerRemoveURL_callsProviderHandlerWithRemoveAction() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://provider?action=remove&name=OR")!)
-
-        XCTAssertEqual(context.calls, [.provider(action: .remove(name: "OR"))])
-    }
-
-    @MainActor
-    func test_handle_providerClearURL_callsProviderHandlerWithClearAction() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://provider?action=clear")!)
-
-        XCTAssertEqual(context.calls, [.provider(action: .clear)])
-    }
-
-    @MainActor
     func test_handle_seedSessionsURL_callsSeedReadingSessionsHandler() async {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
@@ -230,48 +185,6 @@ final class DebugBridgeTests: XCTestCase {
         await bridge.handle(URL(string: "vreader-debug://present?sheet=toc")!)
 
         XCTAssertEqual(context.calls, [.present(sheet: .toc, tab: nil, detent: nil)])
-    }
-
-    @MainActor
-    func test_handle_presentSheetWithTabURL_callsPresentHandlerWithTab() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://present?sheet=ai&tab=summarize")!)
-
-        XCTAssertEqual(context.calls, [.present(sheet: .ai, tab: "summarize", detent: nil)])
-    }
-
-    @MainActor
-    func test_handle_presentAIDetentLargeURL_callsPresentHandlerWithDetent() async {
-        // Bug #256 — the `detent` param threads through the dispatch into the
-        // handler so the AI sheet's larger detent is reachable CU-free.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://present?sheet=ai&tab=translate&detent=large")!)
-
-        XCTAssertEqual(context.calls, [.present(sheet: .ai, tab: "translate", detent: .large)])
-    }
-
-    @MainActor
-    func test_handle_aiSummarizeURL_callsAIActionHandler() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://ai?action=summarize&scope=chapter")!)
-
-        XCTAssertEqual(context.calls, [.aiAction(action: .summarize, scope: .chapter, text: nil)])
-    }
-
-    @MainActor
-    func test_handle_aiChatURL_callsAIActionHandlerWithText() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://ai?action=chat&text=hello")!)
-
-        XCTAssertEqual(context.calls, [.aiAction(action: .chat, scope: nil, text: "hello")])
     }
 
     @MainActor
@@ -429,20 +342,11 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
     func search(query: String, index: Int?) async throws {
         await record("search:\(query):\(index.map(String.init) ?? "nil")")
     }
-    func bilingual(action: DebugCommand.BilingualAction) async throws {
-        await record("bilingual:\(action)")
-    }
     func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws {
         await record("highlight:\(startUTF16):\(endUTF16):\(color ?? "nil")")
     }
-    func provider(action: DebugCommand.ProviderAction) async throws {
-        await record("provider:\(actionTag(action))")
-    }
     func present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?) async throws {
         await record("present:\(sheet.rawValue):\(tab ?? "nil"):\(detent?.rawValue ?? "nil")")
-    }
-    func aiAction(action: DebugCommand.AIActionKind, scope: SummaryScope?, text: String?) async throws {
-        await record("ai:\(action.rawValue):\(scope?.rawValue ?? "nil"):\(text ?? "nil")")
     }
     func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws {
         await record("seed-sessions:\(bookFingerprintKey):\(secondsPerSession)")
@@ -466,13 +370,6 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
         await record("page:\(direction.rawValue)")
     }
 
-    private func actionTag(_ action: DebugCommand.ProviderAction) -> String {
-        switch action {
-        case .add(let name, _, _, _, _, _): return "add:\(name)"
-        case .remove(let name): return "remove:\(name)"
-        case .clear: return "clear"
-        }
-    }
 }
 
 // MARK: - Recorder
@@ -494,9 +391,7 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
         case tts(action: String)
         case search(query: String, index: Int?)
         case highlight(startUTF16: Int, endUTF16: Int, color: String?)
-        case provider(action: DebugCommand.ProviderAction)
         case present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?)
-        case aiAction(action: DebugCommand.AIActionKind, scope: SummaryScope?, text: String?)
         case seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int)
         case seekFraction(fraction: Double)
         case scrollSheet(target: DebugCommand.ScrollTarget)
@@ -530,19 +425,11 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
     func search(query: String, index: Int?) async throws {
         calls.append(.search(query: query, index: index))
     }
-    // Feature #77: not exercised by the recording tests — no-op stub.
-    func bilingual(action: DebugCommand.BilingualAction) async throws {}
     func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws {
         calls.append(.highlight(startUTF16: startUTF16, endUTF16: endUTF16, color: color))
     }
-    func provider(action: DebugCommand.ProviderAction) async throws {
-        calls.append(.provider(action: action))
-    }
     func present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?) async throws {
         calls.append(.present(sheet: sheet, tab: tab, detent: detent))
-    }
-    func aiAction(action: DebugCommand.AIActionKind, scope: SummaryScope?, text: String?) async throws {
-        calls.append(.aiAction(action: action, scope: scope, text: text))
     }
     func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws {
         calls.append(.seedReadingSessions(bookFingerprintKey: bookFingerprintKey, secondsPerSession: secondsPerSession))

@@ -16,8 +16,7 @@ import SwiftUI
 import OSLog
 
 /// Dedicated `ViewModifier` for the Bug #238 search-driver observer. Mirrors
-/// the `ReaderOpenAITranslateObserver` pattern in `ReaderContainerView.swift`
-/// — extracting the `.onReceive` keeps the SwiftUI body inside the
+/// the other reader-container observers — extracting the `.onReceive` keeps the SwiftUI body inside the
 /// type-inference budget.
 struct ReaderDebugBridgeSearchObserver: ViewModifier {
     let onCommand: (_ query: String, _ index: Int?) -> Void

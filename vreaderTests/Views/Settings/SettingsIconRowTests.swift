@@ -109,12 +109,12 @@ struct SettingsIconRowTests {
 
     @Test func buildsWithCustomTrailingContent() {
         // The generic `Trailing` slot accepts an arbitrary view (e.g. a
-        // Toggle for the AI group's rows in WI-5).
+        // Toggle).
         let row = SettingsIconRow(
             theme: .paper,
             icon: Image(systemName: "sparkles"),
             iconBackground: .red,
-            title: "AI Assistant",
+            title: "Assistant",
             showsChevron: false
         ) {
             Toggle("", isOn: .constant(true)).labelsHidden()
@@ -177,9 +177,9 @@ struct SettingsToggleRowTests {
         let row = SettingsToggleRow(
             theme: .paper,
             icon: Image(systemName: "sparkles"),
-            iconBackground: SettingsRowPalette.aiAssistant.background.color,
-            title: "Enable AI Assistant",
-            detail: "Translation, summarize, ask about the text",
+            iconBackground: SettingsRowPalette.webDAVBackup.background.color,
+            title: "Enable feature",
+            detail: "A short description of the setting",
             isOn: .constant(false)
         )
         _ = row.body
@@ -189,8 +189,8 @@ struct SettingsToggleRowTests {
         let row = SettingsToggleRow(
             theme: .paper,
             icon: Image(systemName: "checkmark.shield"),
-            iconBackground: SettingsRowPalette.aiDataSharing.background.color,
-            title: "Allow AI data sharing",
+            iconBackground: SettingsRowPalette.bookSources.background.color,
+            title: "Allow sharing",
             isOn: .constant(true)
         )
         _ = row.body
@@ -201,7 +201,7 @@ struct SettingsToggleRowTests {
             theme: .paper,
             icon: Image(systemName: "sparkles"),
             iconBackground: .red,
-            title: "Enable AI Assistant",
+            title: "Enable feature",
             detail: "detail",
             isOn: .constant(true)
         ).body
@@ -209,7 +209,7 @@ struct SettingsToggleRowTests {
             theme: .paper,
             icon: Image(systemName: "sparkles"),
             iconBackground: .red,
-            title: "Enable AI Assistant",
+            title: "Enable feature",
             detail: "detail",
             isOn: .constant(false)
         ).body
@@ -221,7 +221,7 @@ struct SettingsToggleRowTests {
                 theme: theme,
                 icon: Image(systemName: "checkmark.shield"),
                 iconBackground: .blue,
-                title: "Allow AI data sharing",
+                title: "Allow sharing",
                 detail: "Send passages and chat history for better answers",
                 isOn: .constant(false)
             )
@@ -256,7 +256,7 @@ struct SettingsToggleRowTests {
             theme: .paper,
             icon: Image(systemName: "sparkles"),
             iconBackground: .red,
-            title: "Enable AI Assistant",
+            title: "Enable feature",
             isOn: binding
         )
         row.toggleForTesting()
@@ -271,10 +271,10 @@ struct SettingsToggleRowTests {
             theme: .paper,
             icon: Image(systemName: "sparkles"),
             iconBackground: .red,
-            title: "Enable AI Assistant",
+            title: "Enable feature",
             detail: "detail",
             isOn: .constant(true),
-            toggleAccessibilityIdentifier: "aiToggle"
+            toggleAccessibilityIdentifier: "featureToggle"
         )
         _ = row.body
     }

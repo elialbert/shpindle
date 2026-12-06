@@ -24,14 +24,14 @@ struct SelectionPopoverActionRowTests {
 
     // MARK: - Cardinality + order
 
-    @Test("Action row has exactly 4 entries")
+    @Test("Action row has exactly 2 entries")
     func actionRowCount() {
-        #expect(SelectionPopoverActionRow.allCases.count == 4)
+        #expect(SelectionPopoverActionRow.allCases.count == 2)
     }
 
-    @Test("Action row order matches design bundle (Note / Translate / Ask AI / Read)")
+    @Test("Action row order matches design bundle (Note / Read)")
     func actionRowOrder() {
-        #expect(SelectionPopoverActionRow.allCases == [.note, .translate, .askAI, .read])
+        #expect(SelectionPopoverActionRow.allCases == [.note, .read])
     }
 
     // MARK: - Mapping to dispatch action (WI-3 enum)
@@ -39,23 +39,14 @@ struct SelectionPopoverActionRowTests {
     @Test("Each row maps to its SelectionPopoverAction dispatch case")
     func dispatchActionMapping() {
         #expect(SelectionPopoverActionRow.note.dispatchAction == .note)
-        #expect(SelectionPopoverActionRow.translate.dispatchAction == .translate)
-        #expect(SelectionPopoverActionRow.askAI.dispatchAction == .askAI)
         #expect(SelectionPopoverActionRow.read.dispatchAction == .read)
     }
 
     // MARK: - Accent slot (one and only one)
 
-    @Test("Ask AI is the sole accent slot")
-    func accentSlot() {
-        // Design renders only one accented action (`primary: true` in
-        // the JSX). Pin which one — protects against a future renamer
-        // accidentally adding accent to the wrong row.
-        #expect(SelectionPopoverActionRow.askAI.isAccent)
-        #expect(!SelectionPopoverActionRow.note.isAccent)
-        #expect(!SelectionPopoverActionRow.translate.isAccent)
-        #expect(!SelectionPopoverActionRow.read.isAccent)
-        #expect(SelectionPopoverActionRow.allCases.filter(\.isAccent).count == 1)
+    @Test("No row is an accent slot")
+    func noAccentSlot() {
+        #expect(SelectionPopoverActionRow.allCases.filter(\.isAccent).isEmpty)
     }
 
     // MARK: - Display strings + symbol names are non-empty
@@ -89,8 +80,6 @@ struct SelectionPopoverActionRowTests {
         // XCUITest + verify-cron snapshots look these up. Stable
         // contract — do not rename without updating every harness.
         #expect(SelectionPopoverActionRow.note.accessibilityIdentifier == "selectionPopoverNote")
-        #expect(SelectionPopoverActionRow.translate.accessibilityIdentifier == "selectionPopoverTranslate")
-        #expect(SelectionPopoverActionRow.askAI.accessibilityIdentifier == "selectionPopoverAskAI")
         #expect(SelectionPopoverActionRow.read.accessibilityIdentifier == "selectionPopoverRead")
     }
 }

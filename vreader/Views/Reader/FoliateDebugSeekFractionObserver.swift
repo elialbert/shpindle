@@ -8,11 +8,11 @@
 // doesn't know the active book), so the container, which does, injects it.
 //
 // The ENTIRE type is `#if DEBUG`-gated, and its call site in
-// `FoliateBilingualContainerView` is gated to match, so no symbol leaks into
+// `FoliateContainerView` is gated to match, so no symbol leaks into
 // Release (rule 50 §11; Bug #254 lesson). `verify-release-no-debugbridge.sh`
 // must continue to pass.
 //
-// @coordinates-with: FoliateBilingualContainerView.swift (call site),
+// @coordinates-with: FoliateContainerView.swift (call site),
 //   RealDebugBridgeContext+Seek.swift, DebugBridgeNotifications.swift,
 //   FoliateSpikeView.swift (.foliateRequestSeekFraction observer)
 

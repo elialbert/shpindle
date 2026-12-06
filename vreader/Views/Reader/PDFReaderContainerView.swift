@@ -15,7 +15,7 @@
 // - Highlights stored in SwiftData (non-destructive — not written into the PDF file).
 // - After persisting a highlight, passes anchor to bridge for visible annotation creation.
 // - On document open, fetches saved highlights and passes to bridge for restoration.
-// - Posts .readerPositionDidChange notification for AI panel live locator.
+// - Posts .readerPositionDidChange notification for the live locator.
 //
 // @coordinates-with: PDFReaderViewModel.swift, PDFViewBridge.swift,
 //   PDFPasswordPromptView.swift, ReadingProgressBar.swift, PDFProgressHelper.swift,
@@ -78,30 +78,6 @@ struct PDFReaderContainerView: View {
     /// Page navigator for tap zone integration (WI-B09).
     @State private var pageNavigator = PDFPageNavigator()
 
-    // MARK: - Feature #56 WI-13: bilingual reading state
-    //
-    // The PDF below-page bilingual translation panel — the entire
-    // user-visible bilingual surface for PDF (PDF can't reflow page
-    // glyphs, so the interlinear renderer used by EPUB/Foliate/TXT/MD
-    // doesn't apply). State threading mirrors TXT/MD/EPUB containers.
-    //
-    // The actual lifecycle, helpers, and `.safeAreaInset` panel
-    // composition live in `PDFReaderContainerView+Bilingual.swift`.
-
-    @State var bilingualViewModel: BilingualReadingViewModel?
-    @State var showBilingualSetupSheet: Bool = false
-    @State var bilingualSetupState: BilingualSetupSheetState = .defaultValue
-    /// Feature #99 WI-4: the setup sheet's frame (first-enable vs
-    /// edit) + the edit frame's cached-language inputs + the
-    /// generation-stamped fetch (a superseded presentation's completion
-    /// is dropped).
-    @State var bilingualSetupMode: BilingualSetupSheetMode = .firstEnable
-    @State var bilingualCachedLanguages: Set<String> = []
-    @State var bilingualCachedLanguagesFetcher = BilingualCachedLanguagesFetcher()
-    /// Per-session collapsed presentation of the panel — false means
-    /// the body is visible. Resets on book re-open (not persisted).
-    @State var bilingualPanelCollapsed: Bool = false
-
     var body: some View {
         ZStack {
             // Bug #214 / GH #834: scope `pdfReaderContainer` to the PDF
@@ -141,13 +117,6 @@ struct PDFReaderContainerView: View {
                 .accessibilityIdentifier("pdfReaderContent")
             }
             .accessibilityIdentifier("pdfReaderContainer")
-            // Feature #56 WI-13: PDF below-page bilingual translation panel.
-            // PDFKit's `autoScales = true` reflows the page rendering for
-            // the new available height automatically.
-            .safeAreaInset(edge: .bottom) {
-                bilingualPanelInset
-            }
-
             // Overlays on top of the bridge — separate ZStack siblings so
             // `pdfReaderContainer` does not propagate onto their own
             // identifiers (Bug #214).
@@ -289,7 +258,7 @@ struct PDFReaderContainerView: View {
             )
             // Keep page navigator in sync with PDFView scroll (WI-B09)
             pageNavigator.syncCurrentPage(newPage)
-            // Notify ReaderContainerView of the live position for AI panel.
+            // Notify ReaderContainerView of the live position.
             let locator = viewModel.makeCurrentLocator()
             NotificationCenter.default.post(
                 name: .readerPositionDidChange, object: locator
@@ -343,15 +312,6 @@ struct PDFReaderContainerView: View {
         .sheet(isPresented: $showNoteSheet) {
             pdfNoteInputSheet
         }
-        // Feature #56 WI-13: lazy bilingual VM construction, More-menu
-        // toggle observer, retry / open-AI-tab observers, setup-sheet
-        // presentation. See `PDFReaderContainerView+Bilingual.swift`.
-        .modifier(bilingualSurfacesModifier)
-        // Feature #99 WI-4: keyed re-entry — present the edit-framed
-        // translation-settings sheet.
-        .bilingualTranslationSettingsObserver(
-            bookFingerprintKey: viewModel.bookFingerprintKey
-        ) { handleTranslationSettingsRequest(bookTitle: $0) }
         // Feature #17: DEBUG-only `pdf-highlight` verification-harness observer.
         // Release builds get an `EmptyModifier` stub (see
         // `PDFReaderContainerView+DebugBridgePDFHighlight.swift`).

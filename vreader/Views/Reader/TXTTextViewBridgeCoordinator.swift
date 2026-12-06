@@ -76,15 +76,6 @@ extension TXTTextViewBridge {
         /// headroom → TOC top-pin, or vice-versa), so it's part of the dedupe key.
         var lastSnapToTop = false
 
-        /// Feature #56 WI-12b: source↔display offset map for the
-        /// bridge. Used by selection-action notifications
-        /// (`TXTBridgeShared.postSelectionNotification`) to map
-        /// display-domain UITextView ranges into source-domain
-        /// `TextSelectionInfo` payloads. Default identity (bilingual
-        /// off) is a byte-identical pass-through.
-        var bilingualSegmentMap: BilingualDisplaySegmentMap =
-            BilingualDisplaySegmentMap.identity(sourceLength: 0)
-
         /// Bug #239 — current layout preference, mirrored from the bridge's
         /// `layout` parameter on every `updateUIView`. The content-tap path
         /// consults this via `ReaderTapZoneRouter` so a side-tap in `.paged`
@@ -425,8 +416,7 @@ extension TXTTextViewBridge {
                 TXTBridgeShared.postSelectionNotification(
                     .readerSelectionPopoverRequested,
                     from: textView,
-                    range: range,
-                    bilingualSegmentMap: bilingualSegmentMap
+                    range: range
                 )
             }
             return UIMenu(children: [])
@@ -446,14 +436,13 @@ extension TXTTextViewBridge {
             // requesting an edit menu — a finalized non-empty selection
             // posts the card via the debounced fallback (deduped against
             // the editMenuForTextIn fast path below).
-            selectionCardFallback.selectionChanged(range: nsRange) { [weak self, weak textView] armed in
-                guard let self, let textView,
+            selectionCardFallback.selectionChanged(range: nsRange) { [weak textView] armed in
+                guard let textView,
                       textView.selectedRange == armed else { return }
                 TXTBridgeShared.postSelectionNotification(
                     .readerSelectionPopoverRequested,
                     from: textView,
-                    range: armed,
-                    bilingualSegmentMap: self.bilingualSegmentMap
+                    range: armed
                 )
             }
         }

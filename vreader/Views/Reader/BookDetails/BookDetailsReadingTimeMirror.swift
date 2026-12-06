@@ -3,8 +3,7 @@
 // is near the type-checker's expression-complexity ceiling):
 //  (a) mirrors `.readerSessionTimeDidChange` (posted ~1/min by
 //      `ReaderLifecycleHelper.updateTimeDisplays`) into the host's
-//      `currentSessionDisplay` when the payload is keyed to THIS book —
-//      the same mirror pattern as `.readerBilingualDidChange` → chrome;
+//      `currentSessionDisplay` when the payload is keyed to THIS book;
 //  (b) fetches the per-book stats record + earliest session date when
 //      the Book details sheet presents (never per tick), clearing the
 //      previous fetch's rows first and dropping out-of-order results

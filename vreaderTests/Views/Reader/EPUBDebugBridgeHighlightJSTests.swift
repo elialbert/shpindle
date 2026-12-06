@@ -127,16 +127,16 @@ final class EPUBDebugBridgeHighlightJSTests: XCTestCase {
         )
     }
 
-    func test_buildJS_skipsBilingualDecorationNodes() {
+    func test_buildJS_skipsDecorationNodes() {
         // The XPath builder and node walker must skip `data-vreader-decoration`
-        // (bilingual mode) so the offset math matches the production
+        // so the offset math matches the production
         // selection-tracking XPath serializer.
         let js = EPUBDebugBridgeHighlightJS.buildResolveRangeJS(
             startUTF16: 0, endUTF16: 5
         )
         XCTAssertTrue(
             js.contains("data-vreader-decoration"),
-            "JS must skip bilingual decoration nodes to preserve XPath parity with selectionTrackingJS"
+            "JS must skip decoration nodes to preserve XPath parity with selectionTrackingJS"
         )
     }
 

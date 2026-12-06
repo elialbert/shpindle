@@ -19,7 +19,7 @@
 // - JS strings escape the target via `FoliateJSEscaper.escapeForJSString`
 //   (rule 50 bridge safety).
 //
-// @coordinates-with: FoliateSpikeView.swift, FoliateBilingualContainerView.swift,
+// @coordinates-with: FoliateSpikeView.swift, FoliateContainerView.swift,
 //   FoliateJSEscaper.swift, LocatorFactory.swift, Locator.swift,
 //   FoliateTOCConverter.swift
 

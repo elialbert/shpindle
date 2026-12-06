@@ -21,6 +21,5 @@ enum AppLogger {
     static let importer = Logger(subsystem: "com.vreader.app", category: "importer")
     static let persistence = Logger(subsystem: "com.vreader.app", category: "persistence")
     static let tts = Logger(subsystem: "com.vreader.app", category: "tts")
-    static let ai = Logger(subsystem: "com.vreader.app", category: "ai")
     static let general = Logger(subsystem: "com.vreader.app", category: "general")
 }

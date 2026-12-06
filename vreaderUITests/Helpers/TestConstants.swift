@@ -217,10 +217,6 @@ enum AccessibilityID {
     static let opdsCatalogURLField = "opdsCatalogURLField"
     static let opdsCatalogSaveButton = "opdsCatalogSaveButton"
 
-    // MARK: - AI
-    static let aiConsentView = "aiConsentView"
-    static let aiConsentButton = "aiConsentButton"
-
     // MARK: - PDF Overlay
     static let pdfSessionTime = "pdfSessionTime"
     static let pdfPagesPerHour = "pdfPagesPerHour"

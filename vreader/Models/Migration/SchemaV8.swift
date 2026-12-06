@@ -28,7 +28,6 @@ enum SchemaV8: VersionedSchema {
             BookCollection.self,
             BookSource.self,
             ContentReplacementRule.self,
-            ChapterTranslation.self,
         ]
     }
 }

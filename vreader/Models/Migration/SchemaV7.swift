@@ -26,7 +26,6 @@ enum SchemaV7: VersionedSchema {
             BookCollection.self,
             BookSource.self,
             ContentReplacementRule.self,
-            ChapterTranslation.self,
         ]
     }
 }

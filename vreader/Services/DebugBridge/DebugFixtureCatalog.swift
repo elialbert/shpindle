@@ -89,7 +89,7 @@ enum DebugFixtureCatalog {
         //     graph the Readium streamer parses for EPUB 2.0.1 books.
         //   • mini-rtl — `page-progression-direction="rtl"` + `dir="rtl"` +
         //     Arabic body text, 2 spine items — exercises RTL reading
-        //     direction (render + position + bilingual).
+        //     direction (render + position).
         //   • mini-cjk — Chinese body text, 2 spine items (chapter 2 sets
         //     `writing-mode: vertical-rl` to exercise vertical CJK; chapter 1
         //     stays horizontal). Chapter 1 also carries a footnote `noteref`

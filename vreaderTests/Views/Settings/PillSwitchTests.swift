@@ -1,6 +1,5 @@
 // Purpose: Composition tests for PillSwitch — the design's 34×20 capsule
-// toggle (`vreader-retranslate.jsx` `PillSwitch`, re-used by the AI-section
-// toggle rows in feature #67 WI-6 per design #1068).
+// toggle (`vreader-retranslate.jsx` `PillSwitch`, a generic settings toggle).
 //
 // COMPOSITION assertions, not pixel snapshots: the switch builds on/off for
 // every theme, the resolved track color matches the design (#3a6a5a on; the

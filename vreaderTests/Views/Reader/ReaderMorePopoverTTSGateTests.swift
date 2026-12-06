@@ -73,24 +73,20 @@ struct ReaderMorePopoverTTSGateTests {
         // Backward compat: previews / older tests / call sites that do
         // not supply `formatCapabilities` see every non-conditional
         // row — same default as the bug #156 / #158 gates (`nil` →
-        // show). Feature #56 WI-8: `.reTranslateChapter` is still
-        // gated on `bilingualOn` (default `false`) so it stays out
-        // of the default visible set.
+        // show).
         let rows = ReaderMoreMenuRow.visibleRows(for: nil)
-        let expected = ReaderMoreMenuRow.allCases.filter { $0 != .reTranslateChapter && $0 != .translationSettings }
+        let expected = ReaderMoreMenuRow.allCases
         #expect(rows == expected)
     }
 
     @Test func nonReadAloudRows_unaffected_byTTSGate() {
-        // The non-TTS rows (Auto-turn / Bilingual / Book details /
-        // Share / Export) must survive the gate regardless of `.tts`
-        // — only the Read aloud row is capability-gated.
-        // `.reTranslateChapter` is gated on bilingualOn, not TTS, so
-        // it's excluded from the loop.
+        // The non-TTS rows (Auto-turn / Book details / Share / Export)
+        // must survive the gate regardless of `.tts` — only the Read
+        // aloud row is capability-gated.
         let caps = FormatCapabilities.capabilities(for: .pdf) // no `.tts`
         let rows = ReaderMoreMenuRow.visibleRows(for: caps)
         for row in ReaderMoreMenuRow.allCases
-        where row != .readAloud && row != .reTranslateChapter && row != .translationSettings {
+        where row != .readAloud {
             #expect(
                 rows.contains(row),
                 "Expected \(row) to survive the TTS gate"
@@ -102,20 +98,13 @@ struct ReaderMorePopoverTTSGateTests {
         // Filtering must not reorder rows — `ReaderMorePopover` draws its
         // divider after the runtime cluster anchor by index, so order
         // is a contract.
-        //
-        // Feature #56 WI-8: the default `bilingualOn=false` hides
-        // `.reTranslateChapter`, so the visible set is `allCases`
-        // minus that row plus whatever the TTS gate filters out.
         let withTTS = ReaderMoreMenuRow.visibleRows(for: [.tts])
-        let expectedWithTTS = ReaderMoreMenuRow.allCases.filter {
-            $0 != .reTranslateChapter && $0 != .translationSettings
-        }
+        let expectedWithTTS = ReaderMoreMenuRow.allCases
         #expect(withTTS == expectedWithTTS)
 
         let withoutTTS = ReaderMoreMenuRow.visibleRows(for: [])
         let expected = ReaderMoreMenuRow.allCases.filter {
-            $0 != .readAloud && $0 != .reTranslateChapter
-                && $0 != .translationSettings
+            $0 != .readAloud
         }
         #expect(withoutTTS == expected)
     }
@@ -173,11 +162,8 @@ struct ReaderMorePopoverTTSGateTests {
 
     @MainActor
     @Test func popover_resolvedRows_allRows_whenCapabilitiesNil() {
-        // The popover's `nil` default renders every non-conditional
-        // row. Feature #56 WI-8: `.reTranslateChapter` is gated on
-        // bilingual state (`.off` by default in `makePopover`) so it
-        // stays out of the visible set.
-        let expected = ReaderMoreMenuRow.allCases.filter { $0 != .reTranslateChapter && $0 != .translationSettings }
+        // The popover's `nil` default renders every row.
+        let expected = ReaderMoreMenuRow.allCases
         #expect(makePopover(capabilities: nil).resolvedRows == expected)
     }
 }

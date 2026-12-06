@@ -74,15 +74,6 @@ struct TXTTextViewBridge: UIViewRepresentable {
     /// `proxy.safeAreaInsets.top`.
     var safeAreaTopInset: CGFloat = 0
     weak var delegate: TXTTextViewBridgeDelegate?
-    /// Feature #56 WI-12b: source↔display offset map for bilingual
-    /// interlinear rendering. The bridge threads this into
-    /// `TXTBridgeShared.postSelectionNotification` so selection-action
-    /// notifications (Highlight / Note / Define / Translate) carry
-    /// source-domain offsets even when the rendered text contains
-    /// synthetic translation runs. Default identity = byte-identical
-    /// pass-through.
-    var bilingualSegmentMap: BilingualDisplaySegmentMap =
-        BilingualDisplaySegmentMap.identity(sourceLength: 0)
 
     /// Bug #239 — current reader layout preference. When `.paged`, side-zone
     /// taps in the coordinator's tap recognizer route to
@@ -143,9 +134,6 @@ struct TXTTextViewBridge: UIViewRepresentable {
         context.coordinator.onTemporaryHighlightCleared = onTemporaryHighlightCleared
         context.coordinator.lastAppliedText = text
         context.coordinator.lastAppliedAttrText = attributedText
-        // Feature #56 WI-12b: initialize the bilingual segment map on
-        // first-creation; updateUIView keeps it in sync afterwards.
-        context.coordinator.bilingualSegmentMap = bilingualSegmentMap
         // Bug #239 — initialize the coordinator's layout snapshot so the
         // very first tap honors the current paged/scroll mode without
         // needing a SwiftUI update pass.
@@ -195,9 +183,6 @@ struct TXTTextViewBridge: UIViewRepresentable {
     func updateUIView(_ textView: UITextView, context: Context) {
         // Keep delegate reference in sync (SwiftUI may recreate the struct)
         context.coordinator.delegate = delegate
-        // Feature #56 WI-12b: sync the bilingual segment map so the
-        // coordinator's selection-notification helpers route through it.
-        context.coordinator.bilingualSegmentMap = bilingualSegmentMap
         // Bug #239 — keep the coordinator's layout snapshot current so a
         // user toggling Paged ↔ Scroll mid-session immediately changes the
         // tap-routing behavior on the next tap (without rebuilding the

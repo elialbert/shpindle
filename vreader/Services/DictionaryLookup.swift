@@ -1,4 +1,4 @@
-// Purpose: Dictionary lookup and word extraction for Define/Translate-on-Select.
+// Purpose: Dictionary lookup and word extraction for Define-on-Select.
 // Provides system dictionary integration via UIReferenceLibraryViewController
 // and word extraction from text selections.
 //
@@ -21,14 +21,11 @@
 #if canImport(UIKit)
 import UIKit
 
-/// Dictionary lookup utilities for Define/Translate on text selection.
+/// Dictionary lookup utilities for Define on text selection.
 enum DictionaryLookup {
 
     /// Menu title for the "Define" action in the edit menu.
     static let defineMenuTitle = "Define"
-
-    /// Menu title for the "Translate" action in the edit menu.
-    static let translateMenuTitle = "Translate"
 
     /// Check if the system dictionary can define a word.
     ///

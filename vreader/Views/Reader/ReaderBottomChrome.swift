@@ -1,7 +1,7 @@
 // Purpose: Feature #60 WI-6b — re-skinned bottom reader chrome. A
 // shared overlay carrying the progress scrubber, the two end-aligned
-// position labels, and the 4-button toolbar (Contents / Notes /
-// Display / AI). Replaces the legacy `ReadingProgressBar` +
+// position labels, and the 3-button toolbar (Contents / Notes /
+// Display). Replaces the legacy `ReadingProgressBar` +
 // `ReaderBottomOverlay` pair inside each paginated format container
 // (TXT / MD / EPUB / PDF). Foliate (AZW3/MOBI) keeps its own bottom
 // overlay — plan #60 Risk (f).
@@ -9,7 +9,7 @@
 // Layout mirrors `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
 // `ReaderBottomChrome`. The toolbar buttons post the WI-6b reader
 // notifications (`.readerOpenContents` / `.readerOpenNotes` /
-// `.readerOpenDisplay` / `.readerOpenAI`) rather than taking handler
+// `.readerOpenDisplay`) rather than taking handler
 // closures, so the chrome composes inside any container with no
 // closure plumbing through the per-format host views.
 //
@@ -189,8 +189,8 @@ struct ReaderBottomChrome: View {
 
     private func toolbarButton(_ button: ReaderBottomChromeButton) -> some View {
         // Per the design, a non-accent button draws its icon in `ink`
-        // but its label in the dimmer `sub` token; the accent button
-        // (AI) draws both in `accent`.
+        // but its label in the dimmer `sub` token; the accent variant
+        // draws both in `accent`.
         let iconColor = button.isAccent ? Color(theme.accentColor) : Color(theme.inkColor)
         let labelColor = button.isAccent ? Color(theme.accentColor) : Color(theme.subColor)
         return Button {
@@ -213,13 +213,12 @@ struct ReaderBottomChrome: View {
     // MARK: - Per-button mapping
 
     /// Toolbar notification posted on tap. `ReaderContainerView`
-    /// observes all four and presents the matching sheet/panel.
+    /// observes all three and presents the matching sheet/panel.
     static func notification(for button: ReaderBottomChromeButton) -> Notification.Name {
         switch button {
         case .contents: return .readerOpenContents
         case .notes:    return .readerOpenNotes
         case .display:  return .readerOpenDisplay
-        case .ai:       return .readerOpenAI
         }
     }
 
@@ -228,7 +227,6 @@ struct ReaderBottomChrome: View {
         case .contents: return "list.bullet"
         case .notes:    return "highlighter"
         case .display:  return "textformat.size"
-        case .ai:       return "sparkles"
         }
     }
 
@@ -237,7 +235,6 @@ struct ReaderBottomChrome: View {
         case .contents: return "Contents"
         case .notes:    return "Notes"
         case .display:  return "Display"
-        case .ai:       return "AI"
         }
     }
 }

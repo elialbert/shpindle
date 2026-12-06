@@ -4,7 +4,7 @@
 // SwiftUI-free and compiles in test contexts that don't link UIKit.
 //
 // @coordinates-with: SettingsRowPalette.swift, SettingsView.swift,
-//   SettingsIconRow.swift, AISettingsSection.swift
+//   SettingsIconRow.swift
 
 import SwiftUI
 

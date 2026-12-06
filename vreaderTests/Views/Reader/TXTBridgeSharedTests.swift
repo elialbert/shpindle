@@ -179,18 +179,17 @@ struct TXTBridgeSharedTests {
 
     // MARK: - buildReaderEditMenu
 
-    @Test @MainActor func buildReaderEditMenuIncludesTranslateWhenAvailable() {
+    @Test @MainActor func buildReaderEditMenuHasAnnotationAndLookupGroups() {
         let tv = UITextView()
         tv.text = "Hello World"
         let range = NSRange(location: 0, length: 5)
 
         let menu = TXTBridgeShared.buildReaderEditMenu(
-            range: range, textView: tv, suggestedActions: [],
-            isAITranslateAvailable: true
+            range: range, textView: tv, suggestedActions: []
         )
 
         #expect(menu != nil)
-        // Two inline menus: annotation (Highlight + Add Note) and lookup (Define + Translate).
+        // Two inline menus: annotation (Highlight + Add Note) and lookup (Define only).
         let children = menu!.children
         #expect(children.count == 2)
         if let annotationMenu = children.first as? UIMenu {
@@ -199,34 +198,8 @@ struct TXTBridgeSharedTests {
             #expect((annotationMenu.children.last as? UIAction)?.title == "Add Note")
         }
         if let lookupMenu = children.last as? UIMenu {
-            #expect(lookupMenu.children.count == 2)
-            // Define is always present; Translate appears when AI is available.
-            let titles = lookupMenu.children.compactMap { ($0 as? UIAction)?.title }
-            #expect(titles.contains(DictionaryLookup.defineMenuTitle))
-            #expect(titles.contains(DictionaryLookup.translateMenuTitle))
-        }
-    }
-
-    @Test @MainActor func buildReaderEditMenuOmitsTranslateWhenAIUnavailable() {
-        // Bug #90: when AI consent is revoked, the Translate action must NOT
-        // appear in the text-selection edit menu.
-        let tv = UITextView()
-        tv.text = "Hello World"
-        let range = NSRange(location: 0, length: 5)
-
-        let menu = TXTBridgeShared.buildReaderEditMenu(
-            range: range, textView: tv, suggestedActions: [],
-            isAITranslateAvailable: false
-        )
-
-        #expect(menu != nil)
-        let children = menu!.children
-        #expect(children.count == 2)
-        if let lookupMenu = children.last as? UIMenu {
-            #expect(lookupMenu.children.count == 1, "Lookup menu must contain only Define when AI is unavailable")
             let titles = lookupMenu.children.compactMap { ($0 as? UIAction)?.title }
             #expect(titles == [DictionaryLookup.defineMenuTitle])
-            #expect(!titles.contains(DictionaryLookup.translateMenuTitle))
         }
     }
 

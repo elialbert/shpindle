@@ -1,27 +1,20 @@
-// Purpose: Feature #56 WI-10 — pin the R-EPUB-CFI fix in
+// Purpose: pin the R-EPUB-CFI decoration-skip in
 // `EPUBHighlightBridge.selectionTrackingJS` / `highlightAPIJS`.
-// Bilingual mode injects `<div data-vreader-decoration>` siblings
-// after each translatable block; without skipping them, the XPath
-// `getXPath` serializer would count them in `parent.childNodes`,
-// shifting every sibling index and breaking persisted highlight
-// anchoring (Feature #11).
+// Highlights persisted by earlier builds were anchored with
+// `<div data-vreader-decoration>` siblings excluded from the XPath
+// `getXPath` sibling count; the serializer must keep skipping them or
+// those persisted highlights mis-anchor (Feature #11).
 //
-// This is the regression-source pin gating WI-10's merge. The plan's
-// `EPUBHighlightAnchoringRegressionTests (extend Feature #11 coverage)`
-// row says this test must prove the `getXPath` decoration-skip works.
-// We pin the JS source pattern — the runtime XPath behavior is
-// verified at slice verification time by the `vreader-debug://`
-// harness over a fixture book with both highlights and bilingual on.
+// We pin the JS source pattern.
 //
-// @coordinates-with: EPUBHighlightJS.swift, EPUBBilingualJS.swift,
-//   dev-docs/plans/20260519-feature-56-bilingual-reading.md (R-EPUB-CFI)
+// @coordinates-with: EPUBHighlightJS.swift
 
 #if canImport(UIKit)
 import Foundation
 import Testing
 @testable import vreader
 
-@Suite("Feature #56 WI-10 — EPUB highlight anchoring regression (R-EPUB-CFI)")
+@Suite("EPUB highlight anchoring regression (R-EPUB-CFI)")
 struct EPUBHighlightAnchoringRegressionTests {
 
     @Test("selection tracking JS skips data-vreader-decoration siblings")
@@ -29,12 +22,12 @@ struct EPUBHighlightAnchoringRegressionTests {
         // The fix lives in `getXPath` inside `selectionTrackingJS`:
         // every `parent.childNodes` traversal must skip nodes
         // carrying `data-vreader-decoration`. Without this, the
-        // XPath sibling index counts bilingual translation blocks,
-        // shifting persisted-highlight anchoring under bilingual on.
+        // XPath sibling index counts decoration blocks,
+        // shifting persisted-highlight anchoring.
         let js = EPUBHighlightBridge.selectionTrackingJS
         #expect(
             js.contains("data-vreader-decoration"),
-            "selectionTrackingJS must reference `data-vreader-decoration` so its XPath sibling-index traversal skips bilingual translation blocks. Otherwise turning bilingual on shifts every persisted highlight by N siblings."
+            "selectionTrackingJS must reference `data-vreader-decoration` so its XPath sibling-index traversal skips decoration blocks. Otherwise every persisted highlight shifts by N siblings."
         )
     }
 

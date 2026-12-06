@@ -21,13 +21,10 @@ extension EPUBHighlightBridge {
     (function() {
         var debounceTimer = null;
 
-        // Feature #56 WI-10 (R-EPUB-CFI): bilingual mode injects
-        // `<div data-vreader-decoration>` siblings after each
-        // translatable block. The XPath serializer counts
-        // `parent.childNodes` siblings; without skipping decoration
-        // nodes the index of every following sibling would shift by
-        // N once bilingual is on, and existing persisted highlights
-        // (feature #11) would mis-anchor on the next chapter load.
+        // `<div data-vreader-decoration>` siblings are skipped. The XPath
+        // serializer counts `parent.childNodes` siblings; highlights
+        // persisted by earlier builds (feature #11) were anchored with
+        // decoration nodes excluded, so existing paths must keep resolving.
         // The producer (selection-tracking, here) and the resolver
         // (highlightAPIJS, below) BOTH apply this filter so the path
         // serialized at selection time matches the path the
@@ -309,7 +306,7 @@ extension EPUBHighlightBridge {
         // (Readium-created highlights persist a quote + context but no DOM
         // range, so the path-based restore above can't paint them; with
         // approach C they surface when scroll mode renders this legacy stitch).
-        // Walks text nodes (SKIPPING injected bilingual `data-vreader-decoration`
+        // Walks text nodes (SKIPPING `data-vreader-decoration`
         // subtrees), flattens to a string with an offset→node map, finds the
         // quote (preferring the occurrence whose preceding text matches the
         // stored context, so a repeated phrase disambiguates), and creates a

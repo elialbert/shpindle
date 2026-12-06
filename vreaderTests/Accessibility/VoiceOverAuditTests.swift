@@ -128,7 +128,7 @@ struct VoiceOverAuditTests {
 
     @Test func errorMessagesNeverContainStackTraces() {
         let errors: [Error] = [
-            AIError.providerError("at line 42 in /src/handler.swift"),
+            SyncError.unknown("at line 42 in /src/handler.swift"),
             SyncError.unknown("Thread 1: signal SIGABRT"),
         ]
         for error in errors {

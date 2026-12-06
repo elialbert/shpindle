@@ -31,7 +31,6 @@ struct LibraryViewSheets: ViewModifier {
     @Binding var bookForDownloadSheet: LibraryBookItem?
     @Binding var isShowingImporter: Bool
     @Binding var isShowingSettings: Bool
-    @Binding var isShowingAIChat: Bool
     @Binding var isShowingOPDSCatalogs: Bool
     @Binding var isShowingCollections: Bool
     @Binding var activeFilter: LibraryFilter
@@ -40,9 +39,6 @@ struct LibraryViewSheets: ViewModifier {
     @Binding var allSeries: [String]
     /// Coordinates the custom-cover PhotosPicker flow (feature #61 WI-2).
     let coverPickCoordinator: CoverPickCoordinator
-    /// Resolved lazily by the parent so multi-turn chat history survives
-    /// sheet dismiss / re-present (bug #93).
-    let resolvedGeneralChatVM: AIChatViewModel
 
     func body(content: Content) -> some View {
         content
@@ -61,9 +57,6 @@ struct LibraryViewSheets: ViewModifier {
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
-            }
-            .sheet(isPresented: $isShowingAIChat) {
-                aiChatSheet
             }
             .sheet(isPresented: $isShowingOPDSCatalogs) {
                 opdsCatalogsSheet
@@ -92,28 +85,6 @@ struct LibraryViewSheets: ViewModifier {
     }
 
     // MARK: - Sheets
-
-    private var aiChatSheet: some View {
-        let theme = Self.generalChatTheme(for: colorScheme)
-        return NavigationStack {
-            AIChatView(viewModel: resolvedGeneralChatVM, theme: theme)
-                .navigationTitle("AI Chat")
-                .navigationBarTitleDisplayMode(.inline)
-                .background(Color(theme.sheetSurfaceColor).ignoresSafeArea())
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Done") {
-                            isShowingAIChat = false
-                        }
-                        .accessibilityIdentifier("aiChatDoneButton")
-                    }
-                }
-        }
-    }
-
-    static func generalChatTheme(for colorScheme: ColorScheme) -> ReaderThemeV2 {
-        .chromeTheme(for: colorScheme)
-    }
 
     private var opdsCatalogsSheet: some View {
         NavigationStack {

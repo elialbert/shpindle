@@ -4,18 +4,17 @@
 // Extracted as a dedicated `ViewModifier` because `ReaderContainerView`'s
 // `body` is already at SwiftUI's type-inference ceiling; adding the observer
 // inline trips "the compiler is unable to type-check this expression in
-// reasonable time". This mirrors the `ReaderReTranslateObserver` precedent
-// (feature #56 WI-13/14) — heavy observers move out of `body` into a modifier
+// reasonable time". Heavy observers move out of `body` into a modifier
 // so the body expression stays inside the type-checker's budget.
 //
 // The file-based `ReaderTOCFactory.buildTOC` has no Foliate parser, so it
 // returns [] for azw3/mobi; the only TOC source is the live WebView's
-// `book-ready` payload, relayed by `FoliateBilingualContainerView` →
+// `book-ready` payload, relayed by `FoliateContainerView` →
 // `.foliateTOCAvailable`. Scoped by `fingerprintKey` so a stale post from a
 // previous reader cannot overwrite the current book's TOC.
 //
 // @coordinates-with: ReaderContainerView.swift,
-//   FoliateBilingualContainerView.swift, ReaderNotifications.swift,
+//   FoliateContainerView.swift, ReaderNotifications.swift,
 //   TOCProvider.swift (TOCEntry)
 
 import SwiftUI

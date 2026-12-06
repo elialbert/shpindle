@@ -18,12 +18,11 @@
 // injectable `NotificationCenter` so tests can use an isolated
 // instance.
 //
-// **`.askAI` / `.read` (Feature #78)**: now WIRED. `.askAI` posts
-// `.readerAskAIRequested` (reader host → AI panel Chat tab, seeded with the
-// selection); `.read` posts `.readerReadAloudRequested` (TTS host → speak the
-// selection). Both return `.dispatched(...)` so the dismiss policy closes the
-// popover like every other dispatched action. The `Result.deferredNotYetWired`
-// case is retained as the honest fallback shape for any future unwired action.
+// **`.read` (Feature #78)**: posts `.readerReadAloudRequested` (TTS host →
+// speak the selection) and returns `.dispatched(...)` so the dismiss policy
+// closes the popover like every other dispatched action. The
+// `Result.deferredNotYetWired` case is retained as the honest fallback shape
+// for any future unwired action.
 //
 // @coordinates-with: SelectionPopoverAction.swift,
 //   SelectionPopoverActionRow.swift, SelectionPopoverView.swift,
@@ -94,24 +93,6 @@ enum SelectionPopoverActionRouter {
                 userInfo: makeUserInfo(token: payload.requestToken, color: nil)
             )
             return .dispatched(.readerAnnotationRequested)
-        case .translate:
-            notificationCenter.post(
-                name: .readerTranslateRequested,
-                object: selection,
-                userInfo: makeUserInfo(token: payload.requestToken, color: nil)
-            )
-            return .dispatched(.readerTranslateRequested)
-        case .askAI:
-            // Feature #78: open the AI panel's Chat tab seeded with the
-            // selection. The reader host observes this, seeds the chat input
-            // (not auto-sent), and routes an unconfigured tap to the readiness
-            // sheet (seed preserved across the handoff).
-            notificationCenter.post(
-                name: .readerAskAIRequested,
-                object: selection,
-                userInfo: makeUserInfo(token: payload.requestToken, color: nil)
-            )
-            return .dispatched(.readerAskAIRequested)
         case .read:
             // Feature #78: read the selection aloud via TTS
             // (`TTSService.startSpeaking(text:fromOffset:)` — preempts any

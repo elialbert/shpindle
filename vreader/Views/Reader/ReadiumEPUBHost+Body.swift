@@ -7,7 +7,6 @@
 //
 // @coordinates-with: ReadiumEPUBHost.swift, ReadiumNavigatorRepresentable.swift,
 //   ReadiumEPUBHost+Background.swift (backgroundComposited),
-//   ReadiumEPUBHost+Bilingual.swift (bilingualSurfaces),
 //   ReadiumEPUBHost+Highlights.swift (highlightObservers, handleReadiumSelection),
 //   ReadiumEPUBHost+TTSFollow.swift (ttsFollowObservers)
 
@@ -139,17 +138,12 @@ extension ReadiumEPUBHost {
                         fromVReader: pending,
                         spineHrefs: publication.readingOrder.map(\.href)
                     ) {
-                        // Bug #352: remember the converted target so the
-                        // post-inject re-assert can re-apply it (the inject
-                        // shifts this position too).
-                        crossEngineRestoreReadiumTarget = target
                         navCommander.navigate(to: target)
                         return
                     }
                 }
                 viewModel?.save(readiumLocator: locator)  // WI-6 save
-                // Gate-4 HIGH-1: remember the live locator so a first-enable toggle
-                // (no location change of its own) resolves the VISIBLE chapter.
+                // Remember the live locator (see `currentVReaderLocator`).
                 // Compose — the WI-6 save above still runs.
                 lastKnownReadiumLocator = locator
                 // Feature #85 WI-1: record the freshest engine-neutral position
@@ -160,10 +154,6 @@ extension ReadiumEPUBHost {
                 )?.legacyLocator {
                     ReaderPositionHandoff.shared.record(neutral, forKey: fingerprint.canonicalKey)
                 }
-                // WI-11b: drive the chapter-change enumerate off the same callback
-                // (href change + enabled → enumerate; intra-chapter deduped). HIGH-2:
-                // a persisted-on book enumerates on its FIRST locator.
-                handleBilingualLocationChange(locator)
                 // Bug #299: update the bottom-chrome scrubber + labels off the
                 // same relocate.
                 updateBottomChrome(from: locator)
@@ -177,9 +167,9 @@ extension ReadiumEPUBHost {
                 ReadiumPositionBroadcast.post(
                     ReadiumPositionBroadcast.spineResolved(
                         currentVReaderLocator(from: locator),
-                        spineHrefs: bilingualSpineHrefs,
+                        spineHrefs: epubSpineHrefs,
                         // Bug #318: the Readium reading-order hrefs, parallel to the
-                        // parser's `bilingualSpineHrefs`, let a duplicate-basename
+                        // parser's `epubSpineHrefs`, let a duplicate-basename
                         // relocate (whose href the normalizer left raw) map by index
                         // to its OPF spine href instead of being skipped.
                         readingOrderHrefs: publication.readingOrder.map(\.href)
@@ -193,7 +183,6 @@ extension ReadiumEPUBHost {
             // in the representable, detached on teardown.
             highlightAdapter: highlightAdapter,
             navCommander: navCommander,
-            bilingualCommander: bilingualCommander,
             // WI-7: make the navigator view + spine WebViews transparent so the
             // ThemeBackgroundView composited behind shows through.
             transparentBackground: shouldRenderTransparentBackground,
@@ -231,7 +220,7 @@ extension ReadiumEPUBHost {
     }
 
     /// Host open lifecycle (`.task`): VM + highlight coordinator, restore saved
-    /// position before mount, open bilingual parser + VM + publication, restore.
+    /// position before mount, open parser + publication, restore.
     func openHostTask() async {
         guard viewModel == nil else { return }
         let persistence = PersistenceActor(modelContainer: modelContainer)
@@ -303,21 +292,9 @@ extension ReadiumEPUBHost {
             pendingCrossEngineRestore = try? await persistence.loadPosition(
                 bookFingerprintKey: fingerprint.canonicalKey)
         }
-        // Bug #352: arm the post-inject position re-assert whenever a restore
-        // target exists. Only the bilingual inject path consumes it, so this
-        // is a no-op when bilingual is off; when on, it corrects the backward
-        // drift the inject otherwise causes (inject grows content under the
-        // just-restored page → the held page shows earlier content).
-        if restoredLocator != nil || pendingCrossEngineRestore != nil {
-            bilingualRestoreReassertGate.arm()
-        }
-        // WI-11b Gate-4 round-3 HIGH-1 (persisted-on open race): build the
-        // bilingual parser + VM BEFORE `vm.open()` flips `state = .ready` and
-        // mounts the navigator, so the navigator's initial `locationDidChange`
-        // sees a non-nil VM and a persisted-on book's only initial enumerate
-        // isn't dropped. Neither call depends on the Readium publication.
-        await openBilingualParser()
-        ensureBilingualViewModel()
+        // Build the parser BEFORE `vm.open()` mounts the navigator so spine hrefs
+        // are available to the first relocate.
+        await openParser()
         await vm.open()
         // Codex round-2 Medium: if the open completed while the app was
         // already backgrounded (user opened a book and immediately switched
@@ -370,7 +347,6 @@ extension ReadiumEPUBHost {
         // Bug #352: drop any pending restore re-assert on teardown — disarm
         // AND cancel the delayed navigate so it can't fire against a
         // re-mounted host (Codex round-1/3 Medium).
-        cancelBilingualRestoreReassert()
         guard let viewModel else { return }
         let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
         Task {

@@ -90,42 +90,6 @@ struct TXTReaderContainerView: View {
     @State var highlightCoordinator: HighlightCoordinator?
     @State var ttsHighlightCoordinator: TTSHighlightCoordinator?
 
-    // MARK: - Feature #56 WI-12: bilingual reading state
-    //
-    // Owned here so SwiftUI's lifecycle frees the VM on container
-    // teardown. The actual wiring (lazy init, setup-sheet, More-menu
-    // observer) lives in `TXTReaderContainerView+Bilingual.swift`.
-    @State var bilingualViewModel: BilingualReadingViewModel?
-    @State var showBilingualSetupSheet: Bool = false
-    @State var bilingualSetupState: BilingualSetupSheetState = .defaultValue
-    /// Feature #99 WI-4: the setup sheet's frame (first-enable vs
-    /// edit) + the edit frame's cached-language inputs + the
-    /// generation-stamped fetch (a superseded presentation's completion
-    /// is dropped).
-    @State var bilingualSetupMode: BilingualSetupSheetMode = .firstEnable
-    @State var bilingualCachedLanguages: Set<String> = []
-    @State var bilingualCachedLanguagesFetcher = BilingualCachedLanguagesFetcher()
-
-    /// Feature #56 WI-12b: the current chapter's bilingual display segment
-    /// map. Identity when bilingual is off (the rendered string IS the
-    /// source string); a non-identity interleaved map when bilingual is on
-    /// and the current unit has cached translations. Every TXT display-
-    /// offset touchpoint (highlight ranges, scroll-to-offset, selection)
-    /// routes through this map via `BilingualOffsetRouter`. Defaults to
-    /// identity-zero so an off-mode container still has a well-defined
-    /// map for routing.
-    @State var bilingualSegmentMap: BilingualDisplaySegmentMap =
-        BilingualDisplaySegmentMap.identity(sourceLength: 0)
-
-    /// Feature #56 WI-12b: holds the delegate adapter (when bilingual is
-    /// on with a non-identity segment map) that maps display offsets the
-    /// bridge reports back to source offsets before forwarding to the
-    /// VM. Held here so its lifetime tracks the bridge's; recreated when
-    /// `bilingualSegmentMap` changes. `nil` (and the VM is used
-    /// directly) when bilingual is effectively off — preserves the
-    /// byte-identical pass-through.
-    @State var bilingualBridgeDelegate: BilingualTXTBridgeDelegateAdapter?
-
     /// Whether the loaded text exceeds the large file threshold.
     private var isLargeFile: Bool {
         viewModel.totalTextLengthUTF16 > Self.largeFileThreshold
@@ -156,9 +120,6 @@ struct TXTReaderContainerView: View {
     /// Includes theme colors so theme changes trigger rebuild (bug #29).
     /// Includes currentChapterIdx so chapter navigation triggers rebuild (WI-6).
     /// Includes chineseConversion so conversion changes trigger rebuild (feature #28 WI-A).
-    /// Feature #56 WI-12b: includes bilingual on/off + the current unit's
-    /// translation-count nonce so a bilingual toggle or fresh translation
-    /// landing fires a rebuild of the chapter attrString.
     private var attrStringKey: String {
         let cfg = settingsStore?.txtViewConfig ?? TXTViewConfig()
         return Self.makeAttrStringKey(
@@ -169,23 +130,8 @@ struct TXTReaderContainerView: View {
             chCount: viewModel.totalChapterCount,
             config: cfg,
             chineseConversion: settingsStore?.chineseConversion ?? .none,
-            headingLineLength: viewModel.currentChapterHeadingLineLength,
-            bilingualNonce: bilingualNonce
+            headingLineLength: viewModel.currentChapterHeadingLineLength
         )
-    }
-
-    /// Feature #56 WI-12b: a string that changes when bilingual on/off
-    /// flips or the current unit's translation count changes. Drives the
-    /// `attrStringKey` rebuild so the chapter attrString re-renders the
-    /// moment a prefetch lands.
-    private var bilingualNonce: String {
-        guard let vm = bilingualViewModel, vm.isEnabled else { return "off" }
-        // Look up the unit by current chapter index — matches the TXT
-        // adapter's identity.
-        let unitValue = String(viewModel.currentChapterIdx)
-        let unit = TranslationUnitID(kind: .txtChapterIndex, value: unitValue)
-        let count = vm.translations(for: unit)?.count ?? 0
-        return "on-\(unitValue)-\(count)"
     }
 
     /// Extracted for testability (feature #28 WI-A). Internal so
@@ -204,14 +150,13 @@ struct TXTReaderContainerView: View {
         chCount: Int,
         config: TXTViewConfig,
         chineseConversion: ChineseConversionDirection,
-        headingLineLength: Int = 0,
-        bilingualNonce: String = "off"
+        headingLineLength: Int = 0
     ) -> String {
         let textColorHash = config.textColor.hash
         let bgColorHash = config.backgroundColor.hash
         let accentColorHash = config.accentColor.hash
         let headingColorHash = config.chapterHeadingColor.hash
-        return "\(hasText)-\(textLen)-\(wordCount)-ch\(chIdx)/\(chCount)-\(config.fontSize)-\(config.fontName ?? "sys")-\(config.lineSpacing)-\(config.letterSpacing)-\(textColorHash)-\(bgColorHash)-\(accentColorHash)-\(headingColorHash)-hl\(headingLineLength)-\(chineseConversion.rawValue)-bi\(bilingualNonce)"
+        return "\(hasText)-\(textLen)-\(wordCount)-ch\(chIdx)/\(chCount)-\(config.fontSize)-\(config.fontName ?? "sys")-\(config.lineSpacing)-\(config.letterSpacing)-\(textColorHash)-\(bgColorHash)-\(accentColorHash)-\(headingColorHash)-hl\(headingLineLength)-\(chineseConversion.rawValue)"
     }
 
     var body: some View {
@@ -330,7 +275,7 @@ struct TXTReaderContainerView: View {
     // MARK: - Content Stack
 
     /// The ZStack content (selector + overlays) decorated with the
-    /// selection-popover / highlight-popover / bilingual / DebugBridge
+    /// selection-popover / highlight-popover / DebugBridge
     /// presenter modifiers. Split out of `body` (Bug #284) so the body's
     /// trailing lifecycle/notification modifier chain type-checks as a
     /// separate expression.
@@ -358,13 +303,6 @@ struct TXTReaderContainerView: View {
             mutating: highlightCoordinator,
             theme: settingsStore?.theme ?? .paper
         )
-        // Feature #56 WI-12: bilingual reading surfaces (separate extension).
-        .modifier(bilingualSurfacesModifier)
-        // Feature #99 WI-4: keyed re-entry — present the edit-framed
-        // translation-settings sheet.
-        .bilingualTranslationSettingsObserver(
-            bookFingerprintKey: viewModel.bookFingerprintKey
-        ) { handleTranslationSettingsRequest(bookTitle: $0) }
         // Bug #237 — DebugBridge highlight-driver observer (DEBUG-only).
         .modifier(debugBridgeHighlightObserverModifier)
     }
@@ -581,7 +519,7 @@ struct TXTReaderContainerView: View {
     // MARK: - Attributed String Rebuild
 
     /// Rebuilds the rendered attributed string for the current `attrStringKey`
-    /// (chapter text / config / conversion / bilingual nonce). Extracted from
+    /// (chapter text / config / conversion). Extracted from
     /// the `.task(id:)` closure (Bug #284) so the body's modifier chain stays
     /// within the Swift type-checker's complexity budget. Behavior is unchanged.
     @MainActor
@@ -649,22 +587,7 @@ struct TXTReaderContainerView: View {
                 #endif
             }
 
-            // Feature #56 WI-12b: interleave bilingual translation runs when on
-            // for this chapter. Off-mode is a byte-identical identity pass-through.
-            let unit = TranslationUnitID(
-                kind: .txtChapterIndex,
-                value: String(viewModel.currentChapterIdx)
-            )
-            let composed = BilingualDisplayPipeline.compose(
-                sourceAttributed: typographedAttrString,
-                unit: unit,
-                viewModel: bilingualViewModel
-            )
-            chapterAttrString = composed.attributedString
-            bilingualSegmentMap = composed.segmentMap
-            bilingualBridgeDelegate = Self.makeBilingualDelegateIfNeeded(
-                map: composed.segmentMap, wrapping: viewModel
-            )
+            chapterAttrString = typographedAttrString
             return
         }
 
@@ -714,25 +637,7 @@ struct TXTReaderContainerView: View {
             #if DEBUG
             postRenderedTextForDebug(built.text)
             #endif
-            // Feature #56 WI-12b: legacy small-file path; nil unit when no
-            // chapter index → identity pass-through.
-            let unit: TranslationUnitID? = {
-                guard viewModel.chapterIndex != nil else { return nil }
-                return TranslationUnitID(
-                    kind: .txtChapterIndex,
-                    value: String(viewModel.currentChapterIdx)
-                )
-            }()
-            let composed = BilingualDisplayPipeline.compose(
-                sourceAttributed: wrapped.value,
-                unit: unit,
-                viewModel: bilingualViewModel
-            )
-            preparedAttrString = composed.attributedString
-            bilingualSegmentMap = composed.segmentMap
-            bilingualBridgeDelegate = Self.makeBilingualDelegateIfNeeded(
-                map: composed.segmentMap, wrapping: viewModel
-            )
+            preparedAttrString = wrapped.value
         }
     }
 
@@ -845,24 +750,7 @@ struct TXTReaderContainerView: View {
 
     @ViewBuilder
     private func readerContent(text: String, attributedText: NSAttributedString) -> some View {
-        // Feature #56 WI-12b: route source-domain offsets through the
-        // bilingual segment map for the legacy small-file path. Identity
-        // map (bilingual off) is a byte-identical pass-through.
-        let bilingualScroll: Int? = {
-            guard let raw = uiState.scrollToOffset ?? scrollToOffset else { return nil }
-            return BilingualOffsetRouter.displayOffset(forSourceOffset: raw, map: bilingualSegmentMap)
-        }()
-        // Codex Gate-4 H1: restore-offset is a source-domain position —
-        // route through the segment map so a reopen lands on the
-        // display position of the saved source paragraph rather than
-        // jumping to the same numeric offset (which lands wrong when a
-        // synthetic translation block precedes the saved position).
-        let bilingualRestore: Int? = initialRestoreOffset.map {
-            BilingualOffsetRouter.displayOffset(forSourceOffset: $0, map: bilingualSegmentMap)
-        }
-        let bilingualTemp = Self.routeNSRange(uiState.highlightRange, map: bilingualSegmentMap)
-        let bilingualPersisted = Self.routePersisted(uiState.persistedHighlightRanges, map: bilingualSegmentMap)
-        let bilingualLookup = Self.routeLookup(uiState.persistedHighlightLookup, map: bilingualSegmentMap)
+        let scrollTarget: Int? = uiState.scrollToOffset ?? scrollToOffset
         // Bug #179: the bridge sums a top safe-area inset into
         // `textContainerInset.top` so the first line clears the Dynamic Island
         // / status bar. The parent `ReaderContainerView` applies
@@ -881,14 +769,14 @@ struct TXTReaderContainerView: View {
                 text: text,
                 attributedText: attributedText,
                 config: settingsStore?.txtViewConfig ?? TXTViewConfig(),
-                restoreOffset: bilingualRestore,
-                scrollToOffset: bilingualScroll,
+                restoreOffset: initialRestoreOffset,
+                scrollToOffset: scrollTarget,
                 snapToTop: uiState.scrollSnapToTop,
-                highlightRange: bilingualTemp,
+                highlightRange: uiState.highlightRange,
                 highlightIsTemporary: uiState.highlightIsTemporary,
                 highlightNonce: uiState.highlightNonce,
-                persistedHighlights: bilingualPersisted,
-                persistedHighlightLookup: bilingualLookup,
+                persistedHighlights: uiState.persistedHighlightRanges,
+                persistedHighlightLookup: uiState.persistedHighlightLookup,
                 onTemporaryHighlightCleared: { [uiState] in
                     // Bug #154 / GH #443 (Codex audit): the bridge expired the
                     // temporary search highlight — drop it from the model too
@@ -896,19 +784,7 @@ struct TXTReaderContainerView: View {
                     uiState.highlightRange = nil
                 },
                 safeAreaTopInset: ReaderSafeAreaResolver.topInsetWithFallback(proxy.safeAreaInsets.top),
-                // Feature #56 WI-12b: when bilingual is on, route the
-                // bridge's display-domain delegate calls through the
-                // adapter back to source domain so the VM persists
-                // positions in document source coordinates. Off-mode
-                // returns nil and the VM is used directly.
-                delegate: bilingualBridgeDelegate ?? viewModel,
-                // Codex Gate-4 H2: selection-action notifications
-                // (Highlight / Note / Define / Translate) need
-                // routing from display-domain to source-domain. The
-                // bridge threads this map into TXTBridgeShared so
-                // every posted `TextSelectionInfo` carries source-
-                // domain offsets even with bilingual on.
-                bilingualSegmentMap: bilingualSegmentMap,
+                delegate: viewModel,
                 // Bug #239 — gate side-tap → page-turn dispatch in the
                 // bridge's tap recognizer on the current layout. Paged
                 // surfaces produce `.readerNextPage` / `.readerPreviousPage`
@@ -952,22 +828,7 @@ struct TXTReaderContainerView: View {
             chapterIndex: viewModel.currentChapterIdx,
             chapters: chapters
         )
-        // Feature #56 WI-12b: route every source-domain offset through
-        // `BilingualOffsetRouter` so the bridge receives display-domain
-        // offsets when bilingual is on. Identity-map mode (bilingual off)
-        // is a byte-identical pass-through.
-        let bilingualScroll = localScrollOffset.map {
-            BilingualOffsetRouter.displayOffset(forSourceOffset: $0, map: bilingualSegmentMap)
-        }
-        // Codex Gate-4 H1: restore-offset is also a source-domain
-        // position — route it through the segment map so reopen lands
-        // on the right paragraph in display coordinates.
-        let bilingualRestore: Int? = initialRestoreOffset.map {
-            BilingualOffsetRouter.displayOffset(forSourceOffset: $0, map: bilingualSegmentMap)
-        }
-        let bilingualTemp = Self.routeNSRange(highlights.temp, map: bilingualSegmentMap)
-        let bilingualPersisted = Self.routePersisted(highlights.persisted, map: bilingualSegmentMap)
-        let bilingualLookup = Self.routeLookup(chapterLookup, map: bilingualSegmentMap)
+        let scrollTarget = localScrollOffset
         // Bug #179: see readerContent above. The chapter-nav rebuild path
         // (REOPENED scenario B) was a primary repro for this — when
         // `chapterAttrString = nil` swaps to `loadingView` then back to the
@@ -980,14 +841,14 @@ struct TXTReaderContainerView: View {
                 text: text,
                 attributedText: attributedText,
                 config: settingsStore?.txtViewConfig ?? TXTViewConfig(),
-                restoreOffset: bilingualRestore,
-                scrollToOffset: bilingualScroll,
+                restoreOffset: initialRestoreOffset,
+                scrollToOffset: scrollTarget,
                 snapToTop: uiState.scrollSnapToTop,
-                highlightRange: bilingualTemp,
+                highlightRange: uiState.highlightRange,
                 highlightIsTemporary: uiState.highlightIsTemporary,
                 highlightNonce: uiState.highlightNonce,
-                persistedHighlights: bilingualPersisted,
-                persistedHighlightLookup: bilingualLookup,
+                persistedHighlights: uiState.persistedHighlightRanges,
+                persistedHighlightLookup: uiState.persistedHighlightLookup,
                 onTemporaryHighlightCleared: { [uiState] in
                     // Bug #154 / GH #443 (Codex audit): the bridge expired the
                     // temporary search highlight — drop it from the model too
@@ -995,11 +856,7 @@ struct TXTReaderContainerView: View {
                     uiState.highlightRange = nil
                 },
                 safeAreaTopInset: ReaderSafeAreaResolver.topInsetWithFallback(proxy.safeAreaInsets.top),
-                // Feature #56 WI-12b: see readerContent — route the
-                // bridge's display-domain delegate calls through the
-                // adapter when bilingual is on.
-                delegate: bilingualBridgeDelegate ?? viewModel,
-                bilingualSegmentMap: bilingualSegmentMap,
+                delegate: viewModel,
                 // Bug #239 — see readerContent: gate side-tap → page-turn
                 // dispatch on the current paged/scroll layout.
                 layout: settingsStore?.epubLayout
@@ -1008,13 +865,6 @@ struct TXTReaderContainerView: View {
         .ignoresSafeArea(edges: .bottom)
         .accessibilityIdentifier("txtReaderChapterContent")
     }
-
-    // MARK: - Bilingual offset routing helpers (Feature #56 WI-12b)
-    //
-    // The router/adapter/delegate helpers live in
-    // `TXTReaderContainerView+Bilingual.swift` to keep this file under
-    // the file-size budget (rule 50 §9). See that file for the routing
-    // functions called by the bridge-config sites above.
 
     // MARK: - Legacy Subviews
 

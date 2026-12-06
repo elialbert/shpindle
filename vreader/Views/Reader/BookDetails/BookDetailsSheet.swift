@@ -44,20 +44,6 @@ struct BookDetailsSheet: View {
     /// annotations panel on its Highlights tab (the export affordance
     /// lives there; no separate export sheet — same as the More-menu).
     let onExportAnnotations: () -> Void
-    /// Feature #56 WI-14 — optional translate-book host. When `nil`, the
-    /// Actions card omits the "Translate entire book…" row entirely.
-    /// Hosted from `ReaderContainerView+Sheets.swift` so a single VM
-    /// + coordinator pair survives sheet dismiss / re-present and tracks
-    /// the same book consistently across the library card and reader.
-    var translateBookViewModel: BookTranslationViewModel? = nil
-    /// Source text + target language hooks for the translate-book flow.
-    /// Injected by the host so this sheet remains decoupled from the
-    /// per-format text providers. Provider config is resolved fresh at
-    /// confirm time by `BookDetailsSheet+Translate` — no need to thread
-    /// a stale snapshot.
-    var translateBookTextProvider: (any ChapterTextProviding)? = nil
-    var translateBookTargetLanguage: String = "Chinese"
-
     /// Feature #101 WI-2b — the Reading time group's persisted inputs,
     /// fetched by the host when the sheet presents. `nil` (fetch still in
     /// flight, or no persistence injected) hides the section.
@@ -98,19 +84,9 @@ struct BookDetailsSheet: View {
     }
 
     /// The Actions card's rows, in design order. The cover row's label
-    /// tracks `hasCover`. Exposed for `BookDetailsActionsTests`. The
-    /// `.translateBook` row is omitted when the host does not provide a
-    /// translate VM (e.g. AI is not configured or the format has no
-    /// chapter-text provider) — it lives at the top of the card when
-    /// present, per the WI-14 design.
+    /// tracks `hasCover`. Exposed for `BookDetailsActionsTests`.
     var actionRows: [BookDetailsActionRow.Model] {
         var rows: [BookDetailsActionRow.Model] = []
-        if translateBookViewModel != nil {
-            rows.append(.init(
-                kind: .translateBook, systemImage: "character.bubble",
-                label: "Translate entire book\u{2026}",
-                sublabel: "Pre-translate every chapter to \(translateBookTargetLanguage)"))
-        }
         rows.append(.init(
             kind: .cover, systemImage: "pencil",
             label: viewModel.hasCover ? "Replace cover\u{2026}" : "Add cover\u{2026}",
@@ -166,10 +142,6 @@ struct BookDetailsSheet: View {
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(book: book)
         }
-        // WI-14 — translate-book confirm / cancel / status overlays.
-        // No-ops when no VM is wired (the rows above are also omitted).
-        .modifier(TranslateBookOverlayModifier(
-            bookTitle: viewModel.title, theme: theme, sheet: self))
     }
 
     // MARK: - Header

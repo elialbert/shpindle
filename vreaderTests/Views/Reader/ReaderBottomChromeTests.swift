@@ -29,11 +29,6 @@ struct ReaderBottomChromeTests {
         #expect(ReaderBottomChrome.notification(for: .display) == .readerOpenDisplay)
     }
 
-    @Test("AI button posts .readerOpenAI")
-    func aiRoutesToOpenAI() {
-        #expect(ReaderBottomChrome.notification(for: .ai) == .readerOpenAI)
-    }
-
     @Test("Every toolbar button maps to a distinct notification")
     func everyButtonMapsToDistinctNotification() {
         // Exhaustive over the enum — a future 5th button without a

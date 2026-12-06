@@ -61,7 +61,7 @@ extension PDFReaderContainerView {
     }
 
     /// Feature #60 WI-6b: shared bottom chrome (scrubber + labels +
-    /// Contents/Notes/Display/AI toolbar) replaces the legacy PDF
+    /// Contents/Notes/Display toolbar) replaces the legacy PDF
     /// progress bar + page-indicator overlay. Page-snap seek and the
     /// "Page X of Y" label are preserved; the pages/hour stat is
     /// dropped — the v2 design's two-label row has no slot for it.

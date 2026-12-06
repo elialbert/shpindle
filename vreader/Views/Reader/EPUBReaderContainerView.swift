@@ -94,36 +94,6 @@ struct EPUBReaderContainerView: View {
     /// fetched on open and compiled into the injection JS passed to the bridge.
     @State private var replacementRules: [ReplacementRuleDescriptor] = []
 
-    // MARK: - Feature #56 WI-10: bilingual reading state
-
-    /// The bilingual VM for the open book — created lazily once
-    /// metadata has loaded so the spine list is available for the
-    /// `EPUBChapterTextProvider` adapter. Nil before that point.
-    @State var bilingualViewModel: BilingualReadingViewModel?
-
-    /// Bilingual orchestrator — pure host-side coordinator that
-    /// emits enumerate / inject / clear JS for the bridge. Always
-    /// constructed; emits no-op JS for clear / inject when the VM
-    /// is disabled.
-    @State var bilingualOrchestrator = EPUBBilingualOrchestrator()
-
-    /// Bilingual setup-sheet presentation flag mirrored from the VM's
-    /// `needsSetupSheet`. SwiftUI's `.sheet(isPresented:)` needs a
-    /// binding; the observer in `bilingualSurfaces` mirrors VM state
-    /// into this `@State` and back.
-    @State var showBilingualSetupSheet: Bool = false
-
-    /// Mutable bilingual setup-sheet state (target language + granularity)
-    /// — bound to the sheet's pickers. Confirm commits to the VM.
-    @State var bilingualSetupState: BilingualSetupSheetState = .defaultValue
-    /// Feature #99 WI-4: the setup sheet's frame (first-enable vs
-    /// edit) + the edit frame's cached-language inputs + the
-    /// generation-stamped fetch (a superseded presentation's completion
-    /// is dropped).
-    @State var bilingualSetupMode: BilingualSetupSheetMode = .firstEnable
-    @State var bilingualCachedLanguages: Set<String> = []
-    @State var bilingualCachedLanguagesFetcher = BilingualCachedLanguagesFetcher()
-
     var body: some View {
         // Split from `bodyCore` so neither modifier chain exceeds the Swift
         // type-checker budget (Xcode 27.2 failed with "unable to type-check
@@ -174,10 +144,7 @@ struct EPUBReaderContainerView: View {
         // confirmationDialog. The producer (`onSelectionEvent`, in
         // `readerContent`) posts `.readerSelectionPopoverRequested`
         // with a `UUID` token; these handlers resolve the popover
-        // action back to the cached `ReaderSelectionEvent`. Translate
-        // routes through the parent `ReaderContainerView`'s
-        // `.readerTranslateRequested` observer — no EPUB-specific
-        // handler needed. Copy is intentionally dropped (plan v10:
+        // action back to the cached `ReaderSelectionEvent`. Copy is intentionally dropped (plan v10:
         // consistent with TXT/MD losing the iOS-default Copy when
         // their empty `UIMenu` returned).
         .selectionPopoverPresenter(
@@ -232,24 +199,6 @@ struct EPUBReaderContainerView: View {
         .onChange(of: settingsStore?.theme) { _, _ in refreshPhotoBackgroundImage() }
         .onChange(of: settingsStore?.useCustomBackground) { _, _ in refreshPhotoBackgroundImage() }
         .onChange(of: settingsStore?.customBackgroundRevision) { _, _ in refreshPhotoBackgroundImage() }
-        // Feature #56 WI-10: bilingual reading wiring lives in a
-        // dedicated `ViewModifier` to keep this body under the
-        // compiler's type-inference budget.
-        .modifier(bilingualSurfacesModifier)
-        // Feature #99 WI-4: keyed re-entry — present the edit-framed
-        // translation-settings sheet.
-        .bilingualTranslationSettingsObserver(
-            bookFingerprintKey: viewModel.bookFingerprintKey
-        ) { handleTranslationSettingsRequest(bookTitle: $0) }
-        #if DEBUG
-        // Feature #77 — DebugBridge bilingual-driver observer (enable/disable/
-        // status CU-free, bypassing the setup sheet + the idb-unreliable menu).
-        .modifier(ReaderDebugBridgeBilingualObserver(
-            onEnable: { lang, gran in handleDebugBilingualEnable(lang: lang, granularity: gran) },
-            onDisable: { handleDebugBilingualDisable() },
-            onStatus: { dest in handleDebugBilingualStatus(dest: dest) }
-        ))
-        #endif
         // Bug #220 / GH #845 — DebugBridge highlight-driver observer.
         // DEBUG-only; attached inside the EPUB host (not the generic
         // `ReaderContainerView`) so the orchestration can JS-walk the
@@ -581,7 +530,7 @@ struct EPUBReaderContainerView: View {
                     cfi: nil
                 )
                 viewModel.updatePosition(newPosition)
-                // Notify ReaderContainerView of the live position for AI panel.
+                // Notify ReaderContainerView of the live position.
                 if let locator = viewModel.makeCurrentLocator() {
                     NotificationCenter.default.post(
                         name: .readerPositionDidChange, object: locator
@@ -608,15 +557,6 @@ struct EPUBReaderContainerView: View {
                 )
                 SelectionPopoverRequest.post(selection: info, requestToken: token)
             },
-            // Feature #56 WI-10: the bridge posts blocks parsed from
-            // the JS `bilingualEnumerate` channel. The orchestrator
-            // stores them; the VM prefetches translation for the
-            // current unit; on `.readerBilingualDidChange` the
-            // observer builds the inject JS and pushes it through
-            // `pendingHighlightJS`.
-            onBilingualEnumerate: { payload in
-                handleBilingualEnumeratePayload(payload)
-            },
             // Feature #64 WI-8: the EPUB highlight tap still posts
             // `.readerHighlightTapped` (from the JS `highlightTapHandler`
             // channel via `EPUBWebViewBridgeCoordinator.handleHighlightTapMessage`),
@@ -628,23 +568,6 @@ struct EPUBReaderContainerView: View {
             // `highlightActionPresenter` / `onHighlightTapAction`.
             onPageDidFinishLoad: { evaluateJS in
                 restoreHighlightsOnLoad(evaluateJS: evaluateJS)
-                // Feature #56 WI-10: re-enumerate translatable blocks
-                // on every chapter load so the orchestrator's block
-                // list matches the live DOM. Idempotent: re-stamping
-                // an already-stamped block keeps the existing
-                // `data-vreader-bid`.
-                //
-                // Codex Gate-4 round-3 finding [R3-1]: also gate on
-                // `!showBilingualSetupSheet` so a chapter load that
-                // happens WHILE the first-enable setup sheet is open
-                // (rare but possible — a notification-driven nav,
-                // or a re-render of the same chapter) does not
-                // enumerate ahead of the user's confirm. The
-                // confirm path pushes its own enumerate.
-                if bilingualViewModel?.isEnabled == true,
-                   !showBilingualSetupSheet {
-                    evaluateJS(bilingualOrchestrator.enumerateJS())
-                }
             },
             pendingJS: pendingHighlightJS,
             onPendingJSCompleted: {

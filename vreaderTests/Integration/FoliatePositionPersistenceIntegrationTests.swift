@@ -1,7 +1,7 @@
 // Purpose: Bug #265 / GH #1148 — high-fidelity integration verification that
 // the live AZW3/MOBI Foliate reading-position save/restore actually round-trips
 // through the REAL persistence subsystem. The original failure was that the
-// live `FoliateBilingualContainerView` path never invoked persistence at all
+// live `FoliateContainerView` path never invoked persistence at all
 // (the save/restore code lived only in dead `FoliateReaderHost`), so every
 // reopen resumed at the start. The fix wired `FoliatePositionRestoreController`
 // (→ `ReaderPositionService` → `PersistenceActor`) into the live path.
@@ -14,7 +14,7 @@
 // from clobbering the saved position, and a mismatched-book change is ignored.
 //
 // What it does NOT cover: the live SwiftUI/WKWebView wiring in
-// `FoliateBilingualContainerView+Position.swift` (the `.onReceive(.foliateRelocated)`
+// `FoliateContainerView+Position.swift` (the `.onReceive(.foliateRelocated)`
 // / `.task` / `.onDisappear` observers that actually INVOKE this controller) —
 // the exact missing-call seam Bug #265 lived in. That seam can only be exercised
 // end-to-end by opening a real AZW3/MOBI book, and `DebugFixtureCatalog` ships

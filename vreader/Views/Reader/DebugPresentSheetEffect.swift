@@ -6,7 +6,7 @@
 // SwiftUI render path.
 //
 // The fidelity invariant this type pins: `present?sheet=X[&tab=Y]` resolves
-// to the SAME `annotationsRoute` / `showAIPanel` / `showSettings` the
+// to the SAME `annotationsRoute` / `showSettings` the
 // production chrome buttons set (see `ReaderContainerView.readerToolbarActionObservers`
 // and `AnnotationsSheetRoute.route(forChromeButton:)`). The harness drives
 // the real presentation path — there is no parallel sheet-presentation logic.
@@ -30,37 +30,10 @@ enum DebugPresentSheetEffect: Equatable {
     /// the same `AnnotationsSheetRoute` the bottom-chrome Contents/Notes
     /// buttons set.
     case annotations(AnnotationsSheetRoute)
-    /// Present the AI assistant panel (`AIReaderPanel`) on the given initial
-    /// tab — i.e. set `aiInitialTab` + `showAIPanel = true`. The observer
-    /// gates this on `resolvedAICoordinator.isAIAvailable` (matches the
-    /// chrome's AI gate). `detent` (Bug #256) is the optional requested sheet
-    /// detent — when non-nil the observer sets the `presentationDetents(selection:)`
-    /// binding to it (the SAME binding a user drag reaches), so the Translate-tab
-    /// below-fold result card becomes CU-free capturable; nil leaves the default
-    /// `.medium` presentation untouched. Carried as the parser's pure
-    /// `DebugCommand.SheetDetent` (not SwiftUI's `PresentationDetent`) so this
-    /// effect type stays Foundation-only — the View-layer observer maps it.
-    case ai(initialTab: AIReaderTab, detent: DebugCommand.SheetDetent?)
     /// Present the reader settings panel (`ReaderSettingsPanel`) — i.e. set
     /// `showSettings = true`.
     case settings
 
-    /// Resolve the host effect for a `present` command's `(sheet, tab)`.
-    ///
-    /// The parser has already validated `tab` against the sheet's lowercase
-    /// vocabulary (`contents` / `summarize` / …); the view-layer tab enums
-    /// (`TOCSheetTab` / `HighlightsSheetFilter` / `AIReaderTab`) have
-    /// capitalized rawValues (`Contents` / `Summarize`), so the mapping is an
-    /// explicit lowercase→enum switch rather than `init(rawValue:)` (a
-    /// rawValue init would silently miss every multi-word/capitalized case).
-    /// The `default` arms only fire for the no-tab case (each sheet's
-    /// documented default) — an out-of-vocabulary string never reaches this
-    /// function. `bookmarks` is a top-level alias for the `TOCSheet` Bookmarks
-    /// tab (the "leave the page" navigation surface).
-    /// `detent` (Bug #256) is `ai`-only — the parser rejects it on every other
-    /// sheet, so it is always nil here for non-`ai` sheets and the `default`
-    /// argument lets the existing `resolve(sheet:tab:)` call sites compile
-    /// unchanged.
     static func resolve(
         sheet: DebugCommand.SheetKind,
         tab: String?,
@@ -71,8 +44,6 @@ enum DebugPresentSheetEffect: Equatable {
             return .annotations(.toc(initialTab: tocTab(from: tab)))
         case .highlights:
             return .annotations(.highlights(initialFilter: highlightsFilter(from: tab)))
-        case .ai:
-            return .ai(initialTab: aiTab(from: tab), detent: detent)
         case .settings:
             return .settings
         case .bookmarks:
@@ -128,16 +99,6 @@ enum DebugPresentSheetEffect: Equatable {
                 return filter
             }
             return .all
-        }
-    }
-
-    /// Map a validated lowercase `tab` to `AIReaderTab`. Default: `.summarize`.
-    private static func aiTab(from tab: String?) -> AIReaderTab {
-        switch tab {
-        case "translate": return .translate
-        case "chat":      return .chat
-        case "summarize": return .summarize
-        default:          return .summarize
         }
     }
 }

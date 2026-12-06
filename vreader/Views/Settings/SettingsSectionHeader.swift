@@ -5,7 +5,7 @@
 // Uses the sheet theme's secondary ink on both light and dark surfaces.
 // The enclosing Form provides the typography and casing.
 //
-// @coordinates-with: SettingsView.swift, AISettingsSection.swift, ReaderThemeV2.swift
+// @coordinates-with: SettingsView.swift, ReaderThemeV2.swift
 
 import SwiftUI
 import UIKit
