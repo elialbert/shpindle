@@ -2,7 +2,7 @@
 id: 0015
 title: Back/forward history for in-book link jumps
 owner: unassigned
-depends-on: needs-design issue (see Design gate)
+depends-on: none
 branch:
 ---
 
@@ -33,22 +33,26 @@ Browser-style history for internal links:
 - Restore the exact locator (including progression within the resource), not
   just the chapter. External (http) links are unaffected.
 
-## Design gate (rule 51, `.claude/rules/51-no-self-designed-ui.md`)
+## UI direction
 
-The go-back/forward affordance is new UI. Checked `dev-docs/designs/`:
-`vreader-fidelity-v1/project/design-notes/reader-navigation.md` covers
-chapter navigation, tap zones and the page indicator, but depicts **no
-back/forward link-history control** (its "Tap to go back" caption is a
-page-turn hint, not link history). So this task must NOT start
-implementation until a `Design needed: link back/forward affordance for
-reader` GH issue (labels `enhancement`, `needs-design`) exists and its
-design bundle is committed under `dev-docs/designs/`. The coordinator files
-the issue; the worker implements the history model only if the
-design is delayed (pure logic, unit tests, no visible UI).
+The design bundle in `dev-docs/designs/vreader-fidelity-v1` has no
+back/forward link-history control ("Tap to go back" in
+`reader-navigation.md` is a page-turn hint). The archived upstream
+design-only rule does not apply here (see AGENTS.md), so build a minimal
+affordance that matches the existing reader chrome: after a link jump, show a
+small "Back" pill (and "Forward" once you've gone back) that uses the chrome's
+existing styles and theme colours, and hides with the chrome. Describe it with
+a simulator screenshot path in the report. The owner may restyle it later.
+
+Integration point: hook only the Readium navigator's link-activation path
+(`ReadiumEPUBHost` and related files). Leave the legacy WKWebView/Foliate
+coordinators alone, since task 0012 removes them. Clear the history when the
+book closes. If a target locator's resource is gone, drop that entry and skip
+it.
 
 ## Done when
 
 Unit tests on the history model (push, back, forward, forward cleared on new
 link, bound, restore exact locator). Simulator test: follow three footnote
 links, go back three times to the start, forward again. Report says which
-affordance from the design bundle was implemented.
+affordance was built and includes a screenshot path.

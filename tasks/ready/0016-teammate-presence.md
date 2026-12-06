@@ -9,7 +9,7 @@ branch:
 # 0016 — Teammate presence in the reader
 
 **Blocked.** Do not start until booksync 0015 is merged, the vreader sync
-client exists, and the design gate below is cleared.
+client exists.
 
 ## Product decisions (owner, 2026-12-06)
 
@@ -21,7 +21,7 @@ member sees the others' positions and annotations, read-only.
 1. **Progress bar marker.** On the reader's progress slider (task 0002/0013),
    a small overlay marker per teammate showing their initial (e.g. "S"), at
    their `total_progression`. You can see she is about 10 pages ahead. Markers
-   that would overlap stack or collapse (design decides).
+   that would overlap stack or collapse (pick the simpler; owner may flip).
 2. **Same-page indicator.** When you reach the page a teammate is on, a small
    indicator or highlight shows she is on this page.
 3. **Teammate annotations.** Teammates' highlights and notes render in a
@@ -35,18 +35,18 @@ member sees the others' positions and annotations, read-only.
 5. A setting to hide teammate presence in vreader (conservative default: on,
    matching the server default; owner-may-flip).
 
-## Design gate (rule 51)
+## UI direction
 
-All of this is new UI and **no committed bundle under `dev-docs/designs/`
-depicts it** (checked: `vreader-fidelity-v1` has slider, highlight and
-reader-navigation designs but nothing for teammate markers, badges or
-shades). A `Design needed: teammate presence (progress markers, same-page
-indicator, teammate highlight shade and badge) for reader` GH issue with
-labels `enhancement`, `needs-design` is required first, and the bundle must
-be committed before implementation. Per-teammate colour/shade slots must
-come from the design and the server's colour slot.
+No committed design depicts these markers. The archived design-only rule does
+not apply (see AGENTS.md), so follow Eli's description: an initial-letter
+marker on the progress slider at the teammate's position, a small indicator on
+the page they're on, and teammate highlights and notes in a slightly different
+shade with a small initial badge. Reuse the existing slider and highlight
+styles. Take the per-teammate colour from the server's colour slot (see the
+booksync spec section added by booksync 0014) and fall back to a fixed
+secondary shade.
 
 ## Done when
 
 Unit tests for marker placement and same-page detection; simulator checks with
-a two-user fixture server; the design bundle cited in the report.
+a two-user fixture server; simulator screenshot paths in the report.
