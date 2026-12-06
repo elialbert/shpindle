@@ -43,13 +43,16 @@ final class Task0010ReadiumSelectionMenuTests: XCTestCase {
             app.buttons[AccessibilityID.readerSettingsButton].waitForExistence(timeout: 20),
             "reader chrome should mount once content loads"
         )
-        // Let the Readium spread finish paginating.
-        Thread.sleep(forTimeInterval: 2)
     }
 
     /// Long-presses a word near the top of the page and waits for the card.
     private func selectWord() -> XCUIElement {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(back.waitForDisappearance(timeout: 5))
+        let paragraph = app.webViews.staticTexts.element(boundBy: 1)
+        XCTAssertTrue(paragraph.waitForHittable(timeout: 45))
+        let start = paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.12))
         start.press(forDuration: 1.2)
         let card = app.descendants(matching: .any)["selectionPopover"]
         XCTAssertTrue(card.waitForExistence(timeout: 5),

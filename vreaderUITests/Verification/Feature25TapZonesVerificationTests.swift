@@ -18,21 +18,9 @@
 // (See the feature #54 row in docs/features.md and the regression-guard
 // suite `ReaderSettingsPanelTapZonesGateTests`.)
 //
-// Net result on origin/main: feature #25's user-facing capability NO LONGER
-// SHIPS. The `TapZoneConfig` / `TapZoneStore` / `TapZoneModifier` *types*
-// survive as dead code (still unit-tested by `TapZoneTests.swift`), but
-// `tapZoneOverlay()` is applied to no view, no settings UI exposes the
-// pickers, and no reader zones synthesized taps by horizontal position.
-//
-// Because there is no in-reader tap-zone behaviour left to exercise, this
-// suite cannot verify "tap right zone → next page" etc. — that contract was
-// retired. What it CAN verify, CU-free via pure XCUITest, is the current
-// observable truth backing the `partial` evidence file
-// (`dev-docs/verification/feature-25-20260519.md`): the reader settings
-// panel opens and renders content, but exposes NO Tap Zones configuration
-// section, across the three formats that have DebugBridge seed fixtures
-// (TXT / MD / EPUB). This is the load-bearing fact for the determination
-// that feature #25 must be re-classified rather than flipped to VERIFIED.
+// The reader settings tests cover the absence of tap-zone configuration in
+// TXT, MD, and EPUB. The EPUB touch test covers Task 0022's toolbar dismissal
+// from either page edge.
 //
 // Seeds: .warAndPeace (TXT), .mdMultiPage (MD), .epubFixture (EPUB) — the
 // three formats with real openable bundled fixtures (PDF / AZW3 lack them,
@@ -192,62 +180,22 @@ final class Feature25TapZonesVerificationTests: XCTestCase {
         walkPanelAssertingNoTapZones(in: panel, format: "EPUB")
     }
 
-    /// Cross-format synthesized-tap probe. Feature #25's premise was that a
-    /// tap's HORIZONTAL POSITION selects an action. With the overlay gone,
-    /// taps in the reader content area are positionally uniform — every
-    /// in-content tap routes to the bridge's own `.readerContentTapped`
-    /// (chrome toggle), independent of x. This test documents that observed
-    /// behaviour CU-free: a synthesized coordinate tap at the right third of
-    /// the reader and one at the left third produce the SAME chrome
-    /// transition (toggle), i.e. there is no left/right page-turn zoning.
-    ///
-    /// It asserts on `readerBackButton` visibility as the chrome proxy: the
-    /// back button is part of the top reader chrome, so its appearance /
-    /// disappearance tracks the chrome toggle the content tap drives.
-    func test_verify_feature_25_taps_are_positionally_uniform_no_zoning() throws {
+    func test_verify_feature_25_edge_taps_dismiss_visible_reader_chrome() throws {
+        continueAfterFailure = false
         let app = launchApp(seed: .epubFixture, resetPreferences: true)
         tapFirstBook(in: app)
 
         let backButton = app.buttons[AccessibilityID.readerBackButton]
-        XCTAssertTrue(
-            backButton.waitForExistence(timeout: 20),
-            "Reader should load with chrome visible (back button present)"
-        )
+        let page = app.webViews.staticTexts["Chapter One"]
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
 
-        // Coordinate taps are relative to the app window. The reader content
-        // sits below the top chrome and above the bottom chrome; ~0.45
-        // vertical is safely inside the content area for all three formats.
-        let leftThird = app.coordinate(
-            withNormalizedOffset: CGVector(dx: 0.17, dy: 0.45)
-        )
-        let rightThird = app.coordinate(
-            withNormalizedOffset: CGVector(dx: 0.83, dy: 0.45)
-        )
-
-        // Baseline: chrome is visible.
-        XCTAssertTrue(backButton.exists, "Chrome should start visible")
-
-        // Tap the RIGHT third. If feature #25's zoning were live, the
-        // default config maps right → nextPage (NOT a chrome toggle). With
-        // the overlay removed this is a plain content tap → chrome toggles.
-        rightThird.tap()
-        let chromeHidAfterRightTap = backButton.waitForDisappearance(timeout: 4)
-        XCTAssertTrue(
-            chromeHidAfterRightTap,
-            "Right-third tap toggled chrome OFF — i.e. it routed to the " +
-            "bridge's content-tap, NOT a right-zone 'next page' action. " +
-            "Confirms feature #25's positional zoning is no longer wired."
-        )
-
-        // Tap the LEFT third. Default config maps left → previousPage. With
-        // no zoning, this is again a plain content tap → chrome toggles back
-        // ON. Same effect as the right tap = positionally uniform.
-        leftThird.tap()
-        XCTAssertTrue(
-            backButton.waitForExistence(timeout: 4),
-            "Left-third tap toggled chrome back ON — same chrome-toggle " +
-            "effect as the right-third tap. Taps are positionally uniform; " +
-            "there is no left/right page-turn zoning (feature #54 retired it)."
-        )
+        XCTAssertTrue(page.waitForExistence(timeout: 45))
+        for x in [0.17, 0.83] {
+            XCTAssertTrue(backButton.waitForHittable(timeout: 5))
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.45)).tap()
+            XCTAssertTrue(backButton.waitForDisappearance(timeout: 5))
+            center.tap()
+            XCTAssertTrue(backButton.waitForHittable(timeout: 5))
+        }
     }
 }
