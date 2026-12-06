@@ -51,7 +51,7 @@ private func routerRecord(
 }
 
 /// A `HighlightMutating` mock recording every call + returning a scripted
-/// outcome.
+/// outcome, with optional deterministic continuation suspension for race tests.
 @MainActor
 private final class MutatingMock: HighlightMutating {
     var changeColorCalls: [(id: UUID, color: String)] = []
@@ -61,19 +61,106 @@ private final class MutatingMock: HighlightMutating {
     var noteOutcome: HighlightMutationOutcome = .failed
     var deleteOutcome: HighlightMutationOutcome = .failed
 
+    var suspendNextCall = false
+    private var enteredSuspendedCall = false
+    private var enteredWaiter: CheckedContinuation<Void, Never>?
+    private var pendingOutcomeContinuation: CheckedContinuation<HighlightMutationOutcome, Never>?
+
+    func waitUntilSuspended() async {
+        if enteredSuspendedCall {
+            enteredSuspendedCall = false
+            return
+        }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            enteredWaiter = cont
+        }
+    }
+
+    func resumeSuspended(with outcome: HighlightMutationOutcome) {
+        let cont = pendingOutcomeContinuation
+        pendingOutcomeContinuation = nil
+        cont?.resume(returning: outcome)
+    }
+
+    private func awaitIfSuspended(
+        fallback: HighlightMutationOutcome
+    ) async -> HighlightMutationOutcome {
+        guard suspendNextCall else { return fallback }
+        suspendNextCall = false
+        return await withCheckedContinuation { cont in
+            pendingOutcomeContinuation = cont
+            if let waiter = enteredWaiter {
+                enteredWaiter = nil
+                waiter.resume()
+            } else {
+                enteredSuspendedCall = true
+            }
+        }
+    }
+
     func changeColor(highlightID: UUID, to color: String) async -> HighlightMutationOutcome {
         changeColorCalls.append((highlightID, color))
-        return colorOutcome
+        return await awaitIfSuspended(fallback: colorOutcome)
     }
 
     func updateNote(highlightID: UUID, note: String?) async -> HighlightMutationOutcome {
         updateNoteCalls.append((highlightID, note))
-        return noteOutcome
+        return await awaitIfSuspended(fallback: noteOutcome)
     }
 
     func deleteHighlight(highlightID: UUID) async -> HighlightMutationOutcome {
         deleteCalls.append(highlightID)
-        return deleteOutcome
+        return await awaitIfSuspended(fallback: deleteOutcome)
+    }
+}
+
+private struct StaticLookupMock: HighlightLookup {
+    let records: [UUID: HighlightRecord]
+
+    func highlight(withID id: UUID, forBookWithKey key: String) async throws -> HighlightRecord? {
+        records[id]
+    }
+}
+
+@MainActor
+private final class CardPresenterSpy: HighlightPopoverPresenting {
+    private(set) var presentedContent: HighlightPopoverContent?
+    private(set) var presentedMode: HighlightPopoverMode?
+    private(set) var presentCalls: [HighlightPopoverContent] = []
+    private(set) var dismissCount = 0
+
+    func presentCard(
+        _ content: HighlightPopoverContent,
+        theme: ReaderThemeV2,
+        mode: HighlightPopoverMode,
+        noteDraft: String,
+        pressedColor: NamedHighlightColor?,
+        in view: UIView,
+        onAction: @escaping (HighlightPopoverAction) -> Void,
+        onDraftChange: @escaping (String) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        presentCalls.append(content)
+        presentedContent = content
+        presentedMode = mode
+    }
+
+    func updateCard(
+        content: HighlightPopoverContent,
+        mode: HighlightPopoverMode,
+        noteDraft: String,
+        pressedColor: NamedHighlightColor?
+    ) {
+        guard presentedContent != nil else { return }
+        presentedContent = content
+        presentedMode = mode
+    }
+
+    func dismissCard(completion: (@MainActor () -> Void)?) {
+        dismissCount += 1
+        presentedContent = nil
+        presentedMode = nil
+        completion?()
     }
 }
 
@@ -442,6 +529,267 @@ struct HighlightPopoverActionRouterTests {
         #expect(!router.isPresented)
         #expect(router.content == nil)
         #expect(router.mode == .reading)
+    }
+
+    // MARK: Stale async completion guards (PR #12 Finding 2)
+
+    @Test func confirmDeleteNote_staleSuccessAfterSwitchingToB_leavesBUntouched() async {
+        let mutating = MutatingMock()
+        mutating.suspendNextCall = true
+        let router = makeRouter(mutating: mutating)
+
+        let idA = UUID()
+        let idB = UUID()
+        router.present(routerContent(id: idA, note: "A note", color: "yellow"))
+        await router.route(.requestDeleteNote)
+
+        let deleteTask = Task { await router.route(.confirmDeleteNote) }
+        await mutating.waitUntilSuspended()
+
+        // Switch presentation to B (and enter editing with a draft) before A completes.
+        router.present(routerContent(id: idB, note: "B note", color: "blue"), initialMode: .editing)
+        router.updateDraft("B draft")
+
+        mutating.resumeSuspended(with: .success(routerRecord(id: idA, note: nil, color: "yellow")))
+        await deleteTask.value
+
+        #expect(router.isPresented)
+        #expect(router.content?.id == idB)
+        #expect(router.content?.note == "B note")
+        #expect(router.content?.colorName == "blue")
+        #expect(router.mode == .editing)
+        #expect(router.noteDraft == "B draft")
+    }
+
+    @Test func confirmDeleteNote_staleNotFoundAfterSwitchingToB_leavesBUntouched() async {
+        let mutating = MutatingMock()
+        mutating.suspendNextCall = true
+        let router = makeRouter(mutating: mutating)
+
+        let idA = UUID()
+        let idB = UUID()
+        router.present(routerContent(id: idA, note: "A note", color: "yellow"))
+        await router.route(.requestDeleteNote)
+
+        let deleteTask = Task { await router.route(.confirmDeleteNote) }
+        await mutating.waitUntilSuspended()
+
+        router.present(routerContent(id: idB, note: "B note", color: "green"))
+
+        mutating.resumeSuspended(with: .notFound)
+        await deleteTask.value
+
+        #expect(router.isPresented)
+        #expect(router.content?.id == idB)
+        #expect(router.content?.note == "B note")
+        #expect(router.content?.colorName == "green")
+        #expect(router.mode == .reading)
+    }
+
+    @Test func saveNote_staleCompletionsAfterSwitchingToB_leaveBUntouched() async {
+        for outcome in [
+            HighlightMutationOutcome.success(routerRecord(id: UUID(), note: "A saved")),
+            HighlightMutationOutcome.notFound
+        ] {
+            let mutating = MutatingMock()
+            mutating.suspendNextCall = true
+            let router = makeRouter(mutating: mutating)
+
+            let idA = UUID()
+            let idB = UUID()
+            let resolvedOutcome: HighlightMutationOutcome = switch outcome {
+            case .success: .success(routerRecord(id: idA, note: "A saved"))
+            case .notFound: .notFound
+            case .failed: .failed
+            }
+            router.present(routerContent(id: idA, note: "A old"))
+            await router.route(.beginEdit)
+
+            let saveTask = Task { await router.route(.saveNote("A saved")) }
+            await mutating.waitUntilSuspended()
+
+            router.present(routerContent(id: idB, note: "B note", color: "pink"), initialMode: .editing)
+            router.updateDraft("B draft")
+
+            mutating.resumeSuspended(with: resolvedOutcome)
+            await saveTask.value
+
+            #expect(router.isPresented)
+            #expect(router.content?.id == idB)
+            #expect(router.content?.note == "B note")
+            #expect(router.mode == .editing)
+            #expect(router.noteDraft == "B draft")
+        }
+    }
+
+    @Test func changeColor_staleCompletionsAfterSwitchingToB_leaveBUntouched() async {
+        for isNotFound in [false, true] {
+            let mutating = MutatingMock()
+            mutating.suspendNextCall = true
+            let router = makeRouter(mutating: mutating)
+
+            let idA = UUID()
+            let idB = UUID()
+            router.present(routerContent(id: idA, color: "yellow"))
+
+            let colorTask = Task { await router.route(.changeColor(.green)) }
+            await mutating.waitUntilSuspended()
+
+            router.present(routerContent(id: idB, note: "B note", color: "blue"))
+
+            let outcome: HighlightMutationOutcome = isNotFound
+                ? .notFound
+                : .success(routerRecord(id: idA, color: "green"))
+            mutating.resumeSuspended(with: outcome)
+            await colorTask.value
+
+            #expect(router.isPresented)
+            #expect(router.content?.id == idB)
+            #expect(router.content?.colorName == "blue")
+        }
+    }
+
+    @Test func confirmDelete_staleCompletionsAfterSwitchingToB_leaveBUntouched() async {
+        for isNotFound in [false, true] {
+            let mutating = MutatingMock()
+            mutating.suspendNextCall = true
+            let router = makeRouter(mutating: mutating)
+
+            let idA = UUID()
+            let idB = UUID()
+            router.present(routerContent(id: idA, note: "A note"))
+            await router.route(.requestDelete)
+
+            let deleteTask = Task { await router.route(.confirmDelete) }
+            await mutating.waitUntilSuspended()
+
+            router.present(routerContent(id: idB, note: "B note", color: "pink"))
+
+            let outcome: HighlightMutationOutcome = isNotFound
+                ? .notFound
+                : .success(routerRecord(id: idA, note: "A note"))
+            mutating.resumeSuspended(with: outcome)
+            await deleteTask.value
+
+            #expect(router.isPresented)
+            #expect(router.content?.id == idB)
+            #expect(router.content?.note == "B note")
+        }
+    }
+
+    // MARK: Sheet → card transition on deleting a long (>6-line) note (PR #12 Finding 1)
+
+    @Test func deleteLongNote_transitionsSheetToCardAndKeepsCardPresentedForSameHighlight() async throws {
+        defer {
+            ReaderTapZoneRouter.highlightPopoverVisible = false
+            ReaderTapZoneRouter.dismissGraceDeadline = .distantPast
+        }
+
+        let id = UUID()
+        let longNote = (1...8).map { "Line \($0)" }.joined(separator: "\n")
+        let initialRecord = routerRecord(id: id, note: longNote, color: "yellow")
+        let clearedRecord = routerRecord(id: id, note: nil, color: "yellow")
+
+        let viewModel = HighlightPopoverViewModel(
+            persistence: StaticLookupMock(records: [id: initialRecord]),
+            bookFingerprintKey: routerFP.canonicalKey
+        )
+        let mutating = MutatingMock()
+        mutating.noteOutcome = .success(clearedRecord)
+        let router = makeRouter(mutating: mutating)
+        let spy = CardPresenterSpy()
+        let hostView = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let coordinator = HighlightPopoverSurfaceCoordinator(
+            viewModel: viewModel,
+            router: router,
+            cardPresenter: spy,
+            hostViewProvider: { hostView },
+            isVoiceOverRunning: { false }
+        )
+
+        // Tap the highlight with a >6-line note → opens as a sheet.
+        await viewModel.handleTap(
+            ReaderHighlightTapEvent(
+                highlightID: id,
+                sourceRect: CGRect(x: 20, y: 120, width: 140, height: 22)
+            ),
+            chapter: "Ch. 1"
+        )
+        let presented = try #require(viewModel.presented)
+        router.present(presented)
+        coordinator.routePresentation(theme: .paper)
+
+        #expect(coordinator.sheetContent?.id == id)
+        #expect(spy.presentedContent == nil)
+
+        // Delete the long note → refreshed content has 0 lines (card form).
+        await router.route(.requestDeleteNote)
+        await router.route(.confirmDeleteNote)
+        coordinator.routePresentation(theme: .paper)
+
+        // Sheet is dismissing first; card waits for `sheetDidDismiss` to avoid modal collision.
+        #expect(coordinator.sheetContent == nil)
+        #expect(spy.presentedContent == nil)
+        #expect(router.isPresented)
+
+        // SwiftUI fires `.sheet(onDismiss:)` when the sheet finishes dismissing.
+        coordinator.sheetDidDismiss(theme: .paper)
+
+        // Card is now presented for the SAME highlight, with note cleared, and router/VM stay live.
+        #expect(coordinator.sheetContent == nil)
+        #expect(spy.presentedContent?.id == id)
+        #expect(spy.presentedContent?.note == nil)
+        #expect(spy.presentedMode == .reading)
+        #expect(spy.presentCalls.count == 1)
+        #expect(router.isPresented)
+        #expect(router.content?.id == id)
+        #expect(viewModel.presented?.id == id)
+        #expect(ReaderTapZoneRouter.highlightPopoverVisible)
+    }
+
+    @Test func sheetInteractiveSwipeDown_stillDismissesRouterAndViewModel() async throws {
+        defer {
+            ReaderTapZoneRouter.highlightPopoverVisible = false
+            ReaderTapZoneRouter.dismissGraceDeadline = .distantPast
+        }
+
+        let id = UUID()
+        let longNote = (1...8).map { "Line \($0)" }.joined(separator: "\n")
+        let record = routerRecord(id: id, note: longNote, color: "yellow")
+        let viewModel = HighlightPopoverViewModel(
+            persistence: StaticLookupMock(records: [id: record]),
+            bookFingerprintKey: routerFP.canonicalKey
+        )
+        let router = makeRouter()
+        let spy = CardPresenterSpy()
+        let hostView = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let coordinator = HighlightPopoverSurfaceCoordinator(
+            viewModel: viewModel,
+            router: router,
+            cardPresenter: spy,
+            hostViewProvider: { hostView },
+            isVoiceOverRunning: { false }
+        )
+
+        await viewModel.handleTap(
+            ReaderHighlightTapEvent(
+                highlightID: id,
+                sourceRect: CGRect(x: 20, y: 120, width: 140, height: 22)
+            ),
+            chapter: "Ch. 1"
+        )
+        router.present(try #require(viewModel.presented))
+        coordinator.routePresentation(theme: .paper)
+        #expect(coordinator.sheetContent?.id == id)
+
+        // Simulate interactive swipe-down: SwiftUI clears binding and invokes `sheetDidDismiss`.
+        coordinator.sheetContent = nil
+        coordinator.sheetDidDismiss(theme: .paper)
+
+        #expect(!router.isPresented)
+        #expect(viewModel.presented == nil)
+        #expect(spy.presentedContent == nil)
+        #expect(!ReaderTapZoneRouter.highlightPopoverVisible)
     }
 }
 #endif

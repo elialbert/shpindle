@@ -201,6 +201,10 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
         editor.typeText("First note")
         app.buttons["highlightPopoverEditSave"].tap()
 
+        let readingNote = app.buttons["highlightPopoverReadingNote"]
+        XCTAssertTrue(readingNote.waitForExistence(timeout: 5), "saved note should appear in reading mode")
+        XCTAssertEqual(readingNote.label, "First note", "added note text should match exact saved string")
+
         let editNote = app.buttons["highlightPopoverEditNote"]
         let deleteNote = app.buttons["highlightPopoverDeleteNote"]
         XCTAssertTrue(editNote.waitForExistence(timeout: 5), "Edit button should appear on noted card")
@@ -210,16 +214,34 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
         // Edit the note.
         editNote.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
+        // Tap near bottom-right of the editor so the caret lands at the end of "First note".
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
         editor.typeText(" updated")
         app.buttons["highlightPopoverEditSave"].tap()
         XCTAssertTrue(
-            app.buttons["highlightPopoverReadingNote"].waitForExistence(timeout: 5),
+            readingNote.waitForExistence(timeout: 5),
             "updated note should return to reading mode"
         )
+        XCTAssertEqual(
+            readingNote.label,
+            "First note updated",
+            "edited note text should preserve original text and reflect update"
+        )
+
+        // Close and reopen the book to verify the exact edited text persists.
+        app.buttons["highlightPopoverClose"].tap()
+        XCTAssertTrue(card.waitForDisappearance(timeout: 5))
+
+        reopenBook()
+        let reopenedCard = openHighlightCard(at: paragraphCoord(index: 1, dx: 0.22, yInset: 14))
         XCTAssertTrue(
-            app.buttons["highlightPopoverReadingNote"].label.contains("updated"),
-            "edited note text should reflect update"
+            readingNote.waitForExistence(timeout: 5),
+            "edited note should remain visible after reopening the book"
+        )
+        XCTAssertEqual(
+            readingNote.label,
+            "First note updated",
+            "edited note text should match exact saved string after reopening"
         )
 
         // Delete note (confirms because note text would be lost).
@@ -234,7 +256,7 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
         XCTAssertTrue(addNote.waitForExistence(timeout: 5),
                       "card should return to Add a note CTA after deleting the note")
         app.buttons["highlightPopoverClose"].tap()
-        XCTAssertTrue(card.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(reopenedCard.waitForDisappearance(timeout: 5))
 
         reopenBook()
         let panel = openAnnotationsSheet(filterID: AccessibilityID.highlightsSheetFilterNotes)

@@ -56,6 +56,11 @@ final class HighlightPopoverActionRouter {
     /// True while a popover is presented.
     var isPresented: Bool { content != nil }
 
+    /// Monotonic presentation token incremented on every `present` and `dismiss`.
+    /// Awaiting action handlers capture this alongside the target highlight ID so
+    /// a stale completion after switching highlights or dismissing is ignored.
+    private var presentationToken: UInt64 = 0
+
     private let mutating: any HighlightMutating
 
     init(mutating: any HighlightMutating) {
@@ -71,6 +76,7 @@ final class HighlightPopoverActionRouter {
     /// `.editing` for the "Edit handoff" auto-open, seeding `noteDraft` from the
     /// content's note so the editor opens ready to type.
     func present(_ content: HighlightPopoverContent, initialMode: HighlightPopoverMode = .reading) {
+        presentationToken &+= 1
         self.content = content
         mode = initialMode
         noteDraft = initialMode == .editing ? (content.note ?? "") : ""
@@ -79,6 +85,7 @@ final class HighlightPopoverActionRouter {
 
     /// Dismisses the popover and resets the interaction state.
     func dismiss() {
+        presentationToken &+= 1
         content = nil
         mode = .reading
         noteDraft = ""
@@ -150,10 +157,12 @@ final class HighlightPopoverActionRouter {
     private func handleChangeColor(
         _ color: NamedHighlightColor, current: HighlightPopoverContent
     ) async {
+        let token = presentationToken
         pressedColor = color
         let outcome = await mutating.changeColor(
             highlightID: current.id, to: color.rawValue
         )
+        guard content?.id == current.id, presentationToken == token else { return }
         pressedColor = nil
         applyOutcome(outcome)
     }
@@ -161,7 +170,9 @@ final class HighlightPopoverActionRouter {
     private func handleSaveNote(
         _ draft: String, current: HighlightPopoverContent
     ) async {
+        let token = presentationToken
         let outcome = await mutating.updateNote(highlightID: current.id, note: draft)
+        guard content?.id == current.id, presentationToken == token else { return }
         switch outcome {
         case let .success(record):
             refreshContent(from: record)
@@ -175,7 +186,9 @@ final class HighlightPopoverActionRouter {
     }
 
     private func handleConfirmDelete(current: HighlightPopoverContent) async {
+        let token = presentationToken
         let outcome = await mutating.deleteHighlight(highlightID: current.id)
+        guard content?.id == current.id, presentationToken == token else { return }
         switch outcome {
         case .success, .notFound:
             // `.success` — deleted; `.notFound` — already gone (a concurrent-
@@ -191,7 +204,9 @@ final class HighlightPopoverActionRouter {
     }
 
     private func handleConfirmDeleteNote(current: HighlightPopoverContent) async {
+        let token = presentationToken
         let outcome = await mutating.updateNote(highlightID: current.id, note: nil)
+        guard content?.id == current.id, presentationToken == token else { return }
         switch outcome {
         case let .success(record):
             refreshContent(from: record)
@@ -220,7 +235,7 @@ final class HighlightPopoverActionRouter {
     /// Rebuilds `content` from a mutated record, preserving the original tap's
     /// `sourceRect` + `chapter` so the popover stays anchored in place.
     private func refreshContent(from record: HighlightRecord) {
-        guard let current = content else { return }
+        guard let current = content, current.id == record.highlightId else { return }
         content = HighlightPopoverPresenter.content(
             for: record, sourceRect: current.sourceRect, chapter: current.chapter
         )
