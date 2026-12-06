@@ -25,8 +25,14 @@
 //   vreader/Models/TypographySettings.swift, vreader/Models/ReaderThemeV2.swift
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// A custom accent-track slider row mirroring the design's `SliderRow`.
+/// Supports either a continuous `range` + `step` (line spacing) or an explicit
+/// list of discrete `stops` with visible tick marks and per-step haptics
+/// (font size, Task 0020).
 struct SettingsSliderRow: View {
 
     /// A leading / trailing slider affordance — the design draws either a
@@ -39,12 +45,16 @@ struct SettingsSliderRow: View {
         case symbol(String)
     }
 
-    /// The bound value — continuously updated during drag.
+    /// The bound value — updated during drag.
     @Binding var value: CGFloat
-    /// The legal value range (e.g. `TypographySettings.fontSizeRange`).
+    /// The legal value range (e.g. `TypographySettings.lineSpacingRange`).
     let range: ClosedRange<CGFloat>
-    /// The quantization step (1 pt for font size, 0.1× for line spacing).
+    /// The quantization step (0.1× for line spacing; ignored when `stops` is set).
     let step: CGFloat
+    /// Optional sorted discrete stops (Task 0020). When non-empty, the track
+    /// renders a visible tick mark for each stop, snaps to them, and fires a
+    /// light haptic on each stop transition.
+    let stops: [CGFloat]?
     /// The leading affordance, shown left of the track.
     let leading: Glyph
     /// The trailing affordance, shown right of the track.
@@ -53,6 +63,11 @@ struct SettingsSliderRow: View {
     let accessibilityLabel: String
     /// The active reader theme — drives track / fill / glyph contrast.
     var theme: ReaderThemeV2 = .default
+
+    #if canImport(UIKit)
+    @State private var haptic = UIImpactFeedbackGenerator(style: .light)
+    @State private var isDragging = false
+    #endif
 
     init(
         value: Binding<CGFloat>,
@@ -66,6 +81,30 @@ struct SettingsSliderRow: View {
         self._value = value
         self.range = range
         self.step = step
+        self.stops = nil
+        self.leading = leading
+        self.trailing = trailing
+        self.accessibilityLabel = accessibilityLabel
+        self.theme = theme
+    }
+
+    /// Stepped-slider initializer with explicit discrete stops, visible tick
+    /// marks, and per-step haptic feedback (Task 0020).
+    init(
+        value: Binding<CGFloat>,
+        stops: [CGFloat],
+        leading: Glyph,
+        trailing: Glyph,
+        accessibilityLabel: String,
+        theme: ReaderThemeV2 = .default
+    ) {
+        let sorted = stops.sorted()
+        let lo = sorted.first ?? 0
+        let hi = sorted.last ?? lo
+        self._value = value
+        self.range = lo...hi
+        self.step = 1
+        self.stops = sorted.isEmpty ? nil : sorted
         self.leading = leading
         self.trailing = trailing
         self.accessibilityLabel = accessibilityLabel
@@ -105,6 +144,68 @@ struct SettingsSliderRow: View {
         let span = range.upperBound - range.lowerBound
         let raw = range.lowerBound + clampedFraction * span
         return quantize(raw, in: range, step: step)
+    }
+
+    /// Maps `value` onto a 0...1 fraction along evenly-spaced discrete `stops`.
+    /// Exact stops land dead-center on their tick (`i / (n - 1)`); an existing
+    /// saved value between two stops interpolates cleanly between their ticks
+    /// without mutating it. Out-of-bounds values clamp to `0` or `1`.
+    static func progress(for value: CGFloat, inStops stops: [CGFloat]) -> CGFloat {
+        guard stops.count >= 2 else { return 0 }
+        if value <= stops[0] { return 0 }
+        let last = stops.count - 1
+        if value >= stops[last] { return 1 }
+        let intervals = CGFloat(last)
+        for i in 0..<last {
+            let lo = stops[i]
+            let hi = stops[i + 1]
+            if value <= hi {
+                let seg = hi - lo
+                let t = seg > 0 ? (value - lo) / seg : 0
+                return (CGFloat(i) + t) / intervals
+            }
+        }
+        return 1
+    }
+
+    /// Maps a 0...1 track fraction to the nearest discrete stop in `stops`.
+    static func value(atFraction fraction: CGFloat, inStops stops: [CGFloat]) -> CGFloat {
+        guard !stops.isEmpty else { return 0 }
+        guard stops.count >= 2 else { return stops[0] }
+        let clamped = min(max(fraction, 0), 1)
+        let idx = Int((clamped * CGFloat(stops.count - 1)).rounded())
+        return stops[min(max(idx, 0), stops.count - 1)]
+    }
+
+    /// Returns the index of the stop in `stops` nearest to `value`.
+    static func nearestStopIndex(for value: CGFloat, inStops stops: [CGFloat]) -> Int {
+        guard stops.count >= 2 else { return 0 }
+        var bestIdx = 0
+        var bestDist = abs(stops[0] - value)
+        for i in 1..<stops.count {
+            let d = abs(stops[i] - value)
+            if d < bestDist {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    /// Track fraction for the active mode (discrete `stops` or continuous `range`).
+    private var currentFraction: CGFloat {
+        if let stops, !stops.isEmpty {
+            return Self.progress(for: value, inStops: stops)
+        }
+        return Self.progress(for: value, in: range)
+    }
+
+    /// Resolves a 0...1 track fraction to a value for the active mode.
+    private func resolvedValue(atFraction fraction: CGFloat) -> CGFloat {
+        if let stops, !stops.isEmpty {
+            return Self.value(atFraction: fraction, inStops: stops)
+        }
+        return Self.value(atFraction: fraction, in: range, step: step)
     }
 
     // MARK: - Layout constants
@@ -179,23 +280,64 @@ struct SettingsSliderRow: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        guard rowWidth > 0 else { return }
-                        let fraction = SettingsSliderRow.trackFraction(
-                            forRowX: drag.location.x, rowWidth: rowWidth
-                        )
-                        let newValue = SettingsSliderRow.value(
-                            atFraction: fraction, in: range, step: step
-                        )
-                        if newValue != value { value = newValue }
+                        handleDragChanged(rowX: drag.location.x, rowWidth: rowWidth)
+                    }
+                    .onEnded { _ in
+                        #if canImport(UIKit)
+                        isDragging = false
+                        #endif
                     }
             )
         }
         .frame(height: Self.rowHeight)
         .accessibilityRepresentation {
+            accessibleSlider
+        }
+    }
+
+    private func handleDragChanged(rowX: CGFloat, rowWidth: CGFloat) {
+        guard rowWidth > 0 else { return }
+        #if canImport(UIKit)
+        if !isDragging {
+            isDragging = true
+            haptic.prepare()
+        }
+        #endif
+        let fraction = Self.trackFraction(forRowX: rowX, rowWidth: rowWidth)
+        let newValue = resolvedValue(atFraction: fraction)
+        if newValue != value {
+            value = newValue
+            #if canImport(UIKit)
+            if stops != nil {
+                haptic.impactOccurred()
+                haptic.prepare()
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var accessibleSlider: some View {
+        if let stops, stops.count >= 2 {
+            Slider(
+                value: Binding<Double>(
+                    get: { Double(Self.nearestStopIndex(for: value, inStops: stops)) },
+                    set: { idx in
+                        let clamped = min(max(Int(idx.rounded()), 0), stops.count - 1)
+                        let next = stops[clamped]
+                        if next != value { value = next }
+                    }
+                ),
+                in: 0...Double(stops.count - 1),
+                step: 1
+            )
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue("\(Int(value.rounded())) pt")
+        } else {
             Slider(
                 value: Binding(
                     get: { value },
-                    set: { value = SettingsSliderRow.quantize($0, in: range, step: step) }
+                    set: { value = Self.quantize($0, in: range, step: step) }
                 ),
                 in: range,
                 step: step
@@ -204,30 +346,57 @@ struct SettingsSliderRow: View {
         }
     }
 
-    /// The 4 pt accent-filled track with the 22 pt white thumb. The
-    /// track is purely visual — the drag gesture lives on the outer
-    /// row so the full 44 pt height is interactive.
+    /// The 4 pt accent-filled track, optional discrete tick marks, and the
+    /// 22 pt white thumb. The track is purely visual — the drag gesture lives
+    /// on the outer row so the full 44 pt height is interactive.
     private func track(rowWidth: CGFloat) -> some View {
-        let trackWidth = Self.trackWidth(forRowWidth: rowWidth)
-        let fraction = SettingsSliderRow.progress(for: value, in: range)
+        let width = Self.trackWidth(forRowWidth: rowWidth)
+        let fraction = currentFraction
         return ZStack(alignment: .leading) {
             Capsule()
                 .fill(trackColor)
                 .frame(height: 4)
             Capsule()
                 .fill(Color(theme.accentColor))
-                .frame(width: max(0, trackWidth * fraction), height: 4)
-            Circle()
-                .fill(Color.white)
-                .frame(width: 22, height: 22)
-                .shadow(color: .black.opacity(0.18), radius: 2, x: 0, y: 1)
-                .overlay(
-                    Circle().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
-                )
-                .offset(x: max(0, min(trackWidth, trackWidth * fraction)) - 11)
+                .frame(width: max(0, width * fraction), height: 4)
+            if let stops, stops.count >= 2 {
+                tickMarks(count: stops.count, trackWidth: width, filledFraction: fraction)
+            }
+            thumb(trackWidth: width, fraction: fraction)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 24)
+    }
+
+    private func tickMarks(count: Int, trackWidth: CGFloat, filledFraction: CGFloat) -> some View {
+        let intervals = CGFloat(count - 1)
+        return ZStack(alignment: .leading) {
+            ForEach(0..<count, id: \.self) { index in
+                let stopFraction = CGFloat(index) / intervals
+                let filled = stopFraction <= filledFraction + 0.001
+                Capsule()
+                    .fill(filled ? Color(theme.accentColor) : unfilledTickColor)
+                    .frame(width: 2, height: 10)
+                    .offset(x: trackWidth * stopFraction - 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func thumb(trackWidth: CGFloat, fraction: CGFloat) -> some View {
+        Circle()
+            .fill(Color.white)
+            .frame(width: 22, height: 22)
+            .shadow(color: .black.opacity(0.18), radius: 2, x: 0, y: 1)
+            .overlay(
+                Circle().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+            )
+            .offset(x: max(0, min(trackWidth, trackWidth * fraction)) - 11)
+    }
+
+    /// Subtle visible tick color on the unfilled side of a stepped track.
+    private var unfilledTickColor: Color {
+        Color(theme.inkColor).opacity(theme.isDark ? 0.30 : 0.32)
     }
 
     @ViewBuilder

@@ -252,7 +252,7 @@ struct FoliateSpikeThemeCSSTests {
     @Test func themeCSSDarkThemeEmitsDarkPaperAndInk() {
         let css = FoliateSpikeView.themeCSS(for: makeStore(fontSize: 18, theme: .dark))!
         #expect(css.contains("body { background: rgb(33,32,28) !important; }"))
-        #expect(css.contains("body { color: rgb(216,210,197) !important; }"))
+        #expect(css.contains("body { color: rgb(228,222,210) !important; }"))
     }
 
     /// A themed store also emits the descendant `color: inherit` reset (incl.
@@ -298,7 +298,7 @@ struct FoliateSpikeThemeCSSTests {
 
     @Test(arguments: [
         (ReaderThemeV2.paper, "rgb(250,246,234)", "rgb(29,26,20)"),
-        (ReaderThemeV2.dark,  "rgb(33,32,28)",    "rgb(216,210,197)"),
+        (ReaderThemeV2.dark,  "rgb(33,32,28)",    "rgb(228,222,210)"),
     ])
     func themeColorCSSAccessors(theme: ReaderThemeV2, paper: String, ink: String) {
         #expect(theme.paperColorCSS == paper)

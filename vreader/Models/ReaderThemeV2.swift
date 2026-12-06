@@ -78,13 +78,22 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     }
 
     /// Primary body text.
+    ///
+    /// Task 0020 (owner-may-flip readability defaults): every theme clears
+    /// >= 12:1 WCAG contrast against its background without changing any
+    /// background color:
+    /// - Paper: #1d1a14 on #f4eee0 (15.0:1)
+    /// - Sepia: #221608 on #e6d6b6 (12.4:1, was #3a2913 = 9.7:1)
+    /// - Dark:  #e4ded2 on #1a1815 (13.2:1, was #d8d2c5 = 11.8:1)
+    /// - OLED:  #d0d0d0 on #000000 (13.6:1, was #b9b6b0 = 10.4:1)
+    /// - Photo: #f2ebe0 on #2a2520 (12.8:1, was #e8e0d0 = 11.6:1)
     var inkColor: UIColor {
         switch self {
         case .paper: return Self.hex(0x1d, 0x1a, 0x14)
-        case .sepia: return Self.hex(0x3a, 0x29, 0x13)
-        case .dark:  return Self.hex(0xd8, 0xd2, 0xc5)
-        case .oled:  return Self.hex(0xb9, 0xb6, 0xb0)
-        case .photo: return Self.hex(0xe8, 0xe0, 0xd0)
+        case .sepia: return Self.hex(0x22, 0x16, 0x08)
+        case .dark:  return Self.hex(0xe4, 0xde, 0xd2)
+        case .oled:  return Self.hex(0xd0, 0xd0, 0xd0)
+        case .photo: return Self.hex(0xf2, 0xeb, 0xe0)
         }
     }
 
@@ -97,26 +106,25 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     /// the light family (Paper/Sepia) bumped from ink@55% → **ink@68%** so the
     /// Display-panel secondary chrome (section headers / footers / value
     /// captions) clears WCAG AA 4.5:1 over the cream sheet `#fcf8f0` — Paper
-    /// 5.81:1, Sepia 4.88:1 (Sepia is the binding case; 0.68 is the smallest
-    /// unified alpha clearing both). Dark/OLED unchanged (light-family only).
+    /// 5.81:1, Sepia 5.97:1. Dark/OLED unchanged (light-family only).
     var subColor: UIColor {
         switch self {
-        case .paper: return Self.hex(0x1d, 0x1a, 0x14, alpha: 0.68)
-        case .sepia: return Self.hex(0x3a, 0x29, 0x13, alpha: 0.68)
-        case .dark:  return Self.hex(0xd8, 0xd2, 0xc5, alpha: 0.5)
-        case .oled:  return Self.hex(0xb9, 0xb6, 0xb0, alpha: 0.5)
-        case .photo: return Self.hex(0xe8, 0xe0, 0xd0, alpha: 0.55)
+        case .paper: return inkColor.withAlphaComponent(0.68)
+        case .sepia: return inkColor.withAlphaComponent(0.68)
+        case .dark:  return inkColor.withAlphaComponent(0.5)
+        case .oled:  return inkColor.withAlphaComponent(0.5)
+        case .photo: return inkColor.withAlphaComponent(0.55)
         }
     }
 
     /// Hairline dividers (0.5pt). Same RGB-as-ink-plus-alpha pattern as sub.
     var ruleColor: UIColor {
         switch self {
-        case .paper: return Self.hex(0x1d, 0x1a, 0x14, alpha: 0.12)
-        case .sepia: return Self.hex(0x3a, 0x29, 0x13, alpha: 0.15)
-        case .dark:  return Self.hex(0xd8, 0xd2, 0xc5, alpha: 0.12)
-        case .oled:  return Self.hex(0xb9, 0xb6, 0xb0, alpha: 0.12)
-        case .photo: return Self.hex(0xe8, 0xe0, 0xd0, alpha: 0.18)
+        case .paper: return inkColor.withAlphaComponent(0.12)
+        case .sepia: return inkColor.withAlphaComponent(0.15)
+        case .dark:  return inkColor.withAlphaComponent(0.12)
+        case .oled:  return inkColor.withAlphaComponent(0.12)
+        case .photo: return inkColor.withAlphaComponent(0.18)
         }
     }
 
@@ -129,11 +137,11 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     /// rail already reads). Exact design-specified values — not a hand-picked tint.
     var sliderTrack: UIColor {
         switch self {
-        case .paper: return Self.hex(0x1d, 0x1a, 0x14, alpha: 0.22)
-        case .sepia: return Self.hex(0x3a, 0x29, 0x13, alpha: 0.22)
-        case .dark:  return Self.hex(0xd8, 0xd2, 0xc5, alpha: 0.12)
-        case .oled:  return Self.hex(0xb9, 0xb6, 0xb0, alpha: 0.12)
-        case .photo: return Self.hex(0xe8, 0xe0, 0xd0, alpha: 0.12)
+        case .paper: return inkColor.withAlphaComponent(0.22)
+        case .sepia: return inkColor.withAlphaComponent(0.22)
+        case .dark:  return inkColor.withAlphaComponent(0.12)
+        case .oled:  return inkColor.withAlphaComponent(0.12)
+        case .photo: return inkColor.withAlphaComponent(0.12)
         }
     }
 

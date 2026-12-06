@@ -80,11 +80,23 @@ extension ReadiumEPUBReaderViewModel {
     /// `.epub` size, not the raw unified pt — see `epubPreferences`.)
     nonisolated static var fontSizeBasePt: CGFloat { 18.0 }
 
-    /// Default horizontal page-margin factor (Task 0004: moderate Kindle-like
-    /// margins — 1.25× ReadiumCSS's `--RS__pageGutter`, giving ~25px margins on
-    /// phone portrait and ~50px on tablet portrait). The host's
-    /// `.ignoresSafeArea()` + navigator safe-area insets handle #163.
-    nonisolated static var defaultPageMargins: Double { 1.25 }
+    /// Default horizontal page-margin factor (Task 0020, owner-may-flip):
+    /// 1.0× ReadiumCSS's `--RS__pageGutter` (20px on phone portrait = ~5.0% of
+    /// a 393–402pt screen width, down from 1.25× = 25px / ~6.4%; 40px on tablet
+    /// portrait). Horizontal only; top/bottom insets stay owned by
+    /// `ReaderMarginInfo.contentInsets` (Task 0007).
+    nonisolated static var defaultPageMargins: Double { 1.0 }
+
+    /// Task 0020 (owner-may-flip readability defaults): subtle negative word
+    /// spacing + hyphenation limits injected into Readium spine documents so
+    /// justified Latin paragraphs show fewer wide inter-word rivers. Readium's
+    /// `EPUBPreferences.wordSpacing` clamps negative values to 0, so these
+    /// ride the coordinator's static user-script stylesheet instead.
+    nonisolated static var justifiedWordSpacingEm: Double { -0.02 }
+    nonisolated static var hyphenateLimitWordLength: Int { 6 }
+    nonisolated static var hyphenateLimitBefore: Int { 3 }
+    nonisolated static var hyphenateLimitAfter: Int { 3 }
+    nonisolated static var hyphenateLimitLines: Int { 2 }
 
     /// Translates vreader's reader settings into a full Readium `EPUBPreferences`
     /// the navigator applies live. Pure + `nonisolated static` so the mapping is

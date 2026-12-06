@@ -561,8 +561,9 @@ struct ReaderSettingsPanel: View {
 
     // MARK: - Font Size
 
-    /// Feature #66 WI-1: the design's custom accent-track `SettingsSliderRow`
-    /// (`vreader-panels.jsx` `SliderRow`) replaces the native `Slider`.
+    /// Feature #66 WI-1 + Task 0020: stepped accent-track `SettingsSliderRow`
+    /// with visible tick marks at each stop in `TypographySettings.fontSizeStops`
+    /// and a light haptic per step.
     @ViewBuilder
     private var fontSizeSection: some View {
         Section {
@@ -571,8 +572,7 @@ struct ReaderSettingsPanel: View {
                     get: { store.typography.fontSize },
                     set: { store.typography.fontSize = $0 }
                 ),
-                range: TypographySettings.fontSizeRange,
-                step: 1,
+                stops: TypographySettings.fontSizeStops,
                 leading: .text("Aa", size: 12),
                 trailing: .text("Aa", size: 22),
                 accessibilityLabel: "Font size",

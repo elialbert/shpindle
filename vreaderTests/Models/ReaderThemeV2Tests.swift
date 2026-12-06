@@ -143,9 +143,9 @@ struct ReaderThemeV2Tests {
     @Test
     func dark_subColor_isInkWithDesignAlpha() {
         let (r, g, b, a) = rgba(ReaderThemeV2.dark.subColor)
-        #expect(approxEqual(r, 216.0 / 255.0))
-        #expect(approxEqual(g, 210.0 / 255.0))
-        #expect(approxEqual(b, 197.0 / 255.0))
+        #expect(approxEqual(r, 0xe4 / 255.0))
+        #expect(approxEqual(g, 0xde / 255.0))
+        #expect(approxEqual(b, 0xd2 / 255.0))
         #expect(approxEqual(a, 0.5))
     }
 
@@ -221,36 +221,36 @@ struct ReaderThemeV2Tests {
             Row(theme: .paper, token: .rule,   r: 0x1d, g: 0x1a, b: 0x14, alpha: 0.12),
             Row(theme: .paper, token: .accent, r: 0x8c, g: 0x2f, b: 0x2f, alpha: 1.00),
             Row(theme: .paper, token: .chrome, r: 0xf7, g: 0xf1, b: 0xe3, alpha: 1.00),
-            // Sepia
+            // Sepia (Task 0020: ink darkened to #221608 for >= 12:1 contrast)
             Row(theme: .sepia, token: .bg,     r: 0xe6, g: 0xd6, b: 0xb6, alpha: 1.00),
             Row(theme: .sepia, token: .paper,  r: 0xed, g: 0xdf, b: 0xc2, alpha: 1.00),
-            Row(theme: .sepia, token: .ink,    r: 0x3a, g: 0x29, b: 0x13, alpha: 1.00),
-            Row(theme: .sepia, token: .sub,    r: 0x3a, g: 0x29, b: 0x13, alpha: 0.68),
-            Row(theme: .sepia, token: .rule,   r: 0x3a, g: 0x29, b: 0x13, alpha: 0.15),
+            Row(theme: .sepia, token: .ink,    r: 0x22, g: 0x16, b: 0x08, alpha: 1.00),
+            Row(theme: .sepia, token: .sub,    r: 0x22, g: 0x16, b: 0x08, alpha: 0.68),
+            Row(theme: .sepia, token: .rule,   r: 0x22, g: 0x16, b: 0x08, alpha: 0.15),
             Row(theme: .sepia, token: .accent, r: 0x7a, g: 0x3a, b: 0x1f, alpha: 1.00),
             Row(theme: .sepia, token: .chrome, r: 0xe8, g: 0xd9, b: 0xbd, alpha: 1.00),
-            // Dark
+            // Dark (Task 0020: ink brightened to #e4ded2 for >= 12:1 contrast)
             Row(theme: .dark, token: .bg,      r: 0x1a, g: 0x18, b: 0x15, alpha: 1.00),
             Row(theme: .dark, token: .paper,   r: 0x21, g: 0x20, b: 0x1c, alpha: 1.00),
-            Row(theme: .dark, token: .ink,     r: 0xd8, g: 0xd2, b: 0xc5, alpha: 1.00),
-            Row(theme: .dark, token: .sub,     r: 0xd8, g: 0xd2, b: 0xc5, alpha: 0.50),
-            Row(theme: .dark, token: .rule,    r: 0xd8, g: 0xd2, b: 0xc5, alpha: 0.12),
+            Row(theme: .dark, token: .ink,     r: 0xe4, g: 0xde, b: 0xd2, alpha: 1.00),
+            Row(theme: .dark, token: .sub,     r: 0xe4, g: 0xde, b: 0xd2, alpha: 0.50),
+            Row(theme: .dark, token: .rule,    r: 0xe4, g: 0xde, b: 0xd2, alpha: 0.12),
             Row(theme: .dark, token: .accent,  r: 0xd6, g: 0x88, b: 0x5a, alpha: 1.00),
             Row(theme: .dark, token: .chrome,  r: 0x1d, g: 0x1b, b: 0x18, alpha: 1.00),
-            // OLED
+            // OLED (Task 0020: ink brightened to #d0d0d0 on pure black)
             Row(theme: .oled, token: .bg,      r: 0x00, g: 0x00, b: 0x00, alpha: 1.00),
             Row(theme: .oled, token: .paper,   r: 0x05, g: 0x05, b: 0x05, alpha: 1.00),
-            Row(theme: .oled, token: .ink,     r: 0xb9, g: 0xb6, b: 0xb0, alpha: 1.00),
-            Row(theme: .oled, token: .sub,     r: 0xb9, g: 0xb6, b: 0xb0, alpha: 0.50),
-            Row(theme: .oled, token: .rule,    r: 0xb9, g: 0xb6, b: 0xb0, alpha: 0.12),
+            Row(theme: .oled, token: .ink,     r: 0xd0, g: 0xd0, b: 0xd0, alpha: 1.00),
+            Row(theme: .oled, token: .sub,     r: 0xd0, g: 0xd0, b: 0xd0, alpha: 0.50),
+            Row(theme: .oled, token: .rule,    r: 0xd0, g: 0xd0, b: 0xd0, alpha: 0.12),
             Row(theme: .oled, token: .accent,  r: 0xd6, g: 0x88, b: 0x5a, alpha: 1.00),
             Row(theme: .oled, token: .chrome,  r: 0x05, g: 0x05, b: 0x05, alpha: 1.00),
-            // Photo — alpha-bearing on paper + chrome
+            // Photo — alpha-bearing on paper + chrome (Task 0020: ink #f2ebe0 for >= 12:1)
             Row(theme: .photo, token: .bg,     r: 0x2a, g: 0x25, b: 0x20, alpha: 1.00),
             Row(theme: .photo, token: .paper,  r: 0x14, g: 0x10, b: 0x0c, alpha: 0.55),
-            Row(theme: .photo, token: .ink,    r: 0xe8, g: 0xe0, b: 0xd0, alpha: 1.00),
-            Row(theme: .photo, token: .sub,    r: 0xe8, g: 0xe0, b: 0xd0, alpha: 0.55),
-            Row(theme: .photo, token: .rule,   r: 0xe8, g: 0xe0, b: 0xd0, alpha: 0.18),
+            Row(theme: .photo, token: .ink,    r: 0xf2, g: 0xeb, b: 0xe0, alpha: 1.00),
+            Row(theme: .photo, token: .sub,    r: 0xf2, g: 0xeb, b: 0xe0, alpha: 0.55),
+            Row(theme: .photo, token: .rule,   r: 0xf2, g: 0xeb, b: 0xe0, alpha: 0.18),
             Row(theme: .photo, token: .accent, r: 0xe8, g: 0xb4, b: 0x65, alpha: 1.00),
             Row(theme: .photo, token: .chrome, r: 0x14, g: 0x10, b: 0x0c, alpha: 0.70),
         ]
@@ -291,7 +291,42 @@ struct ReaderThemeV2Tests {
         }
     }
 
+    // MARK: - Task 0020 readability contrast (>= 12:1 across all themes)
+
+    @Test
+    func bodyTextContrast_clearsTwelveToOneAcrossAllThemes() {
+        for theme in ReaderThemeV2.allCases {
+            let ratioOnBG = contrastRatio(theme.inkColor, theme.backgroundColor)
+            #expect(
+                ratioOnBG >= 12.0,
+                "\(theme.rawValue) ink/background contrast \(ratioOnBG) must be >= 12:1"
+            )
+            if !theme.usesBackgroundImage {
+                let ratioOnPaper = contrastRatio(theme.inkColor, theme.paperColor)
+                #expect(
+                    ratioOnPaper >= 12.0,
+                    "\(theme.rawValue) ink/paper contrast \(ratioOnPaper) must be >= 12:1"
+                )
+            }
+        }
+    }
+
     // MARK: - Helpers
+
+    private func relativeLuminance(_ color: UIColor) -> Double {
+        let (r, g, b, _) = rgba(color)
+        func linearize(_ c: CGFloat) -> Double {
+            let v = Double(c)
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    }
+
+    private func contrastRatio(_ c1: UIColor, _ c2: UIColor) -> Double {
+        let l1 = relativeLuminance(c1)
+        let l2 = relativeLuminance(c2)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
 
     private enum TokenName: String {
         case bg, paper, ink, sub, rule, accent, chrome

@@ -68,16 +68,16 @@ struct TXTViewConfigThemeTests {
 
     @Test @MainActor func txtViewConfig_sepiaTheme_usesV2SepiaInk() {
         var s = makeStore(); s.theme = .sepia
-        // Sepia ink: 0x3a2913 = (58, 41, 19)
+        // Sepia ink: 0x221608 = (34, 22, 8)
         let ink = rgbInts(s.txtViewConfig.textColor)
-        #expect(ink == (58, 41, 19))
+        #expect(ink == (34, 22, 8))
     }
 
     @Test @MainActor func txtViewConfig_darkTheme_usesV2DarkInk() {
         var s = makeStore(); s.theme = .dark
-        // Dark ink: 0xd8d2c5 = (216, 210, 197)
+        // Dark ink: 0xe4ded2 = (228, 222, 210)
         let ink = rgbInts(s.txtViewConfig.textColor)
-        #expect(ink == (216, 210, 197))
+        #expect(ink == (228, 222, 210))
     }
 
     // MARK: - mdRenderConfig parallels txtViewConfig
@@ -92,7 +92,7 @@ struct TXTViewConfigThemeTests {
     @Test @MainActor func mdRenderConfig_darkTheme_usesV2DarkInk() {
         var s = makeStore(); s.theme = .dark
         let ink = rgbInts(s.mdRenderConfig.textColor)
-        #expect(ink == (216, 210, 197))
+        #expect(ink == (228, 222, 210))
     }
 
     // MARK: - Secondary text token (uiSecondaryTextColor → V2 sub)
@@ -124,8 +124,8 @@ struct TXTViewConfigThemeTests {
     @Test @MainActor func uiSecondaryTextColor_darkTheme_usesV2SubRGBA() {
         var s = makeStore(); s.theme = .dark
         let c = rgba(s.uiSecondaryTextColor)
-        // Dark sub: ink-RGB (216,210,197) + alpha 0.5
-        #expect(c.r == 216 && c.g == 210 && c.b == 197,
+        // Dark sub: ink-RGB (228,222,210) + alpha 0.5
+        #expect(c.r == 228 && c.g == 222 && c.b == 210,
                 "Dark sub RGB must equal dark ink RGB, got (\(c.r),\(c.g),\(c.b))")
         #expect(abs(c.a - 0.5) < 0.01,
                 "Dark sub alpha must be 0.5 (got \(c.a))")
@@ -152,7 +152,7 @@ struct TXTViewConfigThemeTests {
         var s = makeStore(); s.theme = .dark
         let cfg = s.mdRenderConfig
         let sec = rgba(cfg.secondaryColor)
-        #expect(sec.r == 216 && sec.g == 210 && sec.b == 197,
+        #expect(sec.r == 228 && sec.g == 222 && sec.b == 210,
                 "Dark MDRenderConfig.secondaryColor RGB must equal V2 dark subColor RGB")
         #expect(abs(sec.a - 0.5) < 0.01)
         let codeBg = rgba(cfg.codeBackgroundColor)

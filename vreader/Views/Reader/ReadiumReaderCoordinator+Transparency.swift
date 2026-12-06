@@ -62,6 +62,45 @@ extension ReadiumReaderCoordinator {
             + transparentStyleApplyJS
     }
 
+    /// Element id for the Task 0020 justified-text readability `<style>`.
+    nonisolated static var justifiedTypographyStyleID: String { "vreader-justified-typography" }
+
+    /// Task 0020: CSS that reduces wide word-gap rivers in justified prose.
+    /// Applies a slight negative `word-spacing` and WebKit/standard hyphenation
+    /// limits to body prose while resetting headings and monospace code blocks
+    /// to normal spacing. Values come from `ReadiumEPUBReaderViewModel`'s
+    /// owner-may-flip constants.
+    nonisolated static var justifiedTypographyCSS: String {
+        let ws = String(format: "%.2fem", ReadiumEPUBReaderViewModel.justifiedWordSpacingEm)
+        let wordLen = ReadiumEPUBReaderViewModel.hyphenateLimitWordLength
+        let before = ReadiumEPUBReaderViewModel.hyphenateLimitBefore
+        let after = ReadiumEPUBReaderViewModel.hyphenateLimitAfter
+        let lines = ReadiumEPUBReaderViewModel.hyphenateLimitLines
+        return "body,p,li,dd,blockquote{"
+            + "word-spacing:\(ws) !important;"
+            + "-webkit-hyphenate-limit-before:\(before);"
+            + "-webkit-hyphenate-limit-after:\(after);"
+            + "-webkit-hyphenate-limit-lines:\(lines);"
+            + "hyphenate-limit-chars:\(wordLen) \(before) \(after);"
+            + "hyphenate-limit-lines:\(lines);"
+            + "}"
+            + "h1,h2,h3,h4,h5,h6,pre,code,kbd,samp,pre *,code *,kbd *,samp *{"
+            + "word-spacing:normal !important;"
+            + "-webkit-hyphens:none !important;"
+            + "hyphens:none !important;"
+            + "}"
+    }
+
+    /// Persistent documentEnd script installing `justifiedTypographyCSS`.
+    nonisolated static var justifiedTypographyStyleJS: String {
+        """
+        (function(){var id='\(justifiedTypographyStyleID)';if(document.getElementById(id))return;\
+        var el=document.createElement('style');el.id=id;\
+        el.textContent='\(justifiedTypographyCSS)';\
+        document.documentElement.appendChild(el);})();
+        """
+    }
+
     /// Readium calls this per spine WebView content controller as it loads. Only
     /// the READ-ONLY self-gating applier is installed persistently — it honors
     /// whatever `localStorage` currently holds. State WRITES come exclusively from
@@ -94,6 +133,12 @@ extension ReadiumReaderCoordinator {
             el.textContent='h1,h2,h3,h4,h5,h6{text-align:initial !important;}';\
             document.documentElement.appendChild(el);})();
             """,
+            injectionTime: .atDocumentEnd, forMainFrameOnly: false
+        ))
+        // Task 0020: subtle negative word-spacing + hyphenation limits for
+        // cleaner justified paragraphs without wide inter-word rivers.
+        userContentController.addUserScript(WKUserScript(
+            source: Self.justifiedTypographyStyleJS,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false
         ))
     }

@@ -10,12 +10,24 @@ struct TypographySettingsTests {
     // MARK: - Defaults
 
     @Test func defaultFontSize() {
-        // Bug #290: lowered 18 → 16 (the default value read too large; #280's
-        // calibration is unchanged). Pinned to the named constant so init +
-        // Codable fallback stay in lockstep.
+        // Task 0020: bumped one step larger (+6.25%, 16 → 17pt). Pinned to the
+        // named constant so init + Codable fallback stay in lockstep.
         let settings = TypographySettings()
-        #expect(settings.fontSize == 16)
+        #expect(settings.fontSize == 17)
         #expect(settings.fontSize == TypographySettings.defaultFontSize)
+    }
+
+    @Test func fontSizeStops_areStrictlyAscendingAndIncludeDefault() {
+        let stops = TypographySettings.fontSizeStops
+        #expect((8...10).contains(stops.count))
+        #expect(stops == [14, 15, 16, 17, 18, 20, 22, 25, 28, 32])
+        #expect(stops.contains(TypographySettings.defaultFontSize))
+        for i in 1..<stops.count {
+            #expect(stops[i] > stops[i - 1], "fontSizeStops must be strictly ascending")
+        }
+        #expect(stops.first! >= TypographySettings.fontSizeRange.lowerBound)
+        #expect(stops.last! < TypographySettings.fontSizeRange.upperBound,
+                "Chooser max should be lower than legacy 64pt storage ceiling")
     }
 
     @Test func defaultFontSizeUsedWhenDecodingWithoutFontSize() {
@@ -220,7 +232,7 @@ struct TypographySettingsTests {
         let data = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
 
-        #expect(decoded.fontSize == 16) // Bug #290: default lowered 18 → 16
+        #expect(decoded.fontSize == 17) // Task 0020: default bumped 16 → 17
         #expect(decoded.lineSpacing == 1.5) // Task 0004: Kindle-like default
         #expect(decoded.fontFamily == .literata)
         #expect(decoded.cjkSpacing == false)
@@ -259,10 +271,10 @@ struct TypographySettingsTests {
     }
 
     @Test func decodeExistingSavedUserSettingsWinOverNewDefaults() throws {
-        let json = #"{"fontSize":18,"lineSpacing":1.3,"fontFamily":"system","cjkSpacing":false}"#
+        let json = #"{"fontSize":16,"lineSpacing":1.3,"fontFamily":"system","cjkSpacing":false}"#
         let data = Data(json.utf8)
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
-        #expect(decoded.fontSize == 18)
+        #expect(decoded.fontSize == 16)
         #expect(decoded.lineSpacing == 1.3)
         #expect(decoded.fontFamily == .system)
     }
@@ -281,7 +293,7 @@ struct TypographySettingsTests {
         let json = #"{}"#
         let data = Data(json.utf8)
         let decoded = try JSONDecoder().decode(TypographySettings.self, from: data)
-        #expect(decoded.fontSize == 16) // Bug #290: default lowered 18 → 16
+        #expect(decoded.fontSize == 17) // Task 0020: default bumped 16 → 17
         #expect(decoded.lineSpacing == 1.5)
         #expect(decoded.fontFamily == .literata)
         #expect(decoded.cjkSpacing == false)
