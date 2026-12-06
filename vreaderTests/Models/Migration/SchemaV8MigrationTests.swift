@@ -46,10 +46,10 @@ struct SchemaV8MigrationTests {
         #expect(names.contains(String(describing: SchemaV8.self)))
     }
 
-    @Test func migrationPlanHasNoExplicitStages() {
+    @Test func migrationPlanHasOnlyTheV10toV11Stage() {
         // V7→V8 adds one optional Data? field — implicit lightweight migration,
-        // no explicit stage required.
-        #expect(VReaderMigrationPlan.stages.isEmpty)
+        // no explicit stage required. The only stage is task 0009's V10→V11.
+        #expect(VReaderMigrationPlan.stages.count == 1)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil
@@ -82,14 +82,14 @@ struct SchemaV8MigrationTests {
                 configurations: [ModelConfiguration(url: storeURL)]
             )
             let ctx = ModelContext(v7)
-            let position = ReadingPosition(locator: originalLocator, deviceId: "dev-1")
+            let position = SchemaV10.ReadingPosition(locator: originalLocator, deviceId: "dev-1")
             ctx.insert(position)
             try ctx.save()
         }
 
-        // Reopen under V8 with the migration plan.
+        // Reopen under the current schema with the migration plan.
         let v8 = try ModelContainer(
-            for: Schema(SchemaV8.models),
+            for: Schema(SchemaV11.models),
             migrationPlan: VReaderMigrationPlan.self,
             configurations: [ModelConfiguration(url: storeURL)]
         )
@@ -108,7 +108,7 @@ struct SchemaV8MigrationTests {
     // MARK: - V8 row can store + read back a VReaderLocator envelope
 
     @Test func v8ReadingPositionStoresAndReadsBackVReaderLocator() throws {
-        let schema = Schema(SchemaV8.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -148,7 +148,7 @@ struct SchemaV8MigrationTests {
     }
 
     @Test func v8ReadingPositionDefaultsVReaderLocatorDataToNil() throws {
-        let schema = Schema(SchemaV8.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)

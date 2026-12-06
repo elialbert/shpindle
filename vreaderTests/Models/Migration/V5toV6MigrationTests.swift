@@ -31,21 +31,20 @@ struct V5toV6MigrationTests {
     }
 
     @Test func migrationPlanLength() {
-        // V1…V8 — eight schemas (V8 added by feature #42, V7 by feature #56).
-        #expect(VReaderMigrationPlan.schemas.count == 8)
+        // V1…V11 — V11 added by task 0009 (AI entities dropped).
+        #expect(VReaderMigrationPlan.schemas.count == 11)
     }
 
-    @Test func migrationPlanHasNoExplicitStages() {
+    @Test func migrationPlanHasOnlyTheV10toV11Stage() {
         // V5→V6 is a lightweight additive migration (default String + optional String).
-        // SwiftData infers it automatically.
-        let stages = VReaderMigrationPlan.stages
-        #expect(stages.isEmpty)
+        // SwiftData infers it automatically; the only stage is task 0009's V10→V11.
+        #expect(VReaderMigrationPlan.stages.count == 1)
     }
 
     // MARK: - Book defaults under V6
 
     @Test func newBookDefaultsToLocalFileState() throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -69,7 +68,7 @@ struct V5toV6MigrationTests {
     }
 
     @Test func bookCanStoreNonLocalFileState() throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -94,7 +93,7 @@ struct V5toV6MigrationTests {
     }
 
     @Test func fetchedBookRetainsFileState() throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)

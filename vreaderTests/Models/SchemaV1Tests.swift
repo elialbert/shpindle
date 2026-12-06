@@ -67,9 +67,9 @@ struct SchemaV1Tests {
         #expect(schemaNames.contains("SchemaV1"))
     }
 
-    @Test func migrationPlanHasNoExplicitStages() {
+    @Test func migrationPlanHasOnlyTheV10toV11Stage() {
         // V1→V2 is inferred by SwiftData (additive optional field).
-        let stages = VReaderMigrationPlan.stages
-        #expect(stages.isEmpty)
+        // The only explicit stage is task 0009's V10→V11.
+        #expect(VReaderMigrationPlan.stages.count == 1)
     }
 }

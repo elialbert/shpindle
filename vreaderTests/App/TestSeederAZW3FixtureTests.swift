@@ -27,7 +27,7 @@ struct TestSeederAZW3FixtureTests {
     /// `DebugFixtureCatalogTests` is the companion gate that the resource is
     /// actually present in the DEBUG test bundle.
     @Test func seedMiniAZW3InsertsOneOpenableAZW3Book() async throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)
@@ -52,7 +52,7 @@ struct TestSeederAZW3FixtureTests {
     /// one seed's book collide with the other's. Mirrors the
     /// `seedMDMultiPage` ⇄ `seedMDWithTOC` distinctness gate.
     @Test func seedMiniAZW3AndSeedMiniEPUBProduceDistinctCanonicalKeys() async throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)
@@ -92,7 +92,7 @@ struct TestSeederAZW3FixtureTests {
     /// prior run would otherwise mask a write-path regression (Codex Gate-4
     /// round-2 Medium).
     @Test func seedMiniAZW3WritesBackingFileToDisk() async throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)
@@ -124,7 +124,7 @@ struct TestSeederAZW3FixtureTests {
     /// prior seed's books don't leak into the AZW3-fixture launch. Mirrors
     /// `seedMiniEPUB`'s leading `clearAllBooks`.
     @Test func seedMiniAZW3ClearsPriorBooksFirst() async throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)

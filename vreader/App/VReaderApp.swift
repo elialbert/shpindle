@@ -84,7 +84,7 @@ struct VReaderApp: App {
         #endif
 
         do {
-            let schema = Schema(SchemaV10.models)
+            let schema = Schema(SchemaV11.models)
 
             #if DEBUG
             // Use in-memory store for UI testing to ensure clean state

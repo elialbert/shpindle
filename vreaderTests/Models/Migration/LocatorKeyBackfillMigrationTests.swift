@@ -26,7 +26,7 @@ struct LocatorKeyBackfillMigrationTests {
 
     private func inMemoryContainer() throws -> ModelContainer {
         try ModelContainer(
-            for: Schema(SchemaV9.models),
+            for: Schema(SchemaV11.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
     }
@@ -53,10 +53,10 @@ struct LocatorKeyBackfillMigrationTests {
 
     // MARK: - Plan no longer carries a custom stage (#109 pivot)
 
-    @Test func migrationPlanStaysAtV9WithNoCustomStage() {
-        #expect(VReaderMigrationPlan.schemas.count == 9)
-        #expect(String(describing: VReaderMigrationPlan.schemas.last!) == String(describing: SchemaV9.self))
-        #expect(VReaderMigrationPlan.stages.isEmpty)
+    @Test func migrationPlanHasNoCustomBackfillStage() {
+        // The backfill is a launch job, not a stage; the only stage is task
+        // 0009's lightweight V10→V11.
+        #expect(VReaderMigrationPlan.stages.count == 1)
     }
 
     // MARK: - Value-level recompute / repair
@@ -168,7 +168,7 @@ struct LocatorKeyBackfillMigrationTests {
 
         // Launch 1: seed a persisted store, then nothing else (no backfill yet).
         do {
-            let c = try ModelContainer(for: Schema(SchemaV9.models),
+            let c = try ModelContainer(for: Schema(SchemaV11.models),
                                        configurations: [ModelConfiguration(url: storeURL)])
             let ctx = ModelContext(c)
             let book = Book(fingerprint: Self.fp, title: "Persisted",
@@ -181,7 +181,7 @@ struct LocatorKeyBackfillMigrationTests {
 
         // Launch 2 (app update): reopen a FRESH container + run the launch backfill.
         do {
-            let c = try ModelContainer(for: Schema(SchemaV9.models),
+            let c = try ModelContainer(for: Schema(SchemaV11.models),
                                        configurations: [ModelConfiguration(url: storeURL)])
             LocatorKeyBackfillMigration.run(container: c, defaults: defaults)
             let ctx = ModelContext(c)
@@ -198,7 +198,7 @@ struct LocatorKeyBackfillMigrationTests {
 
         // Launch 3 (normal relaunch): gate is set → no-op, rows untouched.
         do {
-            let c = try ModelContainer(for: Schema(SchemaV9.models),
+            let c = try ModelContainer(for: Schema(SchemaV11.models),
                                        configurations: [ModelConfiguration(url: storeURL)])
             LocatorKeyBackfillMigration.run(container: c, defaults: defaults)
             let ctx = ModelContext(c)

@@ -23,18 +23,21 @@ struct SchemaV10SourceKeyMigrationTests {
         #expect(SchemaV10.versionIdentifier == Schema.Version(10, 0, 0))
     }
 
-    @Test func migrationPlanIncludesV10AsLastWithNoStages() {
-        #expect(VReaderMigrationPlan.schemas.count == 10)
-        #expect(String(describing: VReaderMigrationPlan.schemas.last!) == String(describing: SchemaV10.self))
-        // V9→V10 is an additive lightweight migration — no explicit stage.
-        #expect(VReaderMigrationPlan.stages.isEmpty)
+    @Test func migrationPlanIncludesV10BeforeV11() {
+        let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let v10 = try! #require(names.firstIndex(of: String(describing: SchemaV10.self)))
+        let v11 = try! #require(names.firstIndex(of: String(describing: SchemaV11.self)))
+        #expect(v10 + 1 == v11)
+        // V9→V10 is an additive lightweight migration — no explicit stage; the
+        // single stage is task 0009's V10→V11.
+        #expect(VReaderMigrationPlan.stages.count == 1)
     }
 
     // MARK: - Round-trip through PersistenceActor
 
     @Test func sourceCanonicalKeyRoundTripsThroughInsertAndFetch() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV10.models),
+            for: Schema(SchemaV11.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -60,7 +63,7 @@ struct SchemaV10SourceKeyMigrationTests {
 
     @Test func sourceCanonicalKeyDefaultsNilForNativeImport() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV10.models),
+            for: Schema(SchemaV11.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -75,9 +78,9 @@ struct SchemaV10SourceKeyMigrationTests {
         #expect(inserted.sourceCanonicalKey == nil)
     }
 
-    // MARK: - Disk-backed V9 → V10 (lightweight)
+    // MARK: - Disk-backed V9 → current (lightweight)
 
-    @Test func v9StoreReopensUnderV10WithNilSourceKey() throws {
+    @Test func v9StoreReopensUnderCurrentWithNilSourceKey() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("v9v10src-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -93,12 +96,14 @@ struct SchemaV10SourceKeyMigrationTests {
             let v9 = try ModelContainer(for: Schema(SchemaV9.models),
                                         configurations: [ModelConfiguration(url: storeURL)])
             let ctx = ModelContext(v9)
-            ctx.insert(Book(fingerprint: fp, title: "Grandfathered", provenance: provenance, originalExtension: "epub"))
+            let legacy = SchemaV10.Book(fingerprint: fp, title: "Grandfathered", provenance: provenance)
+            legacy.originalExtension = "epub"
+            ctx.insert(legacy)
             try ctx.save()
         }
 
-        // Reopen under V10 + the plan → lightweight migration adds the nil column.
-        let v10 = try ModelContainer(for: Schema(SchemaV10.models), migrationPlan: VReaderMigrationPlan.self,
+        // Reopen under the current schema + the plan.
+        let v10 = try ModelContainer(for: Schema(SchemaV11.models), migrationPlan: VReaderMigrationPlan.self,
                                      configurations: [ModelConfiguration(url: storeURL)])
         let ctx = ModelContext(v10)
         let books = try ctx.fetch(FetchDescriptor<Book>())

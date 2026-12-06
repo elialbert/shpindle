@@ -12,22 +12,24 @@ import Foundation
 import SwiftData
 
 /// Schema version 9: adds the additive `ChatSession` entity for multiple
-/// switchable, persisted per-book conversations (since retired).
+/// switchable, persisted AI conversations per book.
 enum SchemaV9: VersionedSchema {
     static let versionIdentifier = Schema.Version(9, 0, 0)
 
     static var models: [any PersistentModel.Type] {
         [
-            Book.self,
-            ReadingPosition.self,
-            Bookmark.self,
-            Highlight.self,
-            AnnotationNote.self,
-            ReadingSession.self,
-            ReadingStats.self,
-            BookCollection.self,
-            BookSource.self,
-            ContentReplacementRule.self,
+            SchemaV10.Book.self,
+            SchemaV10.ReadingPosition.self,
+            SchemaV10.Bookmark.self,
+            SchemaV10.Highlight.self,
+            SchemaV10.AnnotationNote.self,
+            SchemaV10.ReadingSession.self,
+            SchemaV10.ReadingStats.self,
+            SchemaV10.BookCollection.self,
+            SchemaV10.BookSource.self,
+            SchemaV10.ContentReplacementRule.self,
+            SchemaV10.ChapterTranslation.self,
+            SchemaV10.ChatSession.self,
         ]
     }
 }

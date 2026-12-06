@@ -47,7 +47,7 @@ struct TestSeederMDMultiPageTests {
     /// count + format), this test fails immediately with a clear signal.
     /// (Gate 4 round-2 Medium finding fix.)
     @Test func seedMDMultiPageAndSeedMDWithTOCProduceDistinctCanonicalKeysWhenLiveSeeded() async throws {
-        let schema = Schema(SchemaV6.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)

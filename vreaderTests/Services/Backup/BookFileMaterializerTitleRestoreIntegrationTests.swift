@@ -73,7 +73,7 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
         URL,  // sandbox
         URL   // temp staging
     ) {
-        let schema = Schema(SchemaV7.models)
+        let schema = Schema(SchemaV11.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let persistence = PersistenceActor(modelContainer: container)
