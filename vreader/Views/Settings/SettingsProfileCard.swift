@@ -54,7 +54,7 @@ struct SettingsProfileCard: View {
     private let onOpenStats: () -> Void
 
     /// - Parameters:
-    ///   - theme: the sheet theme (Settings is always `.paper`).
+    ///   - theme: the sheet theme.
     ///   - bookCount: the library book count for the subline.
     ///   - monthReadingSeconds: this calendar month's reading seconds.
     ///   - onOpenStats: invoked when the Stats pill is tapped.

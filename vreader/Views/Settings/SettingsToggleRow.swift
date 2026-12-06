@@ -58,7 +58,7 @@ struct SettingsToggleRow: View {
     @Binding private var isOn: Bool
 
     /// - Parameters:
-    ///   - theme: the sheet theme (Settings is always `.paper`).
+    ///   - theme: the sheet theme.
     ///   - icon: the SF Symbol image rendered inside the 30pt tile.
     ///   - iconBackground: the tile fill — a per-row brand color.
     ///   - title: the 15pt row title.

@@ -95,8 +95,7 @@ struct SettingsIconRow<Trailing: View>: View {
 
     /// Designated init.
     /// - Parameters:
-    ///   - theme: the sheet theme (Settings is always `.paper`, but the
-    ///     row is theme-input for future-proofing).
+    ///   - theme: the sheet theme.
     ///   - icon: the SF Symbol image rendered inside the tile.
     ///   - iconBackground: the tile fill — a per-row brand color.
     ///   - title: the 15pt row title.

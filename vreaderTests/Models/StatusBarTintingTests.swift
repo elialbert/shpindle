@@ -76,6 +76,20 @@ struct StatusBarTintingTests {
         #expect(lightCount == 2)
     }
 
+    @Test("Persisted reader themes set the app color scheme", arguments: [
+        ("paper" as String?, ColorScheme.light),
+        ("sepia", .light),
+        ("dark", .dark),
+        ("oled", .dark),
+        ("photo", .dark),
+        ("light", .light),
+        ("unknown", .light),
+        (nil, .light),
+    ])
+    func persistedThemeSetsAppColorScheme(_ name: String?, _ expected: ColorScheme) {
+        #expect(ReaderThemeV2.appColorScheme(persistedTheme: name) == expected)
+    }
+
     // MARK: - Legacy ReaderTheme projection
 
     @Test("Legacy ReaderTheme projects to a color scheme via asV2")

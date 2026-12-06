@@ -20,6 +20,7 @@ import SwiftUI
 
 /// The sheet / alert / importer chain for the re-skinned `LibraryView`.
 struct LibraryViewSheets: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.modelContext) private var modelContext
 
     let viewModel: LibraryViewModel
@@ -93,17 +94,12 @@ struct LibraryViewSheets: ViewModifier {
     // MARK: - Sheets
 
     private var aiChatSheet: some View {
-        NavigationStack {
-            AIChatView(viewModel: resolvedGeneralChatVM, theme: Self.generalChatTheme)
+        let theme = Self.generalChatTheme(for: colorScheme)
+        return NavigationStack {
+            AIChatView(viewModel: resolvedGeneralChatVM, theme: theme)
                 .navigationTitle("AI Chat")
                 .navigationBarTitleDisplayMode(.inline)
-                // Bug #310: pin the cream Paper sheet (the design's `ChatView`
-                // surface) so the Paper-derived ink/sub tokens read. Without
-                // this the general chat fell to the SYSTEM sheet, which is dark
-                // in Dark Mode — making the (now theme-tokened) empty-state /
-                // placeholder dark-on-dark. The reader AI panel already pins its
-                // theme surface; this brings the Library general chat in line.
-                .background(Color(Self.generalChatTheme.sheetSurfaceColor).ignoresSafeArea())
+                .background(Color(theme.sheetSurfaceColor).ignoresSafeArea())
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done") {
@@ -113,16 +109,11 @@ struct LibraryViewSheets: ViewModifier {
                     }
                 }
         }
-        .preferredColorScheme(Self.generalChatTheme.isDark ? .dark : .light)
     }
 
-    /// Bug #310: the general (no-book) AI chat has no reader theme to inherit,
-    /// so it pins the default Paper identity — matching the design's cream
-    /// `ChatView` surface and the per-book reader AI panel. `static` (not
-    /// `private`) so a presenter-level regression test can pin the choice: a
-    /// host that lets this fall to a dark-family surface would re-hide the
-    /// dark-`sub` empty-state in Dark Mode (Codex Gate-4 Low).
-    static var generalChatTheme: ReaderThemeV2 { .paper }
+    static func generalChatTheme(for colorScheme: ColorScheme) -> ReaderThemeV2 {
+        .chromeTheme(for: colorScheme)
+    }
 
     private var opdsCatalogsSheet: some View {
         NavigationStack {

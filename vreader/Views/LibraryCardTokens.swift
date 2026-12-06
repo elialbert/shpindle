@@ -2,12 +2,8 @@
 // for the grid card (`BookCardView`), the list row (`BookRowView`), and
 // the Library container shell (`LibraryView` re-skin, WI-9).
 //
-// The Library is always presented in the warm-paper light palette in
-// the committed design bundle (it is not theme-switchable like the
-// reader). `ReaderThemeV2` covers the *reader* surfaces; its `.paper`
-// stop (`#f4eee0` bg) differs from the Library shell (`#f7f4ee`), so
-// the Library carries its own small token surface here rather than
-// borrowing reader tokens that would render the wrong shade.
+// The light appearance uses the Library's warm-paper palette. Dark
+// appearance uses the existing dark reader tokens for the same surfaces.
 //
 // Token values are pinned to the committed design bundle at
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
@@ -37,39 +33,43 @@
 //   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
 
 import SwiftUI
+import UIKit
 
 /// Design tokens for the Library grid card + list row (feature #60 WI-8).
 /// Pure namespace — static members only, no instances.
 enum LibraryCardTokens {
 
-    // MARK: - Palette (warm-paper light, per design `vreader-library.jsx`)
+    // MARK: - Palette
 
     /// Primary text — book titles, the `#1d1a14` near-black ink.
-    static let ink = rgb(0x1d, 0x1a, 0x14)
+    static let ink = adaptive(rgb(0x1d, 0x1a, 0x14), dark: ReaderThemeV2.dark.inkColor)
 
     /// Secondary text — authors, metadata, the `#7a6a4a` warm taupe.
-    static let subText = rgb(0x7a, 0x6a, 0x4a)
+    static let subText = adaptive(rgb(0x7a, 0x6a, 0x4a), dark: .secondaryLabel)
 
     /// Format-chip fill — `rgba(60,40,20,0.08)` warm wash on paper.
-    static let chipBackground = rgb(0x3c, 0x28, 0x14, alpha: 0.08)
+    static let chipBackground = adaptive(rgb(0x3c, 0x28, 0x14, alpha: 0.08), dark: ReaderThemeV2.dark.ruleColor)
 
     /// List-card surface — the rows sit on a `#ffffff` rounded card.
-    static let listCardBackground = Color.white
+    static let listCardBackground = adaptive(.white, dark: ReaderThemeV2.dark.paperColor)
 
     /// Hairline between list rows — `rgba(60,40,20,0.08)`, drawn 0.5pt.
-    static let listRowDivider = rgb(0x3c, 0x28, 0x14, alpha: 0.08)
+    static let listRowDivider = chipBackground
 
     /// Restrained oxblood accent — reused from `AccentColor.light`
     /// (`#8c2f2f`) so Library badges match the feature-#60 chrome.
-    static let accent = Self.color(fromHex: AccentColor.light.hex)
+    static let accent = adaptive(color(fromHex: AccentColor.light.hex), dark: ReaderThemeV2.dark.accentColor)
 
     /// Cover hairline border — keeps light-edged covers delineated
     /// against the warm-paper grid (carries bug #107's intent forward).
-    static let coverBorder = rgb(0x3c, 0x28, 0x14, alpha: 0.14)
+    static let coverBorder = adaptive(rgb(0x3c, 0x28, 0x14, alpha: 0.14), dark: ReaderThemeV2.dark.ruleColor)
 
     /// Finished-state green — `#3a6a5a`. The grid-card finished
     /// checkmark glyph and the list-row "Finished" label both use it.
     static let finished = rgb(0x3a, 0x6a, 0x5a)
+
+    /// Finished status on the list surface, where dark mode needs lighter ink.
+    static let finishedStatus = adaptive(finished, dark: .systemGreen)
 
     /// In-cover progress-strip track — `rgba(255,255,255,0.2)`. Sits
     /// on the cover art, so it is white-on-image, not on paper.
@@ -83,22 +83,21 @@ enum LibraryCardTokens {
 
     /// List-row progress-ring track — `rgba(60,40,20,0.12)` warm wash.
     /// The ring's swept arc uses `accent` (oxblood).
-    static let progressRingTrack = rgb(0x3c, 0x28, 0x14, alpha: 0.12)
+    static let progressRingTrack = adaptive(rgb(0x3c, 0x28, 0x14, alpha: 0.12), dark: ReaderThemeV2.dark.sliderTrack)
 
     // MARK: - Container shell palette (feature #60 WI-9)
 
-    /// Library shell background — the warm paper `#f7f4ee`. A different
-    /// shade from `ReaderThemeV2.paper` (`#f4eee0`); the Library is not
-    /// theme-switchable, so this is the one Library backdrop.
-    static let shellBackground = rgb(0xf7, 0xf4, 0xee)
+    /// Library shell background — warm paper in light appearance and the
+    /// reader's dark background in dark appearance.
+    static let shellBackground = adaptive(rgb(0xf7, 0xf4, 0xee), dark: ReaderThemeV2.dark.backgroundColor)
 
     /// Nav-bar pill button fill — `rgba(60,40,20,0.06)` warm wash.
     /// Shared by the search-field container and the unselected filter
     /// chip (the design uses the same wash for all three).
-    static let navPillBackground = rgb(0x3c, 0x28, 0x14, alpha: 0.06)
+    static let navPillBackground = adaptive(rgb(0x3c, 0x28, 0x14, alpha: 0.06), dark: ReaderThemeV2.dark.ruleColor)
 
     /// Nav-bar icon tint — the design dark brown `#3a2913`.
-    static let navIconTint = rgb(0x3a, 0x29, 0x13)
+    static let navIconTint = adaptive(rgb(0x3a, 0x29, 0x13), dark: ReaderThemeV2.dark.inkColor)
 
     /// Selected filter-chip fill — the design near-black `#1d1a14`
     /// (identical to `ink`; aliased for call-site clarity).
@@ -266,6 +265,14 @@ enum LibraryCardTokens {
     }
 
     // MARK: - Color builders
+
+    private static func adaptive(_ light: Color, dark: UIColor) -> Color {
+        let lightColor = UIColor(light)
+        return Color(uiColor: UIColor { traits in
+            let color = traits.userInterfaceStyle == .dark ? dark : lightColor
+            return color.resolvedColor(with: traits)
+        })
+    }
 
     /// Builds a SwiftUI `Color` from 8-bit RGB integer triples plus
     /// optional alpha — mirrors `ReaderThemeV2.hex(_:_:_:)` so the

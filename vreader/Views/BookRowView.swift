@@ -126,7 +126,7 @@ struct BookRowView: View {
     /// otherwise the warm sub-text token.
     private var progressMetadataColor: Color {
         book.readingProgressState == .finished
-            ? LibraryCardTokens.finished
+            ? LibraryCardTokens.finishedStatus
             : LibraryCardTokens.subText
     }
 

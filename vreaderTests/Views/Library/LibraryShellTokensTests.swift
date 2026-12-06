@@ -43,6 +43,15 @@ struct LibraryShellTokensTests {
         #expect(differs)
     }
 
+    @Test("Dark appearance uses the reader's dark library backdrop")
+    func darkShellBackgroundUsesDarkTheme() {
+        var environment = EnvironmentValues()
+        environment.colorScheme = .dark
+        let shell = LibraryCardTokens.shellBackground.resolve(in: environment)
+        let dark = Color(ReaderThemeV2.dark.backgroundColor).resolve(in: environment)
+        #expect(shell == dark)
+    }
+
     // MARK: - Nav-bar pill button (design `pillBtn`)
 
     @Test("Nav-bar pill button is the design's 36pt square")
