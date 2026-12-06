@@ -1,9 +1,9 @@
 ---
 id: 0013
 title: Progress slider labels show read and remaining
-owner: unassigned
+owner: codex
 depends-on: 0002 (merged)
-branch:
+branch: task/0013-slider-read-remaining
 ---
 
 # 0013 — Progress slider labels show read and remaining
