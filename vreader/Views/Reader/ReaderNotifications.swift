@@ -480,3 +480,8 @@ extension Notification.Name {
     static let readerSessionTimeDidChange =
         Notification.Name("vreader.reader.sessionTimeDidChange")
 }
+
+/// Marks Contents row jumps on the shared locator notification.
+enum ReaderNavigationIntent {
+    static let contentsKey = "fromContents"
+}

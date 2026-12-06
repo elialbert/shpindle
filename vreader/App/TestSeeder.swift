@@ -413,17 +413,19 @@ enum TestSeeder {
     static func seedMiniEPUB(persistence: PersistenceActor) async {
         await clearAllBooks(persistence: persistence)
 
+        let linkHistory = ProcessInfo.processInfo.arguments.contains("--link-history-fixture")
+        let resourceName = linkHistory ? "link-history" : "mini-epub3"
         guard let bundleURL = Bundle.main.url(
-            forResource: "mini-epub3",
+            forResource: resourceName,
             withExtension: "epub",
             subdirectory: "DebugFixtures"
         ) else {
-            AppLogger.general.warning("mini-epub3.epub not found in DebugFixtures bundle")
+            AppLogger.general.warning("\(resourceName).epub not found in DebugFixtures bundle")
             return
         }
 
         guard let data = try? Data(contentsOf: bundleURL) else {
-            AppLogger.general.warning("failed to read mini-epub3.epub from bundle")
+            AppLogger.general.warning("failed to read \(resourceName).epub from bundle")
             return
         }
 
@@ -450,7 +452,7 @@ enum TestSeeder {
         )
         let record = BookRecord(
             fingerprintKey: fingerprint.canonicalKey,
-            title: "Mini EPUB Fixture",
+            title: linkHistory ? "Link History Fixture" : "Mini EPUB Fixture",
             author: "VReader Tests",
             coverImagePath: nil,
             fingerprint: fingerprint,
@@ -462,7 +464,7 @@ enum TestSeeder {
         do {
             _ = try await persistence.insertBook(record)
         } catch {
-            AppLogger.general.warning("failed to seed mini-epub3: \(error)")
+            AppLogger.general.warning("failed to seed \(resourceName): \(error)")
         }
     }
 

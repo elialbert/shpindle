@@ -550,6 +550,12 @@ extension ReaderContainerView {
                         name: .readerNavigateToLocator, object: locator
                     )
                 },
+                onNavigateContents: { locator in
+                    NotificationCenter.default.post(
+                        name: .readerNavigateToLocator, object: locator,
+                        userInfo: [ReaderNavigationIntent.contentsKey: true]
+                    )
+                },
                 onOpenSearch: {
                     // Defer the search sheet to `annotationsRoute`'s
                     // `.sheet(onDismiss:)` — TOCSheet must fully dismiss

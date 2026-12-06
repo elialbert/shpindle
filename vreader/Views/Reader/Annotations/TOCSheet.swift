@@ -50,6 +50,7 @@ struct TOCSheet: View {
     /// Contents-empty CTA — opens the reader search sheet.
     let onOpenSearch: () -> Void
     let onNavigate: (Locator) -> Void
+    let onNavigateContents: (Locator) -> Void
     let onDismiss: () -> Void
 
     // `@State` kept `internal` (not `private`) so `TOCSheet+Support.swift`
@@ -81,6 +82,7 @@ struct TOCSheet: View {
         theme: ReaderThemeV2,
         initialTab: TOCSheetTab = .contents,
         onNavigate: @escaping (Locator) -> Void,
+        onNavigateContents: ((Locator) -> Void)? = nil,
         onOpenSearch: @escaping () -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -93,6 +95,7 @@ struct TOCSheet: View {
         self.spineHrefs = spineHrefs
         self.theme = theme
         self.onNavigate = onNavigate
+        self.onNavigateContents = onNavigateContents ?? onNavigate
         self.onOpenSearch = onOpenSearch
         self.onDismiss = onDismiss
         self._selectedTab = State(initialValue: initialTab)
@@ -221,7 +224,7 @@ struct TOCSheet: View {
                         theme: theme,
                         title: pinned.title,
                         page: Self.displayPage(pinned.locator.page),
-                        onTap: { onDismiss(); onNavigate(pinned.locator) }
+                        onTap: { onDismiss(); onNavigateContents(pinned.locator) }
                     )
                 }
                 if isFilterNoMatch {

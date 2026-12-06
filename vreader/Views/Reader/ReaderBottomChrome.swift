@@ -62,6 +62,8 @@ struct ReaderBottomChrome: View {
     var bookFingerprintKey: String? = nil
     var perBookBaseURL: URL? = nil
 
+    var linkHistoryControls: ReaderLinkHistoryControls? = nil
+
     /// Feature #101: the current readout. Seeded from the persisted
     /// per-book choice on appear; toggled by tapping the trailing label.
     @State private var metricsReadout: ReaderMetricsReadout = .pages
@@ -69,6 +71,7 @@ struct ReaderBottomChrome: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
+            linkHistoryControls
 
             VStack(spacing: 14) {
                 scrubberSection

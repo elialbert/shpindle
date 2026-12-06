@@ -40,6 +40,9 @@ import ReadiumNavigator
 /// late notification can never reach a torn-down navigator.
 @MainActor
 final class ReadiumNavCommander {
+    let linkHistory = ReadiumLinkHistoryRouter()
+    var onHistoryMove: (@MainActor (ReadiumHistoryDirection) -> Void)?
+    var onContentsJump: (@MainActor (ReadiumShared.Locator) -> Void)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -77,6 +80,9 @@ final class ReadiumNavCommander {
         onNavigate = nil
         onSeek = nil
         onClearSelection = nil
+        onHistoryMove = nil
+        onContentsJump = nil
+        linkHistory.reset()
     }
 
     func nextPage() { onNextPage?() }
@@ -105,6 +111,7 @@ extension ReadiumReaderCoordinator {
     func goToNextPage() {
         Task { [weak self] in
             guard let navigator = self?.boundNavigator else { return }
+            guard self?.navCommander?.linkHistory.isNavigating != true else { return }
             _ = await navigator.goForward(options: NavigatorGoOptions(animated: true))
         }
     }
@@ -113,20 +120,45 @@ extension ReadiumReaderCoordinator {
     func goToPreviousPage() {
         Task { [weak self] in
             guard let navigator = self?.boundNavigator else { return }
+            guard self?.navCommander?.linkHistory.isNavigating != true else { return }
             _ = await navigator.goBackward(options: NavigatorGoOptions(animated: true))
         }
     }
 
     /// Jumps to a Readium locator (TOC / bookmark / search result) via `go(to:)`.
-    func navigate(to readiumLocator: ReadiumShared.Locator) {
+    func navigate(to readiumLocator: ReadiumShared.Locator, source: ReadiumJumpSource = .other) {
         Task { [weak self] in
-            _ = await self?.performNavigation(to: readiumLocator)
+            _ = await self?.performNavigation(to: readiumLocator, source: source)
         }
     }
 
-    func performNavigation(to locator: ReadiumShared.Locator) async -> Bool {
+    func performNavigation(
+        to locator: ReadiumShared.Locator, source: ReadiumJumpSource,
+        options: NavigatorGoOptions = NavigatorGoOptions(animated: true)
+    ) async -> Bool {
         guard !Task.isCancelled, let navigator = boundNavigator else { return false }
-        return await navigator.go(to: locator, options: NavigatorGoOptions(animated: true))
+        guard let history = navCommander?.linkHistory else {
+            return await navigator.go(to: locator, options: options)
+        }
+        let target = navigator.publication.normalizeLocator(locator)
+        return await history.jump(from: navigator.currentLocation, to: target, source: source) {
+            await navigator.go(to: target, options: options)
+        }
+    }
+
+    func moveInHistory(_ direction: ReadiumHistoryDirection) {
+        Task { [weak self] in
+            guard let self, let navigator = boundNavigator,
+                  let origin = navigator.currentLocation else { return }
+            await navCommander?.linkHistory.move(direction, from: origin) { target in
+                let publication = navigator.publication
+                let href = publication.normalizeLocator(target).href
+                guard let index = publication.readingOrder.firstIndexWithHREF(href) else { return false }
+                return publication.get(publication.readingOrder[index]) != nil
+            } navigate: { target in
+                await navigator.go(to: target, options: NavigatorGoOptions(animated: true))
+            }
+        }
     }
 
     /// WI-8 (new-highlight): clears the navigator's live text selection (a
