@@ -1,10 +1,30 @@
-> **This is a fork.** [elialbert/vreader](https://github.com/elialbert/vreader) is being turned into the iOS client of a self-hosted, privacy-first EPUB reader that syncs reading positions, highlights, notes and bookmarks with [booksync](https://github.com/elialbert/booksync), a server you run yourself. The fork is narrowing scope to EPUB in paged Readium mode, with no AI features and no telemetry. All credit for the original app goes to [lllyys/vreader](https://github.com/lllyys/vreader); the README below is upstream's and describes upstream's feature set. Agent working rules for this fork are in [AGENTS.md](AGENTS.md).
-
 <p align="center">
-  <img src="docs/icon.png" width="120" alt="VReader app icon">
+  <img src="docs/icon.png" width="120" alt="Shpindle app icon">
 </p>
 
-# VReader
+# Shpindle
+
+**Shpindle** ([elialbert/shpindle](https://github.com/elialbert/shpindle)) is Eli Albert's fork of [lllyys/vreader](https://github.com/lllyys/vreader): a calm EPUB reader for iPhone, paged Readium mode only, with no AI and no telemetry.
+
+## Status
+
+This repository is public, but Shpindle is designed mainly for Eli's personal use right now. It is not on the App Store, and features may change or disappear.
+
+## Paired with Shpindex
+
+Shpindle is meant to be paired with [Shpindex](https://github.com/elialbert/shpindex), a self-hosted sync server. The plan is for your books, reading positions, highlights, and notes to live on a server you control — with no vendor account — so your position follows you between devices and a household can share a library.
+
+The app's Shpindex sync client is **not built yet** (planned). Reading is offline-first and does not depend on the server.
+
+## Credits & License
+
+All credit for the original app goes to [lllyys/vreader](https://github.com/lllyys/vreader). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for license terms, and [AGENTS.md](AGENTS.md) for agent working rules in this fork.
+
+---
+
+## Upstream VReader README
+
+The content below is preserved from upstream [lllyys/vreader](https://github.com/lllyys/vreader) and describes upstream's feature set.
 
 **Built entirely by AI — coded, tested, and debugged by AI agents. Human-directed.**
 

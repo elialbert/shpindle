@@ -224,7 +224,7 @@ struct DiagnosticsEmptyState: View {
                 .foregroundStyle(Color(theme.inkColor))
             Text(filtered
                 ? "Nothing matches the active filters in this session."
-                : "VReader records errors and key events as you read. Entries appear here automatically — nothing to turn on.")
+                : "Shpindle records errors and key events as you read. Entries appear here automatically — nothing to turn on.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color(theme.subColor))
                 .multilineTextAlignment(.center)
