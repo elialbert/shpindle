@@ -110,7 +110,9 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
 
     /// Suspends until the queue has drained. Returns at once when idle.
     func waitUntilIdle() async {
-        await processingTask?.value
+        while let task = processingTask {
+            await task.value
+        }
     }
 
     // MARK: - Private
@@ -157,6 +159,7 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
             }
         }
         isProcessing = false
+        processingTask = nil
     }
 
     /// Parses a canonical key back into a DocumentFingerprint.

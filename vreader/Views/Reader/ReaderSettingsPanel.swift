@@ -643,6 +643,8 @@ struct ReaderSettingsPanel: View {
     private func deletePerBookOverride() {
         guard let key = bookFingerprintKey, let baseURL = perBookBaseURL else { return }
         PerBookSettingsStore.delete(for: key, baseURL: baseURL)
+        // A pending size belongs to the override just removed.
+        fontSizeDraft.discard()
         // Bug #147: re-resolve from globals so the live reader reflects
         // the new state immediately. Without this, the live store keeps
         // whatever values were applied while the override was active
@@ -697,7 +699,7 @@ struct ReaderSettingsPanel: View {
     /// families show the correct fallback face (Georgia / system sans)
     /// until WI-1b bundles the binaries.
     private var previewFont: Font {
-        let size = store.typography.fontSize
+        let size = fontSizeDraft.draft ?? store.typography.fontSize
         switch store.typography.fontFamily {
         case .system:
             return .system(size: size)

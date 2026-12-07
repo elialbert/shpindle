@@ -330,6 +330,38 @@ struct ShpindexAccountTests {
         #expect(gate.calls == 2)
     }
 
+    @Test(.timeLimit(.minutes(1))) func signInAfterRejectionDoesNotLoseItsSyncToTheCancelledCycle() async throws {
+        let gate = SyncGate()
+        var syncs = 0
+        // Only the first sync is held; like a slow request, it outlives its cancellation.
+        let fixture = AccountFixture(sync: {
+            syncs += 1
+            if syncs == 1 { await gate.run() }
+        })
+        await fixture.signIn()
+        fixture.coordinator.requestSync()
+        await gate.started()
+        fixture.transport.library = { _ in .init(statusCode: 401) }
+        await #expect(throws: ShpindexSyncError.unauthorized) {
+            _ = try await fixture.coordinator.readLibrary(
+                session: fixture.coordinator.librarySession, path: "/v1/books"
+            )
+        }
+
+        // As ShpindexAccountView does: sign in, then ask for a sync.
+        let relogin = Task {
+            await fixture.signIn()
+            return fixture.coordinator.requestSync()
+        }
+        // Lets sign-in get as far as it can while the old cycle is still running.
+        for _ in 0..<1_000 { await Task.yield() }
+        gate.release()
+        let next = await relogin.value
+        await next?.value
+
+        #expect(syncs == 2)
+    }
+
     @Test(.timeLimit(.minutes(1))) func repeatedEditsDebounceAndSignedOutMakesNoRequests() async throws {
         let timer = SyncGate()
         let sync = SyncGate()
