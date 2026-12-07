@@ -75,7 +75,7 @@ final class ShpindexLibraryModel: Identifiable {
         hasLoaded = false
         listError = nil
         isLoading = true
-        defer { if listRequest == request { isLoading = false } }
+        defer { if listRequest == request, isLoading { isLoading = false } }
         do {
             if debounce, !query.search.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
             let local = try await store.fetchAllLibraryBooks()
@@ -94,7 +94,7 @@ final class ShpindexLibraryModel: Identifiable {
         let request = listRequest
         isLoading = true
         listError = nil
-        defer { if listRequest == request { isLoading = false } }
+        defer { if listRequest == request, isLoading { isLoading = false } }
         await fetch(browse, token: token, request: request)
     }
 
@@ -105,11 +105,13 @@ final class ShpindexLibraryModel: Identifiable {
                 sort: query.sort, pageToken: token
             )
             guard request == listRequest, query == browse, !Task.isCancelled else { return }
+            await linkLocalCopies(page.items)
+            guard request == listRequest, query == browse, !Task.isCancelled else { return }
             var ids = Set(books.map(\.id))
             books.append(contentsOf: page.items.filter { ids.insert($0.id).inserted })
-            nextPage = page.nextPageToken == token ? nil : page.nextPageToken
             hasLoaded = true
-            await linkLocalCopies(page.items)
+            isLoading = false
+            nextPage = page.nextPageToken == token ? nil : page.nextPageToken
         } catch {
             guard request == listRequest, query == browse, !Task.isCancelled else { return }
             listError = ShpindexLibraryError.message(for: error)
@@ -119,6 +121,7 @@ final class ShpindexLibraryModel: Identifiable {
     /// Books the phone already has (same sha256) are linked to the server copy as they are listed.
     private func linkLocalCopies(_ items: [ShpindexLibraryBook]) async {
         for book in items {
+            guard !Task.isCancelled else { return }
             if let local = readableCopy(of: book) { await link(book, to: local) }
         }
     }

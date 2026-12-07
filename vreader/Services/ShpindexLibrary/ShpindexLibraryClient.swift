@@ -30,6 +30,10 @@ struct ShpindexLibraryBook: Decodable, Identifiable, Sendable {
         }
     }
 
+    private struct RawAuthor: Decodable {
+        let name: String?
+    }
+
     let id: UUID
     let rev: Int64
     let title: String
@@ -40,6 +44,27 @@ struct ShpindexLibraryBook: Decodable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, rev, title, authors, file
         case coverURL = "cover_url"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        rev = try container.decode(Int64.self, forKey: .rev)
+        if let decodedTitle = try container.decodeIfPresent(String.self, forKey: .title),
+           !decodedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            title = decodedTitle
+        } else {
+            title = "Untitled"
+        }
+        let rawAuthors = try container.decodeIfPresent([RawAuthor].self, forKey: .authors) ?? []
+        authors = rawAuthors.compactMap { author in
+            guard let name = author.name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return nil
+            }
+            return Author(name: name)
+        }
+        coverURL = try container.decodeIfPresent(String.self, forKey: .coverURL)
+        file = try container.decode(File.self, forKey: .file)
     }
 
     var bookID: String { id.uuidString.lowercased() }

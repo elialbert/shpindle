@@ -56,6 +56,29 @@ struct ShpindexLibraryTests {
         #expect(next.nextPageToken == nil)
     }
 
+    @Test func decodesNullTitleAsUntitled() throws {
+        let json = """
+        {
+          "items": [{
+            "id": "8c1da291-1e35-4ddf-870b-fcfae5b38f22",
+            "rev": 1040,
+            "title": null,
+            "authors": [{"name": "Ursula K. Le Guin"}],
+            "file": {
+              "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "size": 3,
+              "fingerprint": "epub:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:3"
+            },
+            "cover_url": null
+          }],
+          "next_page_token": null
+        }
+        """
+        let page = try JSONDecoder().decode(ShpindexLibraryPage.self, from: Data(json.utf8))
+        let book = try #require(page.items.first)
+        #expect(book.title == "Untitled")
+    }
+
     @Test func signedOutAndUnauthorized() async throws {
         let fixture = Fixture()
         await #expect(throws: ShpindexLibraryError.notSignedIn) {
@@ -196,6 +219,131 @@ struct ShpindexLibraryTests {
         #expect(!fixture.transport.paths.contains { $0.hasSuffix("/file") })
     }
 
+    @Test func footerPagingContinuesPastPageContainingLocalCopy() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let page1Book = try Self.book()
+        let page1Fingerprint = try #require(page1Book.file.validatedFingerprint)
+        let page2SHA = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        let page2Fingerprint = try #require(DocumentFingerprint.validated(
+            contentSHA256: page2SHA, fileByteCount: 5, format: .epub
+        ))
+        let store = try await fixture.store(holding: page1Fingerprint)
+        _ = try await store.insertBook(.init(
+            fingerprintKey: page2Fingerprint.canonicalKey, title: "Already here 2", author: nil,
+            coverImagePath: nil, fingerprint: page2Fingerprint,
+            provenance: .init(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil),
+            detectedEncoding: nil, addedAt: Date()
+        ))
+        let sandbox1 = ImportedBookFileURL.resolve(fingerprintKey: page1Fingerprint.canonicalKey, format: "epub")
+        let sandbox2 = ImportedBookFileURL.resolve(fingerprintKey: page2Fingerprint.canonicalKey, format: "epub")
+        try FileManager.default.createDirectory(at: sandbox1.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("abc".utf8).write(to: sandbox1)
+        try Data("hello".utf8).write(to: sandbox2)
+        defer {
+            try? FileManager.default.removeItem(at: sandbox1)
+            try? FileManager.default.removeItem(at: sandbox2)
+        }
+
+        let page2ID = "11111111-2222-4333-8444-555555555555"
+        let page3ID = "22222222-3333-4444-8555-666666666666"
+        let page2JSON = """
+        {
+          "items": [{
+            "id": "\(page2ID)",
+            "rev": 1041,
+            "title": "The Dispossessed",
+            "authors": [{"name": "Ursula K. Le Guin"}],
+            "file": {
+              "sha256": "\(page2SHA)",
+              "size": 5,
+              "fingerprint": "\(page2Fingerprint.canonicalKey)"
+            },
+            "cover_url": null
+          }],
+          "next_page_token": "page-3"
+        }
+        """
+        let page3JSON = """
+        {
+          "items": [{
+            "id": "\(page3ID)",
+            "rev": 1042,
+            "title": "A Wizard of Earthsea",
+            "authors": [{"name": "Ursula K. Le Guin"}],
+            "file": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size": 4,
+              "fingerprint": "epub:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855:4"
+            },
+            "cover_url": null
+          }],
+          "next_page_token": null
+        }
+        """
+
+        fixture.transport.library = { request in
+            let query = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems
+            if query?.contains(URLQueryItem(name: "page_token", value: "opaque+/=")) == true {
+                return .init(statusCode: 200, body: Data(page2JSON.utf8))
+            }
+            if query?.contains(URLQueryItem(name: "page_token", value: "page-3")) == true {
+                return .init(statusCode: 200, body: Data(page3JSON.utf8))
+            }
+            return .init(statusCode: 200, body: Data(Self.list.utf8))
+        }
+
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+
+        // Mirror ShpindexLibraryView's footer `ProgressView().task(id: nextPage) { await model.loadMore() }`:
+        // fire loadMore once each time nextPage transitions to a new non-nil token.
+        @MainActor final class FooterDriver {
+            var triggeredToken: String?
+            var tasks: [Task<Void, Never>] = []
+            let model: ShpindexLibraryModel
+
+            init(model: ShpindexLibraryModel) { self.model = model }
+
+            func observe() {
+                withObservationTracking {
+                    _ = model.nextPage
+                } onChange: {
+                    MainActor.assumeIsolated {
+                        let task = Task { @MainActor in
+                            self.observe()
+                            guard let token = self.model.nextPage, token != self.triggeredToken else { return }
+                            self.triggeredToken = token
+                            await self.model.loadMore()
+                        }
+                        self.tasks.append(task)
+                    }
+                }
+            }
+
+            func drain() async {
+                var index = 0
+                while index < tasks.count {
+                    await tasks[index].value
+                    index += 1
+                }
+            }
+        }
+
+        let driver = FooterDriver(model: model)
+        driver.observe()
+
+        await model.reload(model.browse)
+        await driver.drain()
+
+        #expect(model.books.map(\.id) == [
+            page1Book.id,
+            try #require(UUID(uuidString: page2ID)),
+            try #require(UUID(uuidString: page3ID))
+        ])
+        #expect(model.nextPage == nil)
+        #expect(Set(try await store.fetchSyncedBooks().map(\.bookId)) == Set([page1Book.bookID, page2ID]))
+    }
+
     @Test func modelQueuesDownloadsAndShowsFailureInline() async throws {
         let fixture = Fixture()
         await fixture.signIn()
@@ -313,6 +461,10 @@ private final class Fixture {
             defaults: UserDefaults(suiteName: "ShpindexLibraryTests.\(UUID())")!,
             tokens: tokens, transport: transport, makeSync: { _, _ in {} }
         )
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
     }
 
     func store(holding fingerprint: DocumentFingerprint?) async throws -> PersistenceActor {
