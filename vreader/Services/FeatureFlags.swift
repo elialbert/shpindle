@@ -1,9 +1,8 @@
 // Purpose: Runtime feature flags with per-environment defaults, debug overrides,
 // and thread-safe shared singleton.
-// Flags gate features like sync that are disabled in V1.
 //
 // Key decisions:
-// - Reference type (class) so SyncService sees live changes via .shared.
+// - Reference type (class) so callers see live changes via .shared.
 // - Thread-safe via OSAllocatedUnfairLock (iOS 16+, os framework).
 // - `static let shared` singleton configured once at startup via configure(environment:).
 // - Flags in `persistedFlags` (none today) write their overrides to
@@ -11,14 +10,13 @@
 // - Non-persisted overrides remain session-scoped.
 // - Convenience init(environment:) creates standalone instances for testing.
 //
-// @coordinates-with: AppConfiguration.swift, SyncService.swift
+// @coordinates-with: AppConfiguration.swift
 
 import Foundation
 import os
 
 /// Identifies a specific feature flag.
 enum FeatureFlagKey: String, Sendable, CaseIterable {
-    case sync
     case searchIndexingVerboseLogs
 }
 
@@ -29,7 +27,7 @@ enum FeatureFlagKey: String, Sendable, CaseIterable {
 /// ```swift
 /// FeatureFlags.shared.configure(environment: config.environment)
 /// ```
-/// Then read flags via `FeatureFlags.shared.isEnabled(.sync)`.
+/// Then read flags via `FeatureFlags.shared.isEnabled(.searchIndexingVerboseLogs)`.
 ///
 /// **Testing**: Create standalone instances with `FeatureFlags(environment:)`.
 nonisolated final class FeatureFlags: Sendable {
@@ -114,9 +112,6 @@ nonisolated final class FeatureFlags: Sendable {
         }
     }
 
-    /// Whether sync is enabled.
-    var sync: Bool { isEnabled(.sync) }
-
     /// Whether verbose search indexing logs are enabled.
     var searchIndexingVerboseLogs: Bool { isEnabled(.searchIndexingVerboseLogs) }
 
@@ -170,8 +165,6 @@ nonisolated final class FeatureFlags: Sendable {
     /// Returns the default value for a flag based on environment.
     private static func defaultValue(for key: FeatureFlagKey, environment: AppEnvironment) -> Bool {
         switch key {
-        case .sync:
-            return false
         case .searchIndexingVerboseLogs:
             switch environment {
             case .dev, .staging:

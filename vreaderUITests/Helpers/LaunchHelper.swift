@@ -122,7 +122,6 @@ enum LaunchHelper {
         seed: TestSeedState = .books,
         colorScheme: TestColorScheme = .system,
         dynamicType: TestDynamicType = .default,
-        enableSync: Bool = false,
         reduceMotion: Bool = false,
         resetPreferences: Bool = false,
         extraLaunchArguments: [String] = []
@@ -131,7 +130,6 @@ enum LaunchHelper {
             seed: seed,
             colorScheme: colorScheme,
             dynamicType: dynamicType,
-            enableSync: enableSync,
             reduceMotion: reduceMotion,
             resetPreferences: resetPreferences,
             extraLaunchArguments: extraLaunchArguments
@@ -145,7 +143,6 @@ enum LaunchHelper {
 ///   - seed: Database seed state (default: `.books`).
 ///   - colorScheme: Color scheme override (default: `.system`).
 ///   - dynamicType: Dynamic Type size override (default: `.default`).
-///   - enableSync: Whether to enable sync feature flag (default: `false`).
 ///   - reduceMotion: Whether to simulate reduce motion (default: `false`).
 ///   - resetPreferences: Wipe known UserDefaults keys before seeding
 ///     (default: `false`). Bug #152 / GH #426 — opt in for tests
@@ -164,7 +161,6 @@ func vreaderUITests_launchApp(
     seed: TestSeedState = .books,
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
-    enableSync: Bool = false,
     reduceMotion: Bool = false,
     resetPreferences: Bool = false,
     extraLaunchArguments: [String] = []
@@ -180,10 +176,6 @@ func vreaderUITests_launchApp(
 
     if let typeArg = dynamicType.launchArgument {
         args.append(typeArg)
-    }
-
-    if enableSync {
-        args.append("--enable-sync")
     }
 
     if reduceMotion {
@@ -208,7 +200,6 @@ func launchApp(
     seed: TestSeedState = .books,
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
-    enableSync: Bool = false,
     reduceMotion: Bool = false,
     resetPreferences: Bool = false,
     extraLaunchArguments: [String] = []
@@ -217,7 +208,6 @@ func launchApp(
         seed: seed,
         colorScheme: colorScheme,
         dynamicType: dynamicType,
-        enableSync: enableSync,
         reduceMotion: reduceMotion,
         resetPreferences: resetPreferences,
         extraLaunchArguments: extraLaunchArguments

@@ -74,11 +74,9 @@ struct LibraryView: View {
     @State private var navigationPath = NavigationPath()
     /// Set before appending to navigationPath so the chrome hides before the push animation starts (bug #72).
     @State private var isPushingReader = false
-    let syncMonitor: SyncStatusMonitor?
 
-    init(viewModel: LibraryViewModel, syncMonitor: SyncStatusMonitor? = nil) {
+    init(viewModel: LibraryViewModel) {
         _viewModel = State(initialValue: viewModel)
-        self.syncMonitor = syncMonitor
     }
 
     var body: some View {

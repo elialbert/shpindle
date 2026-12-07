@@ -6,8 +6,8 @@
 //
 //   [Settings]            [Search?] [Shpindex library] [More …]
 //
-// Cut-feature nav items (CloudKit sync indicator, OPDS catalogs) are
-// omitted here without deleting their underlying features. Less-frequent
+// Cut-feature nav items (OPDS catalogs) are omitted here without
+// deleting their underlying features. Less-frequent
 // library actions (Import Books, List/Grid toggle, Collections) live in
 // the trailing "…" menu.
 //

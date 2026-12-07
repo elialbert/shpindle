@@ -7,7 +7,7 @@
 // - Unknown errors get a generic fallback.
 // - Never exposes file paths, stack traces, or internal identifiers.
 //
-// @coordinates-with: ImportError.swift, SyncTypes.swift,
+// @coordinates-with: ImportError.swift,
 //   KeychainService.swift, SearchIndexStore.swift
 
 import Foundation
@@ -31,9 +31,6 @@ enum ErrorMessageAuditor {
 
         case let keychainError as KeychainError:
             return sanitizeKeychain(keychainError)
-
-        case let syncError as SyncError:
-            return sanitizeSync(syncError)
 
         case let searchError as SearchIndexError:
             return sanitizeSearch(searchError)
@@ -59,25 +56,6 @@ enum ErrorMessageAuditor {
     private static func sanitizeKeychain(_ error: KeychainError) -> String {
         // All keychain errors map to one user-facing message — details are internal.
         "A secure storage error occurred. Please try again."
-    }
-
-    private static func sanitizeSync(_ error: SyncError) -> String {
-        switch error {
-        case .syncDisabled:
-            return "Sync is currently disabled."
-        case .networkUnavailable:
-            return "No network connection. Sync will resume when you're back online."
-        case .authenticationFailed:
-            return "Could not sign in to sync. Please check your account."
-        case .quotaExceeded:
-            return "Cloud storage quota exceeded. Free up space to continue syncing."
-        case .checksumMismatch:
-            return "A file verification error occurred during sync."
-        case .mergeConflict:
-            return "A sync conflict occurred. Please try again."
-        case .unknown:
-            return "A sync error occurred. Please try again."
-        }
     }
 
     private static func sanitizeSearch(_ error: SearchIndexError) -> String {

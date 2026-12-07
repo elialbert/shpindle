@@ -6,7 +6,7 @@
 // - Hashable for use as dictionary keys and Set membership.
 // - Sendable for cross-actor transfer (Swift 6 strict concurrency).
 // - `canonicalKey` provides a primitive String for SwiftData @Attribute(.unique)
-//   since SwiftData/CloudKit cannot enforce uniqueness on custom Codable structs.
+//   since SwiftData cannot enforce uniqueness on custom Codable structs.
 // - SHA-256 hex string is validated at init to prevent invalid fingerprints.
 
 /// Content-based identity for an imported document.
