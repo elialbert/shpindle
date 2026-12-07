@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ReaderLinkHistoryControls: View {
+    static let targetHeight: CGFloat = 44
+
     let theme: ReaderThemeV2
     let history: ReadiumLinkHistoryRouter
     let onMove: (ReadiumHistoryDirection) -> Void
@@ -15,9 +17,7 @@ struct ReaderLinkHistoryControls: View {
                     pill("Forward", icon: "chevron.right", id: "readerLinkHistoryForward", direction: .forward)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: true, vertical: false)
             .disabled(history.isNavigating)
         }
     }
@@ -38,7 +38,7 @@ struct ReaderLinkHistoryControls: View {
                     in: Capsule()
                 )
                 .overlay(Capsule().strokeBorder(Color(theme.ruleColor), lineWidth: 0.5))
-                .frame(minHeight: 44)
+                .frame(minHeight: Self.targetHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

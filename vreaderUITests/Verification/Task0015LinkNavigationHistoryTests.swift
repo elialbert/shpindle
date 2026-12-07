@@ -27,6 +27,7 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
 
         assertPage(0)
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
+        let viewportWithoutHistory = web.frame
         XCTAssertFalse(back.exists)
         XCTAssertFalse(forward.exists)
         center.tap()
@@ -40,6 +41,8 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
 
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
+        XCTAssertTrue(back.waitForHittable(timeout: 10))
+        XCTAssertGreaterThanOrEqual(back.frame.minY, web.frame.maxY)
         for index in (0...2).reversed() {
             XCTAssertTrue(back.waitForHittable(timeout: 10))
             back.tap()
@@ -53,6 +56,9 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
             }
         }
         XCTAssertTrue(back.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(forward.waitForHittable(timeout: 10))
+        XCTAssertEqual(web.frame, viewportWithoutHistory)
+        XCTAssertGreaterThanOrEqual(forward.frame.minY, web.frame.maxY)
 
         for index in 1...3 {
             XCTAssertTrue(forward.waitForHittable(timeout: 10))

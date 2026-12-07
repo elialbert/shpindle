@@ -55,6 +55,9 @@ enum ReaderChromeTiming {
 /// Re-skinned top reader chrome (Feature #60 WI-6b). Composed once,
 /// format-agnostic, in `ReaderContainerView`'s chrome overlay.
 struct ReaderTopChrome: View {
+    static let controlsHeight: CGFloat = 36
+    static let bottomPadding: CGFloat = 4
+
     /// Visual-identity-v2 theme tokens for the active book.
     let theme: ReaderThemeV2
     let topSafeArea: CGFloat
@@ -97,6 +100,8 @@ struct ReaderTopChrome: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Keep the status-bar floor when visibility changes on phones
+            // where the status bar is the only top safe-area obstruction.
             Color.clear.frame(height: max(24, topSafeArea))
 
             HStack(spacing: 0) {
@@ -106,7 +111,7 @@ struct ReaderTopChrome: View {
                 trailingButtons
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 12)
+            .padding(.bottom, Self.bottomPadding)
             .overlay(alignment: .bottom) {
                 Color(theme.ruleColor).frame(height: 0.5)
             }
@@ -195,7 +200,7 @@ struct ReaderTopChrome: View {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .regular))
                 .foregroundStyle(tint)
-                .frame(width: 36, height: 36)
+                .frame(width: 36, height: Self.controlsHeight)
                 .background {
                     if activeBackground {
                         Circle().fill(

@@ -4,6 +4,8 @@ import XCTest
 final class Task0022OverlayDismissTests: XCTestCase {
     func testChromeReservesMarginsWithoutMovingEPUBText() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
         let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
@@ -16,17 +18,9 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(display.waitForHittable(timeout: 10))
-        let statusBar = app.statusBars.firstMatch
-        let statusBarMaxY = statusBar.exists ? statusBar.frame.maxY : 0
-        XCTAssertGreaterThanOrEqual(back.frame.minY, statusBarMaxY)
-        // XCUI does not expose the status-bar element on current simulator OSes;
-        // retain a Dynamic Island safe-area floor so this assertion still guards
-        // against placing Back underneath the island.
-        XCTAssertGreaterThanOrEqual(back.frame.minY, 59)
-        XCTAssertGreaterThan(webView.frame.minY, back.frame.maxY)
-        let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
-        XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
-        XCTAssertLessThan(webView.frame.maxY, scrubber.frame.minY)
+        XCTAssertGreaterThan(webView.frame.height, app.frame.height * 0.72,
+                             "Portrait should leave room for a longer page")
+        assertChromeIsOutsidePage(app: app, webView: webView, portrait: true)
 
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         for (theme, screenshot) in [("Paper", "paper-shown"), ("Sepia", "light-sepia-shown"), ("Dark", "dark-shown")] {
@@ -38,21 +32,59 @@ final class Task0022OverlayDismissTests: XCTestCase {
             XCTAssertTrue(swatch.waitForDisappearance(timeout: 10))
             if !back.exists { center.tap() }
             XCTAssertTrue(display.waitForHittable(timeout: 10))
+            XCTAssertTrue(webView.staticTexts.firstMatch.waitForExistence(timeout: 10))
             attachScreenshot(named: screenshot)
         }
 
-        let shownViewport = webView.frame
+        assertChromeToggleKeepsTextStill(app: app, webView: webView, orientation: "portrait")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = NSPredicate { _, _ in
+            webView.frame.width > webView.frame.height
+        }
+        wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 15)
+        XCTAssertTrue(display.waitForHittable(timeout: 10))
+        assertChromeIsOutsidePage(app: app, webView: webView, portrait: false)
+        assertChromeToggleKeepsTextStill(app: app, webView: webView, orientation: "landscape")
+    }
+
+    private func assertChromeIsOutsidePage(app: XCUIApplication, webView: XCUIElement, portrait: Bool) {
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        let statusBar = app.statusBars.firstMatch
+        let statusBarMaxY = statusBar.exists ? statusBar.frame.maxY : 0
+        // XCUI does not expose the status bar on all simulator OSes.
+        XCTAssertGreaterThanOrEqual(back.frame.minY, max(statusBarMaxY, portrait ? 59 : 0))
+        XCTAssertGreaterThanOrEqual(webView.frame.minY, back.frame.maxY)
+        let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(webView.frame.maxY, scrubber.frame.minY)
+    }
+
+    private func assertChromeToggleKeepsTextStill(
+        app: XCUIApplication, webView: XCUIElement, orientation: String
+    ) {
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        let display = app.buttons[AccessibilityID.readerSettingsButton]
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let firstText = webView.staticTexts.firstMatch
-        XCTAssertTrue(firstText.waitForExistence(timeout: 10))
+        XCTAssertTrue(firstText.waitForExistence(timeout: 15))
+        let shownViewport = webView.frame
         let shownTextFrame = firstText.frame
         let shownText = firstText.label
+        XCTAssertTrue(shownViewport.intersects(shownTextFrame))
+        let measurement = XCTAttachment(string: "Viewport in points: \(shownViewport)")
+        measurement.name = "\(orientation)-viewport"
+        measurement.lifetime = .keepAlways
+        add(measurement)
+        attachScreenshot(named: "\(orientation)-shown")
+
         center.tap()
         XCTAssertTrue(back.waitForDisappearance(timeout: 5))
         XCTAssertTrue(display.waitForDisappearance(timeout: 5))
         XCTAssertEqual(webView.frame, shownViewport)
         XCTAssertEqual(firstText.frame, shownTextFrame)
         XCTAssertEqual(firstText.label, shownText)
-        attachScreenshot(named: "dark-hidden")
+        attachScreenshot(named: "\(orientation)-hidden")
 
         center.tap()
         XCTAssertTrue(display.waitForHittable(timeout: 5))
