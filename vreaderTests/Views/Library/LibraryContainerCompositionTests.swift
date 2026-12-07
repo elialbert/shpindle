@@ -8,7 +8,6 @@
 // These are structural assertions, NOT pixel snapshots.
 //
 // @coordinates-with: LibraryViewModel.swift, LibraryNavBar.swift,
-//   LibraryFilterChips.swift, LibraryContinueCard.swift,
 //   ContinueReadingRail.swift, LibrarySearchBar.swift
 
 import Testing
@@ -41,10 +40,7 @@ struct LibraryContainerCompositionTests {
             addedAt: Date(timeIntervalSince1970: 0),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: 0,
             lastReadAt: lastReadAt,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
             progressFraction: progress
         )
     }
@@ -88,47 +84,6 @@ struct LibraryContainerCompositionTests {
         #expect(vm.viewMode == .list)
     }
 
-    // MARK: - Filter chip selection (LibraryFilter is the data model)
-
-    @Test("Filter chips bind to LibraryFilter — All Books default")
-    func filterChipDefaultIsAllBooks() {
-        var filter: LibraryFilter = .allBooks
-        let binding = Binding(get: { filter }, set: { filter = $0 })
-        let chips = LibraryFilterChips(
-            activeFilter: binding, collections: []
-        )
-        // The view builds; the bound filter is the default.
-        _ = chips.body
-        #expect(filter == .allBooks)
-    }
-
-    @Test("Filter chips render one chip per collection without crashing")
-    func filterChipsRenderCollections() {
-        var filter: LibraryFilter = .collection("Sci-Fi")
-        let binding = Binding(get: { filter }, set: { filter = $0 })
-        let chips = LibraryFilterChips(
-            activeFilter: binding,
-            collections: [
-                CollectionRecord(name: "Sci-Fi", createdAt: Date(), bookCount: 3),
-                CollectionRecord(name: "Classics", createdAt: Date(), bookCount: 1),
-            ]
-        )
-        _ = chips.body
-        #expect(filter == .collection("Sci-Fi"))
-    }
-
-    @Test("Filter chips handle a collection name with CJK characters")
-    func filterChipsHandleCJKCollectionName() {
-        var filter: LibraryFilter = .allBooks
-        let binding = Binding(get: { filter }, set: { filter = $0 })
-        let chips = LibraryFilterChips(
-            activeFilter: binding,
-            collections: [CollectionRecord(name: "科幻小说", createdAt: Date(), bookCount: 2)]
-        )
-        _ = chips.body
-        #expect(filter == .allBooks)
-    }
-
     // MARK: - Nav bar composition
 
     private func assertHostsCleanly<V: View>(_ view: V) {
@@ -144,7 +99,7 @@ struct LibraryContainerCompositionTests {
             viewMode: .grid,
             isSearchEnabled: true,
             onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
-            onViewModeToggle: {}, onCollections: {}, onImport: {}
+            onViewModeToggle: {}, onImport: {}
         )
         assertHostsCleanly(bar)
     }
@@ -155,7 +110,7 @@ struct LibraryContainerCompositionTests {
             viewMode: .list,
             isSearchEnabled: true,
             onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
-            onViewModeToggle: {}, onCollections: {}, onImport: {}
+            onViewModeToggle: {}, onImport: {}
         )
         assertHostsCleanly(bar)
     }
@@ -166,7 +121,7 @@ struct LibraryContainerCompositionTests {
             viewMode: .grid,
             isSearchEnabled: false,
             onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
-            onViewModeToggle: {}, onCollections: {}, onImport: {}
+            onViewModeToggle: {}, onImport: {}
         )
         assertHostsCleanly(bar)
     }
@@ -353,9 +308,9 @@ struct LibraryContainerCompositionTests {
         ))
         _ = header.body
         // Drive the binding the way the Menu's Picker would.
-        vm.sortOrder = .totalReadingTime
-        #expect(vm.sortOrder == .totalReadingTime)
+        vm.sortOrder = .lastReadAt
+        #expect(vm.sortOrder == .lastReadAt)
         #expect(store.string(forKey: LibraryViewModel.sortOrderKey)
-                == "totalReadingTime")
+                == "lastReadAt")
     }
 }

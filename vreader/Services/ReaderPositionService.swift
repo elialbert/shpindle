@@ -9,7 +9,6 @@
 // - saveNow cancels any pending debounced save to avoid stale overwrites.
 // - deinit calls cancel() to prevent leaked tasks.
 // - Does NOT construct locators (format-specific, stays in VM).
-// - Does NOT handle session tracking (that's ReadingSessionTracker).
 //
 // @coordinates-with ReadingPositionPersisting.swift, PersistenceActor+ReadingPosition.swift
 

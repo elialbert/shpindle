@@ -69,10 +69,7 @@ extension LibraryBookItem {
         fileByteCount: Int64 = 1024,
         addedAt: Date = Date(),
         lastOpenedAt: Date? = nil,
-        totalReadingSeconds: Int = 0,
         lastReadAt: Date? = nil,
-        averagePagesPerHour: Double? = nil,
-        averageWordsPerMinute: Double? = nil,
         progressFraction: Double? = nil
     ) -> LibraryBookItem {
         LibraryBookItem(
@@ -85,10 +82,7 @@ extension LibraryBookItem {
             addedAt: addedAt,
             lastOpenedAt: lastOpenedAt,
             isFavorite: false,
-            totalReadingSeconds: totalReadingSeconds,
             lastReadAt: lastReadAt,
-            averagePagesPerHour: averagePagesPerHour,
-            averageWordsPerMinute: averageWordsPerMinute,
             progressFraction: progressFraction
         )
     }

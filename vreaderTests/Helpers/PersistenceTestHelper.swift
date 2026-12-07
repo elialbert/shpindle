@@ -1,12 +1,12 @@
-// Purpose: Shared test helpers for collection/tag/series persistence tests.
+// Purpose: Shared test helpers for persistence tests.
 
 import CryptoKit
 import Foundation
 import SwiftData
 @testable import vreader
 
-/// Shared test helpers for collection persistence tests.
-enum CollectionTestHelper {
+/// Shared test helpers for persistence tests.
+enum PersistenceTestHelper {
 
     /// Creates an in-memory ModelContainer with the latest schema for testing.
     /// Bumped to SchemaV6 in feature #47 WI-1 (added Book.fileState + Book.blobPath).

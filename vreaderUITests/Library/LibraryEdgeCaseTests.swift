@@ -72,25 +72,6 @@ final class LibraryEdgeCaseTests: XCTestCase {
         )
     }
 
-    /// Verifies books with zero reading time do not show a reading time label.
-    /// Fixture: "Unread Book" has readingTime = 0.
-    func testBookWithZeroReadingTimeHidesLabel() {
-        let libraryView = app.otherElements[AccessibilityID.libraryView]
-        XCTAssertTrue(libraryView.waitForExistence(timeout: 5))
-
-        guard let unreadBook = findCard(labelContaining: "Unread Book") else {
-            XCTFail("Fixture 'Unread Book' should exist in seeded library")
-            return
-        }
-
-        let label = unreadBook.label
-        // AccessibilityFormatters.accessibleReadingTime returns nil for 0 seconds
-        XCTAssertFalse(
-            label.contains("minute") || label.contains("hour"),
-            "Book with zero reading time should not show time in label, got: \(label)"
-        )
-    }
-
     /// Verifies books with very long titles truncate without layout breaks.
     /// Fixture: "A Very Long Book Title That Should Definitely Trigger Truncation..."
     func testLongTitleTruncation() {

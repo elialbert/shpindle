@@ -1,119 +1,19 @@
-// Purpose: Main settings sheet presented from the library toolbar.
-// Re-skinned for feature #60 visual-identity v2 (WI-10): the design's
-// `Sheet` chrome (`ReaderSheetChrome`) with a centred "Settings" title
-// and a Done trailing slot, a theme-tinted surface, and the four design
-// section groups (Cloud & Sync / Reading / About).
-//
-// Feature #67 WI-4: mounts the design's profile-header card
-// (`SettingsProfileCard`) as the first `Form` row, restyles the
-// Cloud & Sync / Reading / About rows to the design's colored-icon
-// `SettingsIconRow` (`SettingsRowPalette` data), and wires the Stats
-// pill to post `Notification.Name.openReadingStatsRequested` —
-// which the view itself observes to present `ReadingDashboardView`.
-//
-// Key decisions:
-// - Presented as a sheet from the gear icon in the LibraryView nav bar.
-// - The sheet matches the Library's light or dark appearance.
-// - An inner `NavigationStack` is kept (with its root nav bar hidden)
-//   so the row `NavigationLink`s still push their detail screens; the
-//   `ReaderSheetChrome` title bar sits above it. Pushed detail screens
-//   show their own nav bar for the back button.
-// - The `Form` keeps every existing `NavigationLink` destination.
-// - The profile card is rendered as the FIRST row of the `Form`,
-//   inside its own header-less `Section` with `.listRowBackground(.clear)`,
-//   explicit insets, and a hidden separator — so it renders as the
-//   design's free-standing 14pt-radius card above the grouped sections
-//   while staying inside the single `Form` scroll region (no fixed
-//   header / no `ScrollView` rewrite).
-// - The header card's two numbers (`bookCount`, `monthReadingSeconds`)
-//   come from `SettingsHeaderViewModel` (`@State`), loaded in a `.task`
-//   from the optional `\.persistenceActor` Environment.
-// - Stats hand-off: the card's `onOpenStats` posts a notification; the
-//   view's own observer toggles `isShowingStats` and presents
-//   `ReadingDashboardView` over a freshly-built
-//   `ReadingDashboardViewModel(aggregator: ReadingStatsAggregator(...))`.
-//   Posting + observing the same notification keeps the architecture-bus
-//   contract intact while satisfying the design's "Settings → Stats"
-//   entry-point.
-// - About section shows app version from Bundle.
-//
-// @coordinates-with: LibraryView.swift, ReaderSheetChrome.swift,
-//   SheetSectionContract.swift, ReplacementRulesView.swift,
-//   HTTPTTSSettingsView.swift, SettingsProfileCard.swift,
-//   SettingsHeaderViewModel.swift, SettingsRowStyle.swift,
-//   SettingsRowPalette.swift, SettingsNotifications.swift,
-//   ReadingDashboardView.swift, ReadingDashboardViewModel.swift,
-//   ReadingStatsAggregator.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`
-
 import SwiftUI
-import SwiftData
+import UIKit
 
-/// App settings screen presented as a sheet (feature #60 WI-10 re-skin,
-/// feature #67 WI-4 profile card + row restyle).
+/// App settings presented from the library.
 struct SettingsView: View {
     @Environment(\.shpindexSync) private var shpindexSync
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.persistenceActor) private var persistenceActor
-    @Environment(\.modelContext) var modelContext
-
-    @State private var headerViewModel = SettingsHeaderViewModel()
-
-    /// The Stats-dashboard sheet's state machine — owns the
-    /// `isShowing` flag and the current `ReadingDashboardViewModel`.
-    /// Production opens supply `makeProductionStatsViewModel()` as
-    /// the per-open builder; tests substitute a stub builder.
-    @State var statsPresenter = SettingsStatsPresenter()
-
     @Environment(\.colorScheme) private var colorScheme
 
-    /// Shared with the reading stats sheet so both use the same palette.
-    var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
+    @AppStorage(ReaderSettingsStore.epubLayoutKey) private var epubLayout = EPUBLayoutPreference.scroll
+    @AppStorage(ReaderSettingsStore.showMarginPercentKey) private var showMarginPercent = true
+    @AppStorage(ReaderSettingsStore.showMarginClockKey) private var showMarginClock = true
+    @State private var isCopyingLogs = false
+    @State private var logsCopied = false
 
-    /// The section labels this view declares *directly*, in render
-    /// order — exposed for the WI-10 composition test. This sheet
-    /// renders the Cloud & Sync / Reading / About groups.
-    var sectionsForTesting: [String] {
-        ["Cloud & Sync", "Reading", "Support"]
-    }
-
-    /// The `SettingsRowPalette` spec keys for each row this view
-    /// directly renders, in render order — exposed for the feature #67
-    /// WI-4 composition test. 
-    var rowPaletteKeysForTesting: [String] {
-        [
-            SettingsRowPalette.replacementRules.paletteKey,
-            SettingsRowPalette.httpTTS.paletteKey,
-            SettingsRowPalette.diagnostics.paletteKey,
-            SettingsRowPalette.thirdPartyNotices.paletteKey,
-            SettingsRowPalette.helpFeedback.paletteKey,
-            SettingsRowPalette.version.paletteKey
-        ]
-    }
-
-    /// The mounted profile card — exposed for the WI-4 composition test.
-    /// Constructed lazily off `headerViewModel`'s observable state so
-    /// the test reads the same shape the body renders.
-    var profileCardForTesting: SettingsProfileCard {
-        SettingsProfileCard(
-            theme: theme,
-            bookCount: headerViewModel.bookCount,
-            monthReadingSeconds: headerViewModel.monthReadingSeconds,
-            onOpenStats: statsHandoffActionForTesting
-        )
-    }
-
-    /// The closure wired to the profile card's `onOpenStats` — posts
-    /// `Notification.Name.openReadingStatsRequested` (no `userInfo`).
-    /// Exposed for the WI-4 `SettingsViewStatsHandoffTests`.
-    var statsHandoffActionForTesting: () -> Void {
-        {
-            NotificationCenter.default.post(
-                name: .openReadingStatsRequested,
-                object: nil
-            )
-        }
-    }
+    private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
     var body: some View {
         ReaderSheetChrome(
@@ -126,80 +26,22 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settingsDoneButton")
             }
         ) {
-            settingsStack
+            NavigationStack {
+                Form {
+                    accountSection
+                    readingSection
+                    aboutSection
+                }
+                .scrollContentBackground(.hidden)
+                .background(Color(theme.sheetSurfaceColor))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
+            }
         }
         .accessibilityIdentifier("settingsView")
-        .task {
-            await headerViewModel.load(persistence: persistenceActor)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .openReadingStatsRequested)) { _ in
-            statsPresenter.present(build: makeProductionStatsViewModel)
-        }
-        .sheet(
-            isPresented: $statsPresenter.isShowing,
-            onDismiss: {
-                // Clear the VM on swipe-dismiss so the next open
-                // allocates a fresh presenter. The Done button's
-                // explicit `.dismiss()` path clears too, but `.sheet`'s
-                // native swipe-down bypasses that closure — this
-                // `onDismiss:` covers it.
-                statsPresenter.handleSheetOnDismiss()
-            }
-        ) {
-            statsSheetContent
-        }
     }
 
-    // MARK: - Settings body
-
-    /// An inner `NavigationStack` so the row `NavigationLink`s still
-    /// push. Its root nav bar is hidden — the `ReaderSheetChrome` title
-    /// bar replaces it — but pushed detail screens keep their own nav
-    /// bar so the back button works.
-    private var settingsStack: some View {
-        NavigationStack {
-            Form {
-                profileCardSection
-                cloudAndSyncSection
-                readingSection
-                supportSection
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color(theme.sheetSurfaceColor))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
-        }
-    }
-
-    // MARK: - Profile card (feature #67 WI-4)
-
-    /// The header-less section that renders the design's profile card
-    /// as the first `Form` row. The card carries its own card
-    /// background, so the list row background is hidden, the row
-    /// separator is suppressed, and the row's insets are the design's
-    /// 14pt edge.
-    @ViewBuilder
-    private var profileCardSection: some View {
-        Section {
-            SettingsProfileCard(
-                theme: theme,
-                bookCount: headerViewModel.bookCount,
-                monthReadingSeconds: headerViewModel.monthReadingSeconds,
-                onOpenStats: statsHandoffActionForTesting
-            )
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 16, leading: 18, bottom: 18, trailing: 18))
-            .listRowSeparator(.hidden)
-        }
-    }
-
-    // MARK: - Cloud & Sync (design `SettingsSheet` group 1)
-
-    /// Account destinations — the design's "Cloud &
-    /// Sync" group. (The design's OPDS-catalogs row routes through the
-    /// Library nav bar, not this sheet, so it is not duplicated here.)
-    @ViewBuilder
-    private var cloudAndSyncSection: some View {
+    private var accountSection: some View {
         Section {
             if let shpindexSync {
                 NavigationLink {
@@ -210,98 +52,27 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settingsShpindexAccount")
             }
         } header: {
-            SettingsSectionHeader(theme: theme, title: "Cloud & Sync")
+            SettingsSectionHeader(theme: theme, title: "Account")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
     }
 
-    // MARK: - Reading (design `SettingsSheet` group 3)
-
-    /// Reading-feature destinations — the design's "Reading" group.
-    @ViewBuilder
     private var readingSection: some View {
         Section {
-            NavigationLink {
-                ReplacementRulesView()
-            } label: {
-                SettingsIconRow(
-                    theme: theme,
-                    icon: Image(systemName: SettingsRowPalette.replacementRules.symbolName),
-                    iconBackground: SettingsRowPalette.replacementRules.background.color,
-                    title: "Replacement Rules",
-                    showsChevron: false
-                )
+            Picker("EPUB layout", selection: $epubLayout) {
+                Text("Scrolling").tag(EPUBLayoutPreference.scroll)
+                Text("Paged").tag(EPUBLayoutPreference.paged)
             }
-            .accessibilityIdentifier("settingsReplacementRules")
-
-            NavigationLink {
-                HTTPTTSSettingsView()
-            } label: {
-                SettingsIconRow(
-                    theme: theme,
-                    icon: Image(systemName: SettingsRowPalette.httpTTS.symbolName),
-                    iconBackground: SettingsRowPalette.httpTTS.background.color,
-                    title: "HTTP TTS",
-                    showsChevron: false
-                )
-            }
-            .accessibilityIdentifier("settingsHTTPTTS")
+            Toggle("Show EPUB progress", isOn: $showMarginPercent)
+            Toggle("Show EPUB clock", isOn: $showMarginClock)
         } header: {
             SettingsSectionHeader(theme: theme, title: "Reading")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
     }
 
-    // MARK: - Support (design `DiagSupportGroup`, #1597 — feature #96 WI-2)
-
-    /// The Support group at the bottom of the sheet. Per the committed #1597
-    /// design (`design-notes/diagnostics-log-viewer.md`), the former "About"
-    /// group is REGROUPED under "Support" with the new Diagnostics row first —
-    /// so the scripted bug-report ask ("Settings → Diagnostics → tap share") is
-    /// one direct row. The existing Help & Feedback + Version rows are retained
-    /// (the design mock collapsed About to a single version row; this is a
-    /// non-destructive superset). Pinned to `vreader-diagnostics.jsx`
-    /// `DiagSupportGroup`.
-    @ViewBuilder
-    private var supportSection: some View {
+    private var aboutSection: some View {
         Section {
-            NavigationLink {
-                DiagnosticsLogView(theme: theme)
-            } label: {
-                SettingsIconRow(
-                    theme: theme,
-                    icon: Image(systemName: SettingsRowPalette.diagnostics.symbolName),
-                    iconBackground: SettingsRowPalette.diagnostics.background.color,
-                    title: "Diagnostics",
-                    detail: "View and export app logs",
-                    showsChevron: false
-                )
-            }
-            .accessibilityIdentifier("settingsDiagnostics")
-
-            NavigationLink {
-                ThirdPartyNoticesView(theme: theme)
-            } label: {
-                SettingsIconRow(
-                    theme: theme,
-                    icon: Image(systemName: SettingsRowPalette.thirdPartyNotices.symbolName),
-                    iconBackground: SettingsRowPalette.thirdPartyNotices.background.color,
-                    title: "Third-Party Notices",
-                    detail: "Fonts and open-source licenses",
-                    showsChevron: false
-                )
-            }
-            .accessibilityIdentifier("settingsThirdPartyNotices")
-
-            SettingsIconRow(
-                theme: theme,
-                icon: Image(systemName: SettingsRowPalette.helpFeedback.symbolName),
-                iconBackground: SettingsRowPalette.helpFeedback.background.color,
-                title: "Help & Feedback",
-                showsChevron: false
-            )
-            .accessibilityIdentifier("settingsHelpFeedback")
-
             SettingsIconRow(
                 theme: theme,
                 icon: Image(systemName: SettingsRowPalette.version.symbolName),
@@ -310,15 +81,44 @@ struct SettingsView: View {
                 trailingValue: Self.appVersion,
                 showsChevron: false
             )
-            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("settingsVersion")
+            NavigationLink {
+                ThirdPartyNoticesView(theme: theme)
+            } label: {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: SettingsRowPalette.thirdPartyNotices.symbolName),
+                    iconBackground: SettingsRowPalette.thirdPartyNotices.background.color,
+                    title: "Third-Party Notices",
+                    showsChevron: false
+                )
+            }
+            .accessibilityIdentifier("settingsThirdPartyNotices")
+            Button {
+                isCopyingLogs = true
+                Task {
+                    let store = DiagnosticsLogStore()
+                    await store.load()
+                    UIPasteboard.general.string = store.exportText()
+                    isCopyingLogs = false
+                    logsCopied = true
+                }
+            } label: {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: "doc.on.doc"),
+                    iconBackground: SettingsRowPalette.diagnostics.background.color,
+                    title: logsCopied ? "Logs Copied" : "Copy Logs",
+                    showsChevron: false
+                )
+            }
+            .disabled(isCopyingLogs)
+            .accessibilityIdentifier("settingsCopyLogs")
         } header: {
-            SettingsSectionHeader(theme: theme, title: "Support")
+            SettingsSectionHeader(theme: theme, title: "About")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
     }
-
-    // MARK: - Private
 
     private static var appVersion: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
@@ -326,4 +126,3 @@ struct SettingsView: View {
         return build.isEmpty ? version : "\(version) (\(build))"
     }
 }
-

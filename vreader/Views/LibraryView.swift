@@ -6,30 +6,8 @@
 // a warm-paper backdrop, a row of circular pill buttons in place of
 // the system toolbar, a 36pt Source Serif 4 title with a `{N} books ·
 // {M} reading` subtitle, a toggleable search bar, a horizontal
-// filter-chip row, a "Continue reading" rail, and the grid/list body.
+// "Continue reading" rail, and the grid/list body.
 //
-// Behavior is preserved verbatim across the re-skin — OPDS
-// catalogs, AI chat, collections, the
-// context menu, cover picker, pull-to-refresh, swipe-to-delete, the
-// empty state, and every bug-fix `.onReceive` observer still work.
-//
-// Key decisions:
-// - The system `.navigationBar` toolbar is replaced by `LibraryNavBar`
-//   (designed pill buttons). The `NavigationStack` is kept only for
-//   the push-to-reader destination; its bar is hidden.
-// - Search / filter derivations live in `LibraryContainerModel` (a
-//   pure value type) so they are unit-testable without a render.
-// - The sheet / alert / importer chain and the notification-observer
-//   chain are extracted into `LibraryViewSheets` / `LibraryViewObservers`
-//   view modifiers — the body would otherwise exceed the Swift
-//   type-checker's complexity ceiling.
-//
-// @coordinates-with: LibraryViewModel.swift, BookCardView.swift, BookRowView.swift,
-//   LibraryNavBar.swift, LibrarySearchBar.swift, LibraryFilterChips.swift,
-//   ContinueReadingRail.swift, LibraryContainerModel.swift,
-//   LibraryViewSheets.swift, LibraryViewObservers.swift,
-//   ReaderContainerView.swift
-
 import SwiftUI
 
 import UniformTypeIdentifiers
@@ -49,16 +27,11 @@ struct LibraryView: View {
     @State var isShowingImporter = false
     @State private var isShowingSettings = false
     @State private var isShowingShpindexLibrary = false
-    @State private var isShowingCollections = false
-    @State private var activeFilter: LibraryFilter = .allBooks
     /// Feature #60 WI-9: raw search text. Empty unless the search bar
     /// is open and the user has typed. `LibraryContainerModel` trims it.
     @State private var searchQuery: String = ""
     /// Feature #60 WI-9: whether the toggleable search bar is shown.
     @State private var isSearchVisible: Bool = false
-    @State var collectionRecords: [CollectionRecord] = []
-    @State private var allTags: [String] = []
-    @State private var allSeries: [String] = []
     /// Owns the custom-cover PhotosPicker flow (feature #61 WI-2): the
     /// picker state plus a coverVersion counter the card / row / rail
     /// views observe. Not `private` — `LibraryView+Body.swift` reads it.
@@ -95,10 +68,6 @@ struct LibraryView: View {
             }
             .task {
                 await viewModel.loadBooks()
-                // Load collections eagerly for the chip row + context
-                // menu "Add to Collection" (bug #85; feature #60 WI-9).
-                let persistence = PersistenceActor(modelContainer: modelContext.container)
-                collectionRecords = (try? await persistence.fetchAllCollections()) ?? []
             }
             .onChange(of: navigationPath) { _, newPath in
                 // Reset chrome visibility when returning from reader (bug #72)
@@ -126,11 +95,6 @@ struct LibraryView: View {
                 bookToShare: $bookToShare,
                 isShowingImporter: $isShowingImporter,
                 isShowingSettings: $isShowingSettings,
-                isShowingCollections: $isShowingCollections,
-                activeFilter: $activeFilter,
-                collectionRecords: $collectionRecords,
-                allTags: $allTags,
-                allSeries: $allSeries,
                 coverPickCoordinator: coverPickCoordinator
             ))
             .shpindexLibrarySheet(
@@ -160,11 +124,8 @@ struct LibraryView: View {
     /// optional search bar, filter chips, then the scrollable region
     /// holding the optional Continue-reading rail + the grid/list body.
     ///
-    /// The nav bar + title stay mounted for the empty-library state so
-    /// the user keeps access to Settings / OPDS / Collections / AI /
-    /// Import (the pre-#60 toolbar stayed visible when empty too). The
-    /// search bar and filter chips are suppressed when empty — there is
-    /// nothing to search or filter — but the empty-state CTA replaces
+    /// The nav bar and title stay mounted in the empty library.
+    /// The empty-state CTA replaces
     /// the grid / list body.
     private var libraryContent: some View {
         VStack(spacing: 0) {
@@ -178,11 +139,6 @@ struct LibraryView: View {
                     LibrarySearchBar(query: $searchQuery)
                         .padding(.bottom, 12)
                 }
-                LibraryFilterChips(
-                    activeFilter: $activeFilter,
-                    collections: collectionRecords
-                )
-                .padding(.bottom, 14)
 
                 scrollableBody
             }
@@ -194,8 +150,7 @@ struct LibraryView: View {
     /// menu extension) reads it.
     var containerModel: LibraryContainerModel {
         LibraryContainerModel(
-            searchQuery: searchQuery,
-            activeFilter: activeFilter
+            searchQuery: searchQuery
         )
     }
 
@@ -222,7 +177,6 @@ struct LibraryView: View {
             },
             onShpindexLibrary: { isShowingShpindexLibrary = true },
             onViewModeToggle: { viewModel.toggleViewMode() },
-            onCollections: { openCollections() },
             onImport: { isShowingImporter = true }
         )
         .padding(.top, 6)
@@ -321,18 +275,6 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: - Collections
-
-    /// Loads tags / series / collections, then presents the sidebar.
-    private func openCollections() {
-        Task {
-            let persistence = PersistenceActor(modelContainer: modelContext.container)
-            collectionRecords = (try? await persistence.fetchAllCollections()) ?? []
-            allTags = (try? await persistence.fetchAllTags()) ?? []
-            allSeries = (try? await persistence.fetchAllSeriesNames()) ?? []
-            isShowingCollections = true
-        }
-    }
 
     // MARK: - Navigation (bug #72)
 

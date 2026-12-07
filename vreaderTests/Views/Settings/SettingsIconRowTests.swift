@@ -177,7 +177,7 @@ struct SettingsToggleRowTests {
         let row = SettingsToggleRow(
             theme: .paper,
             icon: Image(systemName: "sparkles"),
-            iconBackground: SettingsRowPalette.httpTTS.background.color,
+            iconBackground: SettingsRowPalette.diagnostics.background.color,
             title: "Enable feature",
             detail: "A short description of the setting",
             isOn: .constant(false)
@@ -189,7 +189,7 @@ struct SettingsToggleRowTests {
         let row = SettingsToggleRow(
             theme: .paper,
             icon: Image(systemName: "checkmark.shield"),
-            iconBackground: SettingsRowPalette.replacementRules.background.color,
+            iconBackground: SettingsRowPalette.thirdPartyNotices.background.color,
             title: "Allow sharing",
             isOn: .constant(true)
         )

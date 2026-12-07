@@ -179,21 +179,6 @@ struct LibraryViewModelTests {
         #expect(vm.books.map(\.title) == ["ReadRecently", "ReadAgo", "NeverRead"])
     }
 
-    @Test @MainActor func sortByTotalReadingSeconds() async {
-        let mock = MockLibraryPersistence()
-        await mock.seedMany([
-            .stub(fingerprintKey: "k1", title: "Unread", totalReadingSeconds: 0),
-            .stub(fingerprintKey: "k2", title: "MostRead", totalReadingSeconds: 9999),
-            .stub(fingerprintKey: "k3", title: "SomeRead", totalReadingSeconds: 500),
-        ])
-
-        let vm = LibraryViewModel(persistence: mock)
-        vm.sortOrder = .totalReadingTime
-        await vm.loadBooks()
-
-        // Most reading time first
-        #expect(vm.books.map(\.title) == ["MostRead", "SomeRead", "Unread"])
-    }
 
     @Test @MainActor func changeSortOrderResortsBooks() async {
         let mock = MockLibraryPersistence()

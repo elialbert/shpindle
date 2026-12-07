@@ -14,7 +14,7 @@ struct PersistenceHighlightTests {
         // otherwise we derive a deterministic, well-formed fallback fingerprint
         // so the rejection path can run without trapping on a force-unwrap.
         let fp = DocumentFingerprint(canonicalKey: key)
-            ?? CollectionTestHelper.makeBogusFingerprint(seed: key)
+            ?? PersistenceTestHelper.makeBogusFingerprint(seed: key)
         return Locator.validated(
             bookFingerprint: fp,
             charOffsetUTF16: offset,
@@ -26,8 +26,8 @@ struct PersistenceHighlightTests {
     // MARK: - Add
 
     @Test func addHighlightCreatesRecord() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 100)
 
         let record = try await persistence.addHighlight(
@@ -41,8 +41,8 @@ struct PersistenceHighlightTests {
     }
 
     @Test func addHighlightWithNote() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 200)
 
         let record = try await persistence.addHighlight(
@@ -54,8 +54,8 @@ struct PersistenceHighlightTests {
     }
 
     @Test func addHighlightRejectsMismatchedKey() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let wrongLocator = makeLocator(key: "wrong:key:123", offset: 0)
 
         await #expect(throws: (any Error).self) {
@@ -67,11 +67,11 @@ struct PersistenceHighlightTests {
     }
 
     @Test func addHighlightToMissingBookThrows() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         // A valid, parseable canonical key for a book that was never inserted —
         // ensures the bookFingerprint/key guard passes and the persistence
         // layer hits the actual missing-book lookup.
-        let missingKey = CollectionTestHelper.makeFingerprint(
+        let missingKey = PersistenceTestHelper.makeFingerprint(
             sha: String(repeating: "b", count: 64), byteCount: 1, format: .epub
         ).canonicalKey
         let locator = makeLocator(key: missingKey, offset: 0)
@@ -87,8 +87,8 @@ struct PersistenceHighlightTests {
     // MARK: - Deduplication
 
     @Test func addDuplicateHighlightReturnsSameId() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 300)
 
         let first = try await persistence.addHighlight(
@@ -106,8 +106,8 @@ struct PersistenceHighlightTests {
     // MARK: - Fetch
 
     @Test func fetchHighlightsReturnsAll() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
 
         _ = try await persistence.addHighlight(
             locator: makeLocator(key: key, offset: 10), selectedText: "a",
@@ -123,7 +123,7 @@ struct PersistenceHighlightTests {
     }
 
     @Test func fetchHighlightsForMissingBookReturnsEmpty() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         let all = try await persistence.fetchHighlights(forBookWithKey: "nonexistent:key:0")
         #expect(all.isEmpty)
     }
@@ -131,8 +131,8 @@ struct PersistenceHighlightTests {
     // MARK: - Delete
 
     @Test func removeHighlightDeletesRecord() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let record = try await persistence.addHighlight(
             locator: makeLocator(key: key, offset: 50), selectedText: "del",
             color: "red", note: nil, toBookWithKey: key
@@ -145,7 +145,7 @@ struct PersistenceHighlightTests {
     }
 
     @Test func removeNonexistentHighlightIsIdempotent() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         try await persistence.removeHighlight(highlightId: UUID())
         // No throw — idempotent
     }
@@ -153,8 +153,8 @@ struct PersistenceHighlightTests {
     // MARK: - Update
 
     @Test func updateHighlightNote() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let record = try await persistence.addHighlight(
             locator: makeLocator(key: key, offset: 60), selectedText: "note",
             color: "yellow", note: nil, toBookWithKey: key
@@ -167,8 +167,8 @@ struct PersistenceHighlightTests {
     }
 
     @Test func updateHighlightColor() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let record = try await persistence.addHighlight(
             locator: makeLocator(key: key, offset: 70), selectedText: "color",
             color: "yellow", note: nil, toBookWithKey: key

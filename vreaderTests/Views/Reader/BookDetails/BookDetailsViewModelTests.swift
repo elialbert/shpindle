@@ -21,7 +21,7 @@ struct BookDetailsViewModelTests {
         format: String = "epub",
         fileByteCount: Int64 = 204_800,
         totalPageCount: Int? = 312,
-        collectionNames: [String] = ["Fiction", "Classics"]
+        tags: [String] = ["Fiction", "Classics"]
     ) -> LibraryBookItem {
         LibraryBookItem(
             fingerprintKey: fingerprintKey,
@@ -33,10 +33,7 @@ struct BookDetailsViewModelTests {
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: 0,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
-            collectionNames: collectionNames,
+            tags: tags,
             totalPageCount: totalPageCount
         )
     }
@@ -126,8 +123,8 @@ struct BookDetailsViewModelTests {
         #expect(BookDetailsViewModel(book: makeItem(title: String(repeating: "字", count: 33))).isLongTitle == true)
     }
 
-    @Test func emptyTagsWhenNoCollections() {
-        #expect(BookDetailsViewModel(book: makeItem(collectionNames: [])).tags == [])
+    @Test func emptyTagsWhenBookHasNone() {
+        #expect(BookDetailsViewModel(book: makeItem(tags: [])).tags == [])
     }
 
     @Test func locationDisplayDerivesFromResolvedFileURL() {

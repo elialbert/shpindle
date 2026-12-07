@@ -163,8 +163,7 @@ struct LibraryContinueCard: View {
         AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format,
-            readingTimeSeconds: book.totalReadingSeconds
+            format: book.format
         )
     }
 }

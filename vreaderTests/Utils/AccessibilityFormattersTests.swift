@@ -7,107 +7,6 @@ import Foundation
 @Suite("AccessibilityFormatters")
 struct AccessibilityFormattersTests {
 
-    // MARK: - accessibleReadingTime
-
-    @Test func readingTimeZeroReturnsNil() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 0) == nil)
-    }
-
-    @Test func readingTimeNegativeReturnsNil() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: -50) == nil)
-    }
-
-    @Test func readingTimeOneSecond() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 1) == "less than 1 minute read")
-    }
-
-    @Test func readingTimeFiftyNineSeconds() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 59) == "less than 1 minute read")
-    }
-
-    @Test func readingTimeExactlyOneMinute() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 60) == "1 minute read")
-    }
-
-    @Test func readingTimeTwoMinutes() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 120) == "2 minutes read")
-    }
-
-    @Test func readingTimeFiftyNineMinutes() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 3540) == "59 minutes read")
-    }
-
-    @Test func readingTimeExactlyOneHour() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 3600) == "1 hour read")
-    }
-
-    @Test func readingTimeOneHourOneMinute() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 3660) == "1 hour 1 minute read")
-    }
-
-    @Test func readingTimeOneHourThirtyMinutes() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 5400) == "1 hour 30 minutes read")
-    }
-
-    @Test func readingTimeTwoHoursFifteenMinutes() {
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: 8100) == "2 hours 15 minutes read")
-    }
-
-    @Test func readingTimeLargeValue() {
-        let seconds = 100 * 3600 + 59 * 60
-        #expect(AccessibilityFormatters.accessibleReadingTime(totalSeconds: seconds) == "100 hours 59 minutes read")
-    }
-
-    // MARK: - accessibleSpeed
-
-    @Test func speedNilWhenBothNil() {
-        #expect(AccessibilityFormatters.accessibleSpeed(
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
-            totalSeconds: 3600
-        ) == nil)
-    }
-
-    @Test func speedNilWhenUnder60Seconds() {
-        #expect(AccessibilityFormatters.accessibleSpeed(
-            averagePagesPerHour: 30.0,
-            averageWordsPerMinute: nil,
-            totalSeconds: 59
-        ) == nil)
-    }
-
-    @Test func speedPagesPerHour() {
-        #expect(AccessibilityFormatters.accessibleSpeed(
-            averagePagesPerHour: 42.3,
-            averageWordsPerMinute: nil,
-            totalSeconds: 3600
-        ) == "approximately 42 pages per hour")
-    }
-
-    @Test func speedWordsPerMinute() {
-        #expect(AccessibilityFormatters.accessibleSpeed(
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: 247.0,
-            totalSeconds: 3600
-        ) == "approximately 250 words per minute")
-    }
-
-    @Test func speedPrefersPages() {
-        #expect(AccessibilityFormatters.accessibleSpeed(
-            averagePagesPerHour: 30.0,
-            averageWordsPerMinute: 250.0,
-            totalSeconds: 3600
-        ) == "approximately 30 pages per hour")
-    }
-
-    @Test func speedOnePage() {
-        #expect(AccessibilityFormatters.accessibleSpeed(
-            averagePagesPerHour: 1.0,
-            averageWordsPerMinute: nil,
-            totalSeconds: 3600
-        ) == "approximately 1 page per hour")
-    }
-
     // MARK: - accessibleFormatBadge
 
     @Test func formatBadgeEpub() {
@@ -136,28 +35,25 @@ struct AccessibilityFormattersTests {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "The Great Gatsby",
             author: "F. Scott Fitzgerald",
-            format: "epub",
-            readingTimeSeconds: 5400
+            format: "epub"
         )
-        #expect(result == "The Great Gatsby, by F. Scott Fitzgerald, EPUB format, 1 hour 30 minutes read")
+        #expect(result == "The Great Gatsby, by F. Scott Fitzgerald, EPUB format")
     }
 
     @Test func bookDescriptionNoAuthor() {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "README",
             author: nil,
-            format: "txt",
-            readingTimeSeconds: 120
+            format: "txt"
         )
-        #expect(result == "README, TXT format, 2 minutes read")
+        #expect(result == "README, TXT format")
     }
 
-    @Test func bookDescriptionNoReadingTime() {
+    @Test func bookDescriptionWithAuthor() {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "New Book",
             author: "Author",
-            format: "pdf",
-            readingTimeSeconds: 0
+            format: "pdf"
         )
         #expect(result == "New Book, by Author, PDF format")
     }
@@ -166,8 +62,7 @@ struct AccessibilityFormattersTests {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "Untitled",
             author: nil,
-            format: "epub",
-            readingTimeSeconds: 0
+            format: "epub"
         )
         #expect(result == "Untitled, EPUB format")
     }
@@ -176,8 +71,7 @@ struct AccessibilityFormattersTests {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "三体",
             author: "刘慈欣",
-            format: "epub",
-            readingTimeSeconds: 0
+            format: "epub"
         )
         #expect(result == "三体, by 刘慈欣, EPUB format")
     }
@@ -187,8 +81,7 @@ struct AccessibilityFormattersTests {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: longTitle,
             author: nil,
-            format: "pdf",
-            readingTimeSeconds: 0
+            format: "pdf"
         )
         #expect(result.hasPrefix("AAAAA"))
         #expect(result.hasSuffix("PDF format"))

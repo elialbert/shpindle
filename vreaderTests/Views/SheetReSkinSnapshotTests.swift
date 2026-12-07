@@ -68,7 +68,7 @@ struct SheetReSkinSnapshotTests {
     @Test("App Settings sheet sections match the design groups")
     func appSettingsSheetSections() {
         #expect(ReaderSheetKind.appSettings.sections
-            == ["Cloud & Sync", "Reading", "Support"])
+            == ["Account", "Reading", "About"])
     }
 
     @Test("App Settings sheet title is the design 'Settings'")
@@ -228,55 +228,7 @@ struct SheetReSkinSnapshotTests {
         _ = sheet.body
     }
 
-    @Test("App Settings view still builds re-skinned")
-    func appSettingsViewStillBuilds() {
-        let view = SettingsView()
-        _ = view.body
-        // The re-skinned settings sheet declares the Cloud & Sync /
-        // Reading / Support groups directly. The
-        // #1597 design (feature #96 WI-2) regrouped the former "About"
-        // group under "Support" (Diagnostics + retained About rows).
-        #expect(view.sectionsForTesting
-            == ["Cloud & Sync", "Reading", "Support"])
-        // The directly-declared groups are a subset of the design's
-        // four-group contract, in design order.
-        let designGroups = ReaderSheetKind.appSettings.sections
-        for group in view.sectionsForTesting {
-            #expect(designGroups.contains(group), "\(group) is a design group")
-        }
-    }
-
     // MARK: - Feature #67 WI-4: profile card mount + core-group restyle
-
-    @Test("Settings view renders the WI-4 core-group palette keys in design order")
-    func settingsView_rowPaletteKeys_match_designOrder() {
-        // WI-4 mounts the SettingsProfileCard as the first Form row, then
-        // restyles the three core groups (Cloud & Sync / Reading / About)
-        // to SettingsIconRow using SettingsRowPalette.
-        // Pinned to the plan's "WI-4 Test catalogue" assertion:
-        // ["replacementRules", "httpTTS", "helpFeedback", "version"].
-        let view = SettingsView()
-        #expect(view.rowPaletteKeysForTesting == [
-            "replacementRules",
-            "httpTTS",
-            "diagnostics",
-            "thirdPartyNotices",
-            "helpFeedback",
-            "version"
-        ])
-    }
-
-    @Test("Settings view's profile-card mount renders with the library glyph")
-    func settingsView_profileCard_isMounted() {
-        // WI-4: SettingsView mounts SettingsProfileCard as the first
-        // Form row, fed by SettingsHeaderViewModel from the optional
-        // \.persistenceActor environment. The view exposes the mounted
-        // card for composition assertion.
-        let view = SettingsView()
-        _ = view.body
-        let card = view.profileCardForTesting
-        #expect(card.headerTextForTesting == SettingsProfileCard.headerText)
-    }
 
     // MARK: - Helpers
 

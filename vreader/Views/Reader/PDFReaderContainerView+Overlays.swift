@@ -91,10 +91,8 @@ extension PDFReaderContainerView {
                 totalPages: viewModel.totalPages
             ),
             // Feature #101: the trailing slot is the pages readout — the
-            // design's canonical "N pages left in book"; session time lives
-            // inside the time readout.
+            // design's "N pages left in book" label.
             trailingLabel: pdfPagesLeftReadout,
-            timeTrailingLabel: viewModel.timeReadoutDisplay,
             bookFingerprintKey: viewModel.bookFingerprintKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
         )

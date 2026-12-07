@@ -84,12 +84,12 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
     @MainActor
     func test_reset_wipesAllBooksFromLibrary() async throws {
-        _ = try await CollectionTestHelper.insertBook(
+        _ = try await PersistenceTestHelper.insertBook(
             persistence: persistence,
             title: "Book A",
             sha: String(repeating: "a", count: 64)
         )
-        _ = try await CollectionTestHelper.insertBook(
+        _ = try await PersistenceTestHelper.insertBook(
             persistence: persistence,
             title: "Book B",
             sha: String(repeating: "b", count: 64)
@@ -639,7 +639,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
     @MainActor
     func test_open_existingBook_postsNotificationWithFingerprintKey() async throws {
-        let key = try await CollectionTestHelper.insertBook(
+        let key = try await PersistenceTestHelper.insertBook(
             persistence: persistence,
             title: "Openable",
             sha: String(repeating: "f", count: 64)
@@ -718,7 +718,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
             author: nil,
             coverImagePath: nil,
             fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil,
             addedAt: Date()
         )
@@ -754,7 +754,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
             author: nil,
             coverImagePath: nil,
             fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil,
             addedAt: Date()
         )
@@ -812,7 +812,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
             author: nil,
             coverImagePath: nil,
             fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil,
             addedAt: Date()
         )
@@ -878,7 +878,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         // Register a probe for a book that has a persisted highlight; locate?0
         // posts that highlight's saved Locator on .readerNavigateToLocator —
         // the SAME channel a Notes/Highlights row tap uses.
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
         let locator = LocatorFactory.txtRange(
             fingerprint: fp, charRangeStartUTF16: 10, charRangeEndUTF16: 20
@@ -919,7 +919,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
     @MainActor
     func test_locate_indexOutOfRange_isNoOp() async throws {
         // A reader with zero highlights, asked for index 0 → no post.
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let probe = DebugReaderProbeAdapter(fingerprintKey: key, format: "txt")
         DebugReaderRegistry.shared.register(probe)
         defer { DebugReaderRegistry.shared.unregister(probe) }
@@ -964,7 +964,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
             author: nil,
             coverImagePath: nil,
             fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil,
             addedAt: Date()
         )
@@ -1031,7 +1031,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
             author: nil,
             coverImagePath: nil,
             fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil,
             addedAt: Date()
         )
@@ -1076,7 +1076,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         DebugReaderRegistry.shared.reset()
         defer { DebugReaderRegistry.shared.reset() }
 
-        let key = try await CollectionTestHelper.insertBook(
+        let key = try await PersistenceTestHelper.insertBook(
             persistence: persistence,
             title: "No-seek",
             sha: String(repeating: "6", count: 64)
@@ -1529,11 +1529,11 @@ final class RealDebugBridgeContextTests: XCTestCase {
     @MainActor
     func test_snapshot_highlightCountReflectsLibrary() async throws {
         // Insert a book, then add highlights via the persistence API.
-        // CollectionTestHelper.insertBook defaults to .epub format, so the
+        // PersistenceTestHelper.insertBook defaults to .epub format, so the
         // matching Locator must use the same fingerprint shape.
         let sha = String(repeating: "c", count: 64)
-        let fp = CollectionTestHelper.makeFingerprint(sha: sha)
-        let key = try await CollectionTestHelper.insertBook(
+        let fp = PersistenceTestHelper.makeFingerprint(sha: sha)
+        let key = try await PersistenceTestHelper.insertBook(
             persistence: persistence,
             title: "With Highlights",
             sha: sha

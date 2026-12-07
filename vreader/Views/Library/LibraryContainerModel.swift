@@ -1,33 +1,3 @@
-// Purpose: Pure derivation layer for the feature #60 WI-9 Library
-// container re-skin. Holds the two view-state inputs the re-skinned
-// `LibraryView` toggles — the search query and the active collection
-// filter — and derives the filtered grid set, the "Continue reading"
-// rail set, the rail-visibility predicate, and the subtitle counts.
-//
-// Kept as a separate value type (not inline `@State` logic in the
-// view) so the derivations are unit-testable without a SwiftUI render
-// — the rule 47 WI-9 catalogue entry pins "view-model state preserved
-// across the re-skin".
-//
-// Key decisions:
-// - **Pure value type, no SwiftUI import.** Every member is a pure
-//   function of its inputs + the passed-in book list. The view owns
-//   the `@State` storage; this type only computes.
-// - **Search mirrors the design's client-side filter** — case-
-//   insensitive substring against title + author (`vreader-library.jsx`
-//   `LibraryScreen.filtered`). It does NOT search file content; the
-//   design's placeholder text says "content" but the JSX filter is
-//   title/author only, so this matches the actual designed behavior.
-// - **Collection filter delegates to `LibraryFilter.matches(_:)`** so
-//   bug #155's exact-string membership semantics stay in one place.
-// - **Search AND filter compose** — a book must satisfy both to appear.
-// - **Subtitle counts the whole library**, not the filtered subset —
-//   the design's `{BOOKS.length} books` is the unfiltered count.
-//
-// @coordinates-with: LibraryView.swift, LibraryFilter (CollectionSidebar.swift),
-//   LibraryBookItem.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
-
 import Foundation
 
 /// Pure derivation layer for the re-skinned Library container.
@@ -36,8 +6,6 @@ struct LibraryContainerModel: Equatable, Sendable {
     /// Raw search text as typed into the search bar. Trimmed before use.
     let searchQuery: String
 
-    /// Active collection / tag / series filter from `CollectionSidebar`.
-    let activeFilter: LibraryFilter
 
     /// Counts shown in the Library subtitle — `{total} books · {reading} reading`.
     struct SubtitleCounts: Equatable, Sendable {
@@ -56,28 +24,22 @@ struct LibraryContainerModel: Equatable, Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Whether the "Continue reading" rail should be shown. Per the
-    /// design (`vreader-library.jsx`: `filter === 'All' && !query`) the
-    /// rail appears only with the default `.allBooks` filter and no
-    /// active search query.
+    /// Show the Continue reading rail when the user is outside a search.
     var showsContinueReadingRail: Bool {
-        activeFilter == .allBooks && normalizedQuery == nil
+        normalizedQuery == nil
     }
 
     // MARK: - Filtering
 
-    /// Books visible in the main grid / list under the active filter
-    /// and search query. Filter and query compose with AND semantics.
+    /// Books visible in the main grid or list for the active search query.
     func matchingBooks(in books: [LibraryBookItem]) -> [LibraryBookItem] {
         books.filter { book in
-            activeFilter.matches(book) && matchesQuery(book)
+            matchesQuery(book)
         }
     }
 
     /// Books for the "Continue reading" rail — in-progress books that
-    /// also satisfy the active search query. (The rail is only mounted
-    /// under `.allBooks`, but applying the query here keeps the
-    /// derivation honest if a caller mounts it under other conditions.)
+    /// also satisfy the active search query.
     func continueReadingBooks(in books: [LibraryBookItem]) -> [LibraryBookItem] {
         books.filter { book in
             guard matchesQuery(book) else { return false }
@@ -87,8 +49,7 @@ struct LibraryContainerModel: Equatable, Sendable {
     }
 
     /// Subtitle counts over the WHOLE library — total books and the
-    /// number currently in progress. Independent of the active filter
-    /// / query, matching the design's unfiltered `BOOKS.length`.
+    /// number currently in progress, independent of the search query.
     func subtitleCounts(for books: [LibraryBookItem]) -> SubtitleCounts {
         let reading = books.reduce(into: 0) { count, book in
             if case .inProgress = book.readingProgressState { count += 1 }

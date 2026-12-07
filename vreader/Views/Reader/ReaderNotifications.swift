@@ -221,17 +221,6 @@ struct ReaderHighlightEditRequest: Sendable, Equatable {
     let token: UUID
 }
 
-// MARK: - Feature #101: live session-time mirror
-
-extension Notification.Name {
-    /// Feature #101: posted by `ReaderLifecycleHelper.updateTimeDisplays()`
-    /// (~once per minute) so `ReaderContainerView` can feed the Book details
-    /// "This session" row without reaching into host-private state.
-    /// Payload: `["fingerprintKey": String, "display": String]`.
-    static let readerSessionTimeDidChange =
-        Notification.Name("vreader.reader.sessionTimeDidChange")
-}
-
 /// Marks Contents row jumps on the shared locator notification.
 enum ReaderNavigationIntent {
     static let contentsKey = "fromContents"

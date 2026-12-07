@@ -19,31 +19,9 @@ struct LibraryBookItemTests {
         #expect(item.fingerprintKey == "epub:abc123:1024")
     }
 
-    @Test func formattedReadingTimeForNonZero() {
-        let item = LibraryBookItem.stub(totalReadingSeconds: 5400)
-        #expect(item.formattedReadingTime == "1h 30m read")
-    }
 
-    @Test func formattedReadingTimeNilForZero() {
-        let item = LibraryBookItem.stub(totalReadingSeconds: 0)
-        #expect(item.formattedReadingTime == nil)
-    }
 
-    @Test func formattedSpeedWithPages() {
-        let item = LibraryBookItem.stub(
-            totalReadingSeconds: 3600,
-            averagePagesPerHour: 25.3
-        )
-        #expect(item.formattedSpeed == "~25 pages/hr")
-    }
 
-    @Test func formattedSpeedNilUnder60s() {
-        let item = LibraryBookItem.stub(
-            totalReadingSeconds: 30,
-            averagePagesPerHour: 25.0
-        )
-        #expect(item.formattedSpeed == nil)
-    }
 
     @Test func formatBadgeUppercased() {
         let epub = LibraryBookItem.stub(format: "epub")
@@ -164,19 +142,13 @@ struct LibrarySortOrderTests {
     }
 
     @Test func allCasesContainsAllOrders() {
-        let cases = LibrarySortOrder.allCases
-        #expect(cases.count == 4)
-        #expect(cases.contains(.title))
-        #expect(cases.contains(.addedAt))
-        #expect(cases.contains(.lastReadAt))
-        #expect(cases.contains(.totalReadingTime))
+        #expect(LibrarySortOrder.allCases == [.title, .addedAt, .lastReadAt])
     }
 
     @Test func labelsAreHumanReadable() {
         #expect(LibrarySortOrder.title.label == "Title")
         #expect(LibrarySortOrder.addedAt.label == "Date Added")
         #expect(LibrarySortOrder.lastReadAt.label == "Last Read")
-        #expect(LibrarySortOrder.totalReadingTime.label == "Reading Time")
     }
 
     @Test func idIsRawValue() {

@@ -44,8 +44,8 @@ struct CoverLifecycleTests {
     // MARK: - Delete Book Removes Cover
 
     @Test func deleteBook_removesCoverFromStore() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         defer { cleanupCover(for: key) }
 
         // Save a cover for this book (using default app support directory)
@@ -61,8 +61,8 @@ struct CoverLifecycleTests {
     }
 
     @Test func deleteBook_noCrashWhenNoCoverExists() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
 
         // Verify no cover exists
         #expect(!CustomCoverStore.hasCover(for: key), "Precondition: no cover should exist")

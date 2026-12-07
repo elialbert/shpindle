@@ -1,3 +1,4 @@
+#if DEBUG
 // Purpose: DEBUG-only AVSpeechSynthesizer replacement for XCUITest
 // verification. Implements `SpeechSynthesizing` and fires synthetic
 // AVSpeechSynthesizerDelegate callbacks on a deterministic timeline so
@@ -38,8 +39,6 @@
 //
 // @coordinates-with: SpeechSynthesizing.swift, TTSService.swift,
 //   VReaderApp.swift (TestLaunchConfig.ttsTestMode)
-
-#if DEBUG
 
 import AVFoundation
 import Foundation

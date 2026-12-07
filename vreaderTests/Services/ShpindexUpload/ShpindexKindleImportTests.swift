@@ -199,32 +199,6 @@ struct ShpindexKindleImportTests {
         #expect(fixture.transport.uploadRequests.isEmpty)
     }
 
-    @Test(arguments: [
-        ("application/x-mobipocket-ebook", "mobi"),
-        ("application/vnd.amazon.ebook", "azw"),
-        ("application/vnd.amazon.mobi8-ebook", "azw3"),
-        ("application/x-mobi8-ebook", "azw3"),
-        ("Application/X-Mobipocket-Ebook", "mobi"),
-    ])
-    func opdsKindleMIMETypeReachesTheKindleRoute(mime: String, ext: String) async throws {
-        let link = OPDSLink(rel: nil, href: "https://example.test/download/123", type: mime, title: nil)
-        let importer = MockBookImporter()
-        let viewModel = LibraryViewModel(persistence: MockLibraryPersistence(), importer: importer)
-        var sent: [URL] = []
-        viewModel.importKindle = {
-            sent.append($0)
-            return ShpindexKindleImport.sentMessage
-        }
-        // The name `OPDSEntryView` saves the download under.
-        let downloaded = URL(fileURLWithPath: "/tmp/Title.\(link.downloadFileExtension)")
-
-        await viewModel.importFiles([downloaded])
-
-        #expect(link.downloadFileExtension == ext)
-        #expect(sent == [downloaded])
-        #expect(await importer.importedURLs.isEmpty)
-    }
-
     @Test func libraryImportShowsTheNoticeAndKeepsKindleFilesAwayFromTheImporter() async throws {
         let importer = MockBookImporter()
         let viewModel = LibraryViewModel(persistence: MockLibraryPersistence(), importer: importer)

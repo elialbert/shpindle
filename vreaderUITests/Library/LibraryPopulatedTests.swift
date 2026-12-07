@@ -50,8 +50,7 @@ final class LibraryPopulatedTests: XCTestCase {
     }
 
     /// Verifies the nav bar renders Settings, Search, Shpindex library, and More,
-    /// and omits the removed OPDS entry point.
-    func testNavBarControlsAndOmittedOPDS() {
+    func testNavBarControls() {
         XCTAssertTrue(
             app.buttons[AccessibilityID.settingsToolbarButton].waitForHittable(timeout: 5),
             "Settings button should be hittable"
@@ -68,13 +67,9 @@ final class LibraryPopulatedTests: XCTestCase {
         XCTAssertTrue(more.waitForHittable(timeout: 5), "More menu button should be hittable")
         XCTAssertEqual(more.label, "More")
 
-        XCTAssertFalse(
-            app.buttons[AccessibilityID.opdsCatalogsToolbarButton].exists,
-            "OPDS catalogs button should no longer exist in the library nav bar"
-        )
     }
 
-    /// Verifies the More menu exposes Import Books, List/Grid View, and Collections.
+    /// Verifies the More menu exposes Import Books and List/Grid View.
     func testMoreMenuExposesSecondaryActions() {
         openLibraryMoreMenu(in: app)
         XCTAssertTrue(
@@ -84,10 +79,6 @@ final class LibraryPopulatedTests: XCTestCase {
         XCTAssertTrue(
             libraryViewModeMenuButton(in: app).waitForHittable(timeout: 3),
             "List/Grid View toggle should be hittable inside More menu"
-        )
-        XCTAssertTrue(
-            libraryCollectionsMenuButton(in: app).waitForHittable(timeout: 3),
-            "Collections should be hittable inside More menu"
         )
     }
 

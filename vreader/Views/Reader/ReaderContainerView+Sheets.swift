@@ -168,35 +168,10 @@ extension ReaderContainerView {
                 // not in the same update (which can drop the panel).
                 exportAnnotationsAfterBookDetailsDismiss = true
                 showBookDetails = false
-            },
-            // Feature #101 WI-2b — the Reading time group's inputs: the
-            // persisted stats fetched at present-time + the live session
-            // display mirrored off the lifecycle helper's bus post.
-            readingTimeStats: bookDetailsReadingStats,
-            liveSessionDisplay: currentSessionDisplay
+            }
         )
     }
 
-    /// Feature #101 WI-2b: bundles the Reading time data wiring —
-    /// (a) mirrors `.readerSessionTimeDidChange` (posted ~1/min by the
-    /// lifecycle helper) into `currentSessionDisplay` when the payload is
-    /// keyed to THIS book; (b) fetches the per-book stats record +
-    /// earliest session date when Book details presents. One modifier so
-    /// `ReaderContainerView.body` gains a single chain link (it is near
-    /// the type-checker's expression-complexity ceiling).
-    var bookDetailsReadingTimeMirror: some ViewModifier {
-        BookDetailsReadingTimeMirror(
-            bookFingerprintKey: book.fingerprintKey,
-            persistence: persistenceActor,
-            showBookDetails: showBookDetails,
-            currentSessionDisplay: Binding(
-                get: { currentSessionDisplay },
-                set: { currentSessionDisplay = $0 }),
-            readingStats: Binding(
-                get: { bookDetailsReadingStats },
-                set: { bookDetailsReadingStats = $0 })
-        )
-    }
 
     // MARK: - Custom Chrome Overlay (bug #62 v3, Feature #60 WI-6b/WI-6c)
 
@@ -274,13 +249,6 @@ extension ReaderContainerView {
         case .toggleReadAloud:
             startTTS()
         case .presentBookDetails:
-            // Feature #101 WI-2b (Gate-4 r2): clear the previous present's
-            // Reading time rows BEFORE the flip so the sheet's first render
-            // is built from nil-cleared state — `.onChange(of:
-            // showBookDetails)` fires after the flip and is not guaranteed
-            // to precede that first render. The mirror's onChange then
-            // starts the fresh fetch.
-            bookDetailsReadingStats = nil
             showBookDetails = true
         case .presentShareSheet:
             showShareSheet = true

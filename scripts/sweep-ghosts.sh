@@ -15,12 +15,7 @@
 #   - `am instrument`             rule 52 Cause D — wedged Android instrumentation
 #   - `adb … logcat`              rule 49 — detached logcat side-channel capture
 #                                  (recurring; watchdogged by run-tests.sh)
-#   - `python … http.server`      rule 49 — detached verification HTTP server left
-#                                  by a round-trip harness (origin: two
-#                                  run-opds-roundtrip.sh servers orphaned ~10h via
-#                                  a subshell-pid trap, found 2026-06-23). No one
-#                                  runs a persistent http.server here, so any past
-#                                  the threshold is a leak.
+#   - `python … http.server`      rule 49 — detached verification HTTP server.
 #
 # NOT flagged: SWBBuildService (Xcode's resident build daemon — alive and
 # idle between builds by design), the Gradle daemon + a booted Android

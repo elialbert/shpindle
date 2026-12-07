@@ -1,15 +1,6 @@
-// Purpose: Lightweight value type for library display. Combines book metadata
-// with reading stats for cross-boundary transfer to the view layer.
-//
-// Key decisions:
-// - Sendable + Identifiable for safe use in SwiftUI views and across actors.
-// - id is fingerprintKey for stable list identity.
-// - Includes computed properties for formatted reading time and speed.
-// - Does not include full fingerprint (not needed for library display).
-
 import Foundation
 
-/// Lightweight value type combining Book metadata and ReadingStats for library display.
+/// Lightweight value type for book metadata for library display.
 struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     var id: String { fingerprintKey }
 
@@ -22,16 +13,10 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     let addedAt: Date
     let lastOpenedAt: Date?
     let isFavorite: Bool
-    let totalReadingSeconds: Int
     var lastReadAt: Date?
-    let averagePagesPerHour: Double?
-    let averageWordsPerMinute: Double?
     /// File-presence state. Anything but `.local` shows as missing its file.
     let fileState: BookFileState
-    /// Names of `BookCollection`s this book belongs to (feature #34).
-    /// Drives library filter (`LibraryFilter.collection(name).matches(_:)`)
-    /// when the user selects a collection in the sidebar. Bug #155.
-    let collectionNames: [String]
+    let tags: [String]
 
     /// Fractional reading progress in `[0, 1]`, or `nil` when the book
     /// has never been opened / no reading position is recorded yet.
@@ -45,11 +30,6 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     /// pagination. Drives the Book Details sheet's Pages row (feature #61).
     let totalPageCount: Int?
 
-    /// Explicit memberwise init with feature-#47 + bug-#155 defaults so
-    /// existing call sites that pre-date `fileState`/`collectionNames`
-    /// continue to compile; new call sites pass the persisted values through.
-    /// `progressFraction` and `totalPageCount` default to `nil` for the
-    /// same back-compat reason.
     init(
         fingerprintKey: String,
         title: String,
@@ -60,12 +40,9 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
         addedAt: Date,
         lastOpenedAt: Date?,
         isFavorite: Bool,
-        totalReadingSeconds: Int,
         lastReadAt: Date? = nil,
-        averagePagesPerHour: Double?,
-        averageWordsPerMinute: Double?,
         fileState: BookFileState = .local,
-        collectionNames: [String] = [],
+        tags: [String] = [],
         progressFraction: Double? = nil,
         totalPageCount: Int? = nil
     ) {
@@ -78,12 +55,9 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
         self.addedAt = addedAt
         self.lastOpenedAt = lastOpenedAt
         self.isFavorite = isFavorite
-        self.totalReadingSeconds = totalReadingSeconds
         self.lastReadAt = lastReadAt
-        self.averagePagesPerHour = averagePagesPerHour
-        self.averageWordsPerMinute = averageWordsPerMinute
         self.fileState = fileState
-        self.collectionNames = collectionNames
+        self.tags = tags
         self.progressFraction = progressFraction
         self.totalPageCount = totalPageCount
     }
@@ -132,20 +106,6 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     var canShare: Bool { isReadable }
 
     // MARK: - Computed Display Properties
-
-    /// Formatted reading time string, or nil if zero reading time.
-    var formattedReadingTime: String? {
-        ReadingTimeFormatter.formatReadingTime(totalSeconds: totalReadingSeconds)
-    }
-
-    /// Formatted speed string, or nil if insufficient data.
-    var formattedSpeed: String? {
-        ReadingTimeFormatter.formatSpeed(
-            averagePagesPerHour: averagePagesPerHour,
-            averageWordsPerMinute: averageWordsPerMinute,
-            totalReadingSeconds: totalReadingSeconds
-        )
-    }
 
     /// Uppercased format badge label (e.g. "EPUB", "PDF", "TXT").
     var formatBadge: String {

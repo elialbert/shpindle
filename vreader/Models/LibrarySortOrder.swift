@@ -5,7 +5,6 @@ enum LibrarySortOrder: String, Sendable, CaseIterable, Identifiable {
     case title
     case addedAt
     case lastReadAt
-    case totalReadingTime
 
     var id: String { rawValue }
 
@@ -15,7 +14,6 @@ enum LibrarySortOrder: String, Sendable, CaseIterable, Identifiable {
         case .title: return "Title"
         case .addedAt: return "Date Added"
         case .lastReadAt: return "Last Read"
-        case .totalReadingTime: return "Reading Time"
         }
     }
 }

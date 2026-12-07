@@ -40,6 +40,7 @@ struct VReaderApp: App {
     #endif
 
     init() {
+        Task.detached(priority: .utility) { LegacyWebDAVCleanup.run() }
         let resolvedConfig = AppConfiguration()
         self.appConfig = resolvedConfig
         FeatureFlags.shared.configure(environment: resolvedConfig.environment)
@@ -115,8 +116,7 @@ struct VReaderApp: App {
                 // Bug #152 (GH #426): clear UserDefaults state BEFORE
                 // any production view reads it. `--reset-preferences`
                 // is opt-in: tests that want a deterministic empty
-                // state (e.g. OPDS empty-state) pass it; tests that
-                // exercise saved-preference behavior leave it off.
+                // state pass it. Tests for saved preferences leave it off.
                 // Done synchronously on the calling thread because
                 // `removeObject(forKey:)` doesn't need the persistence
                 // actor and we want the wipe to happen before any
@@ -161,11 +161,6 @@ struct VReaderApp: App {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {
                         await TestSeeder.seedBooks(persistence: persistence)
-                    }
-                    // Feature #54 Phase D-1: independent of the book seed — seed a
-                    // deterministic global replacement rule for CU-free verification.
-                    if seedConfig.seedReplacementRule {
-                        await TestSeeder.seedReplacementRule(container: container)
                     }
                     semaphore.signal()
                 }
@@ -340,10 +335,6 @@ struct TestLaunchConfig: Sendable {
     /// EPUB so an XCUITest can drive a REAL cross-chapter scroll in the legacy #71
     /// continuous-stitch path. Implies a disk-backed store.
     let seedMultiChapterEPUB: Bool
-    /// Feature #54 Phase D-1: seed a deterministic global content-replacement
-    /// rule ("Chapter" → "Sektion") so EPUB replacement-rule application is
-    /// verifiable CU-free. Combine with a book seed (e.g. --seed-multi-chapter-epub).
-    let seedReplacementRule: Bool
     let seedCorruptDB: Bool
     /// `--uitesting-no-seed` — skip seeding, expect the previous launch's
     /// SwiftData store to remain. Used for terminate-then-relaunch tests
@@ -356,9 +347,7 @@ struct TestLaunchConfig: Sendable {
     /// #152 (GH #426): `--uitesting` only swaps the SwiftData store
     /// for in-memory, but UserDefaults survives across
     /// `XCUIApplication.launch()` cycles, so empty-state UI tests
-    /// flake based on residual OPDS / theme / AI-consent / etc.
-    /// state from prior simulator sessions. Opt-in so tests that
-    /// WANT to inherit prior preferences (rare) keep working.
+    /// can opt in to clearing preferences from prior simulator sessions.
     let seedResetPreferences: Bool
     /// `--reader-default-layout=<paged|scroll>` — pre-seed the EPUB layout
     /// preference into `UserDefaults` before any reader view inits its
@@ -421,7 +410,6 @@ struct TestLaunchConfig: Sendable {
             seedTwoBooks: args.contains("--seed-two-books"),
             seedEPUBFixture: args.contains("--seed-epub-fixture"),
             seedMultiChapterEPUB: args.contains("--seed-multi-chapter-epub"),
-            seedReplacementRule: args.contains("--seed-replacement-rule"),
             seedCorruptDB: args.contains("--seed-corrupt-db"),
             seedKeepExisting: args.contains("--uitesting-no-seed"),
             seedResetPreferences: args.contains("--reset-preferences"),
@@ -441,7 +429,6 @@ struct TestLaunchConfig: Sendable {
         seedTwoBooks: false,
         seedEPUBFixture: false,
         seedMultiChapterEPUB: false,
-        seedReplacementRule: false,
         seedCorruptDB: false,
         seedKeepExisting: false,
         seedResetPreferences: false,

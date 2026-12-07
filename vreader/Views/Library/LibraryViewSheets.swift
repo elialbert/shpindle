@@ -1,27 +1,7 @@
-// Purpose: Feature #60 WI-9 — the sheet / alert / importer modifier
-// chain for the re-skinned `LibraryView`. Extracted into a dedicated
-// `ViewModifier` because applying all of these inline pushes the
-// `LibraryView` body past the Swift type-checker's complexity ceiling.
-//
-// Behavior is preserved verbatim from the pre-#60 `LibraryView`: the
-// delete-confirmation alert, the error alert, the Info / Share /
-// Settings / AI-chat / OPDS-catalog / collections sheets,
-// the `.fileImporter`, the custom-cover picker (feature #61 WI-2 — now
-// driven by `CoverPickCoordinator` via `.coverPicker`), and the
-// OPDS-download notification observer that re-imports a downloaded
-// catalog book.
-//
-// @coordinates-with: LibraryView.swift, LibraryViewModel.swift,
-//   BookInfoSheet.swift, ShareSheet.swift,
-//   SettingsView.swift, AIChatView.swift, OPDSCatalogListView.swift,
-//   CollectionSidebar.swift, CoverPickCoordinator.swift
-
 import SwiftUI
 
 /// The sheet / alert / importer chain for the re-skinned `LibraryView`.
 struct LibraryViewSheets: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.modelContext) private var modelContext
 
     let viewModel: LibraryViewModel
 
@@ -30,11 +10,6 @@ struct LibraryViewSheets: ViewModifier {
     @Binding var bookToShare: LibraryBookItem?
     @Binding var isShowingImporter: Bool
     @Binding var isShowingSettings: Bool
-    @Binding var isShowingCollections: Bool
-    @Binding var activeFilter: LibraryFilter
-    @Binding var collectionRecords: [CollectionRecord]
-    @Binding var allTags: [String]
-    @Binding var allSeries: [String]
     /// Coordinates the custom-cover PhotosPicker flow (feature #61 WI-2).
     let coverPickCoordinator: CoverPickCoordinator
 
@@ -53,14 +28,6 @@ struct LibraryViewSheets: ViewModifier {
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
-            .sheet(isPresented: $isShowingCollections) {
-                collectionsSheet
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .opdsBookDownloaded)) { notification in
-                if let url = notification.userInfo?["url"] as? URL {
-                    Task { await viewModel.importFiles([url]) }
-                }
-            }
             .fileImporter(
                 isPresented: $isShowingImporter,
                 allowedContentTypes: LibraryView.importableTypes,
@@ -76,33 +43,6 @@ struct LibraryViewSheets: ViewModifier {
             .coverPicker(coverPickCoordinator)
     }
 
-    // MARK: - Sheets
-
-    private var collectionsSheet: some View {
-        CollectionSidebar(
-            activeFilter: $activeFilter,
-            collections: collectionRecords,
-            allTags: allTags,
-            allSeries: allSeries,
-            onCreateCollection: { name in
-                let persistence = PersistenceActor(modelContainer: modelContext.container)
-                _ = try? await persistence.createCollection(name: name)
-                collectionRecords = (try? await persistence.fetchAllCollections()) ?? []
-            },
-            onDeleteCollection: { name in
-                // Bug #129: propagate the throw so CollectionSidebar can
-                // surface failures via its existing alert path. Refresh
-                // the records list either way (success or failure).
-                let persistence = PersistenceActor(modelContainer: modelContext.container)
-                defer {
-                    Task { @MainActor in
-                        collectionRecords = (try? await persistence.fetchAllCollections()) ?? []
-                    }
-                }
-                try await persistence.deleteCollection(name: name)
-            }
-        )
-    }
 }
 
 /// The delete-confirmation + error alerts — split into its own

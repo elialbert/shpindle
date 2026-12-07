@@ -6,7 +6,7 @@
 // - Uses PersistenceActor.insertBook() for proper SwiftData integration.
 // - Fixture fingerprints use deterministic SHA-256 hashes (not real file hashes).
 // - File URLs use placeholder paths since readers are placeholders anyway.
-// - Covers all 4 formats plus edge cases (long title, nil author, CJK, zero reading time).
+// - Covers all 4 formats plus edge cases (long title, nil author, CJK).
 //
 // @coordinates-with: VReaderApp.swift, PersistenceActor.swift, BookRecord.swift
 
@@ -18,27 +18,6 @@ import SwiftData
 /// Creates fixture book entries for UI testing.
 enum TestSeeder {
 
-    /// Feature #54 Phase D-1: seeds one deterministic GLOBAL content-replacement
-    /// rule ("Chapter" → "Sektion") so EPUB replacement-rule application is
-    /// verifiable CU-free (`--seed-replacement-rule`). Idempotent — skips if a
-    /// rule with the same pattern already exists.
-    static func seedReplacementRule(container: ModelContainer) async {
-        let ctx = ModelContext(container)
-        let pattern = "Chapter"
-        let existing = (try? ctx.fetch(FetchDescriptor<ContentReplacementRule>(
-            predicate: #Predicate { $0.pattern == pattern }
-        ))) ?? []
-        guard existing.isEmpty else { return }
-        ctx.insert(ContentReplacementRule(
-            pattern: pattern,
-            replacement: "Sektion",
-            scopeKey: "",
-            enabled: true,
-            order: 0,
-            label: "Phase D-1 verification rule"
-        ))
-        try? ctx.save()
-    }
 
     /// Seeds the database with fixture books for UI test scenarios.
     ///
@@ -260,14 +239,8 @@ enum TestSeeder {
         "readerUseCustomBackground",
         "readerBackgroundOpacity",
         "readerEPUBLayout",
-        "readerAutoPageTurn",
-        "readerAutoPageTurnInterval",
         "readerChineseConversion",
         "readerTapZoneConfig",
-        // OPDS
-        "opds.savedCatalogs",
-        // HTTP TTS
-        "httpTTSConfig",
     ]
 
     /// Removes every key in `knownPreferenceKeys` from the supplied
@@ -352,7 +325,7 @@ enum TestSeeder {
                 date: baseDate.addingTimeInterval(increment * 5)
             ),
 
-            // Edge case: zero reading time (unread book)
+            // Edge case: unread book
             makeRecord(
                 format: .epub,
                 sha256Suffix: "00dead01",

@@ -72,7 +72,6 @@ final class BookImporter: BookImporting, Sendable {
         self.extractors = extractors ?? [
             .epub: EPUBMetadataExtractor(),
             .pdf: PDFMetadataExtractor(),
-            .azw3: KindleMetadataExtractor(),
         ]
     }
 
@@ -121,8 +120,7 @@ final class BookImporter: BookImporting, Sendable {
         // Step 1: Validate format
         let format = try resolveFormat(fileURL: fileURL)
         // Kindle files are only read after Shpindex converts them (task 0033).
-        // `.restore` stays exempt; nothing in the app produces it now.
-        if format == .azw3, source != .restore {
+        if format == .azw3 {
             throw ImportError.kindleNeedsShpindex
         }
 

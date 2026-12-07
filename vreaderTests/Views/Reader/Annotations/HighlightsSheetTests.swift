@@ -57,7 +57,7 @@ struct HighlightsSheetTests {
     private func seedMixed() async throws -> (key: String, container: ModelContainer) {
         let container = inMemoryContainer()
         let persistence = PersistenceActor(modelContainer: container)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
         // 2 highlights — one carries a note.
         _ = try await persistence.addHighlight(
@@ -260,7 +260,7 @@ struct HighlightsSheetTests {
     func buildsWithLargeSet() async throws {
         let container = inMemoryContainer()
         let persistence = PersistenceActor(modelContainer: container)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
         for i in 0..<200 {
             _ = try await persistence.addHighlight(
@@ -290,7 +290,7 @@ struct HighlightsSheetTests {
         // assert the imported records actually landed in persistence.
         let container = inMemoryContainer()
         let persistence = PersistenceActor(modelContainer: container)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
 
         // A valid annotation export payload — one highlight, one note.
@@ -342,7 +342,7 @@ struct HighlightsSheetTests {
     func buildsWithCJKContent() async throws {
         let container = inMemoryContainer()
         let persistence = PersistenceActor(modelContainer: container)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
         _ = try await persistence.addHighlight(
             locator: LocatorFactory.epub(fingerprint: fp, href: "ch0.xhtml", progression: 0.1)!,

@@ -1,5 +1,5 @@
 // Purpose: Extension adding LibraryPersisting conformance to PersistenceActor.
-// Provides library-specific queries: fetch all books with stats, delete book.
+// Provides library-specific queries: fetch all books, delete book.
 // On delete, also removes the custom cover file (if any) via CustomCoverStore.
 //
 // @coordinates-with: PersistenceActor.swift, LibraryPersisting.swift, LibraryBookItem.swift,
@@ -11,25 +11,14 @@ import SwiftData
 
 extension PersistenceActor: LibraryPersisting {
 
-    /// Fetches all books with their associated reading stats for library display.
+    /// Fetches all books for library display.
     func fetchAllLibraryBooks() async throws -> [LibraryBookItem] {
         let context = ModelContext(modelContainer)
 
         let bookDescriptor = FetchDescriptor<Book>()
         let books = try context.fetch(bookDescriptor)
 
-        // Fetch all reading stats in one query for efficiency.
-        // If duplicates exist (data integrity issue), keep the first entry
-        // for deterministic results.
-        let statsDescriptor = FetchDescriptor<ReadingStats>()
-        let allStats = try context.fetch(statsDescriptor)
-        var statsByKey: [String: ReadingStats] = [:]
-        for stat in allStats where statsByKey[stat.bookFingerprintKey] == nil {
-            statsByKey[stat.bookFingerprintKey] = stat
-        }
-
         return books.map { book in
-            let stats = statsByKey[book.fingerprintKey]
             return LibraryBookItem(
                 fingerprintKey: book.fingerprintKey,
                 title: book.title,
@@ -40,12 +29,9 @@ extension PersistenceActor: LibraryPersisting {
                 addedAt: book.addedAt,
                 lastOpenedAt: book.lastOpenedAt,
                 isFavorite: book.isFavorite,
-                totalReadingSeconds: stats?.totalReadingSeconds ?? 0,
-                lastReadAt: stats?.lastReadAt,
-                averagePagesPerHour: stats?.averagePagesPerHour,
-                averageWordsPerMinute: stats?.averageWordsPerMinute,
+                lastReadAt: book.lastOpenedAt,
                 fileState: BookFileState(rawValue: book.fileState) ?? .local,
-                collectionNames: book.bookCollections.map { $0.name },
+                tags: book.tags,
                 progressFraction: book.readingPosition?.locator.totalProgression,
                 totalPageCount: book.totalPageCount
             )

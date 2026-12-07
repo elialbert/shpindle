@@ -440,7 +440,7 @@ struct ShpindexLibraryTests {
     private func localItem(key: String) -> LibraryBookItem {
         .init(fingerprintKey: key, title: "Existing", author: nil, coverImagePath: nil,
               format: "epub", fileByteCount: 3, addedAt: Date(), lastOpenedAt: nil,
-              isFavorite: false, totalReadingSeconds: 0, averagePagesPerHour: nil, averageWordsPerMinute: nil)
+              isFavorite: false)
     }
 
     private static func book() throws -> ShpindexLibraryBook {

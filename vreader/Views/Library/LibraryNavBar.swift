@@ -6,9 +6,6 @@
 //
 //   [Settings]            [Search?] [Shpindex library] [More …]
 //
-// Cut-feature nav items (OPDS catalogs) are omitted here without
-// deleting their underlying features. Less-frequent
-// library actions (Import Books, List/Grid toggle, Collections) live in
 // the trailing "…" menu.
 //
 // @coordinates-with: LibraryView.swift, LibraryCardTokens.swift,
@@ -34,7 +31,6 @@ struct LibraryNavBar: View {
     let onSearchToggle: () -> Void
     let onShpindexLibrary: () -> Void
     let onViewModeToggle: () -> Void
-    let onCollections: () -> Void
     let onImport: () -> Void
 
     var body: some View {
@@ -85,11 +81,6 @@ struct LibraryNavBar: View {
                 )
             }
             .accessibilityIdentifier("viewModeToggle")
-
-            Button(action: onCollections) {
-                Label("Collections", systemImage: "folder")
-            }
-            .accessibilityIdentifier("collectionsToolbarButton")
         } label: {
             LibraryPillLabel(systemImage: "ellipsis")
         }

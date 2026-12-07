@@ -35,7 +35,7 @@ struct BookDetailsRouteTests {
         coverImagePath: String? = "covers/sample.jpg",
         format: String = "epub",
         fileByteCount: Int64 = 204_800,
-        collectionNames: [String] = ["Fiction"],
+        tags: [String] = ["Fiction"],
         totalPageCount: Int? = 312
     ) -> LibraryBookItem {
         LibraryBookItem(
@@ -49,10 +49,7 @@ struct BookDetailsRouteTests {
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: 0,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
-            collectionNames: collectionNames,
+            tags: tags,
             totalPageCount: totalPageCount
         )
     }

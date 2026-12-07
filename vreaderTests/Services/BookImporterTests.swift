@@ -68,18 +68,6 @@ struct BookImporterTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.path).isEmpty)
     }
 
-    @Test("restore still brings back a Kindle row, so old backups lose nothing")
-    func kindleRestoreStillAccepted() async throws {
-        let file = try makeTempKindleFile()
-        defer { try? FileManager.default.removeItem(at: file) }
-        let (importer, mock, sandbox) = try await makeImporter()
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let result = try await importer.importFile(at: file, source: .restore)
-        #expect(result.fingerprint.format == .azw3)
-        #expect(await mock.book(forKey: result.fingerprintKey) != nil)
-    }
-
     @Test("non-Kindle import → sourceCanonicalKey nil")
     func nonKindleImportLeavesSourceCanonicalKeyNil() async throws {
         let pdf = try makeTempPdfFile()
@@ -290,7 +278,7 @@ struct BookImporterTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let sandbox = try makeSandboxDir()
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         let importer = BookImporter(persistence: persistence, sandboxBooksDirectory: sandbox)
 
         let first = try await importer.importFile(at: file, source: .filesApp)
@@ -327,7 +315,7 @@ struct BookImporterTests {
         let originalTitle = "Hamlet"
         let result = try await importer.importFile(
             at: fileURL,
-            source: .restore,
+            source: .filesApp,
             titleOverride: originalTitle
         )
         #expect(result.title == originalTitle)
@@ -346,7 +334,7 @@ struct BookImporterTests {
 
         let result = try await importer.importFile(
             at: fileURL,
-            source: .restore,
+            source: .filesApp,
             titleOverride: nil
         )
         // Filename-derived (e.g. "test_<uuid>") — extractor wins when no override.
@@ -366,7 +354,7 @@ struct BookImporterTests {
         let extractedFilename = fileURL.deletingPathExtension().lastPathComponent
         let resultEmpty = try await importer.importFile(
             at: fileURL,
-            source: .restore,
+            source: .filesApp,
             titleOverride: ""
         )
         #expect(resultEmpty.title == extractedFilename)
@@ -376,7 +364,7 @@ struct BookImporterTests {
         defer { try? FileManager.default.removeItem(at: fileURL2) }
         let resultWhitespace = try await importer.importFile(
             at: fileURL2,
-            source: .restore,
+            source: .filesApp,
             titleOverride: "   \t\n  "
         )
         #expect(resultWhitespace.title == fileURL2.deletingPathExtension().lastPathComponent)
@@ -399,7 +387,7 @@ struct BookImporterTests {
         let expectedCap = String(repeating: "A", count: 255)
         let result = try await importer.importFile(
             at: fileURL,
-            source: .restore,
+            source: .filesApp,
             titleOverride: overlong
         )
         #expect(result.title == expectedCap)
@@ -419,7 +407,7 @@ struct BookImporterTests {
 
         let result = try await importer.importFile(
             at: fileURL,
-            source: .restore,
+            source: .filesApp,
             titleOverride: "   Pride and Prejudice   "
         )
         #expect(result.title == "Pride and Prejudice")
@@ -444,7 +432,7 @@ struct BookImporterTests {
         let manifestTitle = "From-Manifest Title"
         let second = try await importer.importFile(
             at: fileURL,
-            source: .restore,
+            source: .filesApp,
             titleOverride: manifestTitle
         )
         #expect(second.isDuplicate == true)

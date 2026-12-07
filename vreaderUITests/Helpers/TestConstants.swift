@@ -121,52 +121,17 @@ enum AccessibilityID {
     static let annotationEditSave = "annotationEditSave"
 
     // MARK: - Library toolbar
-    static let collectionsToolbarButton = "collectionsToolbarButton"
     static let settingsToolbarButton = "settingsToolbarButton"
     static let librarySearchToggleButton = "librarySearchToggleButton"
     static let shpindexLibraryButton = "shpindexLibraryButton"
     static let libraryMoreMenuButton = "libraryMoreMenuButton"
     static let importBooksToolbarButton = "importBooksToolbarButton"
-    static let opdsCatalogsToolbarButton = "opdsCatalogsToolbarButton"
-
-    // MARK: - Collections sidebar
-    static let filterAllBooks = "filterAllBooks"
-    static let newCollectionButton = "newCollectionButton"
-    static let newCollectionTextField = "newCollectionTextField"
-    static let addCollectionButton = "addCollectionButton"
-    static let filterDoneButton = "filterDoneButton"
-
-    // MARK: - Book context menu — Add to Collection (Bug #210 / GH #809)
-    /// The "Add to Collection" submenu in the book card long-press
-    /// context menu. Bug #210: feature #60's library re-skin added a
-    /// "Collections" toolbar button and per-collection filter chips, so
-    /// the prior `label CONTAINS 'Collection'` query was ambiguous.
-    static let addToCollectionMenu = "addToCollectionMenu"
-
-    /// A single collection button inside the "Add to Collection"
-    /// submenu. Format: "addToCollectionMenuItem_{collectionName}".
-    static func addToCollectionMenuItem(_ collectionName: String) -> String {
-        "addToCollectionMenuItem_\(collectionName)"
-    }
-
-    /// A collection's filter row in the collections sidebar. Format:
-    /// "collectionFilterRow_{collectionName}". Bug #210: distinct from
-    /// the library filter chip `libraryFilterChip_{name}`, which the
-    /// re-skin's `LibraryFilterChips` row also renders per collection.
-    static func collectionFilterRow(_ collectionName: String) -> String {
-        "collectionFilterRow_\(collectionName)"
-    }
 
     // MARK: - Global settings
     static let settingsView = "settingsView"
     static let settingsDoneButton = "settingsDoneButton"
-    static let settingsReplacementRules = "settingsReplacementRules"
-
-    // MARK: - Replacement rules
-    static let replacementRulesAddButton = "replacementRulesAddButton"
 
     // MARK: - Reader settings panel
-
 
     // MARK: - EPUB reader
     static let epubReaderContainer = "epubReaderContainer"
@@ -187,17 +152,7 @@ enum AccessibilityID {
     // import button is rendered).
     static let annotationsExportButton = "annotationsExportButton"
 
-    // MARK: - OPDS
-    static let opdsEmptyState = "opdsEmptyState"
-    static let opdsCatalogList = "opdsCatalogList"
-    static let opdsAddCatalog = "opdsAddCatalog"
-    static let opdsCatalogNameField = "opdsCatalogNameField"
-    static let opdsCatalogURLField = "opdsCatalogURLField"
-    static let opdsCatalogSaveButton = "opdsCatalogSaveButton"
-
     // MARK: - PDF Overlay
-    static let pdfSessionTime = "pdfSessionTime"
-    static let pdfPagesPerHour = "pdfPagesPerHour"
     static let pdfView = "pdfView"
 
     // MARK: - Search Result Row

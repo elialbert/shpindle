@@ -105,117 +105,6 @@ enum ZIPWriter {
         return archive
     }
 
-    // MARK: - Extraction Helpers
-
-    /// Lists all entry names in a ZIP archive.
-    ///
-    /// - Parameter data: Raw ZIP archive data.
-    /// - Returns: Array of entry name strings.
-    /// - Throws: If the archive is malformed.
-    static func listEntryNames(in data: Data) throws -> [String] {
-        let entries = try parseEntries(data)
-        return entries.map(\.name)
-    }
-
-    /// Extracts a single entry's data from a ZIP archive.
-    ///
-    /// - Parameters:
-    ///   - name: The entry name to extract.
-    ///   - data: Raw ZIP archive data.
-    /// - Returns: The uncompressed entry data.
-    /// - Throws: If the entry is not found or archive is malformed.
-    static func extractEntry(named name: String, from data: Data) throws -> Data {
-        let entries = try parseEntries(data)
-        guard let entry = entries.first(where: { $0.name == name }) else {
-            throw ZIPWriterError.entryNotFound(name)
-        }
-        let start = entry.dataOffset
-        let end = start + entry.dataSize
-        guard end <= data.count else {
-            throw ZIPWriterError.corruptArchive
-        }
-        return Data(data[start..<end])
-    }
-
-    // MARK: - Private Parsing
-
-    /// Parsed entry info for extraction.
-    private struct ParsedEntry {
-        let name: String
-        let dataOffset: Int
-        let dataSize: Int
-    }
-
-    /// Parses central directory to find entries and their data offsets.
-    private static func parseEntries(_ data: Data) throws -> [ParsedEntry] {
-        guard let eocdOffset = findEOCD(in: data) else {
-            throw ZIPWriterError.corruptArchive
-        }
-
-        let cdOffset = Int(readUInt32LE(data, at: eocdOffset + 16))
-        let entryCount = Int(readUInt16LE(data, at: eocdOffset + 10))
-        var entries: [ParsedEntry] = []
-        var offset = cdOffset
-
-        for _ in 0..<entryCount {
-            guard offset + 46 <= data.count,
-                  readUInt32LE(data, at: offset) == 0x02014b50 else {
-                throw ZIPWriterError.corruptArchive
-            }
-
-            let fileSize = Int(readUInt32LE(data, at: offset + 20))
-            let nameLength = Int(readUInt16LE(data, at: offset + 28))
-            let extraLength = Int(readUInt16LE(data, at: offset + 30))
-            let commentLength = Int(readUInt16LE(data, at: offset + 32))
-            let localHeaderOffset = Int(readUInt32LE(data, at: offset + 42))
-
-            let nameStart = offset + 46
-            guard nameStart + nameLength <= data.count else {
-                throw ZIPWriterError.corruptArchive
-            }
-            let nameData = data[nameStart..<(nameStart + nameLength)]
-            guard let name = String(data: Data(nameData), encoding: .utf8) else {
-                throw ZIPWriterError.corruptArchive
-            }
-
-            // Parse local file header to get data offset
-            guard localHeaderOffset + 30 <= data.count,
-                  readUInt32LE(data, at: localHeaderOffset) == 0x04034b50 else {
-                throw ZIPWriterError.corruptArchive
-            }
-            let localNameLen = Int(readUInt16LE(data, at: localHeaderOffset + 26))
-            let localExtraLen = Int(readUInt16LE(data, at: localHeaderOffset + 28))
-            let dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen
-
-            entries.append(ParsedEntry(
-                name: name,
-                dataOffset: dataOffset,
-                dataSize: fileSize
-            ))
-
-            offset += 46 + nameLength + extraLength + commentLength
-        }
-
-        return entries
-    }
-
-    /// Finds the End of Central Directory record.
-    private static func findEOCD(in data: Data) -> Int? {
-        guard data.count >= 22 else { return nil }
-        let maxSearch = min(data.count, 65536 + 22)
-        let start = max(0, data.count - maxSearch)
-        for i in stride(from: data.count - 22, through: start, by: -1) {
-            if data[i] == 0x50 && data[i + 1] == 0x4B
-                && data[i + 2] == 0x05 && data[i + 3] == 0x06 {
-                return i
-            }
-        }
-        return nil
-    }
-
-    // MARK: - CRC32
-
-    /// Computes CRC32 checksum using zlib.
     private static func crc32Checksum(_ data: Data) -> UInt32 {
         data.withUnsafeBytes { buffer -> UInt32 in
             guard let baseAddress = buffer.baseAddress else { return 0 }
@@ -247,26 +136,12 @@ enum ZIPWriter {
         return table
     }()
 
-    // MARK: - Binary Helpers
-
-    private static func readUInt16LE(_ data: Data, at offset: Int) -> UInt16 {
-        UInt16(data[offset]) | UInt16(data[offset + 1]) << 8
-    }
-
-    private static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
-        UInt32(data[offset])
-        | UInt32(data[offset + 1]) << 8
-        | UInt32(data[offset + 2]) << 16
-        | UInt32(data[offset + 3]) << 24
-    }
 }
 
 // MARK: - ZIPWriterError
 
 enum ZIPWriterError: Error, Sendable {
     case invalidEntryName(String)
-    case entryNotFound(String)
-    case corruptArchive
 }
 
 // MARK: - Data Helpers

@@ -48,7 +48,7 @@ struct BookDetailsViewModel {
         self.fingerprintFull = book.fingerprintKey
         self.fingerprintDisplay = Self.truncateFingerprint(book.fingerprintKey)
         self.locationDisplay = "ImportedBooks/\(book.resolvedFileURL.lastPathComponent)"
-        self.tags = book.collectionNames
+        self.tags = book.tags
         self.isLongTitle = book.title.count > Self.longTitleThreshold
         self.hasCover = book.coverImagePath != nil
     }

@@ -59,7 +59,7 @@ final class TTSService: NSObject {
     /// NOT clear state (the outgoing utterance's cancel when `startSpeaking`
     /// stops a currently-active utterance before starting a new one). A
     /// `didCancel` with no pending restart is a TERMINAL cancel — an external
-    /// stop or a synthesizer FAILURE (e.g. the cloud `HTTPSpeechSynthesizer`
+    /// stop or a synthesizer FAILURE (e.g. the synthesizer
     /// surfacing a network error, feature #72 WI-5) — and must return the state
     /// machine to idle. The previous `state == .speaking` heuristic could not
     /// tell these apart, so a mid-speech cloud-TTS failure wedged the bar in
@@ -82,30 +82,19 @@ final class TTSService: NSObject {
 
         // Feature #72 WI-0: wire the delegate generically via the protocol's
         // `delegateTarget` — works for ANY `SpeechSynthesizing` (on-device,
-        // XCUITest mock, and the forthcoming HTTPSpeechSynthesizer adapter)
+        // XCUITest mock, and other injected synthesizers)
         // without type-casing. Previously only `SystemSpeechSynthesizer` /
         // `XCUITestMockSpeechSynthesizer` were special-cased, so a new adapter
         // would silently receive no callbacks.
         synthesizer.delegateTarget = self
     }
 
-    /// Default synthesizer picker. Returns the XCUITest mock when the
-    /// DEBUG-only override is active; otherwise the HTTP cloud-TTS adapter when
-    /// a valid `HTTPTTSConfig` is configured (Feature #72); otherwise the
-    /// on-device synthesizer. `configStore` is injectable for tests.
-    @MainActor
-    static func defaultSynthesizer(
-        configStore: HTTPTTSConfigStore = HTTPTTSConfigStore()
-    ) -> SpeechSynthesizing {
+    static func defaultSynthesizer() -> SpeechSynthesizing {
         #if DEBUG
         if TTSTestOverride.useMockSynthesizer {
             return XCUITestMockSpeechSynthesizer()
         }
         #endif
-        // Feature #72: a configured + valid cloud provider takes over read-aloud.
-        if let config = configStore.loadValidConfig() {
-            return HTTPSpeechSynthesizer(config: config)
-        }
         return SystemSpeechSynthesizer()
     }
 
@@ -270,7 +259,7 @@ extension TTSService: AVSpeechSynthesizerDelegate {
             // state. Those are counted in `pendingRestartCancels`; consume one
             // and ignore. A didCancel with NO pending restart is terminal — an
             // external stop (state already .idle, harmless) or a synthesizer
-            // FAILURE mid-speech (cloud HTTPSpeechSynthesizer surfacing an error,
+            // FAILURE mid-speech (synthesizer surfacing an error,
             // feature #72 WI-5) — so return the state machine to idle rather than
             // leaving the control bar wedged in .speaking with no audio.
             if self.pendingRestartCancels > 0 {

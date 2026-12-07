@@ -254,11 +254,3 @@ struct PDFMetadataExtractor: MetadataExtractor {
         .fromFilename(fileURL)
     }
 }
-
-/// Only `.restore` imports get past the Kindle gate (task 0033), so this just
-/// derives the title from the filename.
-struct KindleMetadataExtractor: MetadataExtractor {
-    func extractMetadata(from fileURL: URL) async throws -> BookMetadata {
-        .fromFilename(fileURL)
-    }
-}

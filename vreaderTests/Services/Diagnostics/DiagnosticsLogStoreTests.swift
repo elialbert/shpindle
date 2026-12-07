@@ -54,20 +54,6 @@ struct DiagnosticsLogStoreTests {
         #expect(store.hasLoaded)
     }
 
-    @Test func filterByLevelAndCategory() async {
-        let src = MockDiagnosticsSource(entries: [
-            entry(.info, "Library", "a"),
-            entry(.error, "Library", "b"),
-            entry(.error, "Persistence", "c"),
-        ])
-        let store = DiagnosticsLogStore(source: src)
-        await store.load()
-        #expect(store.filtered(level: .error).count == 2)
-        #expect(store.filtered(category: "Library").count == 2)
-        #expect(store.filtered(level: .error, category: "Library").count == 1)
-        #expect(store.filtered().count == 3)              // nil = any
-        #expect(Set(store.categories) == ["Library", "Persistence"])
-    }
 
     @Test func exportRedactsSecretsInEveryMessage() async {
         let src = MockDiagnosticsSource(entries: [
