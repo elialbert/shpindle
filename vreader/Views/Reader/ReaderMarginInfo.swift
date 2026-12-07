@@ -34,6 +34,15 @@ extension ReaderMarginInfo {
     /// Reading margin above the bottom safe area; holds the readout label.
     static let pageBottomMargin: CGFloat = labelHeight + labelGap
 
+    @MainActor
+    static func dismissTapStrip(onTap: @escaping () -> Void) -> some View {
+        Color.clear
+            .frame(height: pageBottomMargin)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+            .accessibilityHidden(true)
+    }
+
     /// Distance from the screen top to the page. Independent of the reader
     /// chrome, which is drawn over the page (task 0042).
     static func pageTopInset(safeTop: CGFloat) -> CGFloat {

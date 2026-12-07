@@ -1,7 +1,7 @@
 ---
 id: 0046
 title: Tap an image to open a zoomable viewer
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: —
 branch: task/0046-image-viewer
 ---

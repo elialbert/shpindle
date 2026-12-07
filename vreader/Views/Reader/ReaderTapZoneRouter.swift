@@ -127,13 +127,24 @@ enum ReaderTapZoneRouter {
         layout: EPUBLayoutPreference?,
         config: TapZoneConfig = .default
     ) {
+        dispatch(action(x: x, totalWidth: totalWidth, layout: layout, config: config))
+    }
+
+    @MainActor
+    static func dismissVisibleChrome(isDrawModeActive: Bool, isChromeVisible: Bool) -> Bool {
+        guard InkDrawModeGestureGate.allowsOverlayDismiss(
+            isDrawModeActive: isDrawModeActive, isChromeVisible: isChromeVisible
+        ) else { return false }
+        dispatch(.toggleChrome)
+        return true
+    }
+
+    @MainActor
+    static func dispatch(_ resolved: TapAction) {
         // Bug #338 (Codex round-2): a tap while the selection popover is up —
         // or within the one-shot grace after its dismissal — is the popover's
         // dismissal gesture, not reader navigation. Swallow it.
         guard !isSuppressed() else { return }
-        let resolved = action(
-            x: x, totalWidth: totalWidth, layout: layout, config: config
-        )
         switch resolved {
         case .previousPage:
             NotificationCenter.default.post(name: .readerPreviousPage, object: nil)

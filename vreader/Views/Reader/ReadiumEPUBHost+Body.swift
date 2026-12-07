@@ -204,6 +204,7 @@ extension ReadiumEPUBHost {
             selectionAccentCSS: settingsStore.theme.selectionCSSColors.accent,
             selectionTextCSS: settingsStore.theme.selectionCSSColors.text,
             selectionTintColor: settingsStore.theme.accentColor,
+            isChromeVisible: isChromeVisible,
             isDrawModeActive: isDrawModeActive,
             inkLayer: inkLayer
         )

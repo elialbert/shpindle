@@ -53,8 +53,16 @@ enum TestSeeder {
 
     private static func insertMiniEPUB(persistence: PersistenceActor) async {
 
-        let linkHistory = ProcessInfo.processInfo.arguments.contains("--link-history-fixture")
-        let resourceName = linkHistory ? "link-history" : "mini-epub3"
+        let arguments = ProcessInfo.processInfo.arguments
+        let fixture: (resourceName: String, title: String)
+        if arguments.contains("--image-viewer-fixture") {
+            fixture = ("image-viewer", "Image Viewer Fixture")
+        } else if arguments.contains("--link-history-fixture") {
+            fixture = ("link-history", "Link History Fixture")
+        } else {
+            fixture = ("mini-epub3", "Mini EPUB Fixture")
+        }
+        let resourceName = fixture.resourceName
         guard let bundleURL = Bundle.main.url(
             forResource: resourceName,
             withExtension: "epub",
@@ -92,7 +100,7 @@ enum TestSeeder {
         )
         let record = BookRecord(
             fingerprintKey: fingerprint.canonicalKey,
-            title: linkHistory ? "Link History Fixture" : "Mini EPUB Fixture",
+            title: fixture.title,
             author: "VReader Tests",
             coverImagePath: nil,
             fingerprint: fingerprint,
