@@ -1,10 +1,9 @@
 // Purpose: Feature #42 Phase 1 (WI-5) — SwiftUI host that renders an EPUB via
-// the Readium Swift Toolkit `EPUBNavigatorViewController`, selected only when
-// the `readiumEPUBEngine` flag is ON (the legacy `EPUBWebViewBridge`
-// `EPUBReaderHost` stays the live default). Sibling of `EPUBReaderHost`: owns
-// the `ReadiumEPUBReaderViewModel` + the navigator-hosting representable via
-// `@State`, opens the publication off-main in `.task`, and tears the reading
-// session down in `.onDisappear` (mirrors `EPUBReaderHost`'s bug-#252 lifecycle).
+// the Readium Swift Toolkit `EPUBNavigatorViewController`. The only EPUB
+// reader (task 0012). Owns the `ReadiumEPUBReaderViewModel` + the
+// navigator-hosting representable via `@State`, opens the publication off-main
+// in `.task`, and tears the reading session down in `.onDisappear` (bug #252
+// lifecycle).
 //
 // Render scope (WI-5): open + render + scroll/paginate. WI-7: full live
 // theme/font mapping — the body reads `ReaderSettingsStore.theme` +
@@ -34,7 +33,7 @@ import ReadiumShared
 import ReadiumNavigator
 
 /// Owns `ReadiumEPUBReaderViewModel` lifecycle via @State and hosts the Readium
-/// navigator. Selected by the dispatcher when `readiumEPUBEngine` is ON.
+/// navigator.
 struct ReadiumEPUBHost: View {
     /// Bug #345: drives session pause/resume so backgrounded time never
     /// counts toward the reading session.
@@ -43,7 +42,7 @@ struct ReadiumEPUBHost: View {
     let fileURL: URL
     let fingerprint: DocumentFingerprint
     /// WI-6: threaded so the VM can build a `PersistenceActor` for reading
-    /// position save/restore (mirrors `EPUBReaderHost`).
+    /// position save/restore.
     let modelContainer: ModelContainer
     let settingsStore: ReaderSettingsStore
     /// Bug #142 / WI-4: per-reader instance token threaded into the coordinator's

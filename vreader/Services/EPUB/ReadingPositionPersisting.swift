@@ -35,7 +35,7 @@ protocol ReadingPositionPersisting: Sendable {
 protocol VReaderLocatorPersisting: Sendable {
     /// Saves the engine-agnostic `VReaderLocator` envelope AND the back-compat
     /// legacy `Locator` in one transaction (dual-write). Used by the Readium
-    /// engine so a flag-OFF reopen still finds an approximate legacy position.
+    /// engine so a `loadPosition` reader still finds an approximate legacy position.
     func saveVReaderLocator(
         bookFingerprintKey: String,
         vreaderLocator: VReaderLocator,

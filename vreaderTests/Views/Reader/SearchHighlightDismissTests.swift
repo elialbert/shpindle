@@ -306,38 +306,6 @@ struct SearchHighlightDismissTests {
         #expect(coordinator.currentHighlightRange == nil)
     }
 
-    // MARK: - EPUB search highlight JS (bug #43)
-
-    @Test func epubSearchHighlightJSForTextQuote() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "hello world")
-        #expect(!js.isEmpty)
-        // The JS should search for the text and highlight it
-        #expect(js.contains("hello world"))
-    }
-
-    @Test func epubSearchHighlightJSForEmptyQuoteReturnsEmpty() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "")
-        #expect(js.isEmpty)
-    }
-
-    @Test func epubSearchHighlightJSForWhitespaceOnlyReturnsEmpty() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "   ")
-        #expect(js.isEmpty)
-    }
-
-    @Test func epubSearchHighlightJSEscapesSpecialChars() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "it's a \"test\"")
-        #expect(!js.isEmpty)
-        // Should contain escaped quotes
-        #expect(js.contains("\\'"))
-    }
-
-    @Test func epubClearSearchHighlightJSIsNonEmpty() {
-        let js = EPUBHighlightBridge.clearSearchHighlightJS
-        #expect(!js.isEmpty)
-        #expect(js.contains("vreader_search"))
-    }
-
     // MARK: - PDF search highlight (bug #43)
 
     @Test func pdfSearchHighlightTextQuoteNonEmpty() {

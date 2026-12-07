@@ -136,11 +136,12 @@ extension ReadiumEPUBHost {
                 // scroll position) + record + downstream. The navigate's own
                 // relocate handles persistence at the real position. A failed
                 // conversion clears the pending and falls through (best-effort
-                // save of start), never stranding the open.
+                // save of start), never stranding the open. Task 0012: this is
+                // also how a removed-engine position opens.
                 if let pending = pendingCrossEngineRestore {
                     pendingCrossEngineRestore = nil
-                    if let target = ReadiumEPUBReaderViewModel.readiumLocator(
-                        fromVReader: pending,
+                    if let target = ReadiumEPUBReaderViewModel.legacyRestoreTarget(
+                        for: pending,
                         spineHrefs: publication.readingOrder.map(\.href)
                     ) {
                         navCommander.navigate(to: target)
@@ -291,8 +292,8 @@ extension ReadiumEPUBHost {
         // open at the start (first-open / nothing saved).
         // Feature #85 WI-1: same-engine restore (the `.readium` envelope) opens
         // directly at the position via `initialLocation`. If the envelope is
-        // absent (a scroll-mode legacy #71 session CLEARS it + writes a standard
-        // legacy `Locator`), stage a CROSS-ENGINE restore — the freshest
+        // absent (a row written by the removed WKWebView engine, or a restored
+        // payload with only a `Locator`), stage a CROSS-ENGINE restore — the freshest
         // in-session handoff position, else the disk legacy locator — applied
         // ONCE post-open in the navigator's first `onLocationChange`, because
         // converting its href needs the publication's reading order (only

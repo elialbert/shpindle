@@ -60,9 +60,13 @@ actor MockEPUBParser: EPUBParserProtocol {
         return URL(fileURLWithPath: "/tmp/mock-epub/")
     }
 
+    func setSpineContent(_ content: [String: String]) {
+        spineContent = content
+    }
+
     /// Test helper: force the open flag without driving `open(url:)` (which needs
     /// metadata), so a test that calls `contentForSpineItem` directly doesn't trip
-    /// the `_isOpen` guard. Pairs with the existing `setSpineContent` extension.
+    /// the `_isOpen` guard. Pairs with `setSpineContent`.
     func forceOpen() {
         _isOpen = true
     }

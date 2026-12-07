@@ -3,15 +3,9 @@
 // chosen entirely inside the app (feature #54).
 //
 // Key decisions:
-// - Six engines, one per current rendering host plus the Readium EPUB engine
-//   (feature #42 Phase 1, flag-gated). `epubWKWebView` is the live EPUB default;
-//   `epubReadium` is the Readium-Navigator host selected only when the
-//   `readiumEPUBEngine` flag is ON.
-// - `resolve(format:)` stays a pure, total function over BookFormat and maps
-//   EPUB to `epubWKWebView` UNCONDITIONALLY (the typed replacement for the old
-//   `book.format.lowercased()` switch). The Readium flag branch is a SEPARATE
-//   pure helper — `routeEPUB(readiumFlagEnabled:)` — so `resolve` never reads a
-//   feature flag (the flag check lives in the dispatcher; feature #42 plan).
+// - Five engines, one per rendering host. EPUB renders only through Readium
+//   (task 0012 removed the legacy WKWebView EPUB engine).
+// - `resolve(format:)` is a pure, total function over BookFormat.
 // - String-backed RawRepresentable so the value is stable and debuggable;
 //   it is NOT persisted (no UserDefaults key) — the engine is derived from
 //   the book's format on every open.
@@ -29,10 +23,7 @@ enum ReaderEngine: String, Sendable, Hashable, CaseIterable {
     case textNative
     /// Native Markdown reader (UITextView with attributed string).
     case markdownNative
-    /// Legacy EPUB reader (custom WKWebView + JS bridge). The live default.
-    case epubWKWebView
     /// Readium Swift Toolkit EPUB reader (`EPUBNavigatorViewController`).
-    /// Selected only when the `readiumEPUBEngine` flag is ON (feature #42).
     case epubReadium
     /// Foliate-js based reader (WKWebView + Foliate bundle) — AZW3/MOBI today.
     case foliateWeb
@@ -41,29 +32,14 @@ enum ReaderEngine: String, Sendable, Hashable, CaseIterable {
 
     /// Selects the rendering engine for a book format.
     ///
-    /// Total over `BookFormat` — every case maps to exactly one engine. EPUB
-    /// resolves to `epubWKWebView` unconditionally; the Readium-vs-legacy EPUB
-    /// choice is made by `routeEPUB(readiumFlagEnabled:)` in the dispatcher so
-    /// this function never reads a feature flag.
+    /// Total over `BookFormat` — every case maps to exactly one engine.
     static func resolve(format: BookFormat) -> ReaderEngine {
         switch format {
         case .txt:  return .textNative
         case .md:   return .markdownNative
-        case .epub: return .epubWKWebView
+        case .epub: return .epubReadium
         case .azw3: return .foliateWeb
         case .pdf:  return .pdfKit
         }
-    }
-
-    /// Picks the EPUB rendering engine given the `readiumEPUBEngine` flag state.
-    /// Pure (no flag read inside — the caller passes the resolved flag value) so
-    /// the dispatcher's routing decision is unit-testable. Flag ON → the Readium
-    /// host; flag OFF → the legacy `EPUBWebViewBridge` host.
-    ///
-    /// Task 0001: EPUB is paged-only, so the stored `EPUBLayoutPreference` no
-    /// longer influences routing (it used to send scroll mode to the legacy
-    /// continuous-scroll stitch). Both engines render EPUB paged.
-    static func routeEPUB(readiumFlagEnabled: Bool) -> ReaderEngine {
-        readiumFlagEnabled ? .epubReadium : .epubWKWebView
     }
 }

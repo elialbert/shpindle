@@ -20,8 +20,8 @@ struct ReaderEngineTests {
         #expect(ReaderEngine.resolve(format: .md) == .markdownNative)
     }
 
-    @Test func resolve_epub_isEPUBWKWebView() {
-        #expect(ReaderEngine.resolve(format: .epub) == .epubWKWebView)
+    @Test func resolve_epub_isReadium() {
+        #expect(ReaderEngine.resolve(format: .epub) == .epubReadium)
     }
 
     @Test func resolve_azw3_isFoliateWeb() {
@@ -43,16 +43,14 @@ struct ReaderEngineTests {
 
     // MARK: - CaseIterable
 
-    @Test func caseIterable_hasSixCases() {
-        // Six engines: feature #42 added `.epubReadium` (flag-gated EPUB).
-        #expect(ReaderEngine.allCases.count == 6)
+    @Test func caseIterable_hasFiveCases() {
+        #expect(ReaderEngine.allCases.count == 5)
     }
 
     @Test func caseIterable_containsAllExpectedCases() {
         let all = ReaderEngine.allCases
         #expect(all.contains(.textNative))
         #expect(all.contains(.markdownNative))
-        #expect(all.contains(.epubWKWebView))
         #expect(all.contains(.epubReadium))
         #expect(all.contains(.foliateWeb))
         #expect(all.contains(.pdfKit))
@@ -63,7 +61,6 @@ struct ReaderEngineTests {
     @Test func rawValues_areStable() {
         #expect(ReaderEngine.textNative.rawValue == "textNative")
         #expect(ReaderEngine.markdownNative.rawValue == "markdownNative")
-        #expect(ReaderEngine.epubWKWebView.rawValue == "epubWKWebView")
         #expect(ReaderEngine.epubReadium.rawValue == "epubReadium")
         #expect(ReaderEngine.foliateWeb.rawValue == "foliateWeb")
         #expect(ReaderEngine.pdfKit.rawValue == "pdfKit")
@@ -85,7 +82,7 @@ struct ReaderEngineTests {
             set.insert(engine)
         }
         set.insert(.textNative) // duplicate
-        #expect(set.count == 6)
+        #expect(set.count == 5)
     }
 
     // MARK: - Sendable

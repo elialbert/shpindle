@@ -1,9 +1,9 @@
 ---
 id: 0012
 title: Remove the legacy WKWebView EPUB engine
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: 0001
-branch:
+branch: task/0012-remove-legacy-epub-engine
 ---
 
 # 0012 — Remove the legacy WKWebView EPUB engine

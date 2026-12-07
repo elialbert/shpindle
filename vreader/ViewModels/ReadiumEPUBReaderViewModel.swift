@@ -6,8 +6,7 @@
 // ready / failed) the host renders, and the pure `epubPreferences()`
 // translation to Readium `EPUBPreferences` (always paged — task 0001).
 //
-// Scope (WI-5): open + render + paginate behind the `readiumEPUBEngine`
-// flag. Scope (WI-6): reading-position save + restore — the pure Readium
+// Scope (WI-5): open + render + paginate. Scope (WI-6): reading-position save + restore — the pure Readium
 // `Locator` ↔ `VReaderLocator` envelope mapping pair, a debounced save driven
 // by the coordinator's `locationDidChange`, and a restore that loads the saved
 // envelope so the host can pass `initialLocation` into the navigator. Highlights,

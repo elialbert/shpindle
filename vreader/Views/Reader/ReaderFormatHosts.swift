@@ -4,7 +4,7 @@
 //
 // @coordinates-with ReaderContainerView.swift, TXTReaderContainerView.swift,
 //   PDFReaderContainerView.swift, MDReaderContainerView.swift,
-//   EPUBReaderContainerView.swift, FoliateReaderContainerView.swift
+//   FoliateReaderContainerView.swift
 
 #if canImport(UIKit)
 import SwiftUI
@@ -121,91 +121,6 @@ struct MDReaderHost: View {
                 sessionTracker: tracker,
                 deviceId: ReaderContainerView.deviceId
             )
-        }
-    }
-}
-
-/// Owns EPUBReaderViewModel lifecycle via @State.
-///
-/// Bug #252 / GH #1089: the close lifecycle (`viewModel.close()` ending
-/// the reading session AND closing the EPUB parser) is owned by the
-/// host's `.onDisappear`, NOT by the inner `EPUBReaderContainerView`.
-/// The viewModel + parser are `@State` here, so they outlive transient
-/// re-mounts of the inner container; closing them on the inner's
-/// disappear races the inner's next mount and the new mount fails with
-/// `.notOpen` against the parser. Tying the close to the resource owner
-/// (this host) makes the lifecycle correct: the close fires only when
-/// the host genuinely leaves the hierarchy (navigation pop).
-struct EPUBReaderHost: View {
-    let fileURL: URL
-    let fingerprint: DocumentFingerprint
-    let modelContainer: ModelContainer
-    let settingsStore: ReaderSettingsStore
-    let ttsService: TTSService
-    /// Bug #142: per-reader instance token from `ReaderContainerView`,
-    /// threaded into `EPUBReaderContainerView` → `EPUBWebViewBridge` →
-    /// coordinator's `webView(_:didFinish:)` registry registration.
-    var readerToken: UUID?
-    var progressChapterTitle: String? = nil
-
-    @State private var viewModel: EPUBReaderViewModel?
-    @State private var parser: EPUBParser?
-
-    var body: some View {
-        Group {
-            if let viewModel, let parser {
-                EPUBReaderContainerView(
-                    fileURL: fileURL,
-                    viewModel: viewModel,
-                    parser: parser,
-                    settingsStore: settingsStore,
-                    modelContainer: modelContainer,
-                    ttsService: ttsService,
-                    fingerprintKey: fingerprint.canonicalKey,
-                    readerToken: readerToken,
-                    progressChapterTitle: progressChapterTitle
-                )
-            } else {
-                ProgressView()
-            }
-        }
-        .task {
-            guard viewModel == nil else { return }
-            let persistence = PersistenceActor(modelContainer: modelContainer)
-            let tracker = ReadingSessionTracker(
-                clock: SystemClock(),
-                store: SwiftDataSessionStore(modelContainer: modelContainer),
-                deviceId: ReaderContainerView.deviceId
-            )
-            let epubParser = EPUBParser()
-            parser = epubParser
-            viewModel = EPUBReaderViewModel(
-                bookFingerprint: fingerprint,
-                parser: epubParser,
-                positionStore: persistence,
-                sessionTracker: tracker,
-                deviceId: ReaderContainerView.deviceId
-            )
-        }
-        .onDisappear {
-            // Bug #252 / GH #1089: host-level close lifecycle. The
-            // inner `EPUBReaderContainerView.onDisappear` only cancels
-            // its in-flight `openTask`; the parser/viewModel close
-            // happens here so a transient inner re-mount does not
-            // close the shared parser out from under the next mount.
-            // Fires only when this host leaves the hierarchy (nav
-            // pop) — exactly when ending the reading session +
-            // closing the parser is the right behavior.
-            guard let viewModel else { return }
-            let bgTaskID = UIApplication.shared.beginBackgroundTask(
-                expirationHandler: nil
-            )
-            Task {
-                await viewModel.close()
-                if bgTaskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskID)
-                }
-            }
         }
     }
 }

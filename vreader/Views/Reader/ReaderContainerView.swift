@@ -601,42 +601,19 @@ struct ReaderContainerView: View {
             // value here would mislead consumers into treating it as
             // a real position.
         )
-        // Bug #126: wire jsEvaluator for EPUB. Closure captures the
-        // book's fingerprintKey and pulls the registry's keyed webview
-        // ref at call-time. The registry's `epubWebView(for:)` returns
-        // nil if the stored webview was registered for a different
-        // book — preventing a late didFinish from an outgoing reader
-        // from being matched against an incoming probe (Codex audit
-        // 2026-05-06). Compare on the typed enum, not raw string, so
-        // case/aliasing drift can't silently disable the wiring.
+        // Bug #126: wire jsEvaluator for EPUB. The closure captures the
+        // book's fingerprintKey and pulls the registry's keyed navigator ref
+        // at call-time, so a late binding from an outgoing reader is never
+        // matched against an incoming probe. Compare on the typed enum, not
+        // the raw string.
         if resolvedFingerprintFormat == .epub {
             let key = book.fingerprintKey
             let token = readerToken
-            // Feature #42 WI-5: when the Readium engine is active, route
-            // eval to the Readium navigator's `evaluateJavaScriptValue`
-            // (which already JSON-serializes the `Result<Any, Error>` per
-            // the WI-4 `ReadiumNavigatorEvaluating` seam) instead of the
-            // legacy keyed `epubWebView`. Selected on the same flag the
-            // dispatcher routes on, so eval reaches whichever engine is
-            // actually rendering this book.
             probe.jsEvaluator = { @MainActor script in
-                // Evaluate the flag routing LIVE at call time so eval reaches
-                // whichever engine is actually rendering.
-                if Self.epubEvalUsesReadiumEngine() {
-                    guard let navigator = DebugReaderRegistry.shared.readiumNavigator(for: key, token: token) else {
-                        throw DebugReaderProbeError.evalUnsupported(format: "epub")
-                    }
-                    return try await navigator.evaluateJavaScriptValue(script)
-                }
-                guard let webView = DebugReaderRegistry.shared.epubWebView(for: key, token: token) else {
+                guard let navigator = DebugReaderRegistry.shared.readiumNavigator(for: key, token: token) else {
                     throw DebugReaderProbeError.evalUnsupported(format: "epub")
                 }
-                let raw = try await webView.evaluateJavaScript(script)
-                let normalized: Any = raw ?? NSNull()
-                return try JSONSerialization.data(
-                    withJSONObject: normalized,
-                    options: [.fragmentsAllowed]
-                )
+                return try await navigator.evaluateJavaScriptValue(script)
             }
             // Bug #141: wire settleStrategy for EPUB. The registry's
             // `awaitReaderSettled` fast-paths if the WKWebView already
@@ -751,26 +728,13 @@ struct ReaderContainerView: View {
     }
 
     /// Task 0023 (finding #9): ink drawing is only supported by the Readium EPUB engine.
-    nonisolated static func supportsInkDrawing(
-        format: BookFormat,
-        readiumFlagEnabled: Bool
-    ) -> Bool {
-        let engine = ReaderEngine.resolve(format: format)
-        if engine == .epubReadium {
-            return true
-        }
-        if engine == .epubWKWebView {
-            return ReaderEngine.routeEPUB(readiumFlagEnabled: readiumFlagEnabled) == .epubReadium
-        }
-        return false
+    nonisolated static func supportsInkDrawing(format: BookFormat) -> Bool {
+        ReaderEngine.resolve(format: format) == .epubReadium
     }
 
     /// Whether the currently open book's reader engine supports ink drawing.
     var supportsInkDrawing: Bool {
-        Self.supportsInkDrawing(
-            format: resolvedFingerprintFormat,
-            readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
-        )
+        Self.supportsInkDrawing(format: resolvedFingerprintFormat)
     }
 
     /// Task 0023: entering draw mode dismisses settings/chrome overlays so the
@@ -846,61 +810,10 @@ struct ReaderContainerView: View {
     /// surfaces and pinned by `ReaderContainerViewEngineDispatchTests`;
     /// `fingerprint.format` is already a typed `BookFormat` so this
     /// dispatch reaches every case unconditionally.
-    /// Whether EPUB eval should target the Readium navigator vs the legacy keyed
-    /// WebView, by the SAME flag decision the dispatcher uses. Extracted so the
-    /// type-heavy DebugBridge-probe setup function stays inside the compiler's
-    /// type-check budget.
-    static func epubEvalUsesReadiumEngine() -> Bool {
-        ReaderEngine.routeEPUB(
-            readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
-        ) == .epubReadium
-    }
-
     @ViewBuilder
     func engineReaderView(fingerprint: DocumentFingerprint) -> some View {
         switch ReaderEngine.resolve(format: fingerprint.format) {
-        case .epubWKWebView:
-            // Feature #42: route EPUB to the Readium engine when the
-            // `readiumEPUBEngine` flag is ON (default ON since the WI-14 G2 flip
-            // 2026-06-01 → Readium is the default; a persisted override OFF
-            // reverts to `EPUBReaderHost`). The flag read lives here in the
-            // dispatcher, not in the pure `ReaderEngine.resolve`. `if`/`else`
-            // (not an inner `switch`) so the EPUB dispatch keeps a single
-            // `case` label — the source-level dispatch guard slices on case
-            // boundaries.
-            if ReaderEngine.routeEPUB(
-                readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
-            ) == .epubReadium {
-                ReadiumEPUBHost(
-                    fileURL: resolvedFileURL,
-                    fingerprint: fingerprint,
-                    modelContainer: modelContext.container,
-                    settingsStore: settingsStore,
-                    readerToken: readerToken,
-                    ttsService: ttsService,
-                    isChromeVisible: isChromeVisible,
-                    progressChapterTitle: epubProgressChapterTitle,
-                    isDrawModeActive: isDrawModeActive,
-                    onExitDrawMode: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isDrawModeActive = false
-                        }
-                    }
-                )
-            } else {
-                EPUBReaderHost(
-                    fileURL: resolvedFileURL,
-                    fingerprint: fingerprint,
-                    modelContainer: modelContext.container,
-                    settingsStore: settingsStore,
-                    ttsService: ttsService,
-                    readerToken: readerToken,
-                    progressChapterTitle: epubProgressChapterTitle
-                )
-            }
         case .epubReadium:
-            // `resolve(format:)` never returns this (the Readium choice is made
-            // by `routeEPUB` above); handled for switch totality.
             ReadiumEPUBHost(
                 fileURL: resolvedFileURL,
                 fingerprint: fingerprint,

@@ -79,8 +79,8 @@ extension PersistenceActor: ReadingPositionPersisting {
 
     /// Saves the engine-agnostic `VReaderLocator` envelope AND the back-compat
     /// legacy `Locator` in one `context.save()` (dual-write). The Readium engine
-    /// persists its position through this path so a flag-OFF reopen (legacy
-    /// engine reading `loadPosition`) still finds an approximate position from
+    /// persists its position through this path so a reader of `loadPosition`
+    /// (backup, sync, mode handoff) still finds an approximate position from
     /// the legacy leg. Mirrors `savePosition`'s fetch-book-or-throw + upsert
     /// shape; the envelope is JSON-encoded into `ReadingPosition.vreaderLocatorData`
     /// (the SchemaV8 additive column).

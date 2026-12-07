@@ -30,13 +30,6 @@ targets:
       - path: vreader
         excludes:
           - "**/.gitkeep"
-          # Older spike copies — Foliate/JS/ is canonical. Keep foliate-bridge.js
-          # (only present in EPUB/FoliateJS/) but drop the duplicates.
-          - "Services/EPUB/FoliateJS/epubcfi.js"
-          - "Services/EPUB/FoliateJS/footnotes.js"
-          - "Services/EPUB/FoliateJS/overlayer.js"
-          - "Services/EPUB/FoliateJS/text-walker.js"
-          - "Services/EPUB/FoliateJS/tts.js"
           # Bug #235 / GH #983 (2026-05-20): the locally-pinned esbuild
           # toolchain lives under Services/Foliate/JS/. Its manifest
           # (`package.json` / `package-lock.json`) is BUILD-time-only,

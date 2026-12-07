@@ -12,7 +12,7 @@ struct ReaderContainerViewEngineDispatchTests {
         let expected: [BookFormat: ReaderEngine] = [
             .txt:  .textNative,
             .md:   .markdownNative,
-            .epub: .epubWKWebView,
+            .epub: .epubReadium,
             .azw3: .foliateWeb,
             .pdf:  .pdfKit
         ]
@@ -29,11 +29,6 @@ struct ReaderContainerViewEngineDispatchTests {
             let engine = ReaderEngine.resolve(format: format)
             #expect(ReaderEngine.allCases.contains(engine))
         }
-    }
-
-    @Test func epubRoutingFollowsReadiumFlag() {
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true) == .epubReadium)
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: false) == .epubWKWebView)
     }
 
     @Test func canonicalFingerprintRoundTripPreservesEngineRouting() throws {
