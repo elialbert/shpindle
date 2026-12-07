@@ -62,6 +62,11 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitDelayPending = false
     var lastFitPreferences: EPUBPreferences?
 
+    /// Task 0047: the saved position still to be applied (see `+Restore`).
+    var restoreTarget: ReadiumShared.Locator?
+    var restoreTask: Task<Void, Never>?
+    var heldLocation: ReadiumShared.Locator?
+
     /// Bug #340: the current theme's selection-wash colors as CSS color
     /// strings (set by the representable on build + every theme change;
     /// `+SelectionStyle` sanitizes before any JS interpolation). Empty =
@@ -125,8 +130,13 @@ final class ReadiumReaderCoordinator: NSObject {
         super.init()
     }
 
-    func attach(navigator: EPUBNavigatorViewController) {
+    func deliver(_ locator: ReadiumShared.Locator) {
+        onLocationChange?(locator)
+    }
+
+    func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         self.boundNavigator = navigator
+        restoreTarget = restoring
         observeRotationForLineFit()
         installPageTurns(on: navigator)
         pageTurnPan?.isEnabled = !isDrawModeActive
@@ -169,6 +179,10 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func detach() {
+        restoreTask?.cancel()
+        restoreTask = nil
+        restoreTarget = nil
+        heldLocation = nil
         resetLineFit()
         inkPaginationTask?.cancel()
         inkPaginationTask = nil
@@ -273,7 +287,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange locator: ReadiumShared.Locator) {
         // WI-6: forward the reported locator to the host VM's debounced save so
         // the reading position persists as the user navigates/scrolls.
-        onLocationChange?(locator)
+        if restoreTarget == nil { deliver(locator) } else { heldLocation = locator }
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
         lastRenderedHref = normalizedHref
@@ -286,6 +300,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // value). Idempotent + cheap; the `+Transparency` extension owns it.
         syncTransparentState()
         refitLines()
+        restoreAfterLineFit()
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()
