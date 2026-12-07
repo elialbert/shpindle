@@ -369,8 +369,10 @@ private final class AccountFixture {
 }
 
 @MainActor
-private final class AccountTransport: ShpindexHTTPTransport {
+final class AccountTransport: ShpindexHTTPTransport {
     var requests: [ShpindexHTTPRequest] = []
+    var library: ((ShpindexHTTPRequest) throws -> ShpindexHTTPResponse)?
+    var stream: ((ShpindexHTTPRequest, ShpindexStreamReceiver) async throws -> Void)?
     var serverBody = #"{"name":"My Index","version":"1.0","api_versions":["v1"],"sync_protocol":1,"min_sync_protocol":1,"limits":{},"features":[]}"#
     var syncErrorCode: String? = "invalid_token"
     var token = "secret-token"
@@ -382,6 +384,7 @@ private final class AccountTransport: ShpindexHTTPTransport {
 
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
         requests.append(request)
+        if request.url.path.hasPrefix("/v1/books"), let library { return try library(request) }
         let body: String
         switch request.url.path {
         case "/v1/server":
@@ -406,10 +409,20 @@ private final class AccountTransport: ShpindexHTTPTransport {
         }
         return .init(statusCode: 200, body: Data(body.utf8))
     }
+    func receive(_ request: ShpindexHTTPRequest, into receive: @escaping ShpindexStreamReceiver) async throws {
+        if let stream {
+            requests.append(request)
+            try await stream(request, receive)
+        } else {
+            let response = try await send(request)
+            try await receive(.response(response))
+            try await receive(.bytes(response.body))
+        }
+    }
 }
 
 @MainActor
-private final class MemoryTokens: ShpindexTokenStoring {
+final class MemoryTokens: ShpindexTokenStoring {
     var values: [String: String] = [:]
     func token(for key: String) throws -> String? { values[key] }
     func save(_ token: String, for key: String) throws { values[key] = token }

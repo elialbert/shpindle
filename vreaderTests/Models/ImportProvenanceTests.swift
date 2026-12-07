@@ -17,10 +17,11 @@ struct ImportProvenanceTests {
         }
     }
 
-    @Test func importSourceHasFiveCases() {
+    @Test func importSourceHasSixCases() {
         // .restore added in feature #46 WI-0b. Tracks every source path so backup
         // materializing-restore can be distinguished from user-driven imports.
-        #expect(ImportSource.allCases.count == 5)
+        // .shpindex added in task 0025 for server-library downloads.
+        #expect(ImportSource.allCases.count == 6)
     }
 
     @Test func importSourceContainsRestoreCase() {

@@ -15,8 +15,14 @@ final class ShpindexSyncCoordinator {
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
     private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
-    static let reLoginMessage = "Signed out. Please sign in again."
+    nonisolated static let reLoginMessage = "Signed out. Please sign in again."
     private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexAccount")
+
+    private(set) var librarySession = UUID()
+    var libraryAccount: ShpindexAccount? {
+        guard !isUpdatingAccount, !requiresSignIn else { return nil }
+        return account
+    }
 
     private(set) var account: ShpindexAccount?
     private(set) var serverName: String?
@@ -170,6 +176,7 @@ final class ShpindexSyncCoordinator {
             lastSync = nil
             defaults.removeObject(forKey: Self.lastSyncKey)
         }
+        librarySession = UUID()
         account = saved
         requiresSignIn = false
         lastError = nil
@@ -180,6 +187,7 @@ final class ShpindexSyncCoordinator {
 
     func signOut() async {
         guard !isUpdatingAccount, let account else { return }
+        librarySession = UUID()
         isUpdatingAccount = true
         defer { isUpdatingAccount = false }
         lastError = nil
@@ -312,7 +320,9 @@ final class ShpindexSyncCoordinator {
     }
 
     private func markUnauthorized() {
+        librarySession = UUID()
         sync = nil
+        cycle?.cancel()
         editTimer?.cancel()
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
@@ -323,6 +333,72 @@ final class ShpindexSyncCoordinator {
             } catch {
                 Self.logger.error("Could not delete the invalid sync token from Keychain")
             }
+        }
+    }
+
+    func checkLibrarySession(_ session: UUID) throws {
+        try Task.checkCancellation()
+        guard session == librarySession, libraryAccount != nil else {
+            throw ShpindexLibraryError.notSignedIn
+        }
+    }
+
+    func readLibrary(
+        session: UUID, path: String, query: [URLQueryItem] = [], headers: [String: String] = [:]
+    ) async throws -> ShpindexHTTPResponse {
+        let request = try libraryRequest(session: session, path: path, query: query, headers: headers)
+        let response = try await transport.send(request.http)
+        try checkLibraryResponse(response, session: session, server: request.server)
+        return response
+    }
+
+    func receiveLibraryFile(
+        session: UUID, path: String, headers: [String: String], receive: @escaping ShpindexStreamReceiver
+    ) async throws {
+        let request = try libraryRequest(session: session, path: path, query: [], headers: headers)
+        try await transport.receive(request.http, into: { event in
+            try self.checkLibrarySession(session)
+            if case .response(let response) = event {
+                try self.checkLibraryResponse(response, session: session, server: request.server)
+            }
+            try await receive(event)
+        })
+    }
+
+    private func libraryRequest(
+        session: UUID, path: String, query: [URLQueryItem], headers: [String: String]
+    ) throws -> (http: ShpindexHTTPRequest, server: URL) {
+        try checkLibrarySession(session)
+        guard let account = libraryAccount else { throw ShpindexLibraryError.notSignedIn }
+        if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
+            throw ShpindexAccountError.serverRetryPending
+        }
+        guard let token = try tokens.token(for: account.tokenKey) else {
+            markUnauthorized()
+            throw ShpindexSyncError.unauthorized
+        }
+        let base = ShpindexAccountAPI.request("GET", account.serverURL, path, token: token)
+        guard var components = URLComponents(url: base.url, resolvingAgainstBaseURL: false) else {
+            throw ShpindexSyncError.invalidHTTPResponse
+        }
+        if !query.isEmpty {
+            components.queryItems = query
+            // The server parses form-style query strings, where a bare plus is a space.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        guard let url = components.url else { throw ShpindexSyncError.invalidHTTPResponse }
+        return (.init(method: base.method, url: url, headers: base.headers.merging(headers) { _, value in value }),
+                account.serverURL)
+    }
+
+    private func checkLibraryResponse(_ response: ShpindexHTTPResponse, session: UUID, server: URL) throws {
+        try checkLibrarySession(session)
+        if response.statusCode == 401 {
+            markUnauthorized()
+            throw ShpindexSyncError.unauthorized
+        }
+        if response.statusCode == 429 || response.statusCode == 503 {
+            recordServerRetry(response.failure(message: ""), server: server)
         }
     }
 

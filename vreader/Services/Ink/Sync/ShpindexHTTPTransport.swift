@@ -34,9 +34,13 @@ struct ShpindexHTTPResponse: Sendable, Equatable {
 }
 
 extension ShpindexHTTPResponse {
+    func header(_ name: String) -> String? {
+        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+
     func failure(message: String, now: Date = Date()) -> ShpindexSyncError {
         if statusCode == 429 || statusCode == 503,
-           let raw = headers.first(where: { $0.key.caseInsensitiveCompare("Retry-After") == .orderedSame })?.value {
+           let raw = header("Retry-After") {
             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if let seconds = Int64(value), seconds >= 0 {
                 return .retryAfter(statusCode: statusCode, delay: .seconds(seconds))
@@ -55,9 +59,25 @@ extension ShpindexHTTPResponse {
     }
 }
 
+enum ShpindexStreamEvent: Sendable {
+    case response(ShpindexHTTPResponse)
+    case bytes(Data)
+}
+
+typealias ShpindexStreamReceiver = @MainActor @Sendable (ShpindexStreamEvent) async throws -> Void
+
 /// Pluggable HTTP transport for production (`URLSession`) and mocked unit tests.
 protocol ShpindexHTTPTransport: Sendable {
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse
+    func receive(_ request: ShpindexHTTPRequest, into receive: @escaping ShpindexStreamReceiver) async throws
+}
+
+extension ShpindexHTTPTransport {
+    func receive(_ request: ShpindexHTTPRequest, into receive: @escaping ShpindexStreamReceiver) async throws {
+        let response = try await send(request)
+        try await receive(.response(response))
+        if !response.body.isEmpty { try await receive(.bytes(response.body)) }
+    }
 }
 
 /// Production `URLSession`-backed implementation of `ShpindexHTTPTransport`.
@@ -69,13 +89,44 @@ final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Senda
     }
 
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
-        var urlRequest = URLRequest(url: request.url)
+        let (data, response) = try await session.data(for: urlRequest(request), delegate: ShpindexRedirectPolicy())
+        return try httpResponse(response, body: data)
+    }
+
+    func receive(_ request: ShpindexHTTPRequest, into receive: @escaping ShpindexStreamReceiver) async throws {
+        let (bytes, response) = try await session.bytes(for: urlRequest(request), delegate: ShpindexRedirectPolicy())
+        defer { bytes.task.cancel() }
+        try await receive(.response(httpResponse(response)))
+
+        let chunkSize = 64 * 1024
+        var buffer = Data()
+        buffer.reserveCapacity(chunkSize)
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count == chunkSize {
+                    try await receive(.bytes(buffer))
+                    buffer.removeAll(keepingCapacity: true)
+                }
+            }
+        } catch let error as URLError {
+            if !buffer.isEmpty, !Task.isCancelled { try await receive(.bytes(buffer)) }
+            throw error
+        }
+        if !buffer.isEmpty { try await receive(.bytes(buffer)) }
+    }
+
+    private func urlRequest(_ request: ShpindexHTTPRequest) -> URLRequest {
+        var urlRequest = URLRequest(url: request.url, cachePolicy: .reloadIgnoringLocalCacheData)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
         for (key, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: key)
         }
-        let (data, response) = try await session.data(for: urlRequest, delegate: ShpindexRedirectPolicy())
+        return urlRequest
+    }
+
+    private func httpResponse(_ response: URLResponse, body: Data = Data()) throws -> ShpindexHTTPResponse {
         guard let http = response as? HTTPURLResponse else {
             throw ShpindexSyncError.invalidHTTPResponse
         }
@@ -83,7 +134,7 @@ final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Senda
         for (key, value) in http.allHeaderFields {
             headers[String(describing: key)] = String(describing: value)
         }
-        return ShpindexHTTPResponse(statusCode: http.statusCode, headers: headers, body: data)
+        return ShpindexHTTPResponse(statusCode: http.statusCode, headers: headers, body: body)
     }
 }
 
