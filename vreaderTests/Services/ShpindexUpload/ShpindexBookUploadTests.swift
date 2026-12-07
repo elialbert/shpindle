@@ -74,6 +74,13 @@ struct ShpindexBookUploadTests {
         #expect(server.calls.filter { $0.method == "PATCH" }.count == ShpindexBookUpload.maxMismatches)
     }
 
+    @Test func rewindingServerCannotSpinTheUpload() async throws {
+        let server = UploadServer(file: Data("0123456789".utf8))
+        server.rewind = true
+        await #expect(throws: ShpindexUploadError.invalidResponse) { try await server.upload(maxChunk: 4) }
+        #expect(server.calls.filter { $0.method == "PATCH" }.count <= 2 * ShpindexBookUpload.maxMismatches + 1)
+    }
+
     @Test func completeStoredSessionDedupesInsteadOfResuming() async throws {
         let server = UploadServer(file: Data("0123456789".utf8))
         server.session = "u-old"
@@ -161,6 +168,8 @@ final class UploadServer {
     var mismatchOffset: Int?
     /// Every PATCH answers 409 at offset 0 (a stuck server).
     var alwaysMismatch = false
+    /// Every PATCH after an accepted one answers 409 at offset 0 and drops the bytes.
+    var rewind = false
     /// Replaces the POST answer (e.g. a captive portal's HTML page).
     var postOverride: ShpindexHTTPResponse?
     var finalStatus = 201
@@ -210,6 +219,10 @@ final class UploadServer {
             return .init(statusCode: 204, headers: ["Upload-Offset": "\(received.count)"])
         default:
             if alwaysMismatch { return .init(statusCode: 409, headers: ["Upload-Offset": "0"]) }
+            if rewind, !received.isEmpty {
+                received = Data()
+                return .init(statusCode: 409, headers: ["Upload-Offset": "0"])
+            }
             if let mismatch = mismatchOnce, calls.filter({ $0.method == "PATCH" }).count == mismatch {
                 mismatchOnce = nil
                 return .init(statusCode: 409, headers: ["Upload-Offset": "\(mismatchOffset ?? received.count)"])

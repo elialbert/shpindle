@@ -226,6 +226,86 @@ struct ShpindexBookUploaderTests {
         #expect(fixture.transport.uploadRequests.isEmpty)
     }
 
+    @Test func corruptOwnersFileBlocksUploadsInsteadOfResetting() async throws {
+        let fixture = try await UploaderFixture()
+        try await fixture.addBook()
+        try fixture.corruptOwners()
+        await fixture.signIn()
+        await fixture.drain()
+
+        #expect(fixture.transport.uploadRequests.isEmpty)
+        #expect(throws: (any Error).self) { try fixture.queue.loadOwners() }
+        // The sweep did not finish, so it runs again once ownership is readable.
+        #expect(try !fixture.queue.load(accountKey: fixture.accountKey()).backfilled)
+    }
+
+    @Test func unreadableOwnersKeepQueuedBookForRetry() async throws {
+        let fixture = try await UploaderFixture()
+        await fixture.signIn()
+        await fixture.drain()
+        try await fixture.addBook()
+        let account = try fixture.accountKey()
+        var state = try fixture.queue.load(accountKey: account)
+        state.enqueue(fixture.key)
+        try fixture.queue.save(state, accountKey: account)
+        try fixture.corruptOwners()
+
+        fixture.coordinator.requestSync()
+        await fixture.drain()
+
+        let entry = try #require(try fixture.queue.load(accountKey: account).entries.first)
+        #expect(entry.fingerprintKey == fixture.key)
+        #expect(entry.attempts == 1)
+        #expect(!entry.failed)
+        #expect(fixture.transport.uploadRequests.isEmpty)
+    }
+
+    @Test func bookLinkedOutsideTheUploaderStaysWithItsAccount() async throws {
+        let fixture = try await UploaderFixture()
+        await fixture.signIn()
+        await fixture.drain()
+        try await fixture.addBook()
+        // Linked by the library client (0025), so the uploader never claimed it.
+        try await fixture.store.linkShpindexLibraryBook(
+            fixture.serverBook(), fingerprint: fixture.server.fingerprint, accountKey: fixture.accountKey()
+        )
+        await fixture.coordinator.signOut()
+
+        await fixture.switchAccount()
+        await fixture.drain()
+
+        #expect(try await !fixture.isLinked())
+        #expect(fixture.transport.uploadRequests.isEmpty)
+        #expect(try fixture.queue.load(accountKey: fixture.accountKey()).entries.isEmpty)
+    }
+
+    @Test func importWhileSignInIsRequiredIsNotClaimed() async throws {
+        let fixture = try await UploaderFixture()
+        await fixture.signIn()
+        await fixture.drain()
+        fixture.server.failStatus = 401
+        _ = try? await fixture.coordinator.sendLibrary(
+            session: fixture.coordinator.librarySession, method: "HEAD", path: "/v1/uploads/u-1"
+        )
+        #expect(fixture.coordinator.requiresSignIn)
+        #expect(fixture.coordinator.account != nil)
+
+        try await fixture.addBook()
+        #expect(fixture.uploader.bookImported(fixture.key) == nil)
+        #expect(try fixture.queue.loadOwners()[fixture.key] == nil)
+    }
+
+    @Test func downloadedBooksAreLeftOutOfTheSweep() async throws {
+        let fixture = try await UploaderFixture()
+        try await fixture.addBook(source: .shpindex)
+        await fixture.signIn()
+        await fixture.drain()
+
+        #expect(try await fixture.store.shpindexUploadBacklog().isEmpty)
+        #expect(fixture.transport.uploadRequests.isEmpty)
+        #expect(try fixture.queue.loadOwners().isEmpty)
+    }
+
     @Test func transientFailureBacksOffQuietly() async throws {
         let fixture = try await UploaderFixture()
         fixture.server.failStatus = 500
@@ -318,6 +398,11 @@ private final class UploaderFixture {
             provenance: .init(source: source, importedAt: now, originalURLBookmarkData: nil),
             detectedEncoding: nil, addedAt: now
         ))
+    }
+
+    func corruptOwners() throws {
+        try FileManager.default.createDirectory(at: queue.directory, withIntermediateDirectories: true)
+        try Data("{not json".utf8).write(to: queue.directory.appending(path: "owners.json"))
     }
 
     /// Signs in as a different user on the same server.

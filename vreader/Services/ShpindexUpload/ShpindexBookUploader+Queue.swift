@@ -69,29 +69,43 @@ extension ShpindexBookUploader {
 
     // MARK: - Ownership
 
-    /// Gives every unowned book in `fingerprintKeys` to the account and returns the
-    /// ones it owns, in order. Returns none when ownership cannot be read or saved,
-    /// so a book is never uploaded without a durable owner.
+    /// Gives every unowned book in `fingerprintKeys` to `owner` and returns the ones
+    /// it owns, in order. Throws when ownership cannot be read or saved, so a book
+    /// is never uploaded (or dropped) without a durable owner.
     @discardableResult
-    func claim(_ fingerprintKeys: [String], for key: String) -> [String] {
-        guard let queue, !fingerprintKeys.isEmpty else { return [] }
-        let owner = ShpindexUploadQueueStore.ownerID(key)
-        do {
-            var owners = try queue.loadOwners()
-            var changed = false
-            for fingerprintKey in fingerprintKeys where owners[fingerprintKey] == nil {
-                owners[fingerprintKey] = owner
-                changed = true
-            }
-            if changed { try queue.saveOwners(owners) }
-            return fingerprintKeys.filter { owners[$0] == owner }
-        } catch {
-            Self.logger.error("Upload owners unavailable: \(error.localizedDescription, privacy: .private)")
-            return []
+    func claim(_ fingerprintKeys: [String], forOwner owner: String) throws -> [String] {
+        guard !fingerprintKeys.isEmpty else { return [] }
+        guard let queue else { throw CocoaError(.fileNoSuchFile) }
+        var owners = try queue.loadOwners()
+        var changed = false
+        for fingerprintKey in fingerprintKeys where owners[fingerprintKey] == nil {
+            owners[fingerprintKey] = owner
+            changed = true
         }
+        if changed { try queue.saveOwners(owners) }
+        return fingerprintKeys.filter { owners[$0] == owner }
     }
 
-    func owns(_ fingerprintKey: String, _ key: String) -> Bool {
-        claim([fingerprintKey], for: key) == [fingerprintKey]
+    @discardableResult
+    func claim(_ fingerprintKeys: [String], for key: String) throws -> [String] {
+        try claim(fingerprintKeys, forOwner: ShpindexUploadQueueStore.ownerID(key))
     }
+
+    func owns(_ fingerprintKey: String, _ key: String) throws -> Bool {
+        try claim([fingerprintKey], for: key) == [fingerprintKey]
+    }
+
+    /// Called before an account switch deletes every server link: records the
+    /// linked books as the previous account's, so the next account never uploads
+    /// them. Links with no known account go to an owner no account matches.
+    func accountWillReset() async throws {
+        // Without a queue store nothing can ever be uploaded from this install.
+        guard queue != nil else { return }
+        let linked = try await store.shpindexLinkedFingerprintKeys()
+        guard !linked.isEmpty else { return }
+        let previous = try await store.shpindexLinkOwnerAccountKey()
+        try claim(linked, forOwner: previous.map(ShpindexUploadQueueStore.ownerID) ?? Self.unknownOwner)
+    }
+
+    static let unknownOwner = "unknown-account"
 }

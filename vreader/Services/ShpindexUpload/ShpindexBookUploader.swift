@@ -94,8 +94,9 @@ final class ShpindexBookUploader {
     /// Queues a freshly imported (or re-imported) book for the current account.
     @discardableResult
     func bookImported(_ fingerprintKey: String) -> Task<Void, Never>? {
-        guard fingerprintKey.hasPrefix("epub:"), let sync, !sync.isUpdatingAccount,
-              let accountKey = sync.account?.tokenKey else { return nil }
+        // `libraryAccount` is nil while the account changes or needs signing in again.
+        guard fingerprintKey.hasPrefix("epub:"), let sync, let accountKey = sync.libraryAccount?.tokenKey
+        else { return nil }
         let session = sync.librarySession
         return Task { await self.enqueue(fingerprintKey, accountKey: accountKey, session: session) }
     }
@@ -107,9 +108,8 @@ final class ShpindexBookUploader {
                   candidate.source != .shpindex else { return }
             // Sign-out, re-login or an account switch may have started while the
             // store answered: then the book is left for the next sign-in's sweep.
-            guard let sync, sync.librarySession == session, !sync.isUpdatingAccount,
-                  sync.account?.tokenKey == accountKey, claim([fingerprintKey], for: accountKey) == [fingerprintKey]
-            else { return }
+            guard let sync, sync.librarySession == session, sync.libraryAccount?.tokenKey == accountKey,
+                  try owns(fingerprintKey, accountKey) else { return }
             mutate(accountKey) { $0.enqueue(fingerprintKey) }
             resume()
         } catch {
@@ -149,8 +149,7 @@ final class ShpindexBookUploader {
         let running = worker
         cancel()
         await running?.value
-        pendingCount = 0
-        failedCount = 0
+        (pendingCount, failedCount) = (0, 0)
     }
 
     /// Waits until no worker runs (including a queued rerun). Used by tests.
@@ -208,8 +207,9 @@ final class ShpindexBookUploader {
         let backlog = try await store.shpindexUploadBacklog()
         try sync?.checkLibrarySession(session)
         // Books linked now were linked by this account (an account switch resets links).
-        claim(linked, for: key)
-        let mine = claim(backlog, for: key)
+        // Throws when ownership is unavailable, so the sweep runs again next pass.
+        try claim(linked, for: key)
+        let mine = try claim(backlog, for: key)
         mutate(key) { state in
             mine.forEach { state.enqueue($0) }
             state.backfilled = true
@@ -220,8 +220,13 @@ final class ShpindexBookUploader {
         _ entry: ShpindexUploadEntry, accountKey key: String, session: UUID, sync: ShpindexSyncCoordinator
     ) async throws -> Outcome {
         let fingerprintKey = entry.fingerprintKey
-        guard let candidate = try await store.shpindexUploadCandidate(fingerprintKey),
-              candidate.source != .shpindex, owns(fingerprintKey, key),
+        let mine: Bool
+        // Ownership unknown: keep the entry and retry later rather than drop it.
+        do { mine = try owns(fingerprintKey, key) } catch {
+            return try handle(error, fingerprintKey: fingerprintKey, accountKey: key)
+        }
+        guard mine, let candidate = try await store.shpindexUploadCandidate(fingerprintKey),
+              candidate.source != .shpindex,
               let fingerprint = DocumentFingerprint(canonicalKey: fingerprintKey) else {
             mutate(key) { $0.remove(fingerprintKey) }
             return .skipped
@@ -279,11 +284,9 @@ final class ShpindexBookUploader {
         let delay = max(1, next.timeIntervalSince(now()))
         let wait = wait
         return Task { [weak self] in
-            do {
-                try await wait(.seconds(delay))
-            } catch {
-                return
-            }
+            do { try await wait(.seconds(delay)) } catch { return }
+            // A wake cancelled as it fired must not clear the timer that replaced it.
+            guard !Task.isCancelled else { return }
             self?.wake = nil
             self?.resume()
         }

@@ -46,6 +46,16 @@ extension PersistenceActor {
         return ShpindexUploadCandidate(title: book.title, source: book.provenance.source)
     }
 
+    /// The account key the ink sync state (and so every server link) belongs to;
+    /// nil when it belongs to no account.
+    func shpindexLinkOwnerAccountKey() throws -> String? {
+        var descriptor = FetchDescriptor<InkSyncState>()
+        descriptor.fetchLimit = 1
+        guard let key = try ModelContext(modelContainer).fetch(descriptor).first?.stateKey,
+              key.hasPrefix("account:") else { return nil }
+        return String(key.dropFirst("account:".count))
+    }
+
     private func linkedFingerprintKeys(_ context: ModelContext) throws -> Set<String> {
         Set(try context.fetch(FetchDescriptor<ShpindexSyncedBook>()).compactMap(\.fingerprintKey))
     }

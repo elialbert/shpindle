@@ -75,6 +75,7 @@ struct ShpindexBookUpload {
         }
         var restarted = false
         var mismatches = 0
+        var highWater: Int64 = 0
         while true {
             try Task.checkCancellation()
             guard let current = session else {
@@ -89,7 +90,11 @@ struct ShpindexBookUpload {
             }
             switch try await patch(current, reader: reader) {
             case .advanced(let offset):
-                mismatches = 0
+                // Only new bytes reset the count, so a server that keeps rewinding cannot spin us.
+                if offset > highWater {
+                    highWater = offset
+                    mismatches = 0
+                }
                 session?.offset = offset
             case .mismatch(let offset):
                 mismatches += 1

@@ -70,7 +70,7 @@ struct ShpindexUploadQueueStore: Sendable {
     }
 
     func load(accountKey: String) throws -> ShpindexUploadQueueState {
-        try read(ShpindexUploadQueueState.self, at: file(for: accountKey)) ?? .init()
+        try read(ShpindexUploadQueueState.self, at: file(for: accountKey), resetIfCorrupt: true) ?? .init()
     }
 
     func save(_ state: ShpindexUploadQueueState, accountKey: String) throws {
@@ -78,8 +78,10 @@ struct ShpindexUploadQueueStore: Sendable {
     }
 
     /// Fingerprint key → hashed account key of the account the book belongs to.
+    /// A file that no longer decodes throws instead of resetting: losing it would
+    /// let the next account claim another account's books, so uploads stop instead.
     func loadOwners() throws -> [String: String] {
-        try read([String: String].self, at: ownersFile) ?? [:]
+        try read([String: String].self, at: ownersFile, resetIfCorrupt: false) ?? [:]
     }
 
     func saveOwners(_ owners: [String: String]) throws {
@@ -90,14 +92,19 @@ struct ShpindexUploadQueueStore: Sendable {
         SHA256.hash(data: Data(accountKey.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A file that no longer decodes is removed and treated as empty, so one bad
-    /// write can never wedge uploads; read errors (e.g. file protection) still throw.
-    private func read<Value: Decodable>(_ type: Value.Type, at url: URL) throws -> Value? {
+    /// With `resetIfCorrupt`, a file that no longer decodes is removed and treated
+    /// as empty, so one bad write can never wedge a queue; read errors (e.g. file
+    /// protection) always throw.
+    private func read<Value: Decodable>(_ type: Value.Type, at url: URL, resetIfCorrupt: Bool) throws -> Value? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let data = try Data(contentsOf: url)
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
+            guard resetIfCorrupt else {
+                Self.logger.error("Upload owners file unreadable; uploads stay paused")
+                throw error
+            }
             Self.logger.error("Upload queue file unreadable; starting it over")
             try FileManager.default.removeItem(at: url)
             return nil

@@ -152,6 +152,9 @@ final class ShpindexSyncCoordinator {
         isUpdatingAccount = true
         defer { isUpdatingAccount = false }
         do {
+            // The reset deletes every server link: first record those books as the
+            // previous account's, so the new account never uploads them.
+            try await uploads?.accountWillReset()
             guard try await prepareAccount(pendingSignIn.account.tokenKey, true) else { return }
             try activate(pendingSignIn.account, token: pendingSignIn.token)
             self.pendingSignIn = nil
