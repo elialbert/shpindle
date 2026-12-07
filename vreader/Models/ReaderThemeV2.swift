@@ -97,6 +97,27 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
         }
     }
 
+    var supportsEPUBTextDimming: Bool { self == .dark || self == .oled }
+
+    private static let nightTextAtFullBrightness: Double = 180
+    private static let nightTextAtMinimumBrightness: Double = 80
+    private static let nightTextOffsetScale: Double = 40
+
+    /// EPUB body ink is independent of the reader chrome palette.
+    func epubTextColor(screenBrightness: Double, offset: Double) -> UIColor {
+        guard supportsEPUBTextDimming else { return inkColor }
+        let brightness = screenBrightness.isFinite ? min(1, max(0, screenBrightness)) : 1
+        let range = Self.nightTextAtFullBrightness - Self.nightTextAtMinimumBrightness
+        let shade = Self.nightTextAtMinimumBrightness + range * brightness * (2 - brightness)
+        let adjusted = shade + Self.nightTextOffsetScale * Self.clampedEPUBTextBrightnessOffset(offset)
+        let channel = Int(min(255, max(0, adjusted)).rounded())
+        return Self.hex(channel, channel, channel)
+    }
+
+    static func clampedEPUBTextBrightnessOffset(_ offset: Double) -> Double {
+        offset.isFinite ? min(1, max(-1, offset)) : 0
+    }
+
     /// Secondary text (timestamps, captions, page indicators). Per design
     /// this is `ink` with a per-theme alpha — kept as alpha rather than
     /// pre-blended so it renders correctly over varying paper tints.

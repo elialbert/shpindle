@@ -198,9 +198,11 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             // The pref re-submit (theme/font/scroll) must run before the
             // container-view re-paint, since `submitPreferences` itself re-paints
             // the navigator view to `effectiveBackgroundColor`.
-            navigator.submitPreferences(preferences)
-            // Task 0007: font size / spacing changes repaginate; refit explicitly.
-            context.coordinator.preferencesChanged(preferences)
+            if context.coordinator.lastFitPreferences != preferences {
+                navigator.submitPreferences(preferences)
+                // Task 0007: font size and spacing changes require a fresh line fit.
+                context.coordinator.preferencesChanged(preferences)
+            }
             // WI-7: re-apply container/WebView opacity. Spine WebViews mount
             // lazily as the reader paginates, and a Display-settings change can
             // rebuild this representable with a new `transparentBackground` value.

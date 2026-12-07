@@ -7,6 +7,7 @@ import UIKit
 @MainActor
 final class ReaderSettingsStore {
     static let themeKey = "readerTheme"
+    static let epubTextBrightnessOffsetKey = "readerEPUBTextBrightnessOffset"
     static let typographyKey = "readerTypography"
     static let useCustomBackgroundKey = "readerUseCustomBackground"
     static let backgroundOpacityKey = "readerBackgroundOpacity"
@@ -23,7 +24,8 @@ final class ReaderSettingsStore {
     /// settings are added. A drift test (`ReaderSettingsStoreKeysTests`) asserts
     /// this matches the individual `*Key` constants.
     static let allPersistedDefaultsKeys: [String] = [
-        themeKey, typographyKey, useCustomBackgroundKey, backgroundOpacityKey,
+        themeKey, epubTextBrightnessOffsetKey, typographyKey, useCustomBackgroundKey,
+        backgroundOpacityKey,
         epubLayoutKey, autoPageTurnKey, autoPageTurnIntervalKey,
         chineseConversionKey,
         showMarginPercentKey, showMarginClockKey,
@@ -36,6 +38,23 @@ final class ReaderSettingsStore {
     /// (`light` / `sepia` / `dark`) still decode via
     /// `ReaderThemeV2(legacyOrNew:)`.
     var theme: ReaderThemeV2 { didSet { guard !suppressPersistence else { return }; defaults.set(theme.rawValue, forKey: Self.themeKey) } }
+
+    private var storedEPUBTextBrightnessOffset: Double
+
+    /// Signed adjustment to automatic EPUB body ink. Zero selects the automatic value.
+    var epubTextBrightnessOffset: Double {
+        get { storedEPUBTextBrightnessOffset }
+        set {
+            storedEPUBTextBrightnessOffset = ReaderThemeV2.clampedEPUBTextBrightnessOffset(newValue)
+            guard !suppressPersistence else { return }
+            defaults.set(storedEPUBTextBrightnessOffset, forKey: Self.epubTextBrightnessOffsetKey)
+        }
+    }
+
+    private static func loadEPUBTextBrightnessOffset(_ defaults: UserDefaults) -> Double {
+        ReaderThemeV2.clampedEPUBTextBrightnessOffset(defaults.double(forKey: epubTextBrightnessOffsetKey))
+    }
+
     var epubLayout: EPUBLayoutPreference { didSet { guard !suppressPersistence else { return }; defaults.set(epubLayout.rawValue, forKey: Self.epubLayoutKey) } }
     /// Whether auto page turning is enabled (Issue 9).
     var autoPageTurn: Bool { didSet { guard !suppressPersistence else { return }; defaults.set(autoPageTurn, forKey: Self.autoPageTurnKey) } }
@@ -103,6 +122,7 @@ final class ReaderSettingsStore {
         // Task 0021: the page-turn setting is gone; drop any saved value.
         defaults.removeObject(forKey: "readerPageTurnAnimation")
         self.theme = Self.loadTheme(defaults)
+        self.storedEPUBTextBrightnessOffset = Self.loadEPUBTextBrightnessOffset(defaults)
         self.typography = Self.loadTypography(defaults)
         self.epubLayout = Self.loadEPUBLayout(defaults)
         self.chineseConversion = Self.loadChineseConversion(defaults)
@@ -160,6 +180,8 @@ final class ReaderSettingsStore {
     func reconcileFromDefaults() {
         suppressPersistence = true
         defer { suppressPersistence = false }
+        let newTextBrightness = Self.loadEPUBTextBrightnessOffset(defaults)
+        if epubTextBrightnessOffset != newTextBrightness { epubTextBrightnessOffset = newTextBrightness }
         let newTheme = Self.loadTheme(defaults)
         if theme != newTheme { theme = newTheme }
         // Codex audit fix: load typography unconditionally (with default

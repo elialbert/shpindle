@@ -117,7 +117,10 @@ extension ReadiumReaderCoordinator {
     /// Called on every representable update; refits only when preferences differ.
     func preferencesChanged(_ preferences: EPUBPreferences) {
         defer { lastFitPreferences = preferences }
-        guard let last = lastFitPreferences, last != preferences else { return }
+        guard var last = lastFitPreferences else { return }
+        // Changing body ink only updates CSS color and leaves pagination intact.
+        last.textColor = preferences.textColor
+        guard last != preferences else { return }
         refitLines(delay: 600_000_000)
         measureRenderedPagination(delay: 350_000_000)
     }

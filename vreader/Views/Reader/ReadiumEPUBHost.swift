@@ -137,6 +137,8 @@ struct ReadiumEPUBHost: View {
     /// normal same-engine envelope restore.
     @State var pendingCrossEngineRestore: Locator?
 
+    @State var screenBrightness = Double(UIScreen.main.brightness)
+
     /// WI-7 photo/custom-background compositing: tracks whether a decorative
     /// background image is stored for the current theme. Reloaded on appear and
     /// whenever the theme / custom-background toggle / revision changes (mirrors
