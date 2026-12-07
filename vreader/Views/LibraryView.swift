@@ -53,7 +53,7 @@ struct LibraryView: View {
     @State private var bookForDownloadSheet: LibraryBookItem?
     @State var isShowingImporter = false
     @State private var isShowingSettings = false
-    @State private var isShowingOPDSCatalogs = false
+    @State private var isShowingShpindexLibrary = false
     @State private var isShowingCollections = false
     @State private var activeFilter: LibraryFilter = .allBooks
     /// Feature #60 WI-9: raw search text. Empty unless the search bar
@@ -138,7 +138,6 @@ struct LibraryView: View {
                 bookForDownloadSheet: $bookForDownloadSheet,
                 isShowingImporter: $isShowingImporter,
                 isShowingSettings: $isShowingSettings,
-                isShowingOPDSCatalogs: $isShowingOPDSCatalogs,
                 isShowingCollections: $isShowingCollections,
                 activeFilter: $activeFilter,
                 collectionRecords: $collectionRecords,
@@ -146,6 +145,11 @@ struct LibraryView: View {
                 allSeries: $allSeries,
                 coverPickCoordinator: coverPickCoordinator
             ))
+            .shpindexLibrarySheet(
+                isPresented: $isShowingShpindexLibrary,
+                onImported: { await viewModel.refresh(force: true) },
+                onOpen: { openBook($0) }
+            )
         }
     }
 
@@ -181,10 +185,6 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             navBar
             titleBlock
-            ShpindexLibraryEntry(
-                onImported: { await viewModel.refresh(force: true) },
-                onOpen: { openBook($0) }
-            )
 
             if viewModel.isEmpty {
                 emptyState
@@ -228,7 +228,6 @@ struct LibraryView: View {
         LibraryNavBar(
             viewMode: viewModel.viewMode,
             isSearchEnabled: !viewModel.isEmpty,
-            syncMonitor: syncMonitor,
             onSettings: { isShowingSettings = true },
             onSearchToggle: {
                 isSearchVisible.toggle()
@@ -236,9 +235,9 @@ struct LibraryView: View {
                 // staying filtered by a no-longer-visible search.
                 if !isSearchVisible { searchQuery = "" }
             },
+            onShpindexLibrary: { isShowingShpindexLibrary = true },
             onViewModeToggle: { viewModel.toggleViewMode() },
             onCollections: { openCollections() },
-            onOPDSCatalogs: { isShowingOPDSCatalogs = true },
             onImport: { isShowingImporter = true }
         )
         .padding(.top, 6)

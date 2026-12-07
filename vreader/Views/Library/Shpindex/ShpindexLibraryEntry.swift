@@ -1,57 +1,124 @@
 import SwiftUI
 
-/// The library screen's way into the server library. It owns the model, so queued
-/// downloads keep running after the sheet closes (including while reading).
-struct ShpindexLibraryEntry: View {
+/// Determines which screen the Shpindex nav-bar sheet renders.
+enum ShpindexLibrarySheetRoute: Equatable {
+    case unavailable
+    case signIn
+    case library
+
+    static func resolve(hasSync: Bool, isSignedIn: Bool) -> Self {
+        guard hasSync else { return .unavailable }
+        return isSignedIn ? .library : .signIn
+    }
+}
+
+/// Presents the Shpindex library sheet (or the existing sign-in flow when signed
+/// out) from the library nav bar. Owns `ShpindexLibraryModel` so queued downloads
+/// keep running after the sheet closes (including while reading).
+struct ShpindexLibrarySheetModifier: ViewModifier {
     @Environment(\.shpindexSync) private var sync
     @Environment(\.bookImporter) private var importer
     @Environment(\.persistenceActor) private var store
 
+    @Binding var isPresented: Bool
     /// Reloads the phone's library after a server book lands on it.
     let onImported: @MainActor () async -> Void
     /// Opens a book through the library's normal reader navigation.
     let onOpen: (LibraryBookItem) -> Void
 
     @State private var model: ShpindexLibraryModel?
-    @State private var presented: ShpindexLibraryModel?
     @State private var bookToOpen: LibraryBookItem?
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if sync?.libraryAccount != nil {
-                button
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $isPresented, onDismiss: openSelectedBook) {
+                sheetContent
             }
-        }
-        .sheet(item: $presented, onDismiss: openSelectedBook) { model in
-            ShpindexLibraryView(model: model) { book in
-                bookToOpen = book
-                presented = nil
+            .onChange(of: isPresented) { _, presented in
+                if presented { ensureModelIfSignedIn() }
             }
-        }
-        .onChange(of: sync?.librarySession) { _, _ in
-            model?.stop()
+            .onChange(of: sync?.librarySession) { _, _ in
+                model?.stop()
+                model = nil
+                if isPresented { ensureModelIfSignedIn() }
+            }
+    }
+
+    @ViewBuilder
+    private var sheetContent: some View {
+        let route = ShpindexLibrarySheetRoute.resolve(
+            hasSync: sync != nil,
+            isSignedIn: sync?.libraryAccount != nil
+        )
+        switch route {
+        case .library:
+            if let sync, let activeModel = model,
+               activeModel.client.session == sync.librarySession {
+                ShpindexLibraryView(model: activeModel) { book in
+                    bookToOpen = book
+                    isPresented = false
+                }
+            } else {
+                loadingSheet
+                    .onAppear { ensureModelIfSignedIn() }
+            }
+        case .signIn:
+            if let sync {
+                signInSheet(coordinator: sync)
+            }
+        case .unavailable:
+            unavailableSheet
         }
     }
 
-    private var button: some View {
-        Button(action: present) {
-            Label("Shpindex", systemImage: "books.vertical")
+    private func signInSheet(coordinator: ShpindexSyncCoordinator) -> some View {
+        NavigationStack {
+            ShpindexAccountView(coordinator: coordinator)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { isPresented = false }
+                    }
+                }
         }
-        .buttonStyle(.bordered)
-        .padding(.bottom, 12)
-        .accessibilityIdentifier("shpindexLibraryButton")
     }
 
-    private func present() {
-        guard let sync, let store, let importer else { return }
+    private var loadingSheet: some View {
+        NavigationStack {
+            ProgressView()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { isPresented = false }
+                    }
+                }
+        }
+    }
+
+    private var unavailableSheet: some View {
+        NavigationStack {
+            ContentUnavailableView(
+                "Shpindex Unavailable",
+                systemImage: LibraryNavBar.shpindexSystemImage,
+                description: Text("Sign in from Settings to connect to your Shpindex library.")
+            )
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { isPresented = false }
+                }
+            }
+        }
+    }
+
+    private func ensureModelIfSignedIn() {
+        guard let sync, sync.libraryAccount != nil, let store, let importer else { return }
         if model?.client.session != sync.librarySession {
             model?.stop()
             model = ShpindexLibraryModel(
-                client: ShpindexLibraryClient(sync: sync), store: store,
-                importer: importer, onImported: onImported
+                client: ShpindexLibraryClient(sync: sync),
+                store: store,
+                importer: importer,
+                onImported: onImported
             )
         }
-        presented = model
     }
 
     private func openSelectedBook() {
@@ -61,5 +128,19 @@ struct ShpindexLibraryEntry: View {
             await onImported()
             if let book { onOpen(book) }
         }
+    }
+}
+
+extension View {
+    func shpindexLibrarySheet(
+        isPresented: Binding<Bool>,
+        onImported: @escaping @MainActor () async -> Void,
+        onOpen: @escaping (LibraryBookItem) -> Void
+    ) -> some View {
+        modifier(ShpindexLibrarySheetModifier(
+            isPresented: isPresented,
+            onImported: onImported,
+            onOpen: onOpen
+        ))
     }
 }

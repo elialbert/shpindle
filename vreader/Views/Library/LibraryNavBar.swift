@@ -2,46 +2,64 @@
 // circular pill buttons over the warm-paper shell, replacing the
 // system `.navigationBar` toolbar `LibraryView` used pre-#60.
 //
-// Layout follows `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-library.jsx` `LibraryScreen`'s nav-bar block:
+// Layout keeps 1 leading pill and at most 3 trailing pills:
 //
-//   [Settings]            [Search] [Grid/List] [Plus]
+//   [Settings]            [Search?] [Shpindex library] [More …]
 //
-// The design depicts four pill buttons. `LibraryView` carries more
-// real surfaces than the design's mock (Collections, OPDS catalogs,
-// AI chat) — those are rendered with the SAME designed pill treatment
-// (`pillBtn`) rather than invented chrome, per rule 51's "designed
-// visual treatment with the app's real data model". The leading slot
-// keeps Settings (design parity); the trailing group holds every
-// other action as a designed pill.
+// Cut-feature nav items (CloudKit sync indicator, OPDS catalogs) are
+// omitted here without deleting their underlying features. Less-frequent
+// library actions (Import Books, List/Grid toggle, Collections) live in
+// the trailing "…" menu.
 //
 // @coordinates-with: LibraryView.swift, LibraryCardTokens.swift,
-//   LibraryPillButton.swift, SyncStatusView.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   LibraryPillButton.swift, ShpindexLibraryEntry.swift
 
 import SwiftUI
 
 /// Re-skinned Library nav bar — a row of circular pill buttons.
 struct LibraryNavBar: View {
+    static let shpindexSystemImage = "books.vertical"
+    static let shpindexAccessibilityLabel = "Shpindex library"
+    static let shpindexAccessibilityIdentifier = "shpindexLibraryButton"
+    static let moreMenuAccessibilityIdentifier = "libraryMoreMenuButton"
+
     /// Active library view mode — drives the grid/list toggle glyph.
     let viewMode: LibraryViewMode
     /// Whether the Search pill should be shown. False for an empty
     /// library — there is nothing to search, so the pill is omitted
     /// rather than left as a dead control.
     let isSearchEnabled: Bool
-    /// Optional sync-status monitor; renders the compact badge when set.
-    let syncMonitor: SyncStatusMonitor?
 
     let onSettings: () -> Void
     let onSearchToggle: () -> Void
+    let onShpindexLibrary: () -> Void
     let onViewModeToggle: () -> Void
     let onCollections: () -> Void
-    let onOPDSCatalogs: () -> Void
     let onImport: () -> Void
+
+    /// Accessibility identifiers of the top-level trailing controls in display order.
+    var trailingItemIdentifiers: [String] {
+        var ids: [String] = []
+        if isSearchEnabled {
+            ids.append("librarySearchToggleButton")
+        }
+        ids.append(Self.shpindexAccessibilityIdentifier)
+        ids.append(Self.moreMenuAccessibilityIdentifier)
+        return ids
+    }
+
+    /// Accessibility identifiers of actions grouped inside the More ("…") menu.
+    var moreMenuItemIdentifiers: [String] {
+        [
+            "importBooksToolbarButton",
+            "viewModeToggle",
+            "collectionsToolbarButton",
+        ]
+    }
 
     var body: some View {
         HStack(spacing: LibraryCardTokens.navPillSpacing) {
-            // Leading: Settings (design parity).
+            // Leading: Settings.
             LibraryPillButton(
                 systemImage: "gearshape",
                 accessibilityLabel: "Settings",
@@ -49,15 +67,11 @@ struct LibraryNavBar: View {
                 action: onSettings
             )
 
-            if let syncMonitor {
-                SyncStatusView(monitor: syncMonitor)
-            }
-
             Spacer(minLength: 0)
 
-            // Trailing group: every other Library action as a designed pill.
-            // The Search pill is omitted for an empty library (nothing
-            // to search) rather than rendered as a dead control.
+            // Trailing group (at most 3 items): Search (when non-empty),
+            // Shpindex library (always visible, signed in or signed out),
+            // and the "…" menu for less-frequent library actions.
             if isSearchEnabled {
                 LibraryPillButton(
                     systemImage: "magnifyingglass",
@@ -67,32 +81,40 @@ struct LibraryNavBar: View {
                 )
             }
             LibraryPillButton(
-                systemImage: viewMode == .grid ? "list.bullet" : "square.grid.2x2",
-                accessibilityLabel: viewMode == .grid
-                    ? "Switch to list view"
-                    : "Switch to grid view",
-                accessibilityIdentifier: "viewModeToggle",
-                action: onViewModeToggle
+                systemImage: Self.shpindexSystemImage,
+                accessibilityLabel: Self.shpindexAccessibilityLabel,
+                accessibilityIdentifier: Self.shpindexAccessibilityIdentifier,
+                action: onShpindexLibrary
             )
-            LibraryPillButton(
-                systemImage: "folder",
-                accessibilityLabel: "Collections",
-                accessibilityIdentifier: "collectionsToolbarButton",
-                action: onCollections
-            )
-            LibraryPillButton(
-                systemImage: "globe",
-                accessibilityLabel: "OPDS Catalogs",
-                accessibilityIdentifier: "opdsCatalogsToolbarButton",
-                action: onOPDSCatalogs
-            )
-            LibraryPillButton(
-                systemImage: "plus",
-                accessibilityLabel: "Import books",
-                accessibilityIdentifier: "importBooksToolbarButton",
-                action: onImport
-            )
+            moreMenu
         }
         .padding(.horizontal, LibraryCardTokens.shellEdgePadding)
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button(action: onImport) {
+                Label("Import Books", systemImage: "plus")
+            }
+            .accessibilityIdentifier("importBooksToolbarButton")
+
+            Button(action: onViewModeToggle) {
+                Label(
+                    viewMode == .grid ? "List View" : "Grid View",
+                    systemImage: viewMode == .grid ? "list.bullet" : "square.grid.2x2"
+                )
+            }
+            .accessibilityIdentifier("viewModeToggle")
+
+            Button(action: onCollections) {
+                Label("Collections", systemImage: "folder")
+            }
+            .accessibilityIdentifier("collectionsToolbarButton")
+        } label: {
+            LibraryPillLabel(systemImage: "ellipsis")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
+        .accessibilityIdentifier(Self.moreMenuAccessibilityIdentifier)
     }
 }

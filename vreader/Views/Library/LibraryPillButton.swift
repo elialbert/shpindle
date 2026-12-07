@@ -18,6 +18,29 @@
 
 import SwiftUI
 
+/// Circular warm-wash pill icon shared by `LibraryPillButton` and
+/// nav-bar `Menu` triggers so every top-bar control uses identical styling.
+struct LibraryPillLabel: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(
+                size: LibraryCardTokens.navIconSize,
+                weight: .medium
+            ))
+            .foregroundStyle(LibraryCardTokens.navIconTint)
+            .frame(
+                width: LibraryCardTokens.navPillSize,
+                height: LibraryCardTokens.navPillSize
+            )
+            .background(
+                Circle().fill(LibraryCardTokens.navPillBackground)
+            )
+            .contentShape(Circle())
+    }
+}
+
 /// A circular nav-bar pill button — design `pillBtn`.
 struct LibraryPillButton: View {
     let systemImage: String
@@ -27,20 +50,7 @@ struct LibraryPillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(
-                    size: LibraryCardTokens.navIconSize,
-                    weight: .medium
-                ))
-                .foregroundStyle(LibraryCardTokens.navIconTint)
-                .frame(
-                    width: LibraryCardTokens.navPillSize,
-                    height: LibraryCardTokens.navPillSize
-                )
-                .background(
-                    Circle().fill(LibraryCardTokens.navPillBackground)
-                )
-                .contentShape(Circle())
+            LibraryPillLabel(systemImage: systemImage)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)

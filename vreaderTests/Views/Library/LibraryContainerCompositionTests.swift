@@ -130,16 +130,21 @@ struct LibraryContainerCompositionTests {
 
     // MARK: - Nav bar composition
 
-    @Test("Nav bar builds with search available")
+    @Test("Nav bar builds with search available and at most 3 trailing items")
     func navBarBuildsWithSearch() {
         let bar = LibraryNavBar(
             viewMode: .grid,
             isSearchEnabled: true,
-            syncMonitor: nil,
-            onSettings: {}, onSearchToggle: {}, onViewModeToggle: {},
-            onCollections: {}, onOPDSCatalogs: {}, onImport: {}
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
         _ = bar.body
+        #expect(bar.trailingItemIdentifiers.count <= 3)
+        #expect(bar.trailingItemIdentifiers == [
+            "librarySearchToggleButton",
+            "shpindexLibraryButton",
+            "libraryMoreMenuButton",
+        ])
     }
 
     @Test("Nav bar builds in list mode")
@@ -147,30 +152,72 @@ struct LibraryContainerCompositionTests {
         let bar = LibraryNavBar(
             viewMode: .list,
             isSearchEnabled: true,
-            syncMonitor: nil,
-            onSettings: {}, onSearchToggle: {}, onViewModeToggle: {},
-            onCollections: {}, onOPDSCatalogs: {}, onImport: {}
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
         _ = bar.body
+        #expect(bar.trailingItemIdentifiers.count == 3)
     }
 
-    @Test("Nav bar builds for an empty library (search pill omitted)")
+    @Test("Nav bar builds for an empty library (search pill omitted, Shpindex kept)")
     func navBarBuildsForEmptyLibrary() {
         let bar = LibraryNavBar(
             viewMode: .grid,
             isSearchEnabled: false,
-            syncMonitor: nil,
-            onSettings: {}, onSearchToggle: {}, onViewModeToggle: {},
-            onCollections: {}, onOPDSCatalogs: {}, onImport: {}
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
         _ = bar.body
+        #expect(bar.trailingItemIdentifiers == [
+            "shpindexLibraryButton",
+            "libraryMoreMenuButton",
+        ])
+    }
+
+    @Test("Nav bar exposes Shpindex library item and omits cut OPDS/sync buttons")
+    func navBarShpindexAndCutItems() {
+        let bar = LibraryNavBar(
+            viewMode: .grid,
+            isSearchEnabled: true,
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
+        )
+        #expect(LibraryNavBar.shpindexSystemImage == "books.vertical")
+        #expect(LibraryNavBar.shpindexAccessibilityLabel == "Shpindex library")
+        #expect(LibraryNavBar.shpindexAccessibilityIdentifier == "shpindexLibraryButton")
+        #expect(!bar.trailingItemIdentifiers.contains("opdsCatalogsToolbarButton"))
+        #expect(!bar.moreMenuItemIdentifiers.contains("opdsCatalogsToolbarButton"))
+        #expect(bar.moreMenuItemIdentifiers == [
+            "importBooksToolbarButton",
+            "viewModeToggle",
+            "collectionsToolbarButton",
+        ])
+    }
+
+    @Test("Shpindex sheet routes signed-out state to sign-in and signed-in state to library")
+    func shpindexSheetRoutesByAuthState() {
+        #expect(ShpindexLibrarySheetRoute.resolve(hasSync: false, isSignedIn: false) == .unavailable)
+        #expect(ShpindexLibrarySheetRoute.resolve(hasSync: true, isSignedIn: false) == .signIn)
+        #expect(ShpindexLibrarySheetRoute.resolve(hasSync: true, isSignedIn: true) == .library)
+    }
+
+    @Test("Shpindex sheet modifier attaches cleanly to a view")
+    func shpindexSheetModifierBuilds() {
+        var presented = false
+        let binding = Binding(get: { presented }, set: { presented = $0 })
+        let view = Color.clear.shpindexLibrarySheet(
+            isPresented: binding,
+            onImported: {},
+            onOpen: { _ in }
+        )
+        _ = view
     }
 
     @Test("Pill button builds for every nav-bar glyph")
     func pillButtonBuildsForEveryGlyph() {
-        for glyph in ["gearshape", "magnifyingglass", "list.bullet",
-                      "square.grid.2x2", "folder", "globe",
-                      "bubble.left.and.bubble.right", "plus"] {
+        for glyph in ["gearshape", "magnifyingglass", "books.vertical",
+                      "ellipsis", "list.bullet", "square.grid.2x2",
+                      "folder", "plus"] {
             let pill = LibraryPillButton(
                 systemImage: glyph,
                 accessibilityLabel: "L",
@@ -178,6 +225,8 @@ struct LibraryContainerCompositionTests {
                 action: {}
             )
             _ = pill.body
+            let label = LibraryPillLabel(systemImage: glyph)
+            _ = label.body
         }
     }
 
