@@ -244,6 +244,13 @@ final class BookImporter: BookImporting, Sendable {
         // Step 7: Check for duplicate
         let fingerprintKey = fingerprint.canonicalKey
         if let existing = try await persistence.findBook(byFingerprintKey: fingerprintKey) {
+            if source == .shpindex {
+                // A backup may already have created the metadata row without the EPUB.
+                _ = try atomicCopyToSandbox(sourceURL: workingURL, fingerprintKey: fingerprintKey, format: workingFormat)
+                if let store = persistence as? PersistenceActor {
+                    try await store.setBookFileState(fingerprintKey: fingerprintKey, newState: .local)
+                }
+            }
             // Replace provenance with the new import source. Bug #307: carry the
             // Kindle-origin fields (the conversion at Step 3.5 already ran for
             // this re-import) so re-importing a converted book does NOT wipe the

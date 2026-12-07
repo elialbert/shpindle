@@ -181,6 +181,10 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             navBar
             titleBlock
+            ShpindexLibraryEntry(
+                onImported: { await viewModel.refresh(force: true) },
+                onOpen: { openBook($0) }
+            )
 
             if viewModel.isEmpty {
                 emptyState

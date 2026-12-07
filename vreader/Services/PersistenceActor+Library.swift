@@ -6,6 +6,7 @@
 //   CustomCoverStore.swift
 
 import Foundation
+import OSLog
 import SwiftData
 
 extension PersistenceActor: LibraryPersisting {
@@ -87,7 +88,16 @@ extension PersistenceActor: LibraryPersisting {
         var descriptor = FetchDescriptor<Book>(predicate: bookPredicate)
         descriptor.fetchLimit = 1
 
+        var shpindexFile: URL?
         if let book = try context.fetch(descriptor).first {
+            if book.format == BookFormat.epub.rawValue {
+                let link = FetchDescriptor<ShpindexSyncedBook>(
+                    predicate: #Predicate { $0.fingerprintKey == fingerprintKey }
+                )
+                if try book.provenance.source == .shpindex || context.fetchCount(link) > 0 {
+                    shpindexFile = ImportedBookFileURL.resolve(fingerprintKey: fingerprintKey, format: book.format)
+                }
+            }
             context.delete(book)
         }
 
@@ -95,5 +105,14 @@ extension PersistenceActor: LibraryPersisting {
         try? CustomCoverStore.removeCover(for: fingerprintKey)
 
         try context.save()
+
+        if let shpindexFile, FileManager.default.fileExists(atPath: shpindexFile.path) {
+            do {
+                try FileManager.default.removeItem(at: shpindexFile)
+            } catch {
+                Logger(subsystem: "com.vreader.app", category: "Library")
+                    .error("Could not remove the local Shpindex EPUB")
+            }
+        }
     }
 }
