@@ -42,6 +42,9 @@ targets:
       - path: vreader/Resources/DebugFixtures
         type: folder
         buildPhase: resources
+      # Task 0037: the Settings > Third-Party Notices screen reads this file.
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       # Feature #42 Phase 1: Readium Swift Toolkit products. ReadiumShared
       # supplies the Locator/Publication model; ReadiumStreamer supplies
