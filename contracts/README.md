@@ -45,8 +45,8 @@ contracts/
 │   └── backup-format.md      # backup section schemas + library manifest
 ├── vectors/                  # golden vectors (legally clean — derived only)
 ├── conformance/
-│   ├── swift/                # Swift suite asserts the iOS impl == vectors
-│   └── run.sh                # drives both: Swift + the shared android/:identity module (#106 WI-2)
+│   ├── README.md             # Swift conformance lane docs
+│   └── run.sh                # runs Swift conformance suites against vectors/
 └── harness/                  # libmobi-determinism + Readium round-trip drivers (toolchain-gated)
 ```
 
@@ -63,8 +63,7 @@ Each contract carries a level so the ADR's versioned merge gate
   obligation + updated vectors.
 
 Every contracts-touching PR updates the affected golden vectors and notes
-the level. (Phase 0 already routes contracts/ PRs through the Codex audit
-gate — `.claude/hooks/lib/code-paths.sh`.)
+the level.
 
 ## Tool-version pinning
 
@@ -89,12 +88,9 @@ vectors check in. A `contracts/` PR adding raw book bytes is a defect.
   canonical-identity DECISION is source-bytes (converted-Kindle) +
   exact-match (native fingerprint / cache-key / `Locator.canonicalJSON`) +
   CFI lossy-fallback.
-- **Dual-platform conformance lane**: GREEN — `contracts/conformance/run.sh`
-  runs the Swift suite (`vreaderTests/IdentityConformanceTests`) + the
-  shared Android `:identity` module (`android/gradlew :identity:test` — feature
-  #106 WI-2; the same module the app depends on) against the shared
-  `contracts/vectors/` (fingerprint + cache-key + locator). Toolchain
-  (JDK 17 / Kotlin / Android SDK+NDK) installed.
+- **Swift conformance lane**: GREEN — `contracts/conformance/run.sh` runs the
+  Swift suites (`vreaderTests/IdentityConformanceTests` and
+  `vreaderTests/BackupConformanceTests`) against `contracts/vectors/`.
 - **Follow-up**: the iOS source-bytes BookImporter implementation +
   migration is tracked as **feature #108** (the contract is ahead of the
   app there by decision; see `DECISION.md` → Implementation status).
