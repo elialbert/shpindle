@@ -1,7 +1,7 @@
 ---
 id: 0043
 title: Multi-select download from the Shpindex library
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0043-multi-download
 ---
