@@ -20,6 +20,19 @@
 
 import SwiftUI
 
+/// Shared animation timing and transition for reader chrome overlays so top
+/// chrome, bottom chrome, and `.statusBarHidden` fade in and out together
+/// from a single state change and animation transaction (task 0011).
+enum ReaderChromeTiming {
+    /// Matches iOS's ~0.25s status-bar fade duration.
+    static let duration: Double = 0.25
+    static var animation: Animation { .easeInOut(duration: duration) }
+    /// Pure opacity fade: chrome fades in place in lockstep with the status
+    /// bar instead of translating a full-screen-height `Spacer` container
+    /// off-screen or sliding across the Dynamic Island.
+    static var transition: AnyTransition { .opacity }
+}
+
 /// Re-skinned top reader chrome (Feature #60 WI-6b). Composed once,
 /// format-agnostic, in `ReaderContainerView`'s chrome overlay.
 struct ReaderTopChrome: View {

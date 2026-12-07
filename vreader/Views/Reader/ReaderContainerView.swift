@@ -189,9 +189,12 @@ struct ReaderContainerView: View {
             }
 
             // Custom chrome overlay — floats on top of content, never changes layout. (bug #62 v3)
+            // Task 0011: fade in place at explicit zIndex above reader content so the
+            // bar enters and exits in lockstep with `.statusBarHidden(!isChromeVisible)`.
             if isChromeVisible && !isDrawModeActive {
                 readerChromeOverlay
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(ReaderChromeTiming.transition)
+                    .zIndex(1)
             }
 
             // TTS control bar at the bottom (WI-B03)
@@ -204,6 +207,7 @@ struct ReaderContainerView: View {
                     )
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+                .zIndex(2)
             }
 
             // Feature #60 WI-6c: the reader More-menu popover, anchored
@@ -213,6 +217,7 @@ struct ReaderContainerView: View {
             if showMorePopover && isChromeVisible {
                 readerMorePopoverOverlay
                     .transition(.opacity)
+                    .zIndex(3)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
@@ -737,7 +742,7 @@ struct ReaderContainerView: View {
     /// "Hide toolbar" accessibility action) would leave `showMorePopover`
     /// set and resurrect the popover when the chrome reappears.
     private func toggleChrome() {
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(ReaderChromeTiming.animation) {
             isChromeVisible.toggle()
             if !isChromeVisible {
                 showMorePopover = false
@@ -776,7 +781,7 @@ struct ReaderContainerView: View {
             isDrawModeActive = false
             return
         }
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(ReaderChromeTiming.animation) {
             isDrawModeActive.toggle()
             if isDrawModeActive {
                 isChromeVisible = false

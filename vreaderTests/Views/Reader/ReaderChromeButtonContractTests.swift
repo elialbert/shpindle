@@ -11,6 +11,7 @@
 // unrelated case fails here before any SwiftUI render path runs.
 
 import Testing
+import Foundation
 @testable import vreader
 
 @Suite("Feature #60 WI-6 — Reader chrome button contract")
@@ -71,5 +72,63 @@ struct ReaderChromeButtonContractTests {
         #expect(ReaderBottomChromeButton.notes.accessibilityIdentifier == "readerNotesButton")
         #expect(ReaderBottomChromeButton.draw.accessibilityIdentifier == "readerDrawButton")
         #expect(ReaderBottomChromeButton.display.accessibilityIdentifier == "readerDisplayButton")
+    }
+}
+
+@Suite("Task 0011 — Reader chrome fades in lockstep with status bar")
+struct ReaderChromeStatusBarTimingTests {
+
+    private static func loadSource(
+        _ relativePath: String,
+        testFilePath: String = #filePath
+    ) throws -> String {
+        let repoRoot = URL(fileURLWithPath: testFilePath)
+            .deletingLastPathComponent() // Reader/
+            .deletingLastPathComponent() // Views/
+            .deletingLastPathComponent() // vreaderTests/
+            .deletingLastPathComponent() // repo root
+        return try String(
+            contentsOf: repoRoot.appendingPathComponent(relativePath),
+            encoding: .utf8
+        )
+    }
+
+    @Test("Top chrome overlay fades in place above content instead of sliding a full-height Spacer")
+    func topChromeUsesOpacityTransitionWithExplicitZIndex() throws {
+        let source = try Self.loadSource("vreader/Views/Reader/ReaderContainerView.swift")
+        let overlayBlock = try #require(
+            source.range(of: "if isChromeVisible && !isDrawModeActive {").map {
+                String(source[$0.lowerBound...].prefix(320))
+            }
+        )
+        #expect(!overlayBlock.contains(".move(edge: .top)"))
+        #expect(overlayBlock.contains("ReaderChromeTiming.transition"))
+        #expect(overlayBlock.contains(".zIndex("))
+    }
+
+    @Test("Bottom chrome overlay in ReadiumEPUBHost fades in place above content")
+    func bottomChromeUsesOpacityTransitionWithExplicitZIndex() throws {
+        let source = try Self.loadSource("vreader/Views/Reader/ReadiumEPUBHost.swift")
+        let overlayBlock = try #require(
+            source.range(of: "if isBottomChromeVisible {").map {
+                String(source[$0.lowerBound...].prefix(260))
+            }
+        )
+        #expect(!overlayBlock.contains(".move(edge: .bottom)"))
+        #expect(overlayBlock.contains("ReaderChromeTiming.transition"))
+        #expect(overlayBlock.contains(".zIndex("))
+    }
+
+    @Test("Chrome toggle and status bar share one state and ReaderChromeTiming animation")
+    func chromeToggleDrivesStatusBarAndOverlaysTogether() throws {
+        #expect(ReaderChromeTiming.duration == 0.25)
+        let source = try Self.loadSource("vreader/Views/Reader/ReaderContainerView.swift")
+        #expect(source.contains(".statusBarHidden(!isChromeVisible)"))
+        let toggleBlock = try #require(
+            source.range(of: "private func toggleChrome()").map {
+                String(source[$0.lowerBound...].prefix(240))
+            }
+        )
+        #expect(toggleBlock.contains("withAnimation(ReaderChromeTiming.animation)"))
     }
 }
