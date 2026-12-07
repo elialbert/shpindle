@@ -195,6 +195,10 @@ final class ShpindexSyncCoordinator {
 
     private func activate(_ saved: ShpindexAccount, token: String) async throws {
         let metadata = try JSONEncoder().encode(saved)
+        // A rejected session's cycle may still be unwinding; left in place, it would
+        // absorb the new session's first sync and then drop it.
+        cycle?.cancel()
+        await cycle?.value
         // A late delete of a rejected token must not erase the new one.
         await tokenDeletion?.value
         try await tokens.save(token, for: saved.tokenKey)
@@ -321,6 +325,7 @@ final class ShpindexSyncCoordinator {
                 }
                 sync = makeSync(account.serverURL, token)
             } catch {
+                guard !Task.isCancelled else { return }
                 lastError = ShpindexAccountError.message(for: error)
                 return
             }
@@ -332,6 +337,7 @@ final class ShpindexSyncCoordinator {
                 return
             }
         } catch {
+            guard !Task.isCancelled else { return }
             lastError = ShpindexAccountError.message(for: error)
             return
         }

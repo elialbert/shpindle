@@ -35,4 +35,17 @@ struct DebouncedSliderValueTests {
 
         #expect(applied == [20])
     }
+
+    @Test func discardDropsThePendingValue() async {
+        let slider = DebouncedSliderValue(wait: { try await Task.sleep(for: .seconds(3600)) })
+        var applied: [CGFloat] = []
+        let timer = slider.set(20) { applied.append($0) }
+
+        slider.discard()
+        await timer.value
+
+        #expect(slider.draft == nil)
+        #expect(!slider.flush())
+        #expect(applied.isEmpty)
+    }
 }

@@ -46,4 +46,11 @@ final class DebouncedSliderValue {
         apply(draft)
         return true
     }
+
+    /// Drops a pending value without applying it.
+    func discard() {
+        timer?.cancel()
+        draft = nil
+        apply = nil
+    }
 }
