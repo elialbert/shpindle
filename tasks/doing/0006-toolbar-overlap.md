@@ -1,9 +1,9 @@
 ---
 id: 0006
 title: Reader toolbars must not cover the text
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0006-toolbar-overlap
 ---
 
 # 0006 — Reader toolbars must not cover the text
