@@ -106,13 +106,22 @@ final class LibraryAccessibilityTests: XCTestCase {
 
     // MARK: - Interactive Element Labels
 
-    /// Verifies the view mode toggle has a descriptive accessibility label.
+    /// Verifies the Shpindex library, More menu, and view mode menu item have descriptive labels.
     func testViewModeToggleAccessibilityLabel() {
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForExistence(timeout: 5))
+        XCTAssertEqual(shpindex.label, "Shpindex library")
+
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.waitForHittable(timeout: 5))
+        XCTAssertEqual(moreButton.label, "More")
+
+        moreButton.tap()
+        let toggle = libraryViewModeMenuButton(in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
 
         let label = toggle.label
-        let validLabels = ["Switch to list view", "Switch to grid view"]
+        let validLabels = ["List View", "Grid View"]
         XCTAssertTrue(
             validLabels.contains(label),
             "View mode toggle should have descriptive label, got: '\(label)'"
@@ -144,22 +153,24 @@ final class LibraryAccessibilityTests: XCTestCase {
         let libraryView = app.otherElements[AccessibilityID.libraryView]
         XCTAssertTrue(libraryView.waitForExistence(timeout: 5))
 
-        // Verify navigation bar exists (contains title)
-        let navBar = app.navigationBars["Library"]
+        // Verify nav bar header title exists
+        let titleHeader = app.staticTexts["Library"]
         XCTAssertTrue(
-            navBar.waitForExistence(timeout: 5),
-            "Navigation bar with 'Library' title should exist"
+            titleHeader.waitForExistence(timeout: 5),
+            "Library title header should exist"
         )
 
-        // Verify toolbar buttons exist within or after navigation bar
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.exists, "View mode toggle should be reachable")
+        // Verify top-level nav bar buttons and sort picker are reachable and hittable
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.exists, "Shpindex library button should be reachable")
+        XCTAssertTrue(shpindex.isHittable, "Shpindex library button should be hittable")
+
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.exists, "More menu button should be reachable")
+        XCTAssertTrue(moreButton.isHittable, "More menu button should be hittable")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.exists, "Sort picker should be reachable")
-
-        // Verify all interactive elements are reachable (hittable)
-        XCTAssertTrue(toggle.isHittable, "View mode toggle should be hittable (reachable)")
         XCTAssertTrue(sortPicker.isHittable, "Sort picker should be hittable (reachable)")
     }
 }

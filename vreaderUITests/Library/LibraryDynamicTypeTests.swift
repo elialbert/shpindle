@@ -26,8 +26,11 @@ final class LibraryDynamicTypeTests: XCTestCase {
             "Library view should appear at xSmall Dynamic Type"
         )
 
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.exists, "View mode toggle should be present at xSmall")
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.exists, "More menu button should be present at xSmall")
+
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.exists, "Shpindex library button should be present at xSmall")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.exists, "Sort picker should be present at xSmall")
@@ -43,8 +46,11 @@ final class LibraryDynamicTypeTests: XCTestCase {
             "Library view should appear at default Dynamic Type"
         )
 
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.exists, "View mode toggle should be present at default")
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.exists, "More menu button should be present at default")
+
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.exists, "Shpindex library button should be present at default")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.exists, "Sort picker should be present at default")
@@ -61,8 +67,11 @@ final class LibraryDynamicTypeTests: XCTestCase {
             "Library view should appear at xxxLarge Dynamic Type"
         )
 
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "View mode toggle should be present at xxxLarge")
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.waitForExistence(timeout: 5), "More menu button should be present at xxxLarge")
+
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForExistence(timeout: 5), "Shpindex library button should be present at xxxLarge")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.waitForExistence(timeout: 5), "Sort picker should be present at xxxLarge")
@@ -79,8 +88,11 @@ final class LibraryDynamicTypeTests: XCTestCase {
             "Library view should appear at AX5 Dynamic Type"
         )
 
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "View mode toggle should be present at AX5")
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.waitForExistence(timeout: 5), "More menu button should be present at AX5")
+
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForExistence(timeout: 5), "Shpindex library button should be present at AX5")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.waitForExistence(timeout: 5), "Sort picker should be present at AX5")
@@ -98,11 +110,19 @@ final class LibraryDynamicTypeTests: XCTestCase {
         let screenWidth = app.windows.firstMatch.frame.width
 
         // Check toolbar buttons
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        if toggle.exists {
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        if moreButton.exists {
             XCTAssertLessThanOrEqual(
-                toggle.frame.maxX, screenWidth,
-                "View mode toggle should not overflow screen width at AX5"
+                moreButton.frame.maxX, screenWidth,
+                "More menu button should not overflow screen width at AX5"
+            )
+        }
+
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        if shpindex.exists {
+            XCTAssertLessThanOrEqual(
+                shpindex.frame.maxX, screenWidth,
+                "Shpindex library button should not overflow screen width at AX5"
             )
         }
 

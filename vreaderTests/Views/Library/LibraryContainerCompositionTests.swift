@@ -13,6 +13,7 @@
 
 import Testing
 import SwiftUI
+import UIKit
 import Foundation
 @testable import vreader
 
@@ -130,7 +131,14 @@ struct LibraryContainerCompositionTests {
 
     // MARK: - Nav bar composition
 
-    @Test("Nav bar builds with search available and at most 3 trailing items")
+    private func assertHostsCleanly<V: View>(_ view: V) {
+        let controller = UIHostingController(rootView: view)
+        controller.loadViewIfNeeded()
+        let size = controller.sizeThatFits(in: CGSize(width: 393, height: 100))
+        #expect(size.height >= LibraryCardTokens.navPillSize)
+    }
+
+    @Test("Nav bar renders with search available")
     func navBarBuildsWithSearch() {
         let bar = LibraryNavBar(
             viewMode: .grid,
@@ -138,16 +146,10 @@ struct LibraryContainerCompositionTests {
             onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
             onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
-        _ = bar.body
-        #expect(bar.trailingItemIdentifiers.count <= 3)
-        #expect(bar.trailingItemIdentifiers == [
-            "librarySearchToggleButton",
-            "shpindexLibraryButton",
-            "libraryMoreMenuButton",
-        ])
+        assertHostsCleanly(bar)
     }
 
-    @Test("Nav bar builds in list mode")
+    @Test("Nav bar renders in list mode")
     func navBarBuildsInListMode() {
         let bar = LibraryNavBar(
             viewMode: .list,
@@ -155,11 +157,10 @@ struct LibraryContainerCompositionTests {
             onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
             onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
-        _ = bar.body
-        #expect(bar.trailingItemIdentifiers.count == 3)
+        assertHostsCleanly(bar)
     }
 
-    @Test("Nav bar builds for an empty library (search pill omitted, Shpindex kept)")
+    @Test("Nav bar renders for an empty library (search pill omitted)")
     func navBarBuildsForEmptyLibrary() {
         let bar = LibraryNavBar(
             viewMode: .grid,
@@ -167,31 +168,14 @@ struct LibraryContainerCompositionTests {
             onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
             onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
-        _ = bar.body
-        #expect(bar.trailingItemIdentifiers == [
-            "shpindexLibraryButton",
-            "libraryMoreMenuButton",
-        ])
+        assertHostsCleanly(bar)
     }
 
-    @Test("Nav bar exposes Shpindex library item and omits cut OPDS/sync buttons")
-    func navBarShpindexAndCutItems() {
-        let bar = LibraryNavBar(
-            viewMode: .grid,
-            isSearchEnabled: true,
-            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
-            onViewModeToggle: {}, onCollections: {}, onImport: {}
-        )
+    @Test("Nav bar Shpindex button constants match spec")
+    func navBarShpindexConstants() {
         #expect(LibraryNavBar.shpindexSystemImage == "books.vertical")
         #expect(LibraryNavBar.shpindexAccessibilityLabel == "Shpindex library")
         #expect(LibraryNavBar.shpindexAccessibilityIdentifier == "shpindexLibraryButton")
-        #expect(!bar.trailingItemIdentifiers.contains("opdsCatalogsToolbarButton"))
-        #expect(!bar.moreMenuItemIdentifiers.contains("opdsCatalogsToolbarButton"))
-        #expect(bar.moreMenuItemIdentifiers == [
-            "importBooksToolbarButton",
-            "viewModeToggle",
-            "collectionsToolbarButton",
-        ])
     }
 
     @Test("Shpindex sheet routes signed-out state to sign-in and signed-in state to library")
@@ -201,7 +185,7 @@ struct LibraryContainerCompositionTests {
         #expect(ShpindexLibrarySheetRoute.resolve(hasSync: true, isSignedIn: true) == .library)
     }
 
-    @Test("Shpindex sheet modifier attaches cleanly to a view")
+    @Test("Shpindex sheet modifier attaches and hosts cleanly")
     func shpindexSheetModifierBuilds() {
         var presented = false
         let binding = Binding(get: { presented }, set: { presented = $0 })
@@ -210,7 +194,9 @@ struct LibraryContainerCompositionTests {
             onImported: {},
             onOpen: { _ in }
         )
-        _ = view
+        let controller = UIHostingController(rootView: view)
+        controller.loadViewIfNeeded()
+        #expect(controller.view != nil)
     }
 
     @Test("Pill button builds for every nav-bar glyph")

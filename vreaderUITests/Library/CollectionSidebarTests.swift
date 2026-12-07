@@ -26,12 +26,7 @@ final class CollectionSidebarTests: XCTestCase {
     // MARK: - Helpers
 
     private func openCollectionsSidebar() {
-        let toolbarButton = app.buttons["collectionsToolbarButton"]
-        XCTAssertTrue(
-            toolbarButton.waitForHittable(timeout: 5),
-            "Collections toolbar button should be hittable"
-        )
-        toolbarButton.tap()
+        openLibraryCollectionsSidebar(in: app)
     }
 
     // MARK: - Sheet Presentation

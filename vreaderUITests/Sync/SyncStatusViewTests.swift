@@ -40,8 +40,9 @@ final class SyncStatusViewTests: XCTestCase {
 
     // MARK: - Sync Enabled
 
-    /// When sync feature flag is ON, the sync status area should be present.
-    func testSyncEnabledShowsBadge() throws {
+    /// Task 0030 removed the CloudKit SyncStatusView badge from the library nav bar;
+    /// verify it stays absent even when `--enable-sync` is passed.
+    func testSyncEnabledOmitsLibraryNavBadge() throws {
         app = launchApp(seed: .books, enableSync: true)
 
         // Wait for library to load
@@ -49,16 +50,12 @@ final class SyncStatusViewTests: XCTestCase {
         XCTAssertTrue(libraryView.waitForExistence(timeout: 5),
                       "Library view should appear")
 
-        // When sync is enabled, the SyncStatusView renders with .idle status
-        // which produces an accessibility label of "Synced".
-        // The element has accessibilityElement(children: .ignore) so it appears
-        // as a single element in the accessibility tree.
         let syncElement = app.otherElements.matching(
             NSPredicate(format: "label == 'Synced'")
         ).firstMatch
-        XCTAssertTrue(
-            syncElement.waitForExistence(timeout: 5),
-            "Sync status indicator should be present when sync is enabled"
+        XCTAssertFalse(
+            syncElement.exists,
+            "CloudKit sync status badge should not appear in the library nav bar"
         )
     }
 

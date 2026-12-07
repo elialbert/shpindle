@@ -37,26 +37,6 @@ struct LibraryNavBar: View {
     let onCollections: () -> Void
     let onImport: () -> Void
 
-    /// Accessibility identifiers of the top-level trailing controls in display order.
-    var trailingItemIdentifiers: [String] {
-        var ids: [String] = []
-        if isSearchEnabled {
-            ids.append("librarySearchToggleButton")
-        }
-        ids.append(Self.shpindexAccessibilityIdentifier)
-        ids.append(Self.moreMenuAccessibilityIdentifier)
-        return ids
-    }
-
-    /// Accessibility identifiers of actions grouped inside the More ("…") menu.
-    var moreMenuItemIdentifiers: [String] {
-        [
-            "importBooksToolbarButton",
-            "viewModeToggle",
-            "collectionsToolbarButton",
-        ]
-    }
-
     var body: some View {
         HStack(spacing: LibraryCardTokens.navPillSpacing) {
             // Leading: Settings.

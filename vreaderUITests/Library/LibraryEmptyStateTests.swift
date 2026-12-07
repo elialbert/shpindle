@@ -60,6 +60,26 @@ final class LibraryEmptyStateTests: XCTestCase {
         )
     }
 
+    /// Verifies the Shpindex library nav button is shown in the empty signed-out
+    /// state (while Search is omitted) and opens the sign-in flow.
+    func testEmptyStateNavBarShowsShpindexAndOpensSignIn() {
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForHittable(timeout: 5))
+        XCTAssertEqual(shpindex.label, "Shpindex library")
+        XCTAssertFalse(
+            app.buttons[AccessibilityID.librarySearchToggleButton].exists,
+            "Search button should be omitted in an empty library"
+        )
+        XCTAssertTrue(app.buttons[AccessibilityID.libraryMoreMenuButton].waitForHittable(timeout: 5))
+
+        shpindex.tap()
+        let navTitle = app.navigationBars["Shpindex Account"]
+        XCTAssertTrue(
+            navTitle.waitForExistence(timeout: 5),
+            "Tapping Shpindex library while signed out should open Shpindex Account sign-in"
+        )
+    }
+
     /// Runs iOS 17 accessibility audit on the empty state.
     func testEmptyStateAccessibilityAudit() {
         let emptyState = app.otherElements[AccessibilityID.emptyLibraryState]
