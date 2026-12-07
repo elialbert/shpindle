@@ -37,6 +37,8 @@ struct PDFViewBridge: UIViewRepresentable {
     var pendingHighlightId: Int = 0
     /// Bumped by the container to drop the current selection.
     var clearSelectionID: Int = 0
+    /// Whether the container has a selection menu open; scrolling only moves one.
+    var isSelectionMenuActive = false
     /// Temporary search highlight text to find and select on the current page (bug #43).
     /// When set, updateUIView uses PDFDocument.findString to locate and select the text.
     var searchHighlightText: String?
@@ -87,6 +89,7 @@ struct PDFViewBridge: UIViewRepresentable {
         // Bug #239 — seed the layout snapshot so the first tap honors the
         // current paged/scroll mode.
         context.coordinator.pagedLayout = layout
+        context.coordinator.isSelectionMenuActive = isSelectionMenuActive
 
         // Tap gesture for toolbar toggle (bug #32 — same pattern as TXT #21).
         // Feature #64 WI-7: a tap that hits a persisted highlight annotation
@@ -140,6 +143,7 @@ struct PDFViewBridge: UIViewRepresentable {
         // Bug #239 — keep the layout snapshot current so a user toggling
         // Paged ↔ Scroll mid-session re-routes the next tap immediately.
         context.coordinator.pagedLayout = layout
+        context.coordinator.isSelectionMenuActive = isSelectionMenuActive
 
         // Handle password retry: if attempt ID changed, try unlocking
         if let password,
@@ -348,6 +352,8 @@ struct PDFViewBridge: UIViewRepresentable {
         var lastPendingHighlightId: Int = 0
         /// Tracks the last processed selection-clear request.
         var lastClearSelectionID: Int = 0
+        /// Mirrors the bridge's `isSelectionMenuActive`.
+        var isSelectionMenuActive = false
         /// Moves the selection menu along when the page scrolls under it.
         private var scrollObservation: NSKeyValueObservation?
         private weak var observedScrollView: UIScrollView?
@@ -410,12 +416,15 @@ struct PDFViewBridge: UIViewRepresentable {
             observedScrollView = scrollView
             scrollObservation = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
                 guard change.oldValue != change.newValue else { return }
-                MainActor.assumeIsolated {
-                    // The search highlight's selection never had a menu.
-                    guard let self, self.clearSearchWorkItem == nil else { return }
-                    self.publishSelection()
-                }
+                MainActor.assumeIsolated { self?.selectionDidScroll() }
             }
+        }
+
+        /// Re-posts the selection so an open menu follows it. A closed menu
+        /// stays closed, and the search highlight never has one.
+        func selectionDidScroll() {
+            guard isSelectionMenuActive, clearSearchWorkItem == nil else { return }
+            publishSelection()
         }
 
         private static func scrollView(in view: UIView) -> UIScrollView? {

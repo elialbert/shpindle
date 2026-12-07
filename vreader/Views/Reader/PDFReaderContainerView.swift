@@ -55,6 +55,8 @@ struct PDFReaderContainerView: View {
     @State var pdfSelectionToken: UUID?
     /// Incremented to make the bridge drop PDFKit's selection.
     @State var clearSelectionID = 0
+    /// Top of the bottom bar in window space; the selection menu stays above it.
+    @State private var bottomChromeTop: CGFloat?
     /// Saved highlights to restore as visible annotations when the document loads.
     @State var savedHighlightRecords: [HighlightRecord]?
     /// Pending highlight to create as a visible annotation after persist.
@@ -98,6 +100,7 @@ struct PDFReaderContainerView: View {
                     pendingHighlight: pendingHighlightPayload,
                     pendingHighlightId: pendingHighlightId,
                     clearSelectionID: clearSelectionID,
+                    isSelectionMenuActive: pdfSelectionToken != nil,
                     searchHighlightText: searchHighlightText,
                     highlightRenderer: highlightRenderer,
                     theme: settingsStore?.theme,
@@ -130,9 +133,11 @@ struct PDFReaderContainerView: View {
         }
         // Task 0042: the chrome is drawn over the page.
         .overlay(alignment: .bottom) {
-            bottomOverlay.readerChromeVisible(
-                viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
-            )
+            bottomOverlay
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                    bottomChromeTop = $0
+                }
+                .readerChromeVisible(isBottomChromeShown)
         }
         // Feature #64 WI-7: a tap on a persisted PDF highlight annotation
         // opens the unified cross-format highlight-action popover (color /
@@ -285,7 +290,10 @@ struct PDFReaderContainerView: View {
         .selectionPopoverPresenter(
             theme: settingsStore?.theme ?? .paper,
             actions: [.copy, .note],
-            onDismiss: { pdfSelectionToken = nil },
+            bottomObstructionTop: isBottomChromeShown ? bottomChromeTop : nil,
+            onDismiss: { endSelection() },
+            // PDFKit already dropped it; clearing again could hit a newer one.
+            onSelectionLost: { pdfSelectionToken = nil },
             onCopied: { endSelection() }
         )
         .sheet(isPresented: $showNoteSheet) {
@@ -293,5 +301,8 @@ struct PDFReaderContainerView: View {
         }
     }
 
+    private var isBottomChromeShown: Bool {
+        viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
+    }
 }
 #endif

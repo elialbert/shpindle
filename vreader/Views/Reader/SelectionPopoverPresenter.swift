@@ -190,11 +190,15 @@ enum SelectionPopoverOutsideTapPolicy {
 private struct SelectionPopoverPresenterModifier: ViewModifier {
     let theme: ReaderThemeV2
     let actions: [SelectionPopoverActionRow]
-    /// Called when the card closes WITHOUT an action (close button or
+    /// Top (window space) of a bar over the bottom of the reader, if any.
+    let bottomObstructionTop: CGFloat?
+    /// Called when the user closes the card WITHOUT an action (close button or
     /// tap-outside). Task 0010: NOT called after a dispatched action — the
     /// action observers (`.onReceive`) run after the action closure, so
     /// clearing then would drop the token before they resolve it.
     let onDismiss: (() -> Void)?
+    /// Called when the card closes because the reader's selection went away.
+    let onSelectionLost: (() -> Void)?
     /// Called after Copy, so the host can drop its selection.
     let onCopied: (() -> Void)?
 
@@ -215,11 +219,14 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 
     /// Where the card goes, in global (window) space.
     private var cardFrame: CGRect {
-        let visible = containerFrame.intersection(safeFrame)
-        return SelectionMenuPlacement.frame(
+        SelectionMenuPlacement.frame(
             selection: pending?.selectionRect,
             cardSize: cardSize,
-            bounds: visible.isNull ? containerFrame : visible
+            bounds: SelectionMenuPlacement.visibleBounds(
+                container: containerFrame,
+                safe: safeFrame,
+                bottomObstructionTop: bottomObstructionTop
+            )
         )
     }
 
@@ -265,7 +272,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverCancelled)
             ) { _ in
-                if pending != nil { dismiss() }
+                if pending != nil { close(then: onSelectionLost) }
             }
             .task(id: menu.revision) {
                 let revision = menu.revision
@@ -373,12 +380,16 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
         }
     }
 
-    /// Closes the popover without an action.
+    /// The user closed the popover without an action.
     private func dismiss() {
+        close(then: onDismiss)
+    }
+
+    private func close(then notify: (() -> Void)?) {
         pending = nil
         presentedAt = nil
         releaseTapSuppression()
-        onDismiss?()
+        notify?()
     }
 
     /// Drops the popover-visible tap suppression, arming a short one-shot
@@ -392,16 +403,20 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 
 extension View {
     /// Attaches the selection menu to a reader container. `onDismiss` fires
-    /// when it closes without an action (close / tap-outside, or the selection
-    /// went away), never after a dispatched action. `onCopied` fires after Copy.
+    /// when the user closes it without an action (close / tap-outside), never
+    /// after a dispatched action. `onSelectionLost` fires when the selection
+    /// went away on its own. `onCopied` fires after Copy.
     func selectionPopoverPresenter(
         theme: ReaderThemeV2,
         actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.allCases,
+        bottomObstructionTop: CGFloat? = nil,
         onDismiss: (() -> Void)? = nil,
+        onSelectionLost: (() -> Void)? = nil,
         onCopied: (() -> Void)? = nil
     ) -> some View {
         modifier(SelectionPopoverPresenterModifier(
-            theme: theme, actions: actions, onDismiss: onDismiss, onCopied: onCopied
+            theme: theme, actions: actions, bottomObstructionTop: bottomObstructionTop,
+            onDismiss: onDismiss, onSelectionLost: onSelectionLost, onCopied: onCopied
         ))
     }
 }

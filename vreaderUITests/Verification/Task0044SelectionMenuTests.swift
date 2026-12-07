@@ -95,7 +95,20 @@ final class Task0044SelectionMenuTests: XCTestCase {
         XCTAssertTrue(copy.waitForHittable(timeout: 5), "menu should offer Copy")
         XCTAssertFalse(app.buttons["selectionPopoverRead"].exists, "PDF keeps Copy and Note only")
         assertMenuClear(of: point.screenPoint, "menu covers the selection")
+        let card = app.otherElements["selectionPopover"].frame
+        let scrubber = app.otherElements["readingProgressScrubber"].frame
+        XCTAssertLessThanOrEqual(card.maxY, scrubber.minY, "menu covers the progress bar")
         attachScreenshot("pdf-menu")
+
+        // Closed with ✕, the menu stays closed when the page scrolls.
+        app.buttons["selectionPopoverClose"].tap()
+        XCTAssertTrue(copy.waitForDisappearance(timeout: 3))
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.65))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -150)))
+        XCTAssertFalse(copy.waitForExistence(timeout: 3), "scrolling brought the closed menu back")
+
+        point.press(forDuration: 1.2)
+        XCTAssertTrue(copy.waitForHittable(timeout: 5), "a new selection should show the menu")
 
         copyAndAssertDismissed()
     }

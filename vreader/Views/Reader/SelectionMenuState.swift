@@ -57,6 +57,19 @@ enum SelectionMenuPlacement {
         max(0, min(containerWidth - sideInset * 2, maxWidth))
     }
 
+    /// The area the card may use: the container within the safe area, above
+    /// any bar drawn over its bottom.
+    static func visibleBounds(
+        container: CGRect, safe: CGRect, bottomObstructionTop: CGFloat?
+    ) -> CGRect {
+        let inSafeArea = container.intersection(safe)
+        var bounds = inSafeArea.isNull ? container : inSafeArea
+        if let top = bottomObstructionTop, top > bounds.minY, top < bounds.maxY {
+            bounds.size.height = top - bounds.minY
+        }
+        return bounds
+    }
+
     /// Above the selection if it fits, else below it. When the selection leaves
     /// room on neither side, the card hugs the edge of the roomier side.
     static func frame(selection: CGRect?, cardSize: CGSize, bounds: CGRect) -> CGRect {

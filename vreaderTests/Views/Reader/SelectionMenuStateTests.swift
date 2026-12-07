@@ -2,7 +2,10 @@
 // the selection changes, and is placed clear of the selection.
 
 import CoreGraphics
+import Foundation
+import PDFKit
 import Testing
+import UIKit
 @testable import vreader
 
 @Suite("Task 0044 — selection menu visibility")
@@ -105,5 +108,81 @@ struct SelectionMenuPlacementTests {
         let frame = place(nil)
         #expect(frame.maxY == bounds.maxY - SelectionMenuPlacement.fallbackBottomInset)
         #expect(frame.midX == bounds.midX)
+    }
+}
+
+@Suite("Task 0044 — selection menu and bottom bar")
+struct SelectionMenuObstructionTests {
+
+    private let screen = CGRect(x: 0, y: 0, width: 400, height: 800)
+
+    @Test("A bottom bar shrinks the area, so the card ends above it")
+    func staysAboveBottomBar() {
+        let bounds = SelectionMenuPlacement.visibleBounds(
+            container: screen, safe: screen, bottomObstructionTop: 680
+        )
+        let card = SelectionMenuPlacement.frame(
+            selection: CGRect(x: 100, y: 40, width: 80, height: 500),
+            cardSize: CGSize(width: 360, height: 180),
+            bounds: bounds
+        )
+        #expect(card.maxY <= 680)
+    }
+
+    @Test("Without a bar the safe area is used")
+    func noBar() {
+        let safe = CGRect(x: 0, y: 60, width: 400, height: 700)
+        #expect(SelectionMenuPlacement.visibleBounds(
+            container: screen, safe: safe, bottomObstructionTop: nil
+        ) == safe)
+    }
+}
+
+@Suite("Task 0044 — PDF menu and scrolling")
+@MainActor
+struct PDFSelectionMenuScrollTests {
+
+    /// Selection posts caused by one scroll step over a selected word.
+    private func postsOnScroll(menuActive: Bool) throws -> Int {
+        let word = "Zyzzyva"
+        let page = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let data = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            context.beginPage()
+            (word as NSString).draw(
+                at: CGPoint(x: 40, y: 40),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 24)]
+            )
+        }
+        let document = try #require(PDFDocument(data: data))
+        let pdfView = PDFView(frame: page)
+        pdfView.document = document
+        pdfView.setCurrentSelection(
+            try #require(document.findString(word, withOptions: []).first), animate: false
+        )
+        let coordinator = PDFViewBridge.Coordinator()
+        coordinator.pdfView = pdfView
+        coordinator.isSelectionMenuActive = menuActive
+
+        final class Counter: @unchecked Sendable { var count = 0 }
+        let counter = Counter()
+        let observer = NotificationCenter.default.addObserver(
+            forName: .readerTextSelected, object: nil, queue: nil
+        ) { note in
+            if (note.object as? ReaderSelectionEvent)?.selectedText == word { counter.count += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        coordinator.selectionDidScroll()
+        return counter.count
+    }
+
+    @Test("A closed menu is not brought back by scrolling")
+    func closedMenuStaysClosed() throws {
+        #expect(try postsOnScroll(menuActive: false) == 0)
+    }
+
+    @Test("An open menu follows the selection")
+    func openMenuFollows() throws {
+        #expect(try postsOnScroll(menuActive: true) == 1)
     }
 }
