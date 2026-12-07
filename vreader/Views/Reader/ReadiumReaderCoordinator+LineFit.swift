@@ -66,6 +66,32 @@ extension ReadiumReaderCoordinator {
             // by `extraAtStart`, so re-measuring yields the same target.
             guard abs(extra - extraAtStart) > 0.001 else { return }
             self.applyLineFit(extra, to: navigator)
+            self.measureRenderedPagination(delay: 150_000_000)
+        }
+    }
+
+    /// Task 0023: measures actual rendered screen pages (`[pageCount, scrollX, vw, sw]`)
+    /// from the active spine WebView so ink resolution tracks viewport pagination
+    /// across page turns, rotations, and font changes (never raw publication positions).
+    func measureRenderedPagination(forHref explicitHref: String? = nil, delay: UInt64 = 0) {
+        guard let navigator = boundNavigator else { return }
+        inkPaginationTask?.cancel()
+        inkPaginationGeneration += 1
+        let generation = inkPaginationGeneration
+        let targetHref = explicitHref ?? lastRenderedHref
+        inkPaginationTask = Task { @MainActor [weak self, weak navigator] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            guard let navigator, !Task.isCancelled, self?.inkPaginationGeneration == generation else { return }
+            let result = await navigator.evaluateJavaScript(InkRenderedPageMetrics.measurementScript)
+            guard let self, !Task.isCancelled, self.inkPaginationGeneration == generation,
+                  self.boundNavigator === navigator else { return }
+            let resolvedHref = targetHref ?? self.lastRenderedHref
+            guard let href = resolvedHref, !href.isEmpty,
+                  case let .success(value) = result,
+                  let metrics = InkRenderedPageMetrics.decode(from: value) else {
+                return
+            }
+            self.onRenderedPaginationChange?(href, metrics)
         }
     }
 
@@ -93,6 +119,7 @@ extension ReadiumReaderCoordinator {
         defer { lastFitPreferences = preferences }
         guard let last = lastFitPreferences, last != preferences else { return }
         refitLines(delay: 600_000_000)
+        measureRenderedPagination(delay: 350_000_000)
     }
 
     func observeRotationForLineFit() {
@@ -100,7 +127,10 @@ extension ReadiumReaderCoordinator {
         rotationObserver = NotificationCenter.default.addObserver(
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.refitLines(delay: 600_000_000) }
+            Task { @MainActor [weak self] in
+                self?.refitLines(delay: 600_000_000)
+                self?.measureRenderedPagination(delay: 350_000_000)
+            }
         }
     }
 }

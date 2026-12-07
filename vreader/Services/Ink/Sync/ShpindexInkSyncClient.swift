@@ -1,0 +1,579 @@
+// Purpose: Actor-isolated shpindex HTTP sync client for `kind: "ink"` annotations
+// and read-only teammate ink feed (`GET /v1/sync/changes`, `POST /v1/sync/push`,
+// `GET /v1/team/changes`), including whole-record conflict/gone handling, privacy
+// eviction (`team_member`), atomic teammate snapshot replacement, and full §9
+// resync reconciliations (`pruned`, `epoch_changed`, `tenant_changed`,
+// `tenant_and_epoch_changed`) (task 0023 §4).
+//
+// @coordinates-with: ShpindexHTTPTransport.swift, ShpindexInkWireDTOs.swift,
+//   InkRecords.swift, PersistenceActor+Ink.swift, PersistenceActor+InkReconcile.swift
+
+import Foundation
+import OSLog
+
+/// Summary of a push batch execution.
+struct ShpindexPushSummary: Equatable, Sendable {
+    var appliedCount: Int = 0
+    var mergedCount: Int = 0
+    var conflictAdoptedCount: Int = 0
+    var goneDeletedCount: Int = 0
+    var rejectedClearedCount: Int = 0
+    var retryKeptCount: Int = 0
+    var triggeredEpochRecovery: Bool = false
+    var triggeredTenantAndEpochRecovery: Bool = false
+}
+
+/// Summary of a pull execution.
+struct ShpindexPullSummary: Equatable, Sendable {
+    var pagesFetched: Int = 0
+    var inkUpsertsApplied: Int = 0
+    var tombstonesApplied: Int = 0
+    var recoveryReason: ShpindexCursorExpiredReason?
+}
+
+/// Summary of a teammate feed pull execution.
+struct ShpindexTeamPullSummary: Equatable, Sendable {
+    var pagesFetched: Int = 0
+    var eventsApplied: Int = 0
+    var performedSnapshotReplacement: Bool = false
+}
+
+/// Shpindex v1 HTTP sync client for `kind: "ink"` and teammate ink annotations.
+actor ShpindexInkSyncClient {
+    /// Maximum encoded JSON body size for `POST /v1/sync/push` per sync-protocol.md §7.3 (4 MiB).
+    static let defaultMaxPushRequestBytes: Int = 4 * 1024 * 1024
+
+    private let baseURL: URL
+    private let bearerToken: String
+    private let transport: any ShpindexHTTPTransport
+    private let store: any InkPersisting
+    private let pageLimit: Int
+    private let maxPushBatchSize: Int
+    private let maxPushRequestBytes: Int
+    private let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexInkSync")
+
+    init(
+        baseURL: URL,
+        bearerToken: String,
+        transport: any ShpindexHTTPTransport = URLSessionShpindexTransport(),
+        store: any InkPersisting,
+        pageLimit: Int = 500,
+        maxPushBatchSize: Int = 500,
+        maxPushRequestBytes: Int = ShpindexInkSyncClient.defaultMaxPushRequestBytes
+    ) {
+        self.baseURL = baseURL
+        self.bearerToken = bearerToken
+        self.transport = transport
+        self.store = store
+        self.pageLimit = min(max(1, pageLimit), 1000)
+        self.maxPushBatchSize = min(max(1, maxPushBatchSize), 500)
+        self.maxPushRequestBytes = max(1, maxPushRequestBytes)
+    }
+
+    // MARK: - Combined Sync Cycle
+
+    @discardableResult
+    func syncAll() async throws -> (pull: ShpindexPullSummary, push: ShpindexPushSummary, team: ShpindexTeamPullSummary) {
+        let pull = try await pullChanges()
+        let push = try await pushOutbox()
+        let team = try await pullTeamChanges()
+        return (pull, push, team)
+    }
+
+    // MARK: - Own Feed Pull (§7.2, §9)
+
+    @discardableResult
+    func pullChanges() async throws -> ShpindexPullSummary {
+        var summary = ShpindexPullSummary()
+        var state = try await store.fetchInkSyncState()
+        var cursor = state.syncCursor
+
+        while true {
+            let response: ShpindexSyncChangesResponse
+            do {
+                response = try await fetchSyncChangesPage(cursor: cursor)
+            } catch ShpindexSyncError.cursorExpired(let reason) {
+                summary.recoveryReason = reason
+                try await handleOwnFeedCursorExpired(reason: reason, storedTenantId: state.tenantId)
+                return summary
+            }
+
+            summary.pagesFetched += 1
+            let batch = try parseOwnFeedPage(response)
+            summary.inkUpsertsApplied += batch.inkUpserts.count
+            summary.tombstonesApplied += batch.annotationTombstones.count
+            try await store.applyIncrementalSyncPull(batch)
+
+            cursor = response.cursor
+            state = try await store.fetchInkSyncState()
+            if !response.hasMore {
+                break
+            }
+        }
+        return summary
+    }
+
+    // MARK: - Push Outbox (§7.3, §8)
+
+    /// Selects the largest prefix of `ops` bounded by both `maxCount` and `maxBytes`
+    /// encoded JSON request size (always including at least 1 op when `ops` is non-empty
+    /// so a single op never deadlocks the outbox).
+    static func selectPushBatch(
+        from ops: [InkOutboxOpRecord],
+        epoch: String?,
+        maxCount: Int,
+        maxBytes: Int,
+        encoder: JSONEncoder
+    ) throws -> (batch: [InkOutboxOpRecord], bodyData: Data) {
+        let countLimit = max(1, maxCount)
+        let byteLimit = max(1, maxBytes)
+        let emptyEnvelopeBytes = try encoder.encode(ShpindexPushRequest(epoch: epoch, ops: [])).count
+
+        var selected: [InkOutboxOpRecord] = []
+        var wireOps: [ShpindexPushOp] = []
+        var runningBytes = emptyEnvelopeBytes
+
+        for op in ops.prefix(countLimit) {
+            let wireOp = ShpindexPushOp.from(outboxOp: op)
+            let opBytes = try encoder.encode(wireOp).count
+            let separatorBytes = selected.isEmpty ? 0 : 1
+            let projectedBytes = runningBytes + separatorBytes + opBytes
+
+            if !selected.isEmpty && projectedBytes > byteLimit {
+                break
+            }
+            selected.append(op)
+            wireOps.append(wireOp)
+            runningBytes = projectedBytes
+        }
+
+        var bodyData = try encoder.encode(ShpindexPushRequest(epoch: epoch, ops: wireOps))
+        while bodyData.count > byteLimit && selected.count > 1 {
+            selected.removeLast()
+            wireOps.removeLast()
+            bodyData = try encoder.encode(ShpindexPushRequest(epoch: epoch, ops: wireOps))
+        }
+        return (selected, bodyData)
+    }
+
+    @discardableResult
+    func pushOutbox(allowRecovery: Bool = true) async throws -> ShpindexPushSummary {
+        var summary = ShpindexPushSummary()
+        var retryDeferredOpIds = Set<UUID>()
+        let encoder = compactEncoder()
+
+        while true {
+            let allOps = try await store.fetchPendingInkOutboxOps()
+            let candidateOps = allOps.filter { !retryDeferredOpIds.contains($0.opId) }
+            guard !candidateOps.isEmpty else { return summary }
+
+            let state = try await store.fetchInkSyncState()
+            let (batch, bodyData) = try Self.selectPushBatch(
+                from: candidateOps,
+                epoch: state.syncEpoch,
+                maxCount: maxPushBatchSize,
+                maxBytes: maxPushRequestBytes,
+                encoder: encoder
+            )
+            guard !batch.isEmpty else { return summary }
+
+            let url = try buildURL(path: "/v1/sync/push")
+            let req = ShpindexHTTPRequest(
+                method: "POST",
+                url: url,
+                headers: authHeaders(contentType: "application/json"),
+                body: bodyData
+            )
+            let httpResponse = try await transport.send(req)
+
+            if httpResponse.statusCode == 410 {
+                let reason = parseCursorExpiredReason(from: httpResponse.body) ?? .epochChanged
+                guard allowRecovery else {
+                    throw ShpindexSyncError.recoveryLoopExceeded
+                }
+                let switchedTenant = try await recoverFromEpochChanged(storedTenantId: state.tenantId)
+                summary.triggeredEpochRecovery = true
+                summary.triggeredTenantAndEpochRecovery = switchedTenant
+                if reason == .tenantAndEpochChanged {
+                    summary.triggeredTenantAndEpochRecovery = true
+                }
+                // Retry pushing the rebuilt outbox once after recovery.
+                let rebuiltOps = try await store.fetchPendingInkOutboxOps()
+                if !rebuiltOps.isEmpty {
+                    let retrySummary = try await pushOutbox(allowRecovery: false)
+                    summary.appliedCount += retrySummary.appliedCount
+                    summary.mergedCount += retrySummary.mergedCount
+                    summary.conflictAdoptedCount += retrySummary.conflictAdoptedCount
+                    summary.goneDeletedCount += retrySummary.goneDeletedCount
+                    summary.rejectedClearedCount += retrySummary.rejectedClearedCount
+                    summary.retryKeptCount += retrySummary.retryKeptCount
+                }
+                return summary
+            }
+
+            try validateOKResponse(httpResponse)
+            let decoded: ShpindexPushResponse
+            do {
+                decoded = try JSONDecoder().decode(ShpindexPushResponse.self, from: httpResponse.body)
+            } catch {
+                throw ShpindexSyncError.decodingError(error.localizedDescription)
+            }
+
+            let opById: [String: InkOutboxOpRecord] = Dictionary(
+                uniqueKeysWithValues: batch.map { ($0.opId.uuidString.lowercased(), $0) }
+            )
+            var progressedCount = 0
+
+            for result in decoded.results {
+                guard let opIdString = result.opId?.lowercased(),
+                      let op = opById[opIdString] else {
+                    continue
+                }
+                switch result.status {
+                case "applied":
+                    try await store.applyPushApplied(
+                        opId: op.opId,
+                        annotationId: op.annotationId,
+                        newRev: result.rev ?? op.baseRev,
+                        resolvedBookId: result.bookId
+                    )
+                    summary.appliedCount += 1
+                    progressedCount += 1
+
+                case "merged":
+                    if let entity = try result.entity?.toInkAnnotationRecord() {
+                        try await store.applyPushAdoptEntity(opId: op.opId, entity: entity)
+                    } else {
+                        try await store.applyPushApplied(
+                            opId: op.opId,
+                            annotationId: op.annotationId,
+                            newRev: result.rev ?? op.baseRev,
+                            resolvedBookId: result.bookId
+                        )
+                    }
+                    summary.mergedCount += 1
+                    progressedCount += 1
+
+                case "conflict":
+                    // §7.3 & §8: for `ink`, conflicts are whole-record — adopt the unchanged server entity.
+                    if let entity = try result.entity?.toInkAnnotationRecord() {
+                        try await store.applyPushAdoptEntity(opId: op.opId, entity: entity)
+                    } else {
+                        try await store.clearRejectedOutboxOp(opId: op.opId)
+                    }
+                    summary.conflictAdoptedCount += 1
+                    progressedCount += 1
+
+                case "gone":
+                    // §7.3 & §8: target is tombstoned or cross-tenant — delete locally & clear op.
+                    try await store.applyPushGone(opId: op.opId, annotationId: op.annotationId)
+                    summary.goneDeletedCount += 1
+                    progressedCount += 1
+
+                case "rejected":
+                    logger.warning(
+                        "Ink push op \(opIdString, privacy: .public) rejected: \(result.error?.errorCode ?? "unknown", privacy: .public)"
+                    )
+                    try await store.clearRejectedOutboxOp(opId: op.opId)
+                    summary.rejectedClearedCount += 1
+                    progressedCount += 1
+
+                case "retry":
+                    // §7.3: keep op in outbox and retry in a later sync pass (e.g. `book_not_found`).
+                    retryDeferredOpIds.insert(op.opId)
+                    summary.retryKeptCount += 1
+                    progressedCount += 1
+
+                default:
+                    logger.warning("Unknown push result status: \(result.status, privacy: .public)")
+                }
+            }
+
+            // Guard against a malformed server response that drops results for all sent ops.
+            if progressedCount == 0 {
+                return summary
+            }
+        }
+    }
+
+    // MARK: - Teammate Feed Pull & Snapshot Replacement (§7.4)
+
+    @discardableResult
+    func pullTeamChanges() async throws -> ShpindexTeamPullSummary {
+        var summary = ShpindexTeamPullSummary()
+        let state = try await store.fetchInkSyncState()
+        var cursor = state.teamCursor
+
+        while true {
+            let response: ShpindexTeamChangesResponse
+            do {
+                response = try await fetchTeamChangesPage(cursor: cursor)
+            } catch ShpindexSyncError.cursorExpired {
+                let snapshotPages = try await resyncTeamSnapshot()
+                summary.pagesFetched += snapshotPages
+                summary.performedSnapshotReplacement = true
+                return summary
+            }
+
+            summary.pagesFetched += 1
+            let events = try response.changes.compactMap { try $0.toTeamEvent() }
+            summary.eventsApplied += events.count
+            let batch = TeamInkChangeBatch(
+                events: events,
+                cursor: response.cursor,
+                headRev: response.headRev
+            )
+            try await store.applyIncrementalTeamPull(batch)
+            cursor = response.cursor
+            if !response.hasMore {
+                break
+            }
+        }
+        return summary
+    }
+
+    /// Full teammate snapshot replacement (§7.4): pulls without cursor, follows
+    /// `ts:` cursors until `has_more == false`, staging live rows, tombstones,
+    /// and member evictions in order, then atomically replaces local teammate ink.
+    @discardableResult
+    func resyncTeamSnapshot() async throws -> Int {
+        var cursor: String? = nil
+        var staged: [String: TeammateInkAnnotationRecord] = [:]
+        var pagesFetched = 0
+        var finalCursor = ""
+        var finalHeadRev: Int64 = 0
+
+        while true {
+            let response = try await fetchTeamChangesPage(cursor: cursor)
+            pagesFetched += 1
+            for item in response.changes {
+                guard let event = try item.toTeamEvent() else { continue }
+                switch event {
+                case .upsert(let record):
+                    staged[record.id] = record
+                case .deleteAnnotation(let userId, let annotationId):
+                    let key = TeammateInkAnnotation.makeCompositeKey(userId: userId, annotationId: annotationId)
+                    staged.removeValue(forKey: key)
+                case .evictMember(let userId):
+                    staged = staged.filter { $0.value.userId != userId }
+                }
+            }
+            cursor = response.cursor
+            finalCursor = response.cursor
+            finalHeadRev = response.headRev
+            if !response.hasMore {
+                break
+            }
+        }
+
+        let sortedRecords = staged.values.sorted { $0.rev < $1.rev }
+        try await store.replaceTeammateInkSnapshot(
+            records: sortedRecords,
+            cursor: finalCursor,
+            headRev: finalHeadRev
+        )
+        return pagesFetched
+    }
+
+    // MARK: - §9 Snapshot Recovery Flows
+
+    private func handleOwnFeedCursorExpired(
+        reason: ShpindexCursorExpiredReason,
+        storedTenantId: String?
+    ) async throws {
+        switch reason {
+        case .pruned:
+            let snapshot = try await pullFullOwnSnapshot()
+            try await store.applyPrunedSnapshotResync(snapshot)
+
+        case .tenantChanged:
+            let snapshot = try await pullFullOwnSnapshot()
+            try await store.applyTenantChangedSnapshotResync(snapshot)
+            _ = try await resyncTeamSnapshot()
+
+        case .epochChanged:
+            _ = try await recoverFromEpochChanged(storedTenantId: storedTenantId)
+
+        case .tenantAndEpochChanged:
+            let snapshot = try await pullFullOwnSnapshot()
+            try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
+            _ = try await resyncTeamSnapshot()
+
+        case .teamChanged:
+            _ = try await resyncTeamSnapshot()
+        }
+    }
+
+    /// Returns `true` when combined `tenant_and_epoch_changed` recovery ran.
+    private func recoverFromEpochChanged(storedTenantId: String?) async throws -> Bool {
+        let snapshot = try await pullFullOwnSnapshot()
+        // §7.2, §7.3, §9: if client had a stored tenant_id differing from snapshot.tenantId,
+        // run combined tenant_and_epoch_changed recovery so old-tenant books/ink are never re-uploaded.
+        if let stored = storedTenantId, !stored.isEmpty, stored != snapshot.tenantId {
+            try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
+            _ = try await resyncTeamSnapshot()
+            return true
+        }
+        try await store.applyEpochChangedSnapshotResync(snapshot)
+        return false
+    }
+
+    private func pullFullOwnSnapshot() async throws -> InkPullChangeBatch {
+        var cursor: String? = nil
+        var allBooks: [ShpindexBookRecord] = []
+        var allInkById: [UUID: InkAnnotationRecord] = [:]
+        var allTombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
+        var finalCursor = ""
+        var finalEpoch = ""
+        var finalTenantId = ""
+        var finalHeadRev: Int64 = 0
+
+        while true {
+            let response = try await fetchSyncChangesPage(cursor: cursor)
+            let page = try parseOwnFeedPage(response)
+            allBooks.append(contentsOf: page.books)
+            for ink in page.inkUpserts {
+                allInkById[ink.id] = ink
+            }
+            for tomb in page.annotationTombstones {
+                allInkById.removeValue(forKey: tomb.id)
+                allTombstones.append(tomb)
+            }
+            cursor = response.cursor
+            finalCursor = response.cursor
+            finalEpoch = response.epoch
+            finalTenantId = response.tenantId
+            finalHeadRev = response.headRev
+            if !response.hasMore {
+                break
+            }
+        }
+
+        return InkPullChangeBatch(
+            books: allBooks,
+            inkUpserts: Array(allInkById.values),
+            annotationTombstones: allTombstones,
+            cursor: finalCursor,
+            epoch: finalEpoch,
+            tenantId: finalTenantId,
+            headRev: finalHeadRev
+        )
+    }
+
+    // MARK: - Low-Level HTTP Helpers
+
+    private func fetchSyncChangesPage(cursor: String?) async throws -> ShpindexSyncChangesResponse {
+        var query: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(pageLimit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        let url = try buildURL(path: "/v1/sync/changes", queryItems: query)
+        let req = ShpindexHTTPRequest(method: "GET", url: url, headers: authHeaders())
+        let response = try await transport.send(req)
+        if response.statusCode == 410 {
+            let reason = parseCursorExpiredReason(from: response.body) ?? .pruned
+            throw ShpindexSyncError.cursorExpired(reason)
+        }
+        try validateOKResponse(response)
+        do {
+            return try JSONDecoder().decode(ShpindexSyncChangesResponse.self, from: response.body)
+        } catch {
+            throw ShpindexSyncError.decodingError(error.localizedDescription)
+        }
+    }
+
+    private func fetchTeamChangesPage(cursor: String?) async throws -> ShpindexTeamChangesResponse {
+        var query: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(pageLimit))]
+        if let cursor, !cursor.isEmpty {
+            query.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        let url = try buildURL(path: "/v1/team/changes", queryItems: query)
+        let req = ShpindexHTTPRequest(method: "GET", url: url, headers: authHeaders())
+        let response = try await transport.send(req)
+        if response.statusCode == 410 {
+            let reason = parseCursorExpiredReason(from: response.body) ?? .teamChanged
+            throw ShpindexSyncError.cursorExpired(reason)
+        }
+        try validateOKResponse(response)
+        do {
+            return try JSONDecoder().decode(ShpindexTeamChangesResponse.self, from: response.body)
+        } catch {
+            throw ShpindexSyncError.decodingError(error.localizedDescription)
+        }
+    }
+
+    private func parseOwnFeedPage(_ response: ShpindexSyncChangesResponse) throws -> InkPullChangeBatch {
+        var books: [ShpindexBookRecord] = []
+        var upserts: [InkAnnotationRecord] = []
+        var tombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
+        for change in response.changes {
+            if let book = change.toBookRecord() {
+                books.append(book)
+            } else if let tombstone = change.toAnnotationTombstone() {
+                tombstones.append(tombstone)
+            } else if let ink = try change.toInkAnnotationRecord() {
+                upserts.append(ink)
+            }
+        }
+        return InkPullChangeBatch(
+            books: books,
+            inkUpserts: upserts,
+            annotationTombstones: tombstones,
+            cursor: response.cursor,
+            epoch: response.epoch,
+            tenantId: response.tenantId,
+            headRev: response.headRev
+        )
+    }
+
+    private func parseCursorExpiredReason(from body: Data) -> ShpindexCursorExpiredReason? {
+        guard let problem = try? JSONDecoder().decode(ShpindexProblemBody.self, from: body),
+              let reasonStr = problem.reason else {
+            return nil
+        }
+        return ShpindexCursorExpiredReason(rawValue: reasonStr)
+    }
+
+    private func validateOKResponse(_ response: ShpindexHTTPResponse) throws {
+        if response.statusCode == 401 || response.statusCode == 403 {
+            throw ShpindexSyncError.unauthorized
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            let problem = try? JSONDecoder().decode(ShpindexProblemBody.self, from: response.body)
+            let msg = problem?.detail ?? problem?.message ?? problem?.errorCode ?? "HTTP \(response.statusCode)"
+            throw ShpindexSyncError.httpError(statusCode: response.statusCode, message: msg)
+        }
+    }
+
+    private func buildURL(path: String, queryItems: [URLQueryItem] = []) throws -> URL {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw ShpindexSyncError.invalidURL(baseURL.absoluteString)
+        }
+        let trimmedBase = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = trimmedBase + path
+        if !queryItems.isEmpty {
+            components.queryItems = queryItems
+        }
+        guard let url = components.url else {
+            throw ShpindexSyncError.invalidURL(path)
+        }
+        return url
+    }
+
+    private func authHeaders(contentType: String? = nil) -> [String: String] {
+        var headers = [
+            "Authorization": "Bearer \(bearerToken)",
+            "Accept": "application/json",
+        ]
+        if let contentType {
+            headers["Content-Type"] = contentType
+        }
+        return headers
+    }
+
+    private func compactEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = []
+        return encoder
+    }
+}

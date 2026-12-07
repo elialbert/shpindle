@@ -78,22 +78,18 @@ enum SchemaV1: VersionedSchema {
 /// next live-model change would silently rewrite history and strand old stores.
 enum VReaderMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
-        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self, SchemaV11.self]
+        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self, SchemaV11.self, SchemaV12.self]
     }
 
     static var stages: [MigrationStage] {
-        // V10→V11 (task 0009) is the only explicit stage: it drops the AI
-        // entities (`ChapterTranslation`, `ChatSession`) and
-        // `Book.chatSessions`, a pure removal, so lightweight.
-        //
-        // Every earlier shipped schema change is additive (lightweight)
-        // with no stage. V9→V10 (feature #108) adds the optional
-        // `Book.sourceCanonicalKey` column — a genuine entity-shape change, so
-        // SwiftData's lightweight migration fires automatically (no custom
-        // stage). Feature #109's NFC locator-key recompute is, by contrast, NOT
-        // a migration stage: it changes no entity shape, so a custom stage could
-        // never fire — it runs as a one-shot launch backfill
-        // (`LocatorKeyBackfillMigration`).
-        [.lightweight(fromVersion: SchemaV10.self, toVersion: SchemaV11.self)]
+        // V10→V11 (task 0009) drops the AI entities (`ChapterTranslation`,
+        // `ChatSession`) and `Book.chatSessions`. Once a plan carries any
+        // explicit stage, Core Data's staged migration manager requires every
+        // subsequent schema version to be connected by a stage, so V11→V12
+        // (task 0023, additive ink entities) is an explicit lightweight stage.
+        [
+            .lightweight(fromVersion: SchemaV10.self, toVersion: SchemaV11.self),
+            .lightweight(fromVersion: SchemaV11.self, toVersion: SchemaV12.self),
+        ]
     }
 }

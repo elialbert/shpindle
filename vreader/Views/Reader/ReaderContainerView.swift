@@ -91,6 +91,8 @@ struct ReaderContainerView: View {
     @State private var dictionaryWord: String = ""
     /// Controls whether the navigation bar chrome is visible. Tap content to toggle.
     @State private var isChromeVisible = true
+    /// Task 0023: whether translucent highlighter ink draw mode is active.
+    @State private var isDrawModeActive = false
     /// Computed TOC entries for the current book (format-specific).
     @State var tocEntries: [TOCEntry] = []
     /// Bug #313 r2: EPUB spine href order (empty for other formats) — feeds
@@ -187,7 +189,7 @@ struct ReaderContainerView: View {
             }
 
             // Custom chrome overlay — floats on top of content, never changes layout. (bug #62 v3)
-            if isChromeVisible {
+            if isChromeVisible && !isDrawModeActive {
                 readerChromeOverlay
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -214,6 +216,10 @@ struct ReaderContainerView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
+            // Task 0023: draw mode captures all page touches; never toggle chrome while drawing.
+            guard InkDrawModeGestureGate.allowsChromeToggle(isDrawModeActive: isDrawModeActive) else {
+                return
+            }
             // A content tap toggles the chrome. If the More popover is
             // open, the tap should dismiss it rather than (also)
             // flipping the chrome out from under it.
@@ -240,7 +246,8 @@ struct ReaderContainerView: View {
             onNotes: {
                 annotationsRoute = AnnotationsSheetRoute.route(forChromeButton: .notes)
             },
-            onDisplay: { showSettings = true }
+            onDisplay: { showSettings = true },
+            onDraw: supportsInkDrawing ? { toggleDrawMode() } : nil
         )
         // Feature #60 WI-6c: the More-menu popover posts the five
         // `.readerMore*` notifications; each maps 1:1 from a
@@ -738,6 +745,47 @@ struct ReaderContainerView: View {
         }
     }
 
+    /// Task 0023 (finding #9): ink drawing is only supported by the Readium EPUB engine.
+    nonisolated static func supportsInkDrawing(
+        format: BookFormat,
+        readiumFlagEnabled: Bool
+    ) -> Bool {
+        let engine = ReaderEngine.resolve(format: format)
+        if engine == .epubReadium {
+            return true
+        }
+        if engine == .epubWKWebView {
+            return ReaderEngine.routeEPUB(readiumFlagEnabled: readiumFlagEnabled) == .epubReadium
+        }
+        return false
+    }
+
+    /// Whether the currently open book's reader engine supports ink drawing.
+    var supportsInkDrawing: Bool {
+        Self.supportsInkDrawing(
+            format: resolvedFingerprintFormat,
+            readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
+        )
+    }
+
+    /// Task 0023: entering draw mode dismisses settings/chrome overlays so the
+    /// page stays unobstructed; exiting restores normal reader interaction.
+    /// No-ops on engines that do not mount the ink drawing toolbar/overlay.
+    private func toggleDrawMode() {
+        guard supportsInkDrawing else {
+            isDrawModeActive = false
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isDrawModeActive.toggle()
+            if isDrawModeActive {
+                isChromeVisible = false
+                showMorePopover = false
+                showSettings = false
+            }
+        }
+    }
+
     // MARK: - File URL Resolution
 
     /// Resolves the sandbox file URL using the same convention as BookImporter.
@@ -825,7 +873,13 @@ struct ReaderContainerView: View {
                     settingsStore: settingsStore,
                     readerToken: readerToken,
                     ttsService: ttsService,
-                    isChromeVisible: isChromeVisible
+                    isChromeVisible: isChromeVisible,
+                    isDrawModeActive: isDrawModeActive,
+                    onExitDrawMode: {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isDrawModeActive = false
+                        }
+                    }
                 )
             } else {
                 EPUBReaderHost(
@@ -847,7 +901,13 @@ struct ReaderContainerView: View {
                 settingsStore: settingsStore,
                 readerToken: readerToken,
                 ttsService: ttsService,
-                isChromeVisible: isChromeVisible
+                isChromeVisible: isChromeVisible,
+                isDrawModeActive: isDrawModeActive,
+                onExitDrawMode: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isDrawModeActive = false
+                    }
+                }
             )
         case .pdfKit:
             PDFReaderHost(

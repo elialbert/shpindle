@@ -34,15 +34,15 @@ struct ReaderChromeButtonContractTests {
 
     // MARK: - Bottom chrome toolbar buttons
 
-    @Test("Bottom chrome toolbar has exactly 3 buttons")
+    @Test("Bottom chrome toolbar has exactly 4 buttons")
     func bottomChromeButtonCount() {
-        #expect(ReaderBottomChromeButton.allCases.count == 3)
+        #expect(ReaderBottomChromeButton.allCases.count == 4)
     }
 
     @Test("Bottom chrome button order matches design bundle")
     func bottomChromeOrder() {
-        // TOC / Highlights (Notes) / Aa (Display).
-        #expect(ReaderBottomChromeButton.allCases == [.contents, .notes, .display])
+        // TOC / Highlights (Notes) / Draw (Ink) / Aa (Display).
+        #expect(ReaderBottomChromeButton.allCases == [.contents, .notes, .draw, .display])
     }
 
     @Test("No bottom toolbar button is an accent button")
@@ -69,6 +69,7 @@ struct ReaderChromeButtonContractTests {
     func bottomChromeAccessibilityIdentifiers() {
         #expect(ReaderBottomChromeButton.contents.accessibilityIdentifier == "readerContentsButton")
         #expect(ReaderBottomChromeButton.notes.accessibilityIdentifier == "readerNotesButton")
+        #expect(ReaderBottomChromeButton.draw.accessibilityIdentifier == "readerDrawButton")
         #expect(ReaderBottomChromeButton.display.accessibilityIdentifier == "readerDisplayButton")
     }
 }

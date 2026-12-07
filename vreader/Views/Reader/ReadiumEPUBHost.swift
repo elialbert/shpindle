@@ -58,6 +58,11 @@ struct ReadiumEPUBHost: View {
     /// host mounts in its own `bottomOverlay`. Default `true` keeps existing test
     /// call sites compiling; the live dispatcher always passes its `isChromeVisible`.
     var isChromeVisible: Bool = true
+    /// Task 0023: when true, finger drags draw/erase translucent highlighter ink
+    /// and all reader page-turn/selection/link gestures are gated off.
+    var isDrawModeActive: Bool = false
+    /// Task 0023: called when the user taps Done in the floating draw toolbar.
+    var onExitDrawMode: (() -> Void)? = nil
 
     /// Not `private` — the `+Body` extension's `coreBody`/`openHostTask` read &
     /// write it (a `private` @State is file-scoped, invisible to an extension in
@@ -155,6 +160,13 @@ struct ReadiumEPUBHost: View {
     /// Resolves and submits the latest release. Teardown cancels the task.
     @State var progressSeekTask: Task<Void, Never>?
 
+    // MARK: - Task 0023: translucent highlighter ink state
+
+    @State var inkSession: InkDrawingSession?
+    @State var inkRenderedPaginationByHref: [String: InkRenderedPageMetrics] = [:]
+    @State var inkPublicationPositionsByHref: [String: [InkPublicationPosition]] = [:]
+    @State var showUnanchoredInkSheet = false
+
     var body: some View {
         // WI-7: compose the decorative background BEHIND the navigator, mirroring
         // the legacy `ReaderContainerView` (`ZStack { if useCustomBackground {
@@ -168,7 +180,11 @@ struct ReadiumEPUBHost: View {
         // visibility — restoring parity with every other reader host.
         ZStack {
             backgroundComposited(coreBody)
-            if isChromeVisible, case .ready = viewModel?.state {
+            inkOverlaySection
+            if InkDrawModeGestureGate.allowsOverlayDismiss(
+                isDrawModeActive: isDrawModeActive,
+                isChromeVisible: isChromeVisible
+            ), case .ready = viewModel?.state {
                 // Catch page touches above Readium's link, tap, and swipe
                 // handlers while leaving the reader controls interactive.
                 Color.clear
@@ -200,6 +216,22 @@ struct ReadiumEPUBHost: View {
         // `coreBody` it sat beneath the chrome, which covered (and ate taps
         // on) the card's Note / Read row.
         .modifier(highlightObservers)
+        .onChange(of: isDrawModeActive) { _, active in
+            if active {
+                navCommander.clearSelection()
+                inkSession?.beginDrawModeSession()
+            } else {
+                inkSession?.endDrawModeSession()
+            }
+        }
+        .onChange(of: settingsStore.typography) { _, _ in
+            invalidateRenderedInkPagination()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
+            Task { @MainActor in
+                await reloadInkAnnotations()
+            }
+        }
     }
 }
 

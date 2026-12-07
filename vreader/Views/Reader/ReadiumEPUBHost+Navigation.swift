@@ -44,6 +44,9 @@ final class ReadiumNavCommander {
     let linkHistory = ReadiumLinkHistoryRouter()
     var onHistoryMove: (@MainActor (ReadiumHistoryDirection) -> Void)?
     var onContentsJump: (@MainActor (ReadiumShared.Locator) -> Void)?
+    /// Task 0023: triggers re-measurement of the active spine's rendered screen pages
+    /// after viewport resize, rotation, or typography changes.
+    var onRefreshInkPagination: (@MainActor () -> Void)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -83,6 +86,7 @@ final class ReadiumNavCommander {
         onClearSelection = nil
         onHistoryMove = nil
         onContentsJump = nil
+        onRefreshInkPagination = nil
         linkHistory.reset()
     }
 
@@ -229,6 +233,9 @@ extension ReadiumReaderCoordinator {
 }
 extension ReadiumReaderCoordinator: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard InkDrawModeGestureGate.allowsPageTurnSwipe(isDrawModeActive: isDrawModeActive) else {
+            return false
+        }
         guard let pan = pageTurnPan, gestureRecognizer === pan,
               let navigator = boundNavigator, !navigator.presentation.scroll,
               navigator.currentSelection == nil else { return false }

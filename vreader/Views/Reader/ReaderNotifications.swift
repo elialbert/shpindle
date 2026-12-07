@@ -89,6 +89,9 @@ extension Notification.Name {
     static let readerOpenContents = Notification.Name("vreader.readerOpenContents")
     static let readerOpenNotes = Notification.Name("vreader.readerOpenNotes")
     static let readerOpenDisplay = Notification.Name("vreader.readerOpenDisplay")
+    /// Task 0023: posted by the bottom chrome toolbar Draw button to enter/exit
+    /// translucent highlighter ink draw mode.
+    static let readerToggleDrawMode = Notification.Name("vreader.readerToggleDrawMode")
     /// Feature #60 WI-6c / Feature #56 WI-8: posted by the reader
     /// More-menu popover (`ReaderMorePopover`) when the user taps a row.
     /// `ReaderContainerView` observes these and runs the matching
