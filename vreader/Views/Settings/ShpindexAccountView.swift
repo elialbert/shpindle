@@ -16,6 +16,7 @@ struct ShpindexAccountView: View {
             }
             if coordinator.requiresSignIn {
                 Text(ShpindexSyncCoordinator.reLoginMessage)
+                if coordinator.account != nil { signOutButton }
             }
             if let error = coordinator.lastError,
                !coordinator.requiresSignIn || error != ShpindexSyncCoordinator.reLoginMessage {
@@ -23,6 +24,22 @@ struct ShpindexAccountView: View {
             }
         }
         .disabled(coordinator.isUpdatingAccount)
+        .alert("Reset ink sync?", isPresented: Binding(
+            get: { coordinator.needsInkResetConfirmation },
+            set: { _ in }
+        )) {
+            Button("Reset Sync", role: .destructive) {
+                Task {
+                    await coordinator.confirmInkReset()
+                    coordinator.requestSync()
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                Task { await coordinator.cancelInkReset() }
+            }
+        } message: {
+            Text("This phone has ink that may be synced with another account. Reset sync to keep your drawings and queue them as new uploads for this account, or cancel to keep the current sync data.")
+        }
         .navigationTitle("Shpindex Account")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -73,10 +90,15 @@ struct ShpindexAccountView: View {
                     Text("Never")
                 }
             }
-            Button("Sync Now") { coordinator.requestSync() }
-            Button("Sign Out", role: .destructive) {
-                Task { await coordinator.signOut() }
-            }
+            Button("Sync Now") { coordinator.requestSync(manual: true) }
+            if coordinator.isSyncing { ProgressView("Syncing ink…") }
+            signOutButton
+        }
+    }
+
+    private var signOutButton: some View {
+        Button("Sign Out", role: .destructive) {
+            Task { await coordinator.signOut() }
         }
     }
 }

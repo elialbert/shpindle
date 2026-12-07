@@ -541,7 +541,7 @@ actor ShpindexInkSyncClient {
         guard (200..<300).contains(response.statusCode) else {
             let problem = try? JSONDecoder().decode(ShpindexProblemBody.self, from: response.body)
             let msg = problem?.detail ?? problem?.message ?? problem?.errorCode ?? "HTTP \(response.statusCode)"
-            throw ShpindexSyncError.httpError(statusCode: response.statusCode, message: msg)
+            throw response.failure(message: msg)
         }
     }
 

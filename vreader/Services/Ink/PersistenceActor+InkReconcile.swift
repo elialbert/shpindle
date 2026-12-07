@@ -64,7 +64,7 @@ extension PersistenceActor {
             }
         }
 
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
         state.syncEpoch = batch.epoch
         state.tenantId = batch.tenantId
@@ -95,7 +95,7 @@ extension PersistenceActor {
             }
         }
 
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         state.teamCursor = batch.cursor
         state.teamHeadRev = max(state.teamHeadRev, batch.headRev)
 
@@ -118,7 +118,7 @@ extension PersistenceActor {
         for record in records {
             try upsertTeammateInkRow(record, in: context)
         }
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         state.teamCursor = cursor
         state.teamHeadRev = headRev
 
@@ -180,7 +180,7 @@ extension PersistenceActor {
             }
         }
 
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
         state.syncEpoch = batch.epoch
         state.tenantId = batch.tenantId
@@ -192,7 +192,7 @@ extension PersistenceActor {
 
     func applyEpochChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {
         let context = ModelContext(modelContainer)
-        let priorTenantId = currentTenantId(in: context) ?? (batch.tenantId.isEmpty ? nil : batch.tenantId)
+        let priorTenantId = try currentTenantId(in: context) ?? (batch.tenantId.isEmpty ? nil : batch.tenantId)
         upsertSyncedBooks(batch.books, in: context, forceRev: true)
 
         let oldOutbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
@@ -304,7 +304,7 @@ extension PersistenceActor {
             }
         }
 
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
         state.syncEpoch = batch.epoch
         state.tenantId = batch.tenantId
@@ -486,7 +486,7 @@ extension PersistenceActor {
             }
         }
 
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
         state.syncEpoch = batch.epoch
         state.tenantId = batch.tenantId

@@ -33,6 +33,28 @@ struct ShpindexHTTPResponse: Sendable, Equatable {
     }
 }
 
+extension ShpindexHTTPResponse {
+    func failure(message: String, now: Date = Date()) -> ShpindexSyncError {
+        if statusCode == 429 || statusCode == 503,
+           let raw = headers.first(where: { $0.key.caseInsensitiveCompare("Retry-After") == .orderedSame })?.value {
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let seconds = Int64(value), seconds >= 0 {
+                return .retryAfter(statusCode: statusCode, delay: .seconds(seconds))
+            }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            for format in ["EEE, dd MMM yyyy HH:mm:ss 'GMT'", "EEEE, dd-MMM-yy HH:mm:ss 'GMT'", "EEE MMM d HH:mm:ss yyyy"] {
+                formatter.dateFormat = format
+                if let date = formatter.date(from: value) {
+                    return .retryAfter(statusCode: statusCode, delay: .seconds(max(0, date.timeIntervalSince(now))))
+                }
+            }
+        }
+        return .httpError(statusCode: statusCode, message: message)
+    }
+}
+
 /// Pluggable HTTP transport for production (`URLSession`) and mocked unit tests.
 protocol ShpindexHTTPTransport: Sendable {
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse
@@ -94,6 +116,7 @@ enum ShpindexSyncError: Error, Sendable, Equatable {
     case unauthorized
     case cursorExpired(ShpindexCursorExpiredReason)
     case httpError(statusCode: Int, message: String)
+    case retryAfter(statusCode: Int, delay: Duration)
     case decodingError(String)
     case recoveryLoopExceeded
 
@@ -107,6 +130,8 @@ enum ShpindexSyncError: Error, Sendable, Equatable {
             return "Sync authorization failed. Please sign in again."
         case .cursorExpired(let reason):
             return "Sync cursor expired (\(reason.rawValue)); full resync required."
+        case .retryAfter(let statusCode, _):
+            return "Sync server error (\(statusCode)). Try again later."
         case .httpError(let statusCode, let message):
             return "Sync server error (\(statusCode)): \(message)"
         case .decodingError(let detail):

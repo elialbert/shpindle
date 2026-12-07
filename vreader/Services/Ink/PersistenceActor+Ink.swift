@@ -75,7 +75,11 @@ extension PersistenceActor: InkPersisting {
         descriptor.fetchLimit = 1
 
         let existing = try context.fetch(descriptor).first
-        let baseRev = existing?.rev ?? record.rev
+        // Undo can replay a drawing captured before an account reset. In an
+        // owned partition, only persisted rows supply server revision metadata.
+        let state = existing == nil ? try fetchSyncState(in: context) : nil
+        let isNewToAccount = state.map { $0.stateKey != InkSyncState.defaultKey } ?? false
+        let baseRev = existing?.rev ?? (isNewToAccount ? 0 : record.rev)
         let resolvedServerBookId = resolveServerBookId(
             in: context,
             candidateBookId: existing?.bookId ?? record.bookId,
@@ -99,7 +103,7 @@ extension PersistenceActor: InkPersisting {
         } else {
             let model = InkAnnotation(
                 annotationId: record.id,
-                bookId: resolvedServerBookId ?? record.bookId,
+                bookId: resolvedServerBookId ?? (isNewToAccount ? record.bookFingerprintKey : record.bookId),
                 bookFingerprintKey: record.bookFingerprintKey,
                 fileSha256: record.fileSha256,
                 locatorData: locatorData,
@@ -109,11 +113,11 @@ extension PersistenceActor: InkPersisting {
                 strokesData: strokesData,
                 layoutData: layoutData,
                 clientData: record.clientData,
-                rev: record.rev,
-                serverBaselineRev: record.serverBaselineRev,
-                serverBaselineDeleted: record.serverBaselineDeleted,
-                hasSynced: record.hasSynced,
-                syncedTenantId: record.syncedTenantId,
+                rev: baseRev,
+                serverBaselineRev: isNewToAccount ? 0 : record.serverBaselineRev,
+                serverBaselineDeleted: !isNewToAccount && record.serverBaselineDeleted,
+                hasSynced: !isNewToAccount && record.hasSynced,
+                syncedTenantId: isNewToAccount ? nil : record.syncedTenantId,
                 deleted: false,
                 clientCreatedAt: record.clientCreatedAt,
                 createdAt: record.createdAt,
@@ -227,6 +231,77 @@ extension PersistenceActor: InkPersisting {
 
     // MARK: - Outbox, Sync State & Synced Books
 
+    /// There is one active ink partition. The row key encodes its owner; the
+    /// legacy "default" key has unknown ownership. The outbox shares this owner.
+    func prepareInkSyncAccount(_ accountKey: String, reset: Bool) throws -> Bool {
+        let context = ModelContext(modelContainer)
+        let ownerKey = "account:\(accountKey)"
+        let state = try fetchSyncState(in: context)
+        if state?.stateKey == ownerKey { return true }
+
+        let outbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
+        let books = try context.fetch(FetchDescriptor<ShpindexSyncedBook>())
+        let teammates = try context.fetch(FetchDescriptor<TeammateInkAnnotation>())
+        let drawings = try context.fetch(FetchDescriptor<InkAnnotation>())
+        let hasPreviousSync = state.map { row in
+            row.stateKey != InkSyncState.defaultKey || row.syncCursor != nil ||
+                row.teamCursor != nil || row.syncEpoch != nil || row.tenantId != nil ||
+                row.headRev != 0 || row.teamHeadRev != 0
+        } ?? false
+        if !reset && (hasPreviousSync || !outbox.isEmpty || !books.isEmpty ||
+                      !teammates.isEmpty || drawings.contains(where: \.hasSyncedProvenance)) {
+            return false
+        }
+
+        if reset {
+            for op in outbox { context.delete(op) }
+            for book in books { context.delete(book) }
+            for teammate in teammates { context.delete(teammate) }
+            let encoder = JSONEncoder()
+            var sequence: Int64 = 0
+            let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.bookId, $0) })
+            for row in drawings {
+                if let book = booksByID[row.bookId] {
+                    if row.bookFingerprintKey.isEmpty { row.bookFingerprintKey = book.fingerprintKey ?? "" }
+                    row.fileSha256 = row.fileSha256 ?? book.fileSha256
+                }
+                row.bookId = row.bookFingerprintKey
+                row.rev = 0
+                row.serverBaselineRev = 0
+                row.serverBaselineDeleted = false
+                row.hasSynced = false
+                row.syncedTenantId = nil
+                guard !row.deleted, let record = decodeInkRecord(row) else { continue }
+                sequence += 1
+                let payload = InkOutboxUpsertPayload(
+                    locator: record.locator, color: record.color, opacity: record.opacity,
+                    width: record.width, strokes: record.strokes, layout: record.layout,
+                    fileSha256: record.fileSha256, clientData: record.clientData,
+                    clientCreatedAt: record.clientCreatedAt
+                )
+                context.insert(InkSyncOutboxEntry(
+                    opId: UUID(), annotationId: row.annotationId, bookId: nil,
+                    bookFingerprintKey: row.bookFingerprintKey, fileSha256: row.fileSha256,
+                    action: InkOutboxAction.upsert.rawValue, baseRev: 0,
+                    payloadData: try encoder.encode(payload), createdAt: Date(), sequence: sequence
+                ))
+            }
+        }
+
+        let ownedState = state ?? InkSyncState()
+        if state == nil { context.insert(ownedState) }
+        ownedState.stateKey = ownerKey
+        ownedState.syncCursor = nil
+        ownedState.teamCursor = nil
+        ownedState.syncEpoch = nil
+        ownedState.tenantId = nil
+        ownedState.headRev = 0
+        ownedState.teamHeadRev = 0
+        try context.save()
+        if reset { postAnnotationsDidChange() }
+        return true
+    }
+
     func fetchPendingInkOutboxOps() async throws -> [InkOutboxOpRecord] {
         let context = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<InkSyncOutboxEntry>(
@@ -237,7 +312,7 @@ extension PersistenceActor: InkPersisting {
 
     func fetchInkSyncState() async throws -> InkSyncCursorState {
         let context = ModelContext(modelContainer)
-        let state = fetchOrCreateSyncState(in: context)
+        let state = try fetchOrCreateSyncState(in: context)
         return InkSyncCursorState(
             syncCursor: state.syncCursor,
             syncEpoch: state.syncEpoch,
@@ -285,7 +360,7 @@ extension PersistenceActor: InkPersisting {
             row.rev = max(row.rev, newRev)
             row.serverBaselineRev = max(row.serverBaselineRev, newRev)
             row.hasSynced = true
-            if let tenantId = currentTenantId(in: context) {
+            if let tenantId = try currentTenantId(in: context) {
                 row.syncedTenantId = tenantId
             }
             if let resolvedBookId, !resolvedBookId.isEmpty {
@@ -307,7 +382,7 @@ extension PersistenceActor: InkPersisting {
             entity,
             in: context,
             forceOverwrite: true,
-            tenantId: currentTenantId(in: context)
+            tenantId: try currentTenantId(in: context)
         )
         try context.save()
         postAnnotationsDidChange()
@@ -337,26 +412,21 @@ extension PersistenceActor: InkPersisting {
 
     // MARK: - Internal Helpers (shared with +InkReconcile)
 
-    func fetchOrCreateSyncState(in context: ModelContext) -> InkSyncState {
-        let key = InkSyncState.defaultKey
-        let predicate = #Predicate<InkSyncState> { $0.stateKey == key }
-        var descriptor = FetchDescriptor<InkSyncState>(predicate: predicate)
+    private func fetchSyncState(in context: ModelContext) throws -> InkSyncState? {
+        var descriptor = FetchDescriptor<InkSyncState>()
         descriptor.fetchLimit = 1
-        if let existing = try? context.fetch(descriptor).first {
-            return existing
-        }
+        return try context.fetch(descriptor).first
+    }
+
+    func fetchOrCreateSyncState(in context: ModelContext) throws -> InkSyncState {
+        if let existing = try fetchSyncState(in: context) { return existing }
         let fresh = InkSyncState()
         context.insert(fresh)
         return fresh
     }
 
-    func currentTenantId(in context: ModelContext) -> String? {
-        let key = InkSyncState.defaultKey
-        let predicate = #Predicate<InkSyncState> { $0.stateKey == key }
-        var descriptor = FetchDescriptor<InkSyncState>(predicate: predicate)
-        descriptor.fetchLimit = 1
-        guard let tenantId = (try? context.fetch(descriptor).first?.tenantId),
-              !tenantId.isEmpty else {
+    func currentTenantId(in context: ModelContext) throws -> String? {
+        guard let tenantId = try fetchSyncState(in: context)?.tenantId, !tenantId.isEmpty else {
             return nil
         }
         return tenantId

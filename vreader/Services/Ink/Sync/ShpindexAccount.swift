@@ -1,5 +1,7 @@
 import Foundation
 import Security
+import OSLog
+import UIKit
 
 struct ShpindexAccount: Codable, Equatable {
     let serverURL: URL
@@ -9,9 +11,8 @@ struct ShpindexAccount: Codable, Equatable {
     let deviceID: String
 
     var tokenKey: String { Self.key(serverURL, userID) }
-    var deviceKey: String { Self.key(serverURL, username) }
 
-    private static func key(_ url: URL, _ identity: String) -> String {
+    static func key(_ url: URL, _ identity: String) -> String {
         "\(url.absoluteString)\n\(identity)"
     }
 }
@@ -71,6 +72,7 @@ enum ShpindexAccountError: Error {
     case incompatibleProtocol
     case keychain
     case invalidResponse
+    case serverRetryPending
 
     var userMessage: String {
         switch self {
@@ -78,6 +80,7 @@ enum ShpindexAccountError: Error {
         case .missingCredentials: "Enter your username and password."
         case .incompatibleProtocol: "This server uses an incompatible sync protocol."
         case .keychain: "Unable to access the saved sign-in in Keychain."
+        case .serverRetryPending: "The server asked this device to wait before trying again."
         case .invalidResponse: "The sync server returned an invalid response."
         }
     }
@@ -88,7 +91,8 @@ enum ShpindexAccountError: Error {
         switch error as? ShpindexSyncError {
         case .unauthorized, .httpError(401, _): return "Sign-in was rejected. Check your credentials."
         case .httpError(403, _): return "The server denied access."
-        case .httpError(429, _): return "Too many requests. Try again later."
+        case .retryAfter(503, _): return "The sync server is temporarily unavailable. Try again later."
+        case .retryAfter(429, _), .httpError(429, _): return "Too many requests. Try again later."
         default: return "The sync server request failed."
         }
     }
@@ -147,4 +151,101 @@ struct ShpindexLoginResponse: Decodable {
     let deviceId: UUID
     let user: User
     let scopes: [String]
+}
+
+
+@MainActor
+struct ShpindexAccountAPI {
+    let send: (ShpindexHTTPRequest, URL) async throws -> Data
+    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexAccount")
+
+    func logout(server: URL, token: String) async throws {
+        _ = try await send(Self.request("POST", server, "/v1/auth/logout", token: token), server)
+    }
+
+    func login(server: URL, username: String, password: String, devices: [String: String]) async throws -> ShpindexLoginResponse {
+        let initial = try await login(server: server, username: username, password: password, deviceID: nil)
+        let key = ShpindexAccount.key(server, initial.user.id.uuidString.lowercased())
+        let previousID = devices[key].flatMap(UUID.init(uuidString:))
+        guard let previousID, previousID != initial.deviceId else { return initial }
+
+        // The login response is the first authenticated source of the user ID.
+        do {
+            let reused = try await login(server: server, username: username, password: password, deviceID: previousID)
+            guard reused.user.id == initial.user.id else {
+                await revokeTemporaryToken(reused.token, server: server)
+                throw ShpindexAccountError.invalidResponse
+            }
+            await revokeTemporaryToken(initial.token, server: server, unless: reused.token)
+            return reused
+        } catch {
+            await revokeTemporaryToken(initial.token, server: server)
+            throw error
+        }
+    }
+
+    private func login(server: URL, username: String, password: String, deviceID: UUID?) async throws -> ShpindexLoginResponse {
+        let deviceName = String(UIDevice.current.name.unicodeScalars.prefix(255))
+        let login = ShpindexLoginRequest(
+            username: username, password: password,
+            device: .init(
+                id: deviceID, name: deviceName.isEmpty ? "iOS device" : deviceName,
+                clientVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            )
+        )
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let credentials: ShpindexLoginResponse = try await decode(
+            Self.request("POST", server, "/v1/auth/login", body: encoder.encode(login)), server: server
+        )
+        guard !credentials.token.isEmpty else { throw ShpindexAccountError.invalidResponse }
+        return credentials
+    }
+
+    func revokeTemporaryToken(_ token: String, server: URL, unless retainedToken: String? = nil) async {
+        guard token != retainedToken else { return }
+        do {
+            try await logout(server: server, token: token)
+        } catch {
+            Self.logger.error("Could not revoke the temporary sync token")
+        }
+    }
+
+    static func serverURL(_ text: String) throws -> URL {
+        guard var components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil else {
+            throw ShpindexAccountError.invalidServer
+        }
+        components.scheme = "https"
+        components.host = host.lowercased()
+        if components.port == 443 { components.port = nil }
+        while components.percentEncodedPath.hasSuffix("/") {
+            components.percentEncodedPath.removeLast()
+        }
+        guard let url = components.url else { throw ShpindexAccountError.invalidServer }
+        return url
+    }
+
+    static func request(
+        _ method: String, _ server: URL, _ path: String, token: String? = nil, body: Data? = nil
+    ) -> ShpindexHTTPRequest {
+        var headers = ["Accept": "application/json"]
+        if let token { headers["Authorization"] = "Bearer \(token)" }
+        if body != nil { headers["Content-Type"] = "application/json" }
+        return .init(method: method, url: server.appending(path: path), headers: headers, body: body)
+    }
+
+    func decode<Value: Decodable>(_ request: ShpindexHTTPRequest, server: URL) async throws -> Value {
+        let data = try await send(request, server)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(Value.self, from: data)
+        } catch {
+            throw ShpindexAccountError.invalidResponse
+        }
+    }
 }
