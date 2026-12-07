@@ -14,12 +14,8 @@ extension PDFReaderContainerView {
 
     /// Phase R4b: delegates to coordinator (persists -> renderer.apply() with real ID).
     ///
-    /// `color` defaults to `"yellow"` to preserve the gesture call sites (the
-    /// PDF confirmation dialog has no color picker). The DEBUG-only
-    /// `pdf-highlight` verification observer passes an explicit color through
-    /// the SAME method (Codex Gate-4 round-1 MEDIUM 3) so the requested color
-    /// is honored on BOTH the coordinator and fallback paths — no parallel
-    /// direct-coordinator branch that could silently drop the color.
+    /// `color` defaults to `"yellow"`: the PDF confirmation dialog has no
+    /// color picker.
     func handleHighlightAction(
         event: ReaderSelectionEvent,
         container: ModelContainer,

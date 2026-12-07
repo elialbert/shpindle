@@ -1,12 +1,12 @@
 // Purpose: Task 0004 — in-app Third-Party Notices screen surfacing bundled
 // font and open-source library licenses (starting with Literata 3.103 under
-// the SIL Open Font License 1.1, alongside Source Serif 4, Inter, and Readium).
+// the SIL Open Font License 1.1, alongside Source Serif 4 and Readium).
 //
 // Key decisions:
 // - Pure value model (`ThirdPartyNotice`) separate from the SwiftUI view so
 //   unit tests verify every bundled license resource loads cleanly.
 // - Reads bundled font license files (`Literata-LICENSE.txt`,
-//   `SourceSerif4-LICENSE.md`, `Inter-LICENSE.txt`) directly from the app
+//   `SourceSerif4-LICENSE.md`) directly from the app
 //   bundle so the displayed license text stays in sync with the shipped files.
 // - Theme-tinted with `ReaderThemeV2` to match `SettingsView` and
 //   `DiagnosticsLogView`.
@@ -63,17 +63,6 @@ struct ThirdPartyNotice: Identifiable, Equatable, Sendable {
             upstreamURL: "https://github.com/adobe-fonts/source-serif",
             bundledLicenseResource: "SourceSerif4-LICENSE",
             bundledLicenseExtension: "md",
-            inlineLicenseSummary: "Licensed under the SIL Open Font License, Version 1.1."
-        ),
-        ThirdPartyNotice(
-            id: "inter",
-            name: "Inter",
-            version: "4.1",
-            copyright: "Copyright 2020 The Inter Project Authors",
-            licenseName: "SIL Open Font License 1.1",
-            upstreamURL: "https://github.com/rsms/inter",
-            bundledLicenseResource: "Inter-LICENSE",
-            bundledLicenseExtension: "txt",
             inlineLicenseSummary: "Licensed under the SIL Open Font License, Version 1.1."
         ),
         ThirdPartyNotice(

@@ -33,87 +33,6 @@ final class DebugBridgeTests: XCTestCase {
     }
 
     @MainActor
-    func test_handle_txtContentURL_callsTxtContentHandler() async {
-        // Bug #1218: txt-content?dest routes to the txtContent handler
-        // (mirrors the snapshot routing). The handler reads the active TXT
-        // reader's rendered text for CU-free conversion verification.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://txt-content?dest=txt.json")!)
-
-        XCTAssertEqual(context.calls, [.txtContent(dest: "txt.json")])
-    }
-
-    @MainActor
-    func test_handle_scrollSheetURL_callsScrollSheetHandler() async {
-        // Bug #271: scroll-sheet?to routes to the scrollSheet handler.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://scroll-sheet?to=bottom")!)
-
-        XCTAssertEqual(context.calls, [.scrollSheet(target: .bottom)])
-    }
-
-    @MainActor
-    func test_handle_navigateURL_withFraction_callsNavigateHandler() async {
-        // Bug #273: navigate?spine&fraction routes to the navigate handler.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://navigate?spine=2&fraction=0.5")!)
-
-        XCTAssertEqual(context.calls, [.navigate(spineIndex: 2, fraction: 0.5)])
-    }
-
-    @MainActor
-    func test_handle_navigateURL_withoutFraction_callsNavigateHandlerWithNil() async {
-        // Bug #273: fraction is optional — absent ⇒ chapter start (nil).
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://navigate?spine=0")!)
-
-        XCTAssertEqual(context.calls, [.navigate(spineIndex: 0, fraction: nil)])
-    }
-
-    @MainActor
-    func test_handle_pdfHighlightURL_callsPDFHighlightHandlerWithNilColor() async {
-        // Feature #17: pdf-highlight?page&rect routes to the pdfHighlight handler.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://pdf-highlight?page=0&rect=0.1,0.2,0.3,0.4")!)
-
-        XCTAssertEqual(
-            context.calls,
-            [.pdfHighlight(
-                page: 0,
-                rect: NormalizedRect(x: 0.1, y: 0.2, w: 0.3, h: 0.4),
-                color: nil
-            )]
-        )
-    }
-
-    @MainActor
-    func test_handle_pdfHighlightURLWithColor_callsPDFHighlightHandler() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://pdf-highlight?page=2&rect=0,0,1,1&color=green")!)
-
-        XCTAssertEqual(
-            context.calls,
-            [.pdfHighlight(
-                page: 2,
-                rect: NormalizedRect(x: 0, y: 0, w: 1, h: 1),
-                color: "green"
-            )]
-        )
-    }
-
-    @MainActor
     func test_handle_searchURLWithQueryOnly_callsSearchHandlerWithNilIndex() async {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
@@ -151,29 +70,6 @@ final class DebugBridgeTests: XCTestCase {
         await bridge.handle(URL(string: "vreader-debug://highlight?start=0&end=5&color=pink")!)
 
         XCTAssertEqual(context.calls, [.highlight(startUTF16: 0, endUTF16: 5, color: "pink")])
-    }
-
-    @MainActor
-    func test_handle_seedSessionsURL_callsSeedReadingSessionsHandler() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://seed-sessions?book=txt:abc:1&seconds=300")!)
-
-        XCTAssertEqual(
-            context.calls,
-            [.seedReadingSessions(bookFingerprintKey: "txt:abc:1", secondsPerSession: 300)]
-        )
-    }
-
-    @MainActor
-    func test_handle_presentSheetURL_callsPresentHandlerWithSheetOnly() async {
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://present?sheet=toc")!)
-
-        XCTAssertEqual(context.calls, [.present(sheet: .toc, tab: nil, detent: nil)])
     }
 
     @MainActor
@@ -262,7 +158,7 @@ final class DebugBridgeTests: XCTestCase {
         XCTAssertTrue(msg.hasPrefix("unknown:"), "got \(msg)")
     }
 
-    // MARK: - Routing
+    // MARK: - Serialization
 
     @MainActor
     func test_handle_concurrentCalls_doNotInterleave() async {
@@ -325,7 +221,6 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
     func theme(mode: DebugCommand.ThemeMode, fontSize: Int?) async throws { await record("theme:\(mode.rawValue)") }
     func settle(token: String) async throws { await record("settle:\(token)") }
     func snapshot(dest: String, lastErrorMessage: String?) async throws { await record("snapshot:\(dest)") }
-    func txtContent(dest: String) async throws { await record("txt-content:\(dest)") }
     func eval(bridge: String, js: String) async throws { await record("eval:\(bridge)") }
     func tts(action: String) async throws { await record("tts:\(action)") }
     func search(query: String, index: Int?) async throws {
@@ -334,28 +229,10 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
     func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws {
         await record("highlight:\(startUTF16):\(endUTF16):\(color ?? "nil")")
     }
-    func present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?) async throws {
-        await record("present:\(sheet.rawValue):\(tab ?? "nil"):\(detent?.rawValue ?? "nil")")
-    }
-    func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws {
-        await record("seed-sessions:\(bookFingerprintKey):\(secondsPerSession)")
-    }
-    func scrollSheet(target: DebugCommand.ScrollTarget) async throws {
-        await record("scroll-sheet:\(target.rawValue)")
-    }
-    func navigate(spineIndex: Int, fraction: Double?) async throws {
-        await record("navigate:\(spineIndex):\(fraction.map { String($0) } ?? "nil")")
-    }
-    func locate(highlightIndex: Int) async throws {
-        await record("locate:\(highlightIndex)")
-    }
-    func pdfHighlight(page: Int, rect: NormalizedRect, color: String?) async throws {
-        await record("pdf-highlight:\(page):\(rect.x),\(rect.y),\(rect.w),\(rect.h):\(color ?? "nil")")
-    }
     func page(direction: DebugCommand.PageDirection) async throws {
         await record("page:\(direction.rawValue)")
     }
-
+    func locate(highlightIndex: Int) async throws { await record("locate:\(highlightIndex)") }
 }
 
 // MARK: - Recorder
@@ -372,18 +249,12 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
         case theme(mode: DebugCommand.ThemeMode, fontSize: Int?)
         case settle(token: String)
         case snapshot(dest: String, lastErrorMessage: String?)
-        case txtContent(dest: String)
         case eval(bridge: String, js: String)
         case tts(action: String)
         case search(query: String, index: Int?)
         case highlight(startUTF16: Int, endUTF16: Int, color: String?)
-        case present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?)
-        case seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int)
-        case scrollSheet(target: DebugCommand.ScrollTarget)
-        case navigate(spineIndex: Int, fraction: Double?)
-        case locate(highlightIndex: Int)
-        case pdfHighlight(page: Int, rect: NormalizedRect, color: String?)
         case page(direction: DebugCommand.PageDirection)
+        case locate(highlightIndex: Int)
     }
 
     private(set) var calls: [Call] = []
@@ -400,9 +271,6 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
     func snapshot(dest: String, lastErrorMessage: String?) async throws {
         calls.append(.snapshot(dest: dest, lastErrorMessage: lastErrorMessage))
     }
-    func txtContent(dest: String) async throws {
-        calls.append(.txtContent(dest: dest))
-    }
     func eval(bridge: String, js: String) async throws {
         calls.append(.eval(bridge: bridge, js: js))
     }
@@ -413,26 +281,11 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
     func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws {
         calls.append(.highlight(startUTF16: startUTF16, endUTF16: endUTF16, color: color))
     }
-    func present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?) async throws {
-        calls.append(.present(sheet: sheet, tab: tab, detent: detent))
-    }
-    func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws {
-        calls.append(.seedReadingSessions(bookFingerprintKey: bookFingerprintKey, secondsPerSession: secondsPerSession))
-    }
-    func scrollSheet(target: DebugCommand.ScrollTarget) async throws {
-        calls.append(.scrollSheet(target: target))
-    }
-    func navigate(spineIndex: Int, fraction: Double?) async throws {
-        calls.append(.navigate(spineIndex: spineIndex, fraction: fraction))
+    func page(direction: DebugCommand.PageDirection) async throws {
+        calls.append(.page(direction: direction))
     }
     func locate(highlightIndex: Int) async throws {
         calls.append(.locate(highlightIndex: highlightIndex))
-    }
-    func pdfHighlight(page: Int, rect: NormalizedRect, color: String?) async throws {
-        calls.append(.pdfHighlight(page: page, rect: rect, color: color))
-    }
-    func page(direction: DebugCommand.PageDirection) async throws {
-        calls.append(.page(direction: direction))
     }
 }
 

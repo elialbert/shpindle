@@ -5,6 +5,8 @@ options:
     iOS: "17.0"
   xcodeVersion: "16.0"
   generateEmptyDirectories: true
+  # Derives Info-Debug.plist from the freshly generated Info.plist.
+  postGenCommand: python3 scripts/make-debug-plist.py
 
 settings:
   base:
@@ -30,17 +32,16 @@ targets:
       - path: vreader
         excludes:
           - "**/.gitkeep"
-          # Bug #111: DebugFixtures must NOT ship in Release. xcodegen `excludes`
-          # is not per-build-config, so we strip the directory from the source
-          # phase entirely and re-inject it via a Debug-only Run Script below.
+          # Added back below as a folder reference (Release drops it).
           - "Resources/DebugFixtures/**"
-          # Bug #121: DebugBridge.plist must NOT ship as a sibling Resources-phase
-          # file in Release (and is useless to ship in Debug since iOS doesn't read
-          # CFBundleURLTypes from sibling plists). Strip it from the source phase
-          # entirely; in Debug, the Run Script below merges its CFBundleURLTypes
-          # into the BUILT Info.plist so the vreader-debug:// URL scheme actually
-          # registers with iOS.
+          # Fragment merged into Info-Debug.plist; neither is a resource.
           - "SupportingFiles/DebugBridge.plist"
+          - "SupportingFiles/Info-Debug.plist"
+      # Folder reference: lands at vreader.app/DebugFixtures/, copied by Xcode's
+      # own dependency tracking. Excluded from Release in settings below.
+      - path: vreader/Resources/DebugFixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       # Feature #42 Phase 1: Readium Swift Toolkit products. ReadiumShared
       # supplies the Locator/Publication model; ReadiumStreamer supplies
@@ -53,120 +54,17 @@ targets:
         product: ReadiumStreamer
       - package: Readium
         product: ReadiumNavigator
-    preBuildScripts:
-      # Bug #111: Copy DebugFixtures into the bundle ONLY when building Debug.
-      # Release builds get nothing — verified by running `find vreader.app -name
-      # 'war-and-peace*'` after a Release build (should return zero results).
-      - name: "Copy DebugFixtures (DEBUG only)"
-        script: |
-          set -euo pipefail
-          if [ "${CONFIGURATION}" != "Debug" ]; then
-            echo "Skipping DebugFixtures (Release build)"
-            exit 0
-          fi
-          SRC="${SRCROOT}/vreader/Resources/DebugFixtures"
-          DST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/DebugFixtures"
-          mkdir -p "${DST}"
-          # rsync handles empty directories gracefully and only re-copies
-          # changed files — `cp -R src/*` would fail when SRC is empty.
-          rsync -a --delete "${SRC}/" "${DST}/"
-          echo "Copied DebugFixtures: ${SRC} → ${DST}"
-        inputFiles:
-          - "$(SRCROOT)/vreader/Resources/DebugFixtures"
-        outputFiles:
-          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/DebugFixtures"
-    postCompileScripts:
-      # Bug #121: Merge DebugBridge.plist's CFBundleURLTypes into the BUILT
-      # Info.plist when building Debug. Runs AFTER Xcode processes Info.plist
-      # (so we can modify it) but BEFORE code signing.
-      #
-      # Why postCompileScripts and not preBuildScripts: the BUILT Info.plist at
-      # ${TARGET_BUILD_DIR}/${INFOPLIST_PATH} doesn't exist until after the
-      # plist-processing build phase runs.
-      #
-      # Why merge into the BUILT plist instead of generating a per-config
-      # source plist: keeps a single source of truth for the base Info.plist
-      # (no Info-Debug.plist drifting from Info-Release.plist).
-      #
-      # Why this is hook-safe: scripts/verify-release-no-debugbridge.sh runs
-      # against the Release .app and must continue to pass — this script is
-      # gated on `${CONFIGURATION}` == Debug, so it's a no-op for Release.
-      - name: "Inject DebugBridge URL types (DEBUG only)"
-        script: |
-          set -euo pipefail
-          if [ "${CONFIGURATION}" != "Debug" ]; then
-            echo "Skipping DebugBridge URL injection (Release build)"
-            exit 0
-          fi
-          SRC_PLIST="${SRCROOT}/vreader/SupportingFiles/DebugBridge.plist"
-          DST_PLIST="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
-          # Fail fast in Debug if the source is missing — silent success
-          # would re-introduce bug #121 without anyone noticing.
-          if [ ! -f "${SRC_PLIST}" ]; then
-            echo "error: ${SRC_PLIST} not found; cannot inject DebugBridge URL types (bug #121 regression risk)" >&2
-            exit 1
-          fi
-          if [ ! -f "${DST_PLIST}" ]; then
-            echo "error: built Info.plist not found at ${DST_PLIST}" >&2
-            exit 1
-          fi
-          # Surgical merge using Python plistlib so we:
-          #   1. Assert DebugBridge.plist has only the expected top-level key
-          #      (`CFBundleURLTypes`) — refuses to silently inject other keys.
-          #   2. Preserve any pre-existing CFBundleURLTypes in Info.plist
-          #      (future-safe: if a base URL scheme is later added to the
-          #      main Info.plist, we don't strip it).
-          #   3. Idempotent: replace any prior debug-bridge entry by its
-          #      `CFBundleURLName` so re-runs don't append duplicates.
-          /usr/bin/env python3 - "${SRC_PLIST}" "${DST_PLIST}" <<'PY'
-          import plistlib, sys
-          src_path, dst_path = sys.argv[1], sys.argv[2]
-          with open(src_path, "rb") as f: src = plistlib.load(f)
-          # Assert: source has only what we expect.
-          if set(src.keys()) != {"CFBundleURLTypes"}:
-              sys.exit(f"error: {src_path} has unexpected top-level keys: {sorted(src.keys())}; expected only ['CFBundleURLTypes']")
-          src_url_types = src["CFBundleURLTypes"]
-          if not isinstance(src_url_types, list):
-              sys.exit(f"error: {src_path} CFBundleURLTypes is not an array")
-          with open(dst_path, "rb") as f: dst = plistlib.load(f)
-          existing = dst.get("CFBundleURLTypes", []) or []
-          # Drop any existing debug-bridge entries by URL name (idempotency).
-          DEBUG_NAME = "vreader.debug-bridge"
-          existing = [e for e in existing if e.get("CFBundleURLName") != DEBUG_NAME]
-          # Append the debug-bridge URL types from DebugBridge.plist.
-          existing.extend(src_url_types)
-          dst["CFBundleURLTypes"] = existing
-          with open(dst_path, "wb") as f: plistlib.dump(dst, f)
-          print(f"Injected {len(src_url_types)} DebugBridge URL type(s) into {dst_path}; total now {len(existing)}")
-          PY
-        inputFiles:
-          - "$(SRCROOT)/vreader/SupportingFiles/DebugBridge.plist"
-          # Bug #259: declaring the BUILT Info.plist as an INPUT forces
-          # XCBuild to schedule this script AFTER the task that produces it
-          # (`ProcessInfoPlistFile`). Without this edge, an INCREMENTAL build
-          # re-ran `ProcessInfoPlistFile` AFTER this inject script — regenerating
-          # the Info.plist from source and CLOBBERING the just-injected
-          # vreader-debug:// scheme (verified: build log showed inject →
-          # ProcessInfoPlistFile → CodeSign ordering), so `simctl openurl`
-          # failed with error 115 until a clean build. (Inputs do NOT cause the
-          # "duplicate output file" failure that declaring it as an OUTPUT
-          # would — only the producer, ProcessInfoPlistFile, owns the output.)
-          - "$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"
-        # No outputFiles: the script modifies the Info.plist that Xcode's own
-        # plist-processing phase writes; declaring it as an output here would
-        # cause a "duplicate output file" build failure.
-        #
-        # `basedOnDependencyAnalysis: false` ALSO sets the phase's "Based on
-        # dependency analysis" checkbox OFF (pbxproj `alwaysOutOfDate = 1`) so
-        # it runs on EVERY build regardless of input freshness — belt-and-
-        # suspenders with the input-ordering edge above. The script is
-        # idempotent + < 0.1s, so always-run is safe.
-        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vreader.app
         CURRENT_PROJECT_VERSION: 1054
         MARKETING_VERSION: 3.72.0
+      configs:
+        # Debug alone declares the vreader-debug:// scheme.
+        Debug:
+          INFOPLIST_FILE: vreader/SupportingFiles/Info-Debug.plist
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: DebugFixtures
     info:
       # XcodeGen writes vreader/SupportingFiles/Info.plist with this content.
       # We need a real Info.plist (not Xcode's auto-generated one) because
@@ -195,14 +93,14 @@ targets:
         # app whose feature is "connect to whatever server the user names."
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        # Feature #60 WI-1b + Task 0004: register the bundled body + UI
+        # Feature #60 WI-1b + Task 0004: register the bundled body
         # typefaces so iOS makes them available to UIFont(name:) and WebKit.
         # Filenames only — xcodegen flattens resources to the bundle root, so
         # the font files land beside the binary. Literata 3.103 (default EPUB
         # reading body, SIL OFL 1.1) + Source Serif 4 (SIL OFL 1.1, Reserved
-        # Font Name 'Source' — bundled unmodified) + Inter (UI chrome, SIL OFL
-        # 1.1). OFL texts ship alongside at Resources/Fonts/{Literata-LICENSE.txt,
-        # SourceSerif4-LICENSE.md,Inter-LICENSE.txt}.
+        # Font Name 'Source' — bundled unmodified) + UI chrome uses the system font.
+        # OFL texts ship alongside at Resources/Fonts/{Literata-LICENSE.txt,
+        # SourceSerif4-LICENSE.md}.
         UIAppFonts:
           - Literata-Regular.ttf
           - Literata-Italic.ttf
@@ -212,9 +110,6 @@ targets:
           - SourceSerif4-It.otf
           - SourceSerif4-Bold.otf
           - SourceSerif4-BoldIt.otf
-          - Inter-Regular.otf
-          - Inter-Medium.otf
-          - Inter-SemiBold.otf
         # Feature #59 WI-1: register vreader as an alternate document handler
         # for the 5 supported formats so iOS Share Sheet / "Open in…" lists
         # the app. `LSHandlerRank: Alternate` keeps us a polite alternative,

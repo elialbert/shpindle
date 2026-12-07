@@ -78,20 +78,12 @@ struct ReaderTypographyTests {
                 "Expected a serif face for .sourceSerif4, got \(font.fontName) (family: \(font.familyName))")
     }
 
-    /// `.inter` must resolve to a sans face (chrome uses Inter — sans by
-    /// default). Post-WI-1b this resolves to the bundled Inter; the
-    /// not-serif assertion also covers the defensive system-sans
-    /// fallback if the bundled face ever fails to load.
+    /// Inter is not bundled: `.inter` (UI chrome, and any persisted value)
+    /// resolves to the system font.
     @Test
-    func body_inter_resolvesToASansFace() {
+    func body_inter_resolvesToSystemFont() {
         let font = ReaderTypography.body(for: .inter, size: 18)
-        let isInter = font.fontName.contains("Inter")
-        // Apple's default system font names are version-dependent; checking
-        // that it's NOT a serif family is the stable assertion.
-        let familyIsNotSerif = !font.familyName.lowercased().contains("serif")
-                             && !font.familyName.lowercased().contains("georgia")
-        #expect(isInter || familyIsNotSerif,
-                "Expected a sans face for .inter, got \(font.fontName) (family: \(font.familyName))")
+        #expect(font == UIFont.systemFont(ofSize: 18))
     }
 
     // MARK: - WI-1b: bundled font binaries resolve
@@ -105,15 +97,6 @@ struct ReaderTypographyTests {
         let font = ReaderTypography.body(for: .sourceSerif4, size: 17)
         #expect(font.familyName == "Source Serif 4",
                 "Expected the bundled Source Serif 4 face, got family \(font.familyName) / \(font.fontName)")
-    }
-
-    /// After WI-1b, `.inter` resolves to the real Inter face —
-    /// `familyName == "Inter"`, not the system-sans fallback.
-    @Test
-    func body_inter_resolvesToBundledFace() {
-        let font = ReaderTypography.body(for: .inter, size: 17)
-        #expect(font.familyName == "Inter",
-                "Expected the bundled Inter face, got family \(font.familyName) / \(font.fontName)")
     }
 
     /// After Task 0004 bundles Literata `.ttf` faces + registers them under
@@ -139,17 +122,16 @@ struct ReaderTypographyTests {
         #expect(text.contains("Literata"))
     }
 
-    /// All 11 bundled faces must be registered with the system and
+    /// All 8 bundled faces must be registered with the system and
     /// resolvable by their exact PostScript name — the form
     /// `UIFont(name:size:)` (and `ReaderTypography`) looks them up by.
     /// PostScript names verified against the shipped `name` tables
-    /// (Literata 3.103 / Source Serif 4.005 / Inter 4.1).
+    /// (Literata 3.103 / Source Serif 4.005).
     @Test(arguments: [
         "Literata-Regular", "Literata-Italic",
         "Literata-Bold", "Literata-BoldItalic",
         "SourceSerif4-Regular", "SourceSerif4-It",
         "SourceSerif4-Bold", "SourceSerif4-BoldIt",
-        "Inter-Regular", "Inter-Medium", "Inter-SemiBold",
     ])
     func bundledFace_resolvesByPostScriptName(_ postScriptName: String) {
         #expect(UIFont(name: postScriptName, size: 17) != nil,
