@@ -1,8 +1,8 @@
-// Purpose: SwiftUI Environment injection for the live BookImporter so feature
-// #46's WebDAVSettingsView can pass it to WebDAVProviderFactory without
-// threading the reference through every parent view.
+// Purpose: SwiftUI Environment injection for the live BookImporter so screens
+// such as the Shpindex library can import without threading the reference
+// through every parent view.
 //
-// @coordinates-with: VReaderApp.swift, WebDAVSettingsView.swift,
+// @coordinates-with: VReaderApp.swift, ShpindexLibraryEntry.swift,
 //   PersistenceActorEnvironment.swift, BookImporting.swift
 
 import SwiftUI
@@ -13,9 +13,7 @@ private struct BookImporterKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// The live BookImporter for this app launch. Nil in previews and tests
-    /// that don't inject one — consumers should treat it as optional. When
-    /// nil, feature #46's materializing restore falls back to v1-format
-    /// behavior (metadata-only, books skipped).
+    /// that don't inject one — consumers should treat it as optional.
     var bookImporter: (any BookImporting)? {
         get { self[BookImporterKey.self] }
         set { self[BookImporterKey.self] = newValue }

@@ -25,8 +25,7 @@ struct ImportProvenanceTests {
     }
 
     @Test func importSourceContainsRestoreCase() {
-        // Backup restore needs its own provenance so we can distinguish a book
-        // that arrived via WebDAV restore from one the user imported themselves.
+        // `.restore` is persisted in provenance, so existing rows must keep decoding.
         #expect(ImportSource.allCases.contains(.restore))
     }
 

@@ -255,8 +255,8 @@ struct PDFMetadataExtractor: MetadataExtractor {
     }
 }
 
-/// Kindle files reach this only when a backup restores an old Kindle entry
-/// (task 0033); the manifest supplies the title.
+/// Only `.restore` imports get past the Kindle gate (task 0033), so this just
+/// derives the title from the filename.
 struct KindleMetadataExtractor: MetadataExtractor {
     func extractMetadata(from fileURL: URL) async throws -> BookMetadata {
         .fromFilename(fileURL)

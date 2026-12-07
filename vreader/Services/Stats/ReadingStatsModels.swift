@@ -330,8 +330,7 @@ struct ReadingDashboardSnapshot: Sendable, Equatable {
 // MARK: - Actor-Boundary Records
 
 /// Value-typed projection of a `ReadingSession` @Model row — crosses the
-/// PersistenceActor boundary (never return @Model). Used by the WI-5 backup
-/// collector. `Codable` for the backup payload.
+/// PersistenceActor boundary (never return @Model).
 struct ReadingSessionRecord: Sendable, Equatable, Codable {
     let sessionId: UUID
     /// == DocumentFingerprint.canonicalKey.

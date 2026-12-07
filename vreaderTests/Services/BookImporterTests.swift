@@ -281,15 +281,40 @@ struct BookImporterTests {
     // observer); lazy indexing in `ReaderSearchCoordinator` is the real
     // path. Other tests in this suite cover import-success regression.
 
-    // MARK: - Bug #247: titleOverride for restore paths
+    // MARK: - Rows without a local file
+
+    @Test("importing the file again makes a row without one readable",
+          arguments: [BookFileState.remoteOnly, .downloading, .failed, .missingRemote])
+    func reimportRestoresMissingFile(state: BookFileState) async throws {
+        let file = try makeTempPdfFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let sandbox = try makeSandboxDir()
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        let persistence = try CollectionTestHelper.makePersistence()
+        let importer = BookImporter(persistence: persistence, sandboxBooksDirectory: sandbox)
+
+        let first = try await importer.importFile(at: file, source: .filesApp)
+        for name in try FileManager.default.contentsOfDirectory(atPath: sandbox.path) {
+            try FileManager.default.removeItem(at: sandbox.appendingPathComponent(name))
+        }
+        try await persistence.setBookFileState(fingerprintKey: first.fingerprintKey, newState: state)
+
+        let second = try await importer.importFile(at: file, source: .filesApp)
+
+        #expect(second.fingerprintKey == first.fingerprintKey)
+        let row = try await persistence.findBook(byFingerprintKey: first.fingerprintKey)
+        #expect(row?.fileState == .local)
+        let copies = try FileManager.default.contentsOfDirectory(atPath: sandbox.path)
+        #expect(copies.count == 1)
+    }
+
+    // MARK: - Bug #247: titleOverride
 
     /// When the caller supplies a non-empty `titleOverride`, the persisted
     /// Book title is the override, not the extractor's filename-derived
-    /// title. This is the path the WebDAV restore materializer uses to
-    /// thread the manifest's `BackupLibraryEntry.title` through.
+    /// title.
     @Test func importFile_withTitleOverride_usesOverrideForPersistedTitle() async throws {
-        // Use a file with a SHA-prefixed temp filename to mirror the
-        // production restore path's temp file naming convention.
+        // A machine-looking temp filename the override must win over.
         let dir = FileManager.default.temporaryDirectory
         let tempName = "restore_abc123def456"
         let fileURL = dir.appendingPathComponent("\(tempName)_\(UUID().uuidString).pdf")

@@ -5,14 +5,14 @@
 //
 // Behavior is preserved verbatim from the pre-#60 `LibraryView`: the
 // delete-confirmation alert, the error alert, the Info / Share /
-// Download / Settings / AI-chat / OPDS-catalog / collections sheets,
+// Settings / AI-chat / OPDS-catalog / collections sheets,
 // the `.fileImporter`, the custom-cover picker (feature #61 WI-2 — now
 // driven by `CoverPickCoordinator` via `.coverPicker`), and the
 // OPDS-download notification observer that re-imports a downloaded
 // catalog book.
 //
 // @coordinates-with: LibraryView.swift, LibraryViewModel.swift,
-//   BookInfoSheet.swift, ShareSheet.swift, BookDownloadSheet.swift,
+//   BookInfoSheet.swift, ShareSheet.swift,
 //   SettingsView.swift, AIChatView.swift, OPDSCatalogListView.swift,
 //   CollectionSidebar.swift, CoverPickCoordinator.swift
 
@@ -28,7 +28,6 @@ struct LibraryViewSheets: ViewModifier {
     @Binding var bookToDelete: LibraryBookItem?
     @Binding var bookForInfo: LibraryBookItem?
     @Binding var bookToShare: LibraryBookItem?
-    @Binding var bookForDownloadSheet: LibraryBookItem?
     @Binding var isShowingImporter: Bool
     @Binding var isShowingSettings: Bool
     @Binding var isShowingCollections: Bool
@@ -50,9 +49,6 @@ struct LibraryViewSheets: ViewModifier {
             }
             .sheet(item: $bookToShare) { book in
                 ShareSheet(book: book)
-            }
-            .sheet(item: $bookForDownloadSheet) { book in
-                BookDownloadSheet(book: book, presentedBook: $bookForDownloadSheet)
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()

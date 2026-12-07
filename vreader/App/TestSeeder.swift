@@ -254,7 +254,7 @@ enum TestSeeder {
         // Library
         "library.sortOrder",
         "library.viewMode",
-        // Reader (mirrors BackupSettingsKeys.all + tap zones)
+        // Reader (settings + tap zones)
         "readerTheme",
         "readerTypography",
         "readerUseCustomBackground",
@@ -268,19 +268,6 @@ enum TestSeeder {
         "opds.savedCatalogs",
         // HTTP TTS
         "httpTTSConfig",
-        // WebDAV
-        "com.vreader.webdav.wifiOnly",
-        // WebDAV multi-profile (#52 WI-1 / WI-2 / WI-5):
-        // - JSON-encoded `[WebDAVServerProfile]` written by
-        //   `WebDAVServerProfileStore`
-        // - The active profile's UUID (hyphenated string)
-        // - The WI-2 one-shot migration marker (kept in this list so
-        //   `--reset-preferences` re-arms the migrator for tests that
-        //   need to exercise the legacy-flat → "Default"-profile flow
-        //   again from a clean state)
-        "com.vreader.webdav.profiles",
-        "com.vreader.webdav.activeProfileID",
-        "com.vreader.webdav.profilesMigrated.v1",
     ]
 
     /// Removes every key in `knownPreferenceKeys` from the supplied

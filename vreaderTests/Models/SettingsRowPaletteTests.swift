@@ -12,12 +12,10 @@ import UIKit
 @Suite("SettingsRowPalette")
 struct SettingsRowPaletteTests {
 
-    /// The six core-group specs WI-2 declares (Cloud & Sync / Reading /
+    /// The core-group specs WI-2 declares (Cloud & Sync / Reading /
     /// About rows). WI-5 adds the AI-group specs later.
     private var coreSpecs: [SettingsRowSpec] {
         [
-            SettingsRowPalette.webDAVBackup,
-            SettingsRowPalette.bookSources,
             SettingsRowPalette.replacementRules,
             SettingsRowPalette.httpTTS,
             SettingsRowPalette.helpFeedback,
@@ -59,8 +57,6 @@ struct SettingsRowPaletteTests {
     @Test func everySpecPinsItsDesignSymbol() {
         // Each row's SF Symbol token must match the design glyph it
         // depicts — a regression here ships a visibly wrong icon.
-        #expect(SettingsRowPalette.webDAVBackup.symbolName == "cloud")          // Icons.Cloud
-        #expect(SettingsRowPalette.bookSources.symbolName == "books.vertical")  // Icons.Library
         #expect(SettingsRowPalette.replacementRules.symbolName == "note.text")  // Icons.Note
         #expect(SettingsRowPalette.httpTTS.symbolName == "speaker.wave.2")      // Icons.Volume
         #expect(SettingsRowPalette.helpFeedback.symbolName == "questionmark")   // literal "?"
@@ -68,8 +64,6 @@ struct SettingsRowPaletteTests {
     }
 
     @Test func everySpecPinsItsPaletteKey() {
-        #expect(SettingsRowPalette.webDAVBackup.paletteKey == "webDAVBackup")
-        #expect(SettingsRowPalette.bookSources.paletteKey == "bookSources")
         #expect(SettingsRowPalette.replacementRules.paletteKey == "replacementRules")
         #expect(SettingsRowPalette.httpTTS.paletteKey == "httpTTS")
         #expect(SettingsRowPalette.helpFeedback.paletteKey == "helpFeedback")
@@ -77,16 +71,6 @@ struct SettingsRowPaletteTests {
     }
 
     // MARK: - Design-hex pins (vreader-panels.jsx `SettingsSheet`)
-
-    @Test func webDAVBackupMatchesDesignHex() {
-        // Cloud icon, `#3a8ac8`.
-        #expect(SettingsRowPalette.webDAVBackup.background == RGBComponents(r: 0x3a, g: 0x8a, b: 0xc8))
-    }
-
-    @Test func bookSourcesMatchesDesignHex() {
-        // Library icon, `#3a6a5a`.
-        #expect(SettingsRowPalette.bookSources.background == RGBComponents(r: 0x3a, g: 0x6a, b: 0x5a))
-    }
 
     @Test func replacementRulesMatchesDesignHex() {
         // Note icon, `#a8804a`.

@@ -88,12 +88,10 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # Bug #110: WebDAV backup feature accepts user-entered HTTP URLs
-        # (Tailscale `*.ts.net`, NAS local hostnames, NextCloud / Synology
-        # over plain HTTP). iOS ATS blocks all non-loopback HTTP by default.
-        # Per-domain exceptions don't fit because the user's hostname is
-        # arbitrary. NSAllowsArbitraryLoads is the honest opt-out for an
-        # app whose feature is "connect to whatever server the user names."
+        # Bug #110: HTTP TTS and OPDS accept user-entered server URLs, which
+        # may be plain HTTP (LAN hostnames, NAS boxes). iOS ATS blocks all
+        # non-loopback HTTP by default, and per-domain exceptions don't fit
+        # because the user's hostname is arbitrary.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         # Feature #60 WI-1b + Task 0004: register the bundled body

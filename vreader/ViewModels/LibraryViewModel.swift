@@ -92,7 +92,7 @@ final class LibraryViewModel {
     /// Bug #197: when a `refresh()` call arrives while another is in flight,
     /// we set this flag and run one trailing refresh after the current one
     /// finishes — so a burst of `.bookDidImport` notifications from a
-    /// multi-import (e.g., WebDAV restore inserting several books in quick
+    /// multi-import (several books inserted in quick
     /// succession) doesn't leave the library stale because the second
     /// notification arrived during the first refresh's DB fetch and got
     /// dropped. Only the trailing edge is coalesced; intermediate calls

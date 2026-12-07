@@ -21,7 +21,7 @@ enum ImportedBookFileURL {
 
     /// Resolve to the file that ACTUALLY exists on disk, trying each of the
     /// format's candidate extensions (e.g. `txt → ["txt","text"]`,
-    /// `md → ["md","markdown"]`). Restore / lazy-download can materialize a book
+    /// `md → ["md","markdown"]`). Older builds could materialize a book
     /// with its ORIGINAL extension (`.text` / `.markdown`), not the primary, so a
     /// primary-only path would file-not-found a readable book (Feature #91 Gate-4).
     /// Falls back to the primary path when none exists.

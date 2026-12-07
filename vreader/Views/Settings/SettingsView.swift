@@ -39,7 +39,6 @@
 //
 // @coordinates-with: LibraryView.swift, ReaderSheetChrome.swift,
 //   SheetSectionContract.swift, ReplacementRulesView.swift,
-//   BookSourceListView.swift, WebDAVSettingsView.swift,
 //   HTTPTTSSettingsView.swift, SettingsProfileCard.swift,
 //   SettingsHeaderViewModel.swift, SettingsRowStyle.swift,
 //   SettingsRowPalette.swift, SettingsNotifications.swift,
@@ -83,8 +82,6 @@ struct SettingsView: View {
     /// WI-4 composition test. 
     var rowPaletteKeysForTesting: [String] {
         [
-            SettingsRowPalette.webDAVBackup.paletteKey,
-            SettingsRowPalette.bookSources.paletteKey,
             SettingsRowPalette.replacementRules.paletteKey,
             SettingsRowPalette.httpTTS.paletteKey,
             SettingsRowPalette.diagnostics.paletteKey,
@@ -198,7 +195,7 @@ struct SettingsView: View {
 
     // MARK: - Cloud & Sync (design `SettingsSheet` group 1)
 
-    /// Backup + content-source destinations — the design's "Cloud &
+    /// Account destinations — the design's "Cloud &
     /// Sync" group. (The design's OPDS-catalogs row routes through the
     /// Library nav bar, not this sheet, so it is not duplicated here.)
     @ViewBuilder
@@ -212,32 +209,6 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settingsShpindexAccount")
             }
-
-            NavigationLink {
-                WebDAVSettingsView()
-            } label: {
-                SettingsIconRow(
-                    theme: theme,
-                    icon: Image(systemName: SettingsRowPalette.webDAVBackup.symbolName),
-                    iconBackground: SettingsRowPalette.webDAVBackup.background.color,
-                    title: "WebDAV Backup",
-                    showsChevron: false
-                )
-            }
-            .accessibilityIdentifier("settingsWebDAV")
-
-            NavigationLink {
-                BookSourceListView()
-            } label: {
-                SettingsIconRow(
-                    theme: theme,
-                    icon: Image(systemName: SettingsRowPalette.bookSources.symbolName),
-                    iconBackground: SettingsRowPalette.bookSources.background.color,
-                    title: "Book Sources",
-                    showsChevron: false
-                )
-            }
-            .accessibilityIdentifier("settingsBookSources")
         } header: {
             SettingsSectionHeader(theme: theme, title: "Cloud & Sync")
         }

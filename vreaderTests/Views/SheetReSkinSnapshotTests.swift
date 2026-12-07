@@ -254,12 +254,9 @@ struct SheetReSkinSnapshotTests {
         // restyles the three core groups (Cloud & Sync / Reading / About)
         // to SettingsIconRow using SettingsRowPalette.
         // Pinned to the plan's "WI-4 Test catalogue" assertion:
-        // ["webDAVBackup", "bookSources", "replacementRules",
-        //  "httpTTS", "helpFeedback", "version"].
+        // ["replacementRules", "httpTTS", "helpFeedback", "version"].
         let view = SettingsView()
         #expect(view.rowPaletteKeysForTesting == [
-            "webDAVBackup",
-            "bookSources",
             "replacementRules",
             "httpTTS",
             "diagnostics",

@@ -2,7 +2,7 @@
 // Lets settings sub-screens reach the persistence layer without threading the
 // reference through every parent view.
 //
-// @coordinates-with: VReaderApp.swift, WebDAVSettingsView.swift
+// @coordinates-with: VReaderApp.swift
 
 import SwiftUI
 

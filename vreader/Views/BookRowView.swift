@@ -139,15 +139,10 @@ struct BookRowView: View {
         }
     }
 
-    // MARK: - File-state badge (feature #47 WI-5)
+    // MARK: - File-state badge
 
-    /// Replaces the format badge for non-`.local` rows so the user
-    /// sees the row's transfer state at a glance. Display logic:
-    ///   - `.local` → format badge ("EPUB", "PDF", …)
-    ///   - `.remoteOnly` → cloud + "Remote"
-    ///   - `.downloading` → arrow.down.circle + "Downloading"
-    ///   - `.failed` → exclamationmark.icloud + "Retry"
-    ///   - `.missingRemote` → xmark.icloud + "Missing"
+    /// Format badge ("EPUB", "PDF", …), or "Missing" when the book's file
+    /// isn't on this device.
     @ViewBuilder
     private var fileStateBadge: some View {
         let text = fileStateBadgeText
@@ -164,33 +159,19 @@ struct BookRowView: View {
         }
     }
 
-    /// Badge text per file state — the format badge for `.local`,
-    /// otherwise the transfer-state word (feature #47 contract).
+    /// Badge text — the format badge, or "Missing" without a local file.
     private var fileStateBadgeText: String {
-        switch book.fileState {
-        case .local:         return book.formatBadge
-        case .remoteOnly:    return "Remote"
-        case .downloading:   return "Downloading"
-        case .failed:        return "Retry"
-        case .missingRemote: return "Missing"
-        }
+        book.fileState.isReadable ? book.formatBadge : "Missing"
     }
 
-    /// SF Symbol for non-local file states; nil for `.local` (format
-    /// badge is text-only).
+    /// SF Symbol for a missing file; nil for `.local` (format badge is
+    /// text-only).
     private var fileStateBadgeSymbol: String? {
-        switch book.fileState {
-        case .local:         return nil
-        case .remoteOnly:    return "cloud"
-        case .downloading:   return "arrow.down.circle"
-        case .failed:        return "exclamationmark.icloud"
-        case .missingRemote: return "xmark.icloud"
-        }
+        book.fileState.isReadable ? nil : "exclamationmark.triangle"
     }
 
-    /// Chip fill — the design's warm wash for the format badge, the
-    /// format color tint for active transfer states (keeps the
-    /// feature-#47 status colour-coding).
+    /// Chip fill — the design's warm wash for the format badge, a format
+    /// color tint for a missing file.
     private var badgeBackground: Color {
         switch book.fileState {
         case .local: return LibraryCardTokens.chipBackground
@@ -199,7 +180,7 @@ struct BookRowView: View {
     }
 
     /// Chip text/icon colour — warm sub-text for the format badge,
-    /// format colour for transfer states.
+    /// format colour for a missing file.
     private var badgeForeground: Color {
         switch book.fileState {
         case .local: return LibraryCardTokens.subText
@@ -210,7 +191,7 @@ struct BookRowView: View {
     // MARK: - Testing surface
 
     /// Exposed so the WI-8 contract tests can assert the accessibility
-    /// contract + feature-#47 badge logic without inspecting opaque
+    /// contract + file-state badge logic without inspecting opaque
     /// SwiftUI modifier state.
     var accessibilityLabelForTesting: String { accessibilityLabel }
     var accessibilityHintForTesting: String { accessibilityHint }
@@ -239,7 +220,7 @@ struct BookRowView: View {
     }
 
     /// Format colour — still used by the metadata chip's background /
-    /// foreground for non-`.local` file states (feature #47).
+    /// foreground for non-`.local` file states.
     private var formatColor: Color {
         switch book.format.lowercased() {
         case "epub": return .blue

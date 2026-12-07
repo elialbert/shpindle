@@ -2,7 +2,7 @@
 // Feature #60's SelectionPopover (WI-3 foundational types). Strictly
 // additive over the existing raw-`String` `Highlight.color` schema —
 // storage continues to be raw `String` per `Highlight.swift`,
-// `HighlightRecord.swift`, backup DTOs, and ExportedAnnotation. This
+// `HighlightRecord.swift`, and ExportedAnnotation. This
 // type is the *display/picker* domain. Hex stops are pinned to the
 // committed design bundle (`dev-docs/designs/vreader-fidelity-v1/`).
 //
@@ -19,7 +19,7 @@
 //   adding a non-Sendable associated value later breaks the build.
 //
 // @coordinates-with: SelectionPopoverAction.swift, Highlight.swift
-//   (storage boundary), HighlightRecord.swift, BackupSectionDTOs.swift,
+//   (storage boundary), HighlightRecord.swift,
 //   ExportedAnnotation.swift
 
 import Foundation

@@ -133,51 +133,24 @@ struct BookRowViewVisualTests {
         #expect(!view.accessibilityLabelForTesting.isEmpty)
     }
 
-    // MARK: - feature-#47 file-state badge survives the re-skin
+    // MARK: - File-state badge
 
-    @Test("File-state badge label is preserved for every BookFileState")
-    func fileStateBadgeLabelsPreserved() {
-        // The re-skin re-skins the badge *container*; the per-state
-        // text must be unchanged (feature #47 contract).
-        let cases: [(BookFileState, String)] = [
-            (.remoteOnly, "Remote"),
-            (.downloading, "Downloading"),
-            (.failed, "Retry"),
-            (.missingRemote, "Missing"),
-        ]
-        for (state, expectedText) in cases {
-            let view = BookRowView(book: makeBook(fileState: state))
-            #expect(
-                view.fileStateBadgeTextForTesting == expectedText,
-                "state \(state)"
-            )
-        }
+    nonisolated private static let nonLocalStates = BookFileState.allCases.filter { $0 != .local }
+
+    @Test("A book without a local file is badged Missing", arguments: nonLocalStates)
+    func nonLocalStateShowsMissingBadge(_ state: BookFileState) {
+        let view = BookRowView(book: makeBook(fileState: state))
+        #expect(view.fileStateBadgeTextForTesting == "Missing")
+        #expect(view.fileStateBadgeSymbolForTesting == "exclamationmark.triangle")
     }
 
-    @Test("Local file-state shows the format badge, not a transfer label")
+    @Test("Local file-state shows the format badge, not Missing")
     func localFileStateShowsFormatBadge() {
         let view = BookRowView(book: makeBook(format: "epub", fileState: .local))
         #expect(view.fileStateBadgeTextForTesting == "EPUB")
     }
 
-    @Test("File-state symbol is preserved for every non-local state")
-    func fileStateBadgeSymbolsPreserved() {
-        let cases: [(BookFileState, String)] = [
-            (.remoteOnly, "cloud"),
-            (.downloading, "arrow.down.circle"),
-            (.failed, "exclamationmark.icloud"),
-            (.missingRemote, "xmark.icloud"),
-        ]
-        for (state, expectedSymbol) in cases {
-            let view = BookRowView(book: makeBook(fileState: state))
-            #expect(
-                view.fileStateBadgeSymbolForTesting == expectedSymbol,
-                "state \(state)"
-            )
-        }
-    }
-
-    @Test("Local file-state has no transfer symbol")
+    @Test("Local file-state has no symbol")
     func localFileStateHasNoSymbol() {
         let view = BookRowView(book: makeBook(fileState: .local))
         #expect(view.fileStateBadgeSymbolForTesting == nil)

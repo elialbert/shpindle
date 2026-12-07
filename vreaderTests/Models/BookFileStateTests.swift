@@ -1,6 +1,5 @@
 // Purpose: Tests for BookFileState enum — raw value round-trip, isReadable
-// and canDownload truth tables, allCases stability. Foundational tests for
-// feature #47 (selective restore + lazy downloads).
+// truth table, allCases stability. The raw values are persisted.
 
 import Testing
 import Foundation
@@ -74,25 +73,6 @@ struct BookFileStateTests {
     ])
     func nonLocalStatesAreNotReadable(_ state: BookFileState) {
         #expect(state.isReadable == false)
-    }
-
-    // MARK: - canDownload truth table
-
-    @Test(arguments: [
-        BookFileState.remoteOnly,
-        BookFileState.failed
-    ])
-    func canDownloadTrueForRemoteOnlyAndFailed(_ state: BookFileState) {
-        #expect(state.canDownload == true)
-    }
-
-    @Test(arguments: [
-        BookFileState.local,
-        BookFileState.downloading,
-        BookFileState.missingRemote
-    ])
-    func canDownloadFalseForLocalDownloadingMissing(_ state: BookFileState) {
-        #expect(state.canDownload == false)
     }
 
     // MARK: - Codable round-trip

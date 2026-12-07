@@ -2,10 +2,9 @@
 
 The canonical, platform-neutral specification of vreader's **identity and
 data interop surface**: how a book is identified, how a reading position
-is located, how the translation cache is keyed, and how a backup archive
-is shaped. It is the single source of truth that the iOS (Swift) and
+is located, and how the translation cache is keyed. It is the single source of truth that the iOS (Swift) and
 Android (Kotlin) apps must BOTH satisfy so "your library follows you
-across devices" (content-hash dedup + WebDAV materializing restore) holds.
+across devices" (content-hash dedup) holds.
 
 > Decomposed from feature #102 (Android port) per
 > `docs/decisions/0001-android-port-strategy.md`. This directory is
@@ -29,7 +28,7 @@ pipelines. That risk is retired: the canonical cross-platform identity for
 platform-local detail), so identity is converter-independent. The
 remaining contract is that Swift-Readium and Kotlin-Readium emit
 round-trippable `Locator`s. Until proven on a shared corpus,
-library/backup interop is a hope.
+library interop is a hope.
 `contracts/` turns that hope into an enforceable, versioned conformance
 lane.
 
@@ -41,8 +40,7 @@ contracts/
 ├── identity/
 │   ├── fingerprint.md        # DocumentFingerprint canonical key
 │   ├── locator.md            # Locator + VReaderLocator persisted envelope
-│   ├── cache-key.md          # ChapterTranslationRecord.lookupKey
-│   └── backup-format.md      # backup section schemas + library manifest
+│   └── cache-key.md          # ChapterTranslationRecord.lookupKey
 ├── vectors/                  # golden vectors (legally clean — derived only)
 ├── conformance/
 │   ├── README.md             # Swift conformance lane docs
@@ -56,7 +54,7 @@ Each contract carries a level so the ADR's versioned merge gate
 (breaking-vs-additive) can apply:
 
 - **breaking** — changes the serialized shape or identity of existing
-  data (a fingerprint/locator/key/backup field's meaning or presence). →
+  data (a fingerprint/locator/key field's meaning or presence). →
   BOTH platforms green before merge + a migration note.
 - **additive / backward-compatible** — a new optional field, a new
   section, a widened set. → merge with ONE platform green + a filed parity
@@ -89,8 +87,8 @@ vectors check in. A `contracts/` PR adding raw book bytes is a defect.
   exact-match (native fingerprint / cache-key / `Locator.canonicalJSON`) +
   CFI lossy-fallback.
 - **Swift conformance lane**: GREEN — `contracts/conformance/run.sh` runs the
-  Swift suites (`vreaderTests/IdentityConformanceTests` and
-  `vreaderTests/BackupConformanceTests`) against `contracts/vectors/`.
+  Swift suite (`vreaderTests/IdentityConformanceTests`) against
+  `contracts/vectors/`.
 - **Follow-up**: the iOS source-bytes BookImporter implementation +
   migration is tracked as **feature #108** (the contract is ahead of the
   app there by decision; see `DECISION.md` → Implementation status).

@@ -84,9 +84,6 @@ final class BookImporter: BookImporting, Sendable {
     ///   - titleOverride: Optional title that wins over the extractor's
     ///     filename-derived title. Whitespace-trimmed before use; empty
     ///     or whitespace-only strings are treated as nil (no override).
-    ///     Bug #247: WebDAV restore path uses this to surface
-    ///     `BackupLibraryEntry.title` from the manifest so restored
-    ///     TXT/MD/PDF books keep their original names.
     /// - Returns: The import result with book identity and metadata.
     /// - Throws: `ImportError` for all failure modes.
     func importFile(
@@ -124,7 +121,7 @@ final class BookImporter: BookImporting, Sendable {
         // Step 1: Validate format
         let format = try resolveFormat(fileURL: fileURL)
         // Kindle files are only read after Shpindex converts them (task 0033).
-        // Restore still brings back an existing Kindle entry, so it is not lost.
+        // `.restore` stays exempt; nothing in the app produces it now.
         if format == .azw3, source != .restore {
             throw ImportError.kindleNeedsShpindex
         }
@@ -160,8 +157,8 @@ final class BookImporter: BookImporting, Sendable {
         // Step 7: Check for duplicate
         let fingerprintKey = fingerprint.canonicalKey
         if let existing = try await persistence.findBook(byFingerprintKey: fingerprintKey) {
-            if source == .shpindex {
-                // A backup may already have created the metadata row without the EPUB.
+            if source == .shpindex || existing.fileState != .local {
+                // The row may exist without its file (restored by an older build).
                 _ = try atomicCopyToSandbox(sourceURL: fileURL, fingerprintKey: fingerprintKey, format: format)
                 if let store = persistence as? PersistenceActor {
                     try await store.setBookFileState(fingerprintKey: fingerprintKey, newState: .local)
@@ -175,10 +172,8 @@ final class BookImporter: BookImporting, Sendable {
             )
             try await persistence.replaceProvenance(provenance, toBookWithKey: fingerprintKey)
 
-            // Bug #247: when restore supplies a manifest title override,
-            // update the existing row's title so a dedupe-hit on restore
-            // surfaces the manifest title (the source of truth) instead
-            // of whatever stale title the prior import left behind.
+            // Bug #247: a title override also updates an existing row, so a
+            // stale title from an earlier import doesn't stick.
             // We update only when the override actually differs — saves
             // a SwiftData write on the common case where the user
             // re-imports the same file from the same source.
@@ -267,18 +262,12 @@ final class BookImporter: BookImporting, Sendable {
         )
 
         // Step 11: Persist book record
-        // Preserve the source URL's extension so backup → restore can reconstruct
-        // it on a fresh device. Particularly matters for MOBI/PRC/AZW which all
-        // collapse to canonical BookFormat.azw3 — without this, restore loses
-        // the user's original extension.
+        // Preserve the source URL's extension. Matters for MOBI/PRC/AZW,
+        // which all collapse to canonical BookFormat.azw3.
         let pathExt = fileURL.pathExtension.lowercased()
         let originalExt: String? = pathExt.isEmpty ? nil : pathExt
-        // Bug #247: when the caller (typically the WebDAV restore path)
-        // supplies a non-empty title override, it wins over the extractor's
-        // filename-derived title. The override has already been trimmed
-        // and validated above; the extractor's title is the fallback when
-        // no override is supplied (in-app picker, share sheet, etc.) or
-        // when restoring an older manifest with no per-entry title.
+        // Bug #247: a non-empty title override wins over the extractor's
+        // filename-derived title.
         let resolvedTitle = trimmedOverride ?? metadata.title
         let record = BookRecord(
             fingerprintKey: fingerprintKey,

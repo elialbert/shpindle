@@ -1,7 +1,5 @@
-// Purpose: Tests for the file-state helpers added to LibraryBookItem
-// in feature #47 WI-5: `isReadable`, `needsDownload`, `canShare`. These
-// drive row UI decisions (cloud icon vs spinner vs retry CTA), the
-// Share-menu visibility, and the reader-open gate.
+// Purpose: Tests for LibraryBookItem's file-state helpers `isReadable` and
+// `canShare`, which drive Share-menu visibility and the reader-open gate.
 
 import Testing
 import Foundation
@@ -10,7 +8,7 @@ import Foundation
 @Suite("LibraryBookItem.fileState helpers — feature #47 WI-5")
 struct LibraryBookItemFileStateTests {
 
-    private func makeItem(fileState: BookFileState, blobPath: String? = nil) -> LibraryBookItem {
+    private func makeItem(fileState: BookFileState) -> LibraryBookItem {
         LibraryBookItem(
             fingerprintKey: "epub:abc:1024",
             title: "T",
@@ -25,8 +23,7 @@ struct LibraryBookItemFileStateTests {
             lastReadAt: nil,
             averagePagesPerHour: nil,
             averageWordsPerMinute: nil,
-            fileState: fileState,
-            blobPath: blobPath
+            fileState: fileState
         )
     }
 
@@ -38,19 +35,6 @@ struct LibraryBookItemFileStateTests {
         #expect(makeItem(fileState: .downloading).isReadable == false)
         #expect(makeItem(fileState: .failed).isReadable == false)
         #expect(makeItem(fileState: .missingRemote).isReadable == false)
-    }
-
-    // MARK: - needsDownload
-
-    @Test func needsDownload_trueForRemoteOnlyAndFailed() {
-        #expect(makeItem(fileState: .remoteOnly).needsDownload)
-        #expect(makeItem(fileState: .failed).needsDownload)
-    }
-
-    @Test func needsDownload_falseForLocalDownloadingAndMissingRemote() {
-        #expect(makeItem(fileState: .local).needsDownload == false)
-        #expect(makeItem(fileState: .downloading).needsDownload == false)
-        #expect(makeItem(fileState: .missingRemote).needsDownload == false)
     }
 
     // MARK: - canShare
@@ -68,7 +52,7 @@ struct LibraryBookItemFileStateTests {
 
     // MARK: - Default init still produces .local
 
-    @Test func defaultInit_assumesLocalNoBlobPath() {
+    @Test func defaultInit_assumesLocal() {
         // Backward-compat for call sites that pre-date #47.
         let item = LibraryBookItem(
             fingerprintKey: "k",
@@ -85,22 +69,15 @@ struct LibraryBookItemFileStateTests {
             averageWordsPerMinute: nil
         )
         #expect(item.fileState == .local)
-        #expect(item.blobPath == nil)
         #expect(item.isReadable)
     }
 
-    // MARK: - blobPath round-trips
-
-    @Test func blobPath_storedAndExposed() {
-        let item = makeItem(fileState: .remoteOnly, blobPath: "VReader/books/epub/foo_1024.epub")
-        #expect(item.blobPath == "VReader/books/epub/foo_1024.epub")
-    }
 }
 
 @Suite("PersistenceActor+Library — fileState projection (#47 WI-5)")
 struct PersistenceActorLibraryFileStateTests {
 
-    @Test func fetchAllLibraryBooks_carriesFileStateAndBlobPath() async throws {
+    @Test func fetchAllLibraryBooks_carriesFileState() async throws {
         let persistence = try CollectionTestHelper.makePersistence()
 
         let local = makeRecord(sha: String(repeating: "a", count: 64), fileState: .local, blobPath: nil)
@@ -114,11 +91,8 @@ struct PersistenceActorLibraryFileStateTests {
         let byKey = Dictionary(uniqueKeysWithValues: items.map { ($0.fingerprintKey, $0) })
 
         #expect(byKey[local.fingerprintKey]?.fileState == .local)
-        #expect(byKey[local.fingerprintKey]?.blobPath == nil)
         #expect(byKey[remote.fingerprintKey]?.fileState == .remoteOnly)
-        #expect(byKey[remote.fingerprintKey]?.blobPath == "p1")
         #expect(byKey[failed.fingerprintKey]?.fileState == .failed)
-        #expect(byKey[failed.fingerprintKey]?.blobPath == "p2")
     }
 
     private func makeRecord(sha: String, fileState: BookFileState, blobPath: String?) -> BookRecord {

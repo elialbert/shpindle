@@ -5,13 +5,6 @@ import UIKit
 @main
 @MainActor
 struct VReaderApp: App {
-    /// Captures `application(_:handleEventsForBackgroundURLSession:completionHandler:)`
-    /// so the lazy-download coordinator can invoke the handler when its
-    /// background URLSession finishes delivering queued events.
-    /// SwiftUI's App lifecycle doesn't expose this hook directly.
-    /// Feature #47 WI-3b.
-    @UIApplicationDelegateAdaptor(VReaderAppDelegate.self) private var appDelegate
-
     @AppStorage(ReaderSettingsStore.themeKey) private var persistedReaderTheme: String?
 
     private let modelContainer: ModelContainer?
@@ -21,29 +14,14 @@ struct VReaderApp: App {
     /// App configuration resolved from build settings.
     private let appConfig: AppConfiguration
     /// Live PersistenceActor — exposed via SwiftUI Environment for sub-screens
-    /// (e.g. WebDAVSettingsView) that need direct access without protocol wrapping.
+    /// that need direct access without protocol wrapping.
     private let persistenceActor: PersistenceActor?
     @State private var shpindexSync: ShpindexSyncCoordinator?
     @Environment(\.scenePhase) private var scenePhase
 
-    /// Live BookImporter — exposed via SwiftUI Environment for feature #46's
-    /// WebDAV materializing restore (`WebDAVSettingsView` passes it through to
-    /// `WebDAVProviderFactory.make`). Nil if the SwiftData container failed
-    /// to construct.
+    /// Live BookImporter — exposed via SwiftUI Environment for the Shpindex
+    /// library. Nil if the SwiftData container failed to construct.
     private let bookImporterRef: (any BookImporting)?
-
-    /// Live LazyDownloadCoordinator (#47) — exposed via SwiftUI Environment
-    /// so library rows + the future BookDownloadSheet can call enqueue when
-    /// the user taps a `.remoteOnly` row. Constructed alongside the
-    /// persistence actor so it can run reattach + reconcile at boot.
-    /// `@MainActor`-isolated; safe to read in any view body.
-    @MainActor private let lazyDownloadCoordinator: LazyDownloadCoordinator?
-
-    /// Live WebDAVNetworkPolicy (#47) — exposed via SwiftUI Environment so
-    /// the WebDAV settings UI's Wi-Fi-only toggle round-trips through one
-    /// shared instance and the lazy-download enqueue path consults the
-    /// same policy state the user toggled.
-    @MainActor private let webDAVNetworkPolicy: WebDAVNetworkPolicy?
 
     /// Routes incoming `file://` URLs from iOS Share Sheet / "Open in vreader"
     /// to the BookImporter (Feature #59 WI-2). Nil if the SwiftData container
@@ -77,8 +55,6 @@ struct VReaderApp: App {
             self.contentView = nil
             self.persistenceActor = nil
             self.bookImporterRef = nil
-            self.lazyDownloadCoordinator = nil
-            self.webDAVNetworkPolicy = nil
             self.fileURLRouter = nil
             self.debugBridge = nil
             return
@@ -228,40 +204,6 @@ struct VReaderApp: App {
                 importKindle: { await libraryViewModel.importFiles([$0]) }
             )
 
-            // Feature #47: construct the policy + lazy-download
-            // coordinator alongside the persistence actor so reattach
-            // + reconcile run at boot. MainActor.assumeIsolated is
-            // safe because @MainActor on the App struct guarantees
-            // init() runs on main.
-            self.webDAVNetworkPolicy = MainActor.assumeIsolated {
-                WebDAVNetworkPolicy()
-            }
-            // Hold the delegate locally so we can wire its weak
-            // back-pointer to the coordinator after both are
-            // constructed. URLSession retains the delegate, so
-            // dropping our reference here is fine — the back-pointer
-            // is what makes delegate events observable.
-            let lazyDelegate = LazyDownloadDelegate()
-            let backgroundSession = URLSessionBackgroundSession(
-                identifier: "com.vreader.app.book-downloads",
-                delegate: lazyDelegate
-            )
-            // Bug #115 (#47 WI-4b): wire LazyDownloadFinalizer into the
-            // coordinator. Without this, didFinishDownload only records
-            // the .completed outcome — the staged file never moves to
-            // the canonical sandbox path and the Book row stays
-            // .remoteOnly forever, so the library row never refreshes.
-            let lazyFinalizer = LazyDownloadFinalizer(persistence: persistence)
-            self.lazyDownloadCoordinator = MainActor.assumeIsolated {
-                let coord = LazyDownloadCoordinator(
-                    session: backgroundSession,
-                    persistence: persistence,
-                    finalizer: lazyFinalizer
-                )
-                lazyDelegate.coordinator = coord
-                return coord
-            }
-
             #if DEBUG
             // Build the DebugBridge synchronously. The struct is
             // @MainActor-isolated, so init() runs on the main actor and
@@ -274,30 +216,6 @@ struct VReaderApp: App {
                 )
             )
             #endif
-
-            // Feature #52 WI-2: one-shot migration from pre-#52 flat-
-            // keychain WebDAV credentials to the new
-            // `WebDAVServerProfileStore`. After WI-5 the profile store
-            // is the sole production credentials source (the legacy
-            // `WebDAVProviderFactory.make(keychain:)` flat-keychain
-            // path was removed), so this migration is what bridges
-            // pre-#52 installs into the new world — without it,
-            // existing users would see an empty profile list and
-            // would need to re-enter credentials.
-            //
-            // Fire-and-forget — the migrator is idempotent on two
-            // axes (marker key `com.vreader.webdav.profilesMigrated.v1`
-            // OR non-empty store), so a re-run on the next launch is
-            // harmless if this background Task hasn't completed
-            // before the user opens settings.
-            Task.detached(priority: .background) {
-                do {
-                    try await WebDAVProfileMigrator.migrateIfNeeded()
-                } catch {
-                    // Logged via the migrator's internal Logger.
-                    // Next-launch retry handles transient failures.
-                }
-            }
         } catch {
             self.modelContainer = nil
             // Sanitize: don't expose raw file paths or internal details to the user.
@@ -305,8 +223,6 @@ struct VReaderApp: App {
             self.contentView = nil
             self.persistenceActor = nil
             self.bookImporterRef = nil
-            self.lazyDownloadCoordinator = nil
-            self.webDAVNetworkPolicy = nil
             self.fileURLRouter = nil
             #if DEBUG
             self.debugBridge = nil
@@ -340,8 +256,6 @@ struct VReaderApp: App {
                     .modelContainer(modelContainer)
                     .environment(\.persistenceActor, persistenceActor)
                     .environment(\.bookImporter, bookImporterRef)
-                    .environment(\.lazyDownloadCoordinator, lazyDownloadCoordinator)
-                    .environment(\.webDAVNetworkPolicy, webDAVNetworkPolicy)
                     .modifier(TestLaunchModifier(config: testConfig))
                     .onOpenURL { [debugBridge, fileURLRouter] url in
                         // Feature #59 WI-2: Debug-bridge scheme takes
@@ -360,8 +274,6 @@ struct VReaderApp: App {
                     .modelContainer(modelContainer)
                     .environment(\.persistenceActor, persistenceActor)
                     .environment(\.bookImporter, bookImporterRef)
-                    .environment(\.lazyDownloadCoordinator, lazyDownloadCoordinator)
-                    .environment(\.webDAVNetworkPolicy, webDAVNetworkPolicy)
                     .onOpenURL { [fileURLRouter] url in
                         // Feature #59 WI-2: Release builds only handle
                         // file:// URLs. vreader-debug:// is not registered

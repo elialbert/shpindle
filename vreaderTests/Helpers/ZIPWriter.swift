@@ -1,16 +1,13 @@
-// Purpose: Minimal write-only ZIP archive creator using Foundation.
-// Creates uncompressed (Stored) ZIP archives for backup data.
-// Also provides extraction helpers for reading entries back.
+// Purpose: Minimal write-only ZIP archive creator, used to build EPUB
+// fixtures in tests.
 //
 // Key decisions:
 // - Uses Stored (method 0) for simplicity and reliability.
-//   JSON backup data compresses poorly relative to archive size,
-//   and the upload channel (WebDAV) often handles compression.
 // - CRC32 computed using the zlib crc32() function via Compression.
 // - Matches ZIP format structures used by ZIPReader for round-trip compatibility.
 // - Static methods only — no mutable state.
 //
-// @coordinates-with: ZIPReader.swift, WebDAVProvider.swift
+// @coordinates-with: ZIPReader.swift
 
 import Foundation
 import Compression

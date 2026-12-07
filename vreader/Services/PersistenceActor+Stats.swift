@@ -57,11 +57,9 @@ extension PersistenceActor {
 
     /// Returns every `ReadingSession` row as a value-typed record.
     ///
-    /// Used by the feature #58 WebDAV backup collector (WI-5). The reading-stats
-    /// dashboard aggregator does NOT consume this — it owns its own
-    /// `ModelContainer`/`ModelContext` pass so its snapshot stays internally
-    /// consistent. This exists so `collectReadingHistory` has a value-typed read
-    /// without the collector touching `@Model` rows directly.
+    /// The reading-stats dashboard aggregator does NOT consume this — it owns
+    /// its own `ModelContainer`/`ModelContext` pass so its snapshot stays
+    /// internally consistent.
     func fetchAllReadingSessions() async throws -> [ReadingSessionRecord] {
         let context = ModelContext(modelContainer)
         let sessions = try context.fetch(FetchDescriptor<ReadingSession>())
@@ -85,8 +83,7 @@ extension PersistenceActor {
     /// Returns every `ReadingStats` row as a value-typed record.
     ///
     /// Deduplicates by `bookFingerprintKey` (first-wins), mirroring
-    /// `fetchAllLibraryBooks`'s duplicate-row data-integrity guard. Used by the
-    /// feature #58 WebDAV backup collector (WI-5).
+    /// `fetchAllLibraryBooks`'s duplicate-row data-integrity guard.
     /// Feature #101: the per-book stats fetch — one record, filtered in the
     /// store (avoids the O(library) all-books scan at reader open).
     func readingStats(forBookWithKey key: String) async throws -> ReadingStatsRecord? {
