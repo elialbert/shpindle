@@ -233,7 +233,7 @@ struct ShpindexLibraryTests {
             fingerprintKey: page2Fingerprint.canonicalKey, title: "Already here 2", author: nil,
             coverImagePath: nil, fingerprint: page2Fingerprint,
             provenance: .init(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil),
-            detectedEncoding: nil, addedAt: Date()
+            addedAt: Date()
         ))
         let sandbox1 = ImportedBookFileURL.resolve(fingerprintKey: page1Fingerprint.canonicalKey, format: "epub")
         let sandbox2 = ImportedBookFileURL.resolve(fingerprintKey: page2Fingerprint.canonicalKey, format: "epub")
@@ -631,7 +631,7 @@ private final class Fixture {
 
     func store(holding fingerprint: DocumentFingerprint?) async throws -> PersistenceActor {
         let store = PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV12.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         ))
         let account = try #require(coordinator.account)
@@ -641,7 +641,7 @@ private final class Fixture {
             fingerprintKey: fingerprint.canonicalKey, title: "Already here", author: nil,
             coverImagePath: nil, fingerprint: fingerprint,
             provenance: .init(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil),
-            detectedEncoding: nil, addedAt: Date()
+            addedAt: Date()
         ))
         return store
     }
@@ -668,11 +668,11 @@ private struct StubImporter: BookImporting {
         _ = try await store.insertBook(.init(
             fingerprintKey: fingerprint.canonicalKey, title: titleOverride ?? "Book", author: nil,
             coverImagePath: nil, fingerprint: fingerprint, provenance: provenance,
-            detectedEncoding: nil, addedAt: Date()
+            addedAt: Date()
         ))
         return ImportResult(
             fingerprintKey: fingerprint.canonicalKey, title: titleOverride ?? "Book", author: nil,
-            fingerprint: fingerprint, provenance: provenance, detectedEncoding: nil, isDuplicate: false
+            fingerprint: fingerprint, provenance: provenance, isDuplicate: false
         )
     }
 }

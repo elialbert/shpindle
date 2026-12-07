@@ -86,29 +86,6 @@ struct MigrationFixtureTests {
         #expect(book.provenance.originalURLBookmarkData != nil)
     }
 
-    // MARK: - Session Fixtures
-
-    @Test func sessionFixtureIsValid() {
-        let session = MigrationFixtures.sampleSession()
-        #expect(session.durationSeconds == 1800)
-        #expect(session.pagesRead == 10)
-        #expect(session.wordsRead == 3000)
-        #expect(session.endedAt != nil)
-    }
-
-    @Test func sessionFixtureCustomParams() {
-        let fp = MigrationFixtures.samplePdfFingerprint()
-        let session = MigrationFixtures.sampleSession(
-            fingerprint: fp,
-            durationSeconds: 600,
-            pagesRead: 5,
-            wordsRead: nil
-        )
-        #expect(session.bookFingerprintKey == fp.canonicalKey)
-        #expect(session.durationSeconds == 600)
-        #expect(session.wordsRead == nil)
-    }
-
     // MARK: - Locator Serialization Stability
 
     @Test func epubLocatorCodableRoundTrip() throws {

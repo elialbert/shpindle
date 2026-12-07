@@ -37,7 +37,7 @@ extension PersistenceActor: ReadingPositionPersisting {
             throw PersistenceError.recordNotFound("Locator fingerprint does not match book key")
         }
         // #109 WI-2 / #356: repair a non-finite (invalid) locator at the boundary
-        // so the stored locator + locatorHash are always valid.
+        // so the stored locator is always valid.
         let locator = locator.repairedForCanonicalization()
 
         let context = ModelContext(modelContainer)
@@ -101,7 +101,7 @@ extension PersistenceActor: ReadingPositionPersisting {
             )
         }
         // #109 WI-2 / #356: repair a non-finite (invalid) legacy locator so the
-        // stored fallback locator + locatorHash are always valid.
+        // stored fallback locator is always valid.
         let legacyLocator = legacyLocator.repairedForCanonicalization()
 
         let envelopeData = try JSONEncoder().encode(vreaderLocator)

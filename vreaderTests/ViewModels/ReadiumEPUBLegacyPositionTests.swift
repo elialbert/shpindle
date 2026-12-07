@@ -59,14 +59,14 @@ struct ReadiumEPUBLegacyPositionTests {
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let container = try ModelContainer(
-            for: Schema(SchemaV11.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let persistence = PersistenceActor(modelContainer: container)
         _ = try await persistence.insertBook(BookRecord(
             fingerprintKey: fp.canonicalKey, title: "Legacy Position", author: nil,
             coverImagePath: nil, fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil, addedAt: Date()))
+            addedAt: Date()))
         // What the removed engine wrote: OPF-relative href + CFI, no envelope.
         try await persistence.savePosition(
             bookFingerprintKey: fp.canonicalKey,

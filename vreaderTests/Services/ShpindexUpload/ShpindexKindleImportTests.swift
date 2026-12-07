@@ -227,7 +227,7 @@ struct ShpindexKindleImportTests {
 
     @Test func existingKindleEntryStillLoadsOpensAsUnsupportedAndDeletes() async throws {
         let store = PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV12.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+            for: Schema(SchemaV13.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         ))
         let fingerprint = try #require(DocumentFingerprint.validated(
             contentSHA256: Self.convertedSHA, fileByteCount: 10, format: .azw3
@@ -236,7 +236,7 @@ struct ShpindexKindleImportTests {
             fingerprintKey: fingerprint.canonicalKey, title: "Old Kindle Book", author: nil, coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: .init(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil),
-            detectedEncoding: nil, addedAt: Date()
+            addedAt: Date()
         ))
         let viewModel = LibraryViewModel(persistence: store)
 

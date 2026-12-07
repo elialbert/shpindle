@@ -31,21 +31,21 @@ struct V5toV6MigrationTests {
     }
 
     @Test func migrationPlanLength() {
-        // V1…V12 — V12 added by task 0023 (ink annotations).
-        #expect(VReaderMigrationPlan.schemas.count == 12)
+        // V1…V13, including the schema cleanup.
+        #expect(VReaderMigrationPlan.schemas.count == 13)
     }
 
-    @Test func migrationPlanHasOnlyTheV10toV11Stage() {
+    @Test func migrationPlanIncludesThreeExplicitStages() {
         // V5→V6 is a lightweight additive migration (default String + optional String).
         // SwiftData infers V5→V6 automatically; explicit lightweight stages are
-        // task 0009's V10→V11 and task 0023's V11→V12.
-        #expect(VReaderMigrationPlan.stages.count == 2)
+        // V10→V11, V11→V12, and V12→V13.
+        #expect(VReaderMigrationPlan.stages.count == 3)
     }
 
     // MARK: - Book defaults under V6
 
     @Test func newBookDefaultsToLocalFileState() throws {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV6.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -55,7 +55,7 @@ struct V5toV6MigrationTests {
             fileByteCount: 1024,
             format: .epub
         )
-        let book = Book(
+        let book = SchemaV10.Book(
             fingerprint: fp,
             title: "Test",
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)
@@ -69,7 +69,7 @@ struct V5toV6MigrationTests {
     }
 
     @Test func bookCanStoreNonLocalFileState() throws {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV6.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -79,7 +79,7 @@ struct V5toV6MigrationTests {
             fileByteCount: 2048,
             format: .epub
         )
-        let book = Book(
+        let book = SchemaV10.Book(
             fingerprint: fp,
             title: "Remote",
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)
@@ -94,7 +94,7 @@ struct V5toV6MigrationTests {
     }
 
     @Test func fetchedBookRetainsFileState() throws {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV6.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -104,7 +104,7 @@ struct V5toV6MigrationTests {
             fileByteCount: 4096,
             format: .pdf
         )
-        let book = Book(
+        let book = SchemaV10.Book(
             fingerprint: fp,
             title: "Round-trip",
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)
@@ -115,8 +115,8 @@ struct V5toV6MigrationTests {
         try context.save()
 
         let key = book.fingerprintKey
-        let predicate = #Predicate<Book> { $0.fingerprintKey == key }
-        let descriptor = FetchDescriptor<Book>(predicate: predicate)
+        let predicate = #Predicate<SchemaV10.Book> { $0.fingerprintKey == key }
+        let descriptor = FetchDescriptor<SchemaV10.Book>(predicate: predicate)
         let fetched = try context.fetch(descriptor).first
         #expect(fetched != nil)
         #expect(fetched?.fileState == "downloading")

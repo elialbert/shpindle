@@ -37,7 +37,6 @@ struct ImportResult: Sendable, Equatable {
     let author: String?
     let fingerprint: DocumentFingerprint
     let provenance: ImportProvenance
-    let detectedEncoding: String?
     let isDuplicate: Bool
     /// Feature #108: converted-Kindle cross-platform canonical identity
     /// (`azw3:{sha256_of_source}:{bytes}`), or nil for native / non-Kindle imports.
@@ -201,15 +200,13 @@ final class BookImporter: BookImporting, Sendable {
                 userInfo: ["fingerprintKey": existing.fingerprintKey]
             )
 
-            // Return persisted metadata. For an identical file (same SHA-256 + size),
-            // detectedEncoding and other metadata are unchanged.
+            // Return the persisted identity and resolved metadata.
             return ImportResult(
                 fingerprintKey: existing.fingerprintKey,
                 title: resolvedTitle,
                 author: resolvedAuthor,
                 fingerprint: existing.fingerprint,
                 provenance: provenance,
-                detectedEncoding: existing.detectedEncoding,
                 isDuplicate: true,
                 sourceCanonicalKey: existing.sourceCanonicalKey
             )
@@ -260,10 +257,6 @@ final class BookImporter: BookImporting, Sendable {
         )
 
         // Step 11: Persist book record
-        // Preserve the source URL's extension. Matters for MOBI/PRC/AZW,
-        // which all collapse to canonical BookFormat.azw3.
-        let pathExt = fileURL.pathExtension.lowercased()
-        let originalExt: String? = pathExt.isEmpty ? nil : pathExt
         // Bug #247: a non-empty title override wins over the extractor's
         // filename-derived title.
         let resolvedTitle = trimmedOverride ?? metadata.title
@@ -274,9 +267,7 @@ final class BookImporter: BookImporting, Sendable {
             coverImagePath: metadata.coverImagePath,
             fingerprint: fingerprint,
             provenance: provenance,
-            detectedEncoding: nil,
-            addedAt: Date(),
-            originalExtension: originalExt
+            addedAt: Date()
         )
 
         let persisted: BookRecord
@@ -319,7 +310,6 @@ final class BookImporter: BookImporting, Sendable {
             author: persisted.author,
             fingerprint: persisted.fingerprint,
             provenance: provenance,
-            detectedEncoding: nil,
             isDuplicate: false,
             sourceCanonicalKey: persisted.sourceCanonicalKey
         )

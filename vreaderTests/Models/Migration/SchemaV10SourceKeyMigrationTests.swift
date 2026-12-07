@@ -28,15 +28,15 @@ struct SchemaV10SourceKeyMigrationTests {
         let v10 = try! #require(names.firstIndex(of: String(describing: SchemaV10.self)))
         let v11 = try! #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
-        // V9→V10 is implicit lightweight; explicit stages are V10→V11 and V11→V12.
-        #expect(VReaderMigrationPlan.stages.count == 2)
+        // V9→V10 is implicit lightweight; explicit stages start at V10.
+        #expect(VReaderMigrationPlan.stages.count == 3)
     }
 
     // MARK: - Round-trip through PersistenceActor
 
     @Test func sourceCanonicalKeyRoundTripsThroughInsertAndFetch() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV11.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -50,8 +50,8 @@ struct SchemaV10SourceKeyMigrationTests {
             fingerprintKey: epubFP.canonicalKey, title: "Converted Kindle", author: nil,
             coverImagePath: nil, fingerprint: epubFP,
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(timeIntervalSince1970: 1), originalURLBookmarkData: nil),
-            detectedEncoding: nil, addedAt: Date(timeIntervalSince1970: 1),
-            originalExtension: "epub", sourceCanonicalKey: sourceKey)
+            addedAt: Date(timeIntervalSince1970: 1),
+            sourceCanonicalKey: sourceKey)
 
         let inserted = try await persistence.insertBook(record)
         #expect(inserted.sourceCanonicalKey == sourceKey)
@@ -62,7 +62,7 @@ struct SchemaV10SourceKeyMigrationTests {
 
     @Test func sourceCanonicalKeyDefaultsNilForNativeImport() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV11.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -72,7 +72,7 @@ struct SchemaV10SourceKeyMigrationTests {
             fingerprintKey: fp.canonicalKey, title: "Native", author: nil, coverImagePath: nil,
             fingerprint: fp,
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(timeIntervalSince1970: 1), originalURLBookmarkData: nil),
-            detectedEncoding: nil, addedAt: Date(timeIntervalSince1970: 1))
+            addedAt: Date(timeIntervalSince1970: 1))
         let inserted = try await persistence.insertBook(record)
         #expect(inserted.sourceCanonicalKey == nil)
     }
@@ -102,7 +102,7 @@ struct SchemaV10SourceKeyMigrationTests {
         }
 
         // Reopen under the current schema + the plan.
-        let v10 = try ModelContainer(for: Schema(SchemaV12.models), migrationPlan: VReaderMigrationPlan.self,
+        let v10 = try ModelContainer(for: Schema(SchemaV13.models), migrationPlan: VReaderMigrationPlan.self,
                                      configurations: [ModelConfiguration(url: storeURL)])
         let ctx = ModelContext(v10)
         let books = try ctx.fetch(FetchDescriptor<Book>())

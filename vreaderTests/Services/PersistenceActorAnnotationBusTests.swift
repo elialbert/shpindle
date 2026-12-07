@@ -14,7 +14,7 @@ final class PersistenceActorAnnotationBusTests: XCTestCase {
     private var fp: DocumentFingerprint!
 
     override func setUp() async throws {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         container = try ModelContainer(for: schema, configurations: [config])
         persistence = PersistenceActor(modelContainer: container)
@@ -26,7 +26,7 @@ final class PersistenceActorAnnotationBusTests: XCTestCase {
             fingerprintKey: fp.canonicalKey, title: "Bus Book", author: nil,
             coverImagePath: nil, fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil, addedAt: Date()
+            addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
     }

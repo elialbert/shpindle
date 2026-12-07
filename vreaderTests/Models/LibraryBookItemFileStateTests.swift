@@ -74,9 +74,9 @@ struct PersistenceActorLibraryFileStateTests {
     @Test func fetchAllLibraryBooks_carriesFileState() async throws {
         let persistence = try PersistenceTestHelper.makePersistence()
 
-        let local = makeRecord(sha: String(repeating: "a", count: 64), fileState: .local, blobPath: nil)
-        let remote = makeRecord(sha: String(repeating: "b", count: 64), fileState: .remoteOnly, blobPath: "p1")
-        let failed = makeRecord(sha: String(repeating: "c", count: 64), fileState: .failed, blobPath: "p2")
+        let local = makeRecord(sha: String(repeating: "a", count: 64), fileState: .local)
+        let remote = makeRecord(sha: String(repeating: "b", count: 64), fileState: .remoteOnly)
+        let failed = makeRecord(sha: String(repeating: "c", count: 64), fileState: .failed)
         _ = try await persistence.insertBook(local)
         _ = try await persistence.insertBook(remote)
         _ = try await persistence.insertBook(failed)
@@ -89,7 +89,7 @@ struct PersistenceActorLibraryFileStateTests {
         #expect(byKey[failed.fingerprintKey]?.fileState == .failed)
     }
 
-    private func makeRecord(sha: String, fileState: BookFileState, blobPath: String?) -> BookRecord {
+    private func makeRecord(sha: String, fileState: BookFileState) -> BookRecord {
         let fp = DocumentFingerprint(
             contentSHA256: sha,
             fileByteCount: 1024,
@@ -106,11 +106,8 @@ struct PersistenceActorLibraryFileStateTests {
                 importedAt: Date(timeIntervalSince1970: 1_700_000_000),
                 originalURLBookmarkData: nil
             ),
-            detectedEncoding: nil,
             addedAt: Date(),
-            originalExtension: "epub",
-            fileState: fileState,
-            blobPath: blobPath
+            fileState: fileState
         )
     }
 }
@@ -186,11 +183,8 @@ struct PersistenceActorLibraryProgressTests {
                 importedAt: Date(timeIntervalSince1970: 1_700_000_000),
                 originalURLBookmarkData: nil
             ),
-            detectedEncoding: nil,
             addedAt: Date(),
-            originalExtension: "epub",
-            fileState: .local,
-            blobPath: nil
+            fileState: .local
         )
     }
 }

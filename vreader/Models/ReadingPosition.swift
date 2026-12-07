@@ -13,9 +13,6 @@ import SwiftData
 
 @Model
 final class ReadingPosition {
-    /// Locator-based canonical hash for sync key.
-    private(set) var locatorHash: String
-
     /// Full locator for the current reading position.
     /// Mutate via `updateLocator(_:)` — SwiftData `didSet` is unreliable.
     private(set) var locator: Locator
@@ -35,12 +32,11 @@ final class ReadingPosition {
 
     // MARK: - Explicit Sync
 
-    /// Updates the locator and syncs the derived locatorHash.
+    /// Updates the stored locator.
     /// Use this instead of setting `locator` directly, because
     /// SwiftData @Model classes do not reliably fire `didSet` observers.
     func updateLocator(_ newLocator: Locator) {
         locator = newLocator
-        locatorHash = newLocator.canonicalHash
     }
 
     // MARK: - Relationship
@@ -54,7 +50,6 @@ final class ReadingPosition {
         updatedAt: Date = Date(),
         deviceId: String = ""
     ) {
-        self.locatorHash = locator.canonicalHash
         self.locator = locator
         self.updatedAt = updatedAt
         self.deviceId = deviceId

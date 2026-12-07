@@ -82,7 +82,7 @@ struct SchemaV11AIRemovalMigrationTests {
         let config = ModelConfiguration(url: url)
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: config.url))
         return try ModelContainerFactory.makeContainer(
-            schema: Schema(SchemaV12.models), configuration: config)
+            schema: Schema(SchemaV13.models), configuration: config)
     }
 
     private func expectLibrarySurvived(_ container: ModelContainer) async throws {
@@ -107,7 +107,6 @@ struct SchemaV11AIRemovalMigrationTests {
 
         #expect(book.highlights.map(\.selectedText) == ["the quoted passage"])
         #expect(book.bookmarks.count == 1)
-        #expect(book.bookCollections.map(\.name) == ["Shelf"])
 
         #expect(try ctx.fetchCount(FetchDescriptor<ReadingPosition>()) == 1)
         #expect(try ctx.fetchCount(FetchDescriptor<AnnotationNote>()) == 1)
@@ -125,9 +124,9 @@ struct SchemaV11AIRemovalMigrationTests {
         let v10 = try #require(names.firstIndex(of: String(describing: SchemaV10.self)))
         let v11 = try #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
-        #expect(names.last == String(describing: SchemaV12.self))
+        #expect(names.last == String(describing: SchemaV13.self))
         #expect(SchemaV11.versionIdentifier == Schema.Version(11, 0, 0))
-        #expect(VReaderMigrationPlan.stages.count == 2)
+        #expect(VReaderMigrationPlan.stages.count == 3)
     }
 
     @Test func legacyV10StillDescribesTheAIEntitiesAndBookChatSessions() throws {
@@ -174,7 +173,7 @@ struct SchemaV11AIRemovalMigrationTests {
         try seedLegacyStore(at: url, models: SchemaV10.models)
 
         do { _ = try openAsApp(url) }   // first post-update launch migrates
-        let container = try openAsApp(url)   // later launch: already V11
+        let container = try openAsApp(url)   // later launch: already current
         try await expectLibrarySurvived(container)
     }
 }

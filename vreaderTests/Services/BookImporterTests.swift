@@ -110,7 +110,6 @@ struct BookImporterTests {
 
         let result = try await importer.importFile(at: fileURL, source: .filesApp)
         #expect(result.fingerprint.format == .epub)
-        #expect(result.detectedEncoding == nil)
     }
 
     // MARK: - Happy Path: PDF Import

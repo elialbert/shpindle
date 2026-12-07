@@ -17,7 +17,7 @@ import SwiftData
 struct PersistenceActorNonFiniteLocatorGuardTests {
 
     private func container() throws -> ModelContainer {
-        try ModelContainer(for: Schema(SchemaV11.models),
+        try ModelContainer(for: Schema(SchemaV13.models),
                            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
     }
 
@@ -81,6 +81,5 @@ struct PersistenceActorNonFiniteLocatorGuardTests {
         let stored = try #require(try ModelContext(c).fetch(FetchDescriptor<ReadingPosition>()).first)
         #expect(stored.locator.validate() == nil)
         #expect(stored.locator.progression == nil)
-        #expect(stored.locatorHash == stored.locator.canonicalHash)
     }
 }

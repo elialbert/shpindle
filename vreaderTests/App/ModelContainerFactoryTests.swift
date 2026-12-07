@@ -32,7 +32,7 @@ struct ModelContainerFactoryTests {
 
     @Test("makeContainer builds a usable container for an in-memory store")
     func makeContainerInMemoryStore() throws {
-        let schema = Schema(SchemaV12.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainerFactory.makeContainer(
             schema: schema, configuration: config

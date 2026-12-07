@@ -20,7 +20,7 @@ struct InkOpenLoadTests {
     /// separate session as a previous reading session would have.
     private func storeWithOneRecord() async throws -> PersistenceActor {
         let container = try ModelContainer(
-            for: Schema(SchemaV12.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let store = PersistenceActor(modelContainer: container)

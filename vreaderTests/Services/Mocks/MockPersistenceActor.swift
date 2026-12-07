@@ -55,13 +55,10 @@ actor MockPersistenceActor: BookPersisting {
             coverImagePath: book.coverImagePath,
             fingerprint: book.fingerprint,
             provenance: provenance,
-            detectedEncoding: book.detectedEncoding,
             addedAt: book.addedAt,
-            originalExtension: book.originalExtension,
             sourceCanonicalKey: book.sourceCanonicalKey,
             lastOpenedAt: book.lastOpenedAt,
-            fileState: book.fileState,
-            blobPath: book.blobPath
+            fileState: book.fileState
         )
         books[key] = book
     }
@@ -92,13 +89,10 @@ actor MockPersistenceActor: BookPersisting {
             coverImagePath: book.coverImagePath,
             fingerprint: book.fingerprint,
             provenance: book.provenance,
-            detectedEncoding: book.detectedEncoding,
             addedAt: book.addedAt,
-            originalExtension: book.originalExtension,
             sourceCanonicalKey: book.sourceCanonicalKey,
             lastOpenedAt: book.lastOpenedAt,
-            fileState: book.fileState,
-            blobPath: book.blobPath
+            fileState: book.fileState
         )
         books[key] = book
     }
@@ -118,13 +112,10 @@ actor MockPersistenceActor: BookPersisting {
             coverImagePath: book.coverImagePath,
             fingerprint: book.fingerprint,
             provenance: book.provenance,
-            detectedEncoding: book.detectedEncoding,
             addedAt: book.addedAt,
-            originalExtension: book.originalExtension,
             sourceCanonicalKey: key,
             lastOpenedAt: book.lastOpenedAt,
-            fileState: book.fileState,
-            blobPath: book.blobPath
+            fileState: book.fileState
         )
         books[fingerprintKey] = book
     }
@@ -142,13 +133,10 @@ actor MockPersistenceActor: BookPersisting {
             coverImagePath: book.coverImagePath,
             fingerprint: book.fingerprint,
             provenance: book.provenance,
-            detectedEncoding: book.detectedEncoding,
             addedAt: book.addedAt,
-            originalExtension: book.originalExtension,
             sourceCanonicalKey: value,
             lastOpenedAt: book.lastOpenedAt,
-            fileState: book.fileState,
-            blobPath: book.blobPath
+            fileState: book.fileState
         )
     }
 
