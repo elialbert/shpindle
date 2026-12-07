@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class Task0022OverlayDismissTests: XCTestCase {
-    func testChromeReservesMarginsWithoutMovingEPUBText() {
+    func testChromeOverlaysEPUBTextWithoutMovingIt() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -19,9 +19,9 @@ final class Task0022OverlayDismissTests: XCTestCase {
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(display.waitForHittable(timeout: 10))
         XCTAssertTrue(webView.waitForSettledReaderFrame())
-        XCTAssertGreaterThan(webView.frame.height, app.frame.height * 0.72,
-                             "Portrait should leave room for a longer page")
-        assertChromeIsOutsidePage(app: app, webView: webView, portrait: true)
+        XCTAssertGreaterThan(webView.frame.height, app.frame.height * 0.8,
+                             "Portrait text should use nearly the full screen")
+        assertChromeOverlaysFullHeightPage(app: app, webView: webView, portrait: true)
 
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         for (theme, screenshot) in [("Paper", "paper-shown"), ("Sepia", "light-sepia-shown"), ("Dark", "dark-shown")] {
@@ -46,20 +46,26 @@ final class Task0022OverlayDismissTests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 15)
         XCTAssertTrue(display.waitForHittable(timeout: 10))
         XCTAssertTrue(webView.waitForSettledReaderFrame())
-        assertChromeIsOutsidePage(app: app, webView: webView, portrait: false)
+        assertChromeOverlaysFullHeightPage(app: app, webView: webView, portrait: false)
         assertChromeToggleKeepsTextStill(app: app, webView: webView, orientation: "landscape")
     }
 
-    private func assertChromeIsOutsidePage(app: XCUIApplication, webView: XCUIElement, portrait: Bool) {
+    private func assertChromeOverlaysFullHeightPage(
+        app: XCUIApplication, webView: XCUIElement, portrait: Bool
+    ) {
         let back = app.buttons[AccessibilityID.readerBackButton]
         let statusBar = app.statusBars.firstMatch
         let statusBarMaxY = statusBar.exists ? statusBar.frame.maxY : 0
         // XCUI does not expose the status bar on all simulator OSes.
         XCTAssertGreaterThanOrEqual(back.frame.minY, max(statusBarMaxY, portrait ? 59 : 0))
-        XCTAssertGreaterThanOrEqual(webView.frame.minY, back.frame.maxY)
+        XCTAssertLessThan(webView.frame.minY, back.frame.maxY, "Top bar covers the page")
         let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
         XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
-        XCTAssertLessThanOrEqual(webView.frame.maxY, scrubber.frame.minY)
+        XCTAssertGreaterThan(webView.frame.maxY, scrubber.frame.minY, "Bottom bar covers the page")
+        // Home indicator safe area (34 / 21), the 18pt reading margin and at
+        // most one line of whole-line fit.
+        let bottomGap = app.frame.maxY - webView.frame.maxY
+        XCTAssertLessThanOrEqual(bottomGap, (portrait ? 34 : 21) + 18 + 32)
     }
 
     private func assertChromeToggleKeepsTextStill(

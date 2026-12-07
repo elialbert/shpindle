@@ -11,7 +11,7 @@ import UIKit
 import ReadiumNavigator
 
 extension ReadiumReaderCoordinator {
-    /// Chrome slots own the regular margins. Put both shares of the line-fit
+    /// The host owns the regular margins (`ReaderMarginInfo`). Put both shares of the line-fit
     /// remainder at the bottom to keep the page's top edge fixed.
     private var lineFitInsets: UIEdgeInsets {
         UIEdgeInsets(

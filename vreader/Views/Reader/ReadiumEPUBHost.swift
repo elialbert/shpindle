@@ -174,7 +174,8 @@ struct ReadiumEPUBHost: View {
         // navigator renders clear-bodied over this layer. The compositing
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
-        readerContent.safeAreaInset(edge: .bottom, spacing: 0) {
+        // Task 0042: the chrome and draw toolbar are drawn over the page.
+        readerContent.overlay(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 bottomChromeOverlay
                     .readerChromeVisible(isBottomChromeVisible)
@@ -211,8 +212,12 @@ struct ReadiumEPUBHost: View {
 
     private var readerContent: some View {
         ZStack {
+            // The navigator and ink capture share one margin, so the ink
+            // content box matches the text box.
             backgroundComposited(coreBody)
+                .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             inkOverlaySection
+                .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             if InkDrawModeGestureGate.allowsOverlayDismiss(
                 isDrawModeActive: isDrawModeActive,
                 isChromeVisible: isChromeVisible

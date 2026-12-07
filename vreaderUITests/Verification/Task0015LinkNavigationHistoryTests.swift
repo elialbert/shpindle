@@ -49,7 +49,7 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
         XCTAssertTrue(back.waitForHittable(timeout: 10))
-        XCTAssertGreaterThanOrEqual(back.frame.minY, web.frame.maxY)
+        XCTAssertLessThan(back.frame.minY, web.frame.maxY, "Pills overlay the page")
         for index in (0...2).reversed() {
             XCTAssertTrue(back.waitForHittable(timeout: 10))
             back.tap()
@@ -70,7 +70,7 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
         XCTAssertTrue(forward.waitForHittable(timeout: 10))
         XCTAssertTrue(web.waitForSettledReaderFrame())
         XCTAssertEqual(web.frame, viewportWithoutHistory)
-        XCTAssertGreaterThanOrEqual(forward.frame.minY, web.frame.maxY)
+        XCTAssertLessThan(forward.frame.minY, web.frame.maxY, "Pills overlay the page")
 
         for index in 1...3 {
             XCTAssertTrue(forward.waitForHittable(timeout: 10))
