@@ -103,7 +103,6 @@ struct VReaderApp: App {
             // safer test-isolation default) rather than silently picking
             // up disk-backed cross-method state.
             let modelConfig: ModelConfiguration
-            let isInMemoryStore: Bool
             if config.isUITesting {
                 let needsDiskBackedStore = config.seedEPUBFixture
                     || config.seedMultiChapterEPUB
@@ -111,14 +110,11 @@ struct VReaderApp: App {
                 modelConfig = needsDiskBackedStore
                     ? ModelConfiguration()
                     : ModelConfiguration(isStoredInMemoryOnly: true)
-                isInMemoryStore = !needsDiskBackedStore
             } else {
                 modelConfig = ModelConfiguration()
-                isInMemoryStore = false
             }
             #else
             let modelConfig = ModelConfiguration()
-            let isInMemoryStore = false
             #endif
 
             // Bug #186 / GH #633: build the container via the factory,
@@ -134,50 +130,6 @@ struct VReaderApp: App {
             )
             self.modelContainer = container
             self.initError = nil
-
-            // Feature #109: one-shot launch backfill that recomputes the
-            // persisted derived locator keys under NFC canonicalization
-            // (bug #356) and repairs preexisting non-finite locators.
-            // Synchronous + UserDefaults-gated + run here BEFORE the
-            // PersistenceActor / DebugBridge / UI are constructed, so a fresh
-            // ModelContext owns the store race-free (same rationale as
-            // ReadingModeMigration below). It is NOT a SwiftData migration
-            // stage — the transform changes no entity shape, so a custom stage
-            // would never fire. Idempotent; no-op once the gate flag is set.
-            // SKIP for in-memory stores (UI tests): the gate flag lives in the
-            // shared standard defaults, and an ephemeral in-memory launch would
-            // set it without touching the real on-disk library, starving a
-            // later real backfill.
-            if !isInMemoryStore {
-                LocatorKeyBackfillMigration.run(container: container, defaults: .standard)
-            }
-
-            // Feature #54 WI-5: one-shot migration retiring the
-            // Native/Unified reading mode — removes the
-            // `readerReadingMode` UserDefaults key and strips the
-            // `readingMode` field from per-book override JSON files.
-            // Run SYNCHRONOUSLY here, before the DebugBridge / any
-            // `ReaderSettingsStore` construction: the per-book JSON store
-            // has no actor/lock, so a detached migration could race a
-            // panel save or backup restore. At launch no reader is open
-            // and no panel is mounted, so the migration owns the
-            // per-book directory + UserDefaults. Idempotent.
-            ReadingModeMigration.run(
-                defaults: .standard,
-                perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
-            )
-
-            // Task 0009: synchronous, idempotent cleanup of retired AI
-            // UserDefaults keys, Keychain API keys, and per-book bilingual
-            // JSON fields. Skip on in-memory UI-test launches so ephemeral
-            // test runs do not touch host Keychain state.
-            if !isInMemoryStore {
-                AIRetirementCleanup.run(
-                    defaults: .standard,
-                    keychain: KeychainService(),
-                    perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
-                )
-            }
 
             #if DEBUG
             // Seed test data before creating the ViewModel to avoid race with LibraryView.loadBooks().

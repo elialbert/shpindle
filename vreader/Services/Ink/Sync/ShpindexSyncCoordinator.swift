@@ -48,9 +48,11 @@ final class ShpindexSyncCoordinator {
     private let transport: any ShpindexHTTPTransport
     private let makeSync: (URL, String) -> Sync
     private let delay: Delay
+    private let jitter: () -> Double
     private let prepareAccount: PrepareAccount
     private let clock = ContinuousClock()
     @ObservationIgnored private var sync: Sync?
+    @ObservationIgnored private var tokenDeletion: Task<Void, Never>?
     private var cycle: Task<Void, Never>?
     @ObservationIgnored private var editTimer: Task<Void, Never>?
     @ObservationIgnored private var pending = false
@@ -102,13 +104,15 @@ final class ShpindexSyncCoordinator {
         transport: any ShpindexHTTPTransport,
         makeSync: @escaping (URL, String) -> Sync,
         prepareAccount: @escaping PrepareAccount = { _, _ in true },
-        delay: @escaping Delay = { try await Task.sleep(for: $0) }
+        delay: @escaping Delay = { try await Task.sleep(for: $0) },
+        jitter: @escaping () -> Double = { Double.random(in: 0.5...1) }
     ) {
         self.defaults = defaults
         self.tokens = tokens
         self.transport = transport
         self.makeSync = makeSync
         self.delay = delay
+        self.jitter = jitter
         self.prepareAccount = prepareAccount
         requiresSignIn = defaults.bool(forKey: Self.reLoginKey)
         lastSync = defaults.object(forKey: Self.lastSyncKey) as? Date
@@ -149,7 +153,7 @@ final class ShpindexSyncCoordinator {
             )
             do {
                 if try await prepareAccount(saved.tokenKey, false) {
-                    try activate(saved, token: credentials.token)
+                    try await activate(saved, token: credentials.token)
                 } else {
                     pendingSignIn = (saved, credentials.token)
                 }
@@ -171,7 +175,7 @@ final class ShpindexSyncCoordinator {
             // previous account's, so the new account never uploads them.
             try await uploads?.accountWillReset()
             guard try await prepareAccount(pendingSignIn.account.tokenKey, true) else { return }
-            try activate(pendingSignIn.account, token: pendingSignIn.token)
+            try await activate(pendingSignIn.account, token: pendingSignIn.token)
             self.pendingSignIn = nil
             inkRevision += 1
         } catch {
@@ -189,9 +193,11 @@ final class ShpindexSyncCoordinator {
         await api.revokeTemporaryToken(pendingSignIn.token, server: pendingSignIn.account.serverURL)
     }
 
-    private func activate(_ saved: ShpindexAccount, token: String) throws {
+    private func activate(_ saved: ShpindexAccount, token: String) async throws {
         let metadata = try JSONEncoder().encode(saved)
-        try tokens.save(token, for: saved.tokenKey)
+        // A late delete of a rejected token must not erase the new one.
+        await tokenDeletion?.value
+        try await tokens.save(token, for: saved.tokenKey)
         defaults.set(metadata, forKey: Self.accountKey)
         defaults.removeObject(forKey: Self.signedOutAccountNameKey)
         var devices = defaults.dictionary(forKey: Self.devicesKey) as? [String: String] ?? [:]
@@ -230,14 +236,14 @@ final class ShpindexSyncCoordinator {
         for upload in direct { _ = await upload.result }
 
         do {
-            if let token = try tokens.token(for: account.tokenKey) {
+            if let token = try await tokens.token(for: account.tokenKey) {
                 try await api.logout(server: account.serverURL, token: token)
             }
         } catch {
             lastError = ShpindexAccountError.message(for: error)
         }
         do {
-            try tokens.delete(for: account.tokenKey)
+            try await tokens.delete(for: account.tokenKey)
             defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
             requiresSignIn = false
@@ -270,18 +276,6 @@ final class ShpindexSyncCoordinator {
             return nil
         }
         if !manual, let retryAfter, clock.now < retryAfter { return nil }
-        if sync == nil {
-            do {
-                guard let token = try tokens.token(for: account.tokenKey) else {
-                    markUnauthorized()
-                    return nil
-                }
-                sync = makeSync(account.serverURL, token)
-            } catch {
-                lastError = ShpindexAccountError.message(for: error)
-                return nil
-            }
-        }
         if let cycle {
             pending = true
             pendingManual = pendingManual || manual
@@ -317,11 +311,24 @@ final class ShpindexSyncCoordinator {
             pending = false
             pendingManual = false
         }
+        if sync == nil {
+            do {
+                let token = try await tokens.token(for: account.tokenKey)
+                guard !Task.isCancelled else { return }
+                guard let token else {
+                    await markUnauthorized()
+                    return
+                }
+                sync = makeSync(account.serverURL, token)
+            } catch {
+                lastError = ShpindexAccountError.message(for: error)
+                return
+            }
+        }
         do {
             guard try await prepareAccount(account.tokenKey, false) else {
                 guard !Task.isCancelled else { return }
-                markUnauthorized()
-                lastError = "Sign in again to review the ink sync reset."
+                await markUnauthorized(message: "Sign in again to review the ink sync reset.")
                 return
             }
         } catch {
@@ -346,13 +353,14 @@ final class ShpindexSyncCoordinator {
                 inkRevision += 1
                 guard !Task.isCancelled else { return }
                 if (error as? ShpindexSyncError) == .unauthorized {
-                    markUnauthorized()
+                    await markUnauthorized()
                 } else if recordServerRetry(error, server: account.serverURL) {
                     lastError = ShpindexAccountError.message(for: error)
                 } else {
                     lastError = ShpindexAccountError.message(for: error)
                     consecutiveFailures = min(consecutiveFailures + 1, 6)
-                    retryAfter = clock.now.advanced(by: .seconds(5 * (1 << consecutiveFailures)))
+                    let backoff = Double(5 * (1 << consecutiveFailures)) * jitter()
+                    retryAfter = clock.now.advanced(by: .seconds(backoff))
                     if pendingManual { continue }
                 }
                 return
@@ -360,7 +368,8 @@ final class ShpindexSyncCoordinator {
         } while pending
     }
 
-    private func markUnauthorized() {
+    /// State changes at once; returns after the rejected token is deleted.
+    private func markUnauthorized(message: String = reLoginMessage) async {
         librarySession = UUID()
         sync = nil
         cycle?.cancel()
@@ -369,14 +378,17 @@ final class ShpindexSyncCoordinator {
         directUploads.values.forEach { $0.cancel() }
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
-        lastError = Self.reLoginMessage
-        if let account {
+        lastError = message
+        guard let key = account?.tokenKey else { return }
+        let deletion = Task { [tokens] in
             do {
-                try tokens.delete(for: account.tokenKey)
+                try await tokens.delete(for: key)
             } catch {
                 Self.logger.error("Could not delete the invalid sync token from Keychain")
             }
         }
+        tokenDeletion = deletion
+        await deletion.value
     }
 
     func checkLibrarySession(_ session: UUID) throws {
@@ -397,24 +409,24 @@ final class ShpindexSyncCoordinator {
         session: UUID, method: String, path: String, query: [URLQueryItem] = [],
         headers: [String: String] = [:], body: Data? = nil
     ) async throws -> ShpindexHTTPResponse {
-        let request = try libraryRequest(
+        let request = try await libraryRequest(
             session: session, method: method, path: path, query: query, headers: headers, body: body
         )
         let response = try await transport.send(request.http)
-        try checkLibraryResponse(response, session: session, server: request.server)
+        try await checkLibraryResponse(response, session: session, server: request.server)
         return response
     }
 
     func receiveLibraryFile(
         session: UUID, path: String, headers: [String: String], receive: @escaping ShpindexStreamReceiver
     ) async throws {
-        let request = try libraryRequest(
+        let request = try await libraryRequest(
             session: session, method: "GET", path: path, query: [], headers: headers, body: nil
         )
         try await transport.receive(request.http, into: { event in
             try self.checkLibrarySession(session)
             if case .response(let response) = event {
-                try self.checkLibraryResponse(response, session: session, server: request.server)
+                try await self.checkLibraryResponse(response, session: session, server: request.server)
             }
             try await receive(event)
         })
@@ -423,14 +435,17 @@ final class ShpindexSyncCoordinator {
     private func libraryRequest(
         session: UUID, method: String, path: String, query: [URLQueryItem],
         headers: [String: String], body: Data?
-    ) throws -> (http: ShpindexHTTPRequest, server: URL) {
+    ) async throws -> (http: ShpindexHTTPRequest, server: URL) {
         try checkLibrarySession(session)
         guard let account = libraryAccount else { throw ShpindexLibraryError.notSignedIn }
         if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
             throw ShpindexAccountError.serverRetryPending
         }
-        guard let token = try tokens.token(for: account.tokenKey) else {
-            markUnauthorized()
+        let stored = try await tokens.token(for: account.tokenKey)
+        // The account may have changed while the Keychain was being read.
+        try checkLibrarySession(session)
+        guard let token = stored else {
+            await markUnauthorized()
             throw ShpindexSyncError.unauthorized
         }
         let base = ShpindexAccountAPI.request(method, account.serverURL, path, token: token, body: body)
@@ -449,10 +464,10 @@ final class ShpindexSyncCoordinator {
                       body: body), account.serverURL)
     }
 
-    private func checkLibraryResponse(_ response: ShpindexHTTPResponse, session: UUID, server: URL) throws {
+    private func checkLibraryResponse(_ response: ShpindexHTTPResponse, session: UUID, server: URL) async throws {
         try checkLibrarySession(session)
         if response.statusCode == 401 {
-            markUnauthorized()
+            await markUnauthorized()
             throw ShpindexSyncError.unauthorized
         }
         if response.statusCode == 429 || response.statusCode == 503 {

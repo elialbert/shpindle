@@ -18,14 +18,14 @@ struct ShpindexAccount: Codable, Equatable {
     }
 }
 
-@MainActor
-protocol ShpindexTokenStoring {
-    func token(for key: String) throws -> String?
-    func save(_ token: String, for key: String) throws
-    func delete(for key: String) throws
+protocol ShpindexTokenStoring: Sendable {
+    func token(for key: String) async throws -> String?
+    func save(_ token: String, for key: String) async throws
+    func delete(for key: String) async throws
 }
 
-struct ShpindexKeychain: ShpindexTokenStoring {
+/// An actor so the blocking SecItem calls never run on the main thread.
+actor ShpindexKeychain: ShpindexTokenStoring {
     private func query(_ key: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

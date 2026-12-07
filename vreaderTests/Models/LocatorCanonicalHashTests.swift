@@ -227,4 +227,23 @@ struct LocatorCanonicalHashTests {
         #expect(ascii.canonicalJSON().contains("plain ascii text"))
         #expect(ascii.canonicalJSON().contains("OEBPS/ch1.xhtml"))
     }
+
+    /// Persistence repairs non-finite progressions before saving a locator.
+    @Test func repairedForCanonicalizationNullsNonFiniteAndKeepsAnchors() {
+        for bad in [Double.infinity, -Double.infinity, Double.nan] {
+            let invalid = Locator(
+                bookFingerprint: loc("q").bookFingerprint, href: "x.html",
+                progression: bad, totalProgression: bad,
+                cfi: nil, page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil,
+                charRangeEndUTF16: nil, textQuote: "q", textContextBefore: nil, textContextAfter: nil
+            )
+            #expect(invalid.validate() == .nonFiniteProgression)
+            let repaired = invalid.repairedForCanonicalization()
+            #expect(repaired.validate() == nil)
+            #expect(repaired.progression == nil)
+            #expect(repaired.totalProgression == nil)
+            #expect(repaired.textQuote == "q")
+            #expect(repaired.href == "x.html")
+        }
+    }
 }

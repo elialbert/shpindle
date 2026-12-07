@@ -14,9 +14,9 @@
 //   — VoiceOver / Switch Control / Voice Control see a genuine native
 //   slider (label, value, increment/decrement). The container also keeps
 //   a 44 pt minimum hit target (feature #66 Gate-2 round-1 finding 4).
-// - Continuous binding updates during drag — no debounce — so the live
-//   reader preview tracks the thumb exactly as the native `Slider` did
-//   (feature #66 plan risk 2).
+// - Continuous binding updates during drag, as the native `Slider` did
+//   (feature #66 plan risk 2). A caller whose update is expensive (font
+//   size) debounces in its binding (`DebouncedSliderValue`).
 // - Theme-tinted: the track / fill / glyphs read the active
 //   `ReaderThemeV2` so contrast holds across all 5 sheet surfaces
 //   (feature #66 plan risk 3).

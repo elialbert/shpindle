@@ -305,6 +305,16 @@ struct ShpindexAccountTests {
         #expect(fixture.coordinator.lastSync == nil)
     }
 
+    @Test func networkBackoffIsScaledByJitter() async {
+        // Zero jitter collapses the wait, so the next automatic trigger runs.
+        let fixture = AccountFixture(jitter: { 0 }, sync: { throw URLError(.notConnectedToInternet) })
+        await fixture.signIn()
+        await fixture.coordinator.requestSync()?.value
+        let retry = fixture.coordinator.requestSync()
+        #expect(retry != nil)
+        await retry?.value
+    }
+
     @Test(.timeLimit(.minutes(1))) func concurrentTriggersRunOneFollowUp() async throws {
         let gate = SyncGate()
         let fixture = AccountFixture(sync: { await gate.run() })
@@ -352,6 +362,7 @@ private final class AccountFixture {
 
     init(
         delay: @escaping ShpindexSyncCoordinator.Delay = { try await Task.sleep(for: $0) },
+        jitter: @escaping () -> Double = { 1 },
         sync: @escaping @MainActor () async throws -> Void = {}
     ) {
         coordinator = ShpindexSyncCoordinator(
@@ -359,7 +370,8 @@ private final class AccountFixture {
             tokens: tokens,
             transport: transport,
             makeSync: { _, _ in sync },
-            delay: delay
+            delay: delay,
+            jitter: jitter
         )
     }
 

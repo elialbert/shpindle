@@ -81,7 +81,7 @@ struct SearchWiringTests {
         #expect(viewModel.results.isEmpty)
     }
 
-    @Test(.tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan (background-priority poll flake)"))
+    @Test(.timeLimit(.minutes(1)))
     func backgroundIndexingCoordinatorIndexesBook() async throws {
         let store = try SearchIndexStore()
         let service = SearchService(store: store)
@@ -98,13 +98,8 @@ struct SearchWiringTests {
             segmentBaseOffsets: [0: 0]
         )
 
-        // Wait for background processing (background priority needs more time)
-        var status: IndexingStatus = .notIndexed
-        for _ in 0..<20 {
-            try await Task.sleep(for: .milliseconds(100))
-            status = await coordinator.indexingStatus(fingerprint: fingerprint)
-            if status == .indexed { break }
-        }
+        await coordinator.waitUntilIdle()
+        let status = await coordinator.indexingStatus(fingerprint: fingerprint)
         #expect(status == .indexed)
 
         // Verify searchable

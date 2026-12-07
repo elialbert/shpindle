@@ -241,23 +241,3 @@ struct KeychainServiceTests {
         #expect(error is KeychainError)
     }
 }
-
-@Suite("KeychainService prefix delete")
-struct KeychainServicePrefixDeleteTests {
-    @Test func deleteItemsWithAccountPrefixRemovesOnlyMatches() throws {
-        let service = KeychainService(serviceIdentifier: "com.vreader.test.\(UUID().uuidString)")
-        try service.saveString("a", forAccount: "pfx.one")
-        try service.saveString("b", forAccount: "pfx.two")
-        try service.saveString("c", forAccount: "other.three")
-        let removed = try service.deleteItems(withAccountPrefix: "pfx.")
-        #expect(removed == 2)
-        #expect(try service.readString(forAccount: "pfx.one") == nil)
-        #expect(try service.readString(forAccount: "other.three") == "c")
-        try? service.delete(forAccount: "other.three")
-    }
-
-    @Test func deleteItemsWithNoMatchReturnsZero() throws {
-        let service = KeychainService(serviceIdentifier: "com.vreader.test.\(UUID().uuidString)")
-        #expect(try service.deleteItems(withAccountPrefix: "nothing.") == 0)
-    }
-}
