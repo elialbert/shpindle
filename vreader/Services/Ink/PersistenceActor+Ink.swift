@@ -26,7 +26,7 @@ extension PersistenceActor: InkPersisting {
         )
         let rows = try context.fetch(descriptor)
         return rows.compactMap { row in
-            guard !row.deleted else { return nil }
+            guard !row.tombstoned else { return nil }
             let matchesBook =
                 row.bookFingerprintKey == bookFingerprintKey ||
                 (bookId != nil && !bookId!.isEmpty && row.bookId == bookId) ||
@@ -43,7 +43,7 @@ extension PersistenceActor: InkPersisting {
         )
         let rows = try context.fetch(descriptor)
         return rows.compactMap { row in
-            if !includeDeleted && row.deleted { return nil }
+            if !includeDeleted && row.tombstoned { return nil }
             return decodeInkRecord(row)
         }
     }
@@ -98,7 +98,7 @@ extension PersistenceActor: InkPersisting {
             existing.strokesData = strokesData
             existing.layoutData = layoutData
             existing.clientData = record.clientData
-            existing.deleted = false
+            existing.tombstoned = false
             existing.updatedAt = record.updatedAt
         } else {
             let model = InkAnnotation(
@@ -118,7 +118,7 @@ extension PersistenceActor: InkPersisting {
                 serverBaselineDeleted: !isNewToAccount && record.serverBaselineDeleted,
                 hasSynced: !isNewToAccount && record.hasSynced,
                 syncedTenantId: isNewToAccount ? nil : record.syncedTenantId,
-                deleted: false,
+                tombstoned: false,
                 clientCreatedAt: record.clientCreatedAt,
                 createdAt: record.createdAt,
                 updatedAt: record.updatedAt
@@ -177,7 +177,7 @@ extension PersistenceActor: InkPersisting {
             fingerprintKey: existing.bookFingerprintKey,
             fileSha256: fileSha256 ?? existing.fileSha256
         )
-        existing.deleted = true
+        existing.tombstoned = true
         existing.updatedAt = Date()
 
         let seq = nextOutboxSequence(in: context)
@@ -269,7 +269,7 @@ extension PersistenceActor: InkPersisting {
                     row.fileSha256 = row.fileSha256 ?? book.fileSha256
                 }
                 row.bookId = row.bookFingerprintKey
-                guard !row.deleted, let record = decodeInkRecord(row) else { continue }
+                guard !row.tombstoned, let record = decodeInkRecord(row) else { continue }
                 sequence += 1
                 let payload = InkOutboxUpsertPayload(
                     locator: record.locator, color: record.color, opacity: record.opacity,
@@ -367,7 +367,7 @@ extension PersistenceActor: InkPersisting {
             let remainingPred = #Predicate<InkSyncOutboxEntry> { $0.annotationId == annotationId }
             let remainingOps = (try? context.fetch(FetchDescriptor<InkSyncOutboxEntry>(predicate: remainingPred))) ?? []
             if remainingOps.isEmpty {
-                row.serverBaselineDeleted = row.deleted
+                row.serverBaselineDeleted = row.tombstoned
             }
         }
         try context.save()
@@ -548,7 +548,7 @@ extension PersistenceActor: InkPersisting {
             existing.rev = record.rev
             existing.serverBaselineRev = record.rev
             existing.serverBaselineDeleted = record.deleted
-            existing.deleted = record.deleted
+            existing.tombstoned = record.deleted
             existing.updatedAt = record.updatedAt
         } else {
             let model = InkAnnotation(
@@ -568,7 +568,7 @@ extension PersistenceActor: InkPersisting {
                 serverBaselineDeleted: record.deleted,
                 hasSynced: true,
                 syncedTenantId: normalizedTenantId,
-                deleted: record.deleted,
+                tombstoned: record.deleted,
                 clientCreatedAt: record.clientCreatedAt,
                 createdAt: record.createdAt,
                 updatedAt: record.updatedAt
@@ -628,7 +628,7 @@ extension PersistenceActor: InkPersisting {
         let targetId = tombstone.id
         let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
         for existing in try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)) {
-            existing.deleted = true
+            existing.tombstoned = true
             existing.rev = tombstone.rev
             existing.serverBaselineRev = tombstone.rev
             existing.serverBaselineDeleted = true
@@ -670,7 +670,7 @@ extension PersistenceActor: InkPersisting {
             return nil
         }
         let strokes: [InkStroke]
-        if row.deleted && row.strokesData.isEmpty {
+        if row.tombstoned && row.strokesData.isEmpty {
             strokes = []
         } else if let decoded = try? decoder.decode([InkStroke].self, from: row.strokesData) {
             strokes = decoded
@@ -695,7 +695,7 @@ extension PersistenceActor: InkPersisting {
             serverBaselineDeleted: row.serverBaselineDeleted,
             hasSynced: row.hasSynced,
             syncedTenantId: row.syncedTenantId,
-            deleted: row.deleted,
+            deleted: row.tombstoned,
             clientCreatedAt: row.clientCreatedAt,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt

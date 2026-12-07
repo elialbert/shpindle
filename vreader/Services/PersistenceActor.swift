@@ -56,11 +56,7 @@ struct BookRecord: Sendable, Equatable {
     let coverImagePath: String?
     let fingerprint: DocumentFingerprint
     let provenance: ImportProvenance
-    let detectedEncoding: String?
     let addedAt: Date
-    /// Original file extension at import time (e.g. "mobi" for AZW3-canonical books).
-    /// Optional for legacy callers; set on new imports from the source URL.
-    let originalExtension: String?
     /// Cross-platform canonical identity for converted-Kindle books (feature #108):
     /// `azw3:{sha256_of_source}:{source_byte_count}`. Nil for native imports and
     /// pre-#108 books. Set by `BookImporter` when convert-on-import runs (WI-2).
@@ -71,9 +67,6 @@ struct BookRecord: Sendable, Equatable {
     /// File-presence state. New imports are `.local`; other values only come
     /// from rows written by older builds.
     let fileState: BookFileState
-    /// Unused: path of the file on the removed backup server. Kept because the
-    /// SwiftData property stays until task 0034.
-    let blobPath: String?
 
     init(
         fingerprintKey: String,
@@ -82,13 +75,10 @@ struct BookRecord: Sendable, Equatable {
         coverImagePath: String?,
         fingerprint: DocumentFingerprint,
         provenance: ImportProvenance,
-        detectedEncoding: String?,
         addedAt: Date,
-        originalExtension: String? = nil,
         sourceCanonicalKey: String? = nil,
         lastOpenedAt: Date? = nil,
-        fileState: BookFileState = .local,
-        blobPath: String? = nil
+        fileState: BookFileState = .local
     ) {
         self.fingerprintKey = fingerprintKey
         self.title = title
@@ -96,13 +86,10 @@ struct BookRecord: Sendable, Equatable {
         self.coverImagePath = coverImagePath
         self.fingerprint = fingerprint
         self.provenance = provenance
-        self.detectedEncoding = detectedEncoding
         self.addedAt = addedAt
-        self.originalExtension = originalExtension
         self.sourceCanonicalKey = sourceCanonicalKey
         self.lastOpenedAt = lastOpenedAt
         self.fileState = fileState
-        self.blobPath = blobPath
     }
 }
 
@@ -159,14 +146,9 @@ actor PersistenceActor: BookPersisting {
             coverImagePath: record.coverImagePath,
             provenance: record.provenance,
             addedAt: record.addedAt,
-            originalExtension: record.originalExtension,
             sourceCanonicalKey: record.sourceCanonicalKey
         )
-        book.detectedEncoding = record.detectedEncoding
-        // Write fileState/blobPath if the record overrides
-        // the SwiftData defaults (.local / nil). Most callers use defaults.
         book.fileState = record.fileState.rawValue
-        book.blobPath = record.blobPath
         context.insert(book)
 
         do {
@@ -247,13 +229,10 @@ actor PersistenceActor: BookPersisting {
             coverImagePath: book.coverImagePath,
             fingerprint: book.fingerprint,
             provenance: book.provenance,
-            detectedEncoding: book.detectedEncoding,
             addedAt: book.addedAt,
-            originalExtension: book.originalExtension,
             sourceCanonicalKey: book.sourceCanonicalKey,
             lastOpenedAt: book.lastOpenedAt,
-            fileState: BookFileState(rawValue: book.fileState) ?? .local,
-            blobPath: book.blobPath
+            fileState: BookFileState(rawValue: book.fileState) ?? .local
         )
     }
 }

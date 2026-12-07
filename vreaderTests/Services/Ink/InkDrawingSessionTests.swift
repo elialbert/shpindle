@@ -111,7 +111,7 @@ struct InkDrawingSessionTests {
 
     private func makePersistence() throws -> PersistenceActor {
         let container = try ModelContainer(
-            for: Schema(SchemaV12.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         return PersistenceActor(modelContainer: container)
@@ -198,7 +198,7 @@ struct InkDrawingSessionTests {
 
     // MARK: - Undo
 
-    @Test("Undo rewrites record when strokes remain and tombstones/deletes when last stroke removed", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Undo rewrites record when strokes remain and tombstones/deletes when last stroke removed")
     @MainActor
     func undoRewritesThenTombstones() async throws {
         let persistence = try makePersistence()
@@ -241,7 +241,7 @@ struct InkDrawingSessionTests {
 
     // MARK: - Eraser (Matching & Rotated/Reflowed Viewports + Teammate Protection)
 
-    @Test("Eraser hits accurately on rotated/reflowed viewport, rewrites then deletes, never erases teammate ink", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Eraser hits accurately on rotated/reflowed viewport, rewrites then deletes, never erases teammate ink")
     @MainActor
     func eraserReflowHitTestAndTeammateProtection() async throws {
         let persistence = try makePersistence()
@@ -493,7 +493,7 @@ struct InkDrawingSessionTests {
         #expect(secondRecord?.strokes[1].points.first?.y == 8000) // 160/200 * 10000
     }
 
-    @Test("Finding #10: unanchored missing-href ink is surfaced in toolbar banner and deletable without touching teammate ink", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Finding #10: unanchored missing-href ink is surfaced in toolbar banner and deletable without touching teammate ink")
     @MainActor
     func unanchoredMissingHrefFallbackAndDeletion() async throws {
         let persistence = try makePersistence()

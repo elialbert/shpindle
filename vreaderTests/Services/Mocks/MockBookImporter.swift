@@ -86,7 +86,6 @@ actor MockBookImporter: BookImporting {
             author: nil,
             fingerprint: fingerprint,
             provenance: provenance,
-            detectedEncoding: "utf-8",
             isDuplicate: false
         )
     }

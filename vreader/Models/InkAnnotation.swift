@@ -53,7 +53,7 @@ final class InkAnnotation {
     /// same-tenant epoch rebases; updated when observed/applied on a tenant).
     var syncedTenantId: String? = nil
     /// Local tombstone flag (`true` once deleted).
-    var deleted: Bool
+    @Attribute(originalName: "deleted") var tombstoned: Bool
     var clientCreatedAt: Date
     var createdAt: Date
     var updatedAt: Date
@@ -75,7 +75,7 @@ final class InkAnnotation {
         serverBaselineDeleted: Bool = false,
         hasSynced: Bool? = nil,
         syncedTenantId: String? = nil,
-        deleted: Bool = false,
+        tombstoned: Bool = false,
         clientCreatedAt: Date = Date(),
         createdAt: Date = Date(),
         updatedAt: Date = Date()
@@ -98,7 +98,7 @@ final class InkAnnotation {
         self.serverBaselineDeleted = serverBaselineDeleted
         self.hasSynced = hasSynced ?? (rev > 0 || resolvedBaselineRev > 0 || normalizedTenantId != nil)
         self.syncedTenantId = normalizedTenantId
-        self.deleted = deleted
+        self.tombstoned = tombstoned
         self.clientCreatedAt = clientCreatedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt

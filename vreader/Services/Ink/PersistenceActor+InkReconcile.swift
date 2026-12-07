@@ -53,11 +53,11 @@ extension PersistenceActor {
                     existing.serverBaselineRev = tombstone.rev
                     existing.serverBaselineDeleted = true
                     if !pendingAnnotationIds.contains(targetId) {
-                        existing.deleted = true
+                        existing.tombstoned = true
                         existing.rev = tombstone.rev
                         existing.strokesData = Data()
                         existing.updatedAt = Date()
-                    } else if existing.deleted {
+                    } else if existing.tombstoned {
                         existing.rev = max(existing.rev, tombstone.rev)
                     }
                 }
@@ -257,7 +257,7 @@ extension PersistenceActor {
                 row.serverBaselineDeleted = false
             }
 
-            if row.deleted {
+            if row.tombstoned {
                 if hadPending && isSeen && !isTombstoned {
                     let entry = InkSyncOutboxEntry(
                         opId: UUID(),
@@ -428,7 +428,7 @@ extension PersistenceActor {
                 let isSeen = seenInkIds.contains(row.annotationId)
                 let hadPending = pendingByAnnotation[row.annotationId] != nil
                 let isNeverSynced = !row.hasSyncedProvenance
-                if !row.deleted && (isNeverSynced || (isSeen && hadPending)) {
+                if !row.tombstoned && (isNeverSynced || (isSeen && hadPending)) {
                     guard let record = decodeInkRecord(row) else { continue }
                     let payload = InkOutboxUpsertPayload(
                         locator: record.locator,
@@ -455,7 +455,7 @@ extension PersistenceActor {
                     )
                     context.insert(entry)
                     seq += 1
-                } else if row.deleted && isSeen && hadPending {
+                } else if row.tombstoned && isSeen && hadPending {
                     let entry = InkSyncOutboxEntry(
                         opId: UUID(),
                         annotationId: row.annotationId,

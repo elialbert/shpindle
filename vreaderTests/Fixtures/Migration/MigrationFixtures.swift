@@ -140,24 +140,4 @@ enum MigrationFixtures {
             )
         )
     }
-
-    // MARK: - ReadingSession Fixtures
-
-    static func sampleSession(
-        fingerprint: DocumentFingerprint? = nil,
-        durationSeconds: Int = 1800,
-        pagesRead: Int? = 10,
-        wordsRead: Int? = 3000
-    ) -> ReadingSession {
-        let fp = fingerprint ?? sampleEpubFingerprint()
-        return ReadingSession(
-            bookFingerprint: fp,
-            startedAt: Date(timeIntervalSince1970: 1_700_000_000),
-            endedAt: Date(timeIntervalSince1970: 1_700_001_800),
-            durationSeconds: durationSeconds,
-            pagesRead: pagesRead,
-            wordsRead: wordsRead,
-            deviceId: "test-device-001"
-        )
-    }
 }

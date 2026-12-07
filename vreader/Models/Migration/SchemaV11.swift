@@ -1,7 +1,6 @@
 // Purpose: Schema version 11 — task 0009 removes every AI feature, so the
 // `ChapterTranslation` and `ChatSession` entities and the `Book.chatSessions`
-// cascade relationship are dropped. This is the CURRENT schema and the only
-// one that references the live model classes.
+// cascade relationship are dropped. Its library models are frozen in Legacy/SchemaV11+Models.swift.
 //
 // Migration: V10 → V11 is an explicit LIGHTWEIGHT stage. Dropping whole
 // entities plus the to-many relationship that pointed at one of them is a pure

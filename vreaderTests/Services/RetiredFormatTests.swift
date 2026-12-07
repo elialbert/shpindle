@@ -32,7 +32,7 @@ struct RetiredFormatTests {
     @Test(arguments: [BookFormat.txt, .md])
     func existingEntryLoadsAsUnsupportedAndCanBeDeleted(format: BookFormat) async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV11.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -48,7 +48,6 @@ struct RetiredFormatTests {
             coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil),
-            detectedEncoding: "utf-8",
             addedAt: Date()
         ))
 

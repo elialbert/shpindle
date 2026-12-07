@@ -211,7 +211,7 @@ struct ReadiumEPUBReaderViewModelTests {
 struct PersistenceActorVReaderLocatorTests {
 
     private func makeContainer() throws -> ModelContainer {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }
@@ -230,7 +230,7 @@ struct PersistenceActorVReaderLocatorTests {
             fingerprintKey: fp.canonicalKey, title: "Readium Book", author: nil,
             coverImagePath: nil, fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil, addedAt: Date()
+            addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
     }

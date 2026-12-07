@@ -4,16 +4,11 @@
 // - fingerprintKey is the canonical primitive sync key (@Attribute(.unique)).
 // - SwiftData cannot enforce uniqueness on Codable structs, so fingerprint
 //   is stored both as a Codable struct (for domain logic) and as a primitive key.
-// - totalWordCount, totalPageCount, totalTextLengthUTF16 are indexing-produced metadata,
-//   populated asynchronously after import.
 // - format and fileByteCount are stored separately for indexing but derived from
 //   fingerprint at init time. They must not be mutated independently.
 // - coverImagePath stores a file path reference instead of inline blob data
 //   to avoid memory/store pressure with large images.
-// - detectedEncoding stores the IANA name of the encoding detected at import
-//   for TXT files, enabling consistent reopen without re-detection.
 // - seriesName/seriesIndex are inline fields for series grouping (no separate entity).
-// - bookCollections is a many-to-many relationship with BookCollection (inverse managed by BookCollection).
 
 import Foundation
 import SwiftData
@@ -45,14 +40,6 @@ final class Book {
     /// Derived from fingerprint — stored for query indexing.
     private(set) var fileByteCount: Int64
 
-    /// IANA encoding name detected at import (TXT only). Nil for non-text formats.
-    /// Stored for consistent reopen without re-detection.
-    var detectedEncoding: String?
-
-    /// Original file extension at import time (e.g. "mobi", "prc", "azw" for AZW3-canonical books).
-    /// Nil for legacy rows imported before SchemaV5. New imports always populate this from the source URL.
-    var originalExtension: String?
-
     /// Cross-platform CANONICAL identity for converted-Kindle books (SchemaV10,
     /// feature #108): `azw3:{sha256_of_source}:{source_byte_count}` — the SHA-256
     /// of the ORIGINAL `.azw3`/`.mobi`/`.prc` bytes (per
@@ -69,10 +56,6 @@ final class Book {
     /// from SchemaV5 light up as locally-present without a backfill.
     /// Use `BookFileState(rawValue:)` to typecheck at the API surface.
     var fileState: String = BookFileState.local.rawValue
-
-    /// Unused: path of the file on the removed backup server. Kept until the
-    /// schema cleanup (task 0034).
-    var blobPath: String?
 
     // MARK: - Import Provenance
 
@@ -96,14 +79,8 @@ final class Book {
 
     // MARK: - Indexing-Produced Metadata
 
-    /// Total word count, populated by background indexer after import.
-    var totalWordCount: Int?
-
     /// Total page count (meaningful for PDF; estimated for reflowable).
     var totalPageCount: Int?
-
-    /// Total text length in UTF-16 code units (canonical for TXT offset calculations).
-    var totalTextLengthUTF16: Int?
 
     // MARK: - Relationships
 
@@ -111,9 +88,6 @@ final class Book {
     @Relationship(deleteRule: .cascade) var bookmarks: [Bookmark]
     @Relationship(deleteRule: .cascade) var highlights: [Highlight]
     @Relationship(deleteRule: .cascade) var annotations: [AnnotationNote]
-
-    /// Collections this book belongs to. Managed by BookCollection's inverse relationship.
-    var bookCollections: [BookCollection]
 
     // MARK: - Init
 
@@ -126,7 +100,6 @@ final class Book {
         addedAt: Date = Date(),
         isFavorite: Bool = false,
         tags: [String] = [],
-        originalExtension: String? = nil,
         sourceCanonicalKey: String? = nil
     ) {
         self.fingerprintKey = fingerprint.canonicalKey
@@ -142,12 +115,10 @@ final class Book {
         self.addedAt = addedAt
         self.isFavorite = isFavorite
         self.tags = tags
-        self.originalExtension = originalExtension
         self.sourceCanonicalKey = sourceCanonicalKey
         self.bookmarks = []
         self.highlights = []
         self.annotations = []
-        self.bookCollections = []
     }
 
     // MARK: - Explicit Sync

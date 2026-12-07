@@ -55,7 +55,6 @@ struct MutationDriftTests {
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
         let pos = ReadingPosition(locator: loc1)
-        let hash1 = pos.locatorHash
 
         let loc2 = Locator(
             bookFingerprint: Self.epubFP,
@@ -66,8 +65,7 @@ struct MutationDriftTests {
         )
         pos.updateLocator(loc2)
 
-        #expect(pos.locatorHash != hash1)
-        #expect(pos.locatorHash == loc2.canonicalHash)
+        #expect(pos.locator == loc2)
     }
 
     // MARK: - Bookmark Drift
@@ -94,77 +92,5 @@ struct MutationDriftTests {
 
         #expect(bookmark.profileKey != key1)
         #expect(bookmark.profileKey.contains(loc2.canonicalHash))
-    }
-
-    // MARK: - ReadingSession Drift
-
-    @Test func sessionFingerprintChangeSyncsKey() {
-        let session = ReadingSession(bookFingerprint: Self.epubFP)
-        #expect(session.bookFingerprintKey == Self.epubFP.canonicalKey)
-
-        session.updateBookFingerprint(Self.pdfFP)
-
-        #expect(session.bookFingerprintKey == Self.pdfFP.canonicalKey)
-    }
-
-    // MARK: - Negative Value Clamping
-
-    @Test func sessionClamsNegativeDuration() {
-        let session = ReadingSession(
-            bookFingerprint: Self.epubFP,
-            durationSeconds: -100
-        )
-        #expect(session.durationSeconds == 0)
-    }
-
-    @Test func sessionClampsNegativePagesRead() {
-        let session = ReadingSession(
-            bookFingerprint: Self.epubFP,
-            pagesRead: -5
-        )
-        #expect(session.pagesRead == 0)
-    }
-
-    @Test func sessionClampsNegativeWordsRead() {
-        let session = ReadingSession(
-            bookFingerprint: Self.epubFP,
-            wordsRead: -1000
-        )
-        #expect(session.wordsRead == 0)
-    }
-
-    @Test func sessionDidSetClamsNegativeDuration() {
-        let session = ReadingSession(bookFingerprint: Self.epubFP, durationSeconds: 100)
-        session.updateDuration(-50)
-        #expect(session.durationSeconds == 0)
-    }
-
-    // MARK: - Timeline Validation
-
-    @Test func validTimelineReturnsTrue() {
-        let session = ReadingSession(
-            bookFingerprint: Self.epubFP,
-            startedAt: Date(timeIntervalSince1970: 1000),
-            endedAt: Date(timeIntervalSince1970: 2000)
-        )
-        #expect(session.hasValidTimeline)
-    }
-
-    @Test func invertedTimelineClampedAtInit() {
-        // Init now clamps endedAt to startedAt when inverted,
-        // so timeline is always valid after construction.
-        let session = ReadingSession(
-            bookFingerprint: Self.epubFP,
-            startedAt: Date(timeIntervalSince1970: 2000),
-            endedAt: Date(timeIntervalSince1970: 1000)
-        )
-        #expect(session.hasValidTimeline)
-        // endedAt should be clamped to startedAt
-        #expect(session.endedAt == session.startedAt)
-    }
-
-    @Test func nilEndedAtIsValidTimeline() {
-        let session = ReadingSession(bookFingerprint: Self.epubFP)
-        #expect(session.hasValidTimeline)
     }
 }

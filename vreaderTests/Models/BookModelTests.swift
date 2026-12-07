@@ -66,32 +66,7 @@ struct BookModelTests {
         )
         #expect(book.coverImagePath == nil)
         #expect(book.lastOpenedAt == nil)
-        #expect(book.totalWordCount == nil)
         #expect(book.totalPageCount == nil)
-        #expect(book.totalTextLengthUTF16 == nil)
-        #expect(book.detectedEncoding == nil)
-    }
-
-    // MARK: - Detected Encoding
-
-    @Test func detectedEncodingCanBeSet() {
-        let book = Book(
-            fingerprint: Self.sampleFP,
-            title: "Test",
-            provenance: Self.sampleProvenance
-        )
-        book.detectedEncoding = "utf-8"
-        #expect(book.detectedEncoding == "utf-8")
-    }
-
-    @Test func detectedEncodingStoresIANAName() {
-        let book = Book(
-            fingerprint: Self.sampleFP,
-            title: "Test",
-            provenance: Self.sampleProvenance
-        )
-        book.detectedEncoding = "shift_jis"
-        #expect(book.detectedEncoding == "shift_jis")
     }
 
     // MARK: - Indexing Metadata
@@ -102,13 +77,8 @@ struct BookModelTests {
             title: "Test",
             provenance: Self.sampleProvenance
         )
-        book.totalWordCount = 50_000
         book.totalPageCount = 200
-        book.totalTextLengthUTF16 = 300_000
-
-        #expect(book.totalWordCount == 50_000)
         #expect(book.totalPageCount == 200)
-        #expect(book.totalTextLengthUTF16 == 300_000)
     }
 
     // MARK: - Relationship Defaults

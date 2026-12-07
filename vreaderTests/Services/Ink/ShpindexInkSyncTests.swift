@@ -1,4 +1,4 @@
-// Purpose: Unit tests for SwiftData SchemaV12 persistence and `ShpindexInkSyncClient`
+// Purpose: Unit tests for SwiftData SchemaV13 persistence and `ShpindexInkSyncClient`
 // push/pull/conflict/gone/tombstone round-trips, teammate `team_annotation` ink,
 // `team_member` privacy eviction, atomic teammate snapshot replacement (`410` on
 // `/v1/team/changes`), and tenant/epoch reconciliation (`tenant_changed`,
@@ -35,14 +35,14 @@ private actor ScriptedShpindexTransport: ShpindexHTTPTransport {
     }
 }
 
-@Suite("Shpindex ink sync, SwiftData V12, privacy eviction & tenant reconciliation (task 0023)")
+@Suite("Shpindex ink sync, SwiftData V13, privacy eviction & tenant reconciliation (task 0023)")
 struct ShpindexInkSyncTests {
 
     private let baseURL = URL(string: "https://sync.example.test")!
 
     private func makePersistence() throws -> PersistenceActor {
         let container = try ModelContainer(
-            for: Schema(SchemaV12.models),
+            for: Schema(SchemaV13.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         return PersistenceActor(modelContainer: container)
@@ -85,12 +85,12 @@ struct ShpindexInkSyncTests {
         )
     }
 
-    // MARK: - Schema V11 -> V12 Migration
+    // MARK: - Schema V11 -> V13 Migration
 
-    @Test("Disk-backed SchemaV11 store upgrades cleanly to SchemaV12 and persists ink")
-    func schemaV11ToV12Migration() async throws {
+    @Test("Disk-backed SchemaV11 store upgrades cleanly to SchemaV13 and persists ink")
+    func schemaV11ToV13Migration() async throws {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("v12-ink-mig-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("v11-to-v13-ink-mig-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("default.store")
@@ -100,13 +100,13 @@ struct ShpindexInkSyncTests {
             let v11 = try ModelContainer(for: Schema(SchemaV11.models), configurations: [ModelConfiguration(url: url)])
             let ctx = ModelContext(v11)
             let fp = DocumentFingerprint(contentSHA256: String(repeating: "a", count: 64), fileByteCount: 512, format: .epub)
-            ctx.insert(Book(fingerprint: fp, title: "V11 Book", provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)))
+            ctx.insert(SchemaV11.Book(fingerprint: fp, title: "V11 Book", provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)))
             try ctx.save()
         }
 
-        // Reopen under SchemaV12 with VReaderMigrationPlan.
-        let v12 = try ModelContainerFactory.makeContainer(schema: Schema(SchemaV12.models), configuration: ModelConfiguration(url: url))
-        let persistence = PersistenceActor(modelContainer: v12)
+        // Reopen under SchemaV13 with VReaderMigrationPlan.
+        let current = try ModelContainerFactory.makeContainer(schema: Schema(SchemaV13.models), configuration: ModelConfiguration(url: url))
+        let persistence = PersistenceActor(modelContainer: current)
         let ink = try sampleInkRecord()
         _ = try await persistence.saveLocalInkUpsert(ink)
         let loaded = try await persistence.fetchInkAnnotation(id: ink.id)
@@ -116,7 +116,7 @@ struct ShpindexInkSyncTests {
 
     // MARK: - Push / Pull / Conflict / Gone / Tombstone Round-Trip
 
-    @Test("Push upsert + delete, whole-record conflict adoption, gone deletion, and pull round-trip", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Push upsert + delete, whole-record conflict adoption, gone deletion, and pull round-trip")
     func pushPullConflictGoneAndTombstoneRoundTrip() async throws {
         let persistence = try makePersistence()
         let transport = ScriptedShpindexTransport()
@@ -592,7 +592,7 @@ struct ShpindexInkSyncTests {
 
     // MARK: - Review Finding Regressions (#4, #5, #6, #8)
 
-    @Test("Finding #4 & P2: combined tenant_and_epoch_changed preserves pending local changes, rebases rev to new epoch, and supports subsequent push, edit, and pull", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Finding #4 & P2: combined tenant_and_epoch_changed preserves pending local changes, rebases rev to new epoch, and supports subsequent push, edit, and pull")
     func combinedTenantAndEpochRecoveryPreservesPendingEditsAndDeletions() async throws {
         let persistence = try makePersistence()
         let transport = ScriptedShpindexTransport()
@@ -1070,7 +1070,7 @@ struct ShpindexInkSyncTests {
         #expect(pushRequests.count == 1)
     }
 
-    @Test("Finding #5: incremental pull preserves pending local values and deletions over server echoes while tracking baseline", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Finding #5: incremental pull preserves pending local values and deletions over server echoes while tracking baseline")
     func incrementalPullPreservesPendingValuesOverEchoesAndTracksBaseline() async throws {
         let persistence = try makePersistence()
         let transport = ScriptedShpindexTransport()
@@ -1163,7 +1163,7 @@ struct ShpindexInkSyncTests {
         #expect(editedFinal.serverBaselineRev == 22)
     }
 
-    @Test("Finding #8: same-tenant epoch_changed recovery applies authoritative snapshot tombstones", .disabled(if: isFastPlanPreiOS27, "SwiftData InkAnnotation.deleted collides with NSManagedObject.isDeleted on iOS < 27"))
+    @Test("Finding #8: same-tenant epoch_changed recovery applies authoritative snapshot tombstones")
     func sameTenantEpochRecoveryAppliesAuthoritativeTombstones() async throws {
         let persistence = try makePersistence()
         let transport = ScriptedShpindexTransport()

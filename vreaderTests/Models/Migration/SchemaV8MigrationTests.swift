@@ -46,9 +46,9 @@ struct SchemaV8MigrationTests {
         #expect(names.contains(String(describing: SchemaV8.self)))
     }
 
-    @Test func migrationPlanHasOnlyTheV10toV11Stage() {
-        // V7→V8 is implicit lightweight; explicit stages are V10→V11 and V11→V12.
-        #expect(VReaderMigrationPlan.stages.count == 2)
+    @Test func migrationPlanIncludesThreeExplicitStages() {
+        // V7→V8 is implicit lightweight; explicit stages start at V10.
+        #expect(VReaderMigrationPlan.stages.count == 3)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil
@@ -88,7 +88,7 @@ struct SchemaV8MigrationTests {
 
         // Reopen under the current schema with the migration plan.
         let v8 = try ModelContainer(
-            for: Schema(SchemaV12.models),
+            for: Schema(SchemaV13.models),
             migrationPlan: VReaderMigrationPlan.self,
             configurations: [ModelConfiguration(url: storeURL)]
         )
@@ -107,7 +107,7 @@ struct SchemaV8MigrationTests {
     // MARK: - V8 row can store + read back a VReaderLocator envelope
 
     @Test func v8ReadingPositionStoresAndReadsBackVReaderLocator() throws {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -147,7 +147,7 @@ struct SchemaV8MigrationTests {
     }
 
     @Test func v8ReadingPositionDefaultsVReaderLocatorDataToNil() throws {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)

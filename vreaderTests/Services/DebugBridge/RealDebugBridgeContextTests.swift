@@ -24,7 +24,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         container = try ModelContainer(for: schema, configurations: [config])
         persistence = PersistenceActor(modelContainer: container)
@@ -719,7 +719,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
             coverImagePath: nil,
             fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil,
             addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
@@ -755,7 +754,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
             coverImagePath: nil,
             fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil,
             addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
@@ -813,7 +811,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
             coverImagePath: nil,
             fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil,
             addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
@@ -965,7 +962,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
             coverImagePath: nil,
             fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil,
             addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
@@ -1032,7 +1028,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
             coverImagePath: nil,
             fingerprint: fp,
             provenance: PersistenceTestHelper.makeProvenance(),
-            detectedEncoding: nil,
             addedAt: Date()
         )
         _ = try await persistence.insertBook(record)

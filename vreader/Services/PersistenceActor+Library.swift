@@ -41,34 +41,9 @@ extension PersistenceActor: LibraryPersisting {
     /// Deletes a book and all associated data.
     /// SwiftData cascade delete rules handle related entities
     /// (readingPosition, bookmarks, highlights, annotations).
-    /// ReadingStats and ReadingSessions are deleted explicitly since they
-    /// use fingerprintKey reference rather than a SwiftData relationship.
     func deleteBook(fingerprintKey: String) async throws {
         let context = ModelContext(modelContainer)
 
-        // Delete reading sessions for this book
-        let sessionPredicate = #Predicate<ReadingSession> {
-            $0.bookFingerprintKey == fingerprintKey
-        }
-        let sessions = try context.fetch(FetchDescriptor<ReadingSession>(
-            predicate: sessionPredicate
-        ))
-        for session in sessions {
-            context.delete(session)
-        }
-
-        // Delete reading stats for this book
-        let statsPredicate = #Predicate<ReadingStats> {
-            $0.bookFingerprintKey == fingerprintKey
-        }
-        let stats = try context.fetch(FetchDescriptor<ReadingStats>(
-            predicate: statsPredicate
-        ))
-        for stat in stats {
-            context.delete(stat)
-        }
-
-        // Delete the book itself (cascade handles related entities)
         let bookPredicate = #Predicate<Book> { $0.fingerprintKey == fingerprintKey }
         var descriptor = FetchDescriptor<Book>(predicate: bookPredicate)
         descriptor.fetchLimit = 1

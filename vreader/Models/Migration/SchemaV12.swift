@@ -17,7 +17,7 @@ enum SchemaV12: VersionedSchema {
 
     static var models: [any PersistentModel.Type] {
         SchemaV11.models + [
-            InkAnnotation.self,
+            SchemaV12.InkAnnotation.self,
             TeammateInkAnnotation.self,
             InkSyncOutboxEntry.self,
             ShpindexSyncedBook.self,

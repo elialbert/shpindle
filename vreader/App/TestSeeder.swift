@@ -97,7 +97,6 @@ enum TestSeeder {
             coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: provenance,
-            detectedEncoding: nil,
             addedAt: Date()
         )
 
@@ -164,7 +163,6 @@ enum TestSeeder {
             coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: provenance,
-            detectedEncoding: nil,
             addedAt: Date()
         )
 
@@ -388,7 +386,6 @@ enum TestSeeder {
             coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: provenance,
-            detectedEncoding: nil,
             addedAt: date
         )
     }

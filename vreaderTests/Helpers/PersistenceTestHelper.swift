@@ -9,9 +9,8 @@ import SwiftData
 enum PersistenceTestHelper {
 
     /// Creates an in-memory ModelContainer with the latest schema for testing.
-    /// Bumped to SchemaV6 in feature #47 WI-1 (added Book.fileState + Book.blobPath).
     static func makeContainer() throws -> ModelContainer {
-        let schema = Schema(SchemaV11.models)
+        let schema = Schema(SchemaV13.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }
@@ -65,7 +64,6 @@ enum PersistenceTestHelper {
             coverImagePath: nil,
             fingerprint: fp,
             provenance: makeProvenance(),
-            detectedEncoding: nil,
             addedAt: Date()
         )
         let result = try await persistence.insertBook(record)

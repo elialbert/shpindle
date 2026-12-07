@@ -369,7 +369,7 @@ private final class UploaderFixture {
     init() async throws {
         transport = UploadTransport(server: server)
         let store = PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV12.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+            for: Schema(SchemaV13.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         ))
         self.store = store
         coordinator = ShpindexSyncCoordinator(
@@ -396,7 +396,7 @@ private final class UploaderFixture {
             fingerprintKey: key, title: "Book", author: nil, coverImagePath: nil,
             fingerprint: server.fingerprint,
             provenance: .init(source: source, importedAt: now, originalURLBookmarkData: nil),
-            detectedEncoding: nil, addedAt: now
+            addedAt: now
         ))
     }
 
