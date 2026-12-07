@@ -245,7 +245,7 @@ extension ReaderContainerView {
             // button row; add a small gap so the notch tucks under the
             // `⋯` button. The prototype's fixed `top: 92` is the
             // equivalent for its fixed-height chrome.
-            topInset: ReaderSafeAreaResolver.windowSafeAreaTop + 56,
+            topInset: max(24, ReaderSafeAreaResolver.windowSafeAreaTop) + 56,
             onClose: {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     showMorePopover = false

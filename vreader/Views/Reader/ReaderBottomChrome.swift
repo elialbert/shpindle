@@ -83,7 +83,7 @@ struct ReaderBottomChrome: View {
             // The bar already sits above the home-indicator safe area (its
             // background extends under it), so only a small gap is needed.
             .padding(.bottom, 4)
-            .background(theme.readerChromeBackground, ignoresSafeAreaEdges: .bottom)
+            .background(theme.readerChromeBackground, ignoresSafeAreaEdges: [.bottom, .horizontal])
             .overlay(alignment: .top) {
                 Color(theme.ruleColor).frame(height: 0.5)
             }

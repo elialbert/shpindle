@@ -60,8 +60,8 @@ extension ReadiumEPUBHost {
                     )
 
                     if isDrawModeActive {
-                        VStack {
-                            Spacer()
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
                             InkDrawToolbarView(
                                 theme: settingsStore.theme,
                                 selectedColor: session.selectedColor,
@@ -90,6 +90,8 @@ extension ReadiumEPUBHost {
                             )
                             .padding(.bottom, 16)
                         }
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .ignoresSafeArea(edges: .bottom)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -121,20 +123,11 @@ extension ReadiumEPUBHost {
 
     /// Computes the exact Readium content box excluding top/bottom and horizontal page margins.
     func currentInkContentBox(containerSize: CGSize) -> CGRect {
-        let safe = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }
-            .first ?? .zero
-        let insets = EdgeInsets(
-            top: safe.top,
-            leading: safe.left,
-            bottom: safe.bottom,
-            trailing: safe.right
-        )
         let isCompactHeight = UITraitCollection.current.verticalSizeClass == .compact
         let isCompactWidth = UITraitCollection.current.horizontalSizeClass == .compact
         return InkContentBoxCalculator.contentBox(
             in: containerSize,
-            safeAreaInsets: insets,
+            safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0),
             isCompactHeight: isCompactHeight,
             isCompactWidth: isCompactWidth,
             lineFitExtra: 0,

@@ -148,6 +148,7 @@ struct ReaderContainerView: View {
         ZStack {
             if settingsStore.useCustomBackground {
                 ThemeBackgroundView(settingsStore: settingsStore)
+                    .ignoresSafeArea()
             }
 
             VStack(spacing: 0) {

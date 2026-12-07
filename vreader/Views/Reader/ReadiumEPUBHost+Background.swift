@@ -31,12 +31,7 @@ extension ReadiumEPUBHost {
     /// own: appear + theme / custom-background toggle / revision change.
     @ViewBuilder
     func backgroundComposited(_ content: some View) -> some View {
-        ZStack {
-            if settingsStore.useCustomBackground {
-                ThemeBackgroundView(settingsStore: settingsStore)
-            }
-            content
-        }
+        content
         .onAppear { reloadHasBackgroundImage() }
         .onChange(of: settingsStore.theme) { _, _ in reloadHasBackgroundImage() }
         .onChange(of: settingsStore.useCustomBackground) { _, _ in reloadHasBackgroundImage() }

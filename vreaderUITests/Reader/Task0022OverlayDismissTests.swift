@@ -17,7 +17,9 @@ final class Task0022OverlayDismissTests: XCTestCase {
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(display.waitForHittable(timeout: 10))
         XCTAssertGreaterThan(webView.frame.minY, back.frame.maxY)
-        XCTAssertLessThan(webView.frame.maxY, display.frame.minY)
+        let scrubber = app.sliders["readingProgressScrubber"]
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
+        XCTAssertLessThan(webView.frame.maxY, scrubber.frame.minY)
 
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         for (theme, screenshot) in [("Paper", "paper-shown"), ("Sepia", "light-sepia-shown"), ("Dark", "dark-shown")] {
@@ -25,7 +27,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
             let swatch = app.buttons["\(theme) theme"]
             XCTAssertTrue(swatch.waitForHittable(timeout: 5))
             swatch.tap()
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            app.swipeDown()
             XCTAssertTrue(swatch.waitForDisappearance(timeout: 10))
             if !back.exists { center.tap() }
             XCTAssertTrue(display.waitForHittable(timeout: 10))
@@ -34,7 +36,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
 
         let shownViewport = webView.frame
         let firstText = webView.staticTexts.firstMatch
-        XCTAssertTrue(firstText.exists)
+        XCTAssertTrue(firstText.waitForExistence(timeout: 10))
         let shownTextFrame = firstText.frame
         let shownText = firstText.label
         center.tap()

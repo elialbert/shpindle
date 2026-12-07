@@ -55,6 +55,7 @@ enum ReaderChromeTiming {
 /// Re-skinned top reader chrome (Feature #60 WI-6b). Composed once,
 /// format-agnostic, in `ReaderContainerView`'s chrome overlay.
 struct ReaderTopChrome: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Visual-identity-v2 theme tokens for the active book.
     let theme: ReaderThemeV2
     /// Book title shown in the centered italic label.
@@ -93,13 +94,17 @@ struct ReaderTopChrome: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            chromeContent(topSafeArea: geometry.safeAreaInsets.top)
+        }
+        .frame(height: max(24, ReaderSafeAreaResolver.windowSafeAreaTop) + 52)
+    }
+
+    private func chromeContent(topSafeArea: CGFloat) -> some View {
         VStack(spacing: 0) {
-            // Background fill under the Dynamic Island / notch — the
-            // window inset is read directly because the parent extends to
-            // the top edge. Keep enough space for the standard status bar
-            // on devices without a notch, even when it is hidden.
             theme.readerChromeBackground
-                .frame(height: max(24, ReaderSafeAreaResolver.windowSafeAreaTop))
+                .frame(height: max(24, topSafeArea))
+                .frame(maxWidth: .infinity)
 
             HStack(spacing: 0) {
                 backButton
@@ -109,7 +114,7 @@ struct ReaderTopChrome: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
-            .background(theme.readerChromeBackground)
+            .background(theme.readerChromeBackground, ignoresSafeAreaEdges: .horizontal)
             .overlay(alignment: .bottom) {
                 Color(theme.ruleColor).frame(height: 0.5)
             }
