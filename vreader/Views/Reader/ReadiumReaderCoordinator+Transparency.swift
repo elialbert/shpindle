@@ -71,12 +71,9 @@ extension ReadiumReaderCoordinator {
         let before = ReadiumEPUBReaderViewModel.hyphenateLimitBefore
         let after = ReadiumEPUBReaderViewModel.hyphenateLimitAfter
         let lines = ReadiumEPUBReaderViewModel.hyphenateLimitLines
-        // Apply Readium spacing variables in CJK, whose stylesheets omit these rules.
+        // Apply the optional character spacing in CJK, whose stylesheets omit it.
         return ":root[style*=\"--USER__letterSpacing\"] :is(p,li,dd,blockquote){"
-            + "letter-spacing:var(--USER__letterSpacing);"
-            + "}"
-            + ":root[style*=\"--USER__paraIndent\"] p{"
-            + "text-indent:var(--USER__paraIndent) !important;"
+            + "letter-spacing:var(--USER__letterSpacing) !important;"
             + "}"
             + "body,p,li,dd,blockquote{"
             + "-webkit-hyphenate-limit-before:\(before);"

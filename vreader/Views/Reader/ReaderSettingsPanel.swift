@@ -50,6 +50,7 @@ struct ReaderSettingsPanel: View {
     var bookFormat: BookFormat? = nil
     /// Whether per-book settings are currently enabled for this book.
     @State private var isPerBookEnabled = false
+    @State private var screenBrightness = Double(UIScreen.main.brightness)
     /// Photo picker state for theme background (feature #32).
     @State private var backgroundPickerItem: PhotosPickerItem?
     /// Bug #134: surface theme-background load/save/remove failures.
@@ -793,7 +794,7 @@ struct ReaderSettingsPanel: View {
                 .font(previewFont)
                 .tracking(store.cjkLetterSpacing)
                 .lineSpacing(store.lineSpacingPoints)
-                .foregroundStyle(Color(store.uiTextColor))
+                .foregroundStyle(previewInk)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(store.uiBackgroundColor))
@@ -801,6 +802,16 @@ struct ReaderSettingsPanel: View {
         } header: {
             sectionHeader("Preview")
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
+            screenBrightness = Double(UIScreen.main.brightness)
+        }
+    }
+
+    private var previewInk: Color {
+        guard showsEPUBTextBrightness else { return Color(store.uiTextColor) }
+        return Color(store.theme.epubTextColor(
+            screenBrightness: screenBrightness, offset: store.epubTextBrightnessOffset
+        ))
     }
 
     private var previewText: String {

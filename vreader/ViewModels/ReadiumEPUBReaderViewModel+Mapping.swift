@@ -144,11 +144,12 @@ extension ReadiumEPUBReaderViewModel {
             // `lineHeight` per the `EPUBPreferences` init parameter order.
             hyphens: true,
             // Readium halves this value when converting to rem.
-            letterSpacing: isCJKContent && typography.cjkSpacing ? 0.1 : 0,
+            letterSpacing: isCJKContent && typography.cjkSpacing ? 0.1 : nil,
             lineHeight: Double(typography.lineSpacing),
             pageMargins: defaultPageMargins,
-            paragraphIndent: 0,
-            paragraphSpacing: 0.5,
+            // CJK layouts use their own paragraph cues, including vertical indents.
+            paragraphIndent: isCJKContent ? nil : 0,
+            paragraphSpacing: isCJKContent ? nil : 0.5,
             publisherStyles: false,
             // Task 0001: EPUB is paged-only. If scrolling returns it will be
             // this Readium preference, not the removed custom WebView engine.

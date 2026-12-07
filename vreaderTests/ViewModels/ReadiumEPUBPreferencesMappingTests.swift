@@ -71,11 +71,21 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(adjusted.textColor == Color(uiColor: theme.inkColor))
     }
 
+    @Test func onlyLayoutPreferenceChangesRequireRefitting() {
+        let dark = prefs(theme: .dark)
+        let dimmed = prefs(theme: .dark, screenBrightness: 0)
+        let paper = prefs(theme: .paper)
+        let larger = prefs(theme: .dark, typography: TypographySettings(fontSize: 24))
+        #expect(!ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: dimmed))
+        #expect(!ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: paper))
+        #expect(ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: larger))
+    }
+
     @Test func defaultProseUsesParagraphSpacingAndNormalTracking() {
         let p = prefs()
         #expect(p.paragraphSpacing == 0.5)
         #expect(p.paragraphIndent == 0)
-        #expect(p.letterSpacing == 0)
+        #expect(p.letterSpacing == nil)
         #expect(p.wordSpacing == 0)
     }
 
@@ -249,7 +259,17 @@ struct ReadiumEPUBPreferencesMappingTests {
             theme: .paper, typography: typography, calibratedFontSizePt: 17, isCJKContent: true
         )
         #expect(cjk.letterSpacing == 0.1)
-        #expect(prefs(typography: typography).letterSpacing == 0)
+        #expect(prefs(typography: typography).letterSpacing == nil)
+    }
+
+    @Test func defaultCJKTypographyPreservesNativeParagraphTreatment() {
+        let cjk = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: TypographySettings(), calibratedFontSizePt: 17, isCJKContent: true
+        )
+        #expect(cjk.letterSpacing == nil)
+        #expect(cjk.wordSpacing == nil)
+        #expect(cjk.paragraphIndent == nil)
+        #expect(cjk.paragraphSpacing == nil)
     }
 
     @Test func fontFamily_system_isSansSerif() {
@@ -299,6 +319,8 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     @Test func justifiedTypographyCSS_setsHyphenationLimits() {
         let css = ReadiumReaderCoordinator.justifiedTypographyCSS
+        #expect(!css.contains("--USER__paraIndent"))
+        #expect(css.contains("letter-spacing:var(--USER__letterSpacing) !important;"))
         #expect(css.contains("-webkit-hyphenate-limit-before:3;"))
         #expect(css.contains("-webkit-hyphenate-limit-after:3;"))
         #expect(css.contains("-webkit-hyphenate-limit-lines:2;"))

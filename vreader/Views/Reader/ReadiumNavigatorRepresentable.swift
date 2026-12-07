@@ -125,6 +125,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             )
             navigator.delegate = context.coordinator
             context.coordinator.attach(navigator: navigator)
+            context.coordinator.lastFitPreferences = preferences
             // WI-8: bind the highlight adapter to the same navigator + the
             // publication's spine hrefs so stored decorations render on the live
             // spine. The spine hrefs let the adapter resolve a LEGACY stored href
