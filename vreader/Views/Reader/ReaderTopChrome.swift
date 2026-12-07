@@ -55,9 +55,9 @@ enum ReaderChromeTiming {
 /// Re-skinned top reader chrome (Feature #60 WI-6b). Composed once,
 /// format-agnostic, in `ReaderContainerView`'s chrome overlay.
 struct ReaderTopChrome: View {
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Visual-identity-v2 theme tokens for the active book.
     let theme: ReaderThemeV2
+    let topSafeArea: CGFloat
     /// Book title shown in the centered italic label.
     let title: String
     /// Whether the current reading position carries a bookmark — drives
@@ -75,6 +75,7 @@ struct ReaderTopChrome: View {
 
     init(
         theme: ReaderThemeV2,
+        topSafeArea: CGFloat,
         title: String,
         bookmarked: Bool,
         moreActive: Bool,
@@ -84,6 +85,7 @@ struct ReaderTopChrome: View {
         onMore: @escaping () -> Void
     ) {
         self.theme = theme
+        self.topSafeArea = topSafeArea
         self.title = title
         self.bookmarked = bookmarked
         self.moreActive = moreActive
@@ -94,17 +96,8 @@ struct ReaderTopChrome: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            chromeContent(topSafeArea: geometry.safeAreaInsets.top)
-        }
-        .frame(height: max(24, ReaderSafeAreaResolver.windowSafeAreaTop) + 52)
-    }
-
-    private func chromeContent(topSafeArea: CGFloat) -> some View {
         VStack(spacing: 0) {
-            theme.readerChromeBackground
-                .frame(height: max(24, topSafeArea))
-                .frame(maxWidth: .infinity)
+            Color.clear.frame(height: max(24, topSafeArea))
 
             HStack(spacing: 0) {
                 backButton
@@ -119,6 +112,7 @@ struct ReaderTopChrome: View {
                 Color(theme.ruleColor).frame(height: 0.5)
             }
         }
+        .background(theme.readerChromeBackground, ignoresSafeAreaEdges: [.top, .horizontal])
     }
 
     // MARK: - Back button

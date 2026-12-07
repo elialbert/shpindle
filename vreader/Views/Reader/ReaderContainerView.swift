@@ -145,6 +145,7 @@ struct ReaderContainerView: View {
     #endif
 
     var body: some View {
+        GeometryReader { outerGeometry in
         ZStack {
             if settingsStore.useCustomBackground {
                 ThemeBackgroundView(settingsStore: settingsStore)
@@ -152,7 +153,7 @@ struct ReaderContainerView: View {
             }
 
             VStack(spacing: 0) {
-                readerTopChrome
+                readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
                     .readerChromeVisible(isChromeVisible && !isDrawModeActive)
 
                 Group {
@@ -183,7 +184,7 @@ struct ReaderContainerView: View {
             // content + chrome; only present while the chrome is too,
             // so hiding the chrome dismisses it.
             if showMorePopover && isChromeVisible {
-                readerMorePopoverOverlay
+                readerMorePopoverOverlay(topSafeArea: outerGeometry.safeAreaInsets.top)
                     .transition(.opacity)
                     .zIndex(3)
             }
@@ -191,6 +192,8 @@ struct ReaderContainerView: View {
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
+        }
+
         .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
             // Task 0023: draw mode captures all page touches; never toggle chrome while drawing.
             guard InkDrawModeGestureGate.allowsChromeToggle(isDrawModeActive: isDrawModeActive) else {

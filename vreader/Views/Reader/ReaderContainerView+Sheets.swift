@@ -206,9 +206,10 @@ extension ReaderContainerView {
     /// WI-6c: `onMore` toggles the anchored `ReaderMorePopover` (the
     /// WI-6b interim `⋯` → settings routing is removed); `moreActive`
     /// draws the design's backdrop tint while the popover is open.
-    var readerTopChrome: some View {
+    func readerTopChrome(topSafeArea: CGFloat) -> some View {
         ReaderTopChrome(
             theme: settingsStore.theme,
+            topSafeArea: topSafeArea,
             title: book.title,
             bookmarked: false,
             moreActive: showMorePopover,
@@ -230,7 +231,7 @@ extension ReaderContainerView {
     /// The anchored More-menu popover, floating above the chrome.
     /// Presented while `showMorePopover` is set; the host's
     /// `.readerMoreMenuActionObservers` modifier handles row taps.
-    var readerMorePopoverOverlay: some View {
+    func readerMorePopoverOverlay(topSafeArea: CGFloat) -> some View {
         ReaderMorePopover(
             theme: settingsStore.theme,
             ttsPlaying: ttsService.state != .idle,
@@ -245,7 +246,7 @@ extension ReaderContainerView {
             // button row; add a small gap so the notch tucks under the
             // `⋯` button. The prototype's fixed `top: 92` is the
             // equivalent for its fixed-height chrome.
-            topInset: max(24, ReaderSafeAreaResolver.windowSafeAreaTop) + 56,
+            topInset: max(24, topSafeArea) + 56,
             onClose: {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     showMorePopover = false

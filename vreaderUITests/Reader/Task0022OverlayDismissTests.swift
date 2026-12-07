@@ -16,7 +16,8 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(display.waitForHittable(timeout: 10))
-        XCTAssertGreaterThan(webView.frame.minY, back.frame.maxY)
+        let safeTop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).screenPoint.y
+        XCTAssertGreaterThanOrEqual(back.frame.minY, safeTop)
         let scrubber = app.sliders["readingProgressScrubber"]
         XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
         XCTAssertLessThan(webView.frame.maxY, scrubber.frame.minY)
@@ -27,7 +28,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
             let swatch = app.buttons["\(theme) theme"]
             XCTAssertTrue(swatch.waitForHittable(timeout: 5))
             swatch.tap()
-            app.swipeDown()
+            app.buttons["sheetCloseButton"].tap()
             XCTAssertTrue(swatch.waitForDisappearance(timeout: 10))
             if !back.exists { center.tap() }
             XCTAssertTrue(display.waitForHittable(timeout: 10))

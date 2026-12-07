@@ -91,7 +91,6 @@ extension ReadiumEPUBHost {
                             .padding(.bottom, 16)
                         }
                         .frame(maxHeight: .infinity, alignment: .bottom)
-                        .ignoresSafeArea(edges: .bottom)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -123,13 +122,11 @@ extension ReadiumEPUBHost {
 
     /// Computes the exact Readium content box excluding top/bottom and horizontal page margins.
     func currentInkContentBox(containerSize: CGSize) -> CGRect {
-        let isCompactHeight = UITraitCollection.current.verticalSizeClass == .compact
-        let isCompactWidth = UITraitCollection.current.horizontalSizeClass == .compact
         return InkContentBoxCalculator.contentBox(
             in: containerSize,
             safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0),
-            isCompactHeight: isCompactHeight,
-            isCompactWidth: isCompactWidth,
+            isCompactHeight: false,
+            isCompactWidth: UITraitCollection.current.horizontalSizeClass == .compact,
             lineFitExtra: 0,
             pageMarginsFactor: ReadiumEPUBReaderViewModel.defaultPageMargins
         )
