@@ -81,6 +81,9 @@ jobs:
       - name: Run Fast test plan
         run: |
           set -o pipefail
+          # Use ad-hoc simulator signing (not CODE_SIGNING_ALLOWED=NO) so
+          # iOS Simulator Keychain APIs get an application-identifier
+          # entitlement instead of failing with errSecMissingEntitlement (-34018).
           xcodebuild \
             -project vreader.xcodeproj \
             -scheme vreader \
@@ -88,5 +91,5 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath .derived \
             -clonedSourcePackagesDirPath .spm \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- \
             test
