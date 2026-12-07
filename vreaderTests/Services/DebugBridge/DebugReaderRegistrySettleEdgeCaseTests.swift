@@ -20,7 +20,7 @@ import Foundation
 @testable import vreader
 
 @MainActor
-@Suite("DebugReaderRegistry settle edge cases — bug #141")
+@Suite("DebugReaderRegistry settle edge cases — bug #141", .tags(.debugBridge), .disabled(if: isFastTestPlan, "Excluded from Fast test plan (DebugBridge)"))
 struct DebugReaderRegistrySettleEdgeCaseTests {
 
     /// Each test gets its OWN isolated registry instance — not the

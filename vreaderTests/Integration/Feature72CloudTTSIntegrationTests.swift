@@ -73,7 +73,8 @@ struct Feature72CloudTTSIntegrationTests {
         while !predicate() && n < maxYields { await Task.yield(); n += 1 }
     }
 
-    @Test func cloudTTS_drivesReadAloudThroughTheRealStack() async {
+    @Test(.tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan"))
+    func cloudTTS_drivesReadAloudThroughTheRealStack() async {
         let endpoint = "https://tts.example.com/v1/speak"
         let config = HTTPTTSConfig(
             endpoint: endpoint,
@@ -158,7 +159,8 @@ struct Feature72CloudTTSIntegrationTests {
         }
     }
 
-    @Test func cloudSynthesisFailure_stopsCleanlyToIdle() async {
+    @Test(.tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan (cloud TTS race flake)"))
+    func cloudSynthesisFailure_stopsCleanlyToIdle() async {
         // Acceptance C5: a failing cloud request (HTTP 500) must not wedge the
         // state machine — the adapter surfaces didCancel and TTSService returns
         // to idle. Drives the real provider error path (httpError) end-to-end.

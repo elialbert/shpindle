@@ -1,17 +1,10 @@
-# CODEOWNERS for the elialbert/vreader fork.
+# CODEOWNERS for elialbert/shpindle.
 #
-# Agent rules, CI and build config need the owner's review. Upstream's
-# version named the upstream owner and pointed at agent automation that now
-# lives under archive/upstream-agent-process/.
+# Agent rules, CI, build config and test runner need the owner's review.
 
 /AGENTS.md                                  @elialbert
 /CLAUDE.md                                  @elialbert
 /GEMINI.md                                  @elialbert
-/.claude/                                   @elialbert
-/.codex/                                    @elialbert
-/.gemini/                                   @elialbert
 /.github/                                   @elialbert
 /project.yml                                @elialbert
 /scripts/run-tests.sh                       @elialbert
-/scripts/scan-untrusted-content.sh          @elialbert
-/scripts/injection-canary-test.sh           @elialbert

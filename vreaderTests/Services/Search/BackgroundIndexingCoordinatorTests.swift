@@ -55,7 +55,7 @@ enum SearchServiceTestError: Error {
     case indexFailed
 }
 
-@Suite("BackgroundIndexingCoordinator")
+@Suite("BackgroundIndexingCoordinator", .tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan (20s poll flake)"))
 struct BackgroundIndexingCoordinatorTests {
 
     // MARK: - Helpers

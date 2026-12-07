@@ -12,6 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  XCODE_VERSION: "26.6"
+
 jobs:
   ci:
     runs-on: macos-26
@@ -19,9 +22,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select newest Xcode
+      - name: Select pinned Xcode (${{ env.XCODE_VERSION }})
         run: |
-          XCODE=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1)
+          if [ -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
+            XCODE="/Applications/Xcode_${XCODE_VERSION}.app"
+          elif [ -d "/Applications/Xcode_${XCODE_VERSION}.0.app" ]; then
+            XCODE="/Applications/Xcode_${XCODE_VERSION}.0.app"
+          else
+            echo "error: pinned Xcode ${XCODE_VERSION} not found on runner" >&2
+            ls -d /Applications/Xcode*.app >&2 || true
+            exit 1
+          fi
           echo "Selecting $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
@@ -39,14 +50,46 @@ jobs:
           path: .spm
           key: spm-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('vreader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-      - name: Build for iOS Simulator
+      - name: Select iOS Simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          preferred = []
+          fallback = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if not d.get("isAvailable"):
+                      continue
+                  name = d.get("name", "")
+                  if "iPhone 17 Pro" in name or "iPhone 16 Pro" in name:
+                      preferred.append((runtime, name, d["udid"]))
+                  elif "iPhone" in name:
+                      fallback.append((runtime, name, d["udid"]))
+          choices = sorted(preferred, reverse=True) or sorted(fallback, reverse=True)
+          if not choices:
+              sys.exit("error: no available iPhone simulator found")
+          runtime, name, udid = choices[0]
+          print(f"Selected simulator: {name} ({udid}) [{runtime}]", file=sys.stderr)
+          print(udid)
+          ')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run Fast test plan
         run: |
           set -o pipefail
+          # Use ad-hoc simulator signing (not CODE_SIGNING_ALLOWED=NO) so
+          # iOS Simulator Keychain APIs get an application-identifier
+          # entitlement instead of failing with errSecMissingEntitlement (-34018).
           xcodebuild \
             -project vreader.xcodeproj \
             -scheme vreader \
-            -destination 'generic/platform=iOS Simulator' \
+            -testPlan Fast \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath .derived \
             -clonedSourcePackagesDirPath .spm \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+            CODE_SIGN_IDENTITY=- \
+            test

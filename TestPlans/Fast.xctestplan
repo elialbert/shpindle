@@ -1,0 +1,46 @@
+{
+  "configurations" : [
+    {
+      "id" : "A4C6B0E1-3E7D-4C2B-9A14-8F2E5C9D7B01",
+      "name" : "Fast",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "VREADER_FAST_PLAN",
+        "value" : "1"
+      }
+    ],
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:vreader.xcodeproj",
+      "identifier" : "EBA1124C87F46CD360E5071F",
+      "name" : "vreader"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "skippedTests" : [
+        "DebugBridgeTests",
+        "DebugCommandTests",
+        "DebugFixtureCatalogTests",
+        "DebugPositionResolverTests",
+        "DebugReaderProbeAdapterTests",
+        "DebugReaderRegistryTests",
+        "DebugSnapshotTests",
+        "ReadiumDebugProbeTests",
+        "RealDebugBridgeContextTests"
+      ],
+      "target" : {
+        "containerPath" : "container:vreader.xcodeproj",
+        "identifier" : "4FB56454C67D08501FAA4E7A",
+        "name" : "vreaderTests"
+      }
+    }
+  ],
+  "version" : 1
+}
