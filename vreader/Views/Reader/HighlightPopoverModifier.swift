@@ -27,7 +27,7 @@
 //
 // @coordinates-with: HighlightPopoverViewModel.swift, HighlightActionCardView.swift,
 //   HighlightPopoverPresenter.swift, HighlightCoordinator.swift,
-//   FoliateHighlightJSBridge.swift, UIKitHighlightPopoverPresenter.swift (WI-5),
+//   UIKitHighlightPopoverPresenter.swift (WI-5),
 //   ReaderNotifications.swift (.readerHighlightTapped)
 
 #if canImport(UIKit)

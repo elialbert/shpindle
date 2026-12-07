@@ -13,7 +13,7 @@
 // itself — handles, drag-to-expand, and the bridges' selection events all
 // keep working.
 //
-// @coordinates-with: EPUBWebViewBridge.swift, FoliateSpikeView.swift,
+// @coordinates-with: EPUBWebViewBridge.swift, 
 //   SelectionPopoverPresenter.swift, ReadiumNavigatorRepresentable.swift
 
 #if canImport(UIKit)

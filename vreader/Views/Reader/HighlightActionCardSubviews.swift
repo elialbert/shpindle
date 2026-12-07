@@ -28,7 +28,7 @@ import UIKit
 /// Resolves a stored highlight color name to the popover's swatch `Color`.
 /// The 4 named picker colors map to `NamedHighlightColor.hex`; any legacy /
 /// unknown value (older hex, a future custom color) falls back to yellow —
-/// mirroring `HighlightPaintColor` / `FoliateHighlightRenderer.foliateColor`.
+/// mirroring `HighlightPaintColor`.
 enum HighlightPopoverSwatch {
     static func color(for storedName: String) -> Color {
         let named = NamedHighlightColor.from(storageString: storedName) ?? .yellow

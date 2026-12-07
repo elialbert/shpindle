@@ -24,8 +24,7 @@ struct ReadiumOpenSmokeTests {
     /// Resolves the bundled `mini-epub3.epub` DebugFixture (DEBUG-only — copied
     /// into the app bundle's `DebugFixtures/` subdirectory by project.yml's
     /// pre-build script; the test target is hosted in the app, so `Bundle.main`
-    /// resolves to the app bundle). Mirrors the `mini-azw3` fixture precedent
-    /// in MOBIMetadataParserTests.
+    /// resolves to the app bundle).
     private func miniEPUBURL() throws -> URL {
         try #require(
             Bundle.main.url(

@@ -6,8 +6,8 @@
 // - Reference type (class) so SyncService sees live changes via .shared.
 // - Thread-safe via OSAllocatedUnfairLock (iOS 16+, os framework).
 // - `static let shared` singleton configured once at startup via configure(environment:).
-// - Persisted flags (`kindleConvertOnImport`) write their
-//   overrides to UserDefaults for cross-launch stickiness; see `persistedFlags`.
+// - Flags in `persistedFlags` (none today) write their overrides to
+//   UserDefaults for cross-launch stickiness.
 // - Non-persisted overrides remain session-scoped.
 // - Convenience init(environment:) creates standalone instances for testing.
 //
@@ -20,13 +20,6 @@ import os
 enum FeatureFlagKey: String, Sendable, CaseIterable {
     case sync
     case searchIndexingVerboseLogs
-    /// Feature #42 Phase 2: convert Kindle files (AZW3/MOBI/KF8/PRC) to EPUB at
-    /// import time so they render via the (default) Readium EPUB engine instead of
-    /// the Foliate spike. **Default ON** since the human-gated G2 flip (2026-06-02,
-    /// after WI-5 device verification). Persisted (in `persistedFlags`): a user can
-    /// override OFF to keep native AZW3 import + Foliate rendering. Affects only NEW
-    /// imports — already-imported native `.azw3` books are unchanged.
-    case kindleConvertOnImport
 }
 
 /// Runtime feature flags with environment-based defaults, override support,
@@ -52,7 +45,7 @@ nonisolated final class FeatureFlags: Sendable {
     private static let persistenceKeyPrefix = "com.vreader.featureFlags."
 
     /// Flags that are persisted to UserDefaults when overridden.
-    private static let persistedFlags: Set<FeatureFlagKey> = [.kindleConvertOnImport]
+    private static let persistedFlags: Set<FeatureFlagKey> = []
 
     // MARK: - Shared Singleton
 
@@ -130,7 +123,7 @@ nonisolated final class FeatureFlags: Sendable {
     // MARK: - Override Management
 
     /// Sets a runtime override for a feature flag.
-    /// Persisted flags (`kindleConvertOnImport` — see
+    /// Persisted flags (see
     /// `persistedFlags`) are written to UserDefaults; others remain session-scoped.
     ///
     /// - Parameters:
@@ -186,8 +179,6 @@ nonisolated final class FeatureFlags: Sendable {
             case .prod:
                 return false
             }
-        case .kindleConvertOnImport:
-            return true
         }
     }
 }

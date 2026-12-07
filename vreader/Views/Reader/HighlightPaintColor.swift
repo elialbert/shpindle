@@ -16,8 +16,7 @@
 //   `ReaderNotificationHandlers` / `TXTChapterHighlightHelper` thread it
 //   without importing UIKit. Resolution to a `UIColor` happens once, at
 //   paint time, inside `HighlightingLayoutManager`.
-// - Unknown / legacy color values fall back to yellow, mirroring
-//   `FoliateHighlightRenderer.foliateColor(from:)`'s default — a stored
+// - Unknown / legacy color values fall back to yellow — a stored
 //   value outside the named picker must never crash or render blank.
 // - The fill palette is pinned to `NamedHighlightColor.hex` (the committed
 //   design swatch values), so a painted highlight matches the
@@ -79,7 +78,7 @@ enum HighlightPaintColor {
     /// persisted highlight. Recognised names map to the
     /// `NamedHighlightColor` design swatch; any unrecognised value
     /// (legacy hex, empty string, a future custom color) falls back to
-    /// yellow — mirroring `FoliateHighlightRenderer.foliateColor(from:)`.
+    /// yellow.
     static func fill(for storedColorName: String) -> UIColor {
         solidSwatch(for: storedColorName).withAlphaComponent(fillAlpha)
     }

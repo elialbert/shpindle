@@ -133,66 +133,6 @@ final class DebugReaderRegistryTests: XCTestCase {
     // runs. The compile-time declaration is the contract; the runtime
     // weak-drop is covered by on-device verification (bug #126 evidence).
 
-    // MARK: - Bug #141: keyed activeFoliateWebView binding (AZW3/MOBI)
-    //
-    // Symmetric with the EPUB binding above. Same lifecycle, same
-    // stale-protection contract, separate slot.
-
-    func test_foliateWebView_initiallyNil_forAnyKey() {
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "any-key", token: testToken))
-    }
-
-    func test_setActiveFoliateWebView_returnsForMatchingKey() {
-        let webView = WKWebView(frame: .zero)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(webView, for: "k1", token: testToken)
-        XCTAssertTrue(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: testToken) === webView)
-    }
-
-    func test_setActiveFoliateWebView_returnsNilForMismatchedKey() {
-        // Same stale-protection regression seam as the EPUB pair.
-        let webView = WKWebView(frame: .zero)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(webView, for: "outgoing-book", token: testToken)
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "incoming-book", token: testToken))
-    }
-
-    func test_setActiveFoliateWebView_replacesPreviousBinding() {
-        let webViewA = WKWebView(frame: .zero)
-        let webViewB = WKWebView(frame: .zero)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(webViewA, for: "k1", token: testToken)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(webViewB, for: "k2", token: testToken)
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: testToken))
-        XCTAssertTrue(DebugReaderRegistry.shared.foliateWebView(for: "k2", token: testToken) === webViewB)
-    }
-
-    func test_unregister_clearsFoliateWebViewWhenKeyMatches() {
-        let webView = WKWebView(frame: .zero)
-        let probe = StubProbe(key: "k1", fmt: "azw3")
-        DebugReaderRegistry.shared.register(probe)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(webView, for: "k1", token: testToken)
-        DebugReaderRegistry.shared.unregister(probe)
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: testToken))
-    }
-
-    func test_reset_clearsFoliateWebView() {
-        let webView = WKWebView(frame: .zero)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(webView, for: "k1", token: testToken)
-        DebugReaderRegistry.shared.reset()
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: testToken))
-        XCTAssertNil(DebugReaderRegistry.shared.rawActiveFoliateWebViewKeyForTests)
-    }
-
-    func test_epubAndFoliateBindings_areIndependent() {
-        // Setting one binding must not clear the other; setting the same
-        // key on both is a normal multi-host scenario (e.g., quick
-        // format-switching between books) and both slots should retain.
-        let epubWebView = WKWebView(frame: .zero)
-        let foliateWebView = WKWebView(frame: .zero)
-        DebugReaderRegistry.shared.setActiveEPUBWebView(epubWebView, for: "k1", token: testToken)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(foliateWebView, for: "k1", token: testToken)
-        XCTAssertTrue(DebugReaderRegistry.shared.epubWebView(for: "k1", token: testToken) === epubWebView)
-        XCTAssertTrue(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: testToken) === foliateWebView)
-    }
-
     // MARK: - Bug #142: per-reader instance token disambiguates same-book reopens
 
     func test_epubWebView_returnsNilForSameKeyDifferentToken() {
@@ -209,16 +149,6 @@ final class DebugReaderRegistryTests: XCTestCase {
         DebugReaderRegistry.shared.setActiveEPUBWebView(outgoingWebView, for: "k1", token: outgoingToken)
         // Incoming reader (same book, same key, different token) asks.
         XCTAssertNil(DebugReaderRegistry.shared.epubWebView(for: "k1", token: incomingToken))
-    }
-
-    func test_foliateWebView_returnsNilForSameKeyDifferentToken() {
-        // Same-book reopen race for the Foliate (AZW3/MOBI) binding.
-        let outgoingWebView = WKWebView(frame: .zero)
-        let outgoingToken = UUID()
-        let incomingToken = UUID()
-
-        DebugReaderRegistry.shared.setActiveFoliateWebView(outgoingWebView, for: "k1", token: outgoingToken)
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: incomingToken))
     }
 
     func test_setActiveEPUBWebView_replacesBindingForSameKeyNewToken() {
@@ -265,22 +195,6 @@ final class DebugReaderRegistryTests: XCTestCase {
         )
     }
 
-    func test_foliateWebView_lateStaleDidFinishCannotClobberCurrentReader() {
-        // Same ordering test for the Foliate slot.
-        let oldWebView = WKWebView(frame: .zero)
-        let newWebView = WKWebView(frame: .zero)
-        let oldToken = UUID()
-        let newToken = UUID()
-
-        DebugReaderRegistry.shared.setExpectedReaderToken(newToken)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(newWebView, for: "k1", token: newToken)
-        DebugReaderRegistry.shared.setActiveFoliateWebView(oldWebView, for: "k1", token: oldToken)
-
-        XCTAssertTrue(
-            DebugReaderRegistry.shared.foliateWebView(for: "k1", token: newToken) === newWebView,
-            "Stale didFinish (outgoing token) must not clobber current Foliate binding"
-        )
-    }
     #endif
 }
 

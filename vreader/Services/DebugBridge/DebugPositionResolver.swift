@@ -24,8 +24,6 @@ enum DebugPosition: Equatable, Sendable {
     /// EPUB: opaque CFI string (validated only for non-emptiness here;
     /// real CFI parsing happens inside the EPUB bridge).
     case epubCFI(String)
-    /// AZW3: opaque CFI-like string handed to Foliate-js.
-    case foliateCFI(String)
     /// PDF: 1-based page number.
     case pdfPage(Int)
 
@@ -42,7 +40,7 @@ enum DebugPosition: Equatable, Sendable {
     /// - `.pdfPage(n)` → `Locator.page = n - 1` (the URL value is 1-based;
     ///   `Locator.page` is the 0-based PDFKit page index the PDF reader's
     ///   navigate handler feeds straight into `pageDidChange`).
-    /// - `.epubCFI(s)` / `.foliateCFI(s)` → `Locator.cfi = s`.
+    /// - `.epubCFI(s)` → `Locator.cfi = s`.
     func locator(bookFingerprint: DocumentFingerprint) -> Locator? {
         switch self {
         case .charOffsetUTF16(let offset):
@@ -56,7 +54,7 @@ enum DebugPosition: Equatable, Sendable {
                 bookFingerprint: bookFingerprint,
                 page: max(0, page - 1)
             )
-        case .epubCFI(let cfi), .foliateCFI(let cfi):
+        case .epubCFI(let cfi):
             return Locator.validated(
                 bookFingerprint: bookFingerprint,
                 cfi: cfi
@@ -114,15 +112,8 @@ enum DebugPositionResolver {
             }
             return .epubCFI(position)
         case .azw3:
-            // AZW3 → Foliate-js CFI. Same shape rejection as EPUB.
-            guard !position.isEmpty else {
-                throw DebugPositionResolverError.invalidPositionForFormat(
-                    format: format,
-                    position: position,
-                    reason: "AZW3 position must not be empty."
-                )
-            }
-            return .foliateCFI(position)
+            // No Kindle reader (task 0033).
+            throw DebugPositionResolverError.formatUnsupported(format: format)
         case .pdf:
             // PDF page numbers are 1-based.
             guard let page = Int(position), page >= 1 else {

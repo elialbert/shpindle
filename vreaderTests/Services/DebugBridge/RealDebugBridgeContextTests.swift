@@ -36,24 +36,12 @@ final class RealDebugBridgeContextTests: XCTestCase {
         try FileManager.default.createDirectory(at: sandboxDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: fixtureBundleDir, withIntermediateDirectories: true)
 
-        // Standalone flags: the shared ones persist in UserDefaults.standard,
-        // so a leftover override would change what these tests import.
-        importer = makeImporter(kindleConvertOnImport: true)
+        importer = BookImporter(persistence: persistence, sandboxBooksDirectory: sandboxDir)
 
         // Unique UserDefaults suite per test so theme tests don't pollute global state
         // or each other.
         defaultsSuiteName = "DebugBridgeTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: defaultsSuiteName)
-    }
-
-    private func makeImporter(kindleConvertOnImport: Bool) -> BookImporter {
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(kindleConvertOnImport, for: .kindleConvertOnImport)
-        return BookImporter(
-            persistence: persistence,
-            sandboxBooksDirectory: sandboxDir,
-            featureFlags: flags
-        )
     }
 
     override func tearDown() async throws {
@@ -225,43 +213,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
         let books = try await persistence.fetchAllLibraryBooks()
         XCTAssertEqual(books.count, 1, "second seed of same fixture must not duplicate")
-    }
-
-    /// Bug #143 / GH #310: end-to-end seed of the bundled `mini-azw3` fixture
-    /// imports through the real `BookImporter`. Uses `Bundle.main` directly —
-    /// the production bundle the app reads — so the pre-build rsync of `vreader/Resources/DebugFixtures/`
-    /// is actually exercised and the catalog ↔ binary ↔ format triple is
-    /// verified end-to-end. This is the slice that `DebugFixtureCatalogTests`
-    /// alone cannot prove.
-    @MainActor
-    func test_seed_miniAzw3_conversionEnabled_importsAsEpub() async throws {
-        // Default fixtureBundle = Bundle.main, which contains
-        // `DebugFixtures/mini-azw3.azw3` after the Debug-only pre-build rsync.
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        try await context.seed(fixture: "mini-azw3")
-
-        let books = try await persistence.fetchAllLibraryBooks()
-        XCTAssertEqual(books.count, 1, "seed must import exactly one AZW3 book")
-        // With Kindle-convert-on-import (#42 P2 G2) the .azw3 source is converted
-        // to EPUB (source identity is kept separately via the azw3 source key).
-        XCTAssertEqual(books.first?.format, "epub",
-                       "BookImporter converts .azw3 to EPUB when kindleConvertOnImport is on")
-    }
-
-    @MainActor
-    func test_seed_miniAzw3_conversionDisabled_importsNativeAzw3() async throws {
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: makeImporter(kindleConvertOnImport: false)
-        )
-
-        try await context.seed(fixture: "mini-azw3")
-
-        let books = try await persistence.fetchAllLibraryBooks()
-        XCTAssertEqual(books.count, 1, "seed must import exactly one AZW3 book")
-        XCTAssertEqual(books.first?.format, "azw3",
-                       "BookImporter must resolve .azw3 to BookFormat.azw3 (Foliate path)")
     }
 
     // MARK: - error propagation through DebugBridge.lastError
@@ -839,33 +790,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
     }
 
     @MainActor
-    func test_seekFraction_postsSeekFractionNotificationWithClampedValue() async throws {
-        // Bug #267: seekFraction posts .debugBridgeSeekFraction carrying the
-        // (already parser-clamped) fraction; the live Foliate container forwards
-        // it to .foliateRequestSeekFraction with its own key.
-        let exp = expectation(description: "seekFraction notification posted")
-        nonisolated(unsafe) var receivedFraction: Double?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgeSeekFraction,
-            object: nil,
-            queue: .main
-        ) { notification in
-            receivedFraction = notification.userInfo?["fraction"] as? Double
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.seekFraction(fraction: 0.5)
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertEqual(receivedFraction, 0.5)
-    }
-
-    @MainActor
     func test_scrollSheet_postsScrollSheetNotificationWithTarget() async throws {
         // Bug #271: scrollSheet posts .debugBridgeScrollSheet carrying the
         // target rawValue; the presented sheet's observer (TranslationResultCard)
@@ -1376,67 +1300,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
                        "the navigate locator must carry the opened book's fingerprint")
     }
 
-    /// Bug #257: AZW3 IS supported — Foliate's navigate handler consumes a raw
-    /// CFI (`navigateToSearchResult(cfi:)`), unlike EPUB. So an AZW3 `position`
-    /// must reach the seek and post `.readerNavigateToLocator` carrying the CFI,
-    /// not be rejected. Asserts the supported/unsupported split is per-format.
-    @MainActor
-    func test_open_withAzw3CFI_postsNavigateWithCFI() async throws {
-        DebugReaderRegistry.shared.reset()
-        defer { DebugReaderRegistry.shared.reset() }
-
-        let fp = DocumentFingerprint(
-            contentSHA256: String(repeating: "4", count: 64),
-            fileByteCount: 8192,
-            format: .azw3
-        )
-        let record = BookRecord(
-            fingerprintKey: fp.canonicalKey,
-            title: "AZW3 seekable",
-            author: nil,
-            coverImagePath: nil,
-            fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
-            detectedEncoding: nil,
-            addedAt: Date()
-        )
-        _ = try await persistence.insertBook(record)
-
-        let cfi = "epubcfi(/6/12!/4/3)"
-        let openExp = expectation(description: "open notification posted")
-        let navExp = expectation(description: "navigate posted")
-        nonisolated(unsafe) var navLocator: Locator?
-        let openToken = NotificationCenter.default.addObserver(
-            forName: .debugBridgeOpenBook, object: nil, queue: .main
-        ) { _ in openExp.fulfill() }
-        let navToken = NotificationCenter.default.addObserver(
-            forName: .readerNavigateToLocator, object: nil, queue: .main
-        ) { notification in
-            navLocator = notification.object as? Locator
-            navExp.fulfill()
-        }
-        defer {
-            NotificationCenter.default.removeObserver(openToken)
-            NotificationCenter.default.removeObserver(navToken)
-        }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        let openTask = Task { try await context.open(bookId: fp.canonicalKey, position: cfi) }
-        await fulfillment(of: [openExp], timeout: 3.0)
-        // Register a probe so awaitReader resolves (nil settleStrategy → 100ms).
-        DebugReaderRegistry.shared.register(
-            DebugReaderProbeAdapter(fingerprintKey: fp.canonicalKey, format: "azw3")
-        )
-        await fulfillment(of: [navExp], timeout: 3.0)
-        try await openTask.value
-
-        XCTAssertEqual(navLocator?.cfi, cfi, "AZW3 seek must carry the CFI to Foliate")
-    }
-
     /// Bug #257 (Codex audit round 1 Medium): a VALID EPUB CFI position must
     /// fail loudly with `seekUnsupportedForFormat` rather than open the book at
     /// offset 0 and silently drop the seek — the EPUB navigate handler resolves
@@ -1737,38 +1600,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
                      "EPUB probe with registered WebView must succeed without an error key")
         XCTAssertEqual(json?["fingerprintKey"] as? String, "epub:efgh:2048")
         XCTAssertEqual(json?["format"] as? String, "epub")
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    /// Bug #250 / GH #1084: AZW3 / MOBI books render via Foliate; the
-    /// WebView is stored under a different registry slot
-    /// (`activeFoliateWebView*`). settle's WebView-registration check must
-    /// route by format — an AZW3 probe without a Foliate WebView gets the
-    /// same "webview not registered" error, never an EPUB false-positive.
-    @MainActor
-    func test_settle_onAZW3Probe_withoutRegisteredFoliateWebView_writesWebViewNotRegisteredError() async throws {
-        DebugReaderRegistry.shared.reset()
-        let probe = SettleOKProbe(fingerprintKey: "azw3:ijkl:512", format: "azw3")
-        DebugReaderRegistry.shared.register(probe)
-        defer { DebugReaderRegistry.shared.unregister(probe) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence, importer: importer, userDefaults: defaults
-        )
-        let token = "azw3-no-wv-\(UUID().uuidString)"
-        try await context.settleWithTimeout(
-            token: token, timeoutSeconds: 0.5, webViewWaitSeconds: 0.2
-        )
-
-        let url = try RealDebugBridgeContext.snapshotsDirectory()
-            .appendingPathComponent("ready-\(token).json")
-        let json = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: url)
-        ) as? [String: Any]
-        XCTAssertEqual(json?["error"] as? String, "webview not registered",
-                       "AZW3 probe without a registered Foliate WebView must surface webview-not-registered")
-        XCTAssertEqual(json?["fingerprintKey"] as? String, "azw3:ijkl:512")
-        XCTAssertEqual(json?["format"] as? String, "azw3")
         try? FileManager.default.removeItem(at: url)
     }
 

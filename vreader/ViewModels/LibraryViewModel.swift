@@ -58,6 +58,13 @@ final class LibraryViewModel {
     /// Error message from the last failed operation, if any.
     private(set) var errorMessage: String?
 
+    /// Success notice from the last import (a Kindle file sent to Shpindex).
+    private(set) var noticeMessage: String?
+
+    /// Sends a Kindle file to Shpindex and returns the notice to show. Nil
+    /// leaves the file to the importer, which refuses it.
+    @ObservationIgnored var importKindle: ((URL) async throws -> String)?
+
     /// Whether the library is empty.
     var isEmpty: Bool { books.isEmpty }
 
@@ -214,10 +221,15 @@ final class LibraryViewModel {
         }
 
         var firstError: (any Error)?
+        var notice: String?
 
         for url in urls {
             do {
-                _ = try await importer.importFile(at: url, source: .filesApp)
+                if let importKindle, BookFormat.isKindleExtension(url.pathExtension) {
+                    notice = try await importKindle(url)
+                } else {
+                    _ = try await importer.importFile(at: url, source: .filesApp)
+                }
             } catch is CancellationError {
                 // Don't surface cancellation as user-facing error
                 continue
@@ -231,8 +243,15 @@ final class LibraryViewModel {
         await loadBooks()
 
         if let error = firstError {
-            errorMessage = ErrorMessageAuditor.sanitize(error)
+            // One alert at a time: a failure also reports any file that was sent.
+            errorMessage = [ErrorMessageAuditor.sanitize(error), notice].compactMap { $0 }.joined(separator: "\n\n")
+        } else {
+            noticeMessage = notice
         }
+    }
+
+    func clearNotice() {
+        noticeMessage = nil
     }
 
     /// Toggles between grid and list view modes.

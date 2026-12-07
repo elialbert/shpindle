@@ -13,9 +13,8 @@
 // legacy `TXTBridgeShared.buildReaderEditMenu` `UIMenu` still drives
 // long-press in all bridges. WI-7c2..7c5 land the per-bridge swap.
 //
-// **Why parse + post helpers in a small enum**: mirrors the
-// `FoliateSelectionDispatcher` / `FoliateMessageParser` pattern so
-// bridges have a single typed entry point
+// **Why parse + post helpers in a small enum**: bridges have a single
+// typed entry point
 // (`post(selection:on:requestToken:)`) and observers have a single
 // typed read point (`payload(from:)`). Keeps the wire format local
 // to the presenter and trivially unit-testable without SwiftUI /

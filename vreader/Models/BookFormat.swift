@@ -23,11 +23,9 @@ enum BookFormat: String, Codable, Hashable, Sendable, CaseIterable {
         true
     }
 
-    /// Feature #42 Phase 2: whether this format is a Kindle format eligible for
-    /// convert-on-import to EPUB. `.azw3` is the canonical Kindle format (it
-    /// subsumes azw/mobi/prc — see `fileExtensions`).
-    var isKindleConvertible: Bool {
-        self == .azw3
+    /// True for the extensions of Kindle files, which only Shpindex can read (task 0033).
+    static func isKindleExtension(_ ext: String) -> Bool {
+        BookFormat.azw3.fileExtensions.contains(ext.lowercased())
     }
 
     /// Common file extensions for this format.

@@ -118,28 +118,8 @@ struct FormatCapabilities: OptionSet, Sendable, Hashable {
             return caps
 
         case .azw3:
-            // AZW3 / MOBI route through Foliate-js. Feature #57 wired
-            // the production TTS path: `startTTS()` extracts the
-            // whole-book plain text from the live Foliate WKWebView via
-            // the `foliate-host.js` `extractPlainText` helper (a
-            // section-walk over `view.book.sections[].createDocument()`)
-            // and feeds it to the shared AVSpeechSynthesizer pipeline.
-            // `.tts` is therefore back in this set — reversing the
-            // bug #176 / GH #602 cap-gate that hid the speaker button
-            // while the path was unimplemented.
-            //
-            // NOTE: visual TTS sentence-highlight and auto-scroll do
-            // NOT render in the Foliate WKWebView — `TTSHighlightCoordinator`
-            // is TXT/MD-only and is never instantiated for Foliate.
-            // #57 delivers TTS *audio* + pause/resume/stop; a Foliate
-            // TTS-highlight overlay is a separate tracked feature (see
-            // feature #57 §7.1 and the row Notes).
-            var caps: FormatCapabilities = [
-                .textSelection, .highlights, .tts,
-                .nativePagination, .toc, .annotations, .unifiedReflow,
-            ]
-            caps.formUnion(universal)
-            return caps
+            // No on-device Kindle reader (task 0033): nothing to offer.
+            return []
         }
     }
 }

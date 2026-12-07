@@ -13,7 +13,7 @@ struct ReaderContainerViewEngineDispatchTests {
             .txt:  .textNative,
             .md:   .markdownNative,
             .epub: .epubReadium,
-            .azw3: .foliateWeb,
+            .azw3: .unsupportedKindle,
             .pdf:  .pdfKit
         ]
         for format in BookFormat.allCases {

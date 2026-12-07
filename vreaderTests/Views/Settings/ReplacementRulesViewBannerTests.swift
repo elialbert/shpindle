@@ -12,7 +12,7 @@
 //   deleted control ("Switch from the reader's Settings → Reading Mode") and
 //   its "only when reading in Unified mode" premise became stale. The banner
 //   was rewritten to reflect post-#54 reality: rules apply natively in MD;
-//   EPUB / AZW3 / TXT support is pending; PDF is not supported. These
+//   TXT support is pending; PDF is not supported. These
 //   assertions pin the post-#54 truth so a future regression that reintroduces
 //   the "Unified mode" / "Reading Mode" copy fails here.
 //
@@ -65,16 +65,10 @@ struct ReplacementRulesViewBannerTests {
         ))
     }
 
-    @Test func bannerText_namesPendingFormats_AZW3_TXT() {
-        // AZW3 / TXT currently do NOT apply replacement rules — they're the
-        // remaining pending formats after Phase D-1 wired EPUB. The banner's
-        // job is to tell users exactly which formats are pending so they don't
-        // silently configure rules expecting them to take effect today. A copy
-        // change that drops either pending format trips this test.
+    @Test func bannerText_namesPendingFormat_TXT() {
+        // TXT does NOT apply replacement rules yet. The banner must say so, so
+        // users don't configure rules expecting them to take effect today.
         let banner = ReplacementRulesView.nativeModeBannerText
-        #expect(ReplacementRulesViewBannerTests.containsCaseInsensitive(
-            haystack: banner, needle: "AZW3"
-        ))
         #expect(ReplacementRulesViewBannerTests.containsCaseInsensitive(
             haystack: banner, needle: "TXT"
         ))

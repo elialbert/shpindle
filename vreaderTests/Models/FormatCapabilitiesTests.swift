@@ -45,19 +45,19 @@ struct FormatCapabilitiesTests {
         #expect(!caps.contains(.unifiedReflow))
     }
 
-    @Test func only_md_epub_azw3_supportUnifiedReflow_simpleEPUB() {
+    @Test func only_md_epub_supportUnifiedReflow_simpleEPUB() {
         // Bug #158 / GH #468: regression-guard for the post-fix capability
         // gate. After #158 narrowed the `.unifiedReflow` set from
-        // {TXT, MD, simple-EPUB, AZW3} to {MD, simple-EPUB, AZW3}, this
+        // {TXT, MD, simple-EPUB, AZW3} to {MD, simple-EPUB}, this
         // test pins the per-format expectation. Complex EPUB (covered by
         // `capabilities_contextAware_epubComplex_noUnifiedReflow`) and PDF
         // remain excluded — same as before.
         for format in BookFormat.allCases {
             let caps = FormatCapabilities.capabilities(for: format)
             switch format {
-            case .md, .epub, .azw3:
+            case .md, .epub:
                 #expect(caps.contains(.unifiedReflow), "Expected \(format) to support unifiedReflow")
-            case .txt, .pdf:
+            case .txt, .pdf, .azw3:
                 #expect(!caps.contains(.unifiedReflow), "Expected \(format) to NOT support unifiedReflow")
             }
         }
@@ -110,24 +110,9 @@ struct FormatCapabilitiesTests {
         #expect(!caps.contains(.autoPageTurn))
     }
 
-    @Test func azw3_doesNotSupportAutoPageTurn() {
-        // Bug #156 / GH #456: AZW3 / MOBI go through Foliate-js,
-        // which does not currently observe `store.autoPageTurn`.
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(!caps.contains(.autoPageTurn))
-    }
-
-    @Test func azw3_supportsTTS() {
-        // Feature #57: AZW3 / MOBI TTS is wired. The bug #176 / GH #602
-        // cap-gate that removed `.tts` is reversed — the real path
-        // (whole-book plain-text extraction from the Foliate WKWebView
-        // via the `foliate-host.js` `extractPlainText` helper, feeding
-        // the shared AVSpeechSynthesizer pipeline) shipped in feature
-        // #57 WI-1/WI-2. `.tts` re-added so the speaker button shows
-        // and works. Replaces the bug #176 regression guard
-        // `azw3_doesNotSupportTTS()`.
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.tts))
+    @Test func azw3_hasNoCapabilities() {
+        // No Kindle reader (task 0033).
+        #expect(FormatCapabilities.capabilities(for: .azw3).isEmpty)
     }
 
     @Test func txt_doesNotSupportAutoPageTurn() {
@@ -160,15 +145,15 @@ struct FormatCapabilitiesTests {
 
     // MARK: - Universal Capabilities
 
-    @Test func allFormats_supportSearch() {
-        for format in BookFormat.allCases {
+    @Test func allReadableFormats_supportSearch() {
+        for format in BookFormat.allCases where format != .azw3 {
             let caps = FormatCapabilities.capabilities(for: format)
             #expect(caps.contains(.search), "Expected \(format) to support search")
         }
     }
 
-    @Test func allFormats_supportBookmarks() {
-        for format in BookFormat.allCases {
+    @Test func allReadableFormats_supportBookmarks() {
+        for format in BookFormat.allCases where format != .azw3 {
             let caps = FormatCapabilities.capabilities(for: format)
             #expect(caps.contains(.bookmarks), "Expected \(format) to support bookmarks")
         }

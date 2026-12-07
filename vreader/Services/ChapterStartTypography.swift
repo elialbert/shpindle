@@ -25,7 +25,7 @@
 //
 // @coordinates-with: TXTAttributedStringBuilder.swift (TXT drop-cap +
 //   heading restyle), MDChapterStartDecorator.swift (MD), ReaderThemeV2+
-//   EPUBCSS.swift (EPUB CSS), FoliateStyleMapper.swift (AZW3/MOBI CSS).
+//   EPUBCSS.swift (EPUB CSS).
 
 import Foundation
 #if canImport(UIKit)

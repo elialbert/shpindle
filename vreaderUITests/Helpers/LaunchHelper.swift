@@ -39,22 +39,6 @@ enum TestSeedState {
     /// verification tests. Bug #214 / GH #834: the `.books` EPUB fixtures
     /// are metadata-only (no backing file) and never open.
     case epubFixture
-    /// Single real, openable AZW3 book (`mini-azw3.azw3`) — for Foliate
-    /// reader verification tests (AZW3/MOBI). Bug #233 / GH #964: there was
-    /// no `TestSeedState` that opens a Foliate-rendered book from the
-    /// standard `launchApp(seed:)` path, which blocked CU-free verification
-    /// of feature #57 (AZW3/MOBI TTS pause/resume).
-    ///
-    /// `TestSeedState` is a single enum value, so a launch picks exactly
-    /// one seed. The underlying app-side seed flags are independent
-    /// booleans resolved by `else if` precedence in `VReaderApp`; if a test
-    /// bypasses this enum and passes both `--seed-epub-fixture` and
-    /// `--seed-azw3-fixture` via `extraLaunchArguments`, EPUB wins (it is
-    /// checked first). Use this enum case to seed AZW3 unambiguously.
-    case azw3Fixture
-    /// Bug #325: the synthetic divider-structured AZW3, seeded native-to-Foliate
-    /// for the windowed-scroll repro.
-    case dividerAZW3
     /// Bug #1561 / Feature #85: the synthetic `multi-chapter-epub` (4 viewport-tall
     /// chapters), seeded as a real openable EPUB so an XCUITest can drive a REAL
     /// cross-chapter scroll in the legacy #71 continuous-stitch path.
@@ -75,8 +59,6 @@ enum TestSeedState {
         case .mdMultiPage: return "--seed-md-multi-page"
         case .twoBooks: return "--seed-two-books"
         case .epubFixture: return "--seed-epub-fixture"
-        case .azw3Fixture: return "--seed-azw3-fixture"
-        case .dividerAZW3: return "--seed-divider-azw3"
         case .multiChapterEPUB: return "--seed-multi-chapter-epub"
         case .keepExisting: return "--uitesting-no-seed"
         case .corruptDB: return "--seed-corrupt-db"

@@ -66,8 +66,7 @@ struct ReaderThemeV2EPUBCSSCalibrationTests {
     /// (`section`/`article`/`aside`/`main`/`header`/`footer`/`figure`) and the
     /// legacy `<font>` element — CJK EPUBs commonly wrap prose in such a
     /// container carrying its own em/% size, which compounds past the 16px base
-    /// otherwise. Mirrors the FIXED Foliate #261 widening
-    /// (`FoliateStyleMapper`).
+    /// otherwise.
     @Test func bug294CJKWrapperElementsFlattened() {
         let css = ReaderThemeV2.paper.epubOverrideCSS(fontSize: 16)
         // Assert the exact widened selector tail so a bare substring like

@@ -46,17 +46,6 @@ final class DebugBridgeTests: XCTestCase {
     }
 
     @MainActor
-    func test_handle_seekURL_callsSeekFractionHandler() async {
-        // Bug #267: seek?fraction routes to the seekFraction handler.
-        let context = RecordingDebugBridgeContext()
-        let bridge = DebugBridge(context: context)
-
-        await bridge.handle(URL(string: "vreader-debug://seek?fraction=0.5")!)
-
-        XCTAssertEqual(context.calls, [.seekFraction(fraction: 0.5)])
-    }
-
-    @MainActor
     func test_handle_scrollSheetURL_callsScrollSheetHandler() async {
         // Bug #271: scroll-sheet?to routes to the scrollSheet handler.
         let context = RecordingDebugBridgeContext()
@@ -351,9 +340,6 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
     func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws {
         await record("seed-sessions:\(bookFingerprintKey):\(secondsPerSession)")
     }
-    func seekFraction(fraction: Double) async throws {
-        await record("seek:\(fraction)")
-    }
     func scrollSheet(target: DebugCommand.ScrollTarget) async throws {
         await record("scroll-sheet:\(target.rawValue)")
     }
@@ -393,7 +379,6 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
         case highlight(startUTF16: Int, endUTF16: Int, color: String?)
         case present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?)
         case seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int)
-        case seekFraction(fraction: Double)
         case scrollSheet(target: DebugCommand.ScrollTarget)
         case navigate(spineIndex: Int, fraction: Double?)
         case locate(highlightIndex: Int)
@@ -433,9 +418,6 @@ final class RecordingDebugBridgeContext: DebugBridgeContext {
     }
     func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws {
         calls.append(.seedReadingSessions(bookFingerprintKey: bookFingerprintKey, secondsPerSession: secondsPerSession))
-    }
-    func seekFraction(fraction: Double) async throws {
-        calls.append(.seekFraction(fraction: fraction))
     }
     func scrollSheet(target: DebugCommand.ScrollTarget) async throws {
         calls.append(.scrollSheet(target: target))

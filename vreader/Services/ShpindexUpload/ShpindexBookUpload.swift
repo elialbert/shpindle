@@ -1,4 +1,4 @@
-// Purpose: Uploads one local EPUB with the resumable protocol of
+// Purpose: Uploads one local book (EPUB, or Kindle for server conversion) with the resumable protocol of
 // sync-protocol.md §10.2 (POST /v1/uploads, HEAD, chunked PATCH). Reads the
 // file one bounded chunk at a time, so memory never holds the whole book.
 //
@@ -34,6 +34,9 @@ struct ShpindexBookUpload {
 
     let send: Send
     var maxChunkSize = Self.maxChunkSize
+    /// True for Kindle input: the server answers with its converted EPUB (§10.1),
+    /// whose fingerprint is not the uploaded file's.
+    var serverConverts = false
 
     private struct Created: Decodable {
         let id: String
@@ -197,7 +200,8 @@ struct ShpindexBookUpload {
     }
 
     private func verified(_ book: ShpindexLibraryBook, _ fingerprint: DocumentFingerprint) throws -> ShpindexLibraryBook {
-        guard book.file.validatedFingerprint?.canonicalKey == fingerprint.canonicalKey else {
+        guard let answered = book.file.validatedFingerprint,
+              serverConverts || answered.canonicalKey == fingerprint.canonicalKey else {
             throw ShpindexUploadError.invalidResponse
         }
         return book

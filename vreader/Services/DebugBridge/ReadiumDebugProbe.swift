@@ -63,7 +63,7 @@ extension DebugReaderRegistry {
     /// `expectedReaderToken` is set and the incoming token doesn't match — the
     /// call is a stale callback from an outgoing reader and must not clobber
     /// the current reader's binding (bug #142 race). Mirrors
-    /// `setActiveEPUBWebView` / `setActiveFoliateWebView`.
+    /// `setActiveEPUBWebView`.
     func setActiveReadiumNavigator(
         _ navigator: ReadiumNavigatorEvaluating,
         for fingerprintKey: String,
@@ -82,7 +82,7 @@ extension DebugReaderRegistry {
     /// to match, or when the registered navigator was deallocated. The token
     /// distinguishes a freshly-mounted reader from any leftover binding from a
     /// same-key but earlier reader instance (bug #142 race). Mirrors
-    /// `epubWebView(for:token:)` / `foliateWebView(for:token:)`.
+    /// `epubWebView(for:token:)`.
     func readiumNavigator(
         for fingerprintKey: String,
         token: UUID

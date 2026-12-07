@@ -31,8 +31,7 @@ struct HighlightActionCardViewTests {
     }
 
     /// A legacy / unknown stored value (older hex, empty, a future custom
-    /// color) falls back to yellow — mirroring `HighlightPaintColor` /
-    /// `FoliateHighlightRenderer.foliateColor`.
+    /// color) falls back to yellow — mirroring `HighlightPaintColor`.
     @Test(arguments: ["#ff00ff", "", "purple", "orange", "  ", "YELLOW"])
     func swatch_unknownStoredValue_fallsBackToYellow(_ stored: String) {
         // "YELLOW" is also unknown — `NamedHighlightColor.from` is

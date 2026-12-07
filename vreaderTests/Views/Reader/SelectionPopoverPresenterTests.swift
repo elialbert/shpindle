@@ -17,9 +17,8 @@
 // posts a bare `TextSelectionInfo` decodes as a tokenless payload.
 //
 // **Why a parse helper on the modifier's enum and not free-floating
-// on `Notification`**: keeps the contract local to the presenter,
-// mirroring `FoliateSelectionDispatcher.notificationUserInfo` /
-// `FoliateMessageParser.parseSelection`. Bridges post via the
+// on `Notification`**: keeps the contract local to the presenter.
+// Bridges post via the
 // helper's `post(selection:on:requestToken:)`; tests read it back
 // via `payload(from:)`.
 
@@ -183,8 +182,7 @@ struct SelectionPopoverPresenterTests {
 
     @Test("post(selection:on:) with empty text still emits — caller decides downstream filtering")
     func emptyTextPosts() throws {
-        // Mirrors `FoliateSelectionDispatcher.emptyTextRoutes` —
-        // the post helper is pure pipe-through. Filtering empty
+        // The post helper is pure pipe-through. Filtering empty
         // selections is the bridge's job (and the parser's, where
         // applicable). Catching it here would silently swallow a
         // contract violation that should surface in development.

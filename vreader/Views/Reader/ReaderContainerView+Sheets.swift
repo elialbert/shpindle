@@ -35,28 +35,21 @@ extension ReaderContainerView {
             return
         }
 
-        switch TTSTextSource.source(for: resolvedBookFormat) {
-        case .foliateExtraction:
-            // Feature #57: AZW3/MOBI text comes from the Foliate
-            // WKWebView, not from the file.
-            startAZW3TTS()
-        case .fileLoad:
-            Task {
-                let format = book.format.lowercased()
-                var text = await contentCache.getText(for: resolvedFileURL, format: format)
-                if text == nil {
-                    text = await ReaderTTSTextLoader.loadText(fileURL: resolvedFileURL, format: format)
-                }
-                if let text, !text.isEmpty {
-                    ttsLoadedText = text
-                    speakLoadedText()
-                }
+        Task {
+            let format = book.format.lowercased()
+            var text = await contentCache.getText(for: resolvedFileURL, format: format)
+            if text == nil {
+                text = await ReaderTTSTextLoader.loadText(fileURL: resolvedFileURL, format: format)
+            }
+            if let text, !text.isEmpty {
+                ttsLoadedText = text
+                speakLoadedText()
             }
         }
     }
 
     /// Feature #57: speak `ttsLoadedText` from the current position.
-    /// Every text-ready path (cached, file-load, AZW3 extraction) starts
+    /// Every text-ready path (cached, file-load) starts
     /// speech through this one helper.
     @MainActor
     private func speakLoadedText() {
@@ -64,39 +57,6 @@ extension ReaderContainerView {
         let offset = currentLocator?.charOffsetUTF16 ?? 0
         withAnimation(.easeInOut(duration: 0.2)) {
             ttsService.startSpeaking(text: text, fromOffset: offset)
-        }
-    }
-
-    /// Feature #57 (round-2 Finding 1): AZW3/MOBI TTS start with an
-    /// explicit in-flight extraction gate, so a rapid second speaker tap
-    /// does not spawn a duplicate whole-book walk or duplicate speech.
-    /// The host holds the extraction `Task` in `@State azw3ExtractionTask`.
-    @MainActor
-    private func startAZW3TTS() {
-        let inFlight = azw3ExtractionTask != nil
-        guard TTSTextSource.shouldStartExtraction(
-            extractionInFlight: inFlight,
-            cachedText: ttsLoadedText
-        ) else { return }
-
-        // `extractPlainText()` carries its own 12 s timeout, so this Task
-        // always completes and the gate always clears.
-        let task = Task { @MainActor () -> String? in
-            await foliateCoordinatorBox.coordinator?.extractPlainText()
-        }
-        azw3ExtractionTask = task
-
-        Task { @MainActor in
-            let text = await task.value
-            // Reader dismissed while the walk ran → `.onDisappear`
-            // cancelled `task`; suppress late speech.
-            guard !task.isCancelled else { return }
-            azw3ExtractionTask = nil
-            guard ttsService.state == .idle else { return }
-            guard ttsLoadedText == nil else { return }
-            guard let text, !text.isEmpty else { return }
-            ttsLoadedText = text
-            speakLoadedText()
         }
     }
 

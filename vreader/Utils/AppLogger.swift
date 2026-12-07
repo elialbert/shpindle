@@ -16,7 +16,6 @@ enum AppLogger {
     static let epub = Logger(subsystem: "com.vreader.app", category: "epub")
     static let txt = Logger(subsystem: "com.vreader.app", category: "txt")
     static let pdf = Logger(subsystem: "com.vreader.app", category: "pdf")
-    static let foliate = Logger(subsystem: "com.vreader.app", category: "foliate")
     static let search = Logger(subsystem: "com.vreader.app", category: "search")
     static let importer = Logger(subsystem: "com.vreader.app", category: "importer")
     static let persistence = Logger(subsystem: "com.vreader.app", category: "persistence")

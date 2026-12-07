@@ -10,11 +10,11 @@
 // runs JS on the currently-visible spine HTML. So the probe stores a weak
 // reference to a `ReadiumNavigatorEvaluating` seam (which `EPUBNavigatorViewController`
 // conforms to in WI-5) and exposes the same keyed + per-reader-token guarding
-// as the EPUB/Foliate webview slots (bug #126 / #142). Settle reuses the
+// as the EPUB webview slot (bug #126 / #142). Settle reuses the
 // existing `markReaderSettled` / `awaitReaderSettled` machinery — WI-5's host
 // signals settle from Readium's `navigator(_:locationDidChange:)` delegate.
 //
-// Mirrors DebugReaderRegistryTests (EPUB/Foliate slots) + the settle suites.
+// Mirrors DebugReaderRegistryTests (EPUB slot) + the settle suites.
 // DEBUG-only — the registry and its probe machinery are #if DEBUG.
 
 #if DEBUG
@@ -122,15 +122,14 @@ final class ReadiumDebugProbeTests: XCTestCase {
         XCTAssertNil(DebugReaderRegistry.shared.rawActiveReadiumNavigatorKeyForTests)
     }
 
-    func test_readiumBinding_isIndependentOfEPUBAndFoliateSlots() {
-        // Setting the Readium slot must not disturb the EPUB/Foliate slots
-        // and vice-versa — three independent reader-engine slots.
+    func test_readiumBinding_isIndependentOfEPUBSlot() {
+        // Setting the Readium slot must not disturb the EPUB slot
+        // and vice-versa — two independent reader-engine slots.
         let nav = FakeReadiumNavigator()
         DebugReaderRegistry.shared.setActiveReadiumNavigator(nav, for: "k1", token: testToken)
         XCTAssertTrue(DebugReaderRegistry.shared.readiumNavigator(for: "k1", token: testToken) === nav)
         #if canImport(WebKit)
         XCTAssertNil(DebugReaderRegistry.shared.epubWebView(for: "k1", token: testToken))
-        XCTAssertNil(DebugReaderRegistry.shared.foliateWebView(for: "k1", token: testToken))
         #endif
     }
 
@@ -166,7 +165,7 @@ final class ReadiumDebugProbeTests: XCTestCase {
     //
     // WI-5's host signals settle from Readium's navigator(_:locationDidChange:)
     // delegate. The probe path reuses the existing keyed+token settle machinery,
-    // so a Readium key participates exactly like an EPUB/Foliate key.
+    // so a Readium key participates exactly like an EPUB key.
 
     func test_readiumSettle_markThenAwait_resolvesForMatchingKeyToken() async throws {
         let key = "epub:readium:1024"
@@ -192,7 +191,7 @@ final class ReadiumDebugProbeTests: XCTestCase {
     // MARK: - Bug #277: Stage-2 WebView gate accepts the Readium navigator slot
     //
     // The settle Stage-2 gate (`awaitWebViewRegistered(for:format:)`, bug #250)
-    // only knew the legacy EPUB/Foliate WebView slots. A Readium-rendered EPUB
+    // only knew the legacy EPUB WebView slots. A Readium-rendered EPUB
     // fills the `activeReadiumNavigator` slot instead — so settle always wrote
     // `error=webview not registered` even though the reader rendered. The fix
     // teaches the gate to accept EITHER slot for `.epub`, under the same
