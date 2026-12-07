@@ -1,7 +1,7 @@
 ---
 id: 0044
 title: Selection menu gets out of the way while dragging; add Copy
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0044-selection-menu
 ---
