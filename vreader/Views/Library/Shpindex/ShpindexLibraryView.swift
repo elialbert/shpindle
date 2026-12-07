@@ -10,8 +10,10 @@ struct ShpindexLibraryView: View {
         NavigationStack {
             content
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { dismiss() }
+                    if model.selection == nil {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { dismiss() }
+                        }
                     }
                 }
         }
@@ -40,6 +42,7 @@ struct ShpindexLibraryView: View {
     private var library: some View {
         List {
             downloadsSection
+            failedSection
             Section {
                 ForEach(model.books) { book in
                     bookRow(book)
@@ -50,7 +53,20 @@ struct ShpindexLibraryView: View {
         .navigationTitle("Shpindex")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.browse.search, prompt: "Title, author, or series")
+        .keepingToolbarWhileSearching()
+        .safeAreaInset(edge: .bottom) {
+            if model.selection != nil { selectionBar }
+        }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if model.selection == nil {
+                    Button("Select") { model.beginSelection() }
+                        .accessibilityIdentifier("shpindexSelectButton")
+                } else {
+                    Button("Cancel") { model.endSelection() }
+                        .accessibilityIdentifier("shpindexSelectCancelButton")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Picker("Sort", selection: $model.browse.sort) {
@@ -93,27 +109,51 @@ struct ShpindexLibraryView: View {
         }
     }
 
+    private var selectionBar: some View {
+        VStack(spacing: 6) {
+            if let notice = model.selectionNotice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                if model.isSelectingAll {
+                    ProgressView()
+                } else if model.allResultsSelected {
+                    Button("Deselect All") { model.deselectResults() }
+                        .accessibilityIdentifier("shpindexSelectAllButton")
+                } else {
+                    Button("Select All") { Task { await model.selectAllResults() } }
+                        .disabled(!model.hasLoaded)
+                        .accessibilityIdentifier("shpindexSelectAllButton")
+                }
+                Spacer()
+                let count = model.selectedBooks.count
+                Button("Download \(count)") { model.downloadSelected() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(count == 0 || model.isSelectingAll)
+                    .accessibilityIdentifier("shpindexDownloadSelectedButton")
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private var pendingDownloads: [ShpindexLibraryModel.Download] {
+        model.downloads.filter { model.isDownloading($0.id) }
+    }
+
+    private var failedDownloads: [ShpindexLibraryModel.Download] {
+        model.downloads.filter { !model.isDownloading($0.id) }
+    }
+
     @ViewBuilder
     private var downloadsSection: some View {
-        if !model.downloads.isEmpty {
+        if !pendingDownloads.isEmpty {
             Section("Downloads") {
-                ForEach(model.downloads) { download in
+                ForEach(pendingDownloads) { download in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(download.book.title)
-                        switch download.state {
-                        case .queued:
-                            Text("Queued").foregroundStyle(.secondary)
-                        case .active(let fraction):
-                            ProgressView(value: fraction) {
-                                Text("Downloading")
-                            } currentValueLabel: {
-                                Text(fraction, format: .percent.precision(.fractionLength(0)))
-                            }
-                        case .failed(let message):
-                            Text(message).foregroundStyle(.secondary)
-                            Button("Retry") { model.retry(download) }
-                                .buttonStyle(.borderless)
-                        }
+                        downloadStatus(download.state)
                         Button("Cancel", role: .cancel) { model.cancel(download.id) }
                             .buttonStyle(.borderless)
                     }
@@ -122,9 +162,63 @@ struct ShpindexLibraryView: View {
         }
     }
 
+    @ViewBuilder
+    private var failedSection: some View {
+        if !failedDownloads.isEmpty {
+            Section("Failed") {
+                ForEach(failedDownloads) { download in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(download.book.title)
+                        downloadStatus(download.state)
+                        HStack(spacing: 20) {
+                            Button("Retry") { model.retry(download) }
+                            Button("Cancel", role: .cancel) { model.cancel(download.id) }
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                if failedDownloads.count > 1 {
+                    Button("Retry All (\(failedDownloads.count))") { model.retryFailed() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func downloadStatus(_ state: ShpindexLibraryModel.Download.State) -> some View {
+        switch state {
+        case .queued:
+            Text("Queued").foregroundStyle(.secondary)
+        case .active(let fraction):
+            ProgressView(value: fraction) {
+                Text("Downloading")
+            } currentValueLabel: {
+                Text(fraction, format: .percent.precision(.fractionLength(0)))
+            }
+        case .failed(let message):
+            Text(message).foregroundStyle(.secondary)
+        }
+    }
+
     private func bookRow(_ book: ShpindexLibraryBook) -> some View {
-        Button { Task { await model.select(book) } } label: {
+        let isSelecting = model.selection != nil
+        let isSelectable = model.isSelectable(book)
+        let isSelected = model.isSelected(book)
+        let download = model.downloads.first { $0.id == book.id }
+        return Button {
+            if isSelecting {
+                model.toggleSelection(book)
+            } else {
+                Task { await model.select(book) }
+            }
+        } label: {
             HStack(spacing: 12) {
+                if isSelecting {
+                    Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                        .font(.title3)
+                        .foregroundStyle(isSelectable ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+                        .accessibilityHidden(true)
+                }
                 ShpindexCoverView(book: book, client: model.client)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(book.title).foregroundStyle(.primary)
@@ -136,11 +230,16 @@ struct ShpindexLibraryView: View {
                         Label("On this phone", systemImage: "checkmark.circle")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    } else if let download {
+                        downloadStatus(download.state)
+                            .font(.caption)
                     }
                 }
             }
         }
-        .disabled(model.downloads.contains { $0.id == book.id })
+        .disabled(isSelecting ? !isSelectable : download != nil)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("shpindexBookRow-\(book.bookID)")
     }
 }
 
@@ -171,6 +270,19 @@ private struct ShpindexCoverView: View {
             } catch {
                 if !Task.isCancelled { Self.logger.debug("Could not refresh a Shpindex cover") }
             }
+        }
+    }
+}
+
+private extension View {
+    /// An active search hides the navigation bar by default, which would put
+    /// "Select" out of reach exactly when the results are narrowed.
+    @ViewBuilder
+    func keepingToolbarWhileSearching() -> some View {
+        if #available(iOS 17.1, *) {
+            searchPresentationToolbarBehavior(.avoidHidingContent)
+        } else {
+            self
         }
     }
 }

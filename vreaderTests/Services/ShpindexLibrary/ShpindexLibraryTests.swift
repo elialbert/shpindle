@@ -355,7 +355,7 @@ struct ShpindexLibraryTests {
         await model.select(book)
         await model.select(book)
         #expect(model.downloads.count == 1)
-        await model.worker?.value
+        await model.waitForDownloads()
         guard case .failed = model.downloads.first?.state else {
             Issue.record("expected an inline failure")
             return
@@ -383,7 +383,7 @@ struct ShpindexLibraryTests {
         model.isVisible = true
 
         await model.select(book)
-        await model.worker?.value
+        await model.waitForDownloads()
 
         #expect(model.downloads.isEmpty)
         #expect(refreshes == 1)
@@ -435,6 +435,168 @@ struct ShpindexLibraryTests {
         let remaining = try await store.fetchAllLibraryBooks()
         #expect(book.localCopy(in: remaining) == nil)
         #expect(try await store.fetchSyncedBooks().first?.bookId == book.bookID)
+    }
+
+    @Test func selectAllCoversEveryPageOfTheCurrentSearchExceptBooksOnThePhone() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let owned = Shelf(1), second = Shelf(2), third = Shelf(3), other = Shelf(4)
+        defer { Shelf.remove([owned]) }
+        let store = try await fixture.store(holding: owned.fingerprint)
+        try owned.writeToSandbox()
+        fixture.transport.library = { request in
+            let query = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems
+            func value(_ name: String) -> String? { query?.first { $0.name == name }?.value }
+            if value("q") == "other" { return Shelf.page([other]) }
+            if value("page_token") == "next" { return Shelf.page([third]) }
+            return Shelf.page([owned, second], next: "next")
+        }
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+        await model.reload(model.browse)
+        model.beginSelection()
+
+        model.toggleSelection(try owned.book())
+        #expect(model.selectedBooks.isEmpty)
+        #expect(!model.isSelectable(try owned.book()))
+        #expect(!model.allResultsSelected)
+
+        await model.selectAllResults()
+        #expect(model.selectedBooks.map(\.id) == [second.id, third.id])
+        #expect(model.allResultsSelected)
+        #expect(model.selectionNotice == nil)
+
+        // A new search: "Select All" and "Deselect All" act on its results only.
+        model.browse.search = "other"
+        await model.reload(model.browse)
+        #expect(!model.allResultsSelected)
+        await model.selectAllResults()
+        #expect(model.selectedBooks.map(\.id) == [second.id, third.id, other.id])
+        model.deselectResults()
+        #expect(model.selectedBooks.map(\.id) == [second.id, third.id])
+        model.toggleSelection(try other.book())
+        model.toggleSelection(try other.book())
+        #expect(model.selectedBooks.map(\.id) == [second.id, third.id])
+
+        model.endSelection()
+        model.beginSelection()
+        #expect(model.selectedBooks.isEmpty)
+        model.toggleSelection(try other.book())
+        model.close()
+        #expect(model.selection == nil)
+    }
+
+    @Test func selectAllIsBoundedAndSaysSo() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let store = try await fixture.store(holding: nil)
+        var pages = 0
+        // A server that never stops paging.
+        fixture.transport.library = { _ in
+            pages += 1
+            return Shelf.page([Shelf(pages)], next: "page-\(pages)")
+        }
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+        await model.reload(model.browse)
+        model.beginSelection()
+
+        await model.selectAllResults()
+
+        #expect(pages == 21)
+        #expect(model.selectedBooks.count == 21)
+        #expect(model.selectionNotice != nil)
+        #expect(!model.allResultsSelected)
+    }
+
+    @Test func batchRunsThreeAtATimeAndAFailureDoesNotStopTheRest() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let shelf = (1...7).map { Shelf($0) }
+        let broken = shelf[1]
+        defer { Shelf.remove(shelf) }
+        let store = try await fixture.store(holding: nil)
+        fixture.transport.library = { _ in Shelf.page(shelf) }
+        var running = 0, peak = 0, held = true, offline = true
+        fixture.transport.stream = { request, receive in
+            running += 1
+            peak = max(peak, running)
+            defer { running -= 1 }
+            while held { try await Task.sleep(for: .milliseconds(5)) }
+            let item = try #require(shelf.first { request.url.path.contains($0.bookID) })
+            if offline, item.id == broken.id { throw URLError(.networkConnectionLost) }
+            try await item.send(to: receive)
+        }
+        var refreshes = 0
+        let model = ShpindexLibraryModel(
+            client: fixture.client, store: store, importer: StubImporter(store: store),
+            onImported: { refreshes += 1 }
+        )
+        model.isVisible = true
+        await model.reload(model.browse)
+        model.beginSelection()
+        await model.selectAllResults()
+
+        model.downloadSelected()
+        #expect(model.selection == nil)
+        #expect(model.downloads.count == 7)
+        while running < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(running == 3)
+        #expect(!model.isSelectable(try shelf[6].book()))
+        // Leaving the screen does not stop the queue.
+        model.close()
+        model.isVisible = true
+        held = false
+        await model.waitForDownloads()
+
+        #expect(peak == 3)
+        #expect(refreshes == 6)
+        #expect(model.downloads.map(\.id) == [broken.id])
+        guard case .failed = model.downloads.first?.state else {
+            Issue.record("expected the broken book to be listed as failed")
+            return
+        }
+        #expect(model.isSelectable(try broken.book()))
+        #expect(model.bookToOpen == nil)
+
+        offline = false
+        model.retryFailed()
+        await model.waitForDownloads()
+        #expect(model.downloads.isEmpty)
+        #expect(refreshes == 7)
+        #expect(model.bookToOpen == nil)
+        #expect(try await store.fetchAllLibraryBooks().count == 7)
+    }
+
+    @Test func cancellingARunningDownloadFreesItsSlotAndItCanBeQueuedAgain() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let shelf = (1...4).map { Shelf($0) }
+        defer { Shelf.remove(shelf) }
+        let store = try await fixture.store(holding: nil)
+        fixture.transport.library = { _ in Shelf.page(shelf) }
+        var started: [String] = []
+        var held = true
+        fixture.transport.stream = { request, receive in
+            let item = try #require(shelf.first { request.url.path.contains($0.bookID) })
+            started.append(item.bookID)
+            while held { try await Task.sleep(for: .milliseconds(5)) }
+            try await item.send(to: receive)
+        }
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+        await model.reload(model.browse)
+        model.beginSelection()
+        await model.selectAllResults()
+        model.downloadSelected()
+        while started.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+
+        model.cancel(shelf[0].id)
+        await model.select(try shelf[0].book())
+        while started.count < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        held = false
+        await model.waitForDownloads()
+
+        #expect(model.downloads.isEmpty)
+        #expect(try await store.fetchAllLibraryBooks().count == 4)
     }
 
     private func localItem(key: String) -> LibraryBookItem {
@@ -512,5 +674,51 @@ private struct StubImporter: BookImporting {
             fingerprintKey: fingerprint.canonicalKey, title: titleOverride ?? "Book", author: nil,
             fingerprint: fingerprint, provenance: provenance, detectedEncoding: nil, isDuplicate: false
         )
+    }
+}
+
+/// A tiny server book whose file body is unique to its number.
+private struct Shelf: Sendable {
+    let number: Int
+    init(_ number: Int) { self.number = number }
+
+    var id: UUID { UUID(uuid: (0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, UInt8(number))) }
+    var bookID: String { id.uuidString.lowercased() }
+    var body: Data { Data("book-\(number)".utf8) }
+    var sha: String { SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined() }
+    var key: String { "epub:\(sha):\(body.count)" }
+    var fingerprint: DocumentFingerprint? {
+        .validated(contentSHA256: sha, fileByteCount: Int64(body.count), format: .epub)
+    }
+    var json: String {
+        #"{"id":"\#(bookID)","rev":1,"title":"Book \#(number)","file":{"sha256":"\#(sha)","size":\#(body.count),"fingerprint":"\#(key)"}}"#
+    }
+
+    func book() throws -> ShpindexLibraryBook {
+        try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8))
+    }
+
+    @MainActor
+    func send(to receive: ShpindexStreamReceiver) async throws {
+        try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(sha)\""])))
+        try await receive(.bytes(body))
+    }
+
+    func writeToSandbox() throws {
+        let url = ImportedBookFileURL.resolve(fingerprintKey: key, format: "epub")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try body.write(to: url)
+    }
+
+    static func remove(_ items: [Shelf]) {
+        for item in items {
+            try? FileManager.default.removeItem(at: ImportedBookFileURL.resolve(fingerprintKey: item.key, format: "epub"))
+        }
+    }
+
+    static func page(_ items: [Shelf], next: String? = nil) -> ShpindexHTTPResponse {
+        let token = next.map { "\"\($0)\"" } ?? "null"
+        let body = "{\"items\":[\(items.map(\.json).joined(separator: ","))],\"next_page_token\":\(token)}"
+        return .init(statusCode: 200, body: Data(body.utf8))
     }
 }
