@@ -74,6 +74,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     /// Task 0023: when true, gates off Readium taps, page-turn pans, text selection,
     /// and link navigation so finger drags exclusively draw/erase translucent ink.
     var isDrawModeActive: Bool = false
+    /// Task 0026: ink drawn inside the navigator view so page turns slide it.
+    var inkLayer: InkPageLayerModel?
 
     func makeCoordinator() -> ReadiumReaderCoordinator {
         ReadiumReaderCoordinator(
@@ -126,6 +128,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             navigator.delegate = context.coordinator
             context.coordinator.attach(navigator: navigator)
             context.coordinator.lastFitPreferences = preferences
+            if let inkLayer { context.coordinator.installInkLayer(inkLayer, on: navigator) }
             // WI-8: bind the highlight adapter to the same navigator + the
             // publication's spine hrefs so stored decorations render on the live
             // spine. The spine hrefs let the adapter resolve a LEGACY stored href

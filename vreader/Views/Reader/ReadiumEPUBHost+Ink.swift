@@ -1,5 +1,6 @@
 // Purpose: Readium EPUB host integration for translucent highlighter ink
-// annotations (task 0023): mounts `InkOverlayView` over the page content box,
+// annotations (task 0023): mounts `InkOverlayView` (touch capture; task 0026 moved
+// the ink itself into `InkPageLayerView` inside the navigator) over the page,
 // presents `InkDrawToolbarView` when draw mode is active, tracks current page
 // pagination slices for §6 page resolution, and persists ink via `PersistenceActor`.
 //
@@ -20,20 +21,20 @@ extension ReadiumEPUBHost {
     /// Translucent ink overlay + floating draw toolbar layered inside `ReadiumEPUBHost`.
     @ViewBuilder
     var inkOverlaySection: some View {
-        if case .ready(let publication) = viewModel?.state,
+        if case .ready = viewModel?.state,
            let session = inkSession {
             GeometryReader { proxy in
                 let contentBox = currentInkContentBox(containerSize: proxy.size)
-                let visible = visibleInkForCurrentPage(
-                    session: session,
-                    publication: publication
-                )
+                let visible = inkLayer.visibleInk()
                 ZStack {
+                    // Task 0026: touch capture only. The ink itself, including
+                    // the stroke being drawn, renders in `InkPageLayerView`
+                    // inside the navigator so page turns slide it.
                     InkOverlayView(
                         contentBox: contentBox,
-                        ownRecords: visible.own,
-                        teammateRecords: visible.teammate,
-                        inProgressPoints: session.inProgressPoints,
+                        ownRecords: [],
+                        teammateRecords: [],
+                        inProgressPoints: [],
                         activeColor: session.selectedColor,
                         activeOpacity: session.opacity,
                         activeNormalizedWidth: session.normalizedWidth,
@@ -96,11 +97,10 @@ extension ReadiumEPUBHost {
                 .onChange(of: proxy.size) { _, _ in
                     invalidateRenderedInkPagination()
                 }
+                .onChange(of: contentBox, initial: true) { _, box in inkLayer.contentBox = box }
+                .onChange(of: settingsStore.theme.isDark, initial: true) { _, dark in inkLayer.isDarkTheme = dark }
                 .sheet(isPresented: $showUnanchoredInkSheet) {
-                    let currentVisible = visibleInkForCurrentPage(
-                        session: session,
-                        publication: publication
-                    )
+                    let currentVisible = inkLayer.visibleInk()
                     InkUnanchoredListSheet(
                         records: currentVisible.unanchoredOwn,
                         onDelete: { annotationId in
@@ -147,39 +147,8 @@ extension ReadiumEPUBHost {
     /// changes (rotation, viewport resize, font/typography change) and schedules
     /// a fresh measurement of the active spine WebView.
     func invalidateRenderedInkPagination() {
-        inkRenderedPaginationByHref = [:]
+        inkLayer.invalidateRenderedPagination()
         navCommander.onRefreshInkPagination?()
-    }
-
-    /// Resolves caller & teammate ink annotations visible on the current Readium
-    /// rendered screen page (never treating publication positions as screen pages).
-    func visibleInkForCurrentPage(
-        session: InkDrawingSession,
-        publication: ReadiumShared.Publication
-    ) -> (
-        own: [InkAnnotationRecord],
-        teammate: [TeammateInkAnnotationRecord],
-        unanchoredOwn: [InkAnnotationRecord]
-    ) {
-        guard let currentLocator = lastKnownReadiumLocator else {
-            return ([], [], [])
-        }
-        let currentHref = InkAnchorBuilder.normalizeHref(currentLocator.href.string)
-        let availableHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
-        let resolved = InkRenderedPagePagination.resolveCurrentPageAndSlices(
-            currentHref: currentHref,
-            locatorProgression: currentLocator.locations.progression,
-            locatorPosition: currentLocator.locations.position,
-            renderedMetricsByHref: inkRenderedPaginationByHref,
-            publicationPositionsByHref: inkPublicationPositionsByHref
-        )
-
-        return session.visibleInk(
-            currentHref: currentHref,
-            currentPageIndex: resolved.currentPageIndex,
-            availableHrefs: availableHrefs,
-            pagesByHref: resolved.pagesByHref
-        )
     }
 
     /// Loads caller + teammate ink annotations and seeds publication position metadata
@@ -191,8 +160,12 @@ extension ReadiumEPUBHost {
             coordinator?.localInkDidChange()
         }
         inkSession = session
+        inkLayer.session = session
+        inkLayer.readingOrderHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
         do {
-            try await session.loadAnnotations(
+            // Called at the end of the host's open `.task`, which SwiftUI may
+            // already have cancelled (task 0026 open-time bug).
+            try await session.loadAnnotationsForOpenBook(
                 bookFingerprintKey: fingerprint.canonicalKey,
                 bookId: nil,
                 fileSha256: fingerprint.contentSHA256
@@ -202,7 +175,7 @@ extension ReadiumEPUBHost {
         }
 
         // Capture publication positions as metadata only (for §6 position disambiguation/fallback).
-        // Actual page boundaries come from live rendered WebView metrics in `inkRenderedPaginationByHref`.
+        // Actual page boundaries come from live rendered WebView metrics in `inkLayer`.
         let positionsByOrder = await publication.positionsByReadingOrder()
         if case .success(let groups) = positionsByOrder {
             var map: [String: [InkPublicationPosition]] = [:]
@@ -220,7 +193,7 @@ extension ReadiumEPUBHost {
                     map[href] = items
                 }
             }
-            inkPublicationPositionsByHref = map
+            inkLayer.publicationPositionsByHref = map
         }
         navCommander.onRefreshInkPagination?()
     }
