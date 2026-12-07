@@ -65,7 +65,7 @@ struct ReadiumEPUBLegacyPositionTests {
         _ = try await persistence.insertBook(BookRecord(
             fingerprintKey: fp.canonicalKey, title: "Legacy Position", author: nil,
             coverImagePath: nil, fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil, addedAt: Date()))
         // What the removed engine wrote: OPF-relative href + CFI, no envelope.
         try await persistence.savePosition(

@@ -130,15 +130,12 @@ enum LaunchHelper {
 ///   - reduceMotion: Whether to simulate reduce motion (default: `false`).
 ///   - resetPreferences: Wipe known UserDefaults keys before seeding
 ///     (default: `false`). Bug #152 / GH #426 — opt in for tests
-///     that depend on empty-state UI assertions (OPDS catalogs,
-///     theme, etc.).
+///     that need clean preferences.
 ///   - extraLaunchArguments: Additional launch args appended verbatim
 ///     after the helper-controlled flags. Feature #45 WI-4c — gives
 ///     verification tests an escape hatch for arg combinations the
 ///     standard helper doesn't model (e.g.
-///     `--reader-default-layout=paged` for the auto-page-turn test
-///     that needs to bypass the SwiftUI segmented Picker which doesn't
-///     dispatch tap-to-segment under XCUITest).
+///     `--reader-default-layout=paged` to select the layout before opening the reader).
 /// - Returns: The launched `XCUIApplication` instance.
 @discardableResult
 func vreaderUITests_launchApp(
@@ -309,16 +306,6 @@ func libraryViewModeMenuButton(in app: XCUIApplication) -> XCUIElement {
     return app.buttons.matching(predicate).firstMatch
 }
 
-/// Returns the Collections action inside the open Library More menu.
-@MainActor
-func libraryCollectionsMenuButton(in app: XCUIApplication) -> XCUIElement {
-    let byID = app.buttons[AccessibilityID.collectionsToolbarButton]
-    if byID.waitForExistence(timeout: 2) {
-        return byID
-    }
-    return app.buttons["Collections"]
-}
-
 /// Returns the Import Books action inside the open Library More menu.
 @MainActor
 func libraryImportBooksMenuButton(in app: XCUIApplication) -> XCUIElement {
@@ -378,21 +365,4 @@ func ensureLibraryGridMode(
     } else {
         dismissLibraryMoreMenu(in: app)
     }
-}
-
-/// Opens the Collections sidebar from the Library More menu.
-@MainActor
-func openLibraryCollectionsSidebar(
-    in app: XCUIApplication,
-    file: StaticString = #filePath,
-    line: UInt = #line
-) {
-    openLibraryMoreMenu(in: app, file: file, line: line)
-    let collectionsButton = libraryCollectionsMenuButton(in: app)
-    XCTAssertTrue(
-        collectionsButton.waitForHittable(timeout: 3),
-        "Collections item should be hittable inside More menu",
-        file: file, line: line
-    )
-    collectionsButton.tap()
 }

@@ -109,7 +109,7 @@ struct TOCSheetTests {
         let container = inMemoryContainer()
         let persistence = PersistenceActor(modelContainer: container)
         // A Book row must exist before bookmarks can be added.
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
         // Seed 2 bookmarks through the real persistence boundary.
         _ = try await persistence.addBookmark(

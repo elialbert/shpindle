@@ -137,17 +137,7 @@ struct BookInfoSheetTests {
         #expect(vm.lastRead == nil)
     }
 
-    @Test func displaysReadingTimeWhenNonZero() {
-        let book = LibraryBookItem.stub(totalReadingSeconds: 3600)
-        let vm = BookInfoViewModel(book: book)
-        #expect(vm.readingTime != nil)
-    }
 
-    @Test func readingTimeNilWhenZero() {
-        let book = LibraryBookItem.stub(totalReadingSeconds: 0)
-        let vm = BookInfoViewModel(book: book)
-        #expect(vm.readingTime == nil)
-    }
 
     @Test func handlesVeryLongTitle() {
         let longTitle = String(repeating: "A", count: 300)

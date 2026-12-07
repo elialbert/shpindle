@@ -199,9 +199,6 @@ extension ReadiumEPUBHost {
             // WI-7: make the navigator view + spine WebViews transparent so the
             // ThemeBackgroundView composited behind shows through.
             transparentBackground: shouldRenderTransparentBackground,
-            // Feature #54 Phase D-1: the enabled content-replacement rules for
-            // this book — applied CFI-safely to each spine's text nodes.
-            replacementRules: replacementRules,
             // Bug #340: themed selection wash + accent handles (parity with the
             // legacy engine's ::selection rule and #324's UITextView tint).
             selectionAccentCSS: settingsStore.theme.selectionCSSColors.accent,
@@ -239,40 +236,11 @@ extension ReadiumEPUBHost {
     func openHostTask() async {
         guard viewModel == nil else { return }
         let persistence = PersistenceActor(modelContainer: modelContainer)
-        // Feature #54 Phase D-1: fetch the book's enabled content-replacement
-        // rules (global + book-scoped) before the navigator mounts, so the
-        // representable seeds them onto the coordinator for the first spine.
-        // Same fetcher the native MD path uses (format-neutral despite the name).
-        replacementRules = await MDReplacementRuleFetcher.rules(
-            container: modelContainer, bookKey: fingerprint.canonicalKey
-        )
-        // Bug #345: session lifecycle for the DEFAULT engine — reading-
-        // session rows (stats dashboard) + the ticking session-time label the
-        // bottom chrome shows (parity with TXT/MD/PDF/legacy-EPUB). Position
-        // persistence stays on the VM's own debounced path; the helper's
-        // position service is constructed for API completeness but never
-        // handed a locator.
-        let sessionLifecycle = ReaderLifecycleHelper(
-            bookFingerprint: fingerprint,
-            positionService: ReaderPositionService(
-                bookFingerprintKey: fingerprint.canonicalKey,
-                deviceId: ReaderContainerView.deviceId,
-                persistence: persistence
-            ),
-            sessionTracker: ReadingSessionTracker(
-                clock: SystemClock(),
-                store: SwiftDataSessionStore(modelContainer: modelContainer),
-                deviceId: ReaderContainerView.deviceId
-            ),
-            positionStore: persistence,
-            statsStore: persistence
-        )
         let vm = ReadiumEPUBReaderViewModel(
             fileURL: fileURL,
             fingerprint: fingerprint,
             persistence: persistence,
-            deviceId: ReaderContainerView.deviceId,
-            sessionLifecycle: sessionLifecycle
+            deviceId: ReaderContainerView.deviceId
         )
         viewModel = vm
         // WI-8: build the highlight coordinator over the host-owned adapter so
@@ -351,7 +319,7 @@ extension ReadiumEPUBHost {
                 }
             }
         case .active:
-            viewModel.onForeground()
+            break
         @unknown default:
             break
         }

@@ -62,13 +62,6 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitDelayPending = false
     var lastFitPreferences: EPUBPreferences?
 
-    /// Feature #54 Phase D-1: the enabled content-replacement rules for this
-    /// book (set by the representable; mutate via `setReplacementRules` for live
-    /// changes). Applied CFI-safely to each rendered spine's text nodes by the
-    /// `+Replacement` extension's `applyReplacement()` — see
-    /// `ReadiumReaderCoordinator+Replacement.swift`. Default `[]` is a no-op.
-    var replacementRules: [ReplacementRuleDescriptor] = []
-
     /// Bug #340: the current theme's selection-wash colors as CSS color
     /// strings (set by the representable on build + every theme change;
     /// `+SelectionStyle` sanitizes before any JS interpolation). Empty =
@@ -294,11 +287,6 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()
-        // Feature #54 Phase D-1: apply content-replacement rules to the freshly
-        // rendered spine's text nodes (CFI-safe — the original resource HTML is
-        // untouched). Idempotent per document via the JS guard flag; cheap no-op
-        // when no rules are configured. Owned by the `+Replacement` extension.
-        applyReplacement()
         // WI-4 probe wiring: register the active navigator + signal settle the
         // first time a spine is rendered and a location is reported, so the
         // DebugBridge eval/settle probes (eval?bridge=epub) reach this host.

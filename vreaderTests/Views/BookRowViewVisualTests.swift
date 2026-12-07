@@ -26,7 +26,6 @@ struct BookRowViewVisualTests {
         title: String = "The Beginning of Infinity",
         author: String? = "David Deutsch",
         format: String = "pdf",
-        readingSeconds: Int = 0,
         fileState: BookFileState = .local,
         progressFraction: Double? = nil,
         lastReadAt: Date? = nil
@@ -41,10 +40,7 @@ struct BookRowViewVisualTests {
             addedAt: Date(timeIntervalSince1970: 0),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: readingSeconds,
             lastReadAt: lastReadAt,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
             fileState: fileState,
             progressFraction: progressFraction
         )
@@ -115,13 +111,12 @@ struct BookRowViewVisualTests {
 
     @Test("Row accessibility label is the VoiceOver book description")
     func rowAccessibilityLabelPreserved() {
-        let book = makeBook(readingSeconds: 7200)
+        let book = makeBook()
         let view = BookRowView(book: book)
         let expected = AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format,
-            readingTimeSeconds: book.totalReadingSeconds
+            format: book.format
         )
         #expect(view.accessibilityLabelForTesting == expected)
         #expect(view.accessibilityHintForTesting == "Double tap to open")

@@ -28,7 +28,7 @@ protocol SpeechSynthesizing: AnyObject {
     /// `didCancel`). Feature #72 WI-0: hoisted from the concrete
     /// `SystemSpeechSynthesizer` onto the protocol so `TTSService` can wire the
     /// delegate for ANY synthesizer (the on-device synth, the XCUITest mock,
-    /// and the forthcoming `HTTPSpeechSynthesizer` adapter) without type-casing.
+    /// and other injected synthesizers) without type-casing.
     var delegateTarget: AVSpeechSynthesizerDelegate? { get set }
 
     func speak(_ utterance: SpeechUtteranceProtocol)

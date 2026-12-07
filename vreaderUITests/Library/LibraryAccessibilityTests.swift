@@ -78,32 +78,6 @@ final class LibraryAccessibilityTests: XCTestCase {
         )
     }
 
-    /// Verifies a book with zero reading time omits the time from its accessibility label.
-    func testBookItemWithZeroReadingTimeLabel() {
-        // "Unread Book" has zero reading time — may need scrolling in LazyVGrid
-        let predicate = NSPredicate(format: "label CONTAINS[cd] 'Unread Book'")
-        let scrollTarget = app.scrollViews.firstMatch
-
-        var unreadBook: XCUIElement?
-        for _ in 0..<6 {
-            let match = app.buttons.matching(predicate).firstMatch
-            if match.exists { unreadBook = match; break }
-            if scrollTarget.exists { scrollTarget.swipeUp() } else { app.swipeUp() }
-        }
-
-        guard let unreadBook else {
-            XCTFail("Fixture 'Unread Book' should exist in seeded library")
-            return
-        }
-
-        let label = unreadBook.label
-        // Check for reading time phrases, not "read" which matches the title "Unread Book"
-        XCTAssertFalse(
-            label.contains("minute") || label.contains("hour"),
-            "Book with zero reading time should not include reading time in label, got: \(label)"
-        )
-    }
-
     // MARK: - Interactive Element Labels
 
     /// Verifies the Shpindex library, More menu, and view mode menu item have descriptive labels.

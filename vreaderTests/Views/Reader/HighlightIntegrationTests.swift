@@ -52,8 +52,8 @@ struct HighlightCoordinatorIntegrationTests {
     // MARK: - Create Flow
 
     @Test @MainActor func createPersistsAndApplies() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let renderer = MockHighlightRenderer()
         let coordinator = HighlightCoordinator(
             renderer: renderer, persistence: persistence, bookFingerprintKey: key
@@ -78,8 +78,8 @@ struct HighlightCoordinatorIntegrationTests {
     // MARK: - Delete Flow
 
     @Test @MainActor func handleRemovalRemovesAndRestores() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let renderer = MockHighlightRenderer()
         let coordinator = HighlightCoordinator(
             renderer: renderer, persistence: persistence, bookFingerprintKey: key
@@ -123,8 +123,8 @@ struct HighlightCoordinatorIntegrationTests {
     // MARK: - Restore Flow
 
     @Test @MainActor func restoreAllLoadsFromDB() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
 
         // Pre-populate DB directly
         _ = try await persistence.addHighlight(
@@ -146,8 +146,8 @@ struct HighlightCoordinatorIntegrationTests {
     }
 
     @Test @MainActor func restoreAllEmptyDBGivesEmptyRestore() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let renderer = MockHighlightRenderer()
         let coordinator = HighlightCoordinator(
             renderer: renderer, persistence: persistence, bookFingerprintKey: key
@@ -162,8 +162,8 @@ struct HighlightCoordinatorIntegrationTests {
     // MARK: - Dedup
 
     @Test @MainActor func createDuplicateDoesNotDoubleApply() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let renderer = MockHighlightRenderer()
         let coordinator = HighlightCoordinator(
             renderer: renderer, persistence: persistence, bookFingerprintKey: key
@@ -182,8 +182,8 @@ struct HighlightCoordinatorIntegrationTests {
     // MARK: - Delete nonexistent
 
     @Test @MainActor func handleRemovalOfNonexistentIsNoOp() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let renderer = MockHighlightRenderer()
         let coordinator = HighlightCoordinator(
             renderer: renderer, persistence: persistence, bookFingerprintKey: key

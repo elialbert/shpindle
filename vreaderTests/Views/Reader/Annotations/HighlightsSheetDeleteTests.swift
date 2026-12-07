@@ -36,7 +36,7 @@ struct HighlightsSheetDeleteTests {
                                          highlightIds: [UUID], annotationId: UUID) {
         let container = inMemoryContainer()
         let persistence = PersistenceActor(modelContainer: container)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
         let h1 = try await persistence.addHighlight(
             locator: LocatorFactory.epub(fingerprint: fp, href: "ch0.xhtml", progression: 0.1)!,

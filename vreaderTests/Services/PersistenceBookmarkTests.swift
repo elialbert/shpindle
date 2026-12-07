@@ -14,7 +14,7 @@ struct PersistenceBookmarkTests {
         // otherwise we derive a deterministic, well-formed fallback fingerprint
         // so the rejection path can run without trapping on a force-unwrap.
         let fp = DocumentFingerprint(canonicalKey: key)
-            ?? CollectionTestHelper.makeBogusFingerprint(seed: key)
+            ?? PersistenceTestHelper.makeBogusFingerprint(seed: key)
         return Locator.validated(
             bookFingerprint: fp,
             charOffsetUTF16: offset,
@@ -26,8 +26,8 @@ struct PersistenceBookmarkTests {
     // MARK: - Add
 
     @Test func addBookmarkCreatesRecord() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 100)
 
         let record = try await persistence.addBookmark(
@@ -38,8 +38,8 @@ struct PersistenceBookmarkTests {
     }
 
     @Test func addBookmarkWithNilTitle() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 200)
 
         let record = try await persistence.addBookmark(
@@ -50,8 +50,8 @@ struct PersistenceBookmarkTests {
     }
 
     @Test func addBookmarkRejectsMismatchedKey() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let wrongLocator = makeLocator(key: "wrong:key:123", offset: 0)
 
         await #expect(throws: (any Error).self) {
@@ -64,8 +64,8 @@ struct PersistenceBookmarkTests {
     // MARK: - Deduplication
 
     @Test func addDuplicateBookmarkReturnsSameId() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 300)
 
         let first = try await persistence.addBookmark(
@@ -81,8 +81,8 @@ struct PersistenceBookmarkTests {
     // MARK: - Fetch
 
     @Test func fetchBookmarksReturnsAll() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
 
         _ = try await persistence.addBookmark(
             locator: makeLocator(key: key, offset: 10), title: "A", toBookWithKey: key
@@ -96,7 +96,7 @@ struct PersistenceBookmarkTests {
     }
 
     @Test func fetchBookmarksForMissingBookReturnsEmpty() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         let all = try await persistence.fetchBookmarks(forBookWithKey: "nonexistent:key:0")
         #expect(all.isEmpty)
     }
@@ -104,8 +104,8 @@ struct PersistenceBookmarkTests {
     // MARK: - Delete
 
     @Test func removeBookmarkDeletesRecord() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let record = try await persistence.addBookmark(
             locator: makeLocator(key: key, offset: 50), title: "Del", toBookWithKey: key
         )
@@ -117,15 +117,15 @@ struct PersistenceBookmarkTests {
     }
 
     @Test func removeNonexistentBookmarkIsIdempotent() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         try await persistence.removeBookmark(bookmarkId: UUID())
     }
 
     // MARK: - isBookmarked
 
     @Test func isBookmarkedReturnsTrueForExisting() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 400)
 
         _ = try await persistence.addBookmark(
@@ -137,8 +137,8 @@ struct PersistenceBookmarkTests {
     }
 
     @Test func isBookmarkedReturnsFalseForMissing() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let locator = makeLocator(key: key, offset: 999)
 
         let result = try await persistence.isBookmarked(locator: locator, forBookWithKey: key)
@@ -148,8 +148,8 @@ struct PersistenceBookmarkTests {
     // MARK: - Update Title
 
     @Test func updateBookmarkTitle() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let record = try await persistence.addBookmark(
             locator: makeLocator(key: key, offset: 500), title: "Old", toBookWithKey: key
         )

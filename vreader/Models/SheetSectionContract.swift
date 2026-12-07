@@ -71,7 +71,7 @@ enum ReaderSheetKind: String, CaseIterable, Sendable {
             // Bookmarks filter-chip row.
             return ["All", "Highlights", "Notes", "Bookmarks"]
         case .appSettings:
-            return ["Cloud & Sync", "Reading", "Support"]
+            return ["Account", "Reading", "About"]
         }
     }
 }

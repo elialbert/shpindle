@@ -8,33 +8,6 @@ import Foundation
 @Suite("VoiceOverAudit")
 struct VoiceOverAuditTests {
 
-    // MARK: - Reading time is expanded (not abbreviated)
-
-    @Test func readingTimeNeverContainsAbbreviatedMinutes() {
-        // Ensure VoiceOver never says "2m read" — it should say "2 minutes read"
-        let cases = [60, 120, 300, 1800, 3540]
-        for seconds in cases {
-            let result = AccessibilityFormatters.accessibleReadingTime(totalSeconds: seconds)
-            #expect(result != nil)
-            if let text = result {
-                #expect(!text.contains("m read") || text.contains("minute"))
-                #expect(!text.hasSuffix("m read"))
-            }
-        }
-    }
-
-    @Test func readingTimeNeverContainsAbbreviatedHours() {
-        let cases = [3600, 5400, 7200, 36000]
-        for seconds in cases {
-            let result = AccessibilityFormatters.accessibleReadingTime(totalSeconds: seconds)
-            #expect(result != nil)
-            if let text = result {
-                #expect(!text.contains("h "))
-                #expect(text.contains("hour"))
-            }
-        }
-    }
-
     // MARK: - Page indicator is complete sentences
 
     @Test func pageIndicatorContainsPageWord() {
@@ -65,8 +38,7 @@ struct VoiceOverAuditTests {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "Test Book",
             author: "Author",
-            format: "epub",
-            readingTimeSeconds: 120
+            format: "epub"
         )
         let parts = result.components(separatedBy: ", ")
         #expect(parts.count >= 3)
@@ -76,8 +48,7 @@ struct VoiceOverAuditTests {
         let result = AccessibilityFormatters.accessibleBookDescription(
             title: "Solo",
             author: nil,
-            format: "pdf",
-            readingTimeSeconds: 0
+            format: "pdf"
         )
         #expect(!result.contains("by"))
     }

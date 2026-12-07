@@ -59,11 +59,6 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     /// the opaque theme-color path unchanged.
     var transparentBackground: Bool = false
 
-    /// Feature #54 Phase D-1: the enabled content-replacement rules for this
-    /// book, forwarded to the coordinator which applies them CFI-safely to each
-    /// rendered spine's text nodes. Default `[]` is a no-op.
-    var replacementRules: [ReplacementRuleDescriptor] = []
-
     /// Bug #340: the theme's selection-wash colors (CSS strings) + the accent
     /// `tintColor` driving the UIKit selection handles/caret. Threaded to the
     /// coordinator (CSS, injected per spread) and onto the navigator's view
@@ -94,9 +89,6 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // `setupUserScripts` (called as each spine WebView loads) injects the
         // transparent-`:root` style for the photo/custom-bg path.
         context.coordinator.transparentBackground = transparentBackground
-        // Feature #54 Phase D-1: seed the rules before the navigator builds so
-        // the coordinator applies them on the first spine's locationDidChange.
-        context.coordinator.replacementRules = replacementRules
         // Bug #340: seed the selection colors before the navigator builds so
         // the first spread's locationDidChange injects the themed wash.
         context.coordinator.selectionAccentCSS = selectionAccentCSS
@@ -181,9 +173,6 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             // already-loaded spreads (not just future ones). No-ops when the flag
             // is unchanged.
             context.coordinator.setTransparentBackground(transparentBackground)
-            // Feature #54 Phase D-1: forward a live rules change so already-open
-            // spreads pick it up (re-applied on the visible spine; idempotent).
-            context.coordinator.setReplacementRules(replacementRules)
             // Bug #340: forward a live theme change to the selection wash +
             // handles. `syncSelectionStyle` re-asserts the (possibly new)
             // colors into the visible spread; future spreads read the stored

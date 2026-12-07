@@ -19,10 +19,7 @@ struct LibraryBookItemFileStateTests {
             addedAt: Date(),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: 0,
             lastReadAt: nil,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
             fileState: fileState
         )
     }
@@ -63,10 +60,7 @@ struct LibraryBookItemFileStateTests {
             fileByteCount: 1,
             addedAt: Date(),
             lastOpenedAt: nil,
-            isFavorite: false,
-            totalReadingSeconds: 0,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil
+            isFavorite: false
         )
         #expect(item.fileState == .local)
         #expect(item.isReadable)
@@ -78,7 +72,7 @@ struct LibraryBookItemFileStateTests {
 struct PersistenceActorLibraryFileStateTests {
 
     @Test func fetchAllLibraryBooks_carriesFileState() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
 
         let local = makeRecord(sha: String(repeating: "a", count: 64), fileState: .local, blobPath: nil)
         let remote = makeRecord(sha: String(repeating: "b", count: 64), fileState: .remoteOnly, blobPath: "p1")
@@ -129,7 +123,7 @@ struct PersistenceActorLibraryProgressTests {
     /// book with no position projects `nil`. This is the end-to-end
     /// data path that drives the grid-card strip and the row ring.
     @Test func fetchAllLibraryBooks_projectsProgressFromReadingPosition() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
 
         let read = makeRecord(sha: String(repeating: "a", count: 64))
         let unread = makeRecord(sha: String(repeating: "b", count: 64))
@@ -157,7 +151,7 @@ struct PersistenceActorLibraryProgressTests {
     /// A fully-read book (`totalProgression` 1.0) projects to the
     /// `.finished` state — drives the grid-card checkmark.
     @Test func fetchAllLibraryBooks_finishedBookProjectsFullProgress() async throws {
-        let persistence = try CollectionTestHelper.makePersistence()
+        let persistence = try PersistenceTestHelper.makePersistence()
         let book = makeRecord(sha: String(repeating: "c", count: 64))
         _ = try await persistence.insertBook(book)
 

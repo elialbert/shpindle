@@ -25,7 +25,6 @@ struct BookCardViewVisualTests {
         title: String = "Pride and Prejudice",
         author: String? = "Jane Austen",
         format: String = "epub",
-        readingSeconds: Int = 0,
         progressFraction: Double? = nil
     ) -> LibraryBookItem {
         LibraryBookItem(
@@ -38,9 +37,6 @@ struct BookCardViewVisualTests {
             addedAt: Date(timeIntervalSince1970: 0),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: readingSeconds,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
             progressFraction: progressFraction
         )
     }
@@ -117,15 +113,14 @@ struct BookCardViewVisualTests {
 
     @Test("Card accessibility label is the VoiceOver book description")
     func cardAccessibilityLabelPreserved() {
-        let book = makeBook(readingSeconds: 3600)
+        let book = makeBook()
         let view = BookCardView(book: book)
         // The re-skin must keep routing through AccessibilityFormatters
         // so VoiceOver output is unchanged for XCUITest harnesses.
         let expected = AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format,
-            readingTimeSeconds: book.totalReadingSeconds
+            format: book.format
         )
         #expect(view.accessibilityLabelForTesting == expected)
         #expect(view.accessibilityHintForTesting == "Double tap to open")

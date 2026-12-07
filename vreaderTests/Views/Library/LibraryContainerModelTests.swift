@@ -11,7 +11,6 @@
 // derivations + the `{N} books · {M} reading` subtitle.
 //
 // @coordinates-with: LibraryContainerModel.swift, LibraryView.swift,
-//   LibraryFilter (CollectionSidebar.swift), LibraryBookItem.swift
 
 import Testing
 import Foundation
@@ -26,8 +25,7 @@ struct LibraryContainerModelTests {
         key: String,
         title: String = "Untitled",
         author: String? = nil,
-        progress: Double? = nil,
-        collections: [String] = []
+        progress: Double? = nil
     ) -> LibraryBookItem {
         LibraryBookItem(
             fingerprintKey: key,
@@ -39,10 +37,6 @@ struct LibraryContainerModelTests {
             addedAt: Date(timeIntervalSince1970: 0),
             lastOpenedAt: nil,
             isFavorite: false,
-            totalReadingSeconds: 0,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil,
-            collectionNames: collections,
             progressFraction: progress
         )
     }
@@ -56,8 +50,7 @@ struct LibraryContainerModelTests {
             book(key: "epub:c:3", title: "War and Peace",
                  author: "Leo Tolstoy", progress: 1.0),
             book(key: "epub:d:4", title: "Crime and Punishment",
-                 author: "Fyodor Dostoevsky", progress: 0.85,
-                 collections: ["Classics"]),
+                 author: "Fyodor Dostoevsky", progress: 0.85),
         ]
     }
 
@@ -66,7 +59,7 @@ struct LibraryContainerModelTests {
     @Test("Empty query returns every book under the .allBooks filter")
     func emptyQueryReturnsAll() {
         let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         )
         #expect(model.matchingBooks(in: sample).count == 4)
     }
@@ -74,7 +67,7 @@ struct LibraryContainerModelTests {
     @Test("Query matches book titles case-insensitively")
     func queryMatchesTitle() {
         let model = LibraryContainerModel(
-            searchQuery: "pride", activeFilter: .allBooks
+            searchQuery: "pride"
         )
         let result = model.matchingBooks(in: sample)
         #expect(result.count == 1)
@@ -84,7 +77,7 @@ struct LibraryContainerModelTests {
     @Test("Query matches author names case-insensitively")
     func queryMatchesAuthor() {
         let model = LibraryContainerModel(
-            searchQuery: "TOLSTOY", activeFilter: .allBooks
+            searchQuery: "TOLSTOY"
         )
         let result = model.matchingBooks(in: sample)
         #expect(result.count == 1)
@@ -94,7 +87,7 @@ struct LibraryContainerModelTests {
     @Test("Query with no match returns an empty set")
     func queryNoMatchReturnsEmpty() {
         let model = LibraryContainerModel(
-            searchQuery: "zzzzz", activeFilter: .allBooks
+            searchQuery: "zzzzz"
         )
         #expect(model.matchingBooks(in: sample).isEmpty)
     }
@@ -102,7 +95,7 @@ struct LibraryContainerModelTests {
     @Test("Whitespace-only query is treated as no query")
     func whitespaceQueryIgnored() {
         let model = LibraryContainerModel(
-            searchQuery: "   ", activeFilter: .allBooks
+            searchQuery: "   "
         )
         #expect(model.matchingBooks(in: sample).count == 4)
     }
@@ -110,7 +103,7 @@ struct LibraryContainerModelTests {
     @Test("Query is trimmed before matching")
     func queryTrimmedBeforeMatch() {
         let model = LibraryContainerModel(
-            searchQuery: "  moby  ", activeFilter: .allBooks
+            searchQuery: "  moby  "
         )
         #expect(model.matchingBooks(in: sample).count == 1)
     }
@@ -119,7 +112,7 @@ struct LibraryContainerModelTests {
     func queryMatchesCJK() {
         let cjk = [book(key: "epub:x:9", title: "红楼梦", author: "曹雪芹")]
         let model = LibraryContainerModel(
-            searchQuery: "红楼", activeFilter: .allBooks
+            searchQuery: "红楼"
         )
         #expect(model.matchingBooks(in: cjk).count == 1)
     }
@@ -127,7 +120,7 @@ struct LibraryContainerModelTests {
     @Test("Query against a book with a nil author does not crash")
     func queryHandlesNilAuthor() {
         let model = LibraryContainerModel(
-            searchQuery: "dick", activeFilter: .allBooks
+            searchQuery: "dick"
         )
         let result = model.matchingBooks(in: sample)
         #expect(result.count == 1)
@@ -136,32 +129,12 @@ struct LibraryContainerModelTests {
 
     // MARK: - Collection filter (preserves bug #155 behavior)
 
-    @Test("Collection filter narrows to that collection's members")
-    func collectionFilterNarrows() {
-        let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .collection("Classics")
-        )
-        let result = model.matchingBooks(in: sample)
-        #expect(result.count == 1)
-        #expect(result.first?.title == "Crime and Punishment")
-    }
-
-    @Test("Search query and collection filter compose (AND)")
-    func searchAndFilterCompose() {
-        let model = LibraryContainerModel(
-            searchQuery: "war", activeFilter: .collection("Classics")
-        )
-        // "War and Peace" matches the query but is NOT in Classics;
-        // "Crime and Punishment" is in Classics but doesn't match "war".
-        #expect(model.matchingBooks(in: sample).isEmpty)
-    }
-
     // MARK: - Continue-reading rail (design `reading` derivation)
 
     @Test("Continue-reading rail holds only in-progress books")
     func continueRailOnlyInProgress() {
         let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         )
         let rail = model.continueReadingBooks(in: sample)
         // 0.4 and 0.85 are in progress; nil (not started) and 1.0
@@ -176,7 +149,7 @@ struct LibraryContainerModelTests {
     @Test("Continue-reading rail excludes finished and not-started books")
     func continueRailExcludesTerminal() {
         let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         )
         let railKeys = Set(model.continueReadingBooks(in: sample)
             .map(\.fingerprintKey))
@@ -191,7 +164,7 @@ struct LibraryContainerModelTests {
             book(key: "epub:b:2", progress: 1.0),
         ]
         let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         )
         #expect(model.continueReadingBooks(in: noneReading).isEmpty)
     }
@@ -199,7 +172,7 @@ struct LibraryContainerModelTests {
     @Test("Continue-reading rail respects the active search query")
     func continueRailRespectsQuery() {
         let model = LibraryContainerModel(
-            searchQuery: "pride", activeFilter: .allBooks
+            searchQuery: "pride"
         )
         let rail = model.continueReadingBooks(in: sample)
         #expect(rail.count == 1)
@@ -211,28 +184,21 @@ struct LibraryContainerModelTests {
     @Test("Rail is visible only under .allBooks with no query")
     func railVisibleOnlyAllBooksNoQuery() {
         #expect(LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         ).showsContinueReadingRail)
     }
 
     @Test("Rail is hidden when a search query is active")
     func railHiddenWithQuery() {
         #expect(!LibraryContainerModel(
-            searchQuery: "pride", activeFilter: .allBooks
-        ).showsContinueReadingRail)
-    }
-
-    @Test("Rail is hidden when a collection filter is active")
-    func railHiddenWithCollectionFilter() {
-        #expect(!LibraryContainerModel(
-            searchQuery: "", activeFilter: .collection("Classics")
+            searchQuery: "pride"
         ).showsContinueReadingRail)
     }
 
     @Test("Whitespace-only query still shows the rail")
     func railVisibleWithWhitespaceQuery() {
         #expect(LibraryContainerModel(
-            searchQuery: "   ", activeFilter: .allBooks
+            searchQuery: "   "
         ).showsContinueReadingRail)
     }
 
@@ -241,7 +207,7 @@ struct LibraryContainerModelTests {
     @Test("Subtitle counts total books and in-progress books")
     func subtitleCounts() {
         let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         )
         let counts = model.subtitleCounts(for: sample)
         #expect(counts.total == 4)
@@ -254,7 +220,7 @@ struct LibraryContainerModelTests {
         // reflects the whole library — matches the design, where
         // `BOOKS.length` is the unfiltered count.
         let model = LibraryContainerModel(
-            searchQuery: "pride", activeFilter: .collection("Classics")
+            searchQuery: "pride"
         )
         let counts = model.subtitleCounts(for: sample)
         #expect(counts.total == 4)
@@ -264,7 +230,7 @@ struct LibraryContainerModelTests {
     @Test("Subtitle of an empty library is zero / zero")
     func subtitleEmptyLibrary() {
         let model = LibraryContainerModel(
-            searchQuery: "", activeFilter: .allBooks
+            searchQuery: ""
         )
         let counts = model.subtitleCounts(for: [])
         #expect(counts.total == 0)

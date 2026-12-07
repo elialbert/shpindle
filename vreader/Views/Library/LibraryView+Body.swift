@@ -7,8 +7,7 @@
 // Behavior is preserved verbatim from the pre-#60 `LibraryView`: the
 // 3-column grid, the rounded list card, list-mode swipe-to-delete, the
 // empty-state CTA, and the Info / Share / Set-Cover / Remove-Cover /
-// Add-to-Collection / Delete context menu (feature #47 share gating +
-// bug #85 collections submenu + bug #155 in-memory refresh).
+// Delete context menu (feature #47 share gating).
 //
 // Key decision: list mode is a native `List` (insetGrouped style) so
 // `.swipeActions` swipe-to-delete survives the re-skin. `List` cannot
@@ -19,7 +18,7 @@
 // @coordinates-with: LibraryView.swift, BookCardView.swift,
 //   BookRowView.swift, LibrarySectionHeader.swift, ContinueReadingRail.swift,
 //   LibraryCardTokens.swift, CustomCoverStore.swift,
-//   AccessibilityFormatters.swift, PersistenceActor+Collections.swift
+//   AccessibilityFormatters.swift
 
 import SwiftUI
 
@@ -53,8 +52,7 @@ extension LibraryView {
                 .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
                     title: book.title,
                     author: book.author,
-                    format: book.format,
-                    readingTimeSeconds: book.totalReadingSeconds
+                    format: book.format
                 ))
                 .accessibilityHint("Double tap to open")
             }
@@ -120,8 +118,7 @@ extension LibraryView {
         .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format,
-            readingTimeSeconds: book.totalReadingSeconds
+            format: book.format
         ))
         .accessibilityHint("Double tap to open")
     }
@@ -174,7 +171,7 @@ extension LibraryView {
     // MARK: - Context menu
 
     /// Per-book long-press context menu — Info / Share / Set Cover /
-    /// Remove Cover / Add to Collection / Delete. Preserved verbatim
+    /// Remove Cover / Delete. Preserved verbatim
     /// from the pre-#60 `LibraryView`.
     @ViewBuilder
     func bookContextMenu(for book: LibraryBookItem) -> some View {
@@ -214,33 +211,6 @@ extension LibraryView {
 
         Divider()
 
-        // Add to Collection submenu (bug #85). Bug #210 / GH #809:
-        // stable identifiers so the Verification XCUITest can target the
-        // submenu and each collection button precisely — a `label
-        // CONTAINS 'Collection'` query is ambiguous against feature
-        // #60's "Collections" toolbar button and per-collection chips.
-        Menu {
-            if collectionRecords.isEmpty {
-                Text("No collections yet")
-            } else {
-                ForEach(collectionRecords, id: \.name) { collection in
-                    Button {
-                        addBook(book, toCollection: collection.name)
-                    } label: {
-                        Label(collection.name, systemImage: "folder")
-                    }
-                    .accessibilityIdentifier(
-                        "addToCollectionMenuItem_\(collection.name)"
-                    )
-                }
-            }
-        } label: {
-            Label("Add to Collection", systemImage: "folder.badge.plus")
-        }
-        .accessibilityIdentifier("addToCollectionMenu")
-
-        Divider()
-
         Button(role: .destructive) {
             bookToDelete = book
         } label: {
@@ -248,18 +218,4 @@ extension LibraryView {
         }
     }
 
-    /// Adds a book to a collection, then refreshes both the collection
-    /// records and `viewModel.books` so the in-memory
-    /// `LibraryBookItem.collectionNames` is current (bug #155).
-    private func addBook(_ book: LibraryBookItem, toCollection name: String) {
-        Task {
-            let persistence = PersistenceActor(modelContainer: modelContext.container)
-            try? await persistence.addBookToCollection(
-                bookFingerprintKey: book.fingerprintKey,
-                collectionName: name
-            )
-            collectionRecords = (try? await persistence.fetchAllCollections()) ?? []
-            await viewModel.refresh(force: true)
-        }
-    }
 }

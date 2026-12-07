@@ -30,7 +30,7 @@ struct PersistenceActorNonFiniteLocatorGuardTests {
     @Test func addHighlightRepairsNonFiniteLocator() async throws {
         let c = try container()
         let persistence = PersistenceActor(modelContainer: c)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
 
         let rec = try await persistence.addHighlight(
@@ -48,7 +48,7 @@ struct PersistenceActorNonFiniteLocatorGuardTests {
     @Test func addBookmarkRepairsNonFiniteLocator() async throws {
         let c = try container()
         let persistence = PersistenceActor(modelContainer: c)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
 
         _ = try await persistence.addBookmark(locator: nonFinite(fp), title: "bm", toBookWithKey: key)
@@ -61,7 +61,7 @@ struct PersistenceActorNonFiniteLocatorGuardTests {
     @Test func addAnnotationRepairsNonFiniteLocator() async throws {
         let c = try container()
         let persistence = PersistenceActor(modelContainer: c)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
 
         _ = try await persistence.addAnnotation(locator: nonFinite(fp), content: "note", toBookWithKey: key)
@@ -74,7 +74,7 @@ struct PersistenceActorNonFiniteLocatorGuardTests {
     @Test func savePositionRepairsNonFiniteLocator() async throws {
         let c = try container()
         let persistence = PersistenceActor(modelContainer: c)
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let key = try await PersistenceTestHelper.insertBook(persistence: persistence)
         let fp = DocumentFingerprint(canonicalKey: key)!
 
         try await persistence.savePosition(bookFingerprintKey: key, locator: nonFinite(fp), deviceId: "test")

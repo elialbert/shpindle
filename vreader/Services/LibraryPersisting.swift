@@ -10,7 +10,7 @@ import Foundation
 
 /// Protocol for library persistence operations, enabling mock injection in tests.
 protocol LibraryPersisting: Sendable {
-    /// Fetches all books with their reading stats for library display.
+    /// Fetches all books for library display.
     func fetchAllLibraryBooks() async throws -> [LibraryBookItem]
 
     /// Deletes a book and all associated data (sessions, stats, bookmarks, etc.).

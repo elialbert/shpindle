@@ -9,7 +9,6 @@
 // - order: lower number = applied first.
 // - enabled: toggle without deleting.
 //
-// @coordinates-with: ReplacementTransform.swift, ReplacementRulesView.swift
 
 import Foundation
 import SwiftData

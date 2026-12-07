@@ -163,7 +163,7 @@ struct PDFReaderContainerView: View {
                     }
                 }
             case .active:
-                viewModel.onForeground()
+                break
             @unknown default:
                 break
             }
@@ -176,9 +176,8 @@ struct PDFReaderContainerView: View {
                 if let page = restoredPage {
                     pageNavigator.syncCurrentPage(page)
                 }
-                // Defer: session, lastOpened, highlights — don't block content
+                // Defer: lastOpened and highlights — don't block content
                 Task {
-                    try? viewModel.startSession()
                     await viewModel.updateLastOpened()
                     if let container = modelContainer {
                         let persistence = PersistenceActor(modelContainer: container)

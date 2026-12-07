@@ -229,7 +229,7 @@ struct PersistenceActorVReaderLocatorTests {
         let record = BookRecord(
             fingerprintKey: fp.canonicalKey, title: "Readium Book", author: nil,
             coverImagePath: nil, fingerprint: fp,
-            provenance: CollectionTestHelper.makeProvenance(),
+            provenance: PersistenceTestHelper.makeProvenance(),
             detectedEncoding: nil, addedAt: Date()
         )
         _ = try await persistence.insertBook(record)

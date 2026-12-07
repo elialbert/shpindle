@@ -8,7 +8,6 @@
 // filter-chip block, search-bar block.
 //
 // @coordinates-with: LibraryCardTokens.swift, LibraryNavBar.swift,
-//   LibraryFilterChips.swift, LibrarySearchBar.swift
 
 import Testing
 import SwiftUI

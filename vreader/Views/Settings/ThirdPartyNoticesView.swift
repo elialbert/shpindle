@@ -7,7 +7,6 @@
 // - Pure value model (`ThirdPartyNotice`) separate from the SwiftUI view so
 //   unit tests verify the bundled notices parse completely.
 // - Theme-tinted with `ReaderThemeV2` to match `SettingsView` and
-//   `DiagnosticsLogView`.
 //
 // @coordinates-with: SettingsView.swift, SettingsRowPalette.swift,
 //   THIRD_PARTY_NOTICES.md, ThirdPartyNoticesTests.swift

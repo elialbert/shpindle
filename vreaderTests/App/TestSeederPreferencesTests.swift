@@ -22,16 +22,6 @@ struct TestSeederPreferencesTests {
         return defaults
     }
 
-    @Test func clearsOPDSSavedCatalogs() {
-        let defaults = makeSuite()
-        defaults.set(Data([0xFF, 0xAA]), forKey: "opds.savedCatalogs")
-        #expect(defaults.data(forKey: "opds.savedCatalogs") != nil)
-
-        TestSeeder.clearKnownPreferences(in: defaults)
-
-        #expect(defaults.data(forKey: "opds.savedCatalogs") == nil)
-    }
-
     @Test func clearsLibraryPreferences() {
         let defaults = makeSuite()
         defaults.set("title", forKey: "library.sortOrder")
@@ -47,7 +37,6 @@ struct TestSeederPreferencesTests {
         let defaults = makeSuite()
         defaults.set("dark", forKey: "readerTheme")
         defaults.set("paged", forKey: "readerEPUBLayout")
-        defaults.set(true, forKey: "readerAutoPageTurn")
         defaults.set(0.42, forKey: "readerBackgroundOpacity")
         defaults.set(Data([0x01]), forKey: "readerTapZoneConfig")
 
@@ -55,18 +44,8 @@ struct TestSeederPreferencesTests {
 
         #expect(defaults.string(forKey: "readerTheme") == nil)
         #expect(defaults.string(forKey: "readerEPUBLayout") == nil)
-        #expect(defaults.object(forKey: "readerAutoPageTurn") == nil)
         #expect(defaults.object(forKey: "readerBackgroundOpacity") == nil)
         #expect(defaults.data(forKey: "readerTapZoneConfig") == nil)
-    }
-
-    @Test func clearsHTTPTTSKeys() {
-        let defaults = makeSuite()
-        defaults.set(Data([0xCC]), forKey: "httpTTSConfig")
-
-        TestSeeder.clearKnownPreferences(in: defaults)
-
-        #expect(defaults.data(forKey: "httpTTSConfig") == nil)
     }
 
     @Test func leavesUnrelatedKeysUntouched() {

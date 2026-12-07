@@ -1,17 +1,16 @@
 // Purpose: ViewModel for the PDF reader. Manages page tracking, position
-// persistence (via ReaderPositionService), session tracking, and pages-per-hour.
+// persistence via ReaderPositionService.
 //
 // Key decisions:
 // - @Observable + @MainActor for SwiftUI integration.
 // - Position persistence delegated to ReaderPositionService (WI-008a).
-// - Lifecycle operations (session, flush, time display) delegated to ReaderLifecycleHelper (R6).
+// - Lifecycle position saves delegated to ReaderLifecycleHelper (R6).
 // - Page-based position using Locator.page (zero-based index).
-// - Tracks distinct pages visited via Set<Int> for pagesRead.
 // - Password flow: needsPassword drives UI, bridge callbacks confirm.
 // - Empty PDF (0 pages): totalProgression = nil.
 //
 // @coordinates-with: ReaderLifecycleHelper.swift, ReaderPositionService.swift,
-//   ReadingPositionPersisting.swift, ReadingSessionTracker.swift,
+//   ReadingPositionPersisting.swift,
 //   LocatorFactory.swift, PDFViewBridge.swift
 
 import Foundation
@@ -41,15 +40,6 @@ final class PDFReaderViewModel {
     /// Error message from the last failed operation.
     private(set) var errorMessage: String?
 
-    /// Formatted session reading time (e.g., "5m"). Delegated to lifecycle helper.
-    var sessionTimeDisplay: String? { lifecycle.sessionTimeDisplay }
-
-    /// Feature #101: combined time readout passthrough ("12m read · 6h 40m
-    /// total"). nil until the book totals attach — the chrome pins pages.
-    var timeReadoutDisplay: String? { lifecycle.timeReadoutDisplay }
-
-    /// Number of distinct pages visited in the current session.
-    private(set) var distinctPagesVisited: Int = 0
 
     // MARK: - Computed State
 
@@ -67,15 +57,6 @@ final class PDFReaderViewModel {
         return "\(currentPageIndex + 1) / \(totalPages)"
     }
 
-    /// Current pages per hour based on session data. Nil if insufficient data.
-    var pagesPerHour: Double? {
-        guard distinctPagesVisited > 0 else { return nil }
-        return calculatePagesPerHour(
-            pagesRead: distinctPagesVisited,
-            durationSeconds: Int(lifecycle.totalActiveSeconds)
-        )
-    }
-
     // MARK: - Dependencies
 
     /// The book's fingerprint.
@@ -83,40 +64,28 @@ final class PDFReaderViewModel {
     let bookFingerprintKey: String
     let lifecycle: ReaderLifecycleHelper
     private let positionStore: any ReadingPositionPersisting
-    private let sessionTracker: ReadingSessionTracker
-    private let positionService: ReaderPositionService
-
-    // MARK: - Private State
-
-    /// Set of distinct page indices visited in the current session.
-    private var visitedPages: Set<Int> = []
 
     // MARK: - Init
 
     init(
         bookFingerprint: DocumentFingerprint,
         positionStore: any ReadingPositionPersisting,
-        sessionTracker: ReadingSessionTracker,
         deviceId: String,
         positionSaveDebounceNs: UInt64 = 2_000_000_000
     ) {
         self.bookFingerprint = bookFingerprint
         self.bookFingerprintKey = bookFingerprint.canonicalKey
         self.positionStore = positionStore
-        self.sessionTracker = sessionTracker
         let posService = ReaderPositionService(
             bookFingerprintKey: bookFingerprint.canonicalKey,
             deviceId: deviceId,
             persistence: positionStore,
             debounceNanoseconds: positionSaveDebounceNs
         )
-        self.positionService = posService
         self.lifecycle = ReaderLifecycleHelper(
             bookFingerprint: bookFingerprint,
             positionService: posService,
-            sessionTracker: sessionTracker,
-            positionStore: positionStore,
-            statsStore: positionStore as? PersistenceActor
+            positionStore: positionStore
         )
     }
 
@@ -160,13 +129,6 @@ final class PDFReaderViewModel {
         errorMessage = error
     }
 
-    /// Starts the reading session. Call after documentDidLoad.
-    func startSession() throws {
-        try lifecycle.beginSession()
-        visitedPages = []
-        distinctPagesVisited = 0
-    }
-
     /// Restores saved position. Returns the page index to navigate to, or nil.
     func restorePosition() async -> Int? {
         do {
@@ -189,8 +151,7 @@ final class PDFReaderViewModel {
         await lifecycle.updateLastOpened()
     }
 
-    /// Closes the reader, ending the session and flushing state.
-    /// Order is load-bearing (bugs #34, #45): saveNow → recordProgress → end → stats → notify.
+    /// Closes the reader and flushes its position.
     func close() async {
         let locator = isDocumentLoaded ? makeCurrentLocator() : nil
         await lifecycle.close(locator: locator)
@@ -203,14 +164,6 @@ final class PDFReaderViewModel {
         await lifecycle.onBackground(locator: locator)
     }
 
-    /// Called when the app returns to foreground with reader open.
-    func onForeground() {
-        guard isDocumentLoaded else { return }
-        if let error = lifecycle.onForeground(alwaysResetSegment: true) {
-            errorMessage = error
-        }
-    }
-
     // MARK: - Page Changes (called by bridge)
 
     /// Called when the visible page changes in PDFView.
@@ -218,9 +171,7 @@ final class PDFReaderViewModel {
         guard isDocumentLoaded, totalPages > 0 else { return }
         let clamped = clampPage(pageIndex)
         currentPageIndex = clamped
-        visitedPages.insert(clamped)
-        distinctPagesVisited = visitedPages.count
-        lifecycle.recordProgressAndScheduleSave(locator: makeCurrentLocator())
+        lifecycle.schedulePositionSave(locator: makeCurrentLocator())
     }
 
     // MARK: - Locator Construction (internal for testing)
@@ -242,16 +193,6 @@ final class PDFReaderViewModel {
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         ).repairedForCanonicalization()   // #109 WI-2: repair (not recreate as
         // invalid) on a non-finite progression; persistence repairs again.
-    }
-
-    // MARK: - Pages Per Hour Calculation (internal for testing)
-
-    /// Calculates pages per hour from raw values.
-    /// Returns nil if duration < 60 seconds.
-    func calculatePagesPerHour(pagesRead: Int, durationSeconds: Int) -> Double? {
-        guard durationSeconds >= 60, pagesRead > 0 else { return nil }
-        let hours = Double(durationSeconds) / 3600.0
-        return Double(pagesRead) / hours
     }
 
     // MARK: - Private: Page Clamping

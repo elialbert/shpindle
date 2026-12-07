@@ -367,7 +367,7 @@ struct TTSServiceEdgeCaseTests {
     // MARK: - Delegate didCancel: terminal failure vs restart (Feature #72 WI-5)
 
     /// A terminal `didCancel` while speaking — a synthesizer FAILURE mid-speech
-    /// (e.g. the cloud `HTTPSpeechSynthesizer` surfacing a network error), NOT a
+    /// (e.g. the synthesizer reporting an error), NOT a
     /// restart — must return the state machine to idle. The pre-WI-5
     /// `state == .speaking` heuristic swallowed this and wedged the control bar
     /// in `.speaking` with no audio.

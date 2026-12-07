@@ -304,8 +304,6 @@ final class LibraryViewModel {
                 case (nil, nil): return false
                 }
             }
-        case .totalReadingTime:
-            return books.sorted { $0.totalReadingSeconds > $1.totalReadingSeconds }
         }
     }
 }

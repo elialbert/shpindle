@@ -7,7 +7,7 @@
 // Design-vs-reality note (rule 51): the design depicts this header
 // inside `GridView` only, with a `Recent ⌄` dropdown label. The app's
 // real sort model is `LibrarySortOrder` (Title / Date Added / Last
-// Read / Reading Time) — the chevron opens a `Menu` over that real
+// Read) — the chevron opens a `Menu` over that real
 // enum. The header is rendered above BOTH the grid and the list body
 // (the pre-#60 toolbar sort control worked in both modes); reusing a
 // DESIGNED component above the list is using designed UI, not

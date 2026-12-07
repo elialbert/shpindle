@@ -102,16 +102,7 @@ final class RealDebugBridgeContext: DebugBridgeContext {
             at: ReaderSearchCoordinator.searchIndexDirectoryURL
         )
         NotificationCenter.default.post(name: .debugBridgeLibraryChanged, object: nil)
-        // Bug #272: the library wipe did NOT clear persisted READER SETTINGS, so
-        // a `readerAutoPageTurn=true` leaked from a prior session made the (since
-        // removed) auto page turner advance the paged reader on open — surfacing as a "stale
-        // position" (the reader auto-advanced to the last page) that masked
-        // `open?position=` verification and produced non-deterministic position
-        // snapshots across cron runs. Reset is the verifier's clean slate, so
-        // clear the reader-settings keys too; each fresh reader mount
-        // (`ReaderContainerView`'s `@State ReaderSettingsStore`) then reads
-        // deterministic defaults (same "takes effect on next open" pattern as the
-        // `theme` command). NSArgumentDomain launch args still override per-run.
+        // Reset persisted reader settings so each fixture starts with the defaults.
         for key in ReaderSettingsStore.allPersistedDefaultsKeys {
             userDefaults.removeObject(forKey: key)
         }

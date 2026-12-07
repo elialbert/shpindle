@@ -66,24 +66,6 @@ struct BookImporterOriginalExtensionTests {
 
     // MARK: - MOBI under canonical .azw3 — extension preservation is the WHOLE point
 
-    @Test func importMobi_persistsMobiExtension_evenThoughCanonicalIsAzw3() async throws {
-        // MOBI/PRC/AZW are all imported as canonical BookFormat.azw3.
-        // Without originalExtension preservation, restore loses the .mobi extension
-        // and the materializer would write the temp blob as .azw3 — which works
-        // but loses information about the original file the user imported.
-        let fileURL = try makeTempFile(suffix: ".mobi", content: Data([0x00, 0x00, 0x42, 0x4F, 0x4F, 0x4B, 0x4D, 0x4F, 0x42, 0x49]))
-        defer { try? FileManager.default.removeItem(at: fileURL) }
-
-        let (importer, mock, _) = try await makeImporter()
-        let result = try await importer.importFile(at: fileURL, source: .restore)
-
-        let stored = await mock.book(forKey: result.fingerprintKey)
-        // Canonical format collapses to azw3 (BookFormat.azw3.fileExtensions == ["azw3","azw","mobi","prc"]).
-        #expect(stored?.fingerprint.format == .azw3)
-        // But the original source extension is preserved so restore can reconstruct the .mobi filename.
-        #expect(stored?.originalExtension == "mobi")
-    }
-
     // MARK: - Case normalization
 
     @Test func importUppercaseExtension_lowercasesIt() async throws {
@@ -101,33 +83,6 @@ struct BookImporterOriginalExtensionTests {
     }
 
     // MARK: - Re-import preserves first observed extension
-
-    @Test func reimportSameContent_preservesOriginalExtension() async throws {
-        // Codex audit (Gate 4) flagged: when a user re-imports the same content
-        // with a different source extension (e.g., first imported as .mobi, then
-        // again as .azw3), the first import's extension is the user's first
-        // observed truth and must not be overwritten. Production
-        // PersistenceActor.replaceProvenance only mutates provenance — verify
-        // the mock matches that semantic.
-        let mobiURL = try makeTempFile(suffix: ".mobi", content: Data([0x00, 0x00, 0x42, 0x4F, 0x4F, 0x4B, 0x4D, 0x4F, 0x42, 0x49]))
-        defer { try? FileManager.default.removeItem(at: mobiURL) }
-
-        let (importer, mock, _) = try await makeImporter()
-        let firstResult = try await importer.importFile(at: mobiURL, source: .restore)
-        #expect(firstResult.isDuplicate == false)
-
-        // Copy the same bytes into a different file with .azw3 extension.
-        let azw3URL = mobiURL.deletingPathExtension().appendingPathExtension("azw3")
-        try FileManager.default.copyItem(at: mobiURL, to: azw3URL)
-        defer { try? FileManager.default.removeItem(at: azw3URL) }
-
-        let secondResult = try await importer.importFile(at: azw3URL, source: .restore)
-        #expect(secondResult.isDuplicate == true)
-
-        // Stored extension should still be the first import's extension.
-        let stored = await mock.book(forKey: secondResult.fingerprintKey)
-        #expect(stored?.originalExtension == "mobi")
-    }
 
     // MARK: - Multi-dot filename takes only last extension
 

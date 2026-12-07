@@ -38,15 +38,9 @@ struct PDFReaderHost: View {
         .task {
             guard viewModel == nil else { return }
             let persistence = PersistenceActor(modelContainer: modelContainer)
-            let tracker = ReadingSessionTracker(
-                clock: SystemClock(),
-                store: SwiftDataSessionStore(modelContainer: modelContainer),
-                deviceId: ReaderContainerView.deviceId
-            )
             viewModel = PDFReaderViewModel(
                 bookFingerprint: fingerprint,
                 positionStore: persistence,
-                sessionTracker: tracker,
                 deviceId: ReaderContainerView.deviceId
             )
         }

@@ -1,7 +1,6 @@
 // Purpose: Slide-up settings panel for reader theme and typography controls.
 // Provides theme picker, font size slider, line spacing slider,
 // font family picker, CJK spacing toggle, and live-preview text.
-// When paged layout is selected, shows page turn animation picker and auto page turn toggle.
 //
 // Re-skinned for feature #60 visual-identity v2 (WI-10): wrapped in the
 // shared `ReaderSheetChrome` ("Display" title bar + theme-tinted

@@ -34,10 +34,7 @@ struct CoverPickCoordinatorTests {
             fileByteCount: 1024,
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
             lastOpenedAt: nil,
-            isFavorite: false,
-            totalReadingSeconds: 0,
-            averagePagesPerHour: nil,
-            averageWordsPerMinute: nil
+            isFavorite: false
         )
     }
 

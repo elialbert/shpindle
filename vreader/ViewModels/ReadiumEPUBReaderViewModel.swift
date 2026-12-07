@@ -79,7 +79,6 @@ final class ReadiumEPUBReaderViewModel {
         self.persistence = nil
         self.deviceId = ""
         self.positionSaveDebounceNs = 2_000_000_000
-        self.lifecycle = nil
     }
 
     /// WI-6 init — wires reading-position save/restore through the injected
@@ -90,32 +89,15 @@ final class ReadiumEPUBReaderViewModel {
         fingerprint: DocumentFingerprint,
         persistence: any VReaderLocatorPersisting,
         deviceId: String,
-        positionSaveDebounceNs: UInt64 = 2_000_000_000,
-        sessionLifecycle: ReaderLifecycleHelper? = nil
+        positionSaveDebounceNs: UInt64 = 2_000_000_000
     ) {
         self.fileURL = fileURL
         self.fingerprint = fingerprint
         self.persistence = persistence
         self.deviceId = deviceId
         self.positionSaveDebounceNs = positionSaveDebounceNs
-        self.lifecycle = sessionLifecycle
     }
 
-    /// Bug #345: the shared session-lifecycle helper (session rows + the
-    /// ticking `sessionTimeDisplay` the bottom chrome shows). Optional — nil
-    /// for the render-only WI-5 init and previews. Position persistence stays
-    /// OWNED BY THIS VM (the helper is never handed a locator to save; its
-    /// `close(locator: nil)` skips its position path) — only the session
-    /// tracking + time display + close-side stats/notify run through it.
-    let lifecycle: ReaderLifecycleHelper?
-
-    /// Formatted current-session reading time for the bottom chrome (Bug
-    /// #345 — parity with TXT/MD/PDF/legacy-EPUB).
-    var sessionTimeDisplay: String? { lifecycle?.sessionTimeDisplay }
-
-    /// Feature #101: combined time readout passthrough ("12m read · 6h 40m
-    /// total"). nil until the book totals attach — the chrome pins pages.
-    var timeReadoutDisplay: String? { lifecycle?.timeReadoutDisplay }
 
     /// A throwaway fingerprint for the render-only WI-5 init; never persisted
     /// (the WI-5 init leaves `persistence` nil, so the mapping is never invoked).
@@ -169,10 +151,9 @@ final class ReadiumEPUBReaderViewModel {
                 guard !isClosed else { return }
                 state = .ready(publication)
                 log.info("ReadiumEPUB opened: \(publication.metadata.title ?? "untitled", privacy: .public)")
-                // Bug #345: start the reading session (rows feed the stats
-                // dashboard; the helper's flush ticks `sessionTimeDisplay`).
-                try? lifecycle?.beginSession()
-                await lifecycle?.updateLastOpened()
+                if let positionStore = persistence as? any ReadingPositionPersisting {
+                    try? await positionStore.updateLastOpened(bookFingerprintKey: fingerprint.canonicalKey, date: Date())
+                }
             }
         }
     }
@@ -228,18 +209,10 @@ final class ReadiumEPUBReaderViewModel {
         }
         // Await a persist the debounce task already started before we cancelled.
         await inFlight?.value
-        // Bug #345: end the reading session AFTER the position flush. Passing
-        // a nil locator skips the helper's own position path (this VM owns
-        // it); the helper still ends the session row, recomputes stats, and
-        // posts `.readerDidClose` (library refresh parity with the other
-        // formats).
-        await lifecycle?.close(locator: nil)
+        NotificationCenter.default.post(name: .readerDidClose, object: fingerprint.canonicalKey)
     }
 
-    /// Bug #345 (Codex round-1 High): pause the reading session when the app
-    /// backgrounds — `ReaderLifecycleHelper` only excludes background time when
-    /// told. The VM also flushes its own pending debounced position save (the
-    /// helper is passed nil — position stays VM-owned).
+    /// Flushes the reading position before suspension.
     func onBackground() async {
         // Codex round-2 High: mirror `closeAndFlush()`'s in-flight handling —
         // the debounce task may have already consumed the pending locator and
@@ -254,14 +227,8 @@ final class ReadiumEPUBReaderViewModel {
         pendingReadiumLocator = nil
         if let pending { await persist(pending) }
         await inFlight?.value
-        await lifecycle?.onBackground(locator: nil)
     }
 
-    /// Bug #345: resume the session segment when the app re-activates.
-    func onForeground() {
-        guard !isClosed else { return }
-        lifecycle?.onForeground()
-    }
 
     /// Surface an `EPUBNavigatorViewController` init failure (thrown from the
     /// representable's `makeUIViewController`) into the host's render state so
@@ -300,10 +267,6 @@ final class ReadiumEPUBReaderViewModel {
     func save(readiumLocator: ReadiumShared.Locator) {
         guard persistence != nil, !isClosed else { return }
         pendingReadiumLocator = readiumLocator
-        // Bug #345: tick the session clock on every relocate so the chrome's
-        // session-time label advances with reading (position saving stays on
-        // this VM's own debounced path below).
-        lifecycle?.updateTimeDisplays()
 
         saveVersion &+= 1
         let capturedVersion = saveVersion

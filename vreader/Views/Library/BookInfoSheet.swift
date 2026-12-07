@@ -23,7 +23,6 @@ struct BookInfoViewModel {
     let fileSize: String
     let dateAdded: String
     let lastRead: String?
-    let readingTime: String?
     let formatIcon: String
 
     init(book: LibraryBookItem) {
@@ -35,7 +34,6 @@ struct BookInfoViewModel {
             : "Unknown"
         self.dateAdded = Self.formatDate(book.addedAt)
         self.lastRead = book.lastReadAt.map { Self.formatDate($0) }
-        self.readingTime = book.formattedReadingTime
         self.formatIcon = book.formatIcon
     }
 
@@ -78,9 +76,6 @@ struct BookInfoSheet: View {
                     infoRow("Date Added", value: vm.dateAdded)
                     if let lastRead = vm.lastRead {
                         infoRow("Last Read", value: lastRead)
-                    }
-                    if let readingTime = vm.readingTime {
-                        infoRow("Reading Time", value: readingTime)
                     }
                 }
             }
