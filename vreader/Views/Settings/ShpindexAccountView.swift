@@ -38,7 +38,7 @@ struct ShpindexAccountView: View {
                 Task { await coordinator.cancelInkReset() }
             }
         } message: {
-            Text("This phone has ink that may be synced with another account. Reset sync to keep your drawings and queue them as new uploads for this account, or cancel to keep the current sync data.")
+            Text(coordinator.inkResetMessage)
         }
         .navigationTitle("Shpindex Account")
         .navigationBarTitleDisplayMode(.inline)

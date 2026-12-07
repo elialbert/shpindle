@@ -14,6 +14,7 @@ final class ShpindexSyncCoordinator {
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
+    private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
     static let reLoginMessage = "Signed out. Please sign in again."
     private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexAccount")
 
@@ -25,7 +26,13 @@ final class ShpindexSyncCoordinator {
     private(set) var isUpdatingAccount = false
     private(set) var inkRevision = 0
     private var pendingSignIn: (account: ShpindexAccount, token: String)?
-    var needsInkResetConfirmation: Bool { pendingSignIn != nil }
+    var needsInkResetConfirmation: Bool { pendingSignIn != nil && !isUpdatingAccount }
+    var inkResetMessage: String {
+        guard let pendingSignIn else { return "" }
+        let previous = account?.displayName ?? defaults.string(forKey: Self.signedOutAccountNameKey)
+            ?? "the previous account"
+        return "Drawings already synced with \(previous) will be removed from this phone (they stay on that account). Drawings never synced will upload to \(pendingSignIn.account.username)."
+    }
     var isSyncing: Bool { cycle != nil }
 
     private let defaults: UserDefaults
@@ -154,6 +161,7 @@ final class ShpindexSyncCoordinator {
         let metadata = try JSONEncoder().encode(saved)
         try tokens.save(token, for: saved.tokenKey)
         defaults.set(metadata, forKey: Self.accountKey)
+        defaults.removeObject(forKey: Self.signedOutAccountNameKey)
         var devices = defaults.dictionary(forKey: Self.devicesKey) as? [String: String] ?? [:]
         devices[saved.tokenKey] = saved.deviceID
         defaults.set(devices, forKey: Self.devicesKey)
@@ -190,6 +198,7 @@ final class ShpindexSyncCoordinator {
         }
         do {
             try tokens.delete(for: account.tokenKey)
+            defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
             requiresSignIn = false
             serverName = nil

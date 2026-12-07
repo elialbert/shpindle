@@ -11,6 +11,7 @@ struct ShpindexAccount: Codable, Equatable {
     let deviceID: String
 
     var tokenKey: String { Self.key(serverURL, userID) }
+    var displayName: String { "\(username) @ \(serverURL.absoluteString)" }
 
     static func key(_ url: URL, _ identity: String) -> String {
         "\(url.absoluteString)\n\(identity)"
@@ -176,7 +177,17 @@ struct ShpindexAccountAPI {
                 await revokeTemporaryToken(reused.token, server: server)
                 throw ShpindexAccountError.invalidResponse
             }
-            await revokeTemporaryToken(initial.token, server: server, unless: reused.token)
+            if initial.deviceId != reused.deviceId {
+                do {
+                    let path = "/v1/devices/\(initial.deviceId.uuidString.lowercased())"
+                    _ = try await send(Self.request("DELETE", server, path, token: initial.token), server)
+                } catch {
+                    Self.logger.error("Could not delete the provisional sync device")
+                    await revokeTemporaryToken(initial.token, server: server, unless: reused.token)
+                }
+            } else {
+                await revokeTemporaryToken(initial.token, server: server, unless: reused.token)
+            }
             return reused
         } catch {
             await revokeTemporaryToken(initial.token, server: server)

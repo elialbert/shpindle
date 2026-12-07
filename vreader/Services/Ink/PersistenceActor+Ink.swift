@@ -239,7 +239,6 @@ extension PersistenceActor: InkPersisting {
         let state = try fetchSyncState(in: context)
         if state?.stateKey == ownerKey { return true }
 
-        let outbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
         let books = try context.fetch(FetchDescriptor<ShpindexSyncedBook>())
         let teammates = try context.fetch(FetchDescriptor<TeammateInkAnnotation>())
         let drawings = try context.fetch(FetchDescriptor<InkAnnotation>())
@@ -248,29 +247,28 @@ extension PersistenceActor: InkPersisting {
                 row.teamCursor != nil || row.syncEpoch != nil || row.tenantId != nil ||
                 row.headRev != 0 || row.teamHeadRev != 0
         } ?? false
-        if !reset && (hasPreviousSync || !outbox.isEmpty || !books.isEmpty ||
+        if !reset && (hasPreviousSync || !books.isEmpty ||
                       !teammates.isEmpty || drawings.contains(where: \.hasSyncedProvenance)) {
             return false
         }
 
         if reset {
-            for op in outbox { context.delete(op) }
+            for op in try context.fetch(FetchDescriptor<InkSyncOutboxEntry>()) { context.delete(op) }
             for book in books { context.delete(book) }
             for teammate in teammates { context.delete(teammate) }
             let encoder = JSONEncoder()
             var sequence: Int64 = 0
             let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.bookId, $0) })
             for row in drawings {
+                if row.hasSyncedProvenance {
+                    context.delete(row)
+                    continue
+                }
                 if let book = booksByID[row.bookId] {
                     if row.bookFingerprintKey.isEmpty { row.bookFingerprintKey = book.fingerprintKey ?? "" }
                     row.fileSha256 = row.fileSha256 ?? book.fileSha256
                 }
                 row.bookId = row.bookFingerprintKey
-                row.rev = 0
-                row.serverBaselineRev = 0
-                row.serverBaselineDeleted = false
-                row.hasSynced = false
-                row.syncedTenantId = nil
                 guard !row.deleted, let record = decodeInkRecord(row) else { continue }
                 sequence += 1
                 let payload = InkOutboxUpsertPayload(

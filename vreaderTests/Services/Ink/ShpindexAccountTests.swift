@@ -44,6 +44,25 @@ struct ShpindexAccountTests {
         #expect(device["platform"] as? String == "ios")
     }
 
+    @Test func reusedDeviceDeletesProvisionalDeviceWithItsToken() async throws {
+        let fixture = AccountFixture()
+        await fixture.signIn()
+        let savedDevice = fixture.coordinator.account?.deviceID
+        await fixture.coordinator.signOut()
+        fixture.transport.newDeviceID = UUID().uuidString
+        fixture.transport.token = "provisional-token"
+        fixture.transport.reusedToken = "retained-token"
+
+        await fixture.signIn()
+
+        let deletion = try #require(fixture.transport.requests.last)
+        #expect(deletion.method == "DELETE")
+        #expect(deletion.url.path.lowercased() == "/v1/devices/\(fixture.transport.newDeviceID.lowercased())")
+        #expect(deletion.headers["Authorization"] == "Bearer provisional-token")
+        #expect(fixture.coordinator.account?.deviceID == savedDevice)
+        #expect(fixture.tokens.values.values.first == "retained-token")
+    }
+
     @Test(arguments: [
         #"{"name":"My Index","version":"1.0","api_versions":["v1"],"sync_protocol":2,"min_sync_protocol":1,"limits":{},"features":[]}"#,
         #"{"name":"My Index","version":"1.0","api_versions":["v1"],"sync_protocol":2,"limits":{},"features":[]}"#
@@ -94,6 +113,58 @@ struct ShpindexAccountTests {
         #expect(transport.requests.last?.headers["Authorization"] == "Bearer secret-token")
     }
 
+    @Test func firstSignInAdoptsUnsyncedInk() async throws {
+        let container = try ModelContainer(
+            for: Schema(SchemaV12.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+        )
+        let store = PersistenceActor(modelContainer: container)
+        let transport = AccountTransport()
+        let coordinator = ShpindexSyncCoordinator(
+            store: store, defaults: UserDefaults(suiteName: "ShpindexAccountTests.\(UUID())")!,
+            tokens: MemoryTokens(), transport: transport
+        )
+        let ink = InkAnnotationRecord(
+            id: UUID(), bookId: "old-book", bookFingerprintKey: "local-book",
+            fileSha256: String(repeating: "a", count: 64),
+            locator: try InkAnchorBuilder.makeAnchor(href: "chapter.xhtml", progression: 0),
+            color: "yellow", opacity: 0.35, width: 0.03,
+            strokes: [try InkStroke(flatCoordinates: [1200, 3400, 2400, 3420])],
+            layout: try InkLayout(aspectRatio: 0.65, fontSize: 18),
+            clientData: nil, rev: 0, deleted: false,
+            clientCreatedAt: Date(), createdAt: Date(), updatedAt: Date()
+        )
+        let op = try await store.saveLocalInkUpsert(ink)
+
+        await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
+
+        #expect(coordinator.account != nil)
+        #expect(!coordinator.needsInkResetConfirmation)
+        #expect(try await store.fetchPendingInkOutboxOps().map(\.opId) == [op.opId])
+    }
+
+    @Test func resetConfirmationIsHiddenWhileResetRuns() async {
+        let gate = SyncGate()
+        let coordinator = ShpindexSyncCoordinator(
+            defaults: UserDefaults(suiteName: "ShpindexAccountTests.\(UUID())")!,
+            tokens: MemoryTokens(), transport: AccountTransport(), makeSync: { _, _ in {} },
+            prepareAccount: { _, reset in
+                guard reset else { return false }
+                await gate.run()
+                return true
+            }
+        )
+        await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
+        #expect(coordinator.needsInkResetConfirmation)
+
+        let reset = Task { await coordinator.confirmInkReset() }
+        await gate.started()
+        #expect(!coordinator.needsInkResetConfirmation)
+        gate.release()
+        await reset.value
+        #expect(coordinator.account != nil)
+    }
+
     @Test(arguments: [false, true])
     func switchingAccountsRequiresResetBeforeSync(changeServer: Bool) async throws {
         let container = try ModelContainer(
@@ -106,7 +177,6 @@ struct ShpindexAccountTests {
             store: store, defaults: UserDefaults(suiteName: "ShpindexAccountTests.\(UUID())")!,
             tokens: MemoryTokens(), transport: transport
         )
-        await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
         let ink = InkAnnotationRecord(
             id: UUID(), bookId: "old-book", bookFingerprintKey: "local-book",
             fileSha256: String(repeating: "a", count: 64),
@@ -117,14 +187,33 @@ struct ShpindexAccountTests {
             clientData: nil, rev: 42, deleted: false,
             clientCreatedAt: Date(), createdAt: Date(), updatedAt: Date()
         )
+        let local = InkAnnotationRecord(
+            id: UUID(), bookId: ink.bookFingerprintKey, bookFingerprintKey: ink.bookFingerprintKey,
+            fileSha256: ink.fileSha256, locator: ink.locator, color: ink.color,
+            opacity: ink.opacity, width: ink.width, strokes: ink.strokes, layout: ink.layout,
+            clientData: nil, rev: 0, deleted: false,
+            clientCreatedAt: Date(), createdAt: Date(), updatedAt: Date()
+        )
+        await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
+        let localOp = try await store.saveLocalInkUpsert(local)
         try await store.applyIncrementalSyncPull(.init(
             books: [], inkUpserts: [ink], annotationTombstones: [],
             cursor: "old-cursor", epoch: "old-epoch", tenantId: "old-tenant", headRev: 42
         ))
+        try await store.replaceTeammateInkSnapshot(records: [
+            TeammateInkAnnotationRecord(
+                userId: "teammate", annotationId: UUID(), bookId: ink.bookId,
+                bookFingerprintKey: ink.bookFingerprintKey, fileSha256: ink.fileSha256,
+                locator: ink.locator, color: ink.color, opacity: ink.opacity, width: ink.width,
+                strokes: ink.strokes, layout: ink.layout, rev: 42,
+                clientCreatedAt: nil, createdAt: nil, updatedAt: nil
+            )
+        ], cursor: "old-team-cursor", headRev: 42)
         let oldOp = try await store.saveLocalInkUpsert(ink)
         await coordinator.signOut()
         let newServer = changeServer ? "https://another.test" : "https://example.test"
         if !changeServer { transport.userID = UUID().uuidString }
+        transport.username = "new-reader"
         transport.token = "new-token"
         transport.newDeviceID = UUID().uuidString
         transport.syncErrorCode = nil
@@ -132,11 +221,13 @@ struct ShpindexAccountTests {
         await coordinator.signIn(server: newServer, username: "reader", password: "password")
         #expect(transport.paths.dropFirst(requestCount) == ["/v1/server", "/v1/auth/login"])
         #expect(coordinator.needsInkResetConfirmation)
+        #expect(coordinator.inkResetMessage.contains("reader @ https://example.test"))
+        #expect(coordinator.inkResetMessage.contains("upload to new-reader"))
         let pathsBeforeSync = transport.paths
         #expect(coordinator.requestSync(manual: true) == nil)
         #expect(coordinator.localInkDidChange() == nil)
         #expect(transport.paths == pathsBeforeSync)
-        #expect(try await store.fetchPendingInkOutboxOps().map(\.opId) == [oldOp.opId])
+        #expect(try await store.fetchPendingInkOutboxOps().map(\.opId) == [localOp.opId, oldOp.opId])
 
         await coordinator.cancelInkReset()
         #expect(coordinator.requestSync() == nil)
@@ -146,6 +237,7 @@ struct ShpindexAccountTests {
         #expect(cleared.syncCursor == nil)
         #expect(cleared.syncEpoch == nil)
         #expect(cleared.tenantId == nil)
+        #expect(try await store.fetchAllTeammateInkAnnotations().isEmpty)
         await coordinator.requestSync()?.value
         let pull = try #require(transport.requests.first { $0.url.path == "/v1/sync/changes" })
         #expect(URLComponents(url: pull.url, resolvingAgainstBaseURL: false)?.queryItems?.contains {
@@ -157,10 +249,14 @@ struct ShpindexAccountTests {
         let body = try #require(push.body)
         let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(payload["epoch"] as? String == "new-epoch")
-        let op = try #require((payload["ops"] as? [[String: Any]])?.first)
+        let ops = try #require(payload["ops"] as? [[String: Any]])
+        #expect(ops.count == 1)
+        let op = try #require(ops.first)
+        #expect((op["id"] as? String)?.lowercased() == local.id.uuidString.lowercased())
         #expect(op["base_rev"] as? Int == 0)
-        #expect((op["op_id"] as? String)?.lowercased() != oldOp.opId.uuidString.lowercased())
-        #expect(try await store.fetchInkAnnotation(id: ink.id)?.strokes == ink.strokes)
+        #expect((op["op_id"] as? String)?.lowercased() != localOp.opId.uuidString.lowercased())
+        #expect(try await store.fetchInkAnnotation(id: ink.id) == nil)
+        #expect(try await store.fetchInkAnnotation(id: local.id)?.strokes == local.strokes)
     }
 
     @Test func manualSyncBypassesNetworkBackoffAndShowsResult() async throws {
@@ -278,7 +374,9 @@ private final class AccountTransport: ShpindexHTTPTransport {
     var serverBody = #"{"name":"My Index","version":"1.0","api_versions":["v1"],"sync_protocol":1,"min_sync_protocol":1,"limits":{},"features":[]}"#
     var syncErrorCode: String? = "invalid_token"
     var token = "secret-token"
+    var reusedToken: String?
     var newDeviceID = "2d732d1f-14aa-49ce-a7cd-e541ed450358"
+    var username = "reader"
     var userID = "c809b3b2-637d-499b-aa53-fa9d61a11214"
     var paths: [String] { requests.map(\.url.path) }
 
@@ -292,7 +390,8 @@ private final class AccountTransport: ShpindexHTTPTransport {
             let payload = try request.body.map { try JSONSerialization.jsonObject(with: $0) }
             let device = (payload as? [String: Any])?["device"] as? [String: Any]
             let deviceID = device?["id"] as? String ?? newDeviceID
-            body = #"{"token":"\#(token)","token_id":"c7633688-93de-41f6-a8dd-fbdbc94cd35e","device_id":"\#(deviceID)","user":{"id":"\#(userID)","username":"reader"},"scopes":["sync"]}"#
+            let token = device?["id"] is String ? reusedToken ?? token : token
+            body = #"{"token":"\#(token)","token_id":"c7633688-93de-41f6-a8dd-fbdbc94cd35e","device_id":"\#(deviceID)","user":{"id":"\#(userID)","username":"\#(username)"},"scopes":["sync"]}"#
         case "/v1/sync/changes":
             if let syncErrorCode {
                 return .init(statusCode: 401, body: Data(#"{"code":"\#(syncErrorCode)"}"#.utf8))
