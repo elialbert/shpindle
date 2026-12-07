@@ -10,6 +10,7 @@
 // @coordinates-with: EPUBParser.swift, EPUBParserProtocol.swift, ZIPReaderTests.swift
 
 import Testing
+import CryptoKit
 import Foundation
 @testable import vreader
 
@@ -623,29 +624,220 @@ struct EPUBTOCFallbackTests {
         #expect(result.entries.map(\.locator.href) == ["text/two.xhtml"])
     }
 
+    @Test func repairsNamedEntitiesAndVoidTags() async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: """
+            <br><a href="../text/one.xhtml#caf%C3%A9">Part&nbsp;One</a>
+            <img src="cover.jpg"><a href="../text/two.xhtml">Part &eacute;lan</a>
+            """,
+            one: "<p>One</p>", two: "<p>Two</p>"
+        )
+        #expect(result.entries.map(\.title) == ["Part One", "Part élan"])
+        #expect(result.entries.first?.locator.epubFragment == "café")
+    }
+
+    @Test func keepsCompletedHeadingsFromMalformedDocuments() async throws {
+        let result = try await build(
+            front: "<p>Front matter</p>",
+            one: "<h1>Recovered heading</h1><p><em>Unclosed markup</p>",
+            two: "<p>Text</p>"
+        )
+        #expect(result.entries.map(\.title) == ["Recovered heading"])
+    }
+
+    @Test func picksLargestNamedContentsCandidateAndDeduplicatesTargets() async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: "<a href='../text/one.xhtml'>Mini contents</a>",
+            one: """
+            <h1>Contents</h1>
+            <a href="two.xhtml#one">First</a><a href="two.xhtml#one">First</a>
+            <a href="two.xhtml#two">Second</a>
+            <a href="two.xhtml">Whole file</a><a href="two.xhtml">Another label</a>
+            """,
+            two: "<p>Text</p>"
+        )
+        #expect(result.entries.map(\.title) == ["First", "Second", "Whole file"])
+    }
+
+    @Test func ignoresSingleTargetLinkDensePageAndContentsHeading() async throws {
+        let result = try await build(
+            front: "<h1>Contents</h1><a href='#local'>Credits</a>",
+            one: """
+            <p><a href="two.xhtml">A long reference repeated in the prose</a>
+            <a href="two.xhtml">Another reference to the same place</a></p>
+            """,
+            two: "<h1>Café</h1>", latin1: true
+        )
+        #expect(result.entries.map(\.title) == ["Café"])
+    }
+
+    @Test func skipsOversizedSpineDocument() async throws {
+        let result = try await build(
+            front: "<p>Front matter</p>",
+            one: "<h1>Oversized</h1><p>" + String(repeating: "x", count: 2 * 1024 * 1024) + "</p>",
+            two: "<h2>Small chapter</h2>"
+        )
+        #expect(result.entries.map(\.title) == ["Small chapter"])
+    }
+
+    @Test(arguments: ["Front matter", "Contents"])
+    func picksLargerDenseContentsCandidate(frontTitle: String) async throws {
+        let result = try await build(
+            frontTitle: frontTitle,
+            front: """
+            <a href="../text/two.xhtml#first">Mini First</a>
+            <a href="../text/two.xhtml#second">Mini Second</a>
+            """,
+            one: """
+            <a href="two.xhtml#first">First</a>
+            <a href="two.xhtml#second">Second</a>
+            <a href="two.xhtml#third">Third</a>
+            """,
+            two: "<p>Text</p>"
+        )
+        #expect(result.entries.map(\.title) == ["First", "Second", "Third"])
+    }
+
+    @Test func resolvesEncodedAndUnicodeResourcePaths() async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: """
+            <a href="../text/caf%C3%A9%20one.xhtml">Encoded</a>
+            <a href="../text/café one.xhtml#été">Unicode</a>
+            """,
+            one: "<p>One</p>", two: "<p>Two</p>",
+            oneHref: "text/caf%C3%A9%20one.xhtml"
+        )
+        #expect(result.entries.map(\.title) == ["Encoded", "Unicode"])
+        #expect(result.entries.first?.locator.href == "text/caf%C3%A9%20one.xhtml")
+        #expect(result.entries.last?.locator.epubFragment == "été")
+    }
+
+    @Test func stopsScanningAtTheSpineLimit() async throws {
+        let result = try await build(
+            front: "<h1>First heading</h1>", one: "<p>Text</p>", two: "<p>Text</p>",
+            extraSpineCount: 126
+        )
+        #expect(result.spineHrefs.count == 129)
+        #expect(result.entries.map(\.title) == ["First heading"])
+    }
+
+    @Test func reusesFallbackForTheSameFingerprint() async throws {
+        let result = try await build(
+            front: "<h1>Cached heading</h1>", one: "<p>Text</p>", two: "<p>Text</p>"
+        )
+        let fingerprint = try #require(result.entries.first?.locator.bookFingerprint)
+        let unavailableURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cached = await ReaderTOCFactory.buildTOCDetailed(
+            format: "epub", fileURL: unavailableURL, fingerprint: fingerprint
+        )
+        #expect(cached.entries == result.entries)
+        #expect(cached.spineHrefs == result.spineHrefs)
+    }
+
+    @Test func chapterIndexUsesExactFragmentOrFirstEntryInCurrentDocument() async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: """
+            <a href="../text/one.xhtml#first">First</a><a href="../text/one.xhtml#second">Second</a>
+            """,
+            one: "<p>Text</p>", two: "<p>Later</p>"
+        )
+        let first = try #require(result.entries.first)
+        let second = try #require(result.entries.last)
+        let locator = Locator(bookFingerprint: first.locator.bookFingerprint, href: "text/one.xhtml",
+                              progression: 0.75, totalProgression: nil, cfi: nil, page: nil,
+                              charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                              textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+        #expect(TOCChapterProgress.epubChapterIndex(
+            at: locator, entries: result.entries, spineHrefs: result.spineHrefs
+        ) == 0)
+        #expect(TOCChapterProgress.epubChapterIndex(
+            at: second.locator, entries: result.entries, spineHrefs: result.spineHrefs
+        ) == 1)
+    }
+
+    @Test(arguments: ["<br></br><hr></hr>", "<IMG alt='a > b'></IMG><br />"])
+    func acceptsVoidElementsWithEndTags(markup: String) async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: markup + "<a href='../text/one.xhtml'>After void elements</a>",
+            one: "<p>One</p>", two: "<p>Two</p>"
+        )
+        #expect(result.entries.map(\.title) == ["After void elements"])
+    }
+
+    @Test func repairsVeryLongTags() async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: "<img alt='cover' " + String(repeating: " ", count: 1_500_000)
+                + "><a href='../text/one.xhtml'>After long tag</a>",
+            one: "<p>One</p>", two: "<p>Two</p>"
+        )
+        #expect(result.entries.map(\.title) == ["After long tag"])
+    }
+
+    @Test(arguments: [
+        "<!doctype html>",
+        "<!DOCTYPE html [<!ENTITY a 'aaaaaaaaaa'><!ENTITY b '&a;&a;&a;&a;&a;&a;&a;&a;'>]>",
+    ])
+    func dropsDoctypeWithoutExpandingItsEntities(prolog: String) async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: "<a href='../text/one.xhtml'>&b;</a>",
+            one: "<p>One</p>", two: "<p>Two</p>", frontProlog: prolog
+        )
+        #expect(result.entries.map(\.title) == ["&b;"])
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["<!DOCTYPE ", "<!DOCTYPE [", "<br \"'", "<!--", "&"])
+    func repairStaysLinearOnHostileMarkup(unit: String) async throws {
+        let hostile = String(repeating: unit, count: 1024 * 1024 / unit.utf8.count)
+        let result = try await build(front: hostile, one: "<h1>Survivor</h1>", two: "<p>Text</p>")
+        #expect(result.entries.map(\.title) == ["Survivor"])
+    }
+
     private func build(
-        frontTitle: String = "Front matter", front: String, one: String, two: String, nav: String = ""
+        frontTitle: String = "Front matter", front: String, one: String, two: String, nav: String = "",
+        latin1: Bool = false, oneHref: String = "text/one.xhtml", extraSpineCount: Int = 0,
+        frontProlog: String = ""
     ) async throws -> ReaderTOCFactory.DetailedResult {
-        let hrefs = ["front/index.xhtml", "text/one.xhtml", "text/two.xhtml"]
+        let extras = (0..<extraSpineCount).map { "text/extra-\($0).xhtml" }
+        let hrefs = ["front/index.xhtml", oneHref, "text/two.xhtml"] + extras
         var opf = String(decoding: EPUBTemplate.contentOPF(hrefs: hrefs), as: UTF8.self)
         opf = opf.replacingOccurrences(
             of: "<manifest>",
             with: "<manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
         )
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("toc-\(UUID()).epub")
-        let archive = try ZIPWriter.createArchive(entries: [
+        let twoXHTML = xhtml("Two", two)
+        var twoData = twoXHTML
+        if latin1 {
+            let declaration = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>"
+            let text = declaration + String(decoding: twoXHTML, as: UTF8.self)
+            twoData = try #require(text.data(using: .isoLatin1))
+        }
+
+        var entries: [ZIPWriter.Entry] = [
             .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
             .init(name: "META-INF/container.xml", data: EPUBTemplate.containerXML(opfPath: "OPS/book.opf")),
             .init(name: "OPS/book.opf", data: Data(opf.utf8)),
             .init(name: "OPS/nav.xhtml", data: xhtml("Navigation", "<nav epub:type=\"toc\"><ol>\(nav)</ol></nav>")),
-            .init(name: "OPS/\(hrefs[0])", data: xhtml(frontTitle, front)),
-            .init(name: "OPS/\(hrefs[1])", data: xhtml("One", one)),
-            .init(name: "OPS/\(hrefs[2])", data: xhtml("Two", two)),
-        ])
+            .init(name: "OPS/\(hrefs[0])", data: Data(frontProlog.utf8) + xhtml(frontTitle, front)),
+            .init(name: "OPS/\(oneHref.removingPercentEncoding ?? oneHref)", data: xhtml("One", one)),
+            .init(name: "OPS/\(hrefs[2])", data: twoData),
+        ]
+        for (index, href) in extras.enumerated() {
+            let body = index == extras.count - 1 ? "<h1>Beyond the scan limit</h1>" : "<p>Text</p>"
+            entries.append(.init(name: "OPS/\(href)", data: xhtml("Extra", body)))
+        }
+        let archive = try ZIPWriter.createArchive(entries: entries)
         try archive.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let fingerprint = DocumentFingerprint(
-            contentSHA256: String(repeating: "a", count: 64),
+            contentSHA256: SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined(),
             fileByteCount: Int64(archive.count), format: .epub
         )
         return await ReaderTOCFactory.buildTOCDetailed(format: "epub", fileURL: url, fingerprint: fingerprint)

@@ -10,47 +10,57 @@ enum EPUBTOCFallback {
 
     private static let logger = Logger(subsystem: "com.vreader.app", category: "EPUBTOC")
 
+    static let maximumDocumentBytes = 2 * 1024 * 1024
+    static let maximumSpineDocuments = 128
+    private static let maximumLinks = 512
+
     static func chapters(in spine: [EPUBSpineItem], parser: EPUBParser) async -> [Chapter] {
         var spineByPath: [String: String] = [:]
         for item in spine {
             spineByPath[item.href.removingPercentEncoding ?? item.href] = item.href
         }
+        var namedContents: [Chapter] = []
         var denseContents: [Chapter] = []
         var headings: [Chapter] = []
-        for item in spine {
+        for item in spine.prefix(maximumSpineDocuments) {
             guard !Task.isCancelled else { return [] }
             let document: Document
             do {
-                let path = item.href.removingPercentEncoding ?? item.href
-                let html = try await parser.contentForSpineItem(href: path)
-                guard let parsed = Document.parse(html) else { continue }
+                let data = try await parser.boundedTOCContent(
+                    href: item.href, maximumBytes: maximumDocumentBytes
+                )
+                guard let parsed = Document.parse(data) else { continue }
                 document = parsed
             } catch {
                 logger.debug("Could not read spine document for TOC: \(error)")
                 continue
             }
 
-            let links = document.links.compactMap { link -> Chapter? in
+            let resolved = document.links.compactMap { link -> Chapter? in
                 guard !link.title.isEmpty,
                       let target = resolve(link.href, from: item.href, spineByPath: spineByPath) else {
                     return nil
                 }
                 return Chapter(title: link.title, href: target)
             }
-            if links.count > document.links.count / 2 {
-                if document.isNamedContents { return links }
-                // Require multiple distinct destinations and at least half the body's
-                // visible text in cross-spine links to distinguish a list from prose.
-                let linkedCharacters = links.reduce(0) { $0 + $1.title.count }
-                if denseContents.isEmpty, Set(links.map(\.href)).count >= 2,
-                   linkedCharacters * 2 >= document.bodyCharacters {
-                    denseContents = links
+            if !document.exceededLinkLimit, resolved.count > document.links.count / 2 {
+                var seen: Set<String> = []
+                let links = resolved.filter { seen.insert($0.href).inserted }
+                if document.isNamedContents {
+                    if links.count > namedContents.count { namedContents = links }
+                } else if links.count >= 2, links.count > denseContents.count {
+                    // Require at least half the body's visible text in distinct links.
+                    let linkedCharacters = links.reduce(0) { count, link in
+                        count + link.title.unicodeScalars.count(where: { !$0.properties.isWhitespace })
+                    }
+                    if linkedCharacters * 2 >= document.bodyCharacters { denseContents = links }
                 }
             }
-            if let heading = document.openingHeading {
+            if let heading = document.openingHeading, !document.isNamedContents {
                 headings.append(Chapter(title: heading, href: item.href))
             }
         }
+        if !namedContents.isEmpty, namedContents.count >= denseContents.count { return namedContents }
         return denseContents.isEmpty ? headings : denseContents
     }
 
@@ -80,6 +90,7 @@ enum EPUBTOCFallback {
 
     private final class Document: NSObject, XMLParserDelegate {
         var links: [Chapter] = []
+        var exceededLinkLimit = false
         var openingHeading: String?
         var bodyCharacters = 0
         private var bodyStarted = false
@@ -98,18 +109,20 @@ enum EPUBTOCFallback {
             }
         }
 
-        static func parse(_ html: String) -> Document? {
+        static func parse(_ data: Data) -> Document? {
+            guard let html = String(data: data, encoding: .utf8)
+                    ?? String(data: data, encoding: .isoLatin1),
+                  let repaired = EPUBXHTMLRepair.repair(html, maximumBytes: maximumDocumentBytes) else {
+                return nil
+            }
             let document = Document()
-            // The parser has already decoded the bytes. Feed XMLParser UTF-8
-            // with a matching encoding declaration.
-            let utf8 = html.replacingOccurrences(
-                of: #"^\s*<\?xml\b[^?]*\?>"#, with: "", options: .regularExpression
-            )
-            let parser = XMLParser(data: Data(utf8.utf8))
+            let parser = XMLParser(data: repaired)
             parser.shouldProcessNamespaces = true
             parser.shouldResolveExternalEntities = false
             parser.delegate = document
-            return parser.parse() ? document : nil
+            // A malformed tail can still leave completed headings and anchors.
+            _ = parser.parse()
+            return document
         }
 
         func parser(
@@ -131,7 +144,7 @@ enum EPUBTOCFallback {
                     heading = ""
                 }
             case "a" where bodyStarted:
-                anchorHref = attributes["href"]
+                anchorHref = attributes["href"].flatMap { $0.utf8.count <= 4096 ? $0 : nil }
                 anchorText = ""
             default:
                 break
@@ -159,7 +172,11 @@ enum EPUBTOCFallback {
                 }
             case "a":
                 if let href = anchorHref {
-                    links.append(Chapter(title: Self.normalized(anchorText), href: href))
+                    if links.count < EPUBTOCFallback.maximumLinks {
+                        links.append(Chapter(title: Self.normalized(anchorText), href: href))
+                    } else {
+                        exceededLinkLimit = true
+                    }
                     anchorHref = nil
                 }
             default:
@@ -169,13 +186,18 @@ enum EPUBTOCFallback {
 
         func parser(_ parser: XMLParser, foundCharacters string: String) {
             guard ignoredDepth == 0 else { return }
-            if insideTitle { title += string }
+            if insideTitle { Self.appendLabel(string, to: &title) }
             guard bodyStarted else { return }
-            if anchorHref != nil { anchorText += string }
-            if insideHeading { heading += string }
-            let text = Self.normalized(string)
-            bodyCharacters += text.count
-            if !insideHeading, !text.isEmpty { precedingText = true }
+            if anchorHref != nil { Self.appendLabel(string, to: &anchorText) }
+            if insideHeading { Self.appendLabel(string, to: &heading) }
+            let visibleCharacters = string.unicodeScalars.count(where: { !$0.properties.isWhitespace })
+            bodyCharacters += visibleCharacters
+            if !insideHeading, visibleCharacters > 0 { precedingText = true }
+        }
+
+        private static func appendLabel(_ text: String, to label: inout String) {
+            let remaining = 1024 - label.unicodeScalars.count
+            if remaining > 0 { label.unicodeScalars.append(contentsOf: text.unicodeScalars.prefix(remaining)) }
         }
 
         private static func normalized(_ text: String) -> String {

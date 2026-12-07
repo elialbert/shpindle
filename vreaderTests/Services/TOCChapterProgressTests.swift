@@ -42,6 +42,27 @@ struct TOCChapterProgressTests {
 
     // MARK: - Tests
 
+    @Test(arguments: [
+        ("front.xhtml", nil as Int?),
+        ("chapter.xhtml", 0),
+        ("chapter.xhtml#second", 1),
+        ("interlude.xhtml", 1),
+        ("missing.xhtml", nil),
+    ])
+    func epubChapterIndex(href: String, expectedIndex: Int?) throws {
+        let fingerprint = DocumentFingerprint(
+            contentSHA256: Self.testFingerprint.contentSHA256, fileByteCount: 0, format: .epub
+        )
+        let entries = TOCBuilder.fromEPUBChapters([
+            .init(title: "First", href: "chapter.xhtml#first"),
+            .init(title: "Second", href: "chapter.xhtml#second"),
+        ], fingerprint: fingerprint)
+        let locator = try #require(LocatorFactory.epub(fingerprint: fingerprint, href: href, progression: 0.5))
+        #expect(TOCChapterProgress.epubChapterIndex(
+            at: locator, entries: entries, spineHrefs: ["front.xhtml", "chapter.xhtml", "interlude.xhtml"]
+        ) == expectedIndex)
+    }
+
     @Test("returns nil when no TOC entries")
     func noEntries() {
         let result = TOCChapterProgress.progress(

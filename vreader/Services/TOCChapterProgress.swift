@@ -29,7 +29,8 @@ enum TOCChapterProgress {
             return exact
         }
         guard locator.bookFingerprint.format == .epub, let href = locator.epubResourceHref else { return nil }
-        if let sameDocument = entries.lastIndex(where: { $0.locator.epubResourceHref == href }) {
+        // A resource-only locator has no anchor position to distinguish these entries.
+        if let sameDocument = entries.firstIndex(where: { $0.locator.epubResourceHref == href }) {
             return sameDocument
         }
         let positions = Dictionary(

@@ -127,6 +127,26 @@ struct ZIPReaderTests {
         #expect(extracted == content)
     }
 
+    @Test func boundedReadChecksActualInflatedSize() async throws {
+        // Raw DEFLATE for 4096 bytes of "x", with an understated size in the entry.
+        let compressed = Data([237, 193, 1, 13, 0, 0, 0, 194, 160, 218,
+                               143, 111, 15, 7, 20, 0, 0, 0, 240, 110])
+        let zipURL = try Self.createTestZIP(fileName: "chapter.xhtml", content: compressed)
+        defer { try? FileManager.default.removeItem(at: zipURL) }
+
+        let reader = try ZIPReader(fileURL: zipURL)
+        let stored = try #require(await reader.entry(forPath: "chapter.xhtml"))
+        let deflated = ZIPEntry(
+            path: stored.path, uncompressedSize: 20, compressedSize: stored.compressedSize,
+            compressionMethod: 8, dataOffset: stored.dataOffset
+        )
+        await #expect(throws: ZIPError.self) {
+            _ = try await reader.extractData(for: deflated, maximumBytes: 2048)
+        }
+        let atLimit = try await reader.extractData(for: deflated, maximumBytes: 4096)
+        #expect(atLimit == Data(repeating: 120, count: 4096))
+    }
+
     @Test func extractsAllToDirectory() async throws {
         let content = Data("file content".utf8)
         let zipURL = try Self.createTestZIP(fileName: "subdir/file.txt", content: content)

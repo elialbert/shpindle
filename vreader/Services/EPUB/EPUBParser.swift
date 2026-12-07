@@ -46,6 +46,10 @@ actor EPUBParser: EPUBParserProtocol {
     private var _isOpening = false
 
     func open(url: URL) async throws -> EPUBMetadata {
+        try await open(url: url, prefetchReadingResources: true)
+    }
+
+    func open(url: URL, prefetchReadingResources: Bool) async throws -> EPUBMetadata {
         guard !_isOpen, !_isOpening else { throw EPUBParserError.alreadyOpen }
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw EPUBParserError.fileNotFound(url.lastPathComponent)
@@ -107,7 +111,7 @@ actor EPUBParser: EPUBParserProtocol {
 
         // Extract first chapter + shared resources (CSS, fonts) for immediate display
         let opfDirRel = (opfRelPath as NSString).deletingLastPathComponent
-        if let firstSpine = result.metadata.spineItems.first {
+        if prefetchReadingResources, let firstSpine = result.metadata.spineItems.first {
             let chapterPath = opfDirRel.isEmpty ? firstSpine.href : "\(opfDirRel)/\(firstSpine.href)"
             if !fm.fileExists(atPath: cacheDir.appendingPathComponent(chapterPath).path) {
                 _ = try? await zip.extractEntry(path: chapterPath, to: cacheDir)
@@ -138,15 +142,17 @@ actor EPUBParser: EPUBParserProtocol {
         // PERF: Defer CSS/font extraction to background — don't block first chapter display.
         // WKWebView will request these via file:// URLs; they'll be extracted on-demand
         // by contentForSpineItem's lazy extraction path. Pre-extract in background for speed.
-        let capturedZip = zip
-        let capturedCacheDir = cacheDir
-        Task.detached(priority: .utility) {
-            let styleExtensions: Set<String> = ["css", "ttf", "otf", "woff", "woff2"]
-            for entry in await capturedZip.listEntries() {
-                let ext = (entry.path as NSString).pathExtension.lowercased()
-                guard styleExtensions.contains(ext), !entry.isDirectory else { continue }
-                if !FileManager.default.fileExists(atPath: capturedCacheDir.appendingPathComponent(entry.path).path) {
-                    _ = try? await capturedZip.extractEntry(path: entry.path, to: capturedCacheDir)
+        if prefetchReadingResources {
+            let capturedZip = zip
+            let capturedCacheDir = cacheDir
+            Task.detached(priority: .utility) {
+                let styleExtensions: Set<String> = ["css", "ttf", "otf", "woff", "woff2"]
+                for entry in await capturedZip.listEntries() {
+                    let ext = (entry.path as NSString).pathExtension.lowercased()
+                    guard styleExtensions.contains(ext), !entry.isDirectory else { continue }
+                    if !FileManager.default.fileExists(atPath: capturedCacheDir.appendingPathComponent(entry.path).path) {
+                        _ = try? await capturedZip.extractEntry(path: entry.path, to: capturedCacheDir)
+                    }
                 }
             }
         }
@@ -204,6 +210,21 @@ actor EPUBParser: EPUBParserProtocol {
             return content
         }
         throw EPUBParserError.parsingFailed("Unable to decode content encoding for \(href)")
+    }
+
+    /// Read from the archive with a hard decompression limit for the TOC scan.
+    func boundedTOCContent(href: String, maximumBytes: Int) async throws -> Data {
+        guard _isOpen, let opfDir, let extractedDir, let zipReader else {
+            throw EPUBParserError.notOpen
+        }
+        let path = href.removingPercentEncoding ?? href
+        let fileURL = opfDir.appendingPathComponent(path).standardizedFileURL
+        try Self.validateContainment(child: fileURL, parent: extractedDir)
+        let relativePath = String(fileURL.path.dropFirst(extractedDir.standardizedFileURL.path.count + 1))
+        guard let entry = await zipReader.entry(forPath: relativePath), !entry.isDirectory else {
+            throw EPUBParserError.resourceNotFound(href)
+        }
+        return try await zipReader.extractData(for: entry, maximumBytes: maximumBytes)
     }
 
     func resourceBaseURL() async throws -> URL {
