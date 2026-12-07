@@ -1,4 +1,4 @@
-// Purpose: Shared top reader chrome with a permanent layout slot.
+// Purpose: Shared top reader chrome, drawn over the page (task 0042).
 //
 // Layout mirrors `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
 // `ReaderTopChrome` + the #760 design supplement
@@ -19,7 +19,7 @@
 import SwiftUI
 
 extension View {
-    /// Preserve the chrome's layout while it fades. Hidden controls are inert.
+    /// Preserve the chrome's own layout while it fades. Hidden controls are inert.
     func readerChromeVisible(_ visible: Bool) -> some View {
         hidden()
             .accessibilityHidden(true)

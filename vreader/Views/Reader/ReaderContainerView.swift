@@ -138,19 +138,24 @@ struct ReaderContainerView: View {
                     .ignoresSafeArea()
             }
 
-            VStack(spacing: 0) {
-                readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
-                    .readerChromeVisible(isChromeVisible && !isDrawModeActive)
-
-                Group {
-                    if let fingerprint = DocumentFingerprint(canonicalKey: book.fingerprintKey) {
-                        engineReaderView(fingerprint: fingerprint)
-                    } else {
-                        fingerprintErrorView
-                    }
+            // Task 0042: the page's frame never depends on the chrome, so
+            // showing or hiding it cannot reflow or shift the text.
+            Group {
+                if let fingerprint = DocumentFingerprint(canonicalKey: book.fingerprintKey) {
+                    engineReaderView(fingerprint: fingerprint)
+                } else {
+                    fingerprintErrorView
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, ReaderMarginInfo.pageTopInset(
+                safeTop: outerGeometry.safeAreaInsets.top))
+
+            // Drawn over the page.
+            readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
+                .readerChromeVisible(isChromeVisible && !isDrawModeActive)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .zIndex(1)
 
             // TTS control bar at the bottom (WI-B03)
             if ttsService.state != .idle {

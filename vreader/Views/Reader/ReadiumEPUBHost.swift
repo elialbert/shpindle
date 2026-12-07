@@ -166,6 +166,7 @@ struct ReadiumEPUBHost: View {
     /// inside the navigator view (it holds the rendered pagination maps).
     @State var inkLayer = InkPageLayerModel()
     @State var showUnanchoredInkSheet = false
+    @AppStorage(InkDrawToolbarView.atTopDefaultsKey) var isInkToolbarAtTop = false
 
     var body: some View {
         // WI-7: compose the decorative background BEHIND the navigator, mirroring
@@ -174,12 +175,14 @@ struct ReadiumEPUBHost: View {
         // navigator renders clear-bodied over this layer. The compositing
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
-        readerContent.safeAreaInset(edge: .bottom, spacing: 0) {
-            ZStack(alignment: .bottom) {
-                bottomChromeOverlay
-                    .readerChromeVisible(isBottomChromeVisible)
-                inkDrawToolbarOverlay
-            }
+        // Task 0042: the chrome and draw toolbar are drawn over the page.
+        readerContent.overlay(alignment: .bottom) {
+            bottomChromeOverlay
+                .readerChromeVisible(isBottomChromeVisible)
+        }
+        // The user can move the toolbar to reach the lines it covers.
+        .overlay(alignment: isInkToolbarAtTop ? .top : .bottom) {
+            inkDrawToolbarOverlay
         }
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
         // attached HERE so the card draws ABOVE the bottom chrome; attached to
@@ -211,8 +214,12 @@ struct ReadiumEPUBHost: View {
 
     private var readerContent: some View {
         ZStack {
+            // The navigator and ink capture share one margin, so the ink
+            // content box matches the text box.
             backgroundComposited(coreBody)
+                .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             inkOverlaySection
+                .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             if InkDrawModeGestureGate.allowsOverlayDismiss(
                 isDrawModeActive: isDrawModeActive,
                 isChromeVisible: isChromeVisible

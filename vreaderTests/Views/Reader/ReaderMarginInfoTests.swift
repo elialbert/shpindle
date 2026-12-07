@@ -37,31 +37,17 @@ import Foundation
         #expect(text.contains("12:00"))
     }
 
-    @Test func insetsFollowNavigatorByVerticalSizeClass() {
-        let c = ReaderMarginInfo.contentInsets(isCompactHeight: true, safeTop: 0, safeBottom: 21)
-        #expect(c.top == 34 && c.bottom == 35)  // 21 + label 14 > 34
-        let r = ReaderMarginInfo.contentInsets(isCompactHeight: false, safeTop: 0, safeBottom: 0)
-        #expect(r.top == 62 && r.bottom == 62)
+    @Test(arguments: [(0, 32), (20, 32), (24, 32), (59, 67), (62, 70)] as [(CGFloat, CGFloat)])
+    func pageTopInsetIsSafeAreaPlusReadingMargin(safeTop: CGFloat, expected: CGFloat) {
+        #expect(ReaderMarginInfo.pageTopInset(safeTop: safeTop) == expected)
     }
 
-    @Test func insetsRaisedBySafeArea() {
-        let r = ReaderMarginInfo.contentInsets(isCompactHeight: false, safeTop: 70, safeBottom: 80)
-        #expect(r.top == 70 && r.bottom == 94)
-    }
-
-    @Test(arguments: [true, false], [0.0, 21, 34, 59, 62, 80, 100])
-    func readoutStaysAboveHomeIndicator(compact: Bool, safe: Double) {
-        let i = ReaderMarginInfo.contentInsets(isCompactHeight: compact, safeTop: safe, safeBottom: safe)
-        let pad = ReaderMarginInfo.readoutBottomPadding(contentBottom: i.bottom, safeBottom: safe)
+    @Test(arguments: [0.0, 21, 34])
+    func readoutFitsBetweenSafeAreaAndPage(safe: Double) {
+        let pad = ReaderMarginInfo.readoutBottomPadding(safeBottom: safe)
         #expect(pad >= safe)
-        #expect(pad >= 0)
-        // The label always fits inside the bottom margin, clear of the safe area.
-        #expect(i.bottom >= safe + ReaderMarginInfo.labelHeight)
-        #expect(pad + ReaderMarginInfo.labelHeight <= i.bottom)
-    }
-
-    @Test func readoutPaddingWhenMarginEqualsSafeArea() {
-        #expect(ReaderMarginInfo.readoutBottomPadding(contentBottom: 48, safeBottom: 34) == 34)
+        // The page ends `pageBottomMargin` above the safe area.
+        #expect(pad + ReaderMarginInfo.labelHeight <= safe + ReaderMarginInfo.pageBottomMargin)
     }
 
     @Test func readoutTextJoinsClockAndPercent() {

@@ -109,6 +109,7 @@ struct PDFReaderContainerView: View {
                 .accessibilityIdentifier("pdfReaderContent")
             }
             .accessibilityIdentifier("pdfReaderContainer")
+            .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             // Overlays on top of the bridge — separate ZStack siblings so
             // `pdfReaderContainer` does not propagate onto their own
             // identifiers (Bug #214).
@@ -124,7 +125,8 @@ struct PDFReaderContainerView: View {
                 errorOverlay(message: errorMessage)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // Task 0042: the chrome is drawn over the page.
+        .overlay(alignment: .bottom) {
             bottomOverlay.readerChromeVisible(
                 viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
             )

@@ -24,30 +24,26 @@ enum ReaderMarginInfo {
 }
 
 extension ReaderMarginInfo {
-    /// Readium's default reflowable content insets (EPUBNavigatorViewController.Configuration
-    /// `contentInset`; vreader does not override them): compact vertical size
-    /// class 34pt, regular 62pt, each raised to the window safe area.
-    static let compactInset: CGFloat = 34
-    static let regularInset: CGFloat = 62
     static let labelHeight: CGFloat = 14
     static let labelGap: CGFloat = 4
+    /// Floor for the top safe area. Keeps the page still when hiding the status
+    /// bar shrinks the safe area (devices without a sensor housing, landscape).
+    static let minTopSafeArea: CGFloat = 24
+    /// Reading margin below the top safe area.
+    static let pageTopMargin: CGFloat = 8
+    /// Reading margin above the bottom safe area; holds the readout label.
+    static let pageBottomMargin: CGFloat = labelHeight + labelGap
 
-    /// The top/bottom insets the navigator reserves around the text block.
-    static func contentInsets(
-        isCompactHeight: Bool, safeTop: CGFloat, safeBottom: CGFloat
-    ) -> (top: CGFloat, bottom: CGFloat) {
-        let base = isCompactHeight ? compactInset : regularInset
-        // The bottom margin always has room for the readout label above the
-        // home-indicator safe area, so the label never enters the text block.
-        return (max(safeTop, base), max(safeBottom + labelHeight, base))
+    /// Distance from the screen top to the page. Independent of the reader
+    /// chrome, which is drawn over the page (task 0042).
+    static func pageTopInset(safeTop: CGFloat) -> CGFloat {
+        max(minTopSafeArea, safeTop) + pageTopMargin
     }
 
-    /// Padding that seats the bottom readout centred in the bottom margin, but
-    /// never lower than the home-indicator safe area. `contentInsets` guarantees
-    /// `contentBottom >= safeBottom + labelHeight`, so the label fits inside.
-    static func readoutBottomPadding(contentBottom: CGFloat, safeBottom: CGFloat) -> CGFloat {
-        let centred = (contentBottom - labelHeight) / 2
-        return max(0, safeBottom, centred)
+    /// Distance from the screen bottom to the readout label: on the home
+    /// indicator safe area, so it stays inside `pageBottomMargin`.
+    static func readoutBottomPadding(safeBottom: CGFloat) -> CGFloat {
+        max(labelGap, safeBottom)
     }
 
     /// Per-side extra inset that makes the text block's height a whole number of
@@ -105,22 +101,17 @@ struct ReaderMarginInfoOverlay: View {
     let progress: Double
     let showPercent: Bool
     let showClock: Bool
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        let safe = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }.first ?? .zero
-        let insets = ReaderMarginInfo.contentInsets(
-            isCompactHeight: verticalSizeClass == .compact,
-            safeTop: safe.top, safeBottom: safe.bottom)
+        let safeBottom = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.bottom }.first ?? 0
         return VStack {
             Spacer()
             readout
+                .frame(height: ReaderMarginInfo.labelHeight)
         }
-        // Same margin geometry as the Readium navigator (see `contentInsets`), so
-        // the label sits in the bottom margin and never over text in any orientation.
-        .padding(.bottom, ReaderMarginInfo.readoutBottomPadding(
-            contentBottom: insets.bottom, safeBottom: safe.bottom))
+        // Inside `pageBottomMargin`, so the label never covers text.
+        .padding(.bottom, ReaderMarginInfo.readoutBottomPadding(safeBottom: safeBottom))
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
