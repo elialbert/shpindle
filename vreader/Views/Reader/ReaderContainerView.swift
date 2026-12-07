@@ -150,25 +150,18 @@ struct ReaderContainerView: View {
                 ThemeBackgroundView(settingsStore: settingsStore)
             }
 
-            Group {
-                if let fingerprint = DocumentFingerprint(canonicalKey: book.fingerprintKey) {
-                    // Route by ReaderEngine (feature #54). Tap handling lives
-                    // in each UIKit bridge (UITapGestureRecognizer with
-                    // shouldRecognizeSimultaneously). Do NOT add a SwiftUI
-                    // overlay — it blocks scroll gestures. (bug #70)
-                    engineReaderView(fingerprint: fingerprint)
-                } else {
-                    fingerprintErrorView
-                }
-            }
+            VStack(spacing: 0) {
+                readerTopChrome
+                    .readerChromeVisible(isChromeVisible && !isDrawModeActive)
 
-            // Custom chrome overlay — floats on top of content, never changes layout. (bug #62 v3)
-            // Task 0011: fade in place at explicit zIndex above reader content so the
-            // bar enters and exits in lockstep with `.statusBarHidden(!isChromeVisible)`.
-            if isChromeVisible && !isDrawModeActive {
-                readerChromeOverlay
-                    .transition(ReaderChromeTiming.transition)
-                    .zIndex(1)
+                Group {
+                    if let fingerprint = DocumentFingerprint(canonicalKey: book.fingerprintKey) {
+                        engineReaderView(fingerprint: fingerprint)
+                    } else {
+                        fingerprintErrorView
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             // TTS control bar at the bottom (WI-B03)
@@ -193,6 +186,9 @@ struct ReaderContainerView: View {
                     .transition(.opacity)
                     .zIndex(3)
             }
+        }
+        .background {
+            Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
             // Task 0023: draw mode captures all page touches; never toggle chrome while drawing.
@@ -573,8 +569,7 @@ struct ReaderContainerView: View {
 
     // MARK: - Chrome Toggle (bug #62 v3)
 
-    /// Toggles chrome overlay visibility. Content is pixel-stable because we use
-    /// a custom overlay (ReaderTopChrome) instead of the system nav bar.
+    /// Fades the reader chrome while keeping the reading viewport fixed.
     ///
     /// Feature #60 WI-6c: hiding the chrome also clears `showMorePopover`.
     /// The popover only renders while the chrome does, so without this
@@ -695,7 +690,8 @@ struct ReaderContainerView: View {
                 fingerprint: fingerprint,
                 modelContainer: modelContext.container,
                 ttsService: ttsService,
-                settingsStore: settingsStore
+                settingsStore: settingsStore,
+                isChromeVisible: isChromeVisible
             )
         case .unsupportedKindle:
             unsupportedKindleView

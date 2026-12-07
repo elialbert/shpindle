@@ -1,6 +1,4 @@
-// Purpose: Feature #60 WI-6b — re-skinned top reader chrome. Floats
-// as an overlay above the reader content (no safe-area impact, same
-// as the legacy `ReaderChromeBar` it replaces).
+// Purpose: Shared top reader chrome with a permanent layout slot.
 //
 // Layout mirrors `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
 // `ReaderTopChrome` + the #760 design supplement
@@ -19,6 +17,27 @@
 //   (composition site)
 
 import SwiftUI
+
+extension View {
+    /// Preserve the chrome's layout while it fades. Hidden controls are inert.
+    func readerChromeVisible(_ visible: Bool) -> some View {
+        hidden()
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .overlay {
+                if visible {
+                    self.transition(ReaderChromeTiming.transition)
+                }
+            }
+            .animation(ReaderChromeTiming.animation, value: visible)
+    }
+}
+
+extension ReaderThemeV2 {
+    var readerChromeBackground: Color {
+        Color(chromeColor.withAlphaComponent(1))
+    }
+}
 
 /// Shared animation timing and transition for reader chrome overlays so top
 /// chrome, bottom chrome, and `.statusBarHidden` fade in and out together
@@ -76,10 +95,11 @@ struct ReaderTopChrome: View {
     var body: some View {
         VStack(spacing: 0) {
             // Background fill under the Dynamic Island / notch — the
-            // window inset is read directly because the parent applies
-            // `.ignoresSafeArea(.top)`, which zeroes GeometryReader.
-            chromeBackground
-                .frame(height: ReaderSafeAreaResolver.windowSafeAreaTop)
+            // window inset is read directly because the parent extends to
+            // the top edge. Keep enough space for the standard status bar
+            // on devices without a notch, even when it is hidden.
+            theme.readerChromeBackground
+                .frame(height: max(24, ReaderSafeAreaResolver.windowSafeAreaTop))
 
             HStack(spacing: 0) {
                 backButton
@@ -89,23 +109,11 @@ struct ReaderTopChrome: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
-            .background(chromeBackground)
+            .background(theme.readerChromeBackground)
             .overlay(alignment: .bottom) {
                 Color(theme.ruleColor).frame(height: 0.5)
             }
-
-            Spacer(minLength: 0)
         }
-    }
-
-    // MARK: - Background
-
-    /// Chrome surface: the theme `chrome` token, or a dark scrim over a
-    /// Photo-theme background image so the chrome stays legible.
-    private var chromeBackground: Color {
-        theme.usesBackgroundImage
-            ? Color.black.opacity(0.55)
-            : Color(theme.chromeColor)
     }
 
     // MARK: - Back button

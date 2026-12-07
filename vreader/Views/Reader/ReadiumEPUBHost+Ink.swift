@@ -58,7 +58,6 @@ extension ReadiumEPUBHost {
                             )
                         }
                     )
-                    .ignoresSafeArea()
 
                     if isDrawModeActive {
                         VStack {

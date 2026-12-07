@@ -48,7 +48,7 @@ struct PDFReaderContainerView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// Mirrors ReaderContainerView's chrome toggle so the bottom overlay hides with the nav bar.
-    @State private var isChromeVisible = true
+    var isChromeVisible = true
     /// Pending PDF text selection event for highlight action menu.
     @State var pendingSelectionEvent: ReaderSelectionEvent?
     /// Whether the highlight action sheet is visible.
@@ -106,7 +106,6 @@ struct PDFReaderContainerView: View {
                     // (PDFPageNavigator's observer turns the PDFKit page).
                     layout: settingsStore?.epubLayout
                 )
-                .ignoresSafeArea(edges: .bottom)
                 .accessibilityIdentifier("pdfReaderContent")
             }
             .accessibilityIdentifier("pdfReaderContainer")
@@ -124,14 +123,11 @@ struct PDFReaderContainerView: View {
             if let errorMessage = viewModel.errorMessage, !viewModel.isDocumentLoaded {
                 errorOverlay(message: errorMessage)
             }
-
-            // Feature #60 WI-6b: shared bottom chrome (scrubber +
-            // labels + toolbar). Hidden when TTS is active to avoid
-            // overlap (bug #97).
-            if viewModel.isDocumentLoaded && isChromeVisible
-                && (ttsService?.state ?? .idle) == .idle {
-                bottomOverlay
-            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomOverlay.readerChromeVisible(
+                viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
+            )
         }
         // Feature #64 WI-7: a tap on a persisted PDF highlight annotation
         // opens the unified cross-format highlight-action popover (color /
@@ -215,9 +211,6 @@ struct PDFReaderContainerView: View {
                     HapticFeedbackProvider().triggerLightImpact()
                 } catch {}
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
-            isChromeVisible.toggle()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
             guard viewModel.isDocumentLoaded else { return }

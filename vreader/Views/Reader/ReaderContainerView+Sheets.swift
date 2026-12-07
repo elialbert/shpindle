@@ -206,7 +206,7 @@ extension ReaderContainerView {
     /// WI-6c: `onMore` toggles the anchored `ReaderMorePopover` (the
     /// WI-6b interim `⋯` → settings routing is removed); `moreActive`
     /// draws the design's backdrop tint while the popover is open.
-    var readerChromeOverlay: some View {
+    var readerTopChrome: some View {
         ReaderTopChrome(
             theme: settingsStore.theme,
             title: book.title,

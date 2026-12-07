@@ -2,6 +2,62 @@ import XCTest
 
 @MainActor
 final class Task0022OverlayDismissTests: XCTestCase {
+    func testChromeReservesMarginsWithoutMovingEPUBText() {
+        continueAfterFailure = false
+        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+        ).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 20))
+        card.tap()
+
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        let display = app.buttons[AccessibilityID.readerSettingsButton]
+        let webView = app.webViews.firstMatch
+        XCTAssertTrue(webView.waitForExistence(timeout: 45))
+        XCTAssertTrue(display.waitForHittable(timeout: 10))
+        XCTAssertGreaterThan(webView.frame.minY, back.frame.maxY)
+        XCTAssertLessThan(webView.frame.maxY, display.frame.minY)
+
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for (theme, screenshot) in [("Paper", "paper-shown"), ("Sepia", "light-sepia-shown"), ("Dark", "dark-shown")] {
+            display.tap()
+            let swatch = app.buttons["\(theme) theme"]
+            XCTAssertTrue(swatch.waitForHittable(timeout: 5))
+            swatch.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            XCTAssertTrue(swatch.waitForDisappearance(timeout: 10))
+            if !back.exists { center.tap() }
+            XCTAssertTrue(display.waitForHittable(timeout: 10))
+            attachScreenshot(named: screenshot)
+        }
+
+        let shownViewport = webView.frame
+        let firstText = webView.staticTexts.firstMatch
+        XCTAssertTrue(firstText.exists)
+        let shownTextFrame = firstText.frame
+        let shownText = firstText.label
+        center.tap()
+        XCTAssertTrue(back.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(display.waitForDisappearance(timeout: 5))
+        XCTAssertEqual(webView.frame, shownViewport)
+        XCTAssertEqual(firstText.frame, shownTextFrame)
+        XCTAssertEqual(firstText.label, shownText)
+        attachScreenshot(named: "dark-hidden")
+
+        center.tap()
+        XCTAssertTrue(display.waitForHittable(timeout: 5))
+        XCTAssertEqual(webView.frame, shownViewport)
+        XCTAssertEqual(firstText.frame, shownTextFrame)
+    }
+
+    private func attachScreenshot(named name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testPageGesturesWhileChromeIsVisible() {
         continueAfterFailure = false
         let app = launchApp(
