@@ -1,7 +1,7 @@
 // Purpose: Payload shape emitted by Feature #60's SelectionPopover
 // (WI-3 foundational types). One enum value per user-tappable button
-// in the popover: 4 named highlight colors + note +
-// read. Consumed by the WI-7 handler that routes the action
+// in the popover: 4 named highlight colors + copy +
+// note + read. Consumed by the WI-7 handler that routes the action
 // to the existing highlight/note/TTS pipelines.
 //
 // Key decisions:
@@ -24,6 +24,7 @@ import Foundation
 
 enum SelectionPopoverAction: Equatable, Sendable {
     case highlight(NamedHighlightColor)
+    case copy
     case note
     case read
 }

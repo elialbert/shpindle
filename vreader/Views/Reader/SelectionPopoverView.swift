@@ -8,7 +8,7 @@
 //   │ "<selection preview>"                    │  ← italic serif, sub, 2-line clamp
 //   │ ⬤ ⬤ ⬤ ⬤              ✕                   │  ← 4 color circles, close
 //   │ ─────────────────────────────────         │  ← rule divider
-//   │ [Note] [Translate] [Ask AI] [Read]       │  ← 4 actions; Ask AI is accent
+//   │ [Copy] [Note] [Read]                     │  ← actions
 //   └──────────────────────────────────────────┘
 //
 // **Production wiring is deferred to WI-7b.** This file ships the
@@ -38,6 +38,9 @@ struct SelectionPopoverView: View {
     /// chrome is using — this view does not project across the
     /// legacy `ReaderTheme.asV2` boundary itself; the caller does.
     let theme: ReaderThemeV2
+
+    /// The action buttons this reader supports.
+    var actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.allCases
 
     /// Single funnel for every user tap. The callback receives a
     /// `SelectionPopoverAction` (WI-3 dispatch enum) describing
@@ -69,6 +72,8 @@ struct SelectionPopoverView: View {
                 .fill(popoverBackground)
                 .shadow(color: .black.opacity(0.25), radius: 20, x: 0, y: 10)
         )
+        // A container, so the card's id does not replace its buttons' ids.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("selectionPopover")
     }
 
@@ -129,7 +134,7 @@ struct SelectionPopoverView: View {
 
     private var actionRow: some View {
         HStack(spacing: 8) {
-            ForEach(SelectionPopoverActionRow.allCases, id: \.self) { row in
+            ForEach(actions, id: \.self) { row in
                 Button {
                     onAction(row.dispatchAction)
                 } label: {

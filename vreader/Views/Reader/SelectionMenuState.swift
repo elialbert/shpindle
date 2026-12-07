@@ -1,0 +1,100 @@
+// Purpose: Pure logic for the reader's selection menu (task 0044): when it is
+// shown, and where it goes relative to the selection.
+//
+// @coordinates-with: SelectionPopoverPresenter.swift, SelectionTouchObserver.swift
+
+import CoreGraphics
+import Foundation
+
+/// The menu is out of the way while a finger is down (a selection handle drag)
+/// or the selection is still changing, and comes back once both are over.
+struct SelectionMenuState: Equatable, Sendable {
+    /// Quiet time after the last change or finger lift before the menu returns.
+    static let settleDelay: Duration = .milliseconds(300)
+
+    private(set) var isTouching = false
+    private(set) var isSettled = false
+    /// Bumped by every event that restarts the quiet period.
+    private(set) var revision = 0
+
+    var isMenuVisible: Bool { !isTouching && isSettled }
+
+    mutating func selectionChanged() {
+        isSettled = false
+        revision += 1
+    }
+
+    mutating func touchBegan() {
+        isTouching = true
+        isSettled = false
+    }
+
+    mutating func touchEnded() {
+        isTouching = false
+        isSettled = false
+        revision += 1
+    }
+
+    /// The quiet period started at `revision` ran out. Stale timers do nothing.
+    mutating func settle(revision: Int) {
+        guard revision == self.revision else { return }
+        isSettled = true
+    }
+}
+
+/// Places the menu card clear of the selection and its drag handles.
+/// All rects share one coordinate space.
+enum SelectionMenuPlacement {
+    /// Room left for a selection handle's knob and its touch target.
+    static let handleClearance: CGFloat = 28
+    static let edgeMargin: CGFloat = 8
+    static let sideInset: CGFloat = 18
+    static let maxWidth: CGFloat = 420
+    /// Bottom gap when the selection's position is unknown.
+    static let fallbackBottomInset: CGFloat = 100
+
+    static func cardWidth(containerWidth: CGFloat) -> CGFloat {
+        max(0, min(containerWidth - sideInset * 2, maxWidth))
+    }
+
+    /// The area the card may use: the container within the safe area, above
+    /// any bar drawn over its bottom.
+    static func visibleBounds(
+        container: CGRect, safe: CGRect, bottomObstructionTop: CGFloat?
+    ) -> CGRect {
+        let inSafeArea = container.intersection(safe)
+        var bounds = inSafeArea.isNull ? container : inSafeArea
+        if let top = bottomObstructionTop, top > bounds.minY, top < bounds.maxY {
+            bounds.size.height = top - bounds.minY
+        }
+        return bounds
+    }
+
+    /// Above the selection if it fits, else below it. When the selection leaves
+    /// room on neither side, the card hugs the edge of the roomier side.
+    static func frame(selection: CGRect?, cardSize: CGSize, bounds: CGRect) -> CGRect {
+        let minX = bounds.minX + edgeMargin
+        let maxX = max(minX, bounds.maxX - edgeMargin - cardSize.width)
+        let minY = bounds.minY + edgeMargin
+        let maxY = max(minY, bounds.maxY - edgeMargin - cardSize.height)
+
+        let centerX = selection?.midX ?? bounds.midX
+        let x = min(max(centerX - cardSize.width / 2, minX), maxX)
+
+        let y: CGFloat
+        if let selection {
+            let above = selection.minY - handleClearance - cardSize.height
+            let below = selection.maxY + handleClearance
+            if above >= minY, above <= maxY {
+                y = above
+            } else if below <= maxY, below >= minY {
+                y = below
+            } else {
+                y = selection.minY - bounds.minY >= bounds.maxY - selection.maxY ? minY : maxY
+            }
+        } else {
+            y = min(max(bounds.maxY - fallbackBottomInset - cardSize.height, minY), maxY)
+        }
+        return CGRect(origin: CGPoint(x: x, y: y), size: cardSize)
+    }
+}

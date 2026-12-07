@@ -24,20 +24,21 @@ struct SelectionPopoverActionRowTests {
 
     // MARK: - Cardinality + order
 
-    @Test("Action row has exactly 2 entries")
+    @Test("Action row has exactly 3 entries")
     func actionRowCount() {
-        #expect(SelectionPopoverActionRow.allCases.count == 2)
+        #expect(SelectionPopoverActionRow.allCases.count == 3)
     }
 
-    @Test("Action row order matches design bundle (Note / Read)")
+    @Test("Action row order matches design bundle (Copy / Note / Read)")
     func actionRowOrder() {
-        #expect(SelectionPopoverActionRow.allCases == [.note, .read])
+        #expect(SelectionPopoverActionRow.allCases == [.copy, .note, .read])
     }
 
     // MARK: - Mapping to dispatch action (WI-3 enum)
 
     @Test("Each row maps to its SelectionPopoverAction dispatch case")
     func dispatchActionMapping() {
+        #expect(SelectionPopoverActionRow.copy.dispatchAction == .copy)
         #expect(SelectionPopoverActionRow.note.dispatchAction == .note)
         #expect(SelectionPopoverActionRow.read.dispatchAction == .read)
     }
@@ -79,6 +80,7 @@ struct SelectionPopoverActionRowTests {
     func accessibilityIdentifiers() {
         // XCUITest + verify-cron snapshots look these up. Stable
         // contract — do not rename without updating every harness.
+        #expect(SelectionPopoverActionRow.copy.accessibilityIdentifier == "selectionPopoverCopy")
         #expect(SelectionPopoverActionRow.note.accessibilityIdentifier == "selectionPopoverNote")
         #expect(SelectionPopoverActionRow.read.accessibilityIdentifier == "selectionPopoverRead")
     }

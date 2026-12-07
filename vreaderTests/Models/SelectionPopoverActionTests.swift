@@ -23,6 +23,7 @@ struct SelectionPopoverActionTests {
             .highlight(.pink),
             .highlight(.green),
             .highlight(.blue),
+            .copy,
             .note,
             .read,
         ]
@@ -49,12 +50,13 @@ struct SelectionPopoverActionTests {
         func label(for action: SelectionPopoverAction) -> String {
             switch action {
             case .highlight(let color): return "highlight(\(color.rawValue))"
+            case .copy: return "copy"
             case .note: return "note"
             case .read: return "read"
             }
         }
         let samples: [SelectionPopoverAction] = [
-            .highlight(.yellow), .note, .read,
+            .highlight(.yellow), .copy, .note, .read,
         ]
         for action in samples {
             #expect(!label(for: action).isEmpty)

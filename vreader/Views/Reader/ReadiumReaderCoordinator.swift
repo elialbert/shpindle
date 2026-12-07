@@ -83,7 +83,7 @@ final class ReadiumReaderCoordinator: NSObject {
     /// it can surface the designed `SelectionPopoverView` (color picker) and
     /// create a highlight from the chosen color. Set from the representable;
     /// dropped in `detach()` so no stale callback fires after teardown.
-    private var onSelection: (@MainActor (Selection) -> Void)?
+    private var onSelection: (@MainActor (Selection, CGRect?) -> Void)?
 
     /// WI-8: the highlight adapter bound to this navigator. Detached on teardown
     /// so no stale decoration apply fires after the host leaves the hierarchy.
@@ -105,7 +105,7 @@ final class ReadiumReaderCoordinator: NSObject {
         // WI-8 (new-highlight): the host's selection sink — surfaces the designed
         // color-picker popover and creates a highlight on color tap. nil for a
         // non-highlight call site (DebugBridge eval seam construction).
-        onSelection: (@MainActor (Selection) -> Void)? = nil,
+        onSelection: (@MainActor (Selection, CGRect?) -> Void)? = nil,
         // Gate-4 round-1 Low: no default — the adapter MUST be the host-owned
         // instance the `HighlightCoordinator` drives, else `detach()` would clear
         // a different adapter than the one attached to the navigator. Explicit
@@ -249,7 +249,9 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         guard InkDrawModeGestureGate.allowsTextSelection(isDrawModeActive: isDrawModeActive) else {
             return false
         }
-        onSelection?(selection)
+        // `frame` is in the navigator view's space; the menu wants window space.
+        let rect = boundNavigator.map { $0.view.convert(selection.frame ?? .null, to: nil) }
+        onSelection?(selection, rect.flatMap { $0.isNull || $0.isEmpty ? nil : $0 })
         return false
     }
 

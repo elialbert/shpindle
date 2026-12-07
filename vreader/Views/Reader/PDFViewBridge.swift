@@ -35,6 +35,10 @@ struct PDFViewBridge: UIViewRepresentable {
     var pendingHighlight: PDFHighlightNotificationPayload?
     /// Incremented each time a new highlight is created, to trigger processing in updateUIView.
     var pendingHighlightId: Int = 0
+    /// Bumped by the container to drop the current selection.
+    var clearSelectionID: Int = 0
+    /// Whether the container has a selection menu open; scrolling only moves one.
+    var isSelectionMenuActive = false
     /// Temporary search highlight text to find and select on the current page (bug #43).
     /// When set, updateUIView uses PDFDocument.findString to locate and select the text.
     var searchHighlightText: String?
@@ -58,7 +62,7 @@ struct PDFViewBridge: UIViewRepresentable {
     var layout: EPUBLayoutPreference?
 
     func makeUIView(context: Context) -> PDFView {
-        let pdfView = PDFView()
+        let pdfView = SelectionMenuSuppressingPDFView()
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
@@ -85,6 +89,7 @@ struct PDFViewBridge: UIViewRepresentable {
         // Bug #239 — seed the layout snapshot so the first tap honors the
         // current paged/scroll mode.
         context.coordinator.pagedLayout = layout
+        context.coordinator.isSelectionMenuActive = isSelectionMenuActive
 
         // Tap gesture for toolbar toggle (bug #32 — same pattern as TXT #21).
         // Feature #64 WI-7: a tap that hits a persisted highlight annotation
@@ -138,6 +143,7 @@ struct PDFViewBridge: UIViewRepresentable {
         // Bug #239 — keep the layout snapshot current so a user toggling
         // Paged ↔ Scroll mid-session re-routes the next tap immediately.
         context.coordinator.pagedLayout = layout
+        context.coordinator.isSelectionMenuActive = isSelectionMenuActive
 
         // Handle password retry: if attempt ID changed, try unlocking
         if let password,
@@ -157,6 +163,11 @@ struct PDFViewBridge: UIViewRepresentable {
             } else {
                 viewModel.passwordRejected()
             }
+        }
+
+        if clearSelectionID != context.coordinator.lastClearSelectionID {
+            context.coordinator.lastClearSelectionID = clearSelectionID
+            pdfView.clearSelection()
         }
 
         // Navigate to page if requested and not yet applied
@@ -339,6 +350,13 @@ struct PDFViewBridge: UIViewRepresentable {
         var didRestoreHighlights: Bool = false
         /// Tracks the last processed pending highlight ID to avoid re-creating.
         var lastPendingHighlightId: Int = 0
+        /// Tracks the last processed selection-clear request.
+        var lastClearSelectionID: Int = 0
+        /// Mirrors the bridge's `isSelectionMenuActive`.
+        var isSelectionMenuActive = false
+        /// Moves the selection menu along when the page scrolls under it.
+        private var scrollObservation: NSKeyValueObservation?
+        private weak var observedScrollView: UIScrollView?
         /// Tracks the last search highlight text to avoid re-processing (bug #43).
         /// Reset to nil when the auto-clear timer fires so the same quote can be
         /// navigated to again (Issue 6).
@@ -382,9 +400,42 @@ struct PDFViewBridge: UIViewRepresentable {
 
         @objc func selectionDidChange(_ notification: Notification) {
             // Skip posting the text selection notification when a search highlight
-            // is being programmatically applied (Issue 2 — avoids opening highlight sheet).
+            // is being programmatically applied (Issue 2 — avoids opening the menu).
             guard !isSearchHighlighting else { return }
+            guard pdfView?.currentSelection?.string?.isEmpty == false else {
+                NotificationCenter.default.post(name: .readerSelectionPopoverCancelled, object: nil)
+                return
+            }
+            observeScrolling()
+            publishSelection()
+        }
 
+        private func observeScrolling() {
+            guard let pdfView, let scrollView = Self.scrollView(in: pdfView),
+                  scrollView !== observedScrollView else { return }
+            observedScrollView = scrollView
+            scrollObservation = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
+                guard change.oldValue != change.newValue else { return }
+                MainActor.assumeIsolated { self?.selectionDidScroll() }
+            }
+        }
+
+        /// Re-posts the selection so an open menu follows it. A closed menu
+        /// stays closed, and the search highlight never has one.
+        func selectionDidScroll() {
+            guard isSelectionMenuActive, clearSearchWorkItem == nil else { return }
+            publishSelection()
+        }
+
+        private static func scrollView(in view: UIView) -> UIScrollView? {
+            for subview in view.subviews {
+                if let found = subview as? UIScrollView ?? scrollView(in: subview) { return found }
+            }
+            return nil
+        }
+
+        /// Posts `.readerTextSelected` for the current selection, if any.
+        private func publishSelection() {
             guard let pdfView,
                   let selection = pdfView.currentSelection,
                   let selectedText = selection.string,
@@ -397,15 +448,19 @@ struct PDFViewBridge: UIViewRepresentable {
             let selectionPages = selection.selectionsByLine()
             var allRects: [CGRect] = []
             var firstPageIndex: Int?
+            // Bounds of every selected line in window space, for menu placement.
+            var windowBounds = CGRect.null
 
             for lineSelection in selectionPages {
-                guard let pages = lineSelection.pages as? [PDFPage] else { continue }
-                for page in pages {
+                for page in lineSelection.pages {
                     let pageIndex = document.index(for: page)
                     if firstPageIndex == nil { firstPageIndex = pageIndex }
                     let bounds = lineSelection.bounds(for: page)
                     if bounds != .zero {
                         allRects.append(bounds)
+                        windowBounds = windowBounds.union(
+                            pdfView.convert(pdfView.convert(bounds, from: page), to: nil)
+                        )
                     }
                 }
             }
@@ -416,23 +471,12 @@ struct PDFViewBridge: UIViewRepresentable {
                 return
             }
 
-            let pageBounds = page.bounds(for: .mediaBox)
-
-            // Convert first rect to screen coordinates for popup positioning
-            let firstRect = allRects[0]
-            let screenRect: CGRect
-            if let convertedRect = pdfView.convert(firstRect, from: page) as CGRect? {
-                screenRect = pdfView.convert(convertedRect, to: nil)
-            } else {
-                screenRect = firstRect
-            }
-
             let event = PDFAnnotationBridge.makeSelectionEvent(
                 selectedText: selectedText,
                 pageIndex: pageIndex,
                 viewRects: allRects,
-                pageBounds: pageBounds,
-                sourceRect: screenRect
+                pageBounds: page.bounds(for: .mediaBox),
+                sourceRect: windowBounds
             )
 
             NotificationCenter.default.post(
@@ -538,6 +582,17 @@ struct PDFViewBridge: UIViewRepresentable {
                 clearSearchWorkItem = nil
             }
             NotificationCenter.default.removeObserver(self)
+        }
+    }
+}
+
+/// PDFKit's own edit menu would sit on top of the selection menu.
+private final class SelectionMenuSuppressingPDFView: PDFView {
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .context else { return }
+        for menu in [UIMenu.Identifier.standardEdit, .lookup, .learn, .replace, .share] {
+            builder.remove(menu: menu)
         }
     }
 }

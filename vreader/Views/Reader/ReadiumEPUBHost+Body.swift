@@ -191,7 +191,7 @@ extension ReadiumEPUBHost {
             },
             // WI-8 (new-highlight): cache the finalized selection + surface the
             // designed color-picker popover (handler in `+Highlights`).
-            onSelection: { handleReadiumSelection($0) },
+            onSelection: { handleReadiumSelection($0, rect: $1) },
             // WI-8: the host-owned highlight adapter — bound to the live navigator
             // in the representable, detached on teardown.
             highlightAdapter: highlightAdapter,

@@ -29,6 +29,7 @@
 //   ReaderNotifications.swift, TextSelectionInfo
 
 import Foundation
+import UIKit
 
 @MainActor
 enum SelectionPopoverActionRouter {
@@ -41,6 +42,9 @@ enum SelectionPopoverActionRouter {
         /// center. `name` lets the caller assert against the
         /// expected pipeline.
         case dispatched(Notification.Name)
+
+        /// The router put the selected text on the pasteboard; nothing was posted.
+        case copied
 
         /// Generic fallback for any future action that has no production
         /// consumer yet — carries the action for forward-trace. (As of
@@ -75,10 +79,14 @@ enum SelectionPopoverActionRouter {
     static func route(
         action: SelectionPopoverAction,
         payload: SelectionPopoverRequestPayload,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        copy: (String) -> Void = { UIPasteboard.general.string = $0 }
     ) -> Result {
         let selection = payload.selection
         switch action {
+        case .copy:
+            copy(selection.selectedText)
+            return .copied
         case .highlight(let color):
             notificationCenter.post(
                 name: .readerHighlightRequested,

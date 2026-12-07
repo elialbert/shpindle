@@ -10,16 +10,60 @@ import SwiftData
 
 extension PDFReaderContainerView {
 
+    // MARK: - Selection menu
+
+    /// Shows (or moves) the shared selection menu for a PDFKit selection.
+    func requestSelectionMenu(for event: ReaderSelectionEvent) {
+        let token = UUID()
+        pendingSelectionEvent = event
+        pdfSelectionToken = token
+        SelectionPopoverRequest.post(
+            selection: TextSelectionInfo(
+                selectedText: event.selectedText,
+                startUTF16: 0,
+                endUTF16: event.selectedText.utf16.count
+            ),
+            requestToken: token,
+            selectionRect: event.sourceRect
+        )
+    }
+
+    func handleSelectionHighlightRequested(_ note: Notification) {
+        guard isForCurrentSelection(note),
+              let event = pendingSelectionEvent,
+              let container = modelContainer else { return }
+        handleHighlightAction(event: event, container: container, color: resolveHighlightColor(from: note))
+        endSelection()
+    }
+
+    func handleSelectionNoteRequested(_ note: Notification) {
+        guard isForCurrentSelection(note), pendingSelectionEvent != nil else { return }
+        noteText = ""
+        showNoteSheet = true
+        // The sheet keeps `pendingSelectionEvent`; only PDFKit's selection goes.
+        pdfSelectionToken = nil
+        clearSelectionID += 1
+    }
+
+    /// Drops the menu's target and PDFKit's on-page selection.
+    func endSelection() {
+        pdfSelectionToken = nil
+        clearSelectionID += 1
+    }
+
+    private func isForCurrentSelection(_ note: Notification) -> Bool {
+        guard let token = pdfSelectionToken else { return false }
+        return note.userInfo?["selectionRequestToken"] as? UUID == token
+    }
+
     // MARK: - Highlight Actions
 
     /// Phase R4b: delegates to coordinator (persists -> renderer.apply() with real ID).
     ///
-    /// `color` defaults to `"yellow"`: the PDF confirmation dialog has no
-    /// color picker.
     func handleHighlightAction(
         event: ReaderSelectionEvent,
         container: ModelContainer,
-        color: String = "yellow"
+        color: String
     ) {
         let locator = viewModel.makeCurrentLocator()
 
