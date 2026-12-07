@@ -12,8 +12,7 @@
 //   `ContentReplacementRule` is a context-bound `@Model` and not Sendable,
 //   so only the value-type `ReplacementRuleDescriptor` array crosses back.
 //
-// @coordinates-with: ContentReplacementRule.swift, ReplacementTransform.swift,
-//   MDReaderContainerView.swift, MDFileLoader.swift
+// @coordinates-with: ContentReplacementRule.swift, ReplacementTransform.swift
 
 import Foundation
 import SwiftData
@@ -26,8 +25,7 @@ enum MDReplacementRuleFetcher {
     /// rules scoped to that exact fingerprint key — sorted by `order`, and
     /// maps them to `ReplacementRuleDescriptor`.
     ///
-    /// Returns `[]` when `container` is nil (an identity passthrough in
-    /// `MDFileLoader.load`).
+    /// Returns `[]` when `container` is nil.
     static func rules(
         container: ModelContainer?,
         bookKey: String

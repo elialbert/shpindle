@@ -4,7 +4,7 @@
 // identifiers.
 //
 // Bug #214 is the same root cause as Bug #209 / GH #804 Cause B (fixed
-// there for TXT/MDReaderContainerView): a container `.accessibilityIdentifier`
+// there for the text readers): a container `.accessibilityIdentifier`
 // applied at `body` level propagates onto every descendant accessibility
 // element. Applied to the whole EPUB `body` ZStack it also reached the
 // `ReaderBottomChrome` sibling, so `app.buttons["readerDisplayButton"]` /

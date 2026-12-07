@@ -76,7 +76,7 @@ struct FileURLImportRouterTests {
 
     // MARK: - Supported extensions → import dispatched
 
-    @Test(arguments: ["epub", "pdf", "txt", "text", "md", "markdown", "azw3", "azw", "mobi", "prc"])
+    @Test(arguments: ["epub", "pdf", "azw3", "azw", "mobi", "prc"])
     func dispatch_supportedExtension_callsImporter(extension ext: String) async throws {
         let (router, importer, spy) = makeRouter()
         let url = fileURL(extension: ext)

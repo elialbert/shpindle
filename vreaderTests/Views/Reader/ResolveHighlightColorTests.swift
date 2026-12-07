@@ -4,9 +4,9 @@
 // the chosen color when the new SelectionPopover is the producer
 // (WI-7b's `SelectionPopoverActionRouter`) while staying
 // backward-compatible with legacy producers (the UIMenu callers
-// from chunked TXT / MD bridges before WI-7c3..7c5 land).
+// from legacy UIMenu callers before WI-7c3..7c5 land).
 //
-// Why a free function and not inline in `ReaderNotificationModifier`:
+// Why a free function and not inline in a view modifier:
 // the modifier is a SwiftUI ViewModifier — its `.onReceive` closure
 // isn't directly callable from tests. Extracting the
 // `Notification → color` mapping makes the contract testable and
@@ -41,10 +41,8 @@ struct ResolveHighlightColorTests {
 
     @Test("falls back to \"yellow\" when userInfo is nil (legacy producer)")
     func fallsBackWhenUserInfoMissing() {
-        // The legacy UIMenu callers (chunked TXT / MD bridges
-        // before WI-7c3..7c5 swap) post via the existing
-        // `TXTBridgeShared.postSelectionNotification` API which
-        // omits userInfo entirely. The fallback preserves
+        // Legacy UIMenu callers post without any userInfo.
+        // The fallback preserves
         // pre-WI-7c behavior.
         let note = Notification(
             name: .readerHighlightRequested,

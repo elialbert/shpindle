@@ -19,8 +19,6 @@ import Foundation
 /// drives the active reader via the production `.readerNavigateToLocator`
 /// path (Bug #257) — no parallel seek implementation.
 enum DebugPosition: Equatable, Sendable {
-    /// TXT / MD: 0-based UTF-16 character offset within the document.
-    case charOffsetUTF16(Int)
     /// EPUB: opaque CFI string (validated only for non-emptiness here;
     /// real CFI parsing happens inside the EPUB bridge).
     case epubCFI(String)
@@ -31,23 +29,16 @@ enum DebugPosition: Equatable, Sendable {
     /// can drive the reader through the same `.readerNavigateToLocator`
     /// notification that TOC / search / restore use — there is no separate
     /// DEBUG-only seek path. Returns nil only when `Locator.validated`
-    /// rejects the fields (e.g. a negative offset that slipped past the
-    /// resolver's own guards), so callers fail loudly rather than navigating
+    /// rejects the fields, so callers fail loudly rather than navigating
     /// to a malformed locator.
     ///
     /// Per-format mapping:
-    /// - `.charOffsetUTF16(n)` → `Locator.charOffsetUTF16 = n` (TXT / MD).
     /// - `.pdfPage(n)` → `Locator.page = n - 1` (the URL value is 1-based;
     ///   `Locator.page` is the 0-based PDFKit page index the PDF reader's
     ///   navigate handler feeds straight into `pageDidChange`).
     /// - `.epubCFI(s)` → `Locator.cfi = s`.
     func locator(bookFingerprint: DocumentFingerprint) -> Locator? {
         switch self {
-        case .charOffsetUTF16(let offset):
-            return Locator.validated(
-                bookFingerprint: bookFingerprint,
-                charOffsetUTF16: offset
-            )
         case .pdfPage(let page):
             // URL value is 1-based; Locator.page is the 0-based PDFKit index.
             return Locator.validated(
@@ -69,8 +60,7 @@ enum DebugPositionResolverError: Error, Equatable {
     case unknownFormat(String)
     /// Position string didn't match the format's expected shape.
     case invalidPositionForFormat(format: String, position: String, reason: String)
-    /// Format is recognized but `position` not yet supported (e.g., MD same
-    /// as TXT — handled by mapping).
+    /// Format is recognized but has no reader (retired TXT / Markdown).
     case formatUnsupported(format: String)
 }
 
@@ -80,7 +70,7 @@ enum DebugPositionResolver {
     /// Resolve a `position` string against a book format.
     /// - Parameters:
     ///   - position: Raw URL-decoded string from the `?position=` param.
-    ///   - format: BookFormat raw value ("txt", "md", "epub", "azw3", "pdf").
+    ///   - format: BookFormat raw value ("epub", "azw3", "pdf").
     /// - Returns: Typed `DebugPosition`.
     /// - Throws: `DebugPositionResolverError` on shape mismatch.
     static func resolve(_ position: String, format: String) throws -> DebugPosition {
@@ -89,16 +79,8 @@ enum DebugPositionResolver {
         }
         switch bookFormat {
         case .txt, .md:
-            // Both formats use UTF-16 character offsets. Accept positive
-            // integers (and zero) only — negative offsets are invalid.
-            guard let offset = Int(position), offset >= 0 else {
-                throw DebugPositionResolverError.invalidPositionForFormat(
-                    format: format,
-                    position: position,
-                    reason: "Expected non-negative UTF-16 character offset (e.g. \"42\")."
-                )
-            }
-            return .charOffsetUTF16(offset)
+            // Retired formats have no reader to position.
+            throw DebugPositionResolverError.formatUnsupported(format: format)
         case .epub:
             // EPUB CFI strings start with "epubcfi(" or are the simpler
             // "href#fragment" form. We don't validate the full CFI grammar

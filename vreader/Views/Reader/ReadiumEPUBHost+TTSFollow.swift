@@ -1,8 +1,8 @@
 // Purpose: Feature #42 WI-10b — TTS speaking-position FOLLOW wiring for the
 // Readium EPUB host. TTS already plays renderer-agnostically (WI-10); this slice
 // makes the navigator AUTO-ADVANCE so the spoken text stays on screen, mirroring
-// the legacy paths' "keep the current sentence visible" intent (TXT/MD via
-// `TTSHighlightCoordinator.scrollToOffset`; the Foliate AZW3 path via its own
+// the "keep the current sentence visible" intent (the Foliate AZW3 path does it
+// via its own
 // JS). Readium owns its spine WebViews, so the follow drives the navigator's
 // `go(to:)` (through the already-wired `navCommander`) rather than scrolling a
 // WebView directly.

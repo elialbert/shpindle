@@ -116,7 +116,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
     // Bug #272: `reset` must clear leaked reader settings so `open?position=`
     // verification is deterministic. A `readerAutoPageTurn=true` persisted from a
-    // prior session made the AutoPageTurner advance the paged reader on open
+    // prior session made the (since removed) auto page turner advance the paged reader on open
     // (page 0 → last page), masking the seek and producing a "stale position"
     // snapshot that the prior cron ticks chased as a navigate/persistence bug.
     @MainActor
@@ -124,10 +124,10 @@ final class RealDebugBridgeContextTests: XCTestCase {
         let suiteName = "test.bug272.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        // Simulate a prior session leaking auto-page-turn + a custom layout.
-        defaults.set(true, forKey: ReaderSettingsStore.autoPageTurnKey)
+        // Simulate a prior session leaking a theme + a custom layout.
+        defaults.set("sepia", forKey: ReaderSettingsStore.themeKey)
         defaults.set("paged", forKey: ReaderSettingsStore.epubLayoutKey)
-        XCTAssertTrue(defaults.bool(forKey: ReaderSettingsStore.autoPageTurnKey))
+        XCTAssertNotNil(defaults.object(forKey: ReaderSettingsStore.themeKey))
 
         let context = RealDebugBridgeContext(
             persistence: persistence, importer: importer, userDefaults: defaults
@@ -136,12 +136,10 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
         // Keys removed → a fresh reader mount reads deterministic defaults.
         XCTAssertNil(
-            defaults.object(forKey: ReaderSettingsStore.autoPageTurnKey),
-            "reset must clear the leaked autoPageTurn key (Bug #272)"
+            defaults.object(forKey: ReaderSettingsStore.themeKey),
+            "reset must clear the leaked theme key (Bug #272)"
         )
         XCTAssertNil(defaults.object(forKey: ReaderSettingsStore.epubLayoutKey))
-        let store = ReaderSettingsStore(defaults: defaults)
-        XCTAssertFalse(store.autoPageTurn, "a fresh store over the reset defaults must read autoPageTurn=false")
     }
 
     // MARK: - seed
@@ -161,14 +159,14 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
     @MainActor
     func test_seed_resourceMissing_throwsAndDoesNotImport() async throws {
-        // Use a bundle that doesn't have the war-and-peace fixture in it
+        // Use a bundle that doesn't have the mini-epub3 fixture in it
         let context = RealDebugBridgeContext(
             persistence: persistence,
             importer: importer,
             fixtureBundle: Bundle(url: fixtureBundleDir)!
         )
         do {
-            try await context.seed(fixture: "war-and-peace")
+            try await context.seed(fixture: "mini-epub3")
             XCTFail("expected fixtureResourceMissing error")
         } catch DebugBridgeContextError.fixtureResourceMissing {
             // expected
@@ -176,11 +174,11 @@ final class RealDebugBridgeContextTests: XCTestCase {
     }
 
     @MainActor
-    func test_seed_warAndPeace_importsTxtFromBundle() async throws {
+    func test_seed_miniEpub3_importsFromBundle() async throws {
         let bundle = try makeFixtureBundle(
-            name: "war-and-peace",
-            ext: "txt",
-            contents: "War and Peace\n\nMinimal fixture text for the seed test.\n"
+            name: "mini-epub3",
+            ext: "epub",
+            contents: "PK\u{03}\u{04}Minimal fixture text for the seed test.\n"
         )
         let context = RealDebugBridgeContext(
             persistence: persistence,
@@ -188,19 +186,19 @@ final class RealDebugBridgeContextTests: XCTestCase {
             fixtureBundle: bundle
         )
 
-        try await context.seed(fixture: "war-and-peace")
+        try await context.seed(fixture: "mini-epub3")
 
         let books = try await persistence.fetchAllLibraryBooks()
         XCTAssertEqual(books.count, 1, "seed must import exactly one book")
-        XCTAssertEqual(books.first?.format, "txt")
+        XCTAssertEqual(books.first?.format, "epub")
     }
 
     @MainActor
     func test_seed_calledTwiceWithSameFixture_doesNotCreateDuplicate() async throws {
         let bundle = try makeFixtureBundle(
-            name: "war-and-peace",
-            ext: "txt",
-            contents: "War and Peace\n\nDeterministic content for fingerprint stability.\n"
+            name: "mini-epub3",
+            ext: "epub",
+            contents: "PK\u{03}\u{04}Deterministic content for fingerprint stability.\n"
         )
         let context = RealDebugBridgeContext(
             persistence: persistence,
@@ -208,8 +206,8 @@ final class RealDebugBridgeContextTests: XCTestCase {
             fixtureBundle: bundle
         )
 
-        try await context.seed(fixture: "war-and-peace")
-        try await context.seed(fixture: "war-and-peace")
+        try await context.seed(fixture: "mini-epub3")
+        try await context.seed(fixture: "mini-epub3")
 
         let books = try await persistence.fetchAllLibraryBooks()
         XCTAssertEqual(books.count, 1, "second seed of same fixture must not duplicate")
@@ -450,22 +448,17 @@ final class RealDebugBridgeContextTests: XCTestCase {
         XCTAssertNil(snap.selection)
         // No active reader → reader fields are partial. ttsState/
         // ttsOffsetUTF16 also partial (no probe → no ttsProbe wired);
-        // settingsProvenance always partial until feature #50. Feature #74:
-        // landingBloomCount/landingBloomPeakIntensity are partial too — no
-        // probe supplies them (a present probe defaults them to 0, not nil).
+        // settingsProvenance always partial until feature #50.
         XCTAssertEqual(
             Set(snap.partial ?? []),
             Set([
                 "currentBookId", "format", "position", "selection",
                 "ttsState", "ttsOffsetUTF16", "settingsProvenance",
-                "landingBloomCount", "landingBloomPeakIntensity",
             ])
         )
         XCTAssertNil(snap.ttsState)
         XCTAssertNil(snap.ttsOffsetUTF16)
         XCTAssertNil(snap.settingsProvenance)
-        XCTAssertNil(snap.landingBloomCount)
-        XCTAssertNil(snap.landingBloomPeakIntensity)
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -503,12 +496,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
             "without a positionProvider the position field stays partial; "
             + "without a ttsProbe the TTS fields stay partial too"
         )
-        // Feature #74: a present probe with no bloom yet reports 0 (NOT nil),
-        // so the bloom fields are authoritative — never in `partial`.
-        XCTAssertEqual(snap.landingBloomCount, 0)
-        XCTAssertEqual(snap.landingBloomPeakIntensity, 0)
-        XCTAssertFalse(Set(snap.partial ?? []).contains("landingBloomCount"))
-        XCTAssertFalse(Set(snap.partial ?? []).contains("landingBloomPeakIntensity"))
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -813,11 +800,11 @@ final class RealDebugBridgeContextTests: XCTestCase {
         // the Step-3 unified-mode guard and an early throw.
         defaults.set("unified", forKey: "readerReadingMode")
 
-        // A TXT book + a valid UTF-16 offset position.
+        // A PDF book + a valid 1-based page position.
         let fp = DocumentFingerprint(
             contentSHA256: String(repeating: "7", count: 64),
             fileByteCount: 2048,
-            format: .txt
+            format: .pdf
         )
         let record = BookRecord(
             fingerprintKey: fp.canonicalKey,
@@ -857,7 +844,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         XCTAssertEqual(receivedKey, fp.canonicalKey)
         // Resume Step 4's `awaitReader` by registering a matching probe.
         DebugReaderRegistry.shared.register(
-            DebugReaderProbeAdapter(fingerprintKey: fp.canonicalKey, format: "txt")
+            DebugReaderProbeAdapter(fingerprintKey: fp.canonicalKey, format: "pdf")
         )
         // `open` now completes without throwing — Step 4's await resolved.
         try await openTask.value
@@ -958,18 +945,18 @@ final class RealDebugBridgeContextTests: XCTestCase {
     /// Bug #257: `open?position=N` must actually move the reader, not just
     /// await it. After `awaitReader` + `awaitSettle` resolve, the handler
     /// posts `.readerNavigateToLocator` carrying a `Locator` with the resolved
-    /// offset — the same production navigation path that TOC / search / restore
+    /// position — the same production navigation path that TOC / search / restore
     /// use. This is the regression test that fails on the pre-fix commit (the
     /// seek was a documented deferred no-op).
     @MainActor
-    func test_open_withTxtPosition_postsNavigateToLocatorAfterReaderRegisters() async throws {
+    func test_open_withPdfPosition_postsNavigateToLocatorAfterReaderRegisters() async throws {
         DebugReaderRegistry.shared.reset()
         defer { DebugReaderRegistry.shared.reset() }
 
         let fp = DocumentFingerprint(
             contentSHA256: String(repeating: "5", count: 64),
             fileByteCount: 4096,
-            format: .txt
+            format: .pdf
         )
         let record = BookRecord(
             fingerprintKey: fp.canonicalKey,
@@ -1012,13 +999,13 @@ final class RealDebugBridgeContextTests: XCTestCase {
         // Register a probe so `awaitReader` resolves; the adapter's nil
         // settleStrategy falls back to a 100ms sleep — well under the timeout.
         DebugReaderRegistry.shared.register(
-            DebugReaderProbeAdapter(fingerprintKey: fp.canonicalKey, format: "txt")
+            DebugReaderProbeAdapter(fingerprintKey: fp.canonicalKey, format: "pdf")
         )
         await fulfillment(of: [navExp], timeout: 3.0)
         try await openTask.value
 
-        XCTAssertEqual(navLocator?.charOffsetUTF16, 800,
-                       "the seek must navigate to the resolved UTF-16 offset")
+        XCTAssertEqual(navLocator?.page, 799,
+                       "the seek must navigate to the resolved 0-based page")
         XCTAssertEqual(navLocator?.bookFingerprint, fp,
                        "the navigate locator must carry the opened book's fingerprint")
     }

@@ -290,3 +290,11 @@ struct BackupLibraryEntry: Codable, Sendable, Equatable {
 // The `reading-history.json` section's DTOs — `BackupReadingHistoryEnvelope`,
 // `BackupReadingSession`, `BackupReadingStats` — live in `BackupReadingHistory.swift`
 // to keep this file under the ~300-line guideline. New in backup schema v2.
+
+extension BackupLibraryEntry {
+    /// False for retired (TXT/Markdown) and unknown formats. Backup and
+    /// restore skip those entries without reporting them as failures.
+    var isImportableFormat: Bool {
+        BookFormat(rawValue: format)?.isImportableV1 == true
+    }
+}

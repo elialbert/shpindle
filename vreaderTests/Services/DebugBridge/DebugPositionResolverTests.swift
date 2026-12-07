@@ -9,31 +9,17 @@ import XCTest
 
 final class DebugPositionResolverTests: XCTestCase {
 
-    // MARK: - TXT / MD (UTF-16 offsets)
+    // MARK: - Retired formats (TXT / MD)
 
-    func test_resolve_txt_validOffset_returnsCharOffset() throws {
-        let pos = try DebugPositionResolver.resolve("1024", format: "txt")
-        XCTAssertEqual(pos, .charOffsetUTF16(1024))
-    }
-
-    func test_resolve_md_acceptsSameShapeAsTxt() throws {
-        let pos = try DebugPositionResolver.resolve("0", format: "md")
-        XCTAssertEqual(pos, .charOffsetUTF16(0))
-    }
-
-    func test_resolve_txt_negativeOffset_throws() {
-        XCTAssertThrowsError(try DebugPositionResolver.resolve("-1", format: "txt")) { error in
-            guard case DebugPositionResolverError.invalidPositionForFormat(let format, let position, _) = error else {
-                XCTFail("expected invalidPositionForFormat, got \(error)")
-                return
+    func test_resolve_retiredFormats_throwFormatUnsupported() {
+        for format in ["txt", "md"] {
+            XCTAssertThrowsError(try DebugPositionResolver.resolve("0", format: format)) { error in
+                guard case DebugPositionResolverError.formatUnsupported = error else {
+                    XCTFail("expected formatUnsupported, got \(error)")
+                    return
+                }
             }
-            XCTAssertEqual(format, "txt")
-            XCTAssertEqual(position, "-1")
         }
-    }
-
-    func test_resolve_txt_nonNumeric_throws() {
-        XCTAssertThrowsError(try DebugPositionResolver.resolve("foo", format: "txt"))
     }
 
     // MARK: - EPUB (CFI)
@@ -91,8 +77,8 @@ final class DebugPositionResolverTests: XCTestCase {
     // MARK: - Case insensitivity
 
     func test_resolve_uppercaseFormat_normalizesToLowercase() throws {
-        let pos = try DebugPositionResolver.resolve("42", format: "TXT")
-        XCTAssertEqual(pos, .charOffsetUTF16(42))
+        let pos = try DebugPositionResolver.resolve("42", format: "PDF")
+        XCTAssertEqual(pos, .pdfPage(42))
     }
 
     // MARK: - Locator conversion (Bug #257)
@@ -108,22 +94,6 @@ final class DebugPositionResolverTests: XCTestCase {
             fileByteCount: 4096,
             format: format
         )
-    }
-
-    func test_locator_charOffsetUTF16_buildsTxtLocator() {
-        let fp = makeFingerprint(.txt)
-        let locator = DebugPosition.charOffsetUTF16(800).locator(bookFingerprint: fp)
-        XCTAssertEqual(locator?.charOffsetUTF16, 800)
-        XCTAssertNil(locator?.page)
-        XCTAssertNil(locator?.cfi)
-        XCTAssertNil(locator?.href)
-        XCTAssertEqual(locator?.bookFingerprint, fp)
-    }
-
-    func test_locator_charOffsetUTF16_zero_buildsValidLocator() {
-        let fp = makeFingerprint(.md)
-        let locator = DebugPosition.charOffsetUTF16(0).locator(bookFingerprint: fp)
-        XCTAssertEqual(locator?.charOffsetUTF16, 0)
     }
 
     func test_locator_pdfPage_buildsPageLocator() {

@@ -26,7 +26,7 @@ struct InfoPlistDocumentTypesTests {
                 "LSSupportsOpeningDocumentsInPlace must be true so iOS hands incoming URLs to vreader in-place rather than copying first")
     }
 
-    @Test func cfBundleDocumentTypesContainsAllFiveFamilies() throws {
+    @Test func cfBundleDocumentTypesContainsSupportedFamiliesOnly() throws {
         let info = try mainInfoPlist()
         let types = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]],
                                   "CFBundleDocumentTypes must be an array of dicts")
@@ -36,8 +36,8 @@ struct InfoPlistDocumentTypesTests {
         })
         #expect(allUTIs.contains("org.idpf.epub-container"), "EPUB UTI missing")
         #expect(allUTIs.contains("com.adobe.pdf"), "PDF UTI missing")
-        #expect(allUTIs.contains("public.plain-text"), "TXT UTI missing")
-        #expect(allUTIs.contains("net.daringfireball.markdown"), "Markdown UTI missing")
+        #expect(!allUTIs.contains("public.plain-text"), "TXT is no longer supported")
+        #expect(!allUTIs.contains("net.daringfireball.markdown"), "Markdown is no longer supported")
         #expect(allUTIs.contains("com.amazon.azw3"), "AZW3 imported UTI missing")
         #expect(allUTIs.contains("com.amazon.mobi-pocket"), "MOBI imported UTI missing")
     }

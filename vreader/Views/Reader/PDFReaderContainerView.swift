@@ -83,8 +83,7 @@ struct PDFReaderContainerView: View {
             // also NOT reach the password / loading / error overlays —
             // those carry their own identifiers (`pdfPasswordField`,
             // `pdfReaderLoading`, `pdfReaderError`, …) and stay separate
-            // ZStack siblings. Same fix as Bug #209 / GH #804 Cause B for
-            // TXT/MDReaderContainerView.
+            // ZStack siblings. Same fix as Bug #209 / GH #804 Cause B.
             Group {
                 // Bridge is always mounted so PDFDocument stays loaded
                 PDFViewBridge(

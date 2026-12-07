@@ -2,7 +2,7 @@
 // Formerly part of the removed AI coordinator; kept because TTS needs it.
 //
 // Key decisions:
-// - TXT/MD read as UTF-8, PDF via PDFKit page strings, EPUB via spine items + HTML strip.
+// - PDF via PDFKit page strings, EPUB via spine items + HTML strip.
 // - AZW3/MOBI has no reader (task 0033), so no text is loaded for it.
 //
 // @coordinates-with: ReaderContainerView+Sheets.swift
@@ -17,8 +17,6 @@ enum ReaderTTSTextLoader {
     static func loadText(fileURL: URL, format: String) async -> String? {
         let text: String? = await Task.detached {
             switch format {
-            case "txt", "md":
-                return try? String(contentsOf: fileURL, encoding: .utf8)
             case "pdf":
                 guard let doc = PDFKit.PDFDocument(url: fileURL) else { return nil }
                 var pages: [String] = []

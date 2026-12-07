@@ -10,76 +10,9 @@ struct FormatCapabilitiesTests {
 
     // MARK: - Per-Format Capabilities
 
-    @Test func txt_supportsTextSelection_highlights_tts_pagination() {
-        let caps = FormatCapabilities.capabilities(for: .txt)
-        #expect(caps.contains(.textSelection))
-        #expect(caps.contains(.highlights))
-        #expect(caps.contains(.tts))
-        #expect(caps.contains(.nativePagination))
-        #expect(caps.contains(.annotations))
-        // Bug #158 / GH #468: TXT lost `.unifiedReflow` after the verify cron
-        // discovered that `UnifiedScrollView` for TXT renders only the first
-        // ~12 lines, has no bottom chrome (no progress, no pager, no TOC),
-        // and blanks out completely when toggled from Native at a non-zero
-        // scroll position. Capability-gate matches #120/#156/#157 cheap-path
-        // pattern: hide the broken mode rather than ship a partial UX.
-        #expect(!caps.contains(.unifiedReflow))
-        // Bug #157 / GH #461: TXT host does NOT wire AutoPageTurner —
-        // `TXTReaderContainerView.updatePaginationIfNeeded()` is defined but
-        // never called, and there is no paged renderer that observes
-        // `pageNavigator.currentPage`. The toggle was previously incorrectly
-        // shown via the `reflowableBase` preset (regression from #156's gate).
-        #expect(!caps.contains(.autoPageTurn))
-        // TXT does NOT have TOC
-        #expect(!caps.contains(.toc))
-    }
-
-    @Test func txt_doesNotSupportUnifiedReflow() {
-        // Bug #158 / GH #468: regression-guard. Removing `.unifiedReflow` from
-        // `reflowableBase` is the cheap-path mitigation; this test pins the
-        // post-fix capability set. If TXT later gains a working unified
-        // renderer (full content, bottom chrome, TOC integration, no
-        // toggle-blank), flip this expectation AND verify the
-        // `ReaderSettingsPanel.readingModeSection` gate together.
-        let caps = FormatCapabilities.capabilities(for: .txt)
-        #expect(!caps.contains(.unifiedReflow))
-    }
-
-    @Test func only_md_epub_supportUnifiedReflow_simpleEPUB() {
-        // Bug #158 / GH #468: regression-guard for the post-fix capability
-        // gate. After #158 narrowed the `.unifiedReflow` set from
-        // {TXT, MD, simple-EPUB, AZW3} to {MD, simple-EPUB}, this
-        // test pins the per-format expectation. Complex EPUB (covered by
-        // `capabilities_contextAware_epubComplex_noUnifiedReflow`) and PDF
-        // remain excluded — same as before.
-        for format in BookFormat.allCases {
-            let caps = FormatCapabilities.capabilities(for: format)
-            switch format {
-            case .md, .epub:
-                #expect(caps.contains(.unifiedReflow), "Expected \(format) to support unifiedReflow")
-            case .txt, .pdf, .azw3:
-                #expect(!caps.contains(.unifiedReflow), "Expected \(format) to NOT support unifiedReflow")
-            }
-        }
-    }
-
-    @Test func md_supportsTextSelection_highlights_tts_pagination() {
-        let caps = FormatCapabilities.capabilities(for: .md)
-        #expect(caps.contains(.textSelection))
-        #expect(caps.contains(.highlights))
-        #expect(caps.contains(.tts))
-        #expect(caps.contains(.nativePagination))
-        #expect(caps.contains(.unifiedReflow))
-        #expect(caps.contains(.annotations))
-        // Bug #156 / GH #456: MD host wires AutoPageTurner end-to-end.
-        // `MDReaderContainerView` calls `updatePaginationIfNeeded()` from
-        // `.task` + `.onChange` of layout/fontSize and renders pages via
-        // `pagedReaderContent` (line 278) which observes
-        // `pageNavigator.currentPage`. Bug #157 confirmed MD is the only
-        // format with a fully wired paged renderer + AutoPageTurner.
-        #expect(caps.contains(.autoPageTurn))
-        // MD has TOC (headings)
-        #expect(caps.contains(.toc))
+    @Test(arguments: [BookFormat.txt, .md])
+    func retiredFormats_haveNoCapabilities(format: BookFormat) {
+        #expect(FormatCapabilities.capabilities(for: format).isEmpty)
     }
 
     @Test func epub_supportsAll() {
@@ -93,8 +26,6 @@ struct FormatCapabilitiesTests {
         #expect(caps.contains(.unifiedReflow))
         #expect(caps.contains(.toc))
         #expect(caps.contains(.annotations))
-        // Bug #156 / GH #456: EPUB host does NOT yet wire AutoPageTurner.
-        #expect(!caps.contains(.autoPageTurn))
     }
 
     @Test func pdf_supportsSelection_highlights_pagination_notTTS_notUnifiedReflow() {
@@ -106,8 +37,6 @@ struct FormatCapabilitiesTests {
         // PDF never gets TTS or unifiedReflow
         #expect(!caps.contains(.tts))
         #expect(!caps.contains(.unifiedReflow))
-        // Bug #156 / GH #456: PDF host does NOT wire AutoPageTurner.
-        #expect(!caps.contains(.autoPageTurn))
     }
 
     @Test func azw3_hasNoCapabilities() {
@@ -115,45 +44,17 @@ struct FormatCapabilitiesTests {
         #expect(FormatCapabilities.capabilities(for: .azw3).isEmpty)
     }
 
-    @Test func txt_doesNotSupportAutoPageTurn() {
-        // Bug #157 / GH #461: TXT lost AutoPageTurner support after the
-        // verify cron discovered the renderer is not wired —
-        // `TXTReaderContainerView.updatePaginationIfNeeded()` is dead code,
-        // and there is no equivalent of MD's `pagedReaderContent` that
-        // observes `pageNavigator.currentPage`.
-        let caps = FormatCapabilities.capabilities(for: .txt)
-        #expect(!caps.contains(.autoPageTurn))
-    }
-
-    @Test func only_md_supportsAutoPageTurn() {
-        // Bug #157 / GH #461: regression-guard. After #157 narrowed the gate
-        // from {TXT, MD} to {MD only} (because `TXTReaderContainerView` never
-        // calls `updatePaginationIfNeeded()` and has no paged renderer), this
-        // test pins the capability set. If TXT later gains a real paged
-        // renderer + AutoPageTurner wiring, flip the case below AND verify the
-        // `ReaderSettingsPanel.autoPageTurnSection` gate together.
-        for format in BookFormat.allCases {
-            let caps = FormatCapabilities.capabilities(for: format)
-            switch format {
-            case .md:
-                #expect(caps.contains(.autoPageTurn), "Expected \(format) to support autoPageTurn")
-            case .txt, .epub, .pdf, .azw3:
-                #expect(!caps.contains(.autoPageTurn), "Expected \(format) to NOT support autoPageTurn")
-            }
-        }
-    }
-
     // MARK: - Universal Capabilities
 
     @Test func allReadableFormats_supportSearch() {
-        for format in BookFormat.allCases where format != .azw3 {
+        for format in BookFormat.importableFormats where format != .azw3 {
             let caps = FormatCapabilities.capabilities(for: format)
             #expect(caps.contains(.search), "Expected \(format) to support search")
         }
     }
 
     @Test func allReadableFormats_supportBookmarks() {
-        for format in BookFormat.allCases where format != .azw3 {
+        for format in BookFormat.importableFormats where format != .azw3 {
             let caps = FormatCapabilities.capabilities(for: format)
             #expect(caps.contains(.bookmarks), "Expected \(format) to support bookmarks")
         }
@@ -238,8 +139,8 @@ struct FormatCapabilitiesTests {
     // MARK: - Edge Cases
 
     @Test func isComplexEPUB_ignoredForNonEPUB() {
-        // isComplexEPUB should not affect txt, md, or pdf
-        for format in [BookFormat.txt, BookFormat.md, BookFormat.pdf] {
+        // isComplexEPUB should not affect non-EPUB formats
+        for format in [BookFormat.azw3, BookFormat.pdf] {
             let normal = FormatCapabilities.capabilities(for: format, isComplexEPUB: false)
             let complex = FormatCapabilities.capabilities(for: format, isComplexEPUB: true)
             #expect(normal == complex, "isComplexEPUB should not affect \(format)")

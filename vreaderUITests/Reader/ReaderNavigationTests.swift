@@ -38,24 +38,6 @@ final class ReaderNavigationTests: XCTestCase {
         )
     }
 
-    func testNavigateToTXTReader() {
-        tapBook(titled: "Test Plain Text", in: app)
-        let placeholder = app.staticTexts[AccessibilityID.txtReaderPlaceholder]
-        XCTAssertTrue(
-            placeholder.waitForExistence(timeout: 5),
-            "TXT reader placeholder should appear after tapping a TXT book"
-        )
-    }
-
-    func testNavigateToMDReader() {
-        tapBook(titled: "Test Markdown", in: app)
-        let placeholder = app.staticTexts[AccessibilityID.mdReaderPlaceholder]
-        XCTAssertTrue(
-            placeholder.waitForExistence(timeout: 5),
-            "MD reader placeholder should appear after tapping an MD book"
-        )
-    }
-
     // MARK: - Back Navigation
 
     func testBackButtonReturnsToLibrary() {

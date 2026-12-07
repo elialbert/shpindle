@@ -105,11 +105,7 @@ struct VReaderApp: App {
             let modelConfig: ModelConfiguration
             let isInMemoryStore: Bool
             if config.isUITesting {
-                let needsDiskBackedStore = config.seedPositionTest
-                    || config.seedWarAndPeace
-                    || config.seedMDTOC
-                    || config.seedMDMultiPage
-                    || config.seedEPUBFixture
+                let needsDiskBackedStore = config.seedEPUBFixture
                     || config.seedMultiChapterEPUB
                     || config.seedKeepExisting
                 modelConfig = needsDiskBackedStore
@@ -229,14 +225,6 @@ struct VReaderApp: App {
                 Task.detached {
                     if seedConfig.seedEmpty {
                         await TestSeeder.clearAllBooks(persistence: persistence)
-                    } else if seedConfig.seedPositionTest {
-                        await TestSeeder.seedPositionTest(persistence: persistence)
-                    } else if seedConfig.seedWarAndPeace {
-                        await TestSeeder.seedWarAndPeace(persistence: persistence)
-                    } else if seedConfig.seedMDTOC {
-                        await TestSeeder.seedMDWithTOC(persistence: persistence)
-                    } else if seedConfig.seedMDMultiPage {
-                        await TestSeeder.seedMDMultiPage(persistence: persistence)
                     } else if seedConfig.seedEPUBFixture {
                         await TestSeeder.seedMiniEPUB(persistence: persistence)
                     } else if seedConfig.seedMultiChapterEPUB {
@@ -473,17 +461,6 @@ struct TestLaunchConfig: Sendable {
     let isUITesting: Bool
     let seedEmpty: Bool
     let seedBooks: Bool
-    let seedPositionTest: Bool
-    let seedWarAndPeace: Bool
-    let seedMDTOC: Bool
-    /// `--seed-md-multi-page` — seed a larger MD doc sized to span multiple
-    /// pages at 18pt on iPhone 17 Pro Sim's reader viewport. Feature #45
-    /// WI-5 fixture for Feature #31 (Auto page turning) live-advancement
-    /// verification. Distinct from `seedMDTOC` (smaller, single-page size
-    /// class). The "spans ≥2 pages at 18pt" contract is unit-tested via the
-    /// real MD render + paginate pipeline; exact byte counts drift with
-    /// fixture text edits and are not contractual.
-    let seedMDMultiPage: Bool
     /// `--seed-two-books` — two TXT books with real backing files for
     /// Feature #37's per-book-settings isolation test. Bug #209 / GH #804.
     let seedTwoBooks: Bool
@@ -577,10 +554,6 @@ struct TestLaunchConfig: Sendable {
             isUITesting: args.contains("--uitesting"),
             seedEmpty: args.contains("--seed-empty"),
             seedBooks: args.contains("--seed-books"),
-            seedPositionTest: args.contains("--seed-position-test"),
-            seedWarAndPeace: args.contains("--seed-war-and-peace"),
-            seedMDTOC: args.contains("--seed-md-toc"),
-            seedMDMultiPage: args.contains("--seed-md-multi-page"),
             seedTwoBooks: args.contains("--seed-two-books"),
             seedEPUBFixture: args.contains("--seed-epub-fixture"),
             seedMultiChapterEPUB: args.contains("--seed-multi-chapter-epub"),
@@ -601,10 +574,6 @@ struct TestLaunchConfig: Sendable {
         isUITesting: false,
         seedEmpty: false,
         seedBooks: false,
-        seedPositionTest: false,
-        seedWarAndPeace: false,
-        seedMDTOC: false,
-        seedMDMultiPage: false,
         seedTwoBooks: false,
         seedEPUBFixture: false,
         seedMultiChapterEPUB: false,

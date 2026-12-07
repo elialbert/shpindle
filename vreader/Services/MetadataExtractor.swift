@@ -63,13 +63,6 @@ extension MetadataExtractor {
     func extractCoverImage(from fileURL: URL) async -> UIImage? { nil }
 }
 
-/// Extracts metadata for TXT files. Title from filename, no author, no cover.
-struct TXTMetadataExtractor: MetadataExtractor {
-    func extractMetadata(from fileURL: URL) async throws -> BookMetadata {
-        .fromFilename(fileURL)
-    }
-}
-
 /// Extracts metadata and cover image from EPUB files.
 /// Opens the EPUB as a ZIP, parses container.xml -> OPF for metadata/cover href,
 /// then extracts the cover image entry. Stateless: each method opens the ZIP

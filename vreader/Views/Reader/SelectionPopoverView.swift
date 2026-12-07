@@ -12,9 +12,7 @@
 //   └──────────────────────────────────────────┘
 //
 // **Production wiring is deferred to WI-7b.** This file ships the
-// view body only — long-press paths in TXT/MD/EPUB still drive the
-// legacy `TXTBridgeShared.buildReaderEditMenu` UIMenu. WI-7b
-// replaces that path with a presenter that mounts this view.
+// view body only; WI-7b adds a presenter that mounts this view.
 //
 // @coordinates-with: SelectionPopoverActionRow.swift,
 //   SelectionPopoverAction.swift, NamedHighlightColor.swift,

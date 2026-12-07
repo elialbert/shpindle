@@ -12,12 +12,9 @@ struct ReaderEngineTests {
 
     // MARK: - resolve(format:)
 
-    @Test func resolve_txt_isTextNative() {
-        #expect(ReaderEngine.resolve(format: .txt) == .textNative)
-    }
-
-    @Test func resolve_md_isMarkdownNative() {
-        #expect(ReaderEngine.resolve(format: .md) == .markdownNative)
+    @Test(arguments: [BookFormat.txt, .md])
+    func resolve_retiredFormat_isUnsupported(format: BookFormat) {
+        #expect(ReaderEngine.resolve(format: format) == .unsupported)
     }
 
     @Test func resolve_epub_isReadium() {
@@ -43,14 +40,14 @@ struct ReaderEngineTests {
 
     // MARK: - CaseIterable
 
-    @Test func caseIterable_hasFiveCases() {
-        #expect(ReaderEngine.allCases.count == 5)
+    @Test func caseIterable_hasFourCases() {
+        // Three engines plus `.unsupported` for retired formats.
+        #expect(ReaderEngine.allCases.count == 4)
     }
 
     @Test func caseIterable_containsAllExpectedCases() {
         let all = ReaderEngine.allCases
-        #expect(all.contains(.textNative))
-        #expect(all.contains(.markdownNative))
+        #expect(all.contains(.unsupported))
         #expect(all.contains(.epubReadium))
         #expect(all.contains(.unsupportedKindle))
         #expect(all.contains(.pdfKit))
@@ -59,8 +56,7 @@ struct ReaderEngineTests {
     // MARK: - Raw values (stability contract)
 
     @Test func rawValues_areStable() {
-        #expect(ReaderEngine.textNative.rawValue == "textNative")
-        #expect(ReaderEngine.markdownNative.rawValue == "markdownNative")
+        #expect(ReaderEngine.unsupported.rawValue == "unsupported")
         #expect(ReaderEngine.epubReadium.rawValue == "epubReadium")
         #expect(ReaderEngine.unsupportedKindle.rawValue == "unsupportedKindle")
         #expect(ReaderEngine.pdfKit.rawValue == "pdfKit")
@@ -81,8 +77,8 @@ struct ReaderEngineTests {
         for engine in ReaderEngine.allCases {
             set.insert(engine)
         }
-        set.insert(.textNative) // duplicate
-        #expect(set.count == 5)
+        set.insert(.pdfKit) // duplicate
+        #expect(set.count == 4)
     }
 
     // MARK: - Sendable

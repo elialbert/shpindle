@@ -10,13 +10,13 @@ import Foundation
 @Suite("Feature #59 — BookFormat.isSupportedExtension")
 struct BookFormatIsSupportedExtensionTests {
 
-    @Test(arguments: ["epub", "pdf", "txt", "text", "md", "markdown", "azw3", "azw", "mobi", "prc"])
+    @Test(arguments: ["epub", "pdf", "azw3", "azw", "mobi", "prc"])
     func returnsTrueForKnownExtensions(_ ext: String) {
         #expect(BookFormat.isSupportedExtension(ext) == true,
                 "'\(ext)' should be reported as supported")
     }
 
-    @Test(arguments: ["EPUB", "PDF", "Txt", "MD", "AZW3", "Mobi"])
+    @Test(arguments: ["EPUB", "PDF", "AZW3", "Mobi"])
     func isCaseInsensitive(_ ext: String) {
         #expect(BookFormat.isSupportedExtension(ext) == true,
                 "Case-insensitive match expected for '\(ext)'")
@@ -28,7 +28,7 @@ struct BookFormatIsSupportedExtensionTests {
                 "Leading dots should be stripped — '\(ext)' should match")
     }
 
-    @Test(arguments: ["zip", "docx", "rtf", "html", "xml", "json", "exe", "epub2", "txtx"])
+    @Test(arguments: ["txt", "text", "md", "markdown", "Txt", "MD", "zip", "docx", "rtf", "html", "xml", "json", "exe", "epub2", "txtx"])
     func returnsFalseForUnknownExtensions(_ ext: String) {
         #expect(BookFormat.isSupportedExtension(ext) == false,
                 "'\(ext)' should NOT be reported as supported")

@@ -1,8 +1,5 @@
-// WI-UI-6: Reader Unsupported Format View
-//
-// Tests verify that a book with an unknown format shows the unsupported format view.
-// NOTE: This test requires a seeded book with an unsupported format (e.g., "djvu").
-// If the test seeder does not include such a book, this test will be skipped.
+// Retired formats (task 0032): a TXT or Markdown book already in the library
+// opens to the "no longer supported" message, and back navigation still works.
 
 import XCTest
 
@@ -19,17 +16,26 @@ final class ReaderUnsupportedFormatTests: XCTestCase {
         app = nil
     }
 
-    func testUnsupportedFormatShowsMessage() throws {
-        // TODO: This test requires a seeded book with an unsupported format.
-        // The current test seeder (WI-UI-0) does not include such a fixture.
-        // When available, navigate to the unsupported-format book and verify:
-        //
-        // let unsupportedView = app.otherElements[AccessibilityID.unsupportedFormatView]
-        // XCTAssertTrue(
-        //     unsupportedView.waitForExistence(timeout: 5),
-        //     "Unsupported format view should appear for unknown format books"
-        // )
+    func testTXTBookShowsUnsupportedMessage() {
+        assertUnsupported(title: "Test Plain Text")
+    }
 
-        throw XCTSkip("No unsupported-format fixture in test seeder yet")
+    func testMarkdownBookShowsUnsupportedMessage() {
+        assertUnsupported(title: "Test Markdown")
+    }
+
+    private func assertUnsupported(title: String) {
+        tapBook(titled: title, in: app)
+        XCTAssertTrue(
+            app.staticTexts["This format is no longer supported"].waitForExistence(timeout: 5),
+            "'\(title)' should open to the unsupported-format message"
+        )
+        let backButton = app.buttons[AccessibilityID.readerBackButton]
+        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
+        backButton.tap()
+        XCTAssertTrue(
+            app.otherElements[AccessibilityID.libraryView].waitForExistence(timeout: 5),
+            "Back should return to the library"
+        )
     }
 }

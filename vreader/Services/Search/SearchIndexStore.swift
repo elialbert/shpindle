@@ -221,34 +221,6 @@ final class SearchIndexStore: @unchecked Sendable {
 
     // MARK: - Persistent Index Metadata (WI-F06)
 
-    /// Bug #99 cause #2: returns true when the indexed offsets were produced
-    /// by an older decode pipeline (or no version recorded — rows from
-    /// before the column existed). Callers should treat this as "force
-    /// reindex" and rebuild the index for this book before serving search.
-    func requiresReindex(fingerprintKey: String) -> Bool {
-        core.withLock {
-            do {
-                let rows = try core.query(
-                    "SELECT decode_version FROM search_metadata WHERE fingerprint_key = ? LIMIT 1",
-                    params: [fingerprintKey]
-                ) { reader -> String in
-                    reader.text(0)
-                }
-                guard let stored = rows.first else {
-                    // No metadata row → not indexed at all → not "needs reindex"
-                    // in this contract (caller should index fresh anyway).
-                    return false
-                }
-                // Stored is "" (legacy row pre-column → NULL → "" via reader)
-                // OR != current version → needs reindex.
-                return stored != Self.currentDecodeVersion
-            } catch {
-                // On query error, conservatively assume reindex is safer than stale.
-                return true
-            }
-        }
-    }
-
     /// Checks whether a book has been indexed (has a metadata row).
     func isBookIndexed(fingerprintKey: String) -> Bool {
         core.withLock {

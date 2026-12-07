@@ -1,12 +1,11 @@
 // Purpose: Shared bottom overlay showing reading progress and session time.
-// Used by both TXTReaderContainerView and MDReaderContainerView (WI-005).
+// Used by reader containers (WI-005).
 //
 // Key decisions:
 // - Accepts data as parameters (progress, sessionTime) — no ViewModel coupling.
 // - Theme colors derived from optional ReaderSettingsStore with fallback to defaults.
 // - Format prefix for accessibility identifiers allows per-format differentiation.
 //
-// @coordinates-with TXTReaderContainerView.swift, MDReaderContainerView.swift
 
 import SwiftUI
 

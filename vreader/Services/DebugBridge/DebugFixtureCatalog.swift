@@ -22,9 +22,7 @@ struct DebugFixture: Equatable {
 
     enum Format: String, Equatable {
         case epub
-        case txt
         case pdf
-        case md
     }
 }
 
@@ -37,15 +35,7 @@ enum DebugFixtureCatalog {
     /// and (b) adding a row here. The bundle-existence test in
     /// `DebugFixtureCatalogTests` enforces (a).
     private static let entries: [DebugFixture] = [
-        DebugFixture(name: "war-and-peace", format: .txt,  resourceName: "war-and-peace", resourceExtension: "txt"),
-        DebugFixture(name: "bloom-sample",  format: .txt,  resourceName: "bloom-sample",  resourceExtension: "txt"),
         DebugFixture(name: "mini-epub3",    format: .epub, resourceName: "mini-epub3",    resourceExtension: "epub"),
-        // Feature #70 WI-4: a small synthetic Markdown fixture so the `.md`
-        // reader path is automatable — needed for feature #70's final
-        // TXT/MD/EPUB calibration acceptance pass. The MD
-        // catalog had no entry before this; the `Format.md` case already
-        // existed.
-        DebugFixture(name: "mini-markdown", format: .md,   resourceName: "mini-markdown", resourceExtension: "md"),
         // Bug #273: a 4-chapter EPUB whose chapters are each TALLER than a
         // viewport, so continuous-scroll navigation (feature #71 WI-8) produces
         // a measurable, distinguishable scrollTop landing — `mini-epub3`'s two

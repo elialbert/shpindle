@@ -9,8 +9,7 @@
 // - MD: "md:segment:<N>" → same offset logic as TXT, using LocatorFactory.mdPosition.
 // - Returns nil for unrecognized formats or invalid sourceUnitId formats.
 //
-// @coordinates-with SearchHit (SearchIndexStore.swift), LocatorFactory.swift, TokenSpan.swift,
-//   MDTextExtractor.swift
+// @coordinates-with SearchHit (SearchIndexStore.swift), LocatorFactory.swift, TokenSpan.swift
 
 import Foundation
 

@@ -8,7 +8,7 @@
 // - Three operations cover the full highlight lifecycle:
 //   apply = newly created, remove = deleted from panel, restore = bulk load on open.
 //
-// @coordinates-with: TextHighlightRenderer.swift, EPUBHighlightRenderer.swift,
+// @coordinates-with: EPUBHighlightRenderer.swift,
 //   PDFHighlightRenderer.swift, HighlightCoordinator.swift
 
 import Foundation
@@ -16,7 +16,6 @@ import Foundation
 /// Format-agnostic contract for visual highlight operations.
 ///
 /// Each format adapter translates these calls into its native mechanism:
-/// - TXT/MD: NSRange mutation on TextReaderUIState
 /// - EPUB: CSS Highlight API JS injection
 /// - PDF: PDFAnnotation creation/removal
 @MainActor

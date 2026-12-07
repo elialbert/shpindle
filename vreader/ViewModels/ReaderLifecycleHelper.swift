@@ -10,8 +10,7 @@
 //   sessionTimeDisplay.
 // - Adding a new lifecycle hook (e.g., an upload on close) touches this file only.
 //
-// @coordinates-with: TXTReaderViewModel.swift, MDReaderViewModel.swift,
-//   EPUBReaderViewModel.swift, PDFReaderViewModel.swift,
+// @coordinates-with: EPUBReaderViewModel.swift, PDFReaderViewModel.swift,
 //   ReaderPositionService.swift, ReadingSessionTracker.swift
 
 import Foundation

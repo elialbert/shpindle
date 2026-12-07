@@ -208,6 +208,8 @@ final class BackupDataCollector: BackupDataCollecting, @unchecked Sendable {
                 log.error("Skipping projection with unknown format \(projection.format, privacy: .public)")
                 return nil
             }
+            // Retired formats can't be restored, so don't back them up.
+            guard format.isImportableV1 else { return nil }
             return BackupLibraryEntry(
                 fingerprintKey: projection.fingerprintKey,
                 format: projection.format,

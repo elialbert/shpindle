@@ -46,11 +46,11 @@ struct VerificationDebugBridgeHelperSpec {
         var c = URLComponents()
         c.scheme = "vreader-debug"
         c.host = "seed"
-        c.queryItems = [URLQueryItem(name: "fixture", value: "war-and-peace")]
+        c.queryItems = [URLQueryItem(name: "fixture", value: "mini-epub3")]
         let url = try #require(c.url)
         let decoded = URLComponents(url: url, resolvingAgainstBaseURL: false)!
             .queryItems?.first(where: { $0.name == "fixture" })?.value
-        #expect(decoded == "war-and-peace")
+        #expect(decoded == "mini-epub3")
     }
 
     @Test func seedURL_emptyFixtureName_stillProducesURL() throws {
@@ -126,12 +126,6 @@ struct VerificationDebugBridgeHelperSpec {
         let names = DebugFixtureCatalog.all().map { $0.name }
         #expect(names.contains("mini-epub3"),
                 "mini-epub3 fixture must be in DebugFixtureCatalog for Feature11 tests")
-    }
-
-    @Test func fixtureNamesInCatalog_containsWarAndPeace() {
-        let names = DebugFixtureCatalog.all().map { $0.name }
-        #expect(names.contains("war-and-peace"),
-                "war-and-peace fixture must be in DebugFixtureCatalog for Feature23 tests")
     }
 }
 

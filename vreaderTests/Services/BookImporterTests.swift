@@ -10,13 +10,6 @@ struct BookImporterTests {
 
     // MARK: - Setup Helpers
 
-    private func makeTempTxtFile(content: String = "Hello, world!") throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("test_\(UUID().uuidString).txt")
-        try content.data(using: .utf8)!.write(to: url)
-        return url
-    }
-
     private func makeTempEpubFile() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
         let url = dir.appendingPathComponent("test_\(UUID().uuidString).epub")
@@ -24,10 +17,10 @@ struct BookImporterTests {
         return url
     }
 
-    private func makeTempPdfFile() throws -> URL {
+    private func makeTempPdfFile(content: String = "fake content") throws -> URL {
         let dir = FileManager.default.temporaryDirectory
         let url = dir.appendingPathComponent("test_\(UUID().uuidString).pdf")
-        try "%PDF-1.4 fake content".data(using: .utf8)!.write(to: url)
+        try Data("%PDF-1.4 \(content)".utf8).write(to: url)
         return url
     }
 
@@ -89,52 +82,33 @@ struct BookImporterTests {
 
     @Test("non-Kindle import → sourceCanonicalKey nil")
     func nonKindleImportLeavesSourceCanonicalKeyNil() async throws {
-        let txt = try makeTempTxtFile()
-        defer { try? FileManager.default.removeItem(at: txt) }
+        let pdf = try makeTempPdfFile()
+        defer { try? FileManager.default.removeItem(at: pdf) }
         let (importer, _, sandbox) = try await makeImporter()
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        let result = try await importer.importFile(at: txt, source: .filesApp)
+        let result = try await importer.importFile(at: pdf, source: .filesApp)
         #expect(result.sourceCanonicalKey == nil)
     }
 
     // MARK: - Happy Path: TXT Import
 
-    @Test func importTxtFileSucceeds() async throws {
-        let fileURL = try makeTempTxtFile(content: "Hello, world!")
+    // MARK: - Sandbox copy
+
+    @Test func importPersistsBookAndCopiesFileToSandbox() async throws {
+        let fileURL = try makeTempPdfFile(content: "Copy me!")
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, sandbox) = try await makeImporter()
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        let result = try await importer.importFile(
-            at: fileURL,
-            source: .filesApp
-        )
-
-        #expect(result.title == fileURL.deletingPathExtension().lastPathComponent)
-        #expect(result.fingerprint.format == .txt)
-        #expect(result.detectedEncoding == "utf-8")
-
-        // Book was persisted
-        let stored = await mock.book(forKey: result.fingerprintKey)
-        #expect(stored != nil)
-        #expect(stored?.fingerprintKey == result.fingerprintKey)
-    }
-
-    @Test func importTxtCopiesFileToSandbox() async throws {
-        let fileURL = try makeTempTxtFile(content: "Copy me!")
-        defer { try? FileManager.default.removeItem(at: fileURL) }
-
-        let (importer, _, sandbox) = try await makeImporter()
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
         let result = try await importer.importFile(at: fileURL, source: .filesApp)
 
-        // Verify file exists in sandbox
         let expectedPath = sandbox
             .appendingPathComponent(result.fingerprintKey.replacingOccurrences(of: ":", with: "_"))
-            .appendingPathExtension("txt")
+            .appendingPathExtension("pdf")
         #expect(FileManager.default.fileExists(atPath: expectedPath.path))
+        let stored = await mock.book(forKey: result.fingerprintKey)
+        #expect(stored?.fingerprintKey == result.fingerprintKey)
     }
 
     // MARK: - Happy Path: EPUB Import
@@ -168,7 +142,7 @@ struct BookImporterTests {
     // MARK: - Duplicate Detection
 
     @Test func duplicateImportReturnsExistingBook() async throws {
-        let fileURL = try makeTempTxtFile(content: "Identical content")
+        let fileURL = try makeTempPdfFile(content: "Identical content")
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, sandbox) = try await makeImporter()
@@ -191,17 +165,17 @@ struct BookImporterTests {
 
     @Test func sameFilenameWithDifferentContentCreatesNewBook() async throws {
         let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("same_name_\(UUID().uuidString).txt")
+        let url = dir.appendingPathComponent("same_name_\(UUID().uuidString).pdf")
 
         // First version
-        try "Version 1".data(using: .utf8)!.write(to: url)
+        try Data("%PDF-1.4 Version 1".utf8).write(to: url)
         let (importer, _, sandbox) = try await makeImporter()
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
         let first = try await importer.importFile(at: url, source: .filesApp)
 
         // Overwrite with different content
-        try "Version 2".data(using: .utf8)!.write(to: url)
+        try Data("%PDF-1.4 Version 2".utf8).write(to: url)
         let second = try await importer.importFile(at: url, source: .filesApp)
 
         // Different content => different fingerprint
@@ -233,61 +207,14 @@ struct BookImporterTests {
         }
     }
 
-    @Test func mdFormatImportsSuccessfully() async throws {
-        let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("test_\(UUID().uuidString).md")
-        try "# Markdown".data(using: .utf8)!.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let (importer, _, sandbox) = try await makeImporter()
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let result = try await importer.importFile(at: url, source: .filesApp)
-        #expect(result.fingerprint.format == .md)
-        #expect(result.detectedEncoding == "utf-8")
-        #expect(result.title == "Markdown") // Title extracted from H1
-    }
-
     // MARK: - Binary Masquerade
 
-    @Test func binaryTxtFileRejected() async throws {
-        let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("test_\(UUID().uuidString).txt")
-        // 50% control bytes => binary masquerade
-        var bytes = [UInt8](repeating: 0x41, count: 100)
-        for i in 0..<50 { bytes[i] = 0x01 }
-        try Data(bytes).write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let (importer, _, sandbox) = try await makeImporter()
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        do {
-            _ = try await importer.importFile(at: url, source: .filesApp)
-            Issue.record("Expected binaryMasquerade error")
-        } catch let error as ImportError {
-            #expect(error == .binaryMasquerade)
-        }
-    }
-
     // MARK: - Empty TXT
-
-    @Test func emptyTxtFileSucceeds() async throws {
-        let fileURL = try makeTempTxtFile(content: "")
-        defer { try? FileManager.default.removeItem(at: fileURL) }
-
-        let (importer, _, sandbox) = try await makeImporter()
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let result = try await importer.importFile(at: fileURL, source: .filesApp)
-        #expect(result.fingerprint.format == .txt)
-        #expect(result.fingerprint.fileByteCount == 0)
-    }
 
     // MARK: - File Not Readable
 
     @Test func nonexistentFileThrows() async throws {
-        let fakeURL = URL(fileURLWithPath: "/tmp/nonexistent_\(UUID().uuidString).txt")
+        let fakeURL = URL(fileURLWithPath: "/tmp/nonexistent_\(UUID().uuidString).pdf")
 
         let (importer, _, sandbox) = try await makeImporter()
         defer { try? FileManager.default.removeItem(at: sandbox) }
@@ -308,8 +235,8 @@ struct BookImporterTests {
 
     @Test func titleExtractedFromFilename() async throws {
         let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("My Great Book_\(UUID().uuidString).txt")
-        try "content".data(using: .utf8)!.write(to: url)
+        let url = dir.appendingPathComponent("My Great Book_\(UUID().uuidString).pdf")
+        try Data("%PDF-1.4 content".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
 
         let (importer, _, sandbox) = try await makeImporter()
@@ -322,7 +249,7 @@ struct BookImporterTests {
     // MARK: - Provenance Recorded
 
     @Test func provenanceRecorded() async throws {
-        let fileURL = try makeTempTxtFile(content: "provenance test")
+        let fileURL = try makeTempPdfFile(content: "provenance test")
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, sandbox) = try await makeImporter()
@@ -338,8 +265,8 @@ struct BookImporterTests {
 
     @Test func unicodeFilenameHandled() async throws {
         let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("日本語テスト_\(UUID().uuidString).txt")
-        try "content".data(using: .utf8)!.write(to: url)
+        let url = dir.appendingPathComponent("日本語テスト_\(UUID().uuidString).pdf")
+        try Data("%PDF-1.4 content".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
 
         let (importer, _, sandbox) = try await makeImporter()
@@ -361,12 +288,12 @@ struct BookImporterTests {
     /// title. This is the path the WebDAV restore materializer uses to
     /// thread the manifest's `BackupLibraryEntry.title` through.
     @Test func importFile_withTitleOverride_usesOverrideForPersistedTitle() async throws {
-        // Use a TXT file with a SHA-prefixed temp filename to mirror the
+        // Use a file with a SHA-prefixed temp filename to mirror the
         // production restore path's temp file naming convention.
         let dir = FileManager.default.temporaryDirectory
         let tempName = "restore_abc123def456"
-        let fileURL = dir.appendingPathComponent("\(tempName)_\(UUID().uuidString).txt")
-        try "Real book content".data(using: .utf8)!.write(to: fileURL)
+        let fileURL = dir.appendingPathComponent("\(tempName)_\(UUID().uuidString).pdf")
+        try Data("%PDF-1.4 Real book content".utf8).write(to: fileURL)
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, sandbox) = try await makeImporter()
@@ -384,9 +311,9 @@ struct BookImporterTests {
         #expect(stored?.title == originalTitle)
     }
 
-    /// Nil override = current behavior (filename-derived title for TXT).
+    /// Nil override = current behavior (filename-derived title).
     @Test func importFile_nilTitleOverride_usesExtractedTitle() async throws {
-        let fileURL = try makeTempTxtFile()
+        let fileURL = try makeTempPdfFile()
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, _, sandbox) = try await makeImporter()
@@ -405,7 +332,7 @@ struct BookImporterTests {
     /// Empty/whitespace override is ignored (would otherwise leave the
     /// Book with a blank title that breaks library rendering).
     @Test func importFile_emptyTitleOverride_doesNotOverride() async throws {
-        let fileURL = try makeTempTxtFile()
+        let fileURL = try makeTempPdfFile()
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, _, sandbox) = try await makeImporter()
@@ -420,7 +347,7 @@ struct BookImporterTests {
         #expect(resultEmpty.title == extractedFilename)
 
         // Different SHA file for the second import to avoid dedupe.
-        let fileURL2 = try makeTempTxtFile(content: "Distinct content for second test")
+        let fileURL2 = try makeTempPdfFile(content: "Distinct content for second test")
         defer { try? FileManager.default.removeItem(at: fileURL2) }
         let resultWhitespace = try await importer.importFile(
             at: fileURL2,
@@ -437,7 +364,7 @@ struct BookImporterTests {
     /// path would silently bypass `Book.init`'s cap, leaving the DB row
     /// with an over-long title. Codex audit Medium fix.
     @Test func importFile_overlongTitleOverride_truncatedTo255() async throws {
-        let fileURL = try makeTempTxtFile()
+        let fileURL = try makeTempPdfFile()
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, sandbox) = try await makeImporter()
@@ -459,7 +386,7 @@ struct BookImporterTests {
     /// Override is trimmed before persistence — leading/trailing whitespace
     /// from manifests shouldn't survive into the persisted Book title.
     @Test func importFile_trimmedTitleOverride_persistsTrimmedValue() async throws {
-        let fileURL = try makeTempTxtFile()
+        let fileURL = try makeTempPdfFile()
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, _, sandbox) = try await makeImporter()
@@ -478,7 +405,7 @@ struct BookImporterTests {
     /// surface the manifest title, not keep whatever stale title the
     /// existing row had from a long-ago first import.
     @Test func importFile_titleOverrideOnDuplicate_updatesPersistedTitle() async throws {
-        let fileURL = try makeTempTxtFile(content: "Identical content")
+        let fileURL = try makeTempPdfFile(content: "Identical content")
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, sandbox) = try await makeImporter()

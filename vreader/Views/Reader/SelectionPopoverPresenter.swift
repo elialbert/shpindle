@@ -9,9 +9,8 @@
 // notification surface.
 //
 // **WI-7c1 ships infrastructure only.** No production bridge has
-// been swapped to post `.readerSelectionPopoverRequested` yet; the
-// legacy `TXTBridgeShared.buildReaderEditMenu` `UIMenu` still drives
-// long-press in all bridges. WI-7c2..7c5 land the per-bridge swap.
+// been swapped to post `.readerSelectionPopoverRequested` yet.
+// WI-7c2..7c5 land the per-bridge swap.
 //
 // **Why parse + post helpers in a small enum**: bridges have a single
 // typed entry point
@@ -29,8 +28,7 @@
 //
 // @coordinates-with: SelectionPopoverView.swift,
 //   SelectionPopoverActionRouter.swift,
-//   ReaderNotifications.swift (.readerSelectionPopoverRequested),
-//   TXTBridgeShared.swift (future WI-7c2 caller)
+//   ReaderNotifications.swift (.readerSelectionPopoverRequested)
 
 #if canImport(UIKit)
 import SwiftUI

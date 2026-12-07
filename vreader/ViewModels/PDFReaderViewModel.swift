@@ -78,8 +78,7 @@ final class PDFReaderViewModel {
 
     // MARK: - Dependencies
 
-    /// The book's fingerprint. Mirrors `TXTReaderViewModel.bookFingerprint`
-    /// and `MDReaderViewModel.bookFingerprint`.
+    /// The book's fingerprint.
     let bookFingerprint: DocumentFingerprint
     let bookFingerprintKey: String
     let lifecycle: ReaderLifecycleHelper

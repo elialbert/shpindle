@@ -9,7 +9,7 @@
 //
 // How each cap-height is measured here, mirroring the PRODUCTION render path:
 //   - TXT: UIFontMetrics.default.scaledFont(for: UIFont.systemFont(ofSize:))
-//     — exactly what TXTAttributedStringBuilder.build constructs. At the
+//     — the calibration anchor. At the
 //     default content-size category the UIFontMetrics wrap is the identity.
 //     Cap-height = the scaled font's .capHeight.
 //   - EPUB: a live WKWebView loaded with the SAME body CSS
@@ -19,13 +19,6 @@
 //     rendered cap-height in CSS px, directly comparable to UIKit's .capHeight
 //     (NOT getBoundingClientRect, which yields the line-box height, a
 //     font-metric-dependent value that is not the cap-height).
-//   - Foliate: identical WKWebView measurement with the SAME body CSS
-//     the removed Kindle reader emitted (font-size: <px>px; no body
-//     font-family, so the WebKit UA default font applies). NOTE: this UA
-//     default does NOT resolve to the same face as EPUB's
-//     `-apple-system` stack — the measured cap-heights differ (EPUB ~16.91
-//     vs Foliate ~15.89 at 24px), which is exactly why the two targets get
-//     different multipliers (epub 1.0 vs foliate 1.06).
 //
 // These are SYNCHRONOUS layout reads once the document's first paint settles
 // (Canvas measureText needs no rAF; it is a synchronous text-shaping call), so
@@ -54,8 +47,7 @@ struct FontSizeCalibrationMeasurementTests {
 
     // MARK: - UIKit (TXT anchor) cap-height
 
-    /// Cap-height of the TXT anchor font at point size `pt`, constructed
-    /// EXACTLY as TXTAttributedStringBuilder.build does: system font wrapped by
+    /// Cap-height of the TXT anchor font at point size `pt`: system font wrapped by
     /// UIFontMetrics.default.scaledFont. At the default content-size category
     /// the wrap is the identity, so this is the on-screen TXT cap-height.
     private func txtCapHeight(pt: CGFloat) -> CGFloat {
@@ -64,7 +56,7 @@ struct FontSizeCalibrationMeasurementTests {
         return scaled.capHeight
     }
 
-    // MARK: - WKWebView cap-height (EPUB / Foliate)
+    // MARK: - WKWebView cap-height (EPUB)
 
     /// Loads a minimal document, applies `bodyFontCSS` to <body>, then measures
     /// the rendered cap-height of `measureGlyph` in CSS px via a Canvas
@@ -108,11 +100,11 @@ struct FontSizeCalibrationMeasurementTests {
 
     // MARK: - The measurement (RED on the un-tuned 1.12 literals)
 
-    /// MEASURE the EPUB + Foliate cap-height multipliers at the reference
+    /// MEASURE the EPUB cap-height multiplier at the reference
     /// unified size and assert FontSizeCalibrationProfile.standard matches the
     /// measured ratio within a tight tolerance.
     ///
-    /// MEASURE the EPUB + Foliate cap-height multipliers DIRECTLY per the
+    /// MEASURE the EPUB cap-height multiplier DIRECTLY per the
     /// documented derivation: render each target at the SAME numeric size as the
     /// TXT anchor (the unified value) and compute
     ///   multiplier(T) = capHeight(txt) / capHeight(T at the unified size).
@@ -125,8 +117,6 @@ struct FontSizeCalibrationMeasurementTests {
     ///   - epub: WKWebView body CSS `font-size: <unified>px; font-family:
     ///     -apple-system, system-ui, sans-serif` (the .system stack
     ///     ReaderThemeV2.epubOverrideCSS injects).
-    ///   - foliate: WKWebView body CSS `font-size: <unified>px;` with the
-    ///     default UA font-family (no body font-family for .system).
     @Test func measuredMultipliersMatchTheStandardProfile() async throws {
         let unified = Self.referenceUnified
 
@@ -138,11 +128,6 @@ struct FontSizeCalibrationMeasurementTests {
         let epubStack = ReaderTypography.cssFontStack(for: .system)
         let epubCap = try await webCapHeight(
             bodyFontCSS: "font-size: \(unified)px; font-family: \(epubStack);"
-        )
-
-        // Foliate: default UA font-family rendered at the unified px.
-        let foliateCap = try await webCapHeight(
-            bodyFontCSS: "font-size: \(unified)px;"
         )
 
         // CONTROL: the same .system stack at a totally different size (40px)
@@ -158,13 +143,12 @@ struct FontSizeCalibrationMeasurementTests {
 
         // multiplier(T) = capHeight(txt) / capHeight(T) at the unified size.
         let epubMeasured = txtCap / epubCap
-        let foliateMeasured = txtCap / foliateCap
         let epubControlMultiplier = txtCapControl / epubCapControl
 
         // Print the raw measurements for the verification record.
         print("BUG280-MEASURE referenceUnified=\(unified)")
-        print("BUG280-MEASURE txtCap=\(txtCap) epubCap=\(epubCap) foliateCap=\(foliateCap)")
-        print("BUG280-MEASURE epubMeasuredMultiplier=\(epubMeasured) foliateMeasuredMultiplier=\(foliateMeasured)")
+        print("BUG280-MEASURE txtCap=\(txtCap) epubCap=\(epubCap)")
+        print("BUG280-MEASURE epubMeasuredMultiplier=\(epubMeasured)")
         print("BUG280-MEASURE controlSize=\(controlSize) txtCapControl=\(txtCapControl) epubCapControl=\(epubCapControl) epubControlMultiplier=\(epubControlMultiplier)")
 
         // Methodology self-check: the multiplier must be size-invariant.
@@ -176,8 +160,6 @@ struct FontSizeCalibrationMeasurementTests {
         let tolerance = 0.03
         #expect(abs(FontSizeCalibrationProfile.standard.epub - epubMeasured) <= tolerance,
                 "standard.epub (\(FontSizeCalibrationProfile.standard.epub)) must match measured \(epubMeasured)")
-        #expect(abs(FontSizeCalibrationProfile.standard.foliate - foliateMeasured) <= tolerance,
-                "standard.foliate (\(FontSizeCalibrationProfile.standard.foliate)) must match measured \(foliateMeasured)")
     }
 }
 

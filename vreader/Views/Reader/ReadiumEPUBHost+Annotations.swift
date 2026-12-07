@@ -2,9 +2,8 @@
 // host wired highlight CREATE (WI-8) but never observed `.readerAnnotationRequested`
 // (the selection popover's "Note" action) and mounted no note-input sheet, so a
 // selection → Note was a silent no-op on the default EPUB engine. Legacy
-// `EPUBReaderContainerView` (`.readerAnnotationRequested` → `noteInputSheet`) and
-// TXT/MD (`ReaderNotificationModifier` → `AddNoteSheet`) both mount it; this brings
-// the Readium host to parity.
+// `EPUBReaderContainerView` (`.readerAnnotationRequested` → `noteInputSheet`)
+// mounts it; this brings the Readium host to parity.
 //
 // Mirrors the sibling `ReadiumEPUBHost+Highlights` selection-token round-trip: the
 // annotation request resolves the cached Readium `Selection`, stashes it across the

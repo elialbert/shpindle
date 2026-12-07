@@ -1,11 +1,12 @@
-// Purpose: Defines supported book formats for the reader.
-// .md is importable as of WI-6B.
+// Purpose: Defines the book formats the library knows about.
+// `.txt` and `.md` are retired (task 0032): they can't be imported or read, but
+// the cases stay so persisted, synced and backed-up rows still decode.
 //
 // @coordinates-with: FormatCapabilities.swift — `capabilities` convenience property
 
 import Foundation
 
-/// Supported document formats for the reader.
+/// Document formats a library row can carry.
 enum BookFormat: String, Codable, Hashable, Sendable, CaseIterable {
     case epub
     case pdf
@@ -15,12 +16,12 @@ enum BookFormat: String, Codable, Hashable, Sendable, CaseIterable {
 
     /// Formats that can be imported.
     static var importableFormats: [BookFormat] {
-        [.epub, .pdf, .txt, .md, .azw3]
+        [.epub, .pdf, .azw3]
     }
 
     /// Whether this format is importable.
     var isImportableV1: Bool {
-        true
+        Self.importableFormats.contains(self)
     }
 
     /// True for the extensions of Kindle files, which only Shpindex can read (task 0033).
@@ -54,7 +55,7 @@ enum BookFormat: String, Codable, Hashable, Sendable, CaseIterable {
     static func isSupportedExtension(_ ext: String) -> Bool {
         let normalized = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard !normalized.isEmpty else { return false }
-        for format in BookFormat.allCases {
+        for format in BookFormat.importableFormats {
             if format.fileExtensions.contains(normalized) {
                 return true
             }

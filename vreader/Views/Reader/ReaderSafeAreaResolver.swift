@@ -10,8 +10,7 @@
 // `.ignoresSafeArea` and the initial-render race where `proxy` hasn't
 // measured yet.
 //
-// @coordinates-with TXTReaderContainerView.swift, TXTTextViewBridge.swift,
-//   TXTChunkedReaderBridge.swift, ReaderTopChrome.swift, ReaderBottomChrome.swift
+// @coordinates-with ReaderTopChrome.swift, ReaderBottomChrome.swift
 
 #if canImport(UIKit)
 import UIKit
@@ -118,8 +117,8 @@ enum ReaderSafeAreaResolver {
     /// Used by Bug #179 fix path: the TXT/MD readers' GeometryReader returns
     /// `proxy.safeAreaInsets.top = 0` either momentarily on initial render
     /// (before layout measures) or across the chapter-nav rebuild gap when
-    /// SwiftUI swaps the bridge identity (`loadingView` → fresh
-    /// `TXTTextViewBridge`). Falling back to `windowSafeAreaTop` guarantees
+    /// SwiftUI swaps the bridge identity (`loadingView` → fresh text
+    /// bridge). Falling back to `windowSafeAreaTop` guarantees
     /// the textView's first line clears the Dynamic Island even before
     /// SwiftUI has finished its first layout pass.
     ///

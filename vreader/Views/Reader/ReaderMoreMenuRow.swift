@@ -1,6 +1,6 @@
 // Purpose: Feature #60 WI-6c — row identity for the reader More-menu
 // popover (`ReaderMorePopover`). Centralising the row contract here keeps
-// the design's layout (order, divider, labels, icons, toggle vs tap,
+// the design's layout (order, divider, labels, icons,
 // state-driven sub-detail, accessibility ids, notification routing)
 // testable without depending on SwiftUI render machinery — the same
 // pattern `ReaderChromeButton` uses for the top/bottom chrome.
@@ -16,18 +16,6 @@
 
 import Foundation
 
-/// The trailing-edge control variant rendered for a row.
-enum TrailingControl: Equatable, Sendable {
-    /// An inline iOS-style toggle switch. Payload is the on/off value.
-    case toggle(Bool)
-    /// A trailing chevron — the standard tap-row affordance.
-    case chevron
-    /// No trailing accessory. Currently unused by any row, but kept as
-    /// a deliberate variant so the design's "no trailing control"
-    /// possibility remains expressible without re-shaping the enum.
-    case none
-}
-
 /// A row in the reader More-menu popover. `CaseIterable.allCases`
 /// returns the rows in declared (top → bottom) order, matching
 /// `vreader-more.jsx`. `ReaderMorePopover` renders them via
@@ -35,26 +23,20 @@ enum TrailingControl: Equatable, Sendable {
 /// divider after `dividerAfter`.
 enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     case readAloud
-    case autoTurnPages
     case bookDetails
     case shareBook
     case exportAnnotations
 
     /// The row after which the design draws its single hairline divider,
-    /// between the reading-mode cluster (Read aloud / Auto-turn) and the
-    /// book-action cluster (Book details / Share / Export).
-    static let dividerAfter: ReaderMoreMenuRow = .autoTurnPages
+    /// between Read aloud and the book-action cluster
+    /// (Book details / Share / Export).
+    static let dividerAfter: ReaderMoreMenuRow = .readAloud
 
     /// The runtime divider anchor: `dividerAfter` when it is visible,
-    /// otherwise the nearest visible row preceding the book-action
-    /// cluster, then the first book-action row. Returns `nil` only when
-    /// `rows` is empty, in which case the popover renders no rows anyway.
+    /// otherwise `nil` — without Read aloud only the book-action cluster
+    /// remains, so there is nothing to separate.
     static func dividerAnchor(in rows: [ReaderMoreMenuRow]) -> ReaderMoreMenuRow? {
-        let preferred: [ReaderMoreMenuRow] = [
-            .autoTurnPages, .readAloud,
-            .bookDetails, .shareBook, .exportAnnotations
-        ]
-        return preferred.first(where: rows.contains)
+        rows.contains(dividerAfter) ? dividerAfter : nil
     }
 
     /// Notification posted on tap. `ReaderContainerView` observes all
@@ -63,7 +45,6 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     var notification: Notification.Name {
         switch self {
         case .readAloud:           return .readerMoreReadAloud
-        case .autoTurnPages:       return .readerMoreToggleAutoTurn
         case .bookDetails:         return .readerMoreBookDetails
         case .shareBook:           return .readerMoreShareBook
         case .exportAnnotations:   return .readerMoreExportAnnotations
@@ -106,27 +87,8 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .readAloud:
             guard let caps = capabilities else { return true }
             return caps.contains(.tts)
-        case .autoTurnPages, .bookDetails, .shareBook, .exportAnnotations:
+        case .bookDetails, .shareBook, .exportAnnotations:
             return true
-        }
-    }
-
-    /// True iff the row is rendered as an inline iOS-style toggle.
-    var isToggle: Bool {
-        self == .autoTurnPages
-    }
-
-    /// Resolve the trailing-edge accessory variant for this row.
-    /// `.autoTurnPages` keeps its single backing toggle. Every other
-    /// row renders a tap-row chevron.
-    ///
-    /// - Parameter autoTurnOn: the auto-turn toggle's backing value.
-    func trailingControl(autoTurnOn: Bool) -> TrailingControl {
-        switch self {
-        case .autoTurnPages:
-            return .toggle(autoTurnOn)
-        case .readAloud, .bookDetails, .shareBook, .exportAnnotations:
-            return .chevron
         }
     }
 
@@ -134,7 +96,6 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     var label: String {
         switch self {
         case .readAloud:           return "Read aloud"
-        case .autoTurnPages:       return "Auto-turn pages"
         case .bookDetails:         return "Book details"
         case .shareBook:           return "Share book"
         case .exportAnnotations:   return "Export annotations"
@@ -142,13 +103,11 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     }
 
     /// SF Symbol rendered in the row's leading icon chip. Mapped to
-    /// the design's icon family: Volume → `speaker.wave.2`, Timer →
-    /// `timer`, Info → `info.circle`, Share → `square.and.arrow.up`,
+    /// the design's icon family: Volume → `speaker.wave.2`, Info → `info.circle`, Share → `square.and.arrow.up`,
     /// Download → `arrow.down.doc`.
     var systemImage: String {
         switch self {
         case .readAloud:           return "speaker.wave.2"
-        case .autoTurnPages:       return "timer"
         case .bookDetails:         return "info.circle"
         case .shareBook:           return "square.and.arrow.up"
         case .exportAnnotations:   return "arrow.down.doc"
@@ -161,7 +120,6 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     var accessibilityIdentifier: String {
         switch self {
         case .readAloud:           return "readerMoreReadAloud"
-        case .autoTurnPages:       return "readerMoreAutoTurn"
         case .bookDetails:         return "readerMoreBookDetails"
         case .shareBook:           return "readerMoreShareBook"
         case .exportAnnotations:   return "readerMoreExportAnnotations"
@@ -174,26 +132,13 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     /// when the row has none. Mirrors the design's `Row sub={...}`
     /// expressions in `vreader-more.jsx`, which update with reader state.
     ///
-    /// - Parameters:
-    ///   - ttsPlaying: whether read-aloud is currently speaking.
-    ///   - autoTurnOn: whether auto-page-turn is enabled.
-    ///   - autoTurnInterval: the auto-turn interval in seconds. Used
-    ///     only when `autoTurnOn` is true; rendered as a whole-second
-    ///     integer clamped to the design's 1...60 range.
-    func subDetail(
-        ttsPlaying: Bool,
-        autoTurnOn: Bool,
-        autoTurnInterval: Double
-    ) -> String? {
+    /// - Parameter ttsPlaying: whether read-aloud is currently speaking.
+    func subDetail(ttsPlaying: Bool) -> String? {
         switch self {
         case .readAloud:
             return ttsPlaying
                 ? "Playing \u{00b7} System voice"
                 : "Start text-to-speech"
-        case .autoTurnPages:
-            guard autoTurnOn else { return "Off" }
-            let clamped = min(60, max(1, autoTurnInterval.rounded()))
-            return "Every \(Int(clamped))s"
         case .bookDetails:
             return nil
         case .shareBook:
@@ -205,13 +150,8 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
 
     /// Whether the row is in its accent-tinted "active" state — the
     /// design lifts the icon chip to an accent tint for an active
-    /// row. The stateful rows are Read aloud and Auto-turn.
-    func isActive(ttsPlaying: Bool, autoTurnOn: Bool) -> Bool {
-        switch self {
-        case .readAloud:     return ttsPlaying
-        case .autoTurnPages: return autoTurnOn
-        case .bookDetails, .shareBook, .exportAnnotations:
-            return false
-        }
+    /// row. The only stateful row is Read aloud.
+    func isActive(ttsPlaying: Bool) -> Bool {
+        self == .readAloud && ttsPlaying
     }
 }

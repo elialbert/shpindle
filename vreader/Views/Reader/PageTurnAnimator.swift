@@ -10,8 +10,7 @@
 //   and it must not keep a full page image alive.
 // - Interaction stays enabled while animating, so taps are never swallowed.
 //
-// @coordinates-with PageTurnDriver.swift, NativeTextPagedView.swift,
-//   UnifiedPagedView.swift
+// @coordinates-with PageTurnDriver.swift
 
 #if canImport(UIKit)
 import UIKit

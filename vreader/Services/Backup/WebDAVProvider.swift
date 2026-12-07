@@ -343,7 +343,8 @@ final class WebDAVProvider: BackupProvider, @unchecked Sendable {
         if let importer = bookImporter,
            let manifestData = try? ZIPWriter.extractEntry(named: "library-manifest.json", from: zipData),
            let manifest = decodeManifest(manifestData),
-           !manifest.books.isEmpty {
+           case let books = manifest.books.filter(\.isImportableFormat),
+           !books.isEmpty {
             let materializer = BookFileMaterializer(
                 blobStore: blobStore,
                 importer: importer,
@@ -351,7 +352,7 @@ final class WebDAVProvider: BackupProvider, @unchecked Sendable {
                 resolveSandboxURL: sandboxResolver
             )
             let results = await materializer.materialize(
-                manifest.books
+                books
             ) { fraction in
                 // Allocate 0.55 → 0.75 to materialization. The remaining
                 // metadata-section restore consumes 0.75 → 1.0.

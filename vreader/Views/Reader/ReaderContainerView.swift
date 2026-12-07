@@ -7,12 +7,12 @@
 //   user-visible reading-mode toggle.
 // - File URL resolved from fingerprintKey using the sandbox import convention.
 // - DocumentFingerprint parsed from the canonical key string.
-// - Format host views (TXTReaderHost, etc.) extracted to ReaderFormatHosts.swift (WI-004).
+// - Format host views (PDFReaderHost, etc.) extracted to ReaderFormatHosts.swift (WI-004).
 // - Annotations sheets: feature #62 split the unified panel into
 //   `TOCSheet` (Contents/Bookmarks) + `HighlightsSheet` (review),
 //   routed via `AnnotationsSheetRoute`.
 // - Custom chrome overlay (ReaderTopChrome) replaces system nav bar for stable content layout.
-// - TOC entries computed per format: EPUB from spine items, PDF from outline tree, TXT from Legado rules.
+// - TOC entries computed per format: EPUB from spine items, PDF from outline tree.
 // - Search sheet wired with SearchService, SearchViewModel, and SearchView.
 // - Book content is indexed for search on first open using format-specific extractors.
 // - ThemeBackgroundView shown behind reader content when useCustomBackground is ON.
@@ -22,7 +22,7 @@
 //   ReaderSettingsStore.swift, ReaderSettingsPanel.swift,
 //   DocumentFingerprint.swift, SearchView.swift, ThemeBackgroundView.swift,
 //   ReaderSearchCoordinator.swift,
-//   ReaderUnifiedCoordinator.swift, ReaderTOCBuilder.swift
+//   ReaderTOCBuilder.swift
 
 import SwiftUI
 import SwiftData
@@ -120,9 +120,6 @@ struct ReaderContainerView: View {
     /// the pick survives the sheet's dismiss / re-present and its
     /// `coverVersion` bump re-renders the cover.
     @State var coverPickCoordinator = CoverPickCoordinator()
-
-    /// Shared content cache — loads book text once, shared across search/TTS.
-    @State var contentCache = BookContentCache()
 
     /// Bug #142: per-reader instance token. Generated once per
     /// ReaderContainerView mount and threaded into both EPUB and Foliate
@@ -277,7 +274,7 @@ struct ReaderContainerView: View {
             // probe so `snapshot.position` reflects where the reader actually
             // is — including after an `open?position=N` seek. The string shape
             // mirrors the `open?position=` URL grammar per format so a
-            // round-trip (seek then snapshot) is symmetric for TXT / MD.
+            // round-trip (seek then snapshot) is symmetric.
             debugProbe?.livePositionString = Self.debugPositionString(for: locator)
             #endif
         }
@@ -355,50 +352,6 @@ struct ReaderContainerView: View {
                 handleDebugBridgeSearchCommand(query: query, index: index)
             }
         ))
-        // Bug #1218 — surface the active TXT reader's rendered (post-Simp→Trad)
-        // text into the DebugBridge probe so the `txt-content` command can read
-        // it CU-free. iOS 26 SwiftUI flattens the chunked TXT reader's inner
-        // cells into the container, whose accessibility VALUE is the
-        // load-bearing `restoredOffset:…` state probe, so XCUITest cannot read
-        // the rendered content directly. `TXTReaderContainerView` posts the
-        // converted display text on `.debugBridgeRenderedTextChanged`; this
-        // observer writes it onto the SAME `debugProbe` instance registered in
-        // `.onAppear` (mirrors the bug #257 `livePositionString` wiring), gated
-        // on a matching `fingerprintKey` (guards a stale post from an outgoing
-        // reader). Factored into a dedicated `ViewModifier` (same precedent as
-        // the search / present observers above) so it doesn't push `body` over
-        // SwiftUI's type-inference budget. Only meaningful for TXT; harmless
-        // for other formats (they never post it).
-        .modifier(ReaderDebugBridgeRenderedTextObserver(
-            onText: { fingerprintKey, text in
-                guard fingerprintKey == book.fingerprintKey else { return }
-                debugProbe?.renderedText = text
-            }
-        ))
-        // Feature #74 — surface the active TXT/MD reader's persisted locate-bloom
-        // counters into the DebugBridge probe so a post-settle `snapshot` proves
-        // the bloom fired (the ~1.5s sub-second visual can't be screenshot /
-        // video-captured on the Screen-Sharing virtual display).
-        // `HighlightableTextView` posts `(count, peakIntensity)` on each play +
-        // tick; this caches the latest tuple onto the active probe's
-        // `landingBloomProbe` closure (which the snapshot reads). Same dedicated-
-        // ViewModifier precedent as the rendered-text observer above so it
-        // doesn't push `body` over SwiftUI's type-inference budget.
-        .modifier(ReaderDebugBridgeLandingBloomObserver(
-            onBloom: { count, peakIntensity in
-                debugProbe?.landingBloomProbe = { (count: count, peakIntensity: peakIntensity) }
-            }
-        ))
-        // Bug #237 — DebugBridge highlight-driver observer lives in the
-        // TXT and MD format hosts, NOT here. Format hosts have the source
-        // text + chapter index they need to build canonical Locators via
-        // `LocatorFactory`, and they own a `HighlightCoordinator`. Wiring
-        // the observer here would mean any EPUB/PDF/AZW3 reader receiving
-        // a stray `vreader-debug://highlight` URL would persist a
-        // TXT-shaped highlight against its own book — invisible because
-        // EPUB/PDF require an anchor, and a dedupe mismatch (canonicalHash
-        // includes textQuote/context). See TXTReaderContainerView and
-        // MDReaderContainerView for the per-format observer wiring.
         #endif
         // PERF: Single deferred .task for all non-critical setup.
         // Per-book settings + TOC prep deferred to avoid contending with the
@@ -716,10 +669,6 @@ struct ReaderContainerView: View {
     /// fingerprint key stays correct. Routing off the canonical key
     /// (the structural primary key) makes the dispatch drift-proof
     /// without depending on every future writer to keep the two in sync.
-    /// Note: the `unsupportedFormatView` helper is retained for future
-    /// surfaces and pinned by `ReaderContainerViewEngineDispatchTests`;
-    /// `fingerprint.format` is already a typed `BookFormat` so this
-    /// dispatch reaches every case unconditionally.
     @ViewBuilder
     func engineReaderView(fingerprint: DocumentFingerprint) -> some View {
         switch ReaderEngine.resolve(format: fingerprint.format) {
@@ -748,25 +697,10 @@ struct ReaderContainerView: View {
                 ttsService: ttsService,
                 settingsStore: settingsStore
             )
-        case .textNative:
-            TXTReaderHost(
-                fileURL: resolvedFileURL,
-                fingerprint: fingerprint,
-                modelContainer: modelContext.container,
-                settingsStore: settingsStore,
-                ttsService: ttsService,
-                tocEntries: tocEntries
-            )
-        case .markdownNative:
-            MDReaderHost(
-                fileURL: resolvedFileURL,
-                fingerprint: fingerprint,
-                modelContainer: modelContext.container,
-                settingsStore: settingsStore,
-                ttsService: ttsService
-            )
         case .unsupportedKindle:
             unsupportedKindleView
+        case .unsupported:
+            unsupportedFormatView
         }
     }
 
@@ -800,18 +734,23 @@ struct ReaderContainerView: View {
         .accessibilityIdentifier("unsupportedKindleView")
     }
 
-    /// Shown when the book's format string maps to no known `BookFormat`.
-    func unsupportedFormatView(format: String) -> some View {
+    /// Shown for a library row whose format has no reader any more (TXT,
+    /// Markdown). The row stays deletable from the library.
+    var unsupportedFormatView: some View {
         VStack(spacing: 16) {
             Image(systemName: "doc.questionmark")
                 .font(.system(size: 48))
                 .foregroundStyle(.secondary)
-            Text("\(format) reader coming soon")
+            Text(Self.unsupportedFormatMessage)
                 .font(.title3)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
+        .padding()
         .accessibilityIdentifier("unsupportedFormatView")
     }
+
+    static let unsupportedFormatMessage = "This format is no longer supported"
 }
 
 /// Dedicated `ViewModifier` for the selection-popover "Read"

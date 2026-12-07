@@ -1,10 +1,7 @@
-// Purpose: Feature #60 WI-6c — supporting parts
-// for the reader More-menu popover: the inline toggle switch rendered
-// in the toggle rows (Auto-turn), and the
-// `ReaderMoreMenuActionObservers` modifier that bundles every
-// More-menu notification observer for the host. Split out of
-// `ReaderMorePopover.swift` to keep both files under the ~300-line
-// guideline.
+// Purpose: Feature #60 WI-6c — the `ReaderMoreMenuActionObservers`
+// modifier that bundles every More-menu notification observer for the
+// host. Split out of `ReaderMorePopover.swift` to keep both files under
+// the ~300-line guideline.
 //
 // @coordinates-with: ReaderMorePopover.swift, ReaderMoreMenuRow.swift,
 //   ReaderThemeV2.swift, ReaderContainerView+Sheets.swift,
@@ -12,41 +9,6 @@
 
 #if canImport(UIKit)
 import SwiftUI
-
-// MARK: - Inline toggle switch
-
-/// Small iOS-style toggle rendered in the Auto-turn row, matching
-/// `vreader-more.jsx`'s `ToggleSwitch` (34×20 track, green `#3a6a5a`
-/// when on). Presentational only — the row's tap posts the toggle
-/// notification; the host flips the backing setting and the new
-/// `isOn` flows back in.
-struct ReaderMoreToggle: View {
-    let isOn: Bool
-    let theme: ReaderThemeV2
-
-    var body: some View {
-        Capsule()
-            .fill(trackColor)
-            .frame(width: 34, height: 20)
-            .overlay(alignment: isOn ? .trailing : .leading) {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 16, height: 16)
-                    .shadow(color: .black.opacity(0.2), radius: 1, x: 0, y: 1)
-                    .padding(.horizontal, 2)
-            }
-            .animation(.easeInOut(duration: 0.15), value: isOn)
-            .accessibilityHidden(true)
-    }
-
-    private var trackColor: Color {
-        isOn
-            ? Color(red: 0x3a / 255, green: 0x6a / 255, blue: 0x5a / 255)
-            : (theme.isDark
-                ? Color.white.opacity(0.12)
-                : Color.black.opacity(0.12))
-    }
-}
 
 // MARK: - More-menu action observers
 
@@ -72,7 +34,6 @@ struct ReaderMoreMenuActionObservers: ViewModifier {
         // and round-trip-tested.
         content
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreReadAloud), perform: dispatch)
-            .onReceive(NotificationCenter.default.publisher(for: .readerMoreToggleAutoTurn), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreBookDetails), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreShareBook), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreExportAnnotations), perform: dispatch)

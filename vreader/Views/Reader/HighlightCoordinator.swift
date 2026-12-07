@@ -14,8 +14,7 @@
 // - restoreAll() is used on document open and after imports.
 //
 // @coordinates-with: HighlightRenderer.swift, HighlightPersisting.swift,
-//   ReaderNotificationModifier.swift, EPUBReaderContainerView.swift,
-//   PDFReaderContainerView.swift
+//   EPUBReaderContainerView.swift, PDFReaderContainerView.swift
 
 #if canImport(UIKit)
 import Foundation

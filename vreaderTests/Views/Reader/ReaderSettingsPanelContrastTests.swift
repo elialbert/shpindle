@@ -11,7 +11,7 @@
 // every label (`SectionLabel` → `t.sub`; primary control labels →
 // `t.ink`). These tests pin the resolved chrome colours via the testable
 // `ReaderSettingsPanel.ChromeLabelPalette` seam (the same composition-test
-// pattern as `themePickerThemes` / `chineseConversionDisableReason`) and
+// pattern as `themePickerThemes`) and
 // assert each clears the project's established two-bar WCAG convention
 // (`WCAGContrastTests`): primary text >= 4.5:1, secondary text >= 3.0:1,
 // computed over the actual panel surface.

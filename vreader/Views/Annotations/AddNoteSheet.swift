@@ -1,7 +1,5 @@
 // Purpose: Sheet for adding a new annotation note with multi-line text input.
 // Shows the selected text as context and provides a TextEditor for the note.
-//
-// @coordinates-with: TXTReaderContainerView.swift, MDReaderContainerView.swift
 
 import SwiftUI
 

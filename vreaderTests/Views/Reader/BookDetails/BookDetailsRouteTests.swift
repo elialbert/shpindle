@@ -91,7 +91,6 @@ struct BookDetailsRouteTests {
     @Test("Each More-menu row resolves to its host effect")
     func everyRowResolvesToItsEffect() {
         #expect(ReaderMoreMenuEffect(row: .readAloud) == .toggleReadAloud)
-        #expect(ReaderMoreMenuEffect(row: .autoTurnPages) == .toggleAutoPageTurn)
         #expect(ReaderMoreMenuEffect(row: .bookDetails) == .presentBookDetails)
         #expect(ReaderMoreMenuEffect(row: .shareBook) == .presentShareSheet)
         #expect(ReaderMoreMenuEffect(row: .exportAnnotations) == .presentAnnotationsExport)

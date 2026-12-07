@@ -16,7 +16,7 @@
 //   thread under Swift Testing's parallel scheduler. `extractWord` and the
 //   menu-title constants stay non-isolated — they touch no UIKit.
 //
-// @coordinates-with TXTBridgeShared.swift, ReaderNotifications.swift
+// @coordinates-with ReaderNotifications.swift
 
 #if canImport(UIKit)
 import UIKit

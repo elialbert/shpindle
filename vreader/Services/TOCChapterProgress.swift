@@ -2,8 +2,7 @@
 // Used when chapter-based indexing fails but TOC regex detection succeeds,
 // so the progress bar can show chapter progress in legacy full-text mode.
 //
-// @coordinates-with: TXTReaderContainerView.swift, TOCProvider.swift,
-//   ReadingProgressBar.swift
+// @coordinates-with: TOCProvider.swift, ReadingProgressBar.swift
 
 import Foundation
 

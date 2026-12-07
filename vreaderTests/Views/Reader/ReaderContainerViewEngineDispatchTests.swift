@@ -10,8 +10,8 @@ struct ReaderContainerViewEngineDispatchTests {
 
     @Test func everyBookFormatResolvesToItsExpectedEngine() {
         let expected: [BookFormat: ReaderEngine] = [
-            .txt:  .textNative,
-            .md:   .markdownNative,
+            .txt:  .unsupported,
+            .md:   .unsupported,
             .epub: .epubReadium,
             .azw3: .unsupportedKindle,
             .pdf:  .pdfKit

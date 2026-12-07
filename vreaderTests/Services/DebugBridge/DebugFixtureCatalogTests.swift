@@ -13,7 +13,7 @@ final class DebugFixtureCatalogTests: XCTestCase {
     func test_all_returnsKnownFixtureNames() {
         let names = DebugFixtureCatalog.all().map { $0.name }
         XCTAssertEqual(Set(names), [
-            "war-and-peace", "bloom-sample", "mini-epub3", "mini-markdown",
+            "mini-epub3",
             "multi-chapter-epub", "multi-page-pdf",
             "mini-epub2", "mini-rtl", "mini-cjk", "mini-cjk-vlong",
         ])
@@ -36,30 +36,12 @@ final class DebugFixtureCatalogTests: XCTestCase {
         }
     }
 
-    /// Feature #70 WI-4: the MD fixture added so the `.md` reader path is
-    /// automatable for the cross-format calibration acceptance pass.
-    func test_find_miniMarkdown_returnsMDFixture() throws {
-        let entry = try XCTUnwrap(DebugFixtureCatalog.find(name: "mini-markdown"))
-        XCTAssertEqual(entry.name, "mini-markdown")
-        XCTAssertEqual(entry.format, .md)
-        XCTAssertEqual(entry.resourceName, "mini-markdown")
-        XCTAssertEqual(entry.resourceExtension, "md")
-    }
-
     func test_find_miniEpub3_returnsEPUBFixture() throws {
         let entry = try XCTUnwrap(DebugFixtureCatalog.find(name: "mini-epub3"))
         XCTAssertEqual(entry.name, "mini-epub3")
         XCTAssertEqual(entry.format, .epub)
         XCTAssertEqual(entry.resourceName, "mini-epub3")
         XCTAssertEqual(entry.resourceExtension, "epub")
-    }
-
-    func test_find_byName_returnsMatchingFixture() throws {
-        let entry = try XCTUnwrap(DebugFixtureCatalog.find(name: "war-and-peace"))
-        XCTAssertEqual(entry.name, "war-and-peace")
-        XCTAssertEqual(entry.format, .txt)
-        XCTAssertEqual(entry.resourceName, "war-and-peace")
-        XCTAssertEqual(entry.resourceExtension, "txt")
     }
 
     func test_find_unknownName_returnsNil() {
