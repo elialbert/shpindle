@@ -29,10 +29,13 @@ final class ReadiumReaderCoordinator: NSObject {
     /// (not `private`) so the WI-9a `+Navigation` extension's nav methods can
     /// dispatch `goForward` / `goBackward` / `go(to:)` to the live navigator.
     weak var boundNavigator: EPUBNavigatorViewController?
+    var readerTapObserver: InputObservableToken?
+    var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
     var pageTurnPan: UIPanGestureRecognizer?
     /// Slide direction of the drag in progress.
     var pageTurnPanSign: CGFloat = -1
+    var isChromeVisible = false
     /// Task 0023: when true, disables page-turn taps, swipes, text selection, and link taps.
     var isDrawModeActive = false
     /// Task 0023: rendered screen-page measurement state for §6 ink page resolution.
@@ -137,6 +140,7 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         self.boundNavigator = navigator
         restoreTarget = restoring
+        observeReaderTaps(on: navigator)
         observeRotationForLineFit()
         installPageTurns(on: navigator)
         pageTurnPan?.isEnabled = !isDrawModeActive
@@ -174,6 +178,7 @@ final class ReadiumReaderCoordinator: NSObject {
         isDrawModeActive = active
         pageTurnPan?.isEnabled = !active
         if active {
+            cancelImageLoad()
             boundNavigator?.clearSelection()
         }
     }
@@ -183,6 +188,11 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask = nil
         restoreTarget = nil
         heldLocation = nil
+        cancelImageLoad()
+        if let readerTapObserver {
+            boundNavigator?.removeObserver(readerTapObserver)
+            self.readerTapObserver = nil
+        }
         resetLineFit()
         inkPaginationTask?.cancel()
         inkPaginationTask = nil
@@ -228,25 +238,6 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         }
     }
 
-    /// WI-9a: Readium reports taps via the `VisualNavigatorDelegate` but does
-    /// NOT auto-navigate on tap (the host decides) — which is why a bare reader
-    /// tap did nothing before this. Route the tap through the shared
-    /// `ReaderTapZoneRouter` (the same dispatcher the legacy bridges use). EPUB
-    /// is paged-only (task 0001), so a left/right-zone tap posts
-    /// `.readerNextPage` / `.readerPreviousPage` (→ the host's WI-9a observers →
-    /// `goForward` / `goBackward`) and a center tap posts `.readerContentTapped`
-    /// (chrome toggle). `point` is in the
-    /// navigator view's coordinate space, so its `.x` against the view width is
-    /// the correct zone fraction.
-    func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
-        let width = boundNavigator?.view.bounds.width ?? 0
-        guard width > 0 else { return }
-        ReaderTapZoneRouter.dispatch(
-            x: point.x, totalWidth: width, layout: .paged
-        )
-    }
-
     /// WI-8 (new-highlight): Readium fires this once when a text selection is
     /// finalized, carrying the `Selection` (its `locator.text` highlight/before/
     /// after quote + container-relative href + progression + the on-screen
@@ -263,6 +254,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         guard InkDrawModeGestureGate.allowsTextSelection(isDrawModeActive: isDrawModeActive) else {
             return false
         }
+        cancelImageLoad()
         // `frame` is in the navigator view's space; the menu wants window space.
         let rect = boundNavigator.map { $0.view.convert(selection.frame ?? .null, to: nil) }
         onSelection?(selection, rect.flatMap { $0.isNull || $0.isEmpty ? nil : $0 })
@@ -273,6 +265,8 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else {
             return false
         }
+        cancelImageLoad()
+        if dismissChromeOnPageTap() { return false }
         guard let navigator = boundNavigator, navCommander != nil else { return true }
         // Take ownership of Readium's internal-link go(to:) so history commits
         // only for this jump, after the navigator accepts it.
@@ -282,6 +276,14 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
             _ = await performNavigation(to: target, source: .link, options: .init())
         }
         return false
+    }
+
+    func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
+        guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else { return }
+        cancelImageLoad()
+        if !dismissChromeOnPageTap(), UIApplication.shared.canOpenURL(url) {
+            UIApplication.shared.open(url)
+        }
     }
 
     func navigator(_ navigator: Navigator, locationDidChange locator: ReadiumShared.Locator) {

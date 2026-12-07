@@ -220,18 +220,6 @@ struct ReadiumEPUBHost: View {
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             inkOverlaySection
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
-            if InkDrawModeGestureGate.allowsOverlayDismiss(
-                isDrawModeActive: isDrawModeActive,
-                isChromeVisible: isChromeVisible
-            ), case .ready = viewModel?.state {
-                // Catch page touches while leaving the toolbar controls interactive.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        NotificationCenter.default.post(name: .readerContentTapped, object: nil)
-                    }
-                    .accessibilityHidden(true)
-            }
             if isMarginInfoVisible {
                 ReaderMarginInfoOverlay(
                     theme: settingsStore.theme, progress: readingProgress,

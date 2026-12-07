@@ -143,6 +143,11 @@ extension ReadiumReaderCoordinator {
 
     @objc private func handlePageTurnPan(_ pan: UIPanGestureRecognizer) {
         guard let navigator = boundNavigator, let pageTurns else { return }
+        // Keep the recognizer's priority over Readium's pans while the HUD is up.
+        if isChromeVisible {
+            pageTurns.endDrag(commit: false)
+            return
+        }
         let distance = pan.translation(in: pan.view).x
         let velocity = pan.velocity(in: pan.view).x
         let rtl = navigator.presentation.readingProgression == .rtl
