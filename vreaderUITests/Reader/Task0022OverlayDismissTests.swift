@@ -18,6 +18,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(display.waitForHittable(timeout: 10))
+        XCTAssertTrue(webView.waitForSettledReaderFrame())
         XCTAssertGreaterThan(webView.frame.height, app.frame.height * 0.72,
                              "Portrait should leave room for a longer page")
         assertChromeIsOutsidePage(app: app, webView: webView, portrait: true)
@@ -44,6 +45,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         }
         wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 15)
         XCTAssertTrue(display.waitForHittable(timeout: 10))
+        XCTAssertTrue(webView.waitForSettledReaderFrame())
         assertChromeIsOutsidePage(app: app, webView: webView, portrait: false)
         assertChromeToggleKeepsTextStill(app: app, webView: webView, orientation: "landscape")
     }
@@ -68,6 +70,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let firstText = webView.staticTexts.firstMatch
         XCTAssertTrue(firstText.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForSettledReaderFrame())
         let shownViewport = webView.frame
         let shownTextFrame = firstText.frame
         let shownText = firstText.label

@@ -350,14 +350,13 @@ enum InkContentBoxCalculator {
         lineFitExtra: CGFloat = 0,
         pageMarginsFactor: Double = 1.0
     ) -> CGRect {
-        let top = max(0, lineFitExtra)
-        let bottom = max(0, lineFitExtra)
+        let bottom = ReaderMarginInfo.lineFitBottomInset(for: lineFitExtra)
         let baseGutter: CGFloat = isCompactWidth ? 20.0 : 40.0
         let horizontalGutter = baseGutter * CGFloat(max(0.0, pageMarginsFactor))
         let left = safeAreaInsets.leading + horizontalGutter
         let right = safeAreaInsets.trailing + horizontalGutter
         let width = max(1.0, containerSize.width - left - right)
-        let height = max(1.0, containerSize.height - top - bottom)
-        return CGRect(x: left, y: top, width: width, height: height)
+        let height = max(1.0, containerSize.height - bottom)
+        return CGRect(x: left, y: 0, width: width, height: height)
     }
 }

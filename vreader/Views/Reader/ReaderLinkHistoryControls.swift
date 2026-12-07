@@ -29,7 +29,7 @@ struct ReaderLinkHistoryControls: View {
             onMove(direction)
         } label: {
             Label(title, systemImage: icon)
-                .font(.footnote.weight(.semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color(theme.inkColor))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

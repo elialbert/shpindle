@@ -66,6 +66,11 @@ extension ReaderMarginInfo {
         return (remainder / 2 * px).rounded(.down) / px
     }
 
+    /// Both shares of the whole-line remainder sit below the page.
+    static func lineFitBottomInset(for extra: CGFloat) -> CGFloat {
+        2 * max(0, extra)
+    }
+
     /// Usable line pitch: the computed line-height, else `fontSize * 1.2` (CSS
     /// `line-height: normal`), else nil.
     static func resolvedPitch(lineHeight: Double?, fontSize: Double?) -> Double? {

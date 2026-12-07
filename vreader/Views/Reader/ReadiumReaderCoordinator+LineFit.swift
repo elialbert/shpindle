@@ -14,7 +14,9 @@ extension ReadiumReaderCoordinator {
     /// Chrome slots own the regular margins. Put both shares of the line-fit
     /// remainder at the bottom to keep the page's top edge fixed.
     private var lineFitInsets: UIEdgeInsets {
-        UIEdgeInsets(top: 0, left: 0, bottom: 2 * lineFitExtra, right: 0)
+        UIEdgeInsets(
+            top: 0, left: 0, bottom: ReaderMarginInfo.lineFitBottomInset(for: lineFitExtra), right: 0
+        )
     }
 
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {

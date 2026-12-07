@@ -74,7 +74,8 @@ struct ReaderBottomChrome: View {
                 .overlay {
                     // History shares the progress row's height. Only the
                     // width available to the progress controls changes.
-                    HStack(spacing: 8) {
+                    // The 14-point scrubber thumb extends 7 points past the track.
+                    HStack(spacing: 12) {
                         linkHistoryControls
                         scrubberSection
                     }

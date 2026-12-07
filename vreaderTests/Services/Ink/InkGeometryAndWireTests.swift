@@ -21,8 +21,8 @@ struct InkGeometryAndWireTests {
             lineFitExtra: 7,
             pageMarginsFactor: 1
         )
-        #expect(box.minY == 7)
-        #expect(box.maxY == 793)
+        #expect(box.minY == 0)
+        #expect(box.maxY == 786)
         #expect(box.minX == 28)
         #expect(box.maxX == 372)
     }
