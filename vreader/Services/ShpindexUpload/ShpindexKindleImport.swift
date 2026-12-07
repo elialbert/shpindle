@@ -20,6 +20,8 @@ struct ShpindexKindleImport {
     /// Nil when the app has no Shpindex coordinator (then every import is refused).
     let sync: ShpindexSyncCoordinator?
     var maxBytes = Self.maxBytes
+    /// Lets tests suspend an import just before the file is hashed.
+    var willHash: @MainActor () async -> Void = {}
 
     private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
 
@@ -33,21 +35,26 @@ struct ShpindexKindleImport {
         let accessGranted = url.startAccessingSecurityScopedResource()
         defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
 
-        let fingerprint = try await Self.fingerprint(of: url, maxBytes: maxBytes)
-        var upload = ShpindexBookUpload { method, path, headers, body in
-            try await sync.sendLibrary(session: session, method: method, path: path, headers: headers, body: body)
-        }
-        upload.serverConverts = true
-        let kindle = upload
         do {
+            // Hashing is registered too, so that sign-out cancels the whole import.
             try await sync.runUpload {
-                _ = try await kindle.run(
+                await willHash()
+                let fingerprint = try await Self.fingerprint(of: url, maxBytes: maxBytes)
+                var upload = ShpindexBookUpload { method, path, headers, body in
+                    try await sync.sendLibrary(
+                        session: session, method: method, path: path, headers: headers, body: body
+                    )
+                }
+                upload.serverConverts = true
+                _ = try await upload.run(
                     file: url, fingerprint: fingerprint, filename: url.lastPathComponent,
                     resume: nil, onSession: { _ in }
                 )
             }
-        } catch let error where error is CancellationError || (error as? URLError)?.code == .cancelled {
+        } catch let error where Self.isCancellation(error) {
             throw CancellationError()
+        } catch let error as ImportError {
+            throw error
         } catch {
             Self.logger.error("Kindle upload failed: \(String(describing: error), privacy: .private)")
             throw Self.importError(for: error)
@@ -55,9 +62,14 @@ struct ShpindexKindleImport {
         return Self.sentMessage
     }
 
+    private static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+            || (error as? ImportError) == .cancelled
+    }
+
     private static func fingerprint(of url: URL, maxBytes: Int64) async throws -> DocumentFingerprint {
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true, let size = values.fileSize else {
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values?.isRegularFile == true, let size = values?.fileSize else {
             throw ImportError.fileNotReadable("Not a regular Kindle file")
         }
         guard Int64(size) <= maxBytes else { throw ImportError.kindleRejected }

@@ -73,6 +73,59 @@ struct ShpindexKindleImportTests {
         await #expect(throws: CancellationError.self) { try await upload.value }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func signOutDuringHashingCancelsTheImportBeforeAnyRequest() async throws {
+        let fixture = KindleFixture()
+        await fixture.signIn()
+        let file = try fixture.file("azw3")
+        let gate = HashingGate()
+        var importer = fixture.importer
+        importer.willHash = { await gate.hold() }
+        let upload = Task { [importer] in try await importer.upload(file) }
+        await gate.reached()
+
+        await fixture.coordinator.signOut()
+
+        #expect(gate.wasCancelled)
+        gate.release() // So a regression fails here instead of hanging.
+        await #expect(throws: CancellationError.self) { try await upload.value }
+        #expect(fixture.transport.uploadRequests.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func cancellingDuringHashingShowsNoError() async throws {
+        let fixture = KindleFixture()
+        await fixture.signIn()
+        let gate = HashingGate()
+        var importer = fixture.importer
+        importer.willHash = { await gate.hold() }
+        let viewModel = LibraryViewModel(persistence: MockLibraryPersistence(), importer: MockBookImporter())
+        viewModel.importKindle = { [importer] in try await importer.upload($0) }
+        let file = try fixture.file("azw3")
+        let importing = Task { await viewModel.importFiles([file]) }
+        await gate.reached()
+
+        importing.cancel()
+        await importing.value
+
+        #expect(gate.wasCancelled)
+        #expect(viewModel.errorMessage == nil)
+        #expect(viewModel.noticeMessage == nil)
+        #expect(fixture.transport.uploadRequests.isEmpty)
+    }
+
+    @Test func nonRegularInputIsRefusedWithoutAnyRequest() async throws {
+        let fixture = KindleFixture()
+        await fixture.signIn()
+        let directory = try fixture.file("mobi").deletingLastPathComponent().appending(path: "Folder.azw3")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+
+        await #expect(throws: ImportError.fileNotReadable("Not a regular Kindle file")) {
+            try await fixture.importer.upload(directory)
+        }
+        #expect(fixture.transport.uploadRequests.isEmpty)
+    }
+
     /// One case fails the size check, the other only the bound on reading.
     @Test func oversizedFileIsRefusedWithoutAnyRequest() async throws {
         let fixture = KindleFixture()
@@ -164,6 +217,40 @@ struct ShpindexKindleImportTests {
         await viewModel.deleteBook(fingerprintKey: book.fingerprintKey)
         #expect(viewModel.errorMessage == nil)
         #expect(try await store.fetchAllLibraryBooks().isEmpty)
+    }
+}
+
+/// Suspends an import before hashing until it is cancelled or released.
+@MainActor
+private final class HashingGate {
+    private(set) var wasCancelled = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func hold() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                held = continuation
+                waiter?.resume()
+                waiter = nil
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.wasCancelled = true
+                self.release()
+            }
+        }
+    }
+
+    /// Returns once an import is suspended.
+    func reached() async {
+        guard held == nil else { return }
+        await withCheckedContinuation { waiter = $0 }
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
     }
 }
 
