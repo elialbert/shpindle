@@ -1,6 +1,7 @@
 // Purpose: Backup and restore leave retired TXT/Markdown books behind (task
 // 0032): older backups that carry them restore without creating rows or files
 // and without reporting a failure, and new backups don't include them.
+// Kindle (AZW3) entries are not retired: they still restore (task 0033).
 
 import Testing
 import Foundation
@@ -79,16 +80,17 @@ struct RetiredFormatRestoreTests {
 
     @Test func catalogOffersOnlyImportableBooks() throws {
         let epub = Self.book(.epub)
+        let kindle = Self.book(.azw3)
         let zip = try ZIPWriter.createArchive(entries: [
             ZIPWriter.Entry(
                 name: "library-manifest.json",
-                data: try Self.manifestData([Self.book(.txt), epub, Self.book(.md)])
+                data: try Self.manifestData([Self.book(.txt), epub, Self.book(.md), kindle])
             )
         ])
 
         let entries = try RemoteBookCatalog.loadEntries(fromBackupZIP: zip)
 
-        #expect(entries.map(\.fingerprintKey) == [epub.key])
+        #expect(entries.map(\.fingerprintKey) == [epub.key, kindle.key])
     }
 
     @Test func selectiveRestoreSkipsRetiredEntries_selectedOrNot() async throws {
@@ -96,6 +98,7 @@ struct RetiredFormatRestoreTests {
         let remoteEPUB = Self.book(.epub)
         let selectedTXT = Self.book(.txt)
         let remoteMD = Self.book(.md)
+        let remoteKindle = Self.book(.azw3)
 
         let blobs = SelectiveRestoreCoordinatorTests.StubBlobReader()
         for book in [selectedEPUB, selectedTXT] {
@@ -115,7 +118,7 @@ struct RetiredFormatRestoreTests {
         )
 
         let summary = try await coordinator.restoreSelectively(
-            manifest: [selectedEPUB, remoteEPUB, selectedTXT, remoteMD].map(\.entry),
+            manifest: [selectedEPUB, remoteEPUB, selectedTXT, remoteMD, remoteKindle].map(\.entry),
             selectedKeys: [selectedEPUB.key, selectedTXT.key],
             metadataSections: SelectiveRestoreMetadataSections(),
             progress: { _ in }
@@ -123,15 +126,15 @@ struct RetiredFormatRestoreTests {
 
         #expect(summary.materialized.map(\.entry.fingerprintKey) == [selectedEPUB.key])
         #expect(summary.materialized.filter { !$0.isSuccess }.isEmpty)
-        #expect(summary.remoteOnlyPreplantedKeys == [remoteEPUB.key])
+        #expect(Set(summary.remoteOnlyPreplantedKeys) == [remoteEPUB.key, remoteKindle.key])
         let rows = try await persistence.fetchAllLibraryBooks().map(\.fingerprintKey)
-        #expect(Set(rows) == [selectedEPUB.key, remoteEPUB.key])
+        #expect(Set(rows) == [selectedEPUB.key, remoteEPUB.key, remoteKindle.key])
     }
 
     @Test func fullRestoreOfOlderBackupSucceedsWithoutRetiredBooks() async throws {
-        let books = [Self.book(.epub), Self.book(.txt), Self.book(.md)]
+        let books = [Self.book(.epub), Self.book(.txt), Self.book(.md), Self.book(.azw3)]
 
-        // Build the "older backup" by uploading a manifest with all three.
+        // Build the "older backup" by uploading a manifest with all of them.
         let transport = MockWebDAVTransport()
         let source = try Self.makeTempDir()
         for book in books {
@@ -168,6 +171,7 @@ struct RetiredFormatRestoreTests {
         #expect(await persistence.book(forKey: books[0].key) != nil)
         #expect(await persistence.book(forKey: books[1].key) == nil)
         #expect(await persistence.book(forKey: books[2].key) == nil)
+        #expect(await persistence.book(forKey: books[3].key) != nil)
     }
 
     // MARK: - Lazy download

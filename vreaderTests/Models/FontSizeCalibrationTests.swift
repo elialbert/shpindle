@@ -13,16 +13,15 @@ struct FontSizeCalibrationTests {
 
     /// PDF is intentionally absent — PDFKit has no text-size input. Guards
     /// the "PDF is not calibratable" decision against accidental extension.
-    @Test func calibrationTargetHasExactlyFourCases() {
-        #expect(CalibrationTarget.allCases.count == 4)
-        #expect(Set(CalibrationTarget.allCases) == [.txt, .md, .epub, .foliate])
+    @Test func calibrationTargetHasExactlyThreeCases() {
+        #expect(CalibrationTarget.allCases.count == 3)
+        #expect(Set(CalibrationTarget.allCases) == [.txt, .md, .epub])
     }
 
     @Test func calibrationTargetRawValuesAreStable() {
         #expect(CalibrationTarget.txt.rawValue == "txt")
         #expect(CalibrationTarget.md.rawValue == "md")
         #expect(CalibrationTarget.epub.rawValue == "epub")
-        #expect(CalibrationTarget.foliate.rawValue == "foliate")
     }
 
     // MARK: - Anchor Invariant
@@ -42,20 +41,19 @@ struct FontSizeCalibrationTests {
     /// matching stored field.
     @Test(arguments: CalibrationTarget.allCases)
     func multiplierReturnsMatchingField(_ target: CalibrationTarget) {
-        let probe = FontSizeCalibrationProfile(txt: 1.1, md: 2.2, epub: 3.3, foliate: 4.4)
+        let probe = FontSizeCalibrationProfile(txt: 1.1, md: 2.2, epub: 3.3)
         let expected: Double
         switch target {
         case .txt: expected = 1.1
         case .md: expected = 2.2
         case .epub: expected = 3.3
-        case .foliate: expected = 4.4
         }
         #expect(probe.multiplier(for: target) == expected)
     }
 
     // MARK: - Standard Profile Sanity
 
-    /// All four shipped multipliers must be finite and strictly positive — a
+    /// All shipped multipliers must be finite and strictly positive — a
     /// zero, negative, or NaN multiplier would produce a nonsense rendered
     /// size.
     @Test(arguments: CalibrationTarget.allCases)
@@ -68,16 +66,15 @@ struct FontSizeCalibrationTests {
     // MARK: - Equatable
 
     @Test func profileEquatableRoundTrips() {
-        let a = FontSizeCalibrationProfile(txt: 1.0, md: 1.05, epub: 1.12, foliate: 1.12)
-        let b = FontSizeCalibrationProfile(txt: 1.0, md: 1.05, epub: 1.12, foliate: 1.12)
+        let a = FontSizeCalibrationProfile(txt: 1.0, md: 1.05, epub: 1.12)
+        let b = FontSizeCalibrationProfile(txt: 1.0, md: 1.05, epub: 1.12)
         #expect(a == b)
     }
 
     @Test func profileEquatableDistinguishesEveryField() {
-        let base = FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 1.0, foliate: 1.0)
-        #expect(base != FontSizeCalibrationProfile(txt: 2.0, md: 1.0, epub: 1.0, foliate: 1.0))
-        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 2.0, epub: 1.0, foliate: 1.0))
-        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 2.0, foliate: 1.0))
-        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 1.0, foliate: 2.0))
+        let base = FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 1.0)
+        #expect(base != FontSizeCalibrationProfile(txt: 2.0, md: 1.0, epub: 1.0))
+        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 2.0, epub: 1.0))
+        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 2.0))
     }
 }
