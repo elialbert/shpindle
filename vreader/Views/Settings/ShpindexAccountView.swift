@@ -92,8 +92,27 @@ struct ShpindexAccountView: View {
             }
             Button("Sync Now") { coordinator.requestSync(manual: true) }
             if coordinator.isSyncing { ProgressView("Syncing ink…") }
+            if let uploads = coordinator.uploads { uploadStatus(uploads) }
             signOutButton
         }
+    }
+
+    /// Quiet book-upload status (task 0029): a count, never an alert.
+    @ViewBuilder
+    private func uploadStatus(_ uploads: ShpindexBookUploader) -> some View {
+        if uploads.pendingCount > 0 || uploads.failedCount > 0 {
+            LabeledContent("Book uploads") {
+                Text(Self.uploadSummary(pending: uploads.pendingCount, failed: uploads.failedCount))
+            }
+            .accessibilityIdentifier("shpindexUploadStatus")
+        }
+    }
+
+    static func uploadSummary(pending: Int, failed: Int) -> String {
+        var parts: [String] = []
+        if pending > 0 { parts.append("\(pending) waiting") }
+        if failed > 0 { parts.append("\(failed) couldn't upload") }
+        return parts.joined(separator: ", ")
     }
 
     private var signOutButton: some View {

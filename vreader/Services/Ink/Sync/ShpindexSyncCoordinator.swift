@@ -32,6 +32,8 @@ final class ShpindexSyncCoordinator {
     private(set) var isUpdatingAccount = false
     private(set) var inkRevision = 0
     private var pendingSignIn: (account: ShpindexAccount, token: String)?
+    /// Uploads phone-imported books (task 0029). Set by the production initializer.
+    private(set) var uploads: ShpindexBookUploader?
     var needsInkResetConfirmation: Bool { pendingSignIn != nil && !isUpdatingAccount }
     var inkResetMessage: String {
         guard let pendingSignIn else { return "" }
@@ -71,6 +73,12 @@ final class ShpindexSyncCoordinator {
         }, prepareAccount: { key, reset in
             try await store.prepareInkSyncAccount(key, reset: reset)
         })
+        uploads = ShpindexBookUploader(sync: self, store: store)
+    }
+
+    /// Test seam: attaches an uploader built with test doubles.
+    func attachUploads(_ uploader: ShpindexBookUploader) {
+        uploads = uploader
     }
 
     init(
@@ -144,6 +152,9 @@ final class ShpindexSyncCoordinator {
         isUpdatingAccount = true
         defer { isUpdatingAccount = false }
         do {
+            // The reset deletes every server link: first record those books as the
+            // previous account's, so the new account never uploads them.
+            try await uploads?.accountWillReset()
             guard try await prepareAccount(pendingSignIn.account.tokenKey, true) else { return }
             try activate(pendingSignIn.account, token: pendingSignIn.token)
             self.pendingSignIn = nil
@@ -183,6 +194,7 @@ final class ShpindexSyncCoordinator {
         retryAfter = nil
         consecutiveFailures = 0
         sync = makeSync(saved.serverURL, token)
+        uploads?.accountDidSignIn(saved)
     }
 
     func signOut() async {
@@ -196,6 +208,7 @@ final class ShpindexSyncCoordinator {
         editTimer?.cancel()
         cycle?.cancel()
         await cycle?.value
+        await uploads?.stop()
 
         do {
             if let token = try tokens.token(for: account.tokenKey) {
@@ -223,6 +236,15 @@ final class ShpindexSyncCoordinator {
 
     @discardableResult
     func requestSync(manual: Bool = false) -> Task<Void, Never>? {
+        // Book uploads ride the same triggers: launch, foreground, sign-in, manual sync.
+        uploads?.resume()
+        return requestInkSync(manual: manual)
+    }
+
+    /// Ink sync alone. The uploader uses it after linking books, so finishing an
+    /// upload never restarts the uploader.
+    @discardableResult
+    func requestInkSync(manual: Bool = false) -> Task<Void, Never>? {
         guard !isUpdatingAccount, pendingSignIn == nil, !requiresSignIn, let account else { return nil }
         if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
             if manual { lastError = ShpindexAccountError.serverRetryPending.userMessage }
@@ -324,6 +346,7 @@ final class ShpindexSyncCoordinator {
         sync = nil
         cycle?.cancel()
         editTimer?.cancel()
+        uploads?.cancel()
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
         lastError = Self.reLoginMessage
@@ -346,7 +369,17 @@ final class ShpindexSyncCoordinator {
     func readLibrary(
         session: UUID, path: String, query: [URLQueryItem] = [], headers: [String: String] = [:]
     ) async throws -> ShpindexHTTPResponse {
-        let request = try libraryRequest(session: session, path: path, query: query, headers: headers)
+        try await sendLibrary(session: session, method: "GET", path: path, query: query, headers: headers)
+    }
+
+    /// Sends one request for `session` with the account's token, only to the account's server.
+    func sendLibrary(
+        session: UUID, method: String, path: String, query: [URLQueryItem] = [],
+        headers: [String: String] = [:], body: Data? = nil
+    ) async throws -> ShpindexHTTPResponse {
+        let request = try libraryRequest(
+            session: session, method: method, path: path, query: query, headers: headers, body: body
+        )
         let response = try await transport.send(request.http)
         try checkLibraryResponse(response, session: session, server: request.server)
         return response
@@ -355,7 +388,9 @@ final class ShpindexSyncCoordinator {
     func receiveLibraryFile(
         session: UUID, path: String, headers: [String: String], receive: @escaping ShpindexStreamReceiver
     ) async throws {
-        let request = try libraryRequest(session: session, path: path, query: [], headers: headers)
+        let request = try libraryRequest(
+            session: session, method: "GET", path: path, query: [], headers: headers, body: nil
+        )
         try await transport.receive(request.http, into: { event in
             try self.checkLibrarySession(session)
             if case .response(let response) = event {
@@ -366,7 +401,8 @@ final class ShpindexSyncCoordinator {
     }
 
     private func libraryRequest(
-        session: UUID, path: String, query: [URLQueryItem], headers: [String: String]
+        session: UUID, method: String, path: String, query: [URLQueryItem],
+        headers: [String: String], body: Data?
     ) throws -> (http: ShpindexHTTPRequest, server: URL) {
         try checkLibrarySession(session)
         guard let account = libraryAccount else { throw ShpindexLibraryError.notSignedIn }
@@ -377,7 +413,7 @@ final class ShpindexSyncCoordinator {
             markUnauthorized()
             throw ShpindexSyncError.unauthorized
         }
-        let base = ShpindexAccountAPI.request("GET", account.serverURL, path, token: token)
+        let base = ShpindexAccountAPI.request(method, account.serverURL, path, token: token, body: body)
         guard var components = URLComponents(url: base.url, resolvingAgainstBaseURL: false) else {
             throw ShpindexSyncError.invalidHTTPResponse
         }
@@ -387,8 +423,10 @@ final class ShpindexSyncCoordinator {
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         guard let url = components.url else { throw ShpindexSyncError.invalidHTTPResponse }
-        return (.init(method: base.method, url: url, headers: base.headers.merging(headers) { _, value in value }),
-                account.serverURL)
+        // Callers may override Accept/Content-Type, never Authorization.
+        let extra = headers.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
+        return (.init(method: base.method, url: url, headers: base.headers.merging(extra) { _, value in value },
+                      body: body), account.serverURL)
     }
 
     private func checkLibraryResponse(_ response: ShpindexHTTPResponse, session: UUID, server: URL) throws {
