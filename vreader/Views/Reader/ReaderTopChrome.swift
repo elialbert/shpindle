@@ -107,7 +107,6 @@ struct ReaderTopChrome: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
-            .background(theme.readerChromeBackground, ignoresSafeAreaEdges: .horizontal)
             .overlay(alignment: .bottom) {
                 Color(theme.ruleColor).frame(height: 0.5)
             }

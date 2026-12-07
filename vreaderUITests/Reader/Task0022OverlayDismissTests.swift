@@ -16,9 +16,15 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(display.waitForHittable(timeout: 10))
-        let safeTop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).screenPoint.y
-        XCTAssertGreaterThanOrEqual(back.frame.minY, safeTop)
-        let scrubber = app.sliders["readingProgressScrubber"]
+        let statusBar = app.statusBars.firstMatch
+        let statusBarMaxY = statusBar.exists ? statusBar.frame.maxY : 0
+        XCTAssertGreaterThanOrEqual(back.frame.minY, statusBarMaxY)
+        // XCUI does not expose the status-bar element on current simulator OSes;
+        // retain a Dynamic Island safe-area floor so this assertion still guards
+        // against placing Back underneath the island.
+        XCTAssertGreaterThanOrEqual(back.frame.minY, 59)
+        XCTAssertGreaterThan(webView.frame.minY, back.frame.maxY)
+        let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
         XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
         XCTAssertLessThan(webView.frame.maxY, scrubber.frame.minY)
 

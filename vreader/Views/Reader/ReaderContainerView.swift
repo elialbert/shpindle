@@ -192,6 +192,7 @@ struct ReaderContainerView: View {
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
+        .ignoresSafeArea(edges: .top)
         }
 
         .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
@@ -252,7 +253,6 @@ struct ReaderContainerView: View {
         // it stays dark-on-light. WI-11 migrated `theme` to
         // `ReaderThemeV2`, so the token is read directly.
         .preferredColorScheme(settingsStore.theme.preferredColorScheme)
-        .ignoresSafeArea(edges: .top)
         .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { notification in
             guard let info = notification.object as? TextSelectionInfo else { return }
             if let word = DictionaryLookup.extractWord(from: info.selectedText) {

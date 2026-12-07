@@ -59,40 +59,6 @@ extension ReadiumEPUBHost {
                         }
                     )
 
-                    if isDrawModeActive {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            InkDrawToolbarView(
-                                theme: settingsStore.theme,
-                                selectedColor: session.selectedColor,
-                                tool: session.tool,
-                                canUndo: session.canUndo,
-                                unanchoredCount: visible.unanchoredOwn.count,
-                                onShowUnanchored: {
-                                    showUnanchoredInkSheet = true
-                                },
-                                onSelectColor: { session.selectColor($0) },
-                                onUndo: {
-                                    Task { @MainActor in
-                                        do {
-                                            _ = try await session.undoLastStroke()
-                                        } catch {
-                                            Self.inkHostLogger.error("Ink undo failed: \(error.localizedDescription, privacy: .public)")
-                                        }
-                                    }
-                                },
-                                onToggleEraser: { session.toggleEraser() },
-                                onDone: {
-                                    showUnanchoredInkSheet = false
-                                    session.endDrawModeSession()
-                                    onExitDrawMode?()
-                                }
-                            )
-                            .padding(.bottom, 16)
-                        }
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
                 }
                 .onChange(of: proxy.size) { _, _ in
                     invalidateRenderedInkPagination()
@@ -120,12 +86,44 @@ extension ReadiumEPUBHost {
         }
     }
 
+    @ViewBuilder
+    var inkDrawToolbarOverlay: some View {
+        if isDrawModeActive, let session = inkSession {
+            let visible = inkLayer.visibleInk()
+            InkDrawToolbarView(
+                theme: settingsStore.theme,
+                selectedColor: session.selectedColor,
+                tool: session.tool,
+                canUndo: session.canUndo,
+                unanchoredCount: visible.unanchoredOwn.count,
+                onShowUnanchored: { showUnanchoredInkSheet = true },
+                onSelectColor: { session.selectColor($0) },
+                onUndo: {
+                    Task { @MainActor in
+                        do {
+                            _ = try await session.undoLastStroke()
+                        } catch {
+                            Self.inkHostLogger.error("Ink undo failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                },
+                onToggleEraser: { session.toggleEraser() },
+                onDone: {
+                    showUnanchoredInkSheet = false
+                    session.endDrawModeSession()
+                    onExitDrawMode?()
+                }
+            )
+            .padding(.bottom, 16)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
     /// Computes the exact Readium content box excluding top/bottom and horizontal page margins.
     func currentInkContentBox(containerSize: CGSize) -> CGRect {
         return InkContentBoxCalculator.contentBox(
             in: containerSize,
             safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0),
-            isCompactHeight: false,
             isCompactWidth: UITraitCollection.current.horizontalSizeClass == .compact,
             lineFitExtra: 0,
             pageMarginsFactor: ReadiumEPUBReaderViewModel.defaultPageMargins

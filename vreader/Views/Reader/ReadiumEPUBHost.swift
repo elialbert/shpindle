@@ -180,8 +180,11 @@ struct ReadiumEPUBHost: View {
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
         readerContent.safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomChromeOverlay
-                .readerChromeVisible(isBottomChromeVisible)
+            ZStack(alignment: .bottom) {
+                bottomChromeOverlay
+                    .readerChromeVisible(isBottomChromeVisible)
+                inkDrawToolbarOverlay
+            }
         }
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
         // attached HERE so the card draws ABOVE the bottom chrome; attached to
