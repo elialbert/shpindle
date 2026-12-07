@@ -322,3 +322,121 @@ extension XCUIElement {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 }
+
+// MARK: - Library Nav Bar / More Menu Helpers
+
+/// Opens the trailing More ("…") menu in `LibraryNavBar`.
+@MainActor
+func openLibraryMoreMenu(
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+    XCTAssertTrue(
+        moreButton.waitForHittable(timeout: 5),
+        "Library More menu button should be hittable",
+        file: file, line: line
+    )
+    moreButton.tap()
+}
+
+/// Returns the view-mode action inside the open Library More menu
+/// (`"List View"` when in grid mode, `"Grid View"` when in list mode).
+@MainActor
+func libraryViewModeMenuButton(in app: XCUIApplication) -> XCUIElement {
+    let byID = app.buttons[AccessibilityID.viewModeToggle]
+    if byID.waitForExistence(timeout: 2) {
+        return byID
+    }
+    let predicate = NSPredicate(format: "label == 'List View' OR label == 'Grid View'")
+    return app.buttons.matching(predicate).firstMatch
+}
+
+/// Returns the Collections action inside the open Library More menu.
+@MainActor
+func libraryCollectionsMenuButton(in app: XCUIApplication) -> XCUIElement {
+    let byID = app.buttons[AccessibilityID.collectionsToolbarButton]
+    if byID.waitForExistence(timeout: 2) {
+        return byID
+    }
+    return app.buttons["Collections"]
+}
+
+/// Returns the Import Books action inside the open Library More menu.
+@MainActor
+func libraryImportBooksMenuButton(in app: XCUIApplication) -> XCUIElement {
+    let byID = app.buttons[AccessibilityID.importBooksToolbarButton]
+    if byID.waitForExistence(timeout: 2) {
+        return byID
+    }
+    return app.buttons["Import Books"]
+}
+
+/// Dismisses an open SwiftUI `Menu` popup by tapping outside it.
+@MainActor
+func dismissLibraryMoreMenu(in app: XCUIApplication) {
+    let dismissRegion = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+    dismissRegion.tap()
+}
+
+/// Switches the library to list mode via the More menu if currently in grid mode.
+@MainActor
+func ensureLibraryListMode(
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    openLibraryMoreMenu(in: app, file: file, line: line)
+    let toggle = libraryViewModeMenuButton(in: app)
+    XCTAssertTrue(
+        toggle.waitForHittable(timeout: 3),
+        "View mode item should be hittable inside More menu",
+        file: file, line: line
+    )
+    if toggle.label == "List View" {
+        toggle.tap()
+        _ = toggle.waitForDisappearance(timeout: 3)
+    } else {
+        dismissLibraryMoreMenu(in: app)
+    }
+}
+
+/// Switches the library to grid mode via the More menu if currently in list mode.
+@MainActor
+func ensureLibraryGridMode(
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    openLibraryMoreMenu(in: app, file: file, line: line)
+    let toggle = libraryViewModeMenuButton(in: app)
+    XCTAssertTrue(
+        toggle.waitForHittable(timeout: 3),
+        "View mode item should be hittable inside More menu",
+        file: file, line: line
+    )
+    if toggle.label == "Grid View" {
+        toggle.tap()
+        _ = toggle.waitForDisappearance(timeout: 3)
+    } else {
+        dismissLibraryMoreMenu(in: app)
+    }
+}
+
+/// Opens the Collections sidebar from the Library More menu.
+@MainActor
+func openLibraryCollectionsSidebar(
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) {
+    openLibraryMoreMenu(in: app, file: file, line: line)
+    let collectionsButton = libraryCollectionsMenuButton(in: app)
+    XCTAssertTrue(
+        collectionsButton.waitForHittable(timeout: 3),
+        "Collections item should be hittable inside More menu",
+        file: file, line: line
+    )
+    collectionsButton.tap()
+}

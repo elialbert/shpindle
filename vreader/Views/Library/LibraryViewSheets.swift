@@ -31,7 +31,6 @@ struct LibraryViewSheets: ViewModifier {
     @Binding var bookForDownloadSheet: LibraryBookItem?
     @Binding var isShowingImporter: Bool
     @Binding var isShowingSettings: Bool
-    @Binding var isShowingOPDSCatalogs: Bool
     @Binding var isShowingCollections: Bool
     @Binding var activeFilter: LibraryFilter
     @Binding var collectionRecords: [CollectionRecord]
@@ -58,9 +57,6 @@ struct LibraryViewSheets: ViewModifier {
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
-            .sheet(isPresented: $isShowingOPDSCatalogs) {
-                opdsCatalogsSheet
-            }
             .sheet(isPresented: $isShowingCollections) {
                 collectionsSheet
             }
@@ -85,22 +81,6 @@ struct LibraryViewSheets: ViewModifier {
     }
 
     // MARK: - Sheets
-
-    private var opdsCatalogsSheet: some View {
-        NavigationStack {
-            OPDSCatalogListView()
-                .navigationTitle("OPDS Catalogs")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Done") {
-                            isShowingOPDSCatalogs = false
-                        }
-                        .accessibilityIdentifier("opdsCatalogsDoneButton")
-                    }
-                }
-        }
-    }
 
     private var collectionsSheet: some View {
         CollectionSidebar(

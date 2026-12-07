@@ -13,6 +13,7 @@
 
 import Testing
 import SwiftUI
+import UIKit
 import Foundation
 @testable import vreader
 
@@ -130,47 +131,79 @@ struct LibraryContainerCompositionTests {
 
     // MARK: - Nav bar composition
 
-    @Test("Nav bar builds with search available")
+    private func assertHostsCleanly<V: View>(_ view: V) {
+        let controller = UIHostingController(rootView: view)
+        controller.loadViewIfNeeded()
+        let size = controller.sizeThatFits(in: CGSize(width: 393, height: 100))
+        #expect(size.height >= LibraryCardTokens.navPillSize)
+    }
+
+    @Test("Nav bar renders with search available")
     func navBarBuildsWithSearch() {
         let bar = LibraryNavBar(
             viewMode: .grid,
             isSearchEnabled: true,
-            syncMonitor: nil,
-            onSettings: {}, onSearchToggle: {}, onViewModeToggle: {},
-            onCollections: {}, onOPDSCatalogs: {}, onImport: {}
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
-        _ = bar.body
+        assertHostsCleanly(bar)
     }
 
-    @Test("Nav bar builds in list mode")
+    @Test("Nav bar renders in list mode")
     func navBarBuildsInListMode() {
         let bar = LibraryNavBar(
             viewMode: .list,
             isSearchEnabled: true,
-            syncMonitor: nil,
-            onSettings: {}, onSearchToggle: {}, onViewModeToggle: {},
-            onCollections: {}, onOPDSCatalogs: {}, onImport: {}
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
-        _ = bar.body
+        assertHostsCleanly(bar)
     }
 
-    @Test("Nav bar builds for an empty library (search pill omitted)")
+    @Test("Nav bar renders for an empty library (search pill omitted)")
     func navBarBuildsForEmptyLibrary() {
         let bar = LibraryNavBar(
             viewMode: .grid,
             isSearchEnabled: false,
-            syncMonitor: nil,
-            onSettings: {}, onSearchToggle: {}, onViewModeToggle: {},
-            onCollections: {}, onOPDSCatalogs: {}, onImport: {}
+            onSettings: {}, onSearchToggle: {}, onShpindexLibrary: {},
+            onViewModeToggle: {}, onCollections: {}, onImport: {}
         )
-        _ = bar.body
+        assertHostsCleanly(bar)
+    }
+
+    @Test("Nav bar Shpindex button constants match spec")
+    func navBarShpindexConstants() {
+        #expect(LibraryNavBar.shpindexSystemImage == "books.vertical")
+        #expect(LibraryNavBar.shpindexAccessibilityLabel == "Shpindex library")
+        #expect(LibraryNavBar.shpindexAccessibilityIdentifier == "shpindexLibraryButton")
+    }
+
+    @Test("Shpindex sheet routes signed-out state to sign-in and signed-in state to library")
+    func shpindexSheetRoutesByAuthState() {
+        #expect(ShpindexLibrarySheetRoute.resolve(hasSync: false, isSignedIn: false) == .unavailable)
+        #expect(ShpindexLibrarySheetRoute.resolve(hasSync: true, isSignedIn: false) == .signIn)
+        #expect(ShpindexLibrarySheetRoute.resolve(hasSync: true, isSignedIn: true) == .library)
+    }
+
+    @Test("Shpindex sheet modifier attaches and hosts cleanly")
+    func shpindexSheetModifierBuilds() {
+        var presented = false
+        let binding = Binding(get: { presented }, set: { presented = $0 })
+        let view = Color.clear.shpindexLibrarySheet(
+            isPresented: binding,
+            onImported: {},
+            onOpen: { _ in }
+        )
+        let controller = UIHostingController(rootView: view)
+        controller.loadViewIfNeeded()
+        #expect(controller.view != nil)
     }
 
     @Test("Pill button builds for every nav-bar glyph")
     func pillButtonBuildsForEveryGlyph() {
-        for glyph in ["gearshape", "magnifyingglass", "list.bullet",
-                      "square.grid.2x2", "folder", "globe",
-                      "bubble.left.and.bubble.right", "plus"] {
+        for glyph in ["gearshape", "magnifyingglass", "books.vertical",
+                      "ellipsis", "list.bullet", "square.grid.2x2",
+                      "folder", "plus"] {
             let pill = LibraryPillButton(
                 systemImage: glyph,
                 accessibilityLabel: "L",
@@ -178,6 +211,8 @@ struct LibraryContainerCompositionTests {
                 action: {}
             )
             _ = pill.body
+            let label = LibraryPillLabel(systemImage: glyph)
+            _ = label.body
         }
     }
 

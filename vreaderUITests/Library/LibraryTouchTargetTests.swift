@@ -28,12 +28,16 @@ final class LibraryTouchTargetTests: XCTestCase {
 
     // MARK: - Touch Target Size Tests
 
-    /// Verifies the view mode toggle button exists and is tappable.
-    /// Navigation bar buttons get system-provided 44pt hit areas regardless of visual frame.
+    /// Verifies the Shpindex button, More menu button, and view mode menu item are tappable.
     func testViewModeToggleMinimumSize() {
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertTrue(toggle.isHittable, "View mode toggle should be hittable")
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForExistence(timeout: 5))
+        XCTAssertTrue(shpindex.isHittable, "Shpindex library button should be hittable")
+
+        openLibraryMoreMenu(in: app)
+        let toggle = libraryViewModeMenuButton(in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertTrue(toggle.isHittable, "View mode toggle in More menu should be hittable")
     }
 
     /// Verifies the sort picker button exists and is tappable.
@@ -61,15 +65,7 @@ final class LibraryTouchTargetTests: XCTestCase {
     /// Verifies each book row in list mode has minimum 44pt height.
     func testBookRowMinimumHeight() {
         // Switch to list mode
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForHittable(timeout: 5))
-
-        if toggle.label == "Switch to list view" {
-            toggle.tap()
-            let switched = NSPredicate(format: "label == 'Switch to grid view'")
-            let expectation = XCTNSPredicateExpectation(predicate: switched, object: toggle)
-            _ = XCTWaiter.wait(for: [expectation], timeout: 3)
-        }
+        ensureLibraryListMode(in: app)
 
         // Wait for list row to appear (SwiftUI List renders as table or collectionView)
         let rowPredicate = NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
@@ -86,15 +82,7 @@ final class LibraryTouchTargetTests: XCTestCase {
     /// The BookRowView includes a 44x44 format icon ZStack.
     func testFormatIconSize() {
         // Switch to list mode
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForHittable(timeout: 5))
-
-        if toggle.label == "Switch to list view" {
-            toggle.tap()
-            let switched = NSPredicate(format: "label == 'Switch to grid view'")
-            let expectation = XCTNSPredicateExpectation(predicate: switched, object: toggle)
-            _ = XCTWaiter.wait(for: [expectation], timeout: 3)
-        }
+        ensureLibraryListMode(in: app)
 
         // Wait for list row to appear
         let rowPredicate = NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")

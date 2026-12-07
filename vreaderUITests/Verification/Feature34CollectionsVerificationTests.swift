@@ -26,9 +26,7 @@ final class Feature34CollectionsVerificationTests: XCTestCase {
     // MARK: - Helpers
 
     private func openCollectionsSidebar() {
-        let button = app.buttons[AccessibilityID.collectionsToolbarButton]
-        XCTAssertTrue(button.waitForHittable(timeout: 5), "Collections toolbar button should be hittable")
-        button.tap()
+        openLibraryCollectionsSidebar(in: app)
     }
 
     /// Creates a collection through the sidebar flow.

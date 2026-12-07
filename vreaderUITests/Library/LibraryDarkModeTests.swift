@@ -51,8 +51,11 @@ final class LibraryDarkModeTests: XCTestCase {
         let libraryView = app.otherElements[AccessibilityID.libraryView]
         XCTAssertTrue(libraryView.waitForExistence(timeout: 5))
 
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.exists, "View mode toggle should be visible in dark mode")
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.exists, "Shpindex library button should be visible in dark mode")
+
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.exists, "More menu button should be visible in dark mode")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.exists, "Sort picker should be visible in dark mode")
@@ -70,8 +73,11 @@ final class LibraryDarkModeTests: XCTestCase {
             "Library view should appear in light mode"
         )
 
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.exists, "View mode toggle should be visible in light mode")
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.exists, "Shpindex library button should be visible in light mode")
+
+        let moreButton = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(moreButton.exists, "More menu button should be visible in light mode")
 
         let sortPicker = app.buttons[AccessibilityID.sortPicker]
         XCTAssertTrue(sortPicker.exists, "Sort picker should be visible in light mode")

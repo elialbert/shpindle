@@ -141,6 +141,10 @@ enum AccessibilityID {
     // MARK: - Library toolbar
     static let collectionsToolbarButton = "collectionsToolbarButton"
     static let settingsToolbarButton = "settingsToolbarButton"
+    static let librarySearchToggleButton = "librarySearchToggleButton"
+    static let shpindexLibraryButton = "shpindexLibraryButton"
+    static let libraryMoreMenuButton = "libraryMoreMenuButton"
+    static let importBooksToolbarButton = "importBooksToolbarButton"
     static let opdsCatalogsToolbarButton = "opdsCatalogsToolbarButton"
 
     // MARK: - Collections sidebar

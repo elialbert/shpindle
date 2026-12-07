@@ -35,12 +35,89 @@ final class LibraryPopulatedTests: XCTestCase {
         XCTAssertFalse(emptyState.exists, "Empty state should not appear when books are seeded")
     }
 
-    /// Verifies the view mode toggle button exists.
+    /// Verifies the view mode toggle exists inside the More menu.
     func testViewModeToggleExists() {
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
+        openLibraryMoreMenu(in: app)
+        let toggle = libraryViewModeMenuButton(in: app)
         XCTAssertTrue(
-            toggle.waitForExistence(timeout: 5),
-            "View mode toggle should exist in toolbar"
+            toggle.waitForExistence(timeout: 3),
+            "View mode toggle should exist inside the More menu"
+        )
+        XCTAssertTrue(
+            ["List View", "Grid View"].contains(toggle.label),
+            "View mode menu item should be 'List View' or 'Grid View', got '\(toggle.label)'"
+        )
+    }
+
+    /// Verifies the nav bar renders Settings, Search, Shpindex library, and More,
+    /// and omits the removed OPDS entry point.
+    func testNavBarControlsAndOmittedOPDS() {
+        XCTAssertTrue(
+            app.buttons[AccessibilityID.settingsToolbarButton].waitForHittable(timeout: 5),
+            "Settings button should be hittable"
+        )
+        XCTAssertTrue(
+            app.buttons[AccessibilityID.librarySearchToggleButton].waitForHittable(timeout: 5),
+            "Search button should be hittable in a populated library"
+        )
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForHittable(timeout: 5), "Shpindex library button should be hittable")
+        XCTAssertEqual(shpindex.label, "Shpindex library")
+
+        let more = app.buttons[AccessibilityID.libraryMoreMenuButton]
+        XCTAssertTrue(more.waitForHittable(timeout: 5), "More menu button should be hittable")
+        XCTAssertEqual(more.label, "More")
+
+        XCTAssertFalse(
+            app.buttons[AccessibilityID.opdsCatalogsToolbarButton].exists,
+            "OPDS catalogs button should no longer exist in the library nav bar"
+        )
+    }
+
+    /// Verifies the More menu exposes Import Books, List/Grid View, and Collections.
+    func testMoreMenuExposesSecondaryActions() {
+        openLibraryMoreMenu(in: app)
+        XCTAssertTrue(
+            libraryImportBooksMenuButton(in: app).waitForHittable(timeout: 3),
+            "Import Books should be hittable inside More menu"
+        )
+        XCTAssertTrue(
+            libraryViewModeMenuButton(in: app).waitForHittable(timeout: 3),
+            "List/Grid View toggle should be hittable inside More menu"
+        )
+        XCTAssertTrue(
+            libraryCollectionsMenuButton(in: app).waitForHittable(timeout: 3),
+            "Collections should be hittable inside More menu"
+        )
+    }
+
+    /// Verifies tapping the Shpindex library nav button when signed out opens
+    /// the existing Shpindex sign-in flow and dismisses cleanly via Done.
+    func testShpindexButtonOpensSignInWhenSignedOut() {
+        let shpindex = app.buttons[AccessibilityID.shpindexLibraryButton]
+        XCTAssertTrue(shpindex.waitForHittable(timeout: 5))
+        shpindex.tap()
+
+        let navTitle = app.navigationBars["Shpindex Account"]
+        XCTAssertTrue(
+            navTitle.waitForExistence(timeout: 5),
+            "Signed-out Shpindex tap should present the Shpindex Account sign-in flow"
+        )
+        XCTAssertTrue(
+            app.buttons["Sign In"].waitForExistence(timeout: 3),
+            "Sign In button should be visible in the signed-out Shpindex sheet"
+        )
+
+        let doneButton = app.buttons["Done"]
+        XCTAssertTrue(doneButton.waitForHittable(timeout: 3))
+        doneButton.tap()
+
+        XCTAssertTrue(
+            navTitle.waitForDisappearance(timeout: 5),
+            "Shpindex sign-in sheet should dismiss after tapping Done"
+        )
+        XCTAssertTrue(
+            app.otherElements[AccessibilityID.libraryView].waitForExistence(timeout: 5)
         )
     }
 
@@ -58,19 +135,7 @@ final class LibraryPopulatedTests: XCTestCase {
         let libraryView = app.otherElements[AccessibilityID.libraryView]
         XCTAssertTrue(libraryView.waitForExistence(timeout: 5))
 
-        // In grid mode (default), check for card-style elements.
-        // Cards should have accessibility labels from AccessibilityFormatters.
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-
-        // If currently in list mode, switch to grid
-        if toggle.label == "Switch to grid view" {
-            toggle.tap()
-            // Wait for toggle label to update
-            let predicate = NSPredicate(format: "label == 'Switch to list view'")
-            let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
-            _ = XCTWaiter.wait(for: [expectation], timeout: 3)
-        }
+        ensureLibraryGridMode(in: app)
 
         // Verify at least one book element exists in the scroll view
         let scrollViews = app.scrollViews
@@ -86,18 +151,7 @@ final class LibraryPopulatedTests: XCTestCase {
 
     /// Verifies list mode shows BookRowView items.
     func testListModeShowsRows() {
-        // Switch to list mode
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForHittable(timeout: 5))
-
-        // Ensure we are in grid mode first, then switch
-        if toggle.label == "Switch to list view" {
-            toggle.tap()
-            // Wait for toggle label to update
-            let predicate = NSPredicate(format: "label == 'Switch to grid view'")
-            let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
-            _ = XCTWaiter.wait(for: [expectation], timeout: 3)
-        }
+        ensureLibraryListMode(in: app)
 
         // Verify list elements appear (SwiftUI List may be table or collectionView)
         let table = app.tables.firstMatch
@@ -115,26 +169,28 @@ final class LibraryPopulatedTests: XCTestCase {
 
     // MARK: - Interactions
 
-    /// Verifies tapping the view mode toggle switches between grid and list layouts.
+    /// Verifies tapping the view mode item in the More menu switches between
+    /// grid and list layouts and flips the menu label on subsequent open.
     func testViewModeToggleSwitchesLayout() {
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        XCTAssertTrue(toggle.waitForHittable(timeout: 5))
+        openLibraryMoreMenu(in: app)
+        let toggle = libraryViewModeMenuButton(in: app)
+        XCTAssertTrue(toggle.waitForHittable(timeout: 3))
 
         let initialLabel = toggle.label
-
-        // Tap to switch
         toggle.tap()
+        XCTAssertTrue(
+            toggle.waitForDisappearance(timeout: 3),
+            "More menu should close after selecting view mode"
+        )
 
-        // Verify label changed
-        let expectedLabel = initialLabel == "Switch to list view"
-            ? "Switch to grid view"
-            : "Switch to list view"
-
-        let predicate = NSPredicate(format: "label == %@", expectedLabel)
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
-        let result = XCTWaiter.wait(for: [expectation], timeout: 3)
-        XCTAssertEqual(result, .completed,
-                       "Toggle label should change from '\(initialLabel)' to '\(expectedLabel)'")
+        let expectedLabel = initialLabel == "List View" ? "Grid View" : "List View"
+        openLibraryMoreMenu(in: app)
+        let updatedToggle = libraryViewModeMenuButton(in: app)
+        XCTAssertTrue(updatedToggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(
+            updatedToggle.label, expectedLabel,
+            "View mode menu label should change from '\(initialLabel)' to '\(expectedLabel)'"
+        )
     }
 
     /// Verifies the sort picker shows all sort options when tapped.

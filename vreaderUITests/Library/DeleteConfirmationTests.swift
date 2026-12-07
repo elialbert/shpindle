@@ -21,17 +21,9 @@ final class DeleteConfirmationTests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// Switches to list mode and waits for list rows to appear.
+    /// Switches to list mode via the More menu.
     private func switchToListMode() {
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        guard toggle.waitForHittable(timeout: 5) else { return }
-
-        if toggle.label == "Switch to list view" {
-            toggle.tap()
-            let switched = NSPredicate(format: "label == 'Switch to grid view'")
-            let expectation = XCTNSPredicateExpectation(predicate: switched, object: toggle)
-            _ = XCTWaiter.wait(for: [expectation], timeout: 3)
-        }
+        ensureLibraryListMode(in: app)
     }
 
     /// Finds the first book row element in list mode.
@@ -63,10 +55,7 @@ final class DeleteConfirmationTests: XCTestCase {
         XCTAssertTrue(libraryView.waitForExistence(timeout: 5))
 
         // Ensure grid mode
-        let toggle = app.buttons[AccessibilityID.viewModeToggle]
-        if toggle.waitForHittable(timeout: 3), toggle.label == "Switch to grid view" {
-            toggle.tap()
-        }
+        ensureLibraryGridMode(in: app)
 
         // Find the first book card in the grid
         let cardPredicate = NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
