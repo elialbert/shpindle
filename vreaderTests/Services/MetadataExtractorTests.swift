@@ -7,43 +7,38 @@ import Foundation
 @Suite("MetadataExtractor")
 struct MetadataExtractorTests {
 
-    // MARK: - TXT Metadata
+    // MARK: - Filename-derived metadata
 
-    @Test func txtExtractsTitleFromFilename() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func filenameExtractsTitleFromFilename() {
         let url = URL(fileURLWithPath: "/tmp/My Book.txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title == "My Book")
         #expect(metadata.author == nil)
         #expect(metadata.coverImagePath == nil)
     }
 
-    @Test func txtTrimsWhitespace() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func filenameTrimsWhitespace() {
         let url = URL(fileURLWithPath: "/tmp/  spaced name  .txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title == "spaced name")
     }
 
-    @Test func txtEmptyFilenameBecomesUntitled() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func filenameEmptyFilenameBecomesUntitled() {
         let url = URL(fileURLWithPath: "/tmp/.txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title == "Untitled")
     }
 
-    @Test func txtLongFilenameTruncated() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func filenameLongFilenameTruncated() {
         let longName = String(repeating: "a", count: 300)
         let url = URL(fileURLWithPath: "/tmp/\(longName).txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title.count == 255)
     }
 
-    @Test func txtUnicodeFilename() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func filenameUnicodeFilename() {
         let url = URL(fileURLWithPath: "/tmp/日本語の本.txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title == "日本語の本")
     }
 
@@ -69,17 +64,15 @@ struct MetadataExtractorTests {
 
     // MARK: - Edge Cases
 
-    @Test func filenameWithDotsInPath() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func filenameWithDotsInPath() {
         let url = URL(fileURLWithPath: "/tmp/Dr. Smith's Notes.txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title == "Dr. Smith's Notes")
     }
 
-    @Test func whitespaceOnlyFilenameBecomesUntitled() async throws {
-        let extractor = TXTMetadataExtractor()
+    @Test func whitespaceOnlyFilenameBecomesUntitled() {
         let url = URL(fileURLWithPath: "/tmp/   .txt")
-        let metadata = try await extractor.extractMetadata(from: url)
+        let metadata = BookMetadata.fromFilename(url)
         #expect(metadata.title == "Untitled")
     }
 

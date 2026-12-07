@@ -62,8 +62,6 @@ enum AccessibilityID {
     // MARK: - Reader Placeholders
     static let epubReaderPlaceholder = "epubReaderPlaceholder"
     static let pdfReaderPlaceholder = "pdfReaderPlaceholder"
-    static let txtReaderPlaceholder = "txtReaderPlaceholder"
-    static let mdReaderPlaceholder = "mdReaderPlaceholder"
     static let unsupportedFormatView = "unsupportedFormatView"
 
     // MARK: - PDF Password
@@ -86,22 +84,6 @@ enum AccessibilityID {
     // context rather than a bare missing symbol.
     static let pdfBottomOverlay = "pdfBottomOverlay"   // STALE — removed from production (Bug #214)
     static let pdfPageIndicator = "pdfPageIndicator"
-
-    // MARK: - TXT/MD Reader
-    static let txtReaderContainer = "txtReaderContainer"
-    static let txtReaderLoading = "txtReaderLoading"
-    static let txtReaderError = "txtReaderError"
-    static let txtReaderContent = "txtReaderContent"
-    static let txtReaderChunkedContent = "txtReaderChunkedContent"
-    static let txtChapterTitleOverlay = "txtChapterTitleOverlay"
-    static let txtChapterBottomOverlay = "txtChapterBottomOverlay"
-    static let txtChapterPrevButton = "txtChapterPrevButton"
-    static let txtChapterNextButton = "txtChapterNextButton"
-    static let txtChapterIndicator = "txtChapterIndicator"
-    static let mdReaderContainer = "mdReaderContainer"
-    static let mdReaderLoading = "mdReaderLoading"
-    static let mdReaderError = "mdReaderError"
-    static let mdReaderContent = "mdReaderContent"
 
     // MARK: - Search
     static let searchView = "searchView"
@@ -184,14 +166,7 @@ enum AccessibilityID {
     static let replacementRulesAddButton = "replacementRulesAddButton"
 
     // MARK: - Reader settings panel
-    static let autoPageTurnToggle = "autoPageTurnToggle"
-    static let autoPageTurnIntervalSlider = "autoPageTurnIntervalSlider"
 
-    // MARK: - Reader Settings — Chinese conversion (Feature #28)
-    /// Bug #194: the segmented Picker's "Chinese Text" label is hidden by
-    /// `.pickerStyle(.segmented)` — only segments render as static text.
-    /// Tests query this stable identifier on the Picker wrapper instead.
-    static let chineseTextPicker = "chineseTextPicker"
 
     // MARK: - EPUB reader
     static let epubReaderContainer = "epubReaderContainer"

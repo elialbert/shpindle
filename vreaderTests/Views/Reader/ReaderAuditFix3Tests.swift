@@ -1,13 +1,11 @@
 // Purpose: Tests for medium/low-severity audit fixes (Issues 5-10, batch 3).
 // Issue 6: PDF searchHighlightText is cleared after auto-clear timer fires.
 // Issue 7: PDF uses cancellable DispatchWorkItem for selection clear timer.
-// Issue 8: TXT programmatic scroll guard uses a counter, not a boolean.
 // Issue 9: EPUB bottom overlay VStack uses spacing: 0 (build-only, no unit test needed).
 // Issue 10: ReaderTheme epubOverrideCSS uses broad selector for font-size inheritance.
 //
 // @coordinates-with: PDFViewBridge.swift,
-//   PDFReaderContainerView.swift, TXTTextViewBridge.swift,
-//   ReaderTheme.swift
+//   PDFReaderContainerView.swift, ReaderTheme.swift
 
 #if canImport(UIKit)
 import Testing
@@ -62,54 +60,6 @@ struct PDFCancellableClearTimerTests {
         let newItem = DispatchWorkItem { }
         coordinator.clearSearchWorkItem = newItem
         #expect(coordinator.clearSearchWorkItem === newItem)
-    }
-}
-
-// MARK: - Bug #99 cause #3: TXT search-highlight clear-on-scroll gating
-//
-// Original (Issue 8): a `programmaticScrollCount` counter + 0.3s
-// timer-based decrement to guard against scroll-callback dismissal
-// during programmatic scroll. Bug #99 surfaced that 0.3s was racing
-// TextKit 1's lazy-layout `scrollViewDidScroll` callbacks (400-1200ms
-// late). Replaced (this branch) with a canonical-signal approach:
-// `clearSearchHighlightIfTemporary(scrollView:)` checks the scroll
-// view's `isTracking || isDragging || isDecelerating` triplet — true
-// only for user-driven scrolls; programmatic scrolls and their late
-// layout callbacks have all three false and skip the clear without
-// any timer. Tests mirror the new behavior.
-
-@Suite("Bug #99 — TXT search-highlight clear-on-scroll gating")
-struct TXTSearchHighlightGatingTests {
-
-    @Test @MainActor
-    func nilScrollView_clearsUnconditionally() {
-        // Non-scroll-driven dismissal paths (chrome tap, search-clear notification)
-        // pass scrollView: nil and clear without inspecting any flag.
-        let coordinator = TXTTextViewBridge.Coordinator(delegate: nil)
-        coordinator.currentHighlightRange = NSRange(location: 10, length: 5)
-
-        coordinator.clearSearchHighlightIfTemporary()  // nil
-
-        #expect(coordinator.currentHighlightRange == nil,
-                "nil scrollView (tap-driven dismiss) must clear unconditionally")
-    }
-
-    @Test @MainActor
-    func idleScrollView_skipsClear() {
-        // Programmatic scroll's late layout-driven callback shape: a
-        // UIScrollView whose isTracking/isDragging/isDecelerating are all
-        // false. The clear must skip — this is the bug #99 cause #3 fix.
-        let coordinator = TXTTextViewBridge.Coordinator(delegate: nil)
-        coordinator.currentHighlightRange = NSRange(location: 10, length: 5)
-        let idle = UIScrollView()
-        #expect(!idle.isTracking)
-        #expect(!idle.isDragging)
-        #expect(!idle.isDecelerating)
-
-        coordinator.clearSearchHighlightIfTemporary(scrollView: idle)
-
-        #expect(coordinator.currentHighlightRange == NSRange(location: 10, length: 5),
-                "Idle scroll-view callbacks must NOT clear the highlight (bug #99 cause #3)")
     }
 }
 

@@ -111,7 +111,7 @@ targets:
           - SourceSerif4-Bold.otf
           - SourceSerif4-BoldIt.otf
         # Feature #59 WI-1: register vreader as an alternate document handler
-        # for the 5 supported formats so iOS Share Sheet / "Open in…" lists
+        # for the supported formats so iOS Share Sheet / "Open in…" lists
         # the app. `LSHandlerRank: Alternate` keeps us a polite alternative,
         # not the default. `LSSupportsOpeningDocumentsInPlace: true` lets the
         # incoming file URL be opened in-place rather than copied first.
@@ -128,14 +128,6 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - com.adobe.pdf
-          - CFBundleTypeName: Plain Text
-            LSHandlerRank: Alternate
-            LSItemContentTypes:
-              - public.plain-text
-          - CFBundleTypeName: Markdown Document
-            LSHandlerRank: Alternate
-            LSItemContentTypes:
-              - net.daringfireball.markdown
           - CFBundleTypeName: Kindle Book
             LSHandlerRank: Alternate
             LSItemContentTypes:

@@ -9,8 +9,7 @@
 // - Fade in/out animation when isVisible changes.
 // - Theme colors derived from optional ReaderSettingsStore with fallback defaults.
 //
-// @coordinates-with: ReaderBottomOverlay.swift, TXTReaderContainerView.swift,
-//   MDReaderContainerView.swift, PDFReaderContainerView.swift, EPUBReaderContainerView.swift
+// @coordinates-with: PDFReaderContainerView.swift, EPUBReaderContainerView.swift
 
 import SwiftUI
 

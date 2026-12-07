@@ -6,8 +6,8 @@
 // - Protocol is async throws for I/O-bound extraction (PDF, file reads).
 // - Sendable for safe cross-actor usage.
 //
-// @coordinates-with SearchIndexStore.swift, PDFTextExtractor.swift, TXTTextExtractor.swift,
-//   EPUBTextExtractor.swift, MDTextExtractor.swift
+// @coordinates-with SearchIndexStore.swift, PDFTextExtractor.swift,
+//   EPUBTextExtractor.swift
 
 import Foundation
 

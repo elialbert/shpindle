@@ -72,8 +72,8 @@ extension PDFReaderContainerView {
         // onto every descendant accessibility element, overriding the
         // toolbar buttons' own identifiers (`readerDisplayButton` /
         // `readerNotesButton` — set inside `ReaderBottomChrome`) so XCUITest
-        // cannot resolve them. TXT/MDReaderContainerView mount the same
-        // chrome with no wrapping identifier; EPUB/PDF now match. The
+        // cannot resolve them. EPUB/PDF mount the chrome with no wrapping
+        // identifier. The
         // former `pdfBottomOverlay` identifier had no test consumer.
         ReaderBottomChrome(
             theme: settingsStore?.theme ?? .paper,

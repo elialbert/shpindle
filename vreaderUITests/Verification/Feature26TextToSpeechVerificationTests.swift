@@ -328,26 +328,6 @@ final class Feature26TextToSpeechVerificationTests: XCTestCase {
         )
     }
 
-    // MARK: - C1-C4 — TXT (native text reader)
-
-    /// Full TTS lifecycle on the TXT reader: start → pause → resume →
-    /// stop. Drives the actual `TTSControlBar` play/pause + Stop
-    /// controls — the pause/resume reachability gap the prior CU-free
-    /// rounds could not close (feature #26 acceptance criteria C1-C4).
-    func test_verify_feature_26_txt_start_pause_resume_stop_cycle() throws {
-        runTTSLifecycle(seed: .warAndPeace, formatName: "TXT")
-    }
-
-    // MARK: - C1-C4 — MD (native Markdown reader)
-
-    /// Full TTS lifecycle on the Markdown reader. Confirms feature #26's
-    /// TTS read-aloud + the `TTSControlBar` pause/resume controls work
-    /// on the Markdown engine (`MDReaderContainerView`), a separate
-    /// render path from TXT.
-    func test_verify_feature_26_md_start_pause_resume_stop_cycle() throws {
-        runTTSLifecycle(seed: .mdMultiPage, formatName: "MD")
-    }
-
     // MARK: - C1-C4 — EPUB (native WKWebView reader)
 
     /// Full TTS lifecycle on the EPUB reader: start → pause → resume →

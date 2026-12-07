@@ -199,7 +199,6 @@ struct AnnotationsSheetRouteTests {
     @Test("Non-export More-menu effects do not route to an annotations sheet")
     func nonExportMoreMenuEffectsYieldNil() {
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .toggleReadAloud) == nil)
-        #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .toggleAutoPageTurn) == nil)
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .presentBookDetails) == nil)
         #expect(AnnotationsSheetRoute.route(forMoreMenuEffect: .presentShareSheet) == nil)
     }

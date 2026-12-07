@@ -9,12 +9,12 @@ struct BookFormatTests {
 
     // MARK: - Importability
 
-    @Test func importableFormatsIncludesMarkdown() {
+    @Test func importableFormatsExcludesRetiredTextFormats() {
         let importable = BookFormat.importableFormats
         #expect(importable.contains(.epub))
         #expect(importable.contains(.pdf))
-        #expect(importable.contains(.txt))
-        #expect(importable.contains(.md))
+        #expect(!importable.contains(.txt))
+        #expect(!importable.contains(.md))
     }
 
     @Test func epubIsImportable() {
@@ -25,12 +25,12 @@ struct BookFormatTests {
         #expect(BookFormat.pdf.isImportableV1 == true)
     }
 
-    @Test func txtIsImportable() {
-        #expect(BookFormat.txt.isImportableV1 == true)
+    @Test func txtIsNotImportable() {
+        #expect(BookFormat.txt.isImportableV1 == false)
     }
 
-    @Test func mdIsImportable() {
-        #expect(BookFormat.md.isImportableV1 == true)
+    @Test func mdIsNotImportable() {
+        #expect(BookFormat.md.isImportableV1 == false)
     }
 
     // MARK: - File Extensions

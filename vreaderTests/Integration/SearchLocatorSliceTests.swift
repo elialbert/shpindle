@@ -82,48 +82,6 @@ struct SearchLocatorSliceTests {
         #expect(locator?.bookFingerprint == Self.pdfFP)
     }
 
-    // MARK: - TXT end-to-end
-
-    @Test func txtIndexSearchResolve() throws {
-        let store = try SearchIndexStore()
-
-        let textUnits = [
-            TextUnit(sourceUnitId: "txt:segment:0", text: "Once upon a time in a land far away"),
-            TextUnit(sourceUnitId: "txt:segment:1", text: "There lived a brave knight who protected the realm"),
-            TextUnit(sourceUnitId: "txt:segment:2", text: "The knight ventured into the dark forest"),
-        ]
-
-        try store.indexBook(fingerprintKey: Self.txtFP.canonicalKey, textUnits: textUnits)
-
-        // Use TXTTextExtractor to compute proper segment base offsets
-        let originalText = textUnits.map(\.text).joined(separator: "\n\n")
-        let extraction = TXTTextExtractor().extractWithOffsets(from: originalText)
-        let segmentBaseOffsets = extraction.segmentBaseOffsets
-
-        // Search for "knight"
-        let hits = try store.search(query: "knight", bookFingerprintKey: Self.txtFP.canonicalKey)
-        #expect(!hits.isEmpty, "Should find 'knight' in TXT")
-
-        // Should find in segment 1
-        let hit = hits.first { $0.sourceUnitId == "txt:segment:1" }
-        #expect(hit != nil, "Should find 'knight' in segment 1")
-
-        // Resolve to locator
-        let locator = SearchHitToLocatorResolver.resolve(
-            hit: hit!,
-            fingerprint: Self.txtFP,
-            segmentBaseOffsets: segmentBaseOffsets
-        )
-        #expect(locator != nil)
-        #expect(locator?.charOffsetUTF16 != nil, "TXT locator should have UTF-16 offset")
-
-        // Verify the offset is within segment 1 range (global offset)
-        let seg1Base = segmentBaseOffsets[1]!
-        let seg1End = seg1Base + textUnits[1].text.utf16.count
-        #expect(locator!.charOffsetUTF16! >= seg1Base)
-        #expect(locator!.charOffsetUTF16! < seg1End)
-    }
-
     // MARK: - Normalization works across formats
 
     @Test func diacriticSearchFindsMatch() throws {

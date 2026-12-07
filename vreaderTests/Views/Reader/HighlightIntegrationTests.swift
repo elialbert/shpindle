@@ -98,7 +98,7 @@ struct HighlightCoordinatorIntegrationTests {
         let highlightId = renderer.appliedRecords[0].highlightId
 
         // Real flow: ViewModel.removeHighlight deletes from DB and posts
-        // `.readerHighlightRemoved` → ReaderNotificationModifier observes
+        // `.readerHighlightRemoved` → the reader container observes
         // and calls `coordinator.handleRemoval`. The coordinator only
         // updates the visual state (renderer.remove + re-fetch + restore).
         // The DB delete is the ViewModel's responsibility, not the
@@ -198,7 +198,3 @@ struct HighlightCoordinatorIntegrationTests {
         #expect(renderer.restoredRecords[0].isEmpty)
     }
 }
-
-// Note: TextHighlightRenderer unit tests live in HighlightRendererTests.swift.
-// The duplicate suite that previously lived here was removed because it caused
-// a `TextHighlightRendererTests` struct-name collision with HighlightRendererTests.swift.

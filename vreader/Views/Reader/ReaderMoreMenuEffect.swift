@@ -25,8 +25,6 @@ import Foundation
 enum ReaderMoreMenuEffect: Hashable {
     /// Start or stop text-to-speech read-aloud.
     case toggleReadAloud
-    /// Flip the auto-page-turn setting.
-    case toggleAutoPageTurn
     /// Present the dedicated Book Details sheet (feature #61).
     case presentBookDetails
     /// Present the system share sheet for the book file.
@@ -41,7 +39,6 @@ enum ReaderMoreMenuEffect: Hashable {
     init(row: ReaderMoreMenuRow) {
         switch row {
         case .readAloud:           self = .toggleReadAloud
-        case .autoTurnPages:       self = .toggleAutoPageTurn
         case .bookDetails:         self = .presentBookDetails
         case .shareBook:           self = .presentShareSheet
         case .exportAnnotations:   self = .presentAnnotationsExport

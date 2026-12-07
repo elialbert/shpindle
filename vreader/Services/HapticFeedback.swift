@@ -5,8 +5,6 @@
 // - Protocol enables DI for testability — mock records calls, real calls UIKit.
 // - UIImpactFeedbackGenerator is safe on Simulator (no-ops, no crash).
 // - @MainActor on protocol since UIKit feedback generators require main thread.
-//
-// @coordinates-with: ReaderNotificationHandlers.swift, ReaderNotificationModifier.swift
 
 import UIKit
 

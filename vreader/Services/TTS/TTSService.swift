@@ -1,6 +1,6 @@
 // Purpose: Manages text-to-speech playback using AVSpeechSynthesizer (or mock).
 // Tracks state (idle/speaking/paused), current reading position (UTF-16 offset),
-// and speech rate. Provides static helper to extract text from ReflowableTextSource.
+// and speech rate.
 //
 // Key decisions:
 // - @MainActor @Observable for SwiftUI data binding.
@@ -11,7 +11,7 @@
 // - Position tracking via simulateWillSpeakRange (called by delegate in production).
 //
 // @coordinates-with: SpeechSynthesizing.swift, TTSControlBar.swift,
-//   ReaderContainerView.swift, ReflowableTextSource.swift
+//   ReaderContainerView.swift
 
 import AVFoundation
 import Foundation
@@ -228,31 +228,6 @@ final class TTSService: NSObject {
     func handleCancelledUtterance(generation: Int) {
         guard generation == currentGeneration else { return }
         state = .idle
-    }
-
-    // MARK: - Text Extraction
-
-    /// Extracts text from a ReflowableTextSource starting at the given UTF-16 offset.
-    /// Returns the substring from `startOffset` to the end, or empty string if out of range.
-    /// If the offset lands inside a surrogate pair, aligns forward to the next valid boundary.
-    static func extractText(from source: some ReflowableTextSource, startOffset: Int) -> String {
-        let fullText = source.fullText
-        let utf16Count = fullText.utf16.count
-        guard startOffset >= 0, startOffset < utf16Count else {
-            return ""
-        }
-        let utf16View = fullText.utf16
-        var safeOffset = startOffset
-        var startIdx = utf16View.index(utf16View.startIndex, offsetBy: safeOffset)
-
-        // If landing inside a surrogate pair, advance past it
-        if String(utf16View[startIdx...]) == nil {
-            safeOffset = min(safeOffset + 1, utf16Count)
-            if safeOffset >= utf16Count { return "" }
-            startIdx = utf16View.index(utf16View.startIndex, offsetBy: safeOffset)
-        }
-
-        return String(utf16View[startIdx...]) ?? ""
     }
 }
 

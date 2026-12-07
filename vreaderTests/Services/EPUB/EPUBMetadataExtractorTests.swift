@@ -534,14 +534,19 @@ struct EPUBMetadataExtractorTests {
 
     @Test("MetadataExtractor default extractCoverImage returns nil")
     func protocolDefault_returnsNil() async {
-        let extractor = TXTMetadataExtractor()
-        let url = URL(fileURLWithPath: "/tmp/test.txt")
+        let extractor = CoverlessExtractor()
+        let url = URL(fileURLWithPath: "/tmp/test.pdf")
         let image = await extractor.extractCoverImage(from: url)
         #expect(image == nil, "Default protocol implementation should return nil")
     }
 }
 
 // MARK: - Test Helpers
+
+/// Conformer that keeps the protocol's default cover implementation.
+private struct CoverlessExtractor: MetadataExtractor {
+    func extractMetadata(from fileURL: URL) async throws -> BookMetadata { .fromFilename(fileURL) }
+}
 
 private extension Data {
     mutating func appendUInt16LE(_ value: UInt16) {

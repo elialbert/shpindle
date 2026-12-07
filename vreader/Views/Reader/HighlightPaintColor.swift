@@ -1,38 +1,24 @@
 // Purpose: Defines `PaintedHighlight` — the (range + stored-color-name)
-// value the TXT/MD highlight painter threads from `TextReaderUIState` down
-// to `HighlightingLayoutManager` — and `HighlightPaintColor`, which
-// resolves a stored color name into the translucent fill the painter draws.
-//
-// Bug #208 / GH #776: before this type existed the TXT/MD painter carried
-// bare `NSRange`s and `HighlightableTextView` hardcoded a single yellow
-// fill, so a highlight the user saved as pink/green/blue still rendered
-// yellow. `PaintedHighlight` carries `HighlightRecord.color` through the
-// whole render pipeline; `HighlightPaintColor.fill(for:)` maps it to a
-// `UIColor` at paint time.
+// value highlight painters pass around — and `HighlightPaintColor`, which
+// resolves a stored color name into a translucent fill.
 //
 // Key decisions:
 // - `PaintedHighlight` carries the raw stored color *name* (a `String`),
-//   not a resolved `UIColor`, so it stays Foundation-only — the non-UIKit
-//   `ReaderNotificationHandlers` / `TXTChapterHighlightHelper` thread it
-//   without importing UIKit. Resolution to a `UIColor` happens once, at
-//   paint time, inside `HighlightingLayoutManager`.
+//   not a resolved `UIColor`, so it stays Foundation-only. Resolution to a
+//   `UIColor` happens once, at paint time.
 // - Unknown / legacy color values fall back to yellow — a stored
 //   value outside the named picker must never crash or render blank.
 // - The fill palette is pinned to `NamedHighlightColor.hex` (the committed
 //   design swatch values), so a painted highlight matches the
 //   SelectionPopover swatch the user tapped.
 //
-// @coordinates-with: HighlightableTextView.swift, TextReaderUIState.swift,
-//   TextHighlightRenderer.swift, TXTChapterHighlightHelper.swift,
-//   TXTChunkedHighlightHelper.swift, NamedHighlightColor.swift
+// @coordinates-with: NamedHighlightColor.swift
 
 import Foundation
 
 /// One persisted highlight ready to render: its character range plus the
-/// stored color name (`HighlightRecord.color`). Threaded from
-/// `TextReaderUIState.persistedHighlightRanges` through the TXT/MD bridges
-/// and chapter/chunk translation helpers down to the layout-manager
-/// painter, which resolves `colorName` via `HighlightPaintColor.fill(for:)`.
+/// stored color name (`HighlightRecord.color`). Painters resolve
+/// `colorName` via `HighlightPaintColor.fill(for:)`.
 ///
 /// Foundation-only on purpose — `colorName` is the raw stored string, so
 /// this value flows through the non-UIKit notification handlers and the

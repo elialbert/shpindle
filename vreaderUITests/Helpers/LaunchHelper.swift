@@ -19,19 +19,7 @@ enum TestSeedState {
     case empty
     /// Pre-populated with fixture books.
     case books
-    /// Single TXT book with real file for position persistence testing.
-    case positionTest
-    /// War and Peace TXT book (chaptered) for chapter-mode testing.
-    case warAndPeace
-    /// Markdown file with multiple ATX headings for TOC verification testing.
-    case mdTOC
-    /// Larger Markdown file sized to span multiple pages at 18pt on iPhone
-    /// 17 Pro Sim's reader viewport. Feature #45 WI-5 fixture for Feature
-    /// #31 (Auto page turning) live-advancement verification. The "spans
-    /// multiple pages" contract is unit-tested via the production MD render
-    /// + paginate pipeline; the exact byte size drifts with content edits.
-    case mdMultiPage
-    /// Two TXT books with real backing files — for tests that need two
+    /// Two EPUBs with real backing files — for tests that need two
     /// distinct *openable* books (Feature #37 per-book-settings isolation).
     /// Bug #209 / GH #804.
     case twoBooks
@@ -53,10 +41,6 @@ enum TestSeedState {
         switch self {
         case .empty: return "--seed-empty"
         case .books: return "--seed-books"
-        case .positionTest: return "--seed-position-test"
-        case .warAndPeace: return "--seed-war-and-peace"
-        case .mdTOC: return "--seed-md-toc"
-        case .mdMultiPage: return "--seed-md-multi-page"
         case .twoBooks: return "--seed-two-books"
         case .epubFixture: return "--seed-epub-fixture"
         case .multiChapterEPUB: return "--seed-multi-chapter-epub"

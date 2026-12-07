@@ -3,8 +3,7 @@
 // (7 color tokens — bg / paper / ink / sub / rule / accent / chrome —
 // + 3 predicates — isDark / hasPaperPattern / usesBackgroundImage)
 // consumed by the WI-4+ reader-engine theme injection paths
-// (`EPUBReaderContainerView`, `TXTReaderContainerView`,
-// `MDReaderContainerView`) and the WI-6+ chrome re-skin.
+// (`EPUBReaderContainerView`) and the WI-6+ chrome re-skin.
 //
 // Token values are pinned to the committed design bundle at
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-themes.jsx`, EXCEPT

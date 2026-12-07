@@ -1,7 +1,6 @@
 // Purpose: Slide-up settings panel for reader theme and typography controls.
 // Provides theme picker, font size slider, line spacing slider,
-// font family picker, CJK spacing toggle, Chinese-conversion picker, and
-// live-preview text.
+// font family picker, CJK spacing toggle, and live-preview text.
 // When paged layout is selected, shows page turn animation picker and auto page turn toggle.
 //
 // Re-skinned for feature #60 visual-identity v2 (WI-10): wrapped in the
@@ -43,10 +42,7 @@ struct ReaderSettingsPanel: View {
     /// back to "available everywhere" — preserves backward compat for callers
     /// (and tests/previews) that don't supply the value.
     var formatCapabilities: FormatCapabilities? = nil
-    /// The book's format identity. The Chinese-conversion gate is purely
-    /// format-driven (feature #54 — TXT/MD have a native conversion path;
-    /// EPUB/AZW3 do not yet; PDF never). When nil, that gate falls back to
-    /// the conservative "disabled" default.
+    /// The book's format identity. Gates the format-specific sections.
     var bookFormat: BookFormat? = nil
     /// Whether per-book settings are currently enabled for this book.
     @State private var isPerBookEnabled = false
@@ -158,7 +154,6 @@ struct ReaderSettingsPanel: View {
         .onChange(of: store.typography.fontFamily) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: store.typography.cjkSpacing) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: store.theme) { _, _ in syncPerBookIfEnabled() }
-        .onChange(of: store.chineseConversion) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: backgroundPickerItem) { _, newItem in
             // Bug #134: surface failures instead of silently swallowing.
             guard let item = newItem else { return }
@@ -250,21 +245,11 @@ struct ReaderSettingsPanel: View {
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
         if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             marginInfoSection
-            // Bug #156 / GH #456: only render the Auto Page Turn toggle for
-            // formats whose reader host actually wires `AutoPageTurner`. Today
-            // that's TXT and MD only — EPUB / PDF / AZW3 / MOBI / Unified hosts
-            // don't observe `store.autoPageTurn`, so the toggle would silently
-            // no-op for those formats. Defaulting to "show" when capabilities
-            // aren't supplied keeps tests/previews/legacy callers working.
-            if formatCapabilities?.contains(.autoPageTurn) ?? true {
-                autoPageTurnSection
-            }
         }
         fontSizeSection
         lineSpacingSection
         fontFamilySection
         cjkSection
-        chineseConversionSection
         if bookFingerprintKey != nil { perBookSection }
         previewSection
     }
@@ -526,39 +511,6 @@ struct ReaderSettingsPanel: View {
         }
     }
 
-    // MARK: - Auto Page Turn (B10)
-
-    @ViewBuilder
-    private var autoPageTurnSection: some View {
-        Section {
-            Toggle("Auto Page Turn", isOn: $store.autoPageTurn)
-                .accessibilityLabel("Auto page turn")
-                .accessibilityIdentifier("autoPageTurnToggle")
-
-            if store.autoPageTurn {
-                HStack {
-                    Text("Interval")
-                    Spacer()
-                    Slider(
-                        value: $store.autoPageTurnInterval,
-                        in: 1...60,
-                        step: 1
-                    )
-                    .frame(maxWidth: 160)
-                    .accessibilityLabel("Auto page turn interval")
-                    .accessibilityIdentifier("autoPageTurnIntervalSlider")
-                    Text("\(Int(store.autoPageTurnInterval))s")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(secondaryLabelColor)
-                        .frame(width: 32)
-                }
-            }
-        } footer: {
-            sectionFooter("Automatically turn pages at the set interval. Pauses on user interaction.")
-        }
-    }
-
     // MARK: - Font Size
 
     /// Feature #66 WI-1 + Task 0020: stepped accent-track `SettingsSliderRow`
@@ -643,90 +595,6 @@ struct ReaderSettingsPanel: View {
                 .accessibilityLabel("CJK character spacing")
         } footer: {
             sectionFooter("Adds extra spacing between CJK characters for improved readability.")
-        }
-    }
-
-    // MARK: - Chinese Conversion (E04)
-
-    /// Why the picker is disabled, used to pick the right footer/hint copy.
-    /// Returns nil when the picker is enabled.
-    /// Internal (not private) so `ReaderSettingsPanelChineseConversionGateTests` can test directly.
-    enum ChineseConversionDisableReason: Equatable {
-        case nativeMode        // EPUB/AZW3 — no native conversion path yet (#54 Phase D)
-        case formatUnsupported // format never supports conversion (PDF)
-    }
-    private var chineseConversionDisableReason: ChineseConversionDisableReason? {
-        Self.chineseConversionDisableReason(for: bookFormat)
-    }
-
-    /// Testable static helper — the Chinese-conversion picker gate.
-    ///
-    /// Purely format-driven (feature #54 retired the Native/Unified toggle, so
-    /// the gate no longer depends on a reading mode):
-    /// - **TXT / MD** → `nil` (enabled). Both apply `SimpTradTransform` natively
-    ///   before `TXTAttributedStringBuilder` / `MDFileLoader` parse.
-    /// - **EPUB / AZW3** → `.nativeMode`. These are JS-rendered and have no
-    ///   native conversion path yet — feature #54 Phase D wires one.
-    /// - **PDF** → `.formatUnsupported`. No text-transform path at all.
-    /// - **nil / unknown format** → `.nativeMode` (conservative — no proven
-    ///   native conversion path).
-    ///
-    /// - Important: `SimpTradTransform` (Hans-Hant ICU) produces 1:1 UTF-16
-    ///   mappings for BMP CJK characters, so reading-position and highlight
-    ///   offsets saved in source-text coordinates remain valid in the
-    ///   transformed display text.
-    static func chineseConversionDisableReason(
-        for format: BookFormat?
-    ) -> ChineseConversionDisableReason? {
-        switch format {
-        case .txt, .md:
-            return nil
-        case .pdf:
-            return .formatUnsupported
-        case .epub, .azw3, nil:
-            return .nativeMode
-        }
-    }
-
-    @ViewBuilder
-    private var chineseConversionSection: some View {
-        Section {
-            ThemedSegmentedPicker(
-                options: [("None", ChineseConversionDirection.none),
-                          ("Simp \u{2192} Trad", ChineseConversionDirection.simpToTrad),
-                          ("Trad \u{2192} Simp", ChineseConversionDirection.tradToSimp)],
-                selection: $store.chineseConversion,
-                theme: sheetTheme,
-                accessibilityLabel: "Chinese text conversion",
-                accessibilityIdentifier: "chineseTextPicker"
-            )
-            .disabled(chineseConversionDisableReason != nil)
-            .accessibilityHint(chineseConversionAccessibilityHint)
-        } footer: {
-            chineseConversionFooter
-        }
-    }
-
-    private var chineseConversionAccessibilityHint: String {
-        switch chineseConversionDisableReason {
-        case nil:
-            return "Choose conversion direction between Simplified and Traditional Chinese"
-        case .nativeMode:
-            return "Disabled — Chinese conversion is not yet available for this book's format"
-        case .formatUnsupported:
-            return "Disabled — this book's format does not support text conversion"
-        }
-    }
-
-    @ViewBuilder
-    private var chineseConversionFooter: some View {
-        switch chineseConversionDisableReason {
-        case nil:
-            sectionFooter("Convert Chinese text between Simplified and Traditional scripts.")
-        case .nativeMode:
-            sectionFooter("Chinese text conversion is not yet available for this book's format.")
-        case .formatUnsupported:
-            sectionFooter("Not supported for this book's format.")
         }
     }
 

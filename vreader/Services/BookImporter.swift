@@ -5,12 +5,12 @@
 // Key decisions:
 // - Security-scoped URL access is wrapped with guaranteed cleanup (defer).
 // - Atomic copy: write to temp file first, then rename into final location.
-// - TXT and MD files run through EncodingDetector for binary masquerade + encoding.
+// - Only `BookFormat.importableFormats` are accepted; TXT/Markdown are refused.
 // - Duplicate detection happens after hashing, before copy.
 // - Indexing trigger is a Notification; the indexer is a separate concern.
 //
 // @coordinates-with: PersistenceActor.swift, ContentHasher.swift,
-//   EncodingDetector.swift, MetadataExtractor.swift, ImportError.swift,
+//   MetadataExtractor.swift, ImportError.swift,
 //   CustomCoverStore.swift
 
 import Foundation
@@ -70,10 +70,8 @@ final class BookImporter: BookImporting, Sendable {
         self.persistence = persistence
         self.sandboxBooksDirectory = sandboxBooksDirectory
         self.extractors = extractors ?? [
-            .txt: TXTMetadataExtractor(),
             .epub: EPUBMetadataExtractor(),
             .pdf: PDFMetadataExtractor(),
-            .md: MDMetadataExtractor(),
             .azw3: KindleMetadataExtractor(),
         ]
     }
@@ -145,21 +143,6 @@ final class BookImporter: BookImporting, Sendable {
                 throw ImportError.securityScopeAccessDenied
             }
             throw ImportError.fileNotReadable("File does not exist or is not readable")
-        }
-
-        // Step 4: Text-specific validation (binary masquerade + encoding detection)
-        // Only reads first 64KB for detection to avoid full-file memory spike.
-        var detectedEncoding: String? = nil
-        if format == .txt || format == .md {
-            let sampleData = try readFileDataSample(at: fileURL, maxBytes: 64 * 1024)
-            do {
-                let encodingResult = try EncodingDetector.detect(data: sampleData)
-                detectedEncoding = EncodingDetector.encodingName(encodingResult.encoding)
-            } catch let error as ImportError {
-                throw error
-            } catch {
-                throw ImportError.encodingDetectionFailed
-            }
         }
 
         // Step 5: Compute content hash
@@ -256,10 +239,11 @@ final class BookImporter: BookImporting, Sendable {
 
         // Step 9: Extract metadata from the source URL (sandbox filename is
         // hash-based).
-        let extractor = extractors[format] ?? TXTMetadataExtractor()
+        let extractor = extractors[format]
         let metadata: BookMetadata
         do {
-            metadata = try await extractor.extractMetadata(from: fileURL)
+            metadata = try await extractor?.extractMetadata(from: fileURL)
+                ?? .fromFilename(fileURL)
         } catch let importErr as ImportError {
             rollbackSandboxIfOwned()
             throw importErr
@@ -270,7 +254,7 @@ final class BookImporter: BookImporting, Sendable {
 
         // Step 9.5: Extract and save cover image (non-fatal)
         if !CustomCoverStore.hasCover(for: fingerprintKey) {
-            if let coverImage = await extractor.extractCoverImage(from: sandboxURL) {
+            if let coverImage = await extractor?.extractCoverImage(from: sandboxURL) {
                 try? CustomCoverStore.saveCover(coverImage, for: fingerprintKey)
             }
         }
@@ -303,7 +287,7 @@ final class BookImporter: BookImporting, Sendable {
             coverImagePath: metadata.coverImagePath,
             fingerprint: fingerprint,
             provenance: provenance,
-            detectedEncoding: detectedEncoding,
+            detectedEncoding: nil,
             addedAt: Date(),
             originalExtension: originalExt
         )
@@ -348,7 +332,7 @@ final class BookImporter: BookImporting, Sendable {
             author: persisted.author,
             fingerprint: persisted.fingerprint,
             provenance: provenance,
-            detectedEncoding: detectedEncoding,
+            detectedEncoding: nil,
             isDuplicate: false,
             sourceCanonicalKey: persisted.sourceCanonicalKey
         )
@@ -369,18 +353,6 @@ final class BookImporter: BookImporting, Sendable {
         throw ImportError.unsupportedFormat(ext)
     }
 
-    /// Reads a sample of file data for encoding detection.
-    /// Only reads up to `maxBytes` to avoid full-file memory spike on large files.
-    private func readFileDataSample(at url: URL, maxBytes: Int) throws -> Data {
-        do {
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            let data = handle.readData(ofLength: maxBytes)
-            return data
-        } catch {
-            throw ImportError.fileNotReadable("File read failed: \(type(of: error))")
-        }
-    }
 
     /// Result of a sandbox copy operation.
     private struct SandboxCopyResult {

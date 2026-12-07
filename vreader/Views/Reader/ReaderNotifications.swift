@@ -1,10 +1,8 @@
 // Purpose: Shared notification names and types for reader bridge↔container coordination.
 // Extracted from ReaderContainerView.swift (WI-002) — zero logic change.
 //
-// @coordinates-with ReaderContainerView.swift, TXTTextViewBridge.swift,
-//   TXTChunkedReaderBridge.swift, TXTReaderContainerView.swift, MDReaderContainerView.swift,
-//   EPUBReaderContainerView.swift, PDFReaderContainerView.swift,
-//   AnnotationAnchor.swift
+// @coordinates-with ReaderContainerView.swift, EPUBReaderContainerView.swift,
+//   PDFReaderContainerView.swift, AnnotationAnchor.swift
 
 import Foundation
 import CoreGraphics
@@ -103,17 +101,12 @@ extension Notification.Name {
     /// rows; WI-15 may rename one); the inverse `init?(notification:)`
     /// is the single source of truth for the round-trip.
     ///
-    /// `.readerMoreToggleAutoTurn` flips `ReaderSettingsStore.autoPageTurn`
-    /// (the only row with real backing state — the design draws it as
-    /// a toggle). `.readerMoreBookDetails` opens the reader Book Details
+    /// `.readerMoreBookDetails` opens the reader Book Details
     /// sheet (`BookDetailsSheet`, feature #61).
     ///
     /// Feature #99: every More-menu row post carries
     /// `userInfo: ["fingerprintKey": String]` when the key is available.
     static let readerMoreReadAloud = Notification.Name("vreader.readerMoreReadAloud")
-    static let readerMoreToggleAutoTurn = Notification.Name("vreader.readerMoreToggleAutoTurn")
-
-
     static let readerMoreBookDetails = Notification.Name("vreader.readerMoreBookDetails")
     static let readerMoreShareBook = Notification.Name("vreader.readerMoreShareBook")
     static let readerMoreExportAnnotations = Notification.Name("vreader.readerMoreExportAnnotations")

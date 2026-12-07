@@ -70,12 +70,12 @@ struct LaunchArgParsingTests {
     @Test func layoutFlagCoexistsWithOtherSeedFlags() {
         let config = TestLaunchConfig.parse([
             "--uitesting",
-            "--seed-md-toc",
+            "--seed-books",
             "--reset-preferences",
             "--reader-default-layout=paged"
         ])
         #expect(config.isUITesting == true)
-        #expect(config.seedMDTOC == true)
+        #expect(config.seedBooks == true)
         #expect(config.seedResetPreferences == true)
         #expect(config.defaultEPUBLayout == .paged)
     }
@@ -97,29 +97,14 @@ struct LaunchArgParsingTests {
     @Test func ttsTestModeCoexistsWithOtherFlags() {
         let config = TestLaunchConfig.parse([
             "--uitesting",
-            "--seed-war-and-peace",
+            "--seed-books",
             "--reset-preferences",
             "--tts-test-mode"
         ])
         #expect(config.isUITesting == true)
-        #expect(config.seedWarAndPeace == true)
+        #expect(config.seedBooks == true)
         #expect(config.seedResetPreferences == true)
         #expect(config.ttsTestMode == true)
-    }
-
-    // MARK: - Feature #45 WI-5: --seed-md-multi-page
-
-    @Test func seedMDMultiPageDefaultsFalse() {
-        let config = TestLaunchConfig.parse(["--uitesting"])
-        #expect(config.seedMDMultiPage == false)
-    }
-
-    @Test func seedMDMultiPageParsedWhenFlagPresent() {
-        let config = TestLaunchConfig.parse([
-            "--uitesting", "--seed-md-multi-page"
-        ])
-        #expect(config.seedMDMultiPage == true)
-        #expect(config.isUITesting == true)
     }
 
     // MARK: - Bug #214 / GH #834: --seed-epub-fixture
@@ -152,7 +137,6 @@ struct LaunchArgParsingTests {
         #expect(config.seedResetPreferences == true)
         // Mutually-exclusive seed flags stay false.
         #expect(config.seedEmpty == false)
-        #expect(config.seedWarAndPeace == false)
     }
 }
 

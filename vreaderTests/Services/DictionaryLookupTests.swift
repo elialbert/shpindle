@@ -12,7 +12,7 @@
 // initWithTerm:]`), and the test host crashes intermittently — the flaky
 // full-suite crash that bug #221 tracked.
 //
-// @coordinates-with DictionaryLookup.swift, TXTBridgeShared.swift
+// @coordinates-with DictionaryLookup.swift
 
 import Testing
 import Foundation

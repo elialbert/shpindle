@@ -1,6 +1,5 @@
 // Purpose: Cross-format pure hit-test tolerance for tap-on-highlight
-// (Bug #287 / GH #1268). The native reader bridges (TXT/MD via
-// `TextHighlightHitTester` + the bridge coordinators, PDF via
+// (Bug #287 / GH #1268). The native PDF bridge (via
 // `PDFHighlightTapResolver`) previously hit-tested a tap against the EXACT
 // glyph/annotation extent of a highlight — a ~17-22pt line, well below
 // Apple's 44pt HIG minimum touch target. A near-miss tap fell through to
@@ -19,9 +18,7 @@
 // reusable by every native format. EPUB/Foliate apply the analogous
 // tolerance in their own (web-rendered) hit paths; see EPUBHighlightJS.swift.
 //
-// @coordinates-with: TextHighlightHitTester.swift,
-//   TXTTextViewBridgeCoordinator.swift, TXTChunkedReaderBridge.swift,
-//   PDFHighlightTapResolver.swift, PDFViewBridge.swift
+// @coordinates-with: PDFHighlightTapResolver.swift, PDFViewBridge.swift
 
 #if canImport(UIKit)
 import Foundation

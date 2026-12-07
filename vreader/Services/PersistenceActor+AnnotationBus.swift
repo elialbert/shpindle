@@ -5,8 +5,8 @@
 // `ChatAnnotationCache` can refresh without polling SwiftData on every relocate.
 //
 // Why the actor is the right place (Gate-2 r3): enumerating UI callers misses
-// reader-side direct mutation paths (ReaderNotificationHandlers, the EPUB/PDF
-// containers, HighlightCoordinator). Posting from
+// reader-side direct mutation paths (the EPUB/PDF containers,
+// HighlightCoordinator). Posting from
 // the actor methods covers every caller by construction (rule 50: all SwiftData
 // mutations go through PersistenceActor).
 //

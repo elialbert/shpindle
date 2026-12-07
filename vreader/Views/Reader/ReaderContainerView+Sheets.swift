@@ -5,7 +5,7 @@
 //
 // @coordinates-with: ReaderContainerView.swift, ReaderTopChrome.swift,
 //   ReaderMorePopover.swift, ShareSheet.swift, SearchView.swift,
-//   ReaderSearchCoordinator.swift, BookContentCache.swift
+//   ReaderSearchCoordinator.swift
 
 import SwiftUI
 
@@ -37,10 +37,7 @@ extension ReaderContainerView {
 
         Task {
             let format = book.format.lowercased()
-            var text = await contentCache.getText(for: resolvedFileURL, format: format)
-            if text == nil {
-                text = await ReaderTTSTextLoader.loadText(fileURL: resolvedFileURL, format: format)
-            }
+            let text = await ReaderTTSTextLoader.loadText(fileURL: resolvedFileURL, format: format)
             if let text, !text.isEmpty {
                 ttsLoadedText = text
                 speakLoadedText()
@@ -237,8 +234,6 @@ extension ReaderContainerView {
         ReaderMorePopover(
             theme: settingsStore.theme,
             ttsPlaying: ttsService.state != .idle,
-            autoTurnOn: settingsStore.autoPageTurn,
-            autoTurnInterval: settingsStore.autoPageTurnInterval,
             // Gate the `Read aloud` row by the book format's `.tts`
             // capability — the row drops for formats without a wired
             // TTS path (PDF). AZW3/MOBI regained `.tts` in feature #57,
@@ -277,11 +272,6 @@ extension ReaderContainerView {
         switch effect {
         case .toggleReadAloud:
             startTTS()
-        case .toggleAutoPageTurn:
-            // The design draws an inline toggle; flipping
-            // `autoPageTurn` is live-applied by the paged TXT/MD
-            // containers' `onChange` observers.
-            settingsStore.autoPageTurn.toggle()
         case .presentBookDetails:
             // Feature #101 WI-2b (Gate-4 r2): clear the previous present's
             // Reading time rows BEFORE the flip so the sheet's first render

@@ -21,42 +21,28 @@ struct ReaderMoreMenuRowTests {
 
     // MARK: - Cardinality + order
 
-    @Test("Menu enumerates the five design rows")
+    @Test("Menu enumerates the four rows")
     func rowCount() {
-        // Read aloud / Auto-turn / Book details / Share / Export.
-        #expect(ReaderMoreMenuRow.allCases.count == 5)
+        // Read aloud / Book details / Share / Export.
+        #expect(ReaderMoreMenuRow.allCases.count == 4)
     }
 
     @Test("Row order matches the design bundle (vreader-more.jsx + feature-60-followups §2.3)")
     func rowOrder() {
-        // Top → bottom: Read aloud / Auto-turn pages / (divider) /
+        // Top → bottom: Read aloud / (divider) /
         // Book details / Share book / Export annotations.
         #expect(ReaderMoreMenuRow.allCases == [
-            .readAloud, .autoTurnPages,
+            .readAloud,
             .bookDetails, .shareBook, .exportAnnotations,
         ])
     }
 
     // MARK: - Divider placement
 
-    @Test("Static divider anchor is Auto-turn pages")
+    @Test("Static divider anchor is Read aloud")
     func dividerPlacement() {
         // The divider separates the reading-mode cluster from the book actions.
-        #expect(ReaderMoreMenuRow.dividerAfter == .autoTurnPages)
-    }
-
-    // MARK: - Toggle vs tap rows
-
-    @Test("Auto-turn pages is the only row reporting isToggle=true")
-    func toggleRowIdentity() {
-        // The legacy `isToggle` boolean is preserved for backward
-        // compat. Only Auto-turn returns `true` — 
-        #expect(ReaderMoreMenuRow.autoTurnPages.isToggle)
-        #expect(!ReaderMoreMenuRow.readAloud.isToggle)
-        #expect(!ReaderMoreMenuRow.bookDetails.isToggle)
-        #expect(!ReaderMoreMenuRow.shareBook.isToggle)
-        #expect(!ReaderMoreMenuRow.exportAnnotations.isToggle)
-        #expect(ReaderMoreMenuRow.allCases.filter(\.isToggle).count == 1)
+        #expect(ReaderMoreMenuRow.dividerAfter == .readAloud)
     }
 
     // MARK: - Row → notification routing (exhaustive)
@@ -64,11 +50,6 @@ struct ReaderMoreMenuRowTests {
     @Test("Read aloud routes to .readerMoreReadAloud")
     func readAloudRoutes() {
         #expect(ReaderMoreMenuRow.readAloud.notification == .readerMoreReadAloud)
-    }
-
-    @Test("Auto-turn pages routes to .readerMoreToggleAutoTurn")
-    func autoTurnRoutes() {
-        #expect(ReaderMoreMenuRow.autoTurnPages.notification == .readerMoreToggleAutoTurn)
     }
 
     @Test("Book details routes to .readerMoreBookDetails")
@@ -139,7 +120,6 @@ struct ReaderMoreMenuRowTests {
     @Test("Row labels match the design bundle text")
     func labelsMatchDesign() {
         #expect(ReaderMoreMenuRow.readAloud.label == "Read aloud")
-        #expect(ReaderMoreMenuRow.autoTurnPages.label == "Auto-turn pages")
         #expect(ReaderMoreMenuRow.bookDetails.label == "Book details")
         #expect(ReaderMoreMenuRow.shareBook.label == "Share book")
         #expect(ReaderMoreMenuRow.exportAnnotations.label == "Export annotations")
@@ -167,7 +147,6 @@ struct ReaderMoreMenuRowTests {
         // XCUITest + verify-cron snapshots look these up. Stable
         // contract — do not rename without updating every harness.
         #expect(ReaderMoreMenuRow.readAloud.accessibilityIdentifier == "readerMoreReadAloud")
-        #expect(ReaderMoreMenuRow.autoTurnPages.accessibilityIdentifier == "readerMoreAutoTurn")
         #expect(ReaderMoreMenuRow.bookDetails.accessibilityIdentifier == "readerMoreBookDetails")
         #expect(ReaderMoreMenuRow.shareBook.accessibilityIdentifier == "readerMoreShareBook")
         #expect(ReaderMoreMenuRow.exportAnnotations.accessibilityIdentifier == "readerMoreExportAnnotations")

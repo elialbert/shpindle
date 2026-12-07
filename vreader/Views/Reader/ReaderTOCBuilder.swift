@@ -2,8 +2,7 @@
 // Extracted from ReaderContainerView to reduce file size (pure refactor).
 // Static methods - no instance state.
 //
-// @coordinates-with ReaderContainerView.swift, TOCBuilder.swift, EPUBParser.swift,
-//   TXTService.swift (TXT TOC derives from the reader's chapter index — bug #286)
+// @coordinates-with ReaderContainerView.swift, TOCBuilder.swift, EPUBParser.swift
 
 import Foundation
 import PDFKit
@@ -57,33 +56,6 @@ enum ReaderTOCFactory {
                 extractPDFOutline(from: fileURL, fingerprint: fingerprint)
             }.value
             return DetailedResult(entries: entries, spineHrefs: [])
-
-        case "txt":
-            // Bug #286 / GH #30: derive TOC entries from the reader's full-text
-            // chapter index — a single source of truth. `buildTXTTOCEntries`
-            // decodes via `decodeForDisplayAndSearch` (the reader's decoder) and
-            // runs `buildChapterIndexFromFullText` (the reader's chapter pass), so
-            // every TOC entry offset lands exactly on a reader chapter start.
-            // Pre-fix this path decoded via raw `String(data:encoding:)` with a
-            // UTF-8-only fallback and a SECOND `detectBestRule` over the TOC's own
-            // decoded string, so on non-UTF-8 files the offsets diverged from the
-            // reader's chapters and TOC taps navigated to the wrong chapter.
-            guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else {
-                return DetailedResult(entries: [], spineHrefs: [])
-            }
-            return DetailedResult(
-                entries: TXTService.buildTXTTOCEntries(data: data, fingerprint: fingerprint),
-                spineHrefs: [])
-
-        case "md":
-            do {
-                let text = try String(contentsOf: fileURL, encoding: .utf8)
-                return DetailedResult(
-                    entries: TOCBuilder.forMD(text: text, fingerprint: fingerprint),
-                    spineHrefs: [])
-            } catch {
-                return DetailedResult(entries: [], spineHrefs: [])
-            }
 
         default:
             return DetailedResult(entries: [], spineHrefs: [])

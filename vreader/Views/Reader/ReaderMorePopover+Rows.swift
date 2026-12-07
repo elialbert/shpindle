@@ -13,15 +13,8 @@ extension ReaderMorePopover {
     // MARK: - Rows
 
     func rowButton(_ row: ReaderMoreMenuRow) -> some View {
-        let active = row.isActive(
-            ttsPlaying: ttsPlaying,
-            autoTurnOn: autoTurnOn
-        )
-        let sub = row.subDetail(
-            ttsPlaying: ttsPlaying,
-            autoTurnOn: autoTurnOn,
-            autoTurnInterval: autoTurnInterval
-        )
+        let active = row.isActive(ttsPlaying: ttsPlaying)
+        let sub = row.subDetail(ttsPlaying: ttsPlaying)
         return Button {
             // Post first, then dismiss — the host's notification
             // observer and the popover teardown are independent.
@@ -43,7 +36,7 @@ extension ReaderMorePopover {
                     }
                 }
                 Spacer(minLength: 0)
-                trailingAccessory(for: row)
+                trailingAccessory
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
@@ -76,23 +69,11 @@ extension ReaderMorePopover {
             )
     }
 
-    /// Trailing accessory — driven by `ReaderMoreMenuRow.trailingControl`:
-    /// an inline toggle switch for the toggle rows (Auto-turn), a
-    /// chevron for tap rows. `.none` renders no trailing accessory; no row currently uses it, but
-    /// the variant is preserved so the design's "no trailing control"
-    /// possibility remains expressible.
-    @ViewBuilder
-    func trailingAccessory(for row: ReaderMoreMenuRow) -> some View {
-        switch row.trailingControl(autoTurnOn: autoTurnOn) {
-        case .toggle(let on):
-            ReaderMoreToggle(isOn: on, theme: theme)
-        case .chevron:
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(theme.subColor))
-        case .none:
-            EmptyView()
-        }
+    /// Trailing tap-row chevron.
+    var trailingAccessory: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(Color(theme.subColor))
     }
 }
 #endif

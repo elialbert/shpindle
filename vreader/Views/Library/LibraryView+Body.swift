@@ -149,7 +149,7 @@ extension LibraryView {
                 .fontWeight(.semibold)
                 .foregroundStyle(LibraryCardTokens.ink)
 
-            Text("Import books to start reading. Supports EPUB, PDF, TXT, and Markdown formats.")
+            Text("Import books to start reading. Supports EPUB, PDF, and Kindle formats.")
                 .font(.body)
                 .foregroundStyle(LibraryCardTokens.subText)
                 .multilineTextAlignment(.center)

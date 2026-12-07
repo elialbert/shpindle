@@ -23,9 +23,7 @@
 //   Latin-typography device; the serif Latin face has no CJK coverage
 //   and a 2.6x ideograph reads wrong (plan Risk R4).
 //
-// @coordinates-with: TXTAttributedStringBuilder.swift (TXT drop-cap +
-//   heading restyle), MDChapterStartDecorator.swift (MD), ReaderThemeV2+
-//   EPUBCSS.swift (EPUB CSS).
+// @coordinates-with: ReaderThemeV2+EPUBCSS.swift (EPUB CSS).
 
 import Foundation
 #if canImport(UIKit)

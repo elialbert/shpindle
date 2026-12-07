@@ -119,51 +119,7 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
         )
     }
 
-    // MARK: - End-to-end: restored TXT keeps its manifest title
-
-    /// The original user-reported symptom (2026-05-20): "the books from
-    /// web-dav backups lost there names". Drives the real production
-    /// path end-to-end — same code that runs against a live WebDAV
-    /// server, sans the network. If this test fails, the fix didn't
-    /// thread the manifest title through.
-    @Test func restoreTXT_preservesManifestTitle() async throws {
-        let (materializer, blobs, persistence, _, _) = try await Self.makeRig()
-        let txt = "Chapter 1.\n\nIt was the best of times.\n".data(using: .utf8)!
-        let entry = Self.makeEntry(data: txt, format: .txt, title: "A Tale of Two Cities")
-        await blobs.setBlob(txt, at: entry.blobPath)
-
-        let results = await materializer.materialize([entry]) { _ in }
-        #expect(results.count == 1)
-        #expect(results[0].isSuccess)
-
-        let stored = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)
-        #expect(stored != nil)
-        // Production path drives BookImporter → MetadataExtractor →
-        // TXTMetadataExtractor → `BookMetadata.fromFilename(fileURL)`,
-        // which without the override would produce `restore_<sha>`. With
-        // the fix, the manifest title wins.
-        #expect(stored?.title == "A Tale of Two Cities")
-        // Sanity: NOT the SHA-prefixed temp name.
-        #expect(stored?.title.hasPrefix("restore_") == false)
-        // Format round-trip intact.
-        #expect(stored?.fingerprint.format == .txt)
-    }
-
-    /// MD has the same filename-derived extractor path as TXT.
-    @Test func restoreMD_preservesManifestTitle() async throws {
-        let (materializer, blobs, persistence, _, _) = try await Self.makeRig()
-        let md = "# Design notes\n\n- alpha\n- beta\n".data(using: .utf8)!
-        let entry = Self.makeEntry(data: md, format: .md, title: "Architecture Notes")
-        await blobs.setBlob(md, at: entry.blobPath)
-
-        let results = await materializer.materialize([entry]) { _ in }
-        #expect(results.count == 1)
-        #expect(results[0].isSuccess)
-
-        let stored = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)
-        #expect(stored?.title == "Architecture Notes")
-        #expect(stored?.title.hasPrefix("restore_") == false)
-    }
+    // MARK: - End-to-end: restored PDF keeps its manifest title
 
     /// PDF uses a stub extractor that falls back to filename when no
     /// `Title` metadata is present. The fix should surface the manifest
@@ -189,15 +145,15 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
     /// the override threading.
     @Test func restoreMultipleBooks_eachKeepsItsOwnTitle() async throws {
         let (materializer, blobs, persistence, _, _) = try await Self.makeRig()
-        let txt1 = "Body of book one.\n".data(using: .utf8)!
-        let txt2 = "Body of book two with different bytes.\n".data(using: .utf8)!
-        let txt3 = "And a third one.\n".data(using: .utf8)!
-        let e1 = Self.makeEntry(data: txt1, format: .txt, title: "First Book")
-        let e2 = Self.makeEntry(data: txt2, format: .txt, title: "Second Book")
-        let e3 = Self.makeEntry(data: txt3, format: .txt, title: "Third Book")
-        await blobs.setBlob(txt1, at: e1.blobPath)
-        await blobs.setBlob(txt2, at: e2.blobPath)
-        await blobs.setBlob(txt3, at: e3.blobPath)
+        let pdf1 = Data("%PDF-1.4 Body of book one.\n".utf8)
+        let pdf2 = Data("%PDF-1.4 Body of book two with different bytes.\n".utf8)
+        let pdf3 = Data("%PDF-1.4 And a third one.\n".utf8)
+        let e1 = Self.makeEntry(data: pdf1, format: .pdf, title: "First Book")
+        let e2 = Self.makeEntry(data: pdf2, format: .pdf, title: "Second Book")
+        let e3 = Self.makeEntry(data: pdf3, format: .pdf, title: "Third Book")
+        await blobs.setBlob(pdf1, at: e1.blobPath)
+        await blobs.setBlob(pdf2, at: e2.blobPath)
+        await blobs.setBlob(pdf3, at: e3.blobPath)
 
         let results = await materializer.materialize([e1, e2, e3]) { _ in }
         #expect(results.count == 3)
@@ -218,9 +174,9 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
     /// PersistenceActor.
     @Test func restoreAfterPriorImport_dedupeHitUpdatesTitleToManifest() async throws {
         let (materializer, blobs, persistence, _, _) = try await Self.makeRig()
-        let txt = "Same content under two different names.\n".data(using: .utf8)!
-        let entry = Self.makeEntry(data: txt, format: .txt, title: "Real Book Title")
-        await blobs.setBlob(txt, at: entry.blobPath)
+        let pdf = Data("%PDF-1.4 Same content under two different names.\n".utf8)
+        let entry = Self.makeEntry(data: pdf, format: .pdf, title: "Real Book Title")
+        await blobs.setBlob(pdf, at: entry.blobPath)
 
         // Simulate a prior import that left the row with a stale title
         // (e.g., a restore from before this bug was fixed).
@@ -233,7 +189,7 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
             fingerprint: DocumentFingerprint(
                 contentSHA256: entry.sha256,
                 fileByteCount: entry.byteCount,
-                format: .txt
+                format: .pdf
             ),
             provenance: ImportProvenance(
                 source: .filesApp,
@@ -242,7 +198,7 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
             ),
             detectedEncoding: "utf-8",
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
-            originalExtension: "txt"
+            originalExtension: "pdf"
         )
         _ = try await persistence.insertBook(priorRecord)
         let pre = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)
@@ -263,16 +219,16 @@ struct BookFileMaterializerTitleRestoreIntegrationTests {
     /// still flow through.
     @Test func restoreAlreadyLocalFile_titleOverrideStillApplies() async throws {
         let (materializer, blobs, persistence, sandbox, _) = try await Self.makeRig()
-        let txt = "Content already on disk.\n".data(using: .utf8)!
-        let entry = Self.makeEntry(data: txt, format: .txt, title: "Local Book")
-        await blobs.setBlob(txt, at: entry.blobPath)
+        let pdf = Data("%PDF-1.4 Content already on disk.\n".utf8)
+        let entry = Self.makeEntry(data: pdf, format: .pdf, title: "Local Book")
+        await blobs.setBlob(pdf, at: entry.blobPath)
 
         // Pre-place the file at the canonical sandbox path WITHOUT a row.
         let safeName = entry.fingerprintKey.replacingOccurrences(of: ":", with: "_")
         let localURL = sandbox
             .appendingPathComponent(safeName)
             .appendingPathExtension(entry.originalExtension)
-        try txt.write(to: localURL)
+        try pdf.write(to: localURL)
 
         // Confirm no row pre-exists.
         let pre = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)

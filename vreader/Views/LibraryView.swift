@@ -154,10 +154,7 @@ struct LibraryView: View {
     // MARK: - Constants
 
     static let importableTypes: [UTType] = {
-        var types: [UTType] = [.epub, .pdf, .plainText]
-        if let md = UTType("net.daringfireball.markdown") {
-            types.append(md)
-        }
+        var types: [UTType] = [.epub, .pdf]
         // AZW3/MOBI — no system UTType, use generic binary data.
         if let mobi = UTType("com.amazon.mobi8-ebook") {
             types.append(mobi)

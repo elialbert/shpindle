@@ -43,16 +43,6 @@ final class DebugReaderProbeAdapter: DebugReaderProbe {
     /// posture for hosts that don't wire it.
     var livePositionString: String?
 
-    /// Bug #1218: rendered (post-conversion) text pushed by the host. When
-    /// set, `currentRenderedText` returns it so the `txt-content` command
-    /// can read the active TXT reader's converted display text that XCUITest
-    /// cannot reach through the flattened accessibility tree on iOS 26. The
-    /// host (`ReaderContainerView`) writes this from its
-    /// `.debugBridgeRenderedTextChanged` observer. Nil for hosts that don't
-    /// wire it (everything but TXT today), preserving the "no content"
-    /// posture.
-    var renderedText: String?
-
     /// Optional JS evaluator. When nil, evaluateJavaScript throws
     /// `evalUnsupported(format:)` — the default for non-webview readers.
     /// Returns raw JSON bytes of the JS value (see DebugReaderProbe doc).
@@ -65,15 +55,6 @@ final class DebugReaderProbeAdapter: DebugReaderProbe {
     /// to a closure that captures its `TTSService` and reports
     /// `(state.publicName, .idle ? nil : currentOffsetUTF16)`.
     var ttsProbe: (@MainActor () -> (state: String, offsetUTF16: Int?))?
-
-    /// Feature #74: optional locate-bloom readback probe. When set,
-    /// `landingBloomCount` / `landingBloomPeakIntensity` delegate to the
-    /// closure's tuple. When nil, both fall back to the protocol's default 0.
-    /// Wire pattern: `ReaderContainerView` sets this from the TXT host's
-    /// pushed `(bloomPlayCount, lastBloomPeakIntensity)` (the active
-    /// `HighlightableTextView`'s persisted bloom counters), so a post-settle
-    /// `snapshot` proves the locate bloom fired through the real render path.
-    var landingBloomProbe: (@MainActor () -> (count: Int, peakIntensity: Double))?
 
     init(
         fingerprintKey: String,
@@ -95,18 +76,6 @@ final class DebugReaderProbeAdapter: DebugReaderProbe {
 
     var currentTTSOffsetUTF16: Int? {
         ttsProbe?().offsetUTF16
-    }
-
-    var currentRenderedText: String? {
-        renderedText
-    }
-
-    var landingBloomCount: Int {
-        landingBloomProbe?().count ?? 0
-    }
-
-    var landingBloomPeakIntensity: Double {
-        landingBloomProbe?().peakIntensity ?? 0
     }
 
     func awaitSettle(timeout: TimeInterval) async throws {

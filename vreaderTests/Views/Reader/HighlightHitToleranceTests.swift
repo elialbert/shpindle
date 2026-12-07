@@ -9,8 +9,7 @@
 // page-turn capture), nearest-center tiebreak for overlapping highlights,
 // per-rect slop, and empty input.
 //
-// @coordinates-with: HighlightHitTolerance.swift, PDFHighlightTapResolver.swift,
-//   TXTTextViewBridgeCoordinator.swift, TXTChunkedReaderBridge.swift
+// @coordinates-with: HighlightHitTolerance.swift, PDFHighlightTapResolver.swift
 
 #if canImport(UIKit)
 import Testing

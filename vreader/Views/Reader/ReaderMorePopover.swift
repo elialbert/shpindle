@@ -1,8 +1,8 @@
 // Purpose: Feature #60 WI-6c — the reader More-menu
 // popover. An anchored popover from the `⋯` button in
 // `ReaderTopChrome`, replacing the WI-6b interim wiring (`⋯` →
-// settings sheet). Rows split by a hairline divider: Read aloud /
-// Auto-turn pages | Book details / Share book / Export annotations.
+// settings sheet). Rows split by a hairline divider: Read aloud |
+// Book details / Share book / Export annotations.
 //
 // Layout pinned to the committed design bundle:
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
@@ -10,10 +10,9 @@
 // §2 (width 268, radius 16, notch pointing to the trigger, per-theme
 // rendering for all 5 themes).
 //
-// Row identity, ordering, divider placement, labels, icons, toggle vs
-// tap, sub-detail text, and notification routing all live in
+// Row identity, ordering, divider placement, labels, icons, sub-detail text, and notification routing all live in
 // `ReaderMoreMenuRow` so the design contract is unit-testable without
-// a SwiftUI render path. The notch / toggle / observer-modifier
+// a SwiftUI render path. The notch / observer-modifier
 // helpers live in `ReaderMorePopoverParts.swift`. This file is purely
 // presentational — taps post `ReaderMoreMenuRow.notification`;
 // `ReaderContainerView` observes them.
@@ -27,7 +26,7 @@ import SwiftUI
 
 /// Anchored More-menu popover (Feature #60 WI-6c).
 /// Composed in `ReaderContainerView`'s chrome overlay above
-/// `ReaderTopChrome`. The view owns no state — TTS / auto-turn state is passed in, and every tap is funnelled through a
+/// `ReaderTopChrome`. The view owns no state — TTS state is passed in, and every tap is funnelled through a
 /// posted notification + the `onClose` callback.
 struct ReaderMorePopover: View {
     /// Visual-identity-v2 theme tokens for the active book.
@@ -35,12 +34,6 @@ struct ReaderMorePopover: View {
     /// Whether read-aloud is currently speaking — drives the Read
     /// aloud row's active tint + sub-detail.
     let ttsPlaying: Bool
-    /// Whether auto-page-turn is enabled — drives the Auto-turn row's
-    /// toggle position, active tint, and sub-detail.
-    let autoTurnOn: Bool
-    /// Auto-turn interval in seconds — rendered in the Auto-turn
-    /// sub-detail ("Every Ns") when the toggle is on.
-    let autoTurnInterval: Double
     /// The active book format's capability set, used to gate rows
     /// whose backing action would be a no-op for this format.
     /// Bug #176 / GH #602: the `Read aloud` row is dropped when the
@@ -68,16 +61,12 @@ struct ReaderMorePopover: View {
     init(
         theme: ReaderThemeV2,
         ttsPlaying: Bool,
-        autoTurnOn: Bool,
-        autoTurnInterval: Double,
         formatCapabilities: FormatCapabilities?,
         topInset: CGFloat,
         onClose: @escaping () -> Void
     ) {
         self.theme = theme
         self.ttsPlaying = ttsPlaying
-        self.autoTurnOn = autoTurnOn
-        self.autoTurnInterval = autoTurnInterval
         self.formatCapabilities = formatCapabilities
         self.topInset = topInset
         self.onClose = onClose

@@ -202,42 +202,6 @@ struct TTSServicePositionTrackingTests {
     }
 }
 
-// MARK: - Text Extraction Tests
-
-@Suite("TTSService Text Extraction")
-struct TTSServiceTextExtractionTests {
-
-    @Test @MainActor
-    func textExtraction_fromReflowableSource() async {
-        let source = TXTReflowableTextSource(textContent: "Hello, this is reflowable text.")
-        let text = TTSService.extractText(from: source, startOffset: 0)
-        #expect(text == "Hello, this is reflowable text.")
-    }
-
-    @Test @MainActor
-    func textExtraction_fromReflowableSource_withOffset() async {
-        let fullText = "Hello, world!"
-        let source = TXTReflowableTextSource(textContent: fullText)
-        let text = TTSService.extractText(from: source, startOffset: 7)
-        #expect(text == "world!")
-    }
-
-    @Test @MainActor
-    func textExtraction_fromReflowableSource_offsetAtEnd() async {
-        let source = TXTReflowableTextSource(textContent: "Hello")
-        let text = TTSService.extractText(from: source, startOffset: 5)
-        #expect(text == "", "Offset at end should return empty string")
-    }
-
-    @Test @MainActor
-    func textExtraction_fromReflowableSource_cjkText() async {
-        let cjk = "你好世界，这是一段中文文本。"
-        let source = TXTReflowableTextSource(textContent: cjk)
-        let text = TTSService.extractText(from: source, startOffset: 0)
-        #expect(text == cjk)
-    }
-}
-
 // MARK: - Edge Case Tests
 
 @Suite("TTSService Edge Cases")
@@ -261,18 +225,6 @@ struct TTSServiceEdgeCaseTests {
     func formatWithoutTTS_returnsUnavailable() async {
         let caps = FormatCapabilities.capabilities(for: .pdf)
         #expect(!caps.contains(.tts), "PDF should not have TTS capability")
-    }
-
-    @Test @MainActor
-    func formatWithTTS_txt_returnsAvailable() async {
-        let caps = FormatCapabilities.capabilities(for: .txt)
-        #expect(caps.contains(.tts), "TXT should have TTS capability")
-    }
-
-    @Test @MainActor
-    func formatWithTTS_md_returnsAvailable() async {
-        let caps = FormatCapabilities.capabilities(for: .md)
-        #expect(caps.contains(.tts), "MD should have TTS capability")
     }
 
     @Test @MainActor
@@ -375,16 +327,6 @@ struct TTSServiceEdgeCaseTests {
         service.startSpeaking(text: text, fromOffset: 3)
         #expect(service.state == .speaking || service.state == .idle,
                 "Should handle mid-surrogate offset in emoji sequence")
-    }
-
-    @Test @MainActor
-    func extractText_offsetInSurrogatePair_doesNotCrash() async {
-        let source = TXTReflowableTextSource(textContent: "Hello 🌍 World")
-        // Offset 7 lands inside the surrogate pair
-        let extracted = TTSService.extractText(from: source, startOffset: 7)
-        // Should return something valid, not crash
-        #expect(!extracted.isEmpty || extracted.isEmpty,
-                "Should not crash on surrogate pair boundary in extractText")
     }
 
     // MARK: - didCancel Race Condition (Phase B Audit)

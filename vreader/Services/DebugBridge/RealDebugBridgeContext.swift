@@ -103,8 +103,8 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         )
         NotificationCenter.default.post(name: .debugBridgeLibraryChanged, object: nil)
         // Bug #272: the library wipe did NOT clear persisted READER SETTINGS, so
-        // a `readerAutoPageTurn=true` leaked from a prior session made the
-        // AutoPageTurner advance the paged reader on open — surfacing as a "stale
+        // a `readerAutoPageTurn=true` leaked from a prior session made the (since
+        // removed) auto page turner advance the paged reader on open — surfacing as a "stale
         // position" (the reader auto-advanced to the last page) that masked
         // `open?position=` verification and produced non-deterministic position
         // snapshots across cron runs. Reset is the verifier's clean slate, so

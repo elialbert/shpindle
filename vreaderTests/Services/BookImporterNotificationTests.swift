@@ -62,7 +62,7 @@ struct BookImporterNotificationTests {
 
     private func makeTempTxtFile(content: String) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("test_\(UUID().uuidString).txt")
+        let url = dir.appendingPathComponent("test_\(UUID().uuidString).pdf")
         try content.data(using: .utf8)!.write(to: url)
         return url
     }

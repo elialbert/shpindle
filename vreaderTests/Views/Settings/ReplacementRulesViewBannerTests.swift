@@ -1,20 +1,7 @@
 // Purpose: Regression-guard tests for `ReplacementRulesView.nativeModeBannerText`.
 //
-// History:
-// - Bug #128 / GH #275 — the banner was added as the user-visible mitigation
-//   for native-mode rules silently no-op'ing; original assertions pinned
-//   "Unified mode" + "Reading Mode" copy.
-// - Bug #158 / GH #468 — the picker was hidden for TXT, so the banner was
-//   extended to call out TXT explicitly; assertion added.
-// - Bug #231 / GH #957 — feature #54 (WI-4) removed the Native/Unified
-//   Reading Mode picker entirely, and (WI-7) wired content replacement rules
-//   into the native Markdown reader. The old banner pointed users at a
-//   deleted control ("Switch from the reader's Settings → Reading Mode") and
-//   its "only when reading in Unified mode" premise became stale. The banner
-//   was rewritten to reflect post-#54 reality: rules apply natively in MD;
-//   TXT support is pending; PDF is not supported. These
-//   assertions pin the post-#54 truth so a future regression that reintroduces
-//   the "Unified mode" / "Reading Mode" copy fails here.
+// Bug #231 / GH #957: the banner must not point at the removed Reading Mode
+// picker, and must say which formats apply replacement rules.
 //
 // @coordinates-with: vreader/Views/Settings/ReplacementRulesView.swift
 //   docs/bugs.md row 231 (GH #957), docs/features.md row 54.
@@ -30,19 +17,11 @@ struct ReplacementRulesViewBannerTests {
         #expect(!ReplacementRulesView.nativeModeBannerText.isEmpty)
     }
 
-    @Test func bannerText_namesMarkdownAndEPUBAsSupported() {
-        // Post-#54 + Phase D-1: native Markdown (WI-7) AND EPUB (Phase D-1 via
-        // `EPUBReplacementJS`) both apply replacement rules today. The banner's
-        // informational core is naming the supported formats by their full
-        // user-facing names. A future copy change that drops either call-out
-        // trips this test.
+    @Test func bannerText_namesEPUBAsSupported_andNoRetiredFormats() {
         let banner = ReplacementRulesView.nativeModeBannerText
-        #expect(ReplacementRulesViewBannerTests.containsCaseInsensitive(
-            haystack: banner, needle: "Markdown"
-        ))
-        #expect(ReplacementRulesViewBannerTests.containsCaseInsensitive(
-            haystack: banner, needle: "EPUB"
-        ))
+        #expect(Self.containsCaseInsensitive(haystack: banner, needle: "EPUB"))
+        #expect(!Self.containsCaseInsensitive(haystack: banner, needle: "Markdown"))
+        #expect(!Self.containsCaseInsensitive(haystack: banner, needle: "TXT"))
     }
 
     @Test func bannerText_doesNotMentionUnifiedMode() {
@@ -62,15 +41,6 @@ struct ReplacementRulesViewBannerTests {
         #expect(!ReplacementRulesViewBannerTests.containsCaseInsensitive(
             haystack: ReplacementRulesView.nativeModeBannerText,
             needle: "Reading Mode"
-        ))
-    }
-
-    @Test func bannerText_namesPendingFormat_TXT() {
-        // TXT does NOT apply replacement rules yet. The banner must say so, so
-        // users don't configure rules expecting them to take effect today.
-        let banner = ReplacementRulesView.nativeModeBannerText
-        #expect(ReplacementRulesViewBannerTests.containsCaseInsensitive(
-            haystack: banner, needle: "TXT"
         ))
     }
 

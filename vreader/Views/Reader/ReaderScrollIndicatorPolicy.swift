@@ -6,8 +6,7 @@
 // append/evict). One shared policy so every engine's bridge applies
 // the same rule (rule-51-exempt: removes UNDESIGNED system chrome).
 //
-// @coordinates-with: TXTTextViewBridge.swift, TXTChunkedReaderBridge.swift,
-//   EPUBWebViewBridge.swift, EPUBContinuousScrollJS.swift,
+// @coordinates-with: EPUBWebViewBridge.swift, EPUBContinuousScrollJS.swift,
 //   ReadiumNavigatorRepresentable.swift,
 //   PDFViewBridge.swift
 

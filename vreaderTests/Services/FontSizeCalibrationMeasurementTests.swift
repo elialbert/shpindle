@@ -9,7 +9,7 @@
 //
 // How each cap-height is measured here, mirroring the PRODUCTION render path:
 //   - TXT: UIFontMetrics.default.scaledFont(for: UIFont.systemFont(ofSize:))
-//     — exactly what TXTAttributedStringBuilder.build constructs. At the
+//     — the calibration anchor. At the
 //     default content-size category the UIFontMetrics wrap is the identity.
 //     Cap-height = the scaled font's .capHeight.
 //   - EPUB: a live WKWebView loaded with the SAME body CSS
@@ -54,8 +54,7 @@ struct FontSizeCalibrationMeasurementTests {
 
     // MARK: - UIKit (TXT anchor) cap-height
 
-    /// Cap-height of the TXT anchor font at point size `pt`, constructed
-    /// EXACTLY as TXTAttributedStringBuilder.build does: system font wrapped by
+    /// Cap-height of the TXT anchor font at point size `pt`: system font wrapped by
     /// UIFontMetrics.default.scaledFont. At the default content-size category
     /// the wrap is the identity, so this is the on-screen TXT cap-height.
     private func txtCapHeight(pt: CGFloat) -> CGFloat {

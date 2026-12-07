@@ -19,10 +19,10 @@
 // suite `ReaderSettingsPanelTapZonesGateTests`.)
 //
 // The reader settings tests cover the absence of tap-zone configuration in
-// TXT, MD, and EPUB. The EPUB touch test covers Task 0022's toolbar dismissal
+// EPUB. The EPUB touch test covers Task 0022's toolbar dismissal
 // from either page edge.
 //
-// Seeds: .warAndPeace (TXT), .mdMultiPage (MD), .epubFixture (EPUB) — the
+// Seed: .epubFixture — the
 // three formats with real openable bundled fixtures (PDF / AZW3 lack them,
 // Bug #209 harness gap).
 //
@@ -153,23 +153,6 @@ final class Feature25TapZonesVerificationTests: XCTestCase {
     }
 
     // MARK: - Tests
-
-    /// TXT reader: the settings panel renders content but exposes no Tap
-    /// Zones configuration section.
-    func test_verify_feature_25_no_tap_zones_section_in_txt_reader() throws {
-        let app = launchApp(seed: .warAndPeace, resetPreferences: true)
-        let panel = openReaderSettingsPanel(in: app)
-        walkPanelAssertingNoTapZones(in: panel, format: "TXT")
-    }
-
-    /// MD reader (multi-page fixture — the format/fixture combination prior
-    /// rounds 5/6 were blocked waiting for): the settings panel renders but
-    /// exposes no Tap Zones configuration section.
-    func test_verify_feature_25_no_tap_zones_section_in_md_reader() throws {
-        let app = launchApp(seed: .mdMultiPage, resetPreferences: true)
-        let panel = openReaderSettingsPanel(in: app)
-        walkPanelAssertingNoTapZones(in: panel, format: "MD")
-    }
 
     /// EPUB reader: the settings panel renders but exposes no Tap Zones
     /// configuration section. EPUB was the format prior rounds verified

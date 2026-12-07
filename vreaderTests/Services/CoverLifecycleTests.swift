@@ -24,7 +24,7 @@ struct CoverLifecycleTests {
 
     private func makeTempTxtFile(content: String = "Hello cover lifecycle") throws -> URL {
         let dir = FileManager.default.temporaryDirectory
-        let url = dir.appendingPathComponent("cover_test_\(UUID().uuidString).txt")
+        let url = dir.appendingPathComponent("cover_test_\(UUID().uuidString).pdf")
         try content.data(using: .utf8)!.write(to: url)
         return url
     }

@@ -352,7 +352,7 @@ struct BookFileMaterializerTests {
 
     // MARK: - Bug #247: WebDAV restore preserves book titles from manifest
 
-    /// TXT files have no embedded title metadata, so `TXTMetadataExtractor`
+    /// TXT files have no embedded title metadata, so the extractor
     /// derives the title from the on-disk filename. The materializer writes
     /// the downloaded blob to a temp file named `restore_<sha256>.txt`, so
     /// without a title override the persisted Book ends up with title
@@ -362,27 +362,27 @@ struct BookFileMaterializerTests {
     /// `BookImporter.importFile(...)`, which uses it for the persisted
     /// title when non-empty. Manifest-as-source-of-truth (matches the
     /// invariant `BackupSectionDTOs.swift:258-262`'s doc-comment names).
-    @Test func materialize_txtWithManifestTitle_preservesOriginalTitle() async throws {
+    @Test func materialize_pdfWithManifestTitle_preservesOriginalTitle() async throws {
         let (materializer, blobReader, persistence, _, _) = try await Self.makeRig()
-        // Plain UTF-8 TXT bytes. The actual title is in the manifest;
-        // the on-disk filename will be `restore_<sha256>.txt`.
-        let txtBytes = "Chapter 1. War and Peace.\n".data(using: .utf8)!
-        let sha = Self.sha256Hex(txtBytes)
-        let bytes = Int64(txtBytes.count)
+        // Minimal PDF bytes. The actual title is in the manifest;
+        // the on-disk filename will be `restore_<sha256>.pdf`.
+        let pdfBytes = Data("%PDF-1.4 Chapter 1. War and Peace.\n".utf8)
+        let sha = Self.sha256Hex(pdfBytes)
+        let bytes = Int64(pdfBytes.count)
         let originalTitle = "war-and-peace"
         let entry = BackupLibraryEntry(
-            fingerprintKey: "txt:\(sha):\(bytes)",
-            format: BookFormat.txt.rawValue,
+            fingerprintKey: "pdf:\(sha):\(bytes)",
+            format: BookFormat.pdf.rawValue,
             sha256: sha,
             byteCount: bytes,
-            originalExtension: "txt",
+            originalExtension: "pdf",
             title: originalTitle,
             author: "Tolstoy",
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
             lastOpenedAt: nil,
-            blobPath: BlobPath.make(format: .txt, sha256: sha, byteCount: bytes)
+            blobPath: BlobPath.make(format: .pdf, sha256: sha, byteCount: bytes)
         )
-        await blobReader.setBlob(txtBytes, at: entry.blobPath)
+        await blobReader.setBlob(pdfBytes, at: entry.blobPath)
 
         let results = await materializer.materialize([entry]) { _ in }
         #expect(results.count == 1)
@@ -391,38 +391,8 @@ struct BookFileMaterializerTests {
         let stored = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)
         #expect(stored != nil)
         // Bug #247: pre-fix this would equal `restore_<sha256>` (the temp
-        // filename TXTMetadataExtractor derived from). Post-fix the
+        // filename the metadata extractor derived from). Post-fix the
         // manifest title wins.
-        #expect(stored?.title == originalTitle)
-    }
-
-    /// MD files share the filename-derived-title behavior with TXT (see
-    /// `MDMetadataExtractor`). Identical bug surface, identical fix.
-    @Test func materialize_mdWithManifestTitle_preservesOriginalTitle() async throws {
-        let (materializer, blobReader, persistence, _, _) = try await Self.makeRig()
-        let mdBytes = "# Heading\n\nbody.\n".data(using: .utf8)!
-        let sha = Self.sha256Hex(mdBytes)
-        let bytes = Int64(mdBytes.count)
-        let originalTitle = "design-notes"
-        let entry = BackupLibraryEntry(
-            fingerprintKey: "md:\(sha):\(bytes)",
-            format: BookFormat.md.rawValue,
-            sha256: sha,
-            byteCount: bytes,
-            originalExtension: "md",
-            title: originalTitle,
-            author: nil,
-            addedAt: Date(timeIntervalSince1970: 1_700_000_000),
-            lastOpenedAt: nil,
-            blobPath: BlobPath.make(format: .md, sha256: sha, byteCount: bytes)
-        )
-        await blobReader.setBlob(mdBytes, at: entry.blobPath)
-
-        let results = await materializer.materialize([entry]) { _ in }
-        #expect(results.count == 1)
-        #expect(results[0].isSuccess)
-
-        let stored = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)
         #expect(stored?.title == originalTitle)
     }
 
@@ -432,29 +402,29 @@ struct BookFileMaterializerTests {
     /// keeps the SHA-prefixed title until they manually rename.
     @Test func materialize_nilManifestTitle_fallsBackToExtractedTitle() async throws {
         let (materializer, blobReader, persistence, _, _) = try await Self.makeRig()
-        let txtBytes = "Some body.\n".data(using: .utf8)!
-        let sha = Self.sha256Hex(txtBytes)
-        let bytes = Int64(txtBytes.count)
+        let pdfBytes = Data("%PDF-1.4 Some body.\n".utf8)
+        let sha = Self.sha256Hex(pdfBytes)
+        let bytes = Int64(pdfBytes.count)
         let entry = BackupLibraryEntry(
-            fingerprintKey: "txt:\(sha):\(bytes)",
-            format: BookFormat.txt.rawValue,
+            fingerprintKey: "pdf:\(sha):\(bytes)",
+            format: BookFormat.pdf.rawValue,
             sha256: sha,
             byteCount: bytes,
-            originalExtension: "txt",
+            originalExtension: "pdf",
             title: nil,  // Older manifest with no title — pre-bug-#247 backups.
             author: nil,
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
             lastOpenedAt: nil,
-            blobPath: BlobPath.make(format: .txt, sha256: sha, byteCount: bytes)
+            blobPath: BlobPath.make(format: .pdf, sha256: sha, byteCount: bytes)
         )
-        await blobReader.setBlob(txtBytes, at: entry.blobPath)
+        await blobReader.setBlob(pdfBytes, at: entry.blobPath)
 
         let results = await materializer.materialize([entry]) { _ in }
         #expect(results.count == 1)
         #expect(results[0].isSuccess)
 
         let stored = try await persistence.findBook(byFingerprintKey: entry.fingerprintKey)
-        // Falls back to TXTMetadataExtractor's filename-derived title.
+        // Falls back to the metadata extractor's filename-derived title.
         // The book is still restored; just with the SHA-prefixed title.
         #expect(stored?.title.hasPrefix("restore_") == true)
     }
@@ -464,22 +434,22 @@ struct BookFileMaterializerTests {
     /// display. Treat empty/whitespace as nil for override purposes.
     @Test func materialize_whitespaceOnlyManifestTitle_doesNotOverride() async throws {
         let (materializer, blobReader, persistence, _, _) = try await Self.makeRig()
-        let txtBytes = "Hello.\n".data(using: .utf8)!
-        let sha = Self.sha256Hex(txtBytes)
-        let bytes = Int64(txtBytes.count)
+        let pdfBytes = Data("%PDF-1.4 Hello.\n".utf8)
+        let sha = Self.sha256Hex(pdfBytes)
+        let bytes = Int64(pdfBytes.count)
         let entry = BackupLibraryEntry(
-            fingerprintKey: "txt:\(sha):\(bytes)",
-            format: BookFormat.txt.rawValue,
+            fingerprintKey: "pdf:\(sha):\(bytes)",
+            format: BookFormat.pdf.rawValue,
             sha256: sha,
             byteCount: bytes,
-            originalExtension: "txt",
+            originalExtension: "pdf",
             title: "   \n\t  ",  // Pathological whitespace-only manifest title.
             author: nil,
             addedAt: Date(timeIntervalSince1970: 1_700_000_000),
             lastOpenedAt: nil,
-            blobPath: BlobPath.make(format: .txt, sha256: sha, byteCount: bytes)
+            blobPath: BlobPath.make(format: .pdf, sha256: sha, byteCount: bytes)
         )
-        await blobReader.setBlob(txtBytes, at: entry.blobPath)
+        await blobReader.setBlob(pdfBytes, at: entry.blobPath)
 
         let results = await materializer.materialize([entry]) { _ in }
         #expect(results.count == 1)

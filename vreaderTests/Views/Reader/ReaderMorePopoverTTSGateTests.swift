@@ -36,8 +36,8 @@ struct ReaderMorePopoverTTSGateTests {
     }
 
     @Test func readAloud_present_whenFormatHasTTS() {
-        // TXT, MD and EPUB advertise `.tts`, so the row stays.
-        for format in [BookFormat.txt, .md, .epub] {
+        // EPUB advertises `.tts`, so the row stays.
+        for format in [BookFormat.epub] {
             let caps = FormatCapabilities.capabilities(for: format)
             let rows = ReaderMoreMenuRow.visibleRows(for: caps)
             #expect(
@@ -101,12 +101,12 @@ struct ReaderMorePopoverTTSGateTests {
         #expect(withoutTTS == expected)
     }
 
-    @Test func dividerAfterRow_alwaysPresent_underTTSGate() {
-        // `ReaderMorePopover` inserts the hairline divider after
-        // `ReaderMoreMenuRow.dividerAfter`. That row must never be gated
-        // out, or the divider would silently vanish.
+    @Test func divider_followsReadAloud_andIsOmittedWhenGatedOut() {
+        // With no Read aloud row there is only one cluster, so no divider.
+        let withTTS = ReaderMoreMenuRow.visibleRows(for: [.tts])
+        #expect(ReaderMoreMenuRow.dividerAnchor(in: withTTS) == .readAloud)
         let withoutTTS = ReaderMoreMenuRow.visibleRows(for: [])
-        #expect(withoutTTS.contains(ReaderMoreMenuRow.dividerAfter))
+        #expect(ReaderMoreMenuRow.dividerAnchor(in: withoutTTS) == nil)
     }
 
     // MARK: - Popover wiring
@@ -118,8 +118,6 @@ struct ReaderMorePopoverTTSGateTests {
         ReaderMorePopover(
             theme: .paper,
             ttsPlaying: false,
-            autoTurnOn: false,
-            autoTurnInterval: 5,
             formatCapabilities: capabilities,
             topInset: 0,
             onClose: {}

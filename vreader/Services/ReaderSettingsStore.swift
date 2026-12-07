@@ -12,8 +12,6 @@ final class ReaderSettingsStore {
     static let useCustomBackgroundKey = "readerUseCustomBackground"
     static let backgroundOpacityKey = "readerBackgroundOpacity"
     static let epubLayoutKey = "readerEPUBLayout"
-    static let autoPageTurnKey = "readerAutoPageTurn"
-    static let autoPageTurnIntervalKey = "readerAutoPageTurnInterval"
     static let chineseConversionKey = "readerChineseConversion"
     static let showMarginPercentKey = "readerShowMarginPercent"
     static let showMarginClockKey = "readerShowMarginClock"
@@ -26,7 +24,7 @@ final class ReaderSettingsStore {
     static let allPersistedDefaultsKeys: [String] = [
         themeKey, epubTextBrightnessOffsetKey, typographyKey, useCustomBackgroundKey,
         backgroundOpacityKey,
-        epubLayoutKey, autoPageTurnKey, autoPageTurnIntervalKey,
+        epubLayoutKey,
         chineseConversionKey,
         showMarginPercentKey, showMarginClockKey,
     ]
@@ -56,26 +54,6 @@ final class ReaderSettingsStore {
     }
 
     var epubLayout: EPUBLayoutPreference { didSet { guard !suppressPersistence else { return }; defaults.set(epubLayout.rawValue, forKey: Self.epubLayoutKey) } }
-    /// Whether auto page turning is enabled (Issue 9).
-    var autoPageTurn: Bool { didSet { guard !suppressPersistence else { return }; defaults.set(autoPageTurn, forKey: Self.autoPageTurnKey) } }
-    /// Interval in seconds between auto page turns (Issue 9). Clamped to 1...60.
-    ///
-    /// Bug #222: this is a computed `get`/`set` over `_autoPageTurnInterval`,
-    /// NOT a stored property with a clamping `didSet`. Under the `@Observable`
-    /// macro a `didSet` that re-assigns its own property recurses unboundedly
-    /// (the macro rewrites the property into a computed accessor over a backing
-    /// store, so the `didSet`'s self-assignment re-enters the synthesized
-    /// setter) → stack overflow. The `get`/`set` form clamps in `set` with no
-    /// observer re-entry — same pattern as `backgroundOpacity` below.
-    var autoPageTurnInterval: TimeInterval {
-        get { _autoPageTurnInterval }
-        set {
-            _autoPageTurnInterval = max(1.0, min(60.0, newValue))
-            guard !suppressPersistence else { return }
-            defaults.set(_autoPageTurnInterval, forKey: Self.autoPageTurnIntervalKey)
-        }
-    }
-    private var _autoPageTurnInterval: TimeInterval
     /// Chinese Simplified/Traditional conversion direction (E04).
     var chineseConversion: ChineseConversionDirection {
         didSet { guard !suppressPersistence else { return }; defaults.set(chineseConversion.rawValue, forKey: Self.chineseConversionKey) }
@@ -125,14 +103,8 @@ final class ReaderSettingsStore {
         self.typography = Self.loadTypography(defaults)
         self.epubLayout = Self.loadEPUBLayout(defaults)
         self.chineseConversion = Self.loadChineseConversion(defaults)
-        self.autoPageTurn = defaults.bool(forKey: Self.autoPageTurnKey)
         self.showMarginPercent = defaults.object(forKey: Self.showMarginPercentKey) as? Bool ?? true
         self.showMarginClock = defaults.object(forKey: Self.showMarginClockKey) as? Bool ?? true
-        // Bug #222: assign the backing store directly (mirrors `_backgroundOpacity`
-        // below). `loadAutoPageTurnInterval` already clamps to 1...60, and
-        // `autoPageTurnInterval` is now a computed property — assigning it here
-        // would route through the clamping setter for no benefit.
-        self._autoPageTurnInterval = Self.loadAutoPageTurnInterval(defaults)
         self.useCustomBackground = defaults.bool(forKey: Self.useCustomBackgroundKey)
         self._backgroundOpacity = Self.loadBackgroundOpacity(defaults)
     }
@@ -159,10 +131,6 @@ final class ReaderSettingsStore {
     }
     private static func loadChineseConversion(_ defaults: UserDefaults) -> ChineseConversionDirection {
         ChineseConversionDirection(rawValue: defaults.string(forKey: chineseConversionKey) ?? "") ?? .none
-    }
-    private static func loadAutoPageTurnInterval(_ defaults: UserDefaults) -> TimeInterval {
-        let stored = defaults.double(forKey: autoPageTurnIntervalKey)
-        return stored > 0 ? max(1.0, min(60.0, stored)) : 5.0
     }
     private static func loadBackgroundOpacity(_ defaults: UserDefaults) -> Double {
         min(max((defaults.object(forKey: backgroundOpacityKey) as? Double) ?? 0.15, 0.0), 1.0)
@@ -194,10 +162,6 @@ final class ReaderSettingsStore {
         if epubLayout != newEPUBLayout { epubLayout = newEPUBLayout }
         let newChinese = Self.loadChineseConversion(defaults)
         if chineseConversion != newChinese { chineseConversion = newChinese }
-        let newAutoPage = defaults.bool(forKey: Self.autoPageTurnKey)
-        if autoPageTurn != newAutoPage { autoPageTurn = newAutoPage }
-        let newInterval = Self.loadAutoPageTurnInterval(defaults)
-        if autoPageTurnInterval != newInterval { autoPageTurnInterval = newInterval }
         let newUseCustomBg = defaults.bool(forKey: Self.useCustomBackgroundKey)
         if useCustomBackground != newUseCustomBg { useCustomBackground = newUseCustomBg }
         let newOpacity = Self.loadBackgroundOpacity(defaults)
@@ -230,7 +194,7 @@ final class ReaderSettingsStore {
     var uiFont: UIFont {
         ReaderTypography.body(for: typography.fontFamily, size: typography.fontSize)
     }
-    // Feature #60 WI-5/WI-11: TXT/MD reader colors come straight from
+    // Feature #60 WI-5/WI-11: reader colors come straight from
     // `ReaderThemeV2`'s token surface. WI-11 migrated `theme` itself to
     // `ReaderThemeV2`, so these accessors read its 5-token surface
     // (`backgroundColor` / `inkColor` / `subColor`) directly — no
@@ -240,83 +204,10 @@ final class ReaderSettingsStore {
     var uiSecondaryTextColor: UIColor { theme.subColor }
     /// Leading (point) for the *unified* font size — the anchor / preview
     /// metric. `ReaderSettingsPanel`'s live-preview `Text` reads this
-    /// unchanged (feature #70 keeps the public signature stable). Renderer
-    /// configs use the per-target `calibratedLineSpacingPoints(for:)` below.
+    /// unchanged (feature #70 keeps the public signature stable).
     var lineSpacingPoints: CGFloat { typography.fontSize * (typography.lineSpacing - 1.0) }
     /// CJK inter-character spacing for the *unified* font size — the anchor /
-    /// preview metric, read unchanged by `ReaderSettingsPanel`. Renderer
-    /// configs use the per-target `calibratedCJKLetterSpacing(for:)` below.
+    /// preview metric, read unchanged by `ReaderSettingsPanel`.
     var cjkLetterSpacing: CGFloat { typography.cjkSpacing ? typography.fontSize * 0.05 : 0 }
-
-    /// Feature #70: leading (point) derived from a target's *calibrated* base
-    /// glyph size, so a calibrated body glyph gets a base-matched leading.
-    /// `lineSpacing` is a multiplier, so leading is `calibratedSize * (m - 1)`.
-    /// For `.txt` the multiplier is `1.0`, so this is numerically identical to
-    /// `lineSpacingPoints` — TXT leading is behavior-preserving.
-    private func calibratedLineSpacingPoints(for target: CalibrationTarget) -> CGFloat {
-        let size = calibrator.calibratedSize(forUnified: typography.fontSize, target: target)
-        return size * (typography.lineSpacing - 1.0)
-    }
-
-    /// Feature #70: CJK inter-character spacing derived from a target's
-    /// *calibrated* base glyph size (5% of it), so it tracks the calibrated
-    /// glyph. `0` when CJK spacing is disabled.
-    private func calibratedCJKLetterSpacing(for target: CalibrationTarget) -> CGFloat {
-        guard typography.cjkSpacing else { return 0 }
-        return calibrator.calibratedSize(forUnified: typography.fontSize, target: target) * 0.05
-    }
-    #endif
-    #if canImport(UIKit)
-    var mdRenderConfig: MDRenderConfig {
-        // Feature #60 WI-5: thread the V2 token surface through the
-        // Markdown renderer so blockquotes and code-block backgrounds
-        // pick up per-theme colors instead of platform defaults.
-        // Feature #68: accentColor / chapterHeadingColor thread the V2
-        // accent + sub tokens through so the MD chapter-start drop-cap
-        // and leading-heading restyle follow the active theme.
-        // Feature #70: MD font size + leading route through the calibrator's
-        // `.md` target so MD renders at a size perceptually consistent with
-        // TXT (the anchor) at the same slider value.
-        MDRenderConfig(
-            fontSize: calibrator.calibratedSize(forUnified: typography.fontSize, target: .md),
-            lineSpacing: calibratedLineSpacingPoints(for: .md),
-            textColor: uiTextColor,
-            secondaryColor: theme.subColor,
-            codeBackgroundColor: theme.paperColor,
-            accentColor: theme.accentColor,
-            chapterHeadingColor: theme.subColor
-        )
-    }
-    var txtViewConfig: TXTViewConfig {
-        var c = TXTViewConfig()
-        // Feature #70: TXT font size + leading + CJK spacing route through the
-        // calibrator's `.txt` target. `.txt` is the calibration anchor
-        // (multiplier 1.0), so this re-anchors the system on the existing TXT
-        // appearance — behavior-preserving for TXT.
-        c.fontSize = calibrator.calibratedSize(forUnified: typography.fontSize, target: .txt)
-        c.lineSpacing = calibratedLineSpacingPoints(for: .txt)
-        c.textColor = uiTextColor; c.backgroundColor = uiBackgroundColor
-        c.letterSpacing = calibratedCJKLetterSpacing(for: .txt)
-        // Feature #68: thread the V2 accent + sub tokens through so the
-        // TXT chapter-start drop-cap (accent) and in-text heading restyle
-        // (sub) follow the active theme.
-        c.accentColor = theme.accentColor
-        c.chapterHeadingColor = theme.subColor
-        // Resolve the TXT bridge's `fontName` via `ReaderTypography` so the
-        // 5-case ReaderFontFamily (Feature #60 WI-1) is handled uniformly.
-        // `.system` → nil (TextKit picks the system font); everything else
-        // → the registry's resolved face. WI-5 will plumb the registry
-        // through the TXT bridge directly so the body face flows through
-        // instead of round-tripping through fontName-string.
-        switch typography.fontFamily {
-        case .system:
-            c.fontName = nil
-        case .literata, .serif, .monospace, .sourceSerif4, .inter:
-            c.fontName = ReaderTypography.body(
-                for: typography.fontFamily, size: typography.fontSize
-            ).fontName
-        }
-        return c
-    }
     #endif
 }

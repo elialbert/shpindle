@@ -8,8 +8,7 @@
 // - Empty or nil input returns nil (caller handles gracefully).
 // - Must run on main thread (UIKit requirement for HTML attributed string import).
 //
-// @coordinates-with: EPUBComplexityClassifier.swift, EPUBReaderContainerView.swift,
-//   UnifiedTextRendererViewModel.swift
+// @coordinates-with: EPUBComplexityClassifier.swift, EPUBReaderContainerView.swift
 
 #if canImport(UIKit)
 import UIKit

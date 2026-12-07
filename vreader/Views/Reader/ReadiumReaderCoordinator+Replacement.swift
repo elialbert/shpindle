@@ -1,8 +1,7 @@
 // Purpose: Feature #54 Phase D-1 — applies content-replacement rules to the
 // Readium EPUB navigator's rendered spines, CFI-safely.
 //
-// The native MD path applies `ReplacementTransform` to the source text before
-// parse (`MDFileLoader`). EPUB renders via Readium, so the equivalent injects
+// EPUB renders via Readium, so content replacement injects
 // `EPUBReplacementJS` into each spine's WebView, rewriting text-node values
 // only — the original resource HTML (which Readium's locators/CFI are computed
 // against) is untouched, so saved positions still resolve.

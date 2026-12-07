@@ -17,8 +17,8 @@
 // notification's `userInfo["selectionRequestToken"]` as a `UUID` so
 // a format with a non-UTF-16 anchor model (EPUB — WI-7c5b) can
 // resolve which cached selection the action belongs to. The posted
-// `object` stays a bare `TextSelectionInfo` so the existing TXT/MD
-// `ReaderNotificationModifier` consumers are unaffected.
+// `object` stays a bare `TextSelectionInfo` so existing consumers are
+// unaffected.
 //
 // **`.read` (Feature #78)**: the router dispatches `.readerReadAloudRequested`.
 // These tests assert the dispatch + posted notification.

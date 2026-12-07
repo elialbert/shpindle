@@ -68,8 +68,8 @@ enum SelectionPopoverActionRouter {
     /// under `"selectionRequestToken"` as a `UUID` — letting EPUB
     /// (WI-7c5b) resolve which cached selection an action belongs
     /// to. The posted `object` stays a bare `TextSelectionInfo` so
-    /// the TXT / MD `ReaderNotificationModifier` consumers are
-    /// unaffected. A tokenless payload (TXT / MD / chunked) attaches
+    /// `.onReceive` consumers are
+    /// unaffected. A tokenless payload attaches
     /// no token key.
     @discardableResult
     static func route(
