@@ -535,13 +535,13 @@ actor ShpindexInkSyncClient {
     }
 
     private func validateOKResponse(_ response: ShpindexHTTPResponse) throws {
-        if response.statusCode == 401 || response.statusCode == 403 {
+        if response.statusCode == 401 {
             throw ShpindexSyncError.unauthorized
         }
         guard (200..<300).contains(response.statusCode) else {
             let problem = try? JSONDecoder().decode(ShpindexProblemBody.self, from: response.body)
             let msg = problem?.detail ?? problem?.message ?? problem?.errorCode ?? "HTTP \(response.statusCode)"
-            throw ShpindexSyncError.httpError(statusCode: response.statusCode, message: msg)
+            throw response.failure(message: msg)
         }
     }
 

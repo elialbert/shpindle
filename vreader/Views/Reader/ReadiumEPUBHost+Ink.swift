@@ -185,8 +185,11 @@ extension ReadiumEPUBHost {
     /// Loads caller + teammate ink annotations and seeds publication position metadata
     /// (used only to attach position ranges onto actual rendered screen-page slices).
     func loadInkForOpenPublication(_ publication: ReadiumShared.Publication) async {
-        let persistence = PersistenceActor(modelContainer: modelContainer)
-        let session = inkSession ?? InkDrawingSession(store: persistence)
+        let persistence = sharedInkPersistence ?? PersistenceActor(modelContainer: modelContainer)
+        let coordinator = shpindexSync
+        let session = inkSession ?? InkDrawingSession(store: persistence) { [weak coordinator] in
+            coordinator?.localInkDidChange()
+        }
         inkSession = session
         do {
             try await session.loadAnnotations(

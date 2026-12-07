@@ -162,6 +162,8 @@ struct ReadiumEPUBHost: View {
 
     // MARK: - Task 0023: translucent highlighter ink state
 
+    @Environment(\.persistenceActor) var sharedInkPersistence
+    @Environment(\.shpindexSync) var shpindexSync
     @State var inkSession: InkDrawingSession?
     @State var inkRenderedPaginationByHref: [String: InkRenderedPageMetrics] = [:]
     @State var inkPublicationPositionsByHref: [String: [InkPublicationPosition]] = [:]
@@ -226,6 +228,11 @@ struct ReadiumEPUBHost: View {
         }
         .onChange(of: settingsStore.typography) { _, _ in
             invalidateRenderedInkPagination()
+        }
+        .task(id: shpindexSync?.inkRevision) {
+            if (shpindexSync?.inkRevision ?? 0) > 0 {
+                await reloadInkAnnotations()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
             Task { @MainActor in

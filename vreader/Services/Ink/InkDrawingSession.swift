@@ -67,6 +67,8 @@ final class InkDrawingSession {
     /// calls execute strictly in FIFO order without racing across `await`s.
     private var persistenceTail: Task<Void, Never>?
 
+    private var editRevision = 0
+    private let onLocalEdit: @MainActor () -> Void
     private let store: (any InkPersisting)?
 
     private enum PendingPersistenceOp: Sendable {
@@ -77,6 +79,7 @@ final class InkDrawingSession {
     private func enqueuePersistence(
         _ operation: @escaping @Sendable () async throws -> Void
     ) async throws {
+        editRevision += 1
         let previous = persistenceTail
         let task = Task<Void, Error> {
             await previous?.value
@@ -86,12 +89,14 @@ final class InkDrawingSession {
             _ = try? await task.value
         }
         try await task.value
+        onLocalEdit()
     }
 
     var canUndo: Bool { !undoStack.isEmpty }
 
-    init(store: (any InkPersisting)? = nil) {
+    init(store: (any InkPersisting)? = nil, onLocalEdit: @escaping @MainActor () -> Void = {}) {
         self.store = store
+        self.onLocalEdit = onLocalEdit
     }
 
     // MARK: - Load & Lifecycle
@@ -102,16 +107,26 @@ final class InkDrawingSession {
         fileSha256: String? = nil
     ) async throws {
         guard let store else { return }
-        ownAnnotations = try await store.fetchLiveInkAnnotations(
-            bookFingerprintKey: bookFingerprintKey,
-            bookId: bookId,
-            fileSha256: fileSha256
-        )
-        teammateAnnotations = try await store.fetchTeammateInkAnnotations(
-            bookFingerprintKey: bookFingerprintKey,
-            bookId: bookId,
-            fileSha256: fileSha256
-        )
+        repeat {
+            let revision = editRevision
+            await persistenceTail?.value
+            let own = try await store.fetchLiveInkAnnotations(
+                bookFingerprintKey: bookFingerprintKey,
+                bookId: bookId,
+                fileSha256: fileSha256
+            )
+            let teammate = try await store.fetchTeammateInkAnnotations(
+                bookFingerprintKey: bookFingerprintKey,
+                bookId: bookId,
+                fileSha256: fileSha256
+            )
+            if Task.isCancelled { return }
+            if revision == editRevision {
+                ownAnnotations = own
+                teammateAnnotations = teammate
+                return
+            }
+        } while !Task.isCancelled
     }
 
     func beginDrawModeSession() {

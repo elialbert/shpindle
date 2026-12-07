@@ -1,0 +1,356 @@
+import Foundation
+import Observation
+import OSLog
+import SwiftUI
+
+@MainActor
+@Observable
+final class ShpindexSyncCoordinator {
+    typealias Sync = @MainActor () async throws -> Void
+    typealias PrepareAccount = (String, Bool) async throws -> Bool
+    typealias Delay = @Sendable (Duration) async throws -> Void
+
+    private static let accountKey = "shpindex.account"
+    private static let devicesKey = "shpindex.devicesByAccount"
+    private static let reLoginKey = "shpindex.requiresSignIn"
+    private static let lastSyncKey = "shpindex.lastSync"
+    private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
+    static let reLoginMessage = "Signed out. Please sign in again."
+    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexAccount")
+
+    private(set) var account: ShpindexAccount?
+    private(set) var serverName: String?
+    private(set) var requiresSignIn: Bool
+    private(set) var lastSync: Date?
+    private(set) var lastError: String?
+    private(set) var isUpdatingAccount = false
+    private(set) var inkRevision = 0
+    private var pendingSignIn: (account: ShpindexAccount, token: String)?
+    var needsInkResetConfirmation: Bool { pendingSignIn != nil && !isUpdatingAccount }
+    var inkResetMessage: String {
+        guard let pendingSignIn else { return "" }
+        let previous = account?.displayName ?? defaults.string(forKey: Self.signedOutAccountNameKey)
+            ?? "the previous account"
+        return "Drawings already synced with \(previous) will be removed from this phone (they stay on that account). Drawings never synced will upload to \(pendingSignIn.account.username)."
+    }
+    var isSyncing: Bool { cycle != nil }
+
+    private let defaults: UserDefaults
+    private let tokens: any ShpindexTokenStoring
+    private let transport: any ShpindexHTTPTransport
+    private let makeSync: (URL, String) -> Sync
+    private let delay: Delay
+    private let prepareAccount: PrepareAccount
+    private let clock = ContinuousClock()
+    @ObservationIgnored private var sync: Sync?
+    private var cycle: Task<Void, Never>?
+    @ObservationIgnored private var editTimer: Task<Void, Never>?
+    @ObservationIgnored private var pending = false
+    @ObservationIgnored private var retryAfter: ContinuousClock.Instant?
+    @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var pendingManual = false
+    @ObservationIgnored private var consecutiveFailures = 0
+
+    convenience init(
+        store: PersistenceActor,
+        defaults: UserDefaults = .standard,
+        tokens: any ShpindexTokenStoring = ShpindexKeychain(),
+        transport: any ShpindexHTTPTransport = URLSessionShpindexTransport()
+    ) {
+        self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
+            let client = ShpindexInkSyncClient(
+                baseURL: url, bearerToken: token, transport: transport, store: store
+            )
+            return { _ = try await client.syncAll() }
+        }, prepareAccount: { key, reset in
+            try await store.prepareInkSyncAccount(key, reset: reset)
+        })
+    }
+
+    init(
+        defaults: UserDefaults = .standard,
+        tokens: any ShpindexTokenStoring,
+        transport: any ShpindexHTTPTransport,
+        makeSync: @escaping (URL, String) -> Sync,
+        prepareAccount: @escaping PrepareAccount = { _, _ in true },
+        delay: @escaping Delay = { try await Task.sleep(for: $0) }
+    ) {
+        self.defaults = defaults
+        self.tokens = tokens
+        self.transport = transport
+        self.makeSync = makeSync
+        self.delay = delay
+        self.prepareAccount = prepareAccount
+        requiresSignIn = defaults.bool(forKey: Self.reLoginKey)
+        lastSync = defaults.object(forKey: Self.lastSyncKey) as? Date
+
+        if let data = defaults.data(forKey: Self.accountKey) {
+            do {
+                let saved = try JSONDecoder().decode(ShpindexAccount.self, from: data)
+                account = saved
+                serverName = saved.serverName
+                if requiresSignIn { lastError = Self.reLoginMessage }
+            } catch {
+                lastError = "Unable to restore the saved sync account."
+            }
+        }
+    }
+
+    func signIn(server: String, username: String, password: String) async {
+        guard !isUpdatingAccount, pendingSignIn == nil, account == nil || requiresSignIn else { return }
+        isUpdatingAccount = true
+        lastError = nil
+        serverName = nil
+        defer { isUpdatingAccount = false }
+
+        do {
+            let url = try ShpindexAccountAPI.serverURL(server)
+            let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !username.isEmpty, !password.isEmpty else { throw ShpindexAccountError.missingCredentials }
+            let info: ShpindexServerInfo = try await api.decode(ShpindexAccountAPI.request("GET", url, "/v1/server"), server: url)
+            serverName = info.name
+            guard info.supportsSyncProtocol(1) else { throw ShpindexAccountError.incompatibleProtocol }
+
+            var devices = defaults.dictionary(forKey: Self.devicesKey) as? [String: String] ?? [:]
+            if let account { devices[account.tokenKey] = account.deviceID }
+            let credentials = try await api.login(server: url, username: username, password: password, devices: devices)
+            let saved = ShpindexAccount(
+                serverURL: url, serverName: info.name, userID: credentials.user.id.uuidString.lowercased(),
+                username: credentials.user.username, deviceID: credentials.deviceId.uuidString.lowercased()
+            )
+            do {
+                if try await prepareAccount(saved.tokenKey, false) {
+                    try activate(saved, token: credentials.token)
+                } else {
+                    pendingSignIn = (saved, credentials.token)
+                }
+            } catch {
+                await api.revokeTemporaryToken(credentials.token, server: url)
+                throw error
+            }
+        } catch {
+            lastError = ShpindexAccountError.message(for: error)
+        }
+    }
+
+    func confirmInkReset() async {
+        guard !isUpdatingAccount, let pendingSignIn else { return }
+        isUpdatingAccount = true
+        defer { isUpdatingAccount = false }
+        do {
+            guard try await prepareAccount(pendingSignIn.account.tokenKey, true) else { return }
+            try activate(pendingSignIn.account, token: pendingSignIn.token)
+            self.pendingSignIn = nil
+            inkRevision += 1
+        } catch {
+            self.pendingSignIn = nil
+            await api.revokeTemporaryToken(pendingSignIn.token, server: pendingSignIn.account.serverURL)
+            lastError = ShpindexAccountError.message(for: error)
+        }
+    }
+
+    func cancelInkReset() async {
+        guard !isUpdatingAccount, let pendingSignIn else { return }
+        isUpdatingAccount = true
+        defer { isUpdatingAccount = false }
+        self.pendingSignIn = nil
+        await api.revokeTemporaryToken(pendingSignIn.token, server: pendingSignIn.account.serverURL)
+    }
+
+    private func activate(_ saved: ShpindexAccount, token: String) throws {
+        let metadata = try JSONEncoder().encode(saved)
+        try tokens.save(token, for: saved.tokenKey)
+        defaults.set(metadata, forKey: Self.accountKey)
+        defaults.removeObject(forKey: Self.signedOutAccountNameKey)
+        var devices = defaults.dictionary(forKey: Self.devicesKey) as? [String: String] ?? [:]
+        devices[saved.tokenKey] = saved.deviceID
+        defaults.set(devices, forKey: Self.devicesKey)
+        defaults.removeObject(forKey: Self.reLoginKey)
+        if account?.tokenKey != saved.tokenKey {
+            lastSync = nil
+            defaults.removeObject(forKey: Self.lastSyncKey)
+        }
+        account = saved
+        requiresSignIn = false
+        lastError = nil
+        retryAfter = nil
+        consecutiveFailures = 0
+        sync = makeSync(saved.serverURL, token)
+    }
+
+    func signOut() async {
+        guard !isUpdatingAccount, let account else { return }
+        isUpdatingAccount = true
+        defer { isUpdatingAccount = false }
+        lastError = nil
+        sync = nil
+        pending = false
+        editTimer?.cancel()
+        cycle?.cancel()
+        await cycle?.value
+
+        do {
+            if let token = try tokens.token(for: account.tokenKey) {
+                try await api.logout(server: account.serverURL, token: token)
+            }
+        } catch {
+            lastError = ShpindexAccountError.message(for: error)
+        }
+        do {
+            try tokens.delete(for: account.tokenKey)
+            defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
+            self.account = nil
+            requiresSignIn = false
+            serverName = nil
+            lastSync = nil
+            defaults.removeObject(forKey: Self.accountKey)
+            defaults.removeObject(forKey: Self.reLoginKey)
+            defaults.removeObject(forKey: Self.lastSyncKey)
+        } catch {
+            requiresSignIn = true
+            defaults.set(true, forKey: Self.reLoginKey)
+            lastError = ShpindexAccountError.keychain.userMessage
+        }
+    }
+
+    @discardableResult
+    func requestSync(manual: Bool = false) -> Task<Void, Never>? {
+        guard !isUpdatingAccount, pendingSignIn == nil, !requiresSignIn, let account else { return nil }
+        if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
+            if manual { lastError = ShpindexAccountError.serverRetryPending.userMessage }
+            return nil
+        }
+        if !manual, let retryAfter, clock.now < retryAfter { return nil }
+        if sync == nil {
+            do {
+                guard let token = try tokens.token(for: account.tokenKey) else {
+                    markUnauthorized()
+                    return nil
+                }
+                sync = makeSync(account.serverURL, token)
+            } catch {
+                lastError = ShpindexAccountError.message(for: error)
+                return nil
+            }
+        }
+        if let cycle {
+            pending = true
+            pendingManual = pendingManual || manual
+            return cycle
+        }
+        let task = Task { await runCycles(for: account) }
+        cycle = task
+        return task
+    }
+
+    @discardableResult
+    func localInkDidChange() -> Task<Void, Never>? {
+        guard account != nil, !requiresSignIn, !isUpdatingAccount else { return nil }
+        editTimer?.cancel()
+        let task = Task { [weak self, delay] in
+            do {
+                try await delay(.seconds(3))
+                try Task.checkCancellation()
+                await self?.requestSync()?.value
+            } catch is CancellationError {
+                return
+            } catch {
+                Self.logger.error("Ink sync debounce failed")
+            }
+        }
+        editTimer = task
+        return task
+    }
+
+    private func runCycles(for account: ShpindexAccount) async {
+        defer {
+            cycle = nil
+            pending = false
+            pendingManual = false
+        }
+        do {
+            guard try await prepareAccount(account.tokenKey, false) else {
+                guard !Task.isCancelled else { return }
+                markUnauthorized()
+                lastError = "Sign in again to review the ink sync reset."
+                return
+            }
+        } catch {
+            lastError = ShpindexAccountError.message(for: error)
+            return
+        }
+        repeat {
+            pending = false
+            pendingManual = false
+            guard let sync, !Task.isCancelled else { return }
+            do {
+                try await sync()
+                guard !Task.isCancelled else { return }
+                lastSync = Date()
+                defaults.set(lastSync, forKey: Self.lastSyncKey)
+                lastError = nil
+                retryAfter = nil
+                consecutiveFailures = 0
+                inkRevision += 1
+            } catch {
+                // A cycle may have applied pull pages before a later request fails.
+                inkRevision += 1
+                guard !Task.isCancelled else { return }
+                if (error as? ShpindexSyncError) == .unauthorized {
+                    markUnauthorized()
+                } else if recordServerRetry(error, server: account.serverURL) {
+                    lastError = ShpindexAccountError.message(for: error)
+                } else {
+                    lastError = ShpindexAccountError.message(for: error)
+                    consecutiveFailures = min(consecutiveFailures + 1, 6)
+                    retryAfter = clock.now.advanced(by: .seconds(5 * (1 << consecutiveFailures)))
+                    if pendingManual { continue }
+                }
+                return
+            }
+        } while pending
+    }
+
+    private func markUnauthorized() {
+        sync = nil
+        editTimer?.cancel()
+        requiresSignIn = true
+        defaults.set(true, forKey: Self.reLoginKey)
+        lastError = Self.reLoginMessage
+        if let account {
+            do {
+                try tokens.delete(for: account.tokenKey)
+            } catch {
+                Self.logger.error("Could not delete the invalid sync token from Keychain")
+            }
+        }
+    }
+
+    private var api: ShpindexAccountAPI {
+        ShpindexAccountAPI { request, server in try await self.send(request, server: server) }
+    }
+
+    @discardableResult
+    private func recordServerRetry(_ error: Error, server: URL) -> Bool {
+        guard case .retryAfter(_, let delay) = error as? ShpindexSyncError else { return false }
+        serverRetryAfter[server] = clock.now.advanced(by: delay)
+        return true
+    }
+
+    private func send(_ request: ShpindexHTTPRequest, server: URL) async throws -> Data {
+        if let deadline = serverRetryAfter[server], clock.now < deadline {
+            throw ShpindexAccountError.serverRetryPending
+        }
+        let response = try await transport.send(request)
+        guard (200..<300).contains(response.statusCode) else {
+            let error = response.failure(message: "")
+            recordServerRetry(error, server: server)
+            throw error
+        }
+        return response.body
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var shpindexSync: ShpindexSyncCoordinator?
+}
