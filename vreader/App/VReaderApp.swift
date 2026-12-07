@@ -260,16 +260,6 @@ struct VReaderApp: App {
             }
             #endif
 
-            #if DEBUG
-            let syncMonitor: SyncStatusMonitor? = config.enableSync ? {
-                let monitor = SyncStatusMonitor()
-                monitor.update(status: .idle)
-                return monitor
-            }() : nil
-            #else
-            let syncMonitor: SyncStatusMonitor? = nil
-            #endif
-
             let persistence = PersistenceActor(modelContainer: container)
             let booksDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("ImportedBooks", isDirectory: true)
@@ -285,10 +275,7 @@ struct VReaderApp: App {
             )
             let shpindex = ShpindexSyncCoordinator(store: persistence)
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
-            self.contentView = ContentView(
-                viewModel: libraryViewModel,
-                syncMonitor: syncMonitor
-            )
+            self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
             _shpindexSync = State(initialValue: shpindex)
             self.bookImporterRef = importer
@@ -542,7 +529,6 @@ struct TestLaunchConfig: Sendable {
     let defaultEPUBLayout: EPUBLayoutPreference?
     let colorSchemeOverride: ColorScheme?
     let dynamicTypeOverride: DynamicTypeSize?
-    let enableSync: Bool
     let reduceMotion: Bool
     /// `--tts-test-mode` — feature #45 WI-4e. Swap `AVSpeechSynthesizer`
     /// for `XCUITestMockSpeechSynthesizer` at `TTSService` construction
@@ -605,7 +591,6 @@ struct TestLaunchConfig: Sendable {
             defaultEPUBLayout: defaultEPUBLayout,
             colorSchemeOverride: colorScheme,
             dynamicTypeOverride: dynamicType,
-            enableSync: args.contains("--enable-sync"),
             reduceMotion: args.contains("--reduce-motion"),
             ttsTestMode: args.contains("--tts-test-mode")
         )
@@ -630,7 +615,6 @@ struct TestLaunchConfig: Sendable {
         defaultEPUBLayout: nil,
         colorSchemeOverride: nil,
         dynamicTypeOverride: nil,
-        enableSync: false,
         reduceMotion: false,
         ttsTestMode: false
     )

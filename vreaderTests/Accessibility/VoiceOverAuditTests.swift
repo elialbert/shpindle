@@ -59,22 +59,6 @@ struct VoiceOverAuditTests {
         }
     }
 
-    // MARK: - File availability uses full words
-
-    @Test func fileAvailabilityNeverUsesIconNames() {
-        let states: [FileAvailability] = [
-            .metadataOnly, .queuedDownload, .downloading,
-            .available, .failed, .stale
-        ]
-        for state in states {
-            let result = AccessibilityFormatters.accessibleFileAvailability(state: state)
-            // Should not contain SF Symbol names or technical terms
-            #expect(!result.contains("icloud"))
-            #expect(!result.contains("arrow"))
-            #expect(!result.contains("exclamationmark"))
-        }
-    }
-
     // MARK: - Book description is well-formed
 
     @Test func bookDescriptionPartsAreSeparatedByCommas() {
@@ -98,18 +82,6 @@ struct VoiceOverAuditTests {
         #expect(!result.contains("by"))
     }
 
-    // MARK: - Sync status is human-readable
-
-    @Test func syncStatusNeverContainsTechnicalDetails() {
-        let statuses: [SyncStatus] = [
-            .disabled, .idle, .syncing, .error("raw technical detail"), .offline
-        ]
-        for status in statuses {
-            let result = AccessibilityFormatters.accessibleSyncStatus(status)
-            #expect(!result.contains("raw technical detail"))
-        }
-    }
-
     // MARK: - Error messages are user-safe
 
     @Test func errorMessagesNeverContainFilePaths() {
@@ -128,8 +100,8 @@ struct VoiceOverAuditTests {
 
     @Test func errorMessagesNeverContainStackTraces() {
         let errors: [Error] = [
-            SyncError.unknown("at line 42 in /src/handler.swift"),
-            SyncError.unknown("Thread 1: signal SIGABRT"),
+            SearchIndexError.queryFailed("at line 42 in /src/handler.swift"),
+            SearchIndexError.indexFailed("Thread 1: signal SIGABRT"),
         ]
         for error in errors {
             let msg = ErrorMessageAuditor.sanitize(error)

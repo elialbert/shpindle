@@ -8,7 +8,7 @@
 //   in the helper. The VM passes the locator to close/onBackground/recordProgress.
 // - Owns the shared state: flushTask, segmentStartDate, accumulatedActiveSeconds,
 //   sessionTimeDisplay.
-// - Adding a new lifecycle hook (e.g., iCloud sync on close) touches this file only.
+// - Adding a new lifecycle hook (e.g., an upload on close) touches this file only.
 //
 // @coordinates-with: TXTReaderViewModel.swift, MDReaderViewModel.swift,
 //   EPUBReaderViewModel.swift, PDFReaderViewModel.swift,

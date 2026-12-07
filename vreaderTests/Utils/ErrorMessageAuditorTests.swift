@@ -86,33 +86,6 @@ struct ErrorMessageAuditorTests {
         #expect(msg.contains("secure storage"))
     }
 
-    // MARK: - SyncError
-
-    @Test func syncDisabled() {
-        let msg = ErrorMessageAuditor.sanitize(SyncError.syncDisabled)
-        #expect(msg.contains("sync") || msg.contains("Sync"))
-    }
-
-    @Test func syncNetworkUnavailable() {
-        let msg = ErrorMessageAuditor.sanitize(SyncError.networkUnavailable)
-        #expect(msg.contains("network") || msg.contains("connection") || msg.contains("offline"))
-    }
-
-    @Test func syncQuotaExceeded() {
-        let msg = ErrorMessageAuditor.sanitize(SyncError.quotaExceeded)
-        #expect(msg.contains("storage") || msg.contains("quota"))
-    }
-
-    @Test func syncAuthFailed() {
-        let msg = ErrorMessageAuditor.sanitize(SyncError.authenticationFailed)
-        #expect(msg.contains("sign in") || msg.contains("authentication"))
-    }
-
-    @Test func syncUnknown() {
-        let msg = ErrorMessageAuditor.sanitize(SyncError.unknown("raw.internal.detail"))
-        #expect(!msg.contains("raw.internal.detail"))
-    }
-
     // MARK: - SearchIndexError
 
     @Test func searchDatabaseOpenFailed() {

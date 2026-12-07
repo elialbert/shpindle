@@ -7,8 +7,7 @@
 // - Does not duplicate display logic — only adds accessible alternatives.
 // - All methods are pure functions with no side effects.
 //
-// @coordinates-with: ReadingTimeFormatter.swift, BookCardView.swift, BookRowView.swift,
-//   FileAvailabilityBadge.swift, SyncStatusView.swift
+// @coordinates-with: ReadingTimeFormatter.swift, BookCardView.swift, BookRowView.swift
 
 import Foundation
 
@@ -121,32 +120,5 @@ enum AccessibilityFormatters {
     /// Returns an accessible page indicator (e.g., "Page 5 of 20").
     static func accessiblePageIndicator(current: Int, total: Int) -> String {
         "Page \(current) of \(total)"
-    }
-
-    // MARK: - File Availability
-
-    /// Returns a VoiceOver-friendly description of file download state.
-    static func accessibleFileAvailability(state: FileAvailability) -> String {
-        switch state {
-        case .metadataOnly: return "Available for download"
-        case .queuedDownload: return "Download queued"
-        case .downloading: return "Downloading"
-        case .available: return "Downloaded"
-        case .failed: return "Download failed"
-        case .stale: return "Update available"
-        }
-    }
-
-    // MARK: - Sync Status
-
-    /// Returns a VoiceOver-friendly description of sync state.
-    static func accessibleSyncStatus(_ status: SyncStatus) -> String {
-        switch status {
-        case .disabled: return "Sync disabled"
-        case .idle: return "Synced"
-        case .syncing: return "Syncing in progress"
-        case .error: return "Sync error"
-        case .offline: return "Offline"
-        }
     }
 }

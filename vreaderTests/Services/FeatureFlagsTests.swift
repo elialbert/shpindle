@@ -10,22 +10,12 @@ struct FeatureFlagsTests {
 
     // MARK: - Default Values in Prod
 
-    @Test func syncDefaultOffInProd() {
-        let flags = FeatureFlags(environment: .prod)
-        #expect(flags.isEnabled(.sync) == false)
-    }
-
     @Test func searchIndexingVerboseLogsDefaultOffInProd() {
         let flags = FeatureFlags(environment: .prod)
         #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
     }
 
     // MARK: - Default Values in Dev
-
-    @Test func syncDefaultOffInDev() {
-        let flags = FeatureFlags(environment: .dev)
-        #expect(flags.isEnabled(.sync) == false)
-    }
 
     @Test func searchIndexingVerboseLogsDefaultOnInDev() {
         let flags = FeatureFlags(environment: .dev)
@@ -41,12 +31,6 @@ struct FeatureFlagsTests {
 
     // MARK: - Runtime Overrides
 
-    @Test func overrideSyncOn() {
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .sync)
-        #expect(flags.isEnabled(.sync) == true)
-    }
-
     @Test func overrideSearchIndexingVerboseLogsOff() {
         let flags = FeatureFlags(environment: .dev)
         flags.setOverride(false, for: .searchIndexingVerboseLogs)
@@ -55,44 +39,32 @@ struct FeatureFlagsTests {
 
     @Test func removeOverrideRestoresDefault() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .sync)
-        #expect(flags.isEnabled(.sync) == true)
-        flags.removeOverride(for: .sync)
-        #expect(flags.isEnabled(.sync) == false)
+        flags.setOverride(true, for: .searchIndexingVerboseLogs)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == true)
+        flags.removeOverride(for: .searchIndexingVerboseLogs)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
     }
 
     @Test func removeOverrideForNonexistentKey() {
         // Should not crash
         let flags = FeatureFlags(environment: .prod)
-        flags.removeOverride(for: .sync)
-        #expect(flags.isEnabled(.sync) == false)
+        flags.removeOverride(for: .searchIndexingVerboseLogs)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
     }
 
     @Test func clearAllOverrides() {
         let flags = FeatureFlags(environment: .prod)
         flags.setOverride(true, for: .searchIndexingVerboseLogs)
-        flags.setOverride(true, for: .sync)
         flags.clearAllOverrides()
         #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
-        #expect(flags.isEnabled(.sync) == false)
-    }
-
-    // MARK: - Multiple Overrides
-
-    @Test func multipleOverridesIndependent() {
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .searchIndexingVerboseLogs)
-        flags.setOverride(false, for: .sync)
-        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == true)
-        #expect(flags.isEnabled(.sync) == false)
     }
 
     @Test func overrideCanBeToggled() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .sync)
-        #expect(flags.isEnabled(.sync) == true)
-        flags.setOverride(false, for: .sync)
-        #expect(flags.isEnabled(.sync) == false)
+        flags.setOverride(true, for: .searchIndexingVerboseLogs)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == true)
+        flags.setOverride(false, for: .searchIndexingVerboseLogs)
+        #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
     }
 
     // MARK: - Sendable
@@ -105,9 +77,7 @@ struct FeatureFlagsTests {
     // MARK: - Flag Enum
 
     @Test func flagKeysAreExhaustive() {
-        #expect(FeatureFlagKey.allCases.count == 2)
-        #expect(FeatureFlagKey.allCases.contains(.sync))
-        #expect(FeatureFlagKey.allCases.contains(.searchIndexingVerboseLogs))
+        #expect(FeatureFlagKey.allCases == [.searchIndexingVerboseLogs])
     }
 
     // MARK: - Shared Singleton (Issue 1)
@@ -118,10 +88,10 @@ struct FeatureFlagsTests {
         FeatureFlags.shared.clearAllOverrides()
 
         // Set override on shared
-        FeatureFlags.shared.setOverride(true, for: .sync)
+        FeatureFlags.shared.setOverride(true, for: .searchIndexingVerboseLogs)
 
         // Read from the same shared — should see the change
-        #expect(FeatureFlags.shared.isEnabled(.sync) == true)
+        #expect(FeatureFlags.shared.isEnabled(.searchIndexingVerboseLogs) == true)
 
         // Clean up
         FeatureFlags.shared.clearAllOverrides()
@@ -129,7 +99,6 @@ struct FeatureFlagsTests {
 
     @Test func defaultValuesPreserved() {
         let flags = FeatureFlags(environment: .prod)
-        #expect(flags.isEnabled(.sync) == false)
         #expect(flags.isEnabled(.searchIndexingVerboseLogs) == false)
 
         let devFlags = FeatureFlags(environment: .dev)
@@ -141,10 +110,10 @@ struct FeatureFlagsTests {
         let defaults = UserDefaults(suiteName: suiteName)!
 
         let flags = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        flags.setOverride(true, for: .sync)
+        flags.setOverride(true, for: .searchIndexingVerboseLogs)
 
-        // sync flag should NOT be persisted to UserDefaults
-        #expect(defaults.object(forKey: "com.vreader.featureFlags.sync") == nil)
+        // A non-persisted flag must NOT be written to UserDefaults
+        #expect(defaults.object(forKey: "com.vreader.featureFlags.searchIndexingVerboseLogs") == nil)
 
         // Clean up
         defaults.removePersistentDomain(forName: suiteName)
@@ -154,8 +123,7 @@ struct FeatureFlagsTests {
 
     @Test func convenienceAccessorsMatchIsEnabled() {
         let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .sync)
-        #expect(flags.sync == flags.isEnabled(.sync))
+        flags.setOverride(true, for: .searchIndexingVerboseLogs)
         #expect(flags.searchIndexingVerboseLogs == flags.isEnabled(.searchIndexingVerboseLogs))
     }
 }
