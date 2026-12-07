@@ -26,12 +26,8 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     var lastReadAt: Date?
     let averagePagesPerHour: Double?
     let averageWordsPerMinute: Double?
-    /// File-presence state (feature #47). Drives row UI: cloud icon for
-    /// `.remoteOnly`, spinner for `.downloading`, retry CTA for `.failed`.
+    /// File-presence state. Anything but `.local` shows as missing its file.
     let fileState: BookFileState
-    /// Server-side blob path on the WebDAV backup (feature #47). Nil for
-    /// books that have never been backed up.
-    let blobPath: String?
     /// Names of `BookCollection`s this book belongs to (feature #34).
     /// Drives library filter (`LibraryFilter.collection(name).matches(_:)`)
     /// when the user selects a collection in the sidebar. Bug #155.
@@ -50,7 +46,7 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     let totalPageCount: Int?
 
     /// Explicit memberwise init with feature-#47 + bug-#155 defaults so
-    /// existing call sites that pre-date `fileState`/`blobPath`/`collectionNames`
+    /// existing call sites that pre-date `fileState`/`collectionNames`
     /// continue to compile; new call sites pass the persisted values through.
     /// `progressFraction` and `totalPageCount` default to `nil` for the
     /// same back-compat reason.
@@ -69,7 +65,6 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
         averagePagesPerHour: Double?,
         averageWordsPerMinute: Double?,
         fileState: BookFileState = .local,
-        blobPath: String? = nil,
         collectionNames: [String] = [],
         progressFraction: Double? = nil,
         totalPageCount: Int? = nil
@@ -88,7 +83,6 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
         self.averagePagesPerHour = averagePagesPerHour
         self.averageWordsPerMinute = averageWordsPerMinute
         self.fileState = fileState
-        self.blobPath = blobPath
         self.collectionNames = collectionNames
         self.progressFraction = progressFraction
         self.totalPageCount = totalPageCount
@@ -132,16 +126,9 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     /// and the reader-open gate.
     var isReadable: Bool { fileState == .local }
 
-    /// True when tapping the row should kick off a lazy download.
-    /// `.remoteOnly` and `.failed` qualify; `.downloading` does not
-    /// (already in flight); `.missingRemote` does not (server lost
-    /// the blob — needs re-upload, not re-download).
-    var needsDownload: Bool { fileState.canDownload }
 
     /// True when the Share menu should be visible. Omitted for any
-    /// non-`.local` row — sharing a remote-only book has no bytes to
-    /// share, and sharing a downloading row would block on the
-    /// transfer with no useful UX.
+    /// non-`.local` row — there are no bytes to share.
     var canShare: Bool { isReadable }
 
     // MARK: - Computed Display Properties

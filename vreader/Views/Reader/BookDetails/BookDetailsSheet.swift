@@ -9,7 +9,7 @@
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-book-details.jsx`
 // (`DetailsStacked`). Out of scope (plan §2):
 //  - the "split" (cover-left) layout — a Tweak, not the canonical surface;
-//  - the "remoteOnly" state — the reader only opens local readable books;
+//  - the "missing file" state — the reader only opens local readable books;
 //  - the "missing cover" dashed placeholder — `BookCoverArtView` always
 //    renders a generative typographic fallback, so a coverless state is
 //    unreachable here. `hasCover` only switches the cover action's label.

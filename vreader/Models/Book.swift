@@ -50,8 +50,7 @@ final class Book {
     var detectedEncoding: String?
 
     /// Original file extension at import time (e.g. "mobi", "prc", "azw" for AZW3-canonical books).
-    /// Nil for legacy rows imported before SchemaV5; the backup projection coalesces nil into
-    /// the canonical extension. New imports always populate this from the source URL.
+    /// Nil for legacy rows imported before SchemaV5. New imports always populate this from the source URL.
     var originalExtension: String?
 
     /// Cross-platform CANONICAL identity for converted-Kindle books (SchemaV10,
@@ -71,10 +70,8 @@ final class Book {
     /// Use `BookFileState(rawValue:)` to typecheck at the API surface.
     var fileState: String = BookFileState.local.rawValue
 
-    /// Server-relative path of the WebDAV blob for this book, or nil if the
-    /// row never went through a backup that produced a blob path.
-    /// Format mirrors `BlobPath.make(...)` from feature #46:
-    /// `VReader/books/<format>/<sha256>_<byteCount>.<ext>`.
+    /// Unused: path of the file on the removed backup server. Kept until the
+    /// schema cleanup (task 0034).
     var blobPath: String?
 
     // MARK: - Import Provenance

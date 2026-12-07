@@ -1,10 +1,10 @@
 // Purpose: Table of contents extraction for all supported formats.
 // EPUB: from spine items (titles). PDF: from outline tree. MD: ATX headings.
-// TXT: auto-detected via Legado-ported chapter regex rules.
+// TXT: auto-detected via built-in chapter regex rules.
 //
 // Key decisions:
 // - TOCEntry is a flat list with level for nesting (not a recursive tree).
-// - TXT auto-detects chapter patterns (25 Legado rules, 8 enabled by default).
+// - TXT auto-detects chapter patterns (25 built-in rules, 8 enabled by default).
 // - MD extracts ATX headings (# through ######), skipping fenced code blocks.
 // - PDF traversal walks PDFOutline recursively.
 // - Protocol-based for testability.

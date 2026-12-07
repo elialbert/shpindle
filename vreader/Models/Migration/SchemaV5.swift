@@ -1,5 +1,5 @@
 // Purpose: Schema version 5 — adds Book.originalExtension to support feature #46
-// (WebDAV materializing restore). Optional String field defaults to nil for legacy
+// (remote backup restore, since removed). Optional String field defaults to nil for legacy
 // rows; lightweight migration applies automatically because the field is additive.
 //
 // @coordinates-with: SchemaV4.swift, Book.swift,

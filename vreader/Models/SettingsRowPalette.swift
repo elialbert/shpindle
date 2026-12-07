@@ -59,23 +59,6 @@ struct SettingsRowSpec: Equatable, Sendable {
 /// Pure namespace — static members only, no instances.
 enum SettingsRowPalette {
 
-    // MARK: - Cloud & Sync group
-
-    /// WebDAV backup — the design's `Icons.Cloud` glyph, `#3a8ac8`.
-    static let webDAVBackup = SettingsRowSpec(
-        paletteKey: "webDAVBackup",
-        symbolName: "cloud",
-        background: RGBComponents(r: 0x3a, g: 0x8a, b: 0xc8)
-    )
-
-    /// Book sources — the design's `Icons.Library` stack-of-books
-    /// glyph, `#3a6a5a`.
-    static let bookSources = SettingsRowSpec(
-        paletteKey: "bookSources",
-        symbolName: "books.vertical",
-        background: RGBComponents(r: 0x3a, g: 0x6a, b: 0x5a)
-    )
-
     // MARK: - Reading group
 
     /// Replacement rules — the design's `Icons.Note` glyph, `#a8804a`.

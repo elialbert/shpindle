@@ -1,16 +1,6 @@
-// Purpose: SwiftData model for a web content source with configurable extraction rules.
-// Compatible with Legado's BookSource JSON format for import/export.
-//
-// Key decisions:
-// - sourceURL is the unique key (@Attribute(.unique)), matching Legado's bookSourceUrl PK.
-// - Rules are stored as Data? (JSON blobs) with computed properties for typed access,
-//   following the same safe pattern as Highlight.anchorData. This avoids SwiftData
-//   Codable enum decode crashes on schema evolution.
-// - sourceType uses Int (0=text, 1=audio, 2=image, 3=file) matching Legado convention.
-// - No built-in sources — all user-imported.
-//
-// @coordinates-with: BookSourceRules.swift, BookSourceListView.swift,
-//   BookSourceEditorView.swift, LegadoImporter.swift, LegadoBookSourceDTO.swift
+// Purpose: Unused SwiftData entity left over from the removed web-novel sources.
+// It stays registered so existing stores keep opening; task 0034 drops it with
+// the rest of the schema cleanup.
 
 import Foundation
 import SwiftData
@@ -72,28 +62,6 @@ final class BookSource {
     /// User-defined ordering position.
     var customOrder: Int
 
-    // MARK: - Computed Rule Accessors
-
-    /// Decoded search rule. Returns nil when data is missing, empty, or corrupted.
-    @Transient var ruleSearch: BSSearchRule? {
-        decodeRule(ruleSearchData)
-    }
-
-    /// Decoded book info rule. Returns nil when data is missing, empty, or corrupted.
-    @Transient var ruleBookInfo: BSBookInfoRule? {
-        decodeRule(ruleBookInfoData)
-    }
-
-    /// Decoded TOC rule. Returns nil when data is missing, empty, or corrupted.
-    @Transient var ruleToc: BSTocRule? {
-        decodeRule(ruleTocData)
-    }
-
-    /// Decoded content rule. Returns nil when data is missing, empty, or corrupted.
-    @Transient var ruleContent: BSContentRule? {
-        decodeRule(ruleContentData)
-    }
-
     // MARK: - Init
 
     init(
@@ -114,46 +82,5 @@ final class BookSource {
         self.searchURL = searchURL
         self.header = header
         self.customOrder = customOrder
-    }
-
-    // MARK: - Rule Update Methods
-
-    /// Updates the search rule. Encodes to JSON bytes for safe SwiftData storage.
-    func updateSearchRule(_ rule: BSSearchRule?) {
-        ruleSearchData = encodeRule(rule)
-    }
-
-    /// Updates the book info rule.
-    func updateBookInfoRule(_ rule: BSBookInfoRule?) {
-        ruleBookInfoData = encodeRule(rule)
-    }
-
-    /// Updates the TOC rule.
-    func updateTocRule(_ rule: BSTocRule?) {
-        ruleTocData = encodeRule(rule)
-    }
-
-    /// Updates the content rule.
-    func updateContentRule(_ rule: BSContentRule?) {
-        ruleContentData = encodeRule(rule)
-    }
-
-    // MARK: - Validation
-
-    /// Validates that a source URL is non-empty and non-whitespace.
-    static func validateSourceURL(_ url: String) -> Bool {
-        !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    // MARK: - Private Helpers
-
-    private func decodeRule<T: Decodable>(_ data: Data?) -> T? {
-        guard let data, !data.isEmpty else { return nil }
-        return try? JSONDecoder().decode(T.self, from: data)
-    }
-
-    private func encodeRule<T: Encodable>(_ rule: T?) -> Data? {
-        guard let rule else { return nil }
-        return try? JSONEncoder().encode(rule)
     }
 }

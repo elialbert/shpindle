@@ -49,7 +49,7 @@ enum ZIPError: Error, Sendable {
 /// Reads entries from a ZIP archive file.
 /// PERF: Uses memory-mapped Data for the central directory parse, then
 /// FileHandle for on-demand entry extraction. Does NOT load the entire
-/// archive into heap memory (Legado-inspired lazy access pattern).
+/// archive into heap memory.
 actor ZIPReader {
     private let fileURL: URL
     private let data: Data  // memory-mapped, not heap-copied

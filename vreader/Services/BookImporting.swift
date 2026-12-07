@@ -13,13 +13,9 @@ protocol BookImporting: Sendable {
     ///   - fileURL: URL to the file to import.
     ///   - source: How the file was provided (Files app, share sheet, etc.).
     ///   - titleOverride: Optional title that takes priority over the
-    ///     extractor's filename-derived title. Used by the WebDAV restore
-    ///     path (bug #247) to thread `BackupLibraryEntry.title` through
-    ///     so restored TXT/MD/PDF books keep their original names instead
-    ///     of the SHA-prefixed `restore_<sha>` temp filename. Whitespace-
-    ///     trimmed before use; an empty/whitespace-only string is treated
-    ///     as nil so callers can pass through the manifest value without
-    ///     guard-clauses.
+    ///     extractor's filename-derived title (Shpindex downloads pass the
+    ///     catalog title). Whitespace-trimmed before use; an empty or
+    ///     whitespace-only string is treated as nil.
     /// - Returns: The import result with book identity and metadata.
     /// - Throws: `ImportError` for all failure modes.
     func importFile(
@@ -30,10 +26,7 @@ protocol BookImporting: Sendable {
 }
 
 extension BookImporting {
-    /// Convenience overload preserving the historical two-argument
-    /// signature. Production paths that don't have a manifest title to
-    /// pass (in-app Files picker, Share Sheet, share-extension flow)
-    /// keep calling this; restore paths use the three-argument form.
+    /// Convenience overload for imports without a title override.
     func importFile(at fileURL: URL, source: ImportSource) async throws -> ImportResult {
         try await importFile(at: fileURL, source: source, titleOverride: nil)
     }

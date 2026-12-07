@@ -16,15 +16,6 @@ import SwiftData
 enum PersistenceError: Error, Sendable {
     case recordNotFound(String)
     case invalidContent(String)
-    /// Bulk-insert pipeline failed partway through. `insertedKeys` carries
-    /// the fingerprintKeys that were successfully persisted in input order
-    /// before the failure, so callers (e.g., `SelectiveRestoreCoordinator`
-    /// in bug #119's fix) can still react to the partial result —
-    /// notify subscribers for what landed, log the rest as "manual repair
-    /// required." `underlyingDescription` is the original error
-    /// rendered as a string (Sendable) from the failing record's
-    /// `insertBook` call.
-    case partialBulkInsert(insertedKeys: [String], underlyingDescription: String)
 }
 
 /// Protocol for persistence operations, enabling mock injection in tests.
@@ -41,12 +32,10 @@ protocol BookPersisting: Sendable {
     func replaceProvenance(_ provenance: ImportProvenance, toBookWithKey key: String) async throws
 
     /// Updates the title (and optionally author) for an existing book.
-    /// Used by the WebDAV restore path (bug #247) when the manifest's
-    /// `BackupLibraryEntry.title` should override the extractor's
-    /// filename-derived title on a dedupe-hit. `title` must already be
-    /// non-empty after trimming; the caller is responsible for that
-    /// validation. `author` is set when non-nil; an existing author is
-    /// left untouched when `author` is nil.
+    /// Used when a caller-supplied title (bug #247) should override the
+    /// stored one on a dedupe-hit. `title` must already be non-empty after
+    /// trimming; the caller is responsible for that validation. `author` is
+    /// set when non-nil; an existing author is left untouched when nil.
     func updateBookTitle(fingerprintKey: String, title: String, author: String?) async throws
 
     /// Feature #108: backfills the converted-Kindle cross-platform identity on an
@@ -79,14 +68,11 @@ struct BookRecord: Sendable, Equatable {
     /// When the book was last opened. Read-only mirror of Book.lastOpenedAt;
     /// set by reader open flows, not by insertBook.
     let lastOpenedAt: Date?
-    /// File-presence state (feature #47 WI-1). Defaults to `.local` for
-    /// new imports; remote-only / downloading / failed states are written
-    /// by the lazy-download coordinator (#47 WI-3) and selective restore
-    /// (#47 WI-4).
+    /// File-presence state. New imports are `.local`; other values only come
+    /// from rows written by older builds.
     let fileState: BookFileState
-    /// Server-side blob path on the WebDAV backup server (feature #47 WI-1).
-    /// Nil for local-only books that have never been uploaded; populated for
-    /// rows materialized from a backup or pending download.
+    /// Unused: path of the file on the removed backup server. Kept because the
+    /// SwiftData property stays until task 0034.
     let blobPath: String?
 
     init(
@@ -177,7 +163,7 @@ actor PersistenceActor: BookPersisting {
             sourceCanonicalKey: record.sourceCanonicalKey
         )
         book.detectedEncoding = record.detectedEncoding
-        // Feature #47 WI-2: write fileState/blobPath if the record overrides
+        // Write fileState/blobPath if the record overrides
         // the SwiftData defaults (.local / nil). Most callers use defaults.
         book.fileState = record.fileState.rawValue
         book.blobPath = record.blobPath
@@ -224,12 +210,8 @@ actor PersistenceActor: BookPersisting {
         try context.save()
     }
 
-    /// Bug #247: WebDAV restore re-uses a dedupe-hit Book row when the
-    /// content SHA matches an existing import. Pre-fix, the existing
-    /// title stuck (often the SHA-prefixed `restore_<sha>` from an
-    /// earlier restore). Post-fix, the manifest title from
-    /// `BackupLibraryEntry.title` is the source of truth and the row
-    /// gets updated so the user sees the original book name.
+    /// Bug #247: a dedupe-hit import with a caller-supplied title updates the
+    /// existing row so the user sees that name.
     ///
     /// Defense in depth: applies the same trim + 255-char cap that
     /// `Book.init` does so direct callers (including future ones) can't

@@ -1,5 +1,5 @@
 // Purpose: Schema version 6 — adds Book.fileState (default "local") and
-// Book.blobPath (optional String) to support feature #47 (WebDAV selective
+// Book.blobPath (optional String) to support feature #47 (remote selective
 // restore + lazy-on-tap downloads). Both fields are additive with safe
 // defaults, so SwiftData's lightweight migration applies automatically;
 // no explicit MigrationStage required.

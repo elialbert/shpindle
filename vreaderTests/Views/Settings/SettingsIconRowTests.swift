@@ -22,7 +22,7 @@ struct SettingsIconRowTests {
             theme: .paper,
             icon: Image(systemName: "globe"),
             iconBackground: .blue,
-            title: "Book Sources"
+            title: "Replacement Rules"
         )
         _ = row.body
     }
@@ -32,8 +32,8 @@ struct SettingsIconRowTests {
             theme: .paper,
             icon: Image(systemName: "externaldrive.badge.icloud"),
             iconBackground: .blue,
-            title: "WebDAV Backup",
-            detail: "Legado-compatible scraping"
+            title: "HTTP TTS",
+            detail: "Custom speech server"
         )
         _ = row.body
     }
@@ -177,7 +177,7 @@ struct SettingsToggleRowTests {
         let row = SettingsToggleRow(
             theme: .paper,
             icon: Image(systemName: "sparkles"),
-            iconBackground: SettingsRowPalette.webDAVBackup.background.color,
+            iconBackground: SettingsRowPalette.httpTTS.background.color,
             title: "Enable feature",
             detail: "A short description of the setting",
             isOn: .constant(false)
@@ -189,7 +189,7 @@ struct SettingsToggleRowTests {
         let row = SettingsToggleRow(
             theme: .paper,
             icon: Image(systemName: "checkmark.shield"),
-            iconBackground: SettingsRowPalette.bookSources.background.color,
+            iconBackground: SettingsRowPalette.replacementRules.background.color,
             title: "Allow sharing",
             isOn: .constant(true)
         )

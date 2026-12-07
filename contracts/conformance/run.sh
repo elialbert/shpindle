@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the Swift conformance suites against the golden vectors in contracts/vectors/.
+# Runs the Swift conformance suite against the golden vectors in contracts/vectors/.
 #
 #   contracts/conformance/run.sh          # run Swift conformance suites
 #   contracts/conformance/run.sh swift    # same (explicit)
@@ -12,8 +12,8 @@ case "$WHICH" in
     *) echo "usage: contracts/conformance/run.sh [swift]" >&2; exit 2 ;;
 esac
 
-echo "== Swift conformance (IdentityConformanceTests + BackupConformanceTests) =="
-if ( cd "$ROOT" && scripts/run-tests.sh --only vreaderTests/IdentityConformanceTests --only vreaderTests/BackupConformanceTests ); then
+echo "== Swift conformance (IdentityConformanceTests) =="
+if ( cd "$ROOT" && scripts/run-tests.sh --only vreaderTests/IdentityConformanceTests ); then
     echo "CONFORMANCE RESULT: PASS"
     exit 0
 else

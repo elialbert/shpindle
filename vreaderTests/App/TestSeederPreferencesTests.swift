@@ -60,14 +60,12 @@ struct TestSeederPreferencesTests {
         #expect(defaults.data(forKey: "readerTapZoneConfig") == nil)
     }
 
-    @Test func clearsWebDAVAndHTTPTTSKeys() {
+    @Test func clearsHTTPTTSKeys() {
         let defaults = makeSuite()
-        defaults.set(true, forKey: "com.vreader.webdav.wifiOnly")
         defaults.set(Data([0xCC]), forKey: "httpTTSConfig")
 
         TestSeeder.clearKnownPreferences(in: defaults)
 
-        #expect(defaults.object(forKey: "com.vreader.webdav.wifiOnly") == nil)
         #expect(defaults.data(forKey: "httpTTSConfig") == nil)
     }
 
@@ -97,20 +95,5 @@ struct TestSeederPreferencesTests {
         TestSeeder.clearKnownPreferences(in: defaults)  // second call should be a no-op
 
         #expect(defaults.string(forKey: "readerTheme") == nil)
-    }
-
-    @Test func keysListCoversBackupSettingsKeys() {
-        // Production code's `BackupSettingsKeys.all` enumerates the
-        // reader-side keys covered by backup. The test seeder's wipe
-        // list should be a superset — missing a backup key here would
-        // mean restoring from backup loses an override that the wipe
-        // didn't reset before the test set it. Catch drift.
-        let knownSet = Set(TestSeeder.knownPreferenceKeys)
-        for key in BackupSettingsKeys.all {
-            #expect(
-                knownSet.contains(key),
-                "TestSeeder.knownPreferenceKeys missing backup key: \(key)"
-            )
-        }
     }
 }

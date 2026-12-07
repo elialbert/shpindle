@@ -303,7 +303,7 @@ struct LibraryViewModelTests {
     @Test @MainActor func refreshConcurrentCalls_coalesceIntoTrailingRefresh() async {
         // Bug #197 coalescing: when a refresh arrives while another is
         // in-flight, the old behavior dropped it (`guard !isRefreshing
-        // else { return }`). With multi-import flows (WebDAV restore,
+        // else { return }`). With multi-import flows (bulk imports,
         // burst .bookDidImport notifications), that lost the second
         // refresh and left the library stale. The new behavior sets a
         // pending flag and re-runs the fetch after the in-flight one

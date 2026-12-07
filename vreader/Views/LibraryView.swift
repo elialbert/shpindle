@@ -8,8 +8,8 @@
 // {M} reading` subtitle, a toggleable search bar, a horizontal
 // filter-chip row, a "Continue reading" rail, and the grid/list body.
 //
-// Behavior is preserved verbatim across the re-skin — feature #47
-// lazy-download row taps, OPDS catalogs, AI chat, collections, the
+// Behavior is preserved verbatim across the re-skin — OPDS
+// catalogs, AI chat, collections, the
 // context menu, cover picker, pull-to-refresh, swipe-to-delete, the
 // empty state, and every bug-fix `.onReceive` observer still work.
 //
@@ -31,9 +31,7 @@
 //   ReaderContainerView.swift
 
 import SwiftUI
-import OSLog
 
-private let log = Logger(subsystem: "com.vreader.app", category: "LibraryView")
 import UniformTypeIdentifiers
 
 /// Main library view for the book collection.
@@ -48,9 +46,6 @@ struct LibraryView: View {
     @State var bookToDelete: LibraryBookItem?
     @State var bookForInfo: LibraryBookItem?
     @State var bookToShare: LibraryBookItem?
-    /// Bound to BookDownloadSheet — set when the user taps a non-`.local`
-    /// row, cleared on success/cancel. Feature #47 WI-6.
-    @State private var bookForDownloadSheet: LibraryBookItem?
     @State var isShowingImporter = false
     @State private var isShowingSettings = false
     @State private var isShowingShpindexLibrary = false
@@ -64,8 +59,6 @@ struct LibraryView: View {
     @State var collectionRecords: [CollectionRecord] = []
     @State private var allTags: [String] = []
     @State private var allSeries: [String] = []
-    /// Fingerprint keys of books with new chapters detected by UpdateChecker (D07a).
-    @State private var booksWithUpdates: Set<String> = []
     /// Owns the custom-cover PhotosPicker flow (feature #61 WI-2): the
     /// picker state plus a coverVersion counter the card / row / rail
     /// views observe. Not `private` — `LibraryView+Body.swift` reads it.
@@ -99,7 +92,6 @@ struct LibraryView: View {
             }
             .refreshable {
                 await viewModel.refresh()
-                await checkForBookSourceUpdates()
             }
             .task {
                 await viewModel.loadBooks()
@@ -124,7 +116,6 @@ struct LibraryView: View {
             }
             .modifier(LibraryViewObservers(
                 viewModel: viewModel,
-                bookForDownloadSheet: $bookForDownloadSheet,
                 isPushingReader: $isPushingReader,
                 navigationPath: $navigationPath
             ))
@@ -133,7 +124,6 @@ struct LibraryView: View {
                 bookToDelete: $bookToDelete,
                 bookForInfo: $bookForInfo,
                 bookToShare: $bookToShare,
-                bookForDownloadSheet: $bookForDownloadSheet,
                 isShowingImporter: $isShowingImporter,
                 isShowingSettings: $isShowingSettings,
                 isShowingCollections: $isShowingCollections,
@@ -344,32 +334,14 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: - Update Checker (D07a)
-
-    /// Checks enabled BookSources for new chapters on tracked books.
-    private func checkForBookSourceUpdates() async {
-        // TODO: Wire up once books track their source URL and chapter count.
-        // For now this is a no-op infrastructure hook for pull-to-refresh.
-    }
-
     // MARK: - Navigation (bug #72)
 
-    /// Hides the library chrome before pushing to the reader. Feature
-    /// #47 WI-5 gate: only `.local` rows open the reader; tapping a
-    /// non-`.local` row posts a notification the observer listens for.
+    /// Hides the library chrome before pushing to the reader. Only rows
+    /// whose file is on this device open; others explain what to do.
     /// Not `private` — `LibraryView+Body.swift`'s grid/list buttons call it.
     func openBook(_ book: LibraryBookItem) {
-        log.info("openBook: \(book.fingerprintKey, privacy: .public) fileState=\(book.fileState.rawValue, privacy: .public) isReadable=\(book.isReadable, privacy: .public)")
         guard book.isReadable else {
-            log.info("openBook: posting libraryRowTappedWhileNotLocal for \(book.fingerprintKey, privacy: .public)")
-            NotificationCenter.default.post(
-                name: .libraryRowTappedWhileNotLocal,
-                object: nil,
-                userInfo: [
-                    "fingerprintKey": book.fingerprintKey,
-                    "fileState": book.fileState.rawValue
-                ]
-            )
+            viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
             return
         }
         isPushingReader = true
