@@ -1,9 +1,9 @@
 ---
 id: 0011
 title: Reader chrome appears at the same time as the status bar
-owner: unassigned
+owner: agy
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0011-chrome-timing
 ---
 
 # 0011 — Reader chrome appears at the same time as the status bar
