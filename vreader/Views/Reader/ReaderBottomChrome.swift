@@ -19,6 +19,7 @@ import SwiftUI
 /// each paginated format container with that format's own `progress`
 /// binding + `onSeek` closure.
 struct ReaderBottomChrome: View {
+    static let toolbarHorizontalPadding: CGFloat = 12
     /// Visual-identity-v2 theme tokens for the active book.
     let theme: ReaderThemeV2
     /// Reading progress, 0...1. Two-way so the scrubber thumb tracks
@@ -180,7 +181,7 @@ struct ReaderBottomChrome: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Self.toolbarHorizontalPadding)
     }
 
     private func toolbarButton(_ button: ReaderBottomChromeButton) -> some View {

@@ -115,6 +115,7 @@
 		21C2A863A6C76A15884A6E69 /* DiagnosticsLogSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BE38A6C63BCF302FFFCE3B8 /* DiagnosticsLogSource.swift */; };
 		21E6733005B6B4894ECCFEAB /* ContentHasherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0616892213196BCF802266F8 /* ContentHasherTests.swift */; };
 		2243225993799BBBCC9BE25B /* BookCoverArtView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04CBEAF6FEDB714FCE897550 /* BookCoverArtView.swift */; };
+		2329F4AA18FA635B7C5A8AEA /* EPUBReaderTapActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFA2A165D7673E172057FABF /* EPUBReaderTapActionTests.swift */; };
 		23606AA54CB7BFF635EF4A11 /* HighlightsSheetDeletePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724637723420E86D96C80066 /* HighlightsSheetDeletePolicy.swift */; };
 		23E3CB9E4697D90B84006ED3 /* Feature11EPUBHighlightVerificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73B902CC4D30A1A392CFA4EA /* Feature11EPUBHighlightVerificationTests.swift */; };
 		24537AC8998113A9C739DBD6 /* BookCardViewVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C192DC2E4B6D7B71D711849 /* BookCardViewVisualTests.swift */; };
@@ -1525,6 +1526,7 @@
 		FF23B1A0CC0BE35DF685C5FA /* ReaderFormatHosts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFormatHosts.swift; sourceTree = "<group>"; };
 		FF24473B2CF440F36180E227 /* PersistenceActorAnnotationBusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceActorAnnotationBusTests.swift; sourceTree = "<group>"; };
 		FF69255252D28E9C698F4E20 /* LibraryViewSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViewSheets.swift; sourceTree = "<group>"; };
+		FFA2A165D7673E172057FABF /* EPUBReaderTapActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUBReaderTapActionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1908,6 +1910,7 @@
 		3FEBC4F34FA9A312FFFA1513 /* Reader */ = {
 			isa = PBXGroup;
 			children = (
+				FFA2A165D7673E172057FABF /* EPUBReaderTapActionTests.swift */,
 				DB42619D63C6DB1728CE74D0 /* HighlightActionCardViewTests.swift */,
 				1700C3F11D9ECDDBC750B939 /* HighlightCoordinatorMutationTests.swift */,
 				2724D3C50EDE1DC1DA43BB5F /* HighlightCoordinatorTests.swift */,
@@ -3218,6 +3221,7 @@
 				3D31B039400E1A83C4A1DF6D /* EPUBMetadataExtractorTests.swift in Sources */,
 				EB3D180641036C8A6FA00030 /* EPUBParserTests.swift in Sources */,
 				3119890EAA98096C06AAF1E3 /* EPUBPreExtractorTests.swift in Sources */,
+				2329F4AA18FA635B7C5A8AEA /* EPUBReaderTapActionTests.swift in Sources */,
 				1EE68B75A44789E6789BA6EB /* EPUBTextExtractorTests.swift in Sources */,
 				65EB03B9632EFDE8EAF49ACC /* EPUBTextStripperTests.swift in Sources */,
 				F5C2144F0820EC9CE807F482 /* EPUBThemeOverrideCSSV2Tests.swift in Sources */,

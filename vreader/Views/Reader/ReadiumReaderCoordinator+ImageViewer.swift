@@ -19,32 +19,37 @@ extension ReadiumReaderCoordinator {
     }
 
     func dismissChromeOnPageTap() -> Bool {
-        guard InkDrawModeGestureGate.allowsOverlayDismiss(
+        ReaderTapZoneRouter.dismissVisibleChrome(
             isDrawModeActive: isDrawModeActive, isChromeVisible: isChromeVisible
-        ) else { return false }
-        if !ReaderTapZoneRouter.isSuppressed() {
-            NotificationCenter.default.post(name: .readerContentTapped, object: nil)
-        }
-        return true
+        )
     }
 
     private func handleReaderTap(_ event: PointerEvent) -> Bool {
         guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive),
-              let navigator = boundNavigator else { return false }
+              let navigator = boundNavigator,
+              !ReaderTapZoneRouter.isSuppressed() else { return false }
 
-        if let target = event.targetElement,
-           let source = EPUBViewerImage.Source(target.content) {
-            guard navigator.currentSelection == nil, !ReaderTapZoneRouter.isSuppressed() else { return false }
-            openImage(source, size: target.frame.size, in: navigator)
-            return true
+        let imageTarget = event.targetElement.flatMap {
+            $0.content is ImageContentElement || $0.content is SVGContentElement ? $0 : nil
         }
-
-        cancelImageLoad()
-        if dismissChromeOnPageTap() { return true }
-        let width = navigator.view.bounds.width
-        guard width > 0 else { return false }
-        ReaderTapZoneRouter.dispatch(x: event.location.x, totalWidth: width, layout: .paged)
-        return false
+        switch EPUBReaderTapAction.resolve(
+            at: event.location, viewport: navigator.view.bounds, imageFrame: imageTarget?.frame,
+            isChromeVisible: isChromeVisible
+        ) {
+        case .openImage:
+            guard navigator.currentSelection == nil else { return false }
+            if let imageTarget, let source = EPUBViewerImage.Source(imageTarget.content) {
+                openImage(source, size: imageTarget.frame.size, in: navigator)
+            } else {
+                cancelImageLoad()
+                ReaderTapZoneRouter.dispatch(.toggleChrome)
+            }
+            return true
+        case let .reader(action):
+            cancelImageLoad()
+            ReaderTapZoneRouter.dispatch(action)
+            return isChromeVisible && action == .toggleChrome
+        }
     }
 
     private func openImage(
@@ -52,21 +57,56 @@ extension ReadiumReaderCoordinator {
         size: CGSize,
         in navigator: EPUBNavigatorViewController
     ) {
-        guard imageLoadTask == nil, navigator.presentedViewController == nil else { return }
+        guard imageLoadTask == nil, canPresentImageViewer(in: navigator) else { return }
         let location = navigator.currentLocation
+        let publication = navigator.publication
         imageLoadTask = Task { [weak self, weak navigator] in
-            guard let publication = navigator?.publication else { return }
+            defer {
+                // Cancellation clears the slot immediately. A newer tap may already own it.
+                if !Task.isCancelled { self?.imageLoadTask = nil }
+            }
             let image = await EPUBViewerImage.load(source, size: size, from: publication)
             guard !Task.isCancelled, let self else { return }
-            imageLoadTask = nil
             guard let image, let navigator, boundNavigator === navigator,
-                  navigator.isViewLoaded, navigator.view.window != nil,
-                  navigator.presentedViewController == nil, navigator.currentLocation == location,
+                  canPresentImageViewer(in: navigator), navigator.currentLocation == location,
                   navigator.currentSelection == nil, !ReaderTapZoneRouter.isSuppressed(),
                   !isDrawModeActive else { return }
 
             navigator.present(EPUBImageViewerController(image: image), animated: true)
         }
+    }
+
+    private func canPresentImageViewer(in navigator: EPUBNavigatorViewController) -> Bool {
+        guard navigator.viewIfLoaded?.window != nil else { return false }
+        return sequence(first: navigator as UIViewController, next: { $0.parent }).allSatisfy {
+            $0.presentedViewController == nil && !$0.isBeingDismissed
+        }
+    }
+}
+
+enum EPUBReaderTapAction: Equatable {
+    case openImage
+    case reader(TapAction)
+
+    static func resolve(
+        at point: CGPoint, viewport: CGRect, imageFrame: CGRect?, isChromeVisible: Bool
+    ) -> Self {
+        guard viewport.width > 0, viewport.height > 0,
+              point.x.isFinite, point.y.isFinite else { return .reader(.none) }
+        let x = point.x - viewport.minX
+        let zone = TapZoneConfig.zone(atX: x, totalWidth: viewport.width)
+        let zoneAction = ReaderTapZoneRouter.action(x: x, totalWidth: viewport.width, layout: .paged)
+        if let imageFrame {
+            // Images in the side thirds always leave the page-turn targets available.
+            if zone != .center { return .reader(zoneAction) }
+            let visible = viewport.intersection(imageFrame)
+            let coverage = (visible.width / viewport.width) * (visible.height / viewport.height)
+            // Keep the center HUD toggle on image-dominated pages, and ignore inline ornaments.
+            if visible.contains(point), visible.width >= 48, visible.height >= 48, coverage < 0.8 {
+                return .openImage
+            }
+        }
+        return .reader(isChromeVisible ? .toggleChrome : zoneAction)
     }
 }
 

@@ -182,6 +182,16 @@ struct ReadiumEPUBHost: View {
                 .readerChromeVisible(isBottomChromeVisible)
         }
         .overlay(alignment: .bottom) {
+            if isBottomChromeVisible {
+                // The toolbar covers the page's bottom margin. Its outer gutters have no controls.
+                HStack(spacing: 0) {
+                    bottomChromeMarginGutter
+                    Spacer(minLength: 0)
+                    bottomChromeMarginGutter
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
             inkDrawToolbarOverlay
         }
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
@@ -228,6 +238,24 @@ struct ReadiumEPUBHost: View {
                 .transition(ReaderChromeTiming.transition)
             }
         }
+        .overlay(alignment: .bottom) {
+            if InkDrawModeGestureGate.allowsOverlayDismiss(
+                isDrawModeActive: isDrawModeActive, isChromeVisible: isChromeVisible
+            ), case .ready = viewModel?.state {
+                ReaderMarginInfo.dismissTapStrip(onTap: dismissChromeFromMargin)
+            }
+        }
+    }
+
+    private var bottomChromeMarginGutter: some View {
+        ReaderMarginInfo.dismissTapStrip(onTap: dismissChromeFromMargin)
+            .frame(width: ReaderBottomChrome.toolbarHorizontalPadding)
+    }
+
+    private func dismissChromeFromMargin() {
+        _ = ReaderTapZoneRouter.dismissVisibleChrome(
+            isDrawModeActive: isDrawModeActive, isChromeVisible: isChromeVisible
+        )
     }
 }
 

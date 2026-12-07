@@ -9,6 +9,9 @@ final class EPUBImageViewerController: UIViewController, UIScrollViewDelegate {
     private let scrollView = UIScrollView()
     private let imageView: UIView
     private var viewportSize: CGSize = .zero
+    #if DEBUG
+    private let reportsScrollOffset = ProcessInfo.processInfo.arguments.contains("--uitesting")
+    #endif
 
     init(image: EPUBViewerImage) {
         self.image = image
@@ -104,6 +107,9 @@ final class EPUBImageViewerController: UIViewController, UIScrollViewDelegate {
         scrollView.contentSize = fitted.size
         centerImage()
         scrollView.contentOffset = CGPoint(x: -scrollView.contentInset.left, y: -scrollView.contentInset.top)
+        #if DEBUG
+        scrollViewDidScroll(scrollView)
+        #endif
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
@@ -111,6 +117,14 @@ final class EPUBImageViewerController: UIViewController, UIScrollViewDelegate {
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centerImage()
     }
+
+    #if DEBUG
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if reportsScrollOffset {
+            imageView.accessibilityValue = String(Double(scrollView.contentOffset.x))
+        }
+    }
+    #endif
 
     private func centerImage() {
         let x = max(0, (scrollView.bounds.width - scrollView.contentSize.width) / 2)
