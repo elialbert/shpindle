@@ -1,7 +1,7 @@
 ---
 id: 0047
 title: Reopening a book sometimes lands one page back
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0047-reopen-one-page-back
 ---
