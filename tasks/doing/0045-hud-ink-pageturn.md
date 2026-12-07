@@ -1,7 +1,7 @@
 ---
 id: 0045
 title: HUD hidden on open; ink toolbar hides while drawing; faster page turn
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0045-hud-ink-pageturn
 ---
