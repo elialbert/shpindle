@@ -91,9 +91,6 @@
 		<string>SourceSerif4-It.otf</string>
 		<string>SourceSerif4-Bold.otf</string>
 		<string>SourceSerif4-BoldIt.otf</string>
-		<string>Inter-Regular.otf</string>
-		<string>Inter-Medium.otf</string>
-		<string>Inter-SemiBold.otf</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

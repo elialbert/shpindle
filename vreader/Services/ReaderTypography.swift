@@ -9,13 +9,8 @@
 // surfaces. The cssFontStack(for:) hook is consumed by WI-4's EPUB
 // CSS injection.
 //
-// **Font binary deferral**: WI-1 ships the Swift API + fallback
-// chain, NOT the actual `Source Serif 4.otf` / `Inter.otf` binaries.
-// Those require external asset fetching with licence verification —
-// deferred to a separate WI-1b manual-ops step. The fallback chain
-// keeps the API safe to call before WI-1b lands: a request for
-// `.sourceSerif4` returns Georgia + serif system fallback; a request
-// for `.inter` returns the platform system font.
+// **Bundled faces**: Literata and Source Serif 4. `.sourceSerif4` falls
+// back to Georgia if unregistered; `.inter` is the system font.
 //
 // Key decisions:
 // - **No service singleton**. `ReaderTypography` is a stateless namespace
@@ -90,17 +85,8 @@ enum ReaderTypography {
             if let georgia = UIFont(name: "Georgia", size: size) { return georgia }
             return UIFont.systemFont(ofSize: size)
         case .inter:
-            // Try Inter first; Adobe-ish naming convention for Inter
-            // ships `Inter-Regular` (PostScript) plus `Inter` (family).
-            // Fall through to the platform system font (already sans on
-            // iOS — SF Pro by default).
-            let interCandidates = [
-                "Inter-Regular",     // canonical PostScript name
-                "Inter",             // family-name lookup
-            ]
-            for name in interCandidates {
-                if let face = UIFont(name: name, size: size) { return face }
-            }
+            // Inter is no longer bundled; chrome uses the system sans. The
+            // case stays because `ReaderFontFamily` raw values are persisted.
             return UIFont.systemFont(ofSize: size)
         }
     }

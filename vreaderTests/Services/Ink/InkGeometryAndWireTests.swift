@@ -52,7 +52,12 @@ struct InkGeometryAndWireTests {
         #expect(simplified.first == raw.first)
         #expect(simplified.last == raw.last)
         // Corner near (5000, 2000) is preserved.
-        #expect(simplified.contains(where: { abs($0.x - 5000) <= 50 && abs($0.y - 2000) <= 50 }))
+        let hasCorner = simplified.contains { (point: InkPoint) -> Bool in
+            let dx: Int = abs(point.x - 5000)
+            let dy: Int = abs(point.y - 2000)
+            return dx <= 50 && dy <= 50
+        }
+        #expect(hasCorner)
     }
 
     @Test("Simplification preserves single-point tap strokes and enforces maxPoints")

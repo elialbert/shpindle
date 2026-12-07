@@ -65,7 +65,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
     /// rooted at that directory. The file is placed inside the
     /// `RealDebugBridgeContext.fixtureBundleSubdirectory` subdirectory so the
     /// test mirrors the real `vreader.app/<subdir>/<name>.<ext>` layout that
-    /// `project.yml`'s "Copy DebugFixtures (DEBUG only)" pre-build script
+    /// the `DebugFixtures` folder reference in `project.yml`
     /// produces. Reusing the prod constant keeps the writer (this helper) and
     /// the reader (`RealDebugBridgeContext.seed`) in sync — change the constant
     /// and this helper updates without edit.
@@ -631,115 +631,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
         try? FileManager.default.removeItem(at: url)
     }
 
-    // MARK: - txt-content (bug #1218)
-
-    @MainActor
-    func test_txtContent_withProbeRenderedText_writesTextAndAvailableTrue() async throws {
-        // A registered probe with a known rendered text → the file contains
-        // that text and `available: true` (the CU-free read path for
-        // Feature #28's Simp→Trad conversion verification).
-        let probe = DebugReaderProbeAdapter(
-            fingerprintKey: "txt:abc123:1024",
-            format: "txt"
-        )
-        probe.renderedText = "繁體中文內容"  // CJK round-trips through JSON
-        DebugReaderRegistry.shared.register(probe)
-        defer { DebugReaderRegistry.shared.unregister(probe) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence, importer: importer, userDefaults: defaults
-        )
-        let dest = "txt-content-\(UUID().uuidString).json"
-        try await context.txtContent(dest: dest)
-
-        let url = try RealDebugBridgeContext.snapshotsDirectory().appendingPathComponent(dest)
-        let json = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: url)
-        ) as? [String: Any]
-        XCTAssertEqual(json?["text"] as? String, "繁體中文內容")
-        XCTAssertEqual(json?["available"] as? Bool, true)
-        XCTAssertEqual(json?["fingerprintKey"] as? String, "txt:abc123:1024")
-        XCTAssertEqual(json?["format"] as? String, "txt")
-        XCTAssertNotNil(json?["ts"] as? String)
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    @MainActor
-    func test_txtContent_withProbeButNoRenderedText_writesNullAndAvailableFalse() async throws {
-        // A registered probe that hasn't wired rendered text → `text: null`
-        // and `available: false` (still a file, mirroring eval/snapshot's
-        // always-write contract so the host-side waiter has output).
-        let probe = DebugReaderProbeAdapter(
-            fingerprintKey: "txt:def:2048",
-            format: "txt"
-        )
-        DebugReaderRegistry.shared.register(probe)
-        defer { DebugReaderRegistry.shared.unregister(probe) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence, importer: importer, userDefaults: defaults
-        )
-        let dest = "txt-content-\(UUID().uuidString).json"
-        try await context.txtContent(dest: dest)
-
-        let url = try RealDebugBridgeContext.snapshotsDirectory().appendingPathComponent(dest)
-        let json = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: url)
-        ) as? [String: Any]
-        XCTAssertTrue(json?["text"] is NSNull, "text must be JSON null when no rendered text is wired")
-        XCTAssertEqual(json?["available"] as? Bool, false)
-        XCTAssertEqual(json?["fingerprintKey"] as? String, "txt:def:2048")
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    @MainActor
-    func test_txtContent_nonTXTFormatProbe_forcesUnavailable() async throws {
-        // Codex Gate-4 (Medium): the rendered-text probe is a TXT-only
-        // capability. Even if a non-TXT probe somehow populates `renderedText`,
-        // the command must report `available:false` / `text:null` so non-TXT
-        // content can't be misread as TXT prose.
-        let probe = DebugReaderProbeAdapter(
-            fingerprintKey: "epub:abc:4096",
-            format: "epub"
-        )
-        probe.renderedText = "should be ignored for non-txt"
-        DebugReaderRegistry.shared.register(probe)
-        defer { DebugReaderRegistry.shared.unregister(probe) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence, importer: importer, userDefaults: defaults
-        )
-        let dest = "txt-content-\(UUID().uuidString).json"
-        try await context.txtContent(dest: dest)
-
-        let url = try RealDebugBridgeContext.snapshotsDirectory().appendingPathComponent(dest)
-        let json = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: url)
-        ) as? [String: Any]
-        XCTAssertTrue(json?["text"] is NSNull, "non-TXT format must force text:null")
-        XCTAssertEqual(json?["available"] as? Bool, false)
-        XCTAssertEqual(json?["format"] as? String, "epub")
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    @MainActor
-    func test_txtContent_withoutActiveReader_writesErrorFileButDoesNotThrow() async throws {
-        DebugReaderRegistry.shared.reset()
-        let context = RealDebugBridgeContext(
-            persistence: persistence, importer: importer, userDefaults: defaults
-        )
-        let dest = "txt-content-\(UUID().uuidString).json"
-        try await context.txtContent(dest: dest)
-
-        let url = try RealDebugBridgeContext.snapshotsDirectory().appendingPathComponent(dest)
-        let json = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: url)
-        ) as? [String: Any]
-        XCTAssertEqual(json?["error"] as? String, "no active reader")
-        XCTAssertNil(json?["text"], "no text on the error path")
-        try? FileManager.default.removeItem(at: url)
-    }
-
     // MARK: - open
 
     @MainActor
@@ -789,181 +680,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         XCTAssertEqual(receivedKey, key)
     }
 
-    @MainActor
-    func test_scrollSheet_postsScrollSheetNotificationWithTarget() async throws {
-        // Bug #271: scrollSheet posts .debugBridgeScrollSheet carrying the
-        // target rawValue; the presented sheet's observer (TranslationResultCard)
-        // drives its ScrollViewReader proxy to the matching anchor.
-        let exp = expectation(description: "scrollSheet notification posted")
-        nonisolated(unsafe) var receivedTo: String?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgeScrollSheet,
-            object: nil,
-            queue: .main
-        ) { notification in
-            receivedTo = notification.userInfo?["to"] as? String
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.scrollSheet(target: .bottom)
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertEqual(receivedTo, "bottom")
-    }
-
-    @MainActor
-    func test_navigate_postsNavigateCommandWithSpineAndFraction() async throws {
-        // Bug #273: navigate posts .debugBridgeNavigateCommand carrying the
-        // spine index + clamped fraction; the live EPUBReaderContainerView
-        // observer resolves index → href and re-posts .readerNavigateToLocator.
-        let exp = expectation(description: "navigate notification posted")
-        nonisolated(unsafe) var receivedSpine: Int?
-        nonisolated(unsafe) var receivedFraction: Double?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgeNavigateCommand,
-            object: nil,
-            queue: .main
-        ) { notification in
-            receivedSpine = notification.userInfo?["spineIndex"] as? Int
-            receivedFraction = notification.userInfo?["fraction"] as? Double
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.navigate(spineIndex: 3, fraction: 0.25)
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertEqual(receivedSpine, 3)
-        XCTAssertEqual(receivedFraction, 0.25)
-    }
-
-    @MainActor
-    func test_navigate_withNilFraction_omitsFractionFromUserInfo() async throws {
-        // Bug #273: absent fraction ⇒ chapter start; the key is omitted so the
-        // observer's `as? Double` cleanly yields nil.
-        let exp = expectation(description: "navigate notification posted")
-        nonisolated(unsafe) var hasFractionKey = true
-        nonisolated(unsafe) var receivedSpine: Int?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgeNavigateCommand,
-            object: nil,
-            queue: .main
-        ) { notification in
-            receivedSpine = notification.userInfo?["spineIndex"] as? Int
-            hasFractionKey = notification.userInfo?["fraction"] != nil
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.navigate(spineIndex: 0, fraction: nil)
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertEqual(receivedSpine, 0)
-        XCTAssertFalse(hasFractionKey)
-    }
-
-    // MARK: - locate (feature #74 — CU-free locate-bloom harness)
-
-    @MainActor
-    func test_locate_withoutActiveReader_isNoOp() async throws {
-        // No reader registered → no `.readerNavigateToLocator` post (mirrors
-        // navigate / seek / present no-op posture).
-        DebugReaderRegistry.shared.reset()
-        let exp = expectation(description: "no navigate post")
-        exp.isInverted = true
-        let token = NotificationCenter.default.addObserver(
-            forName: .readerNavigateToLocator, object: nil, queue: .main
-        ) { _ in exp.fulfill() }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.locate(highlightIndex: 0)
-        await fulfillment(of: [exp], timeout: 0.5)
-    }
-
-    @MainActor
-    func test_locate_postsSavedLocatorForNthHighlight() async throws {
-        // Register a probe for a book that has a persisted highlight; locate?0
-        // posts that highlight's saved Locator on .readerNavigateToLocator —
-        // the SAME channel a Notes/Highlights row tap uses, so the bloom fires.
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
-        let fp = DocumentFingerprint(canonicalKey: key)!
-        let locator = LocatorFactory.txtRange(
-            fingerprint: fp, charRangeStartUTF16: 10, charRangeEndUTF16: 20
-        )!
-        _ = try await persistence.addHighlight(
-            locator: locator, selectedText: "ten to twenty",
-            color: "yellow", note: nil, toBookWithKey: key
-        )
-
-        let probe = DebugReaderProbeAdapter(fingerprintKey: key, format: "txt")
-        DebugReaderRegistry.shared.register(probe)
-        defer { DebugReaderRegistry.shared.unregister(probe) }
-
-        let exp = expectation(description: "navigate posted with locator")
-        nonisolated(unsafe) var receivedStart: Int?
-        nonisolated(unsafe) var receivedEnd: Int?
-        let token = NotificationCenter.default.addObserver(
-            forName: .readerNavigateToLocator, object: nil, queue: .main
-        ) { notification in
-            let loc = notification.object as? Locator
-            receivedStart = loc?.charRangeStartUTF16
-            receivedEnd = loc?.charRangeEndUTF16
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.locate(highlightIndex: 0)
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertEqual(receivedStart, 10)
-        XCTAssertEqual(receivedEnd, 20)
-    }
-
-    @MainActor
-    func test_locate_indexOutOfRange_isNoOp() async throws {
-        // A reader with zero highlights, asked for index 0 → no post.
-        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
-        let probe = DebugReaderProbeAdapter(fingerprintKey: key, format: "txt")
-        DebugReaderRegistry.shared.register(probe)
-        defer { DebugReaderRegistry.shared.unregister(probe) }
-
-        let exp = expectation(description: "no navigate post")
-        exp.isInverted = true
-        let token = NotificationCenter.default.addObserver(
-            forName: .readerNavigateToLocator, object: nil, queue: .main
-        ) { _ in exp.fulfill() }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.locate(highlightIndex: 0)
-        await fulfillment(of: [exp], timeout: 0.5)
-    }
+    // MARK: - page
 
     @MainActor
     func test_page_next_postsReaderNextPage() async throws {
@@ -997,90 +714,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
         )
         try await context.page(direction: .prev)
         await fulfillment(of: [exp], timeout: 2.0)
-    }
-
-    @MainActor
-    func test_pdfHighlight_postsPDFHighlightCommandWithPageRectAndColor() async throws {
-        // Feature #17: pdfHighlight posts .debugBridgePDFHighlightCommand carrying
-        // the page index, normalized rect (x,y,w,h), and color; the live
-        // PDFReaderContainerView observer builds a ReaderSelectionEvent with a
-        // .pdf anchor and calls the SAME handleHighlightAction the gesture uses.
-        let exp = expectation(description: "pdf-highlight notification posted")
-        nonisolated(unsafe) var receivedPage: Int?
-        nonisolated(unsafe) var receivedRect: [Double]?
-        nonisolated(unsafe) var receivedColor: String?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgePDFHighlightCommand,
-            object: nil,
-            queue: .main
-        ) { notification in
-            receivedPage = notification.userInfo?["page"] as? Int
-            receivedRect = notification.userInfo?["rect"] as? [Double]
-            receivedColor = notification.userInfo?["color"] as? String
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.pdfHighlight(
-            page: 2,
-            rect: NormalizedRect(x: 0.1, y: 0.2, w: 0.3, h: 0.4),
-            color: "pink"
-        )
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertEqual(receivedPage, 2)
-        XCTAssertEqual(receivedRect, [0.1, 0.2, 0.3, 0.4])
-        XCTAssertEqual(receivedColor, "pink")
-    }
-
-    @MainActor
-    func test_pdfHighlight_withNilColor_postsWithoutColorKey() async throws {
-        let exp = expectation(description: "pdf-highlight notification posted")
-        nonisolated(unsafe) var hasColorKey = true
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgePDFHighlightCommand,
-            object: nil,
-            queue: .main
-        ) { notification in
-            hasColorKey = notification.userInfo?["color"] != nil
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.pdfHighlight(
-            page: 0,
-            rect: NormalizedRect(x: 0, y: 0, w: 1, h: 1),
-            color: nil
-        )
-        await fulfillment(of: [exp], timeout: 2.0)
-        XCTAssertFalse(hasColorKey)
-    }
-
-    @MainActor
-    func test_scrollSheet_recordsPendingTargetForReplay() async throws {
-        // Bug #271 (Gate-4 round-1 Medium): scrollSheet records the target in
-        // the shared replay buffer so a scroll requested BEFORE the result card
-        // mounts (the card only exists once translation completes) is applied
-        // on the card's onAppear — making the harness order-independent.
-        DebugBridgeScrollSheetState.shared.pendingTarget = nil
-        defer { DebugBridgeScrollSheetState.shared.pendingTarget = nil }
-
-        let context = RealDebugBridgeContext(
-            persistence: persistence,
-            importer: importer,
-            userDefaults: defaults
-        )
-        try await context.scrollSheet(target: .bottom)
-        XCTAssertEqual(DebugBridgeScrollSheetState.shared.pendingTarget, .bottom)
     }
 
     @MainActor
@@ -1228,6 +861,96 @@ final class RealDebugBridgeContextTests: XCTestCase {
         )
         // `open` now completes without throwing — Step 4's await resolved.
         try await openTask.value
+    }
+
+    // MARK: - locate (feature #74 — jump to the Nth saved highlight)
+
+    @MainActor
+    func test_locate_withoutActiveReader_isNoOp() async throws {
+        // No reader registered → no `.readerNavigateToLocator` post (same
+        // no-op posture as the other reader commands).
+        DebugReaderRegistry.shared.reset()
+        let exp = expectation(description: "no navigate post")
+        exp.isInverted = true
+        let token = NotificationCenter.default.addObserver(
+            forName: .readerNavigateToLocator, object: nil, queue: .main
+        ) { _ in exp.fulfill() }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let context = RealDebugBridgeContext(
+            persistence: persistence,
+            importer: importer,
+            userDefaults: defaults
+        )
+        try await context.locate(highlightIndex: 0)
+        await fulfillment(of: [exp], timeout: 0.5)
+    }
+
+    @MainActor
+    func test_locate_postsSavedLocatorForNthHighlight() async throws {
+        // Register a probe for a book that has a persisted highlight; locate?0
+        // posts that highlight's saved Locator on .readerNavigateToLocator —
+        // the SAME channel a Notes/Highlights row tap uses.
+        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let fp = DocumentFingerprint(canonicalKey: key)!
+        let locator = LocatorFactory.txtRange(
+            fingerprint: fp, charRangeStartUTF16: 10, charRangeEndUTF16: 20
+        )!
+        _ = try await persistence.addHighlight(
+            locator: locator, selectedText: "ten to twenty",
+            color: "yellow", note: nil, toBookWithKey: key
+        )
+
+        let probe = DebugReaderProbeAdapter(fingerprintKey: key, format: "txt")
+        DebugReaderRegistry.shared.register(probe)
+        defer { DebugReaderRegistry.shared.unregister(probe) }
+
+        let exp = expectation(description: "navigate posted with locator")
+        nonisolated(unsafe) var receivedStart: Int?
+        nonisolated(unsafe) var receivedEnd: Int?
+        let token = NotificationCenter.default.addObserver(
+            forName: .readerNavigateToLocator, object: nil, queue: .main
+        ) { notification in
+            let loc = notification.object as? Locator
+            receivedStart = loc?.charRangeStartUTF16
+            receivedEnd = loc?.charRangeEndUTF16
+            exp.fulfill()
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let context = RealDebugBridgeContext(
+            persistence: persistence,
+            importer: importer,
+            userDefaults: defaults
+        )
+        try await context.locate(highlightIndex: 0)
+        await fulfillment(of: [exp], timeout: 2.0)
+        XCTAssertEqual(receivedStart, 10)
+        XCTAssertEqual(receivedEnd, 20)
+    }
+
+    @MainActor
+    func test_locate_indexOutOfRange_isNoOp() async throws {
+        // A reader with zero highlights, asked for index 0 → no post.
+        let key = try await CollectionTestHelper.insertBook(persistence: persistence)
+        let probe = DebugReaderProbeAdapter(fingerprintKey: key, format: "txt")
+        DebugReaderRegistry.shared.register(probe)
+        defer { DebugReaderRegistry.shared.unregister(probe) }
+
+        let exp = expectation(description: "no navigate post")
+        exp.isInverted = true
+        let token = NotificationCenter.default.addObserver(
+            forName: .readerNavigateToLocator, object: nil, queue: .main
+        ) { _ in exp.fulfill() }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let context = RealDebugBridgeContext(
+            persistence: persistence,
+            importer: importer,
+            userDefaults: defaults
+        )
+        try await context.locate(highlightIndex: 0)
+        await fulfillment(of: [exp], timeout: 0.5)
     }
 
     // MARK: - open position seek (Bug #257)
@@ -2083,225 +1806,6 @@ final class RealDebugBridgeContextTests: XCTestCase {
         XCTAssertEqual(receivedEnd, 120)
         XCTAssertEqual(receivedColor, "blue")
         XCTAssertNil(bridge.lastError, "successful dispatch must clear lastError")
-    }
-
-    // MARK: - present (Bug #253 — verification harness sheet-presenter)
-    //
-    // RealDebugBridgeContext.present posts `.debugBridgePresentSheet` with the
-    // parsed `sheet` (rawValue) + optional `tab`. The active reader's observer
-    // (ReaderContainerView, Bug #253 wiring) sets the matching `@State` /
-    // `annotationsRoute` the chrome buttons set, so the presented sheet's
-    // rendered content becomes CU-free verifiable via `snapshot` + `eval`.
-    // When no reader is loaded, the URL is silently a no-op (mirrors the
-    // `tts` / `search` / `highlight` posture).
-
-    @MainActor
-    func test_present_postsPresentSheetNotificationSheetOnly() async throws {
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        let exp = expectation(description: "presentSheet notification posted")
-        nonisolated(unsafe) var receivedSheet: String?
-        nonisolated(unsafe) var hasTab: Bool = true
-        nonisolated(unsafe) var hasDetent: Bool = true
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgePresentSheet, object: nil, queue: .main
-        ) { notification in
-            receivedSheet = notification.userInfo?["sheet"] as? String
-            hasTab = notification.userInfo?["tab"] != nil
-            hasDetent = notification.userInfo?["detent"] != nil
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        try await context.present(sheet: .toc, tab: nil, detent: nil)
-        await fulfillment(of: [exp], timeout: 2.0)
-
-        XCTAssertEqual(receivedSheet, "toc")
-        XCTAssertFalse(hasTab,
-                       "userInfo must omit 'tab' when nil was passed — lets observers fall back to each sheet's default tab")
-        XCTAssertFalse(hasDetent,
-                       "userInfo must omit 'detent' when nil was passed — leaves the default presentation (.medium) untouched")
-    }
-
-    @MainActor
-    func test_present_postsPresentSheetNotificationWithDetent() async throws {
-        // Bug #256 — when `detent` is supplied, it reaches the reader-host
-        // observer in `userInfo` as the rawValue so the observer sets the
-        // matching `presentationDetents(selection:)` binding.
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        let exp = expectation(description: "presentSheet notification posted with detent")
-        nonisolated(unsafe) var receivedSheet: String?
-        nonisolated(unsafe) var receivedTab: String?
-        nonisolated(unsafe) var receivedDetent: String?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgePresentSheet, object: nil, queue: .main
-        ) { notification in
-            receivedSheet = notification.userInfo?["sheet"] as? String
-            receivedTab = notification.userInfo?["tab"] as? String
-            receivedDetent = notification.userInfo?["detent"] as? String
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        try await context.present(sheet: .toc, tab: "bookmarks", detent: .large)
-        await fulfillment(of: [exp], timeout: 2.0)
-
-        XCTAssertEqual(receivedSheet, "toc")
-        XCTAssertEqual(receivedTab, "bookmarks")
-        XCTAssertEqual(receivedDetent, "large")
-    }
-
-    @MainActor
-    func test_present_postsPresentSheetNotificationWithTab() async throws {
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        let exp = expectation(description: "presentSheet notification posted with tab")
-        nonisolated(unsafe) var receivedSheet: String?
-        nonisolated(unsafe) var receivedTab: String?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgePresentSheet, object: nil, queue: .main
-        ) { notification in
-            receivedSheet = notification.userInfo?["sheet"] as? String
-            receivedTab = notification.userInfo?["tab"] as? String
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        try await context.present(sheet: .toc, tab: "bookmarks", detent: nil)
-        await fulfillment(of: [exp], timeout: 2.0)
-
-        XCTAssertEqual(receivedSheet, "toc")
-        XCTAssertEqual(receivedTab, "bookmarks")
-    }
-
-    @MainActor
-    func test_present_eachSheetKind_postsMatchingRawValue() async throws {
-        // Every SheetKind reaches observers as its rawValue so the observer's
-        // switch is exhaustive and disambiguated.
-        for kind in DebugCommand.SheetKind.allCases {
-            let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-            let exp = expectation(description: "presentSheet posted for \(kind.rawValue)")
-            nonisolated(unsafe) var receivedSheet: String?
-            let token = NotificationCenter.default.addObserver(
-                forName: .debugBridgePresentSheet, object: nil, queue: .main
-            ) { notification in
-                receivedSheet = notification.userInfo?["sheet"] as? String
-                exp.fulfill()
-            }
-            try await context.present(sheet: kind, tab: nil, detent: nil)
-            await fulfillment(of: [exp], timeout: 2.0)
-            NotificationCenter.default.removeObserver(token)
-            XCTAssertEqual(receivedSheet, kind.rawValue)
-        }
-    }
-
-    @MainActor
-    func test_present_endToEndThroughBridge_dispatchesAndPostsNotification() async throws {
-        // End-to-end: URL → DebugBridge.handle → RealDebugBridgeContext.present.
-        // Verifies the parser → dispatcher → handler → notification chain is
-        // fully wired and that the bridge clears `lastError` on success.
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-        let bridge = DebugBridge(context: context)
-
-        let exp = expectation(description: "present notification posted via bridge")
-        nonisolated(unsafe) var receivedSheet: String?
-        nonisolated(unsafe) var receivedTab: String?
-        let token = NotificationCenter.default.addObserver(
-            forName: .debugBridgePresentSheet, object: nil, queue: .main
-        ) { notification in
-            receivedSheet = notification.userInfo?["sheet"] as? String
-            receivedTab = notification.userInfo?["tab"] as? String
-            exp.fulfill()
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-
-        await bridge.handle(URL(string: "vreader-debug://present?sheet=highlights&tab=notes")!)
-        await fulfillment(of: [exp], timeout: 2.0)
-
-        XCTAssertEqual(receivedSheet, "highlights")
-        XCTAssertEqual(receivedTab, "notes")
-        XCTAssertNil(bridge.lastError, "successful dispatch must clear lastError")
-    }
-
-    // MARK: - seed-sessions (Bug #263 — reading-session seeder)
-
-    @MainActor
-    func test_seedSessions_insertsSessionsIntoRealPersistence() async throws {
-        let key = try await CollectionTestHelper.insertBook(
-            persistence: persistence,
-            title: "Dashboard Book",
-            sha: String(repeating: "d", count: 64)
-        )
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        try await context.seedReadingSessions(bookFingerprintKey: key, secondsPerSession: 600)
-
-        let sessions = try await persistence.fetchAllReadingSessions()
-        XCTAssertEqual(sessions.count, 6, "six bands → six synthetic sessions")
-        XCTAssertTrue(sessions.allSatisfy { $0.bookFingerprintKey == key })
-        XCTAssertTrue(sessions.allSatisfy { $0.durationSeconds == 600 })
-    }
-
-    @MainActor
-    func test_seedSessions_dispatchedViaURL_populatesDashboardData() async throws {
-        let key = try await CollectionTestHelper.insertBook(
-            persistence: persistence,
-            title: "Dashboard Book",
-            sha: String(repeating: "e", count: 64)
-        )
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-        let bridge = DebugBridge(context: context)
-
-        // The fingerprint key contains ':' — percent-encode it for the URL.
-        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-        await bridge.handle(URL(string: "vreader-debug://seed-sessions?book=\(encodedKey)")!)
-
-        XCTAssertNil(bridge.lastError, "successful dispatch must clear lastError: \(String(describing: bridge.lastError))")
-        let sessions = try await persistence.fetchAllReadingSessions()
-        XCTAssertEqual(sessions.count, 6)
-        XCTAssertTrue(sessions.allSatisfy { $0.durationSeconds == 600 })
-    }
-
-    @MainActor
-    func test_seedSessions_keyWithNoBookRow_stillSeedsOrphanSessions() async throws {
-        // The harness may seed sessions for a valid canonical key that has no
-        // Book row (deleted-book dashboard state). The handler does not require
-        // a matching Book — it attaches sessions to the supplied key (the
-        // aggregator renders them as a "(deleted)" row). This lets a verify run
-        // drive the deleted-book path. The key must still be a parseable
-        // canonical key (format:sha256:byteCount) — that's what ReadingSession
-        // needs to store a fingerprint.
-        let orphanKey = "txt:" + String(repeating: "f", count: 64) + ":9999"
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        try await context.seedReadingSessions(
-            bookFingerprintKey: orphanKey, secondsPerSession: 300
-        )
-
-        let sessions = try await persistence.fetchAllReadingSessions()
-        XCTAssertEqual(sessions.count, 6)
-        XCTAssertTrue(sessions.allSatisfy { $0.bookFingerprintKey == orphanKey })
-    }
-
-    @MainActor
-    func test_seedSessions_malformedKey_throwsAndSeedsNothing() async throws {
-        // A non-canonical key (not format:sha256:byteCount) can't materialize a
-        // DocumentFingerprint, so the handler fails loudly rather than silently
-        // dropping the seed — the verify run sees the cause via snapshot.lastError.
-        let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
-
-        do {
-            try await context.seedReadingSessions(
-                bookFingerprintKey: "not-a-canonical-key", secondsPerSession: 600
-            )
-            XCTFail("expected an error for a malformed fingerprint key")
-        } catch let DebugBridgeContextError.invalidFingerprintKey(key) {
-            XCTAssertEqual(key, "not-a-canonical-key")
-        }
-
-        let sessions = try await persistence.fetchAllReadingSessions()
-        XCTAssertTrue(sessions.isEmpty, "a malformed key must seed nothing")
     }
 }
 

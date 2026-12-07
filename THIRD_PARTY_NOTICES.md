@@ -16,12 +16,6 @@ This application includes the following third-party fonts and open-source softwa
 - **Source:** https://github.com/adobe-fonts/source-serif
 - **Bundled license:** `vreader/Resources/Fonts/SourceSerif4-LICENSE.md`
 
-### Inter (v4.1)
-- **Copyright:** Copyright 2020 The Inter Project Authors
-- **License:** SIL Open Font License, Version 1.1 (OFL-1.1)
-- **Source:** https://github.com/rsms/inter
-- **Bundled license:** `vreader/Resources/Fonts/Inter-LICENSE.txt`
-
 ## Open-Source Libraries
 
 ### Readium Swift Toolkit (v3.9.0)

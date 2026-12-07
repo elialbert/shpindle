@@ -68,9 +68,9 @@ if [[ ",$URL_SCHEMES," != *",vreader-debug,"* ]]; then
     echo "FAIL: vreader-debug URL scheme NOT registered in Debug Info.plist" >&2
     echo "    found schemes: ${URL_SCHEMES:-(none)}" >&2
     echo "" >&2
-    echo "Bug #121 regression — see project.yml postCompileScripts" >&2
-    echo "\"Inject DebugBridge URL types (DEBUG only)\" and the source" >&2
-    echo "vreader/SupportingFiles/DebugBridge.plist" >&2
+    echo "Bug #121 regression — Debug's INFOPLIST_FILE must be" >&2
+    echo "vreader/SupportingFiles/Info-Debug.plist (project.yml), which" >&2
+    echo "scripts/make-debug-plist.py builds from DebugBridge.plist on xcodegen." >&2
     exit 1
 fi
 echo "OK: vreader-debug URL scheme registered in Debug Info.plist"

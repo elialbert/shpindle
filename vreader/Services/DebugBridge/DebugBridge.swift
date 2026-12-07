@@ -26,15 +26,6 @@ protocol DebugBridgeContext {
     /// string at dispatch time — the previous command's failure reason, or
     /// nil if the previous command succeeded.
     func snapshot(dest: String, lastErrorMessage: String?) async throws
-    /// Bug #1218 — write the active TXT reader's currently-rendered
-    /// (post-conversion) text to `dest` (a parser-validated basename) as
-    /// JSON. iOS 26 SwiftUI flattens the chunked TXT reader's inner cells
-    /// into the container, whose accessibility VALUE is the load-bearing
-    /// state probe, so CU-free XCUITest cannot read the rendered content
-    /// directly. Mirrors `snapshot` — always writes a file (an
-    /// `{"error": "no active reader"}` payload when no reader is presented),
-    /// throwing only on a filesystem-write failure.
-    func txtContent(dest: String) async throws
     func eval(bridge: String, js: String) async throws
     /// Feature #45 WI-4c-b — drive TTS from outside the reader.
     /// `action` is one of `"start"` / `"stop"`. The handler posts a
@@ -55,62 +46,6 @@ protocol DebugBridgeContext {
     /// a Locator + persists the highlight + re-paints. If no reader is
     /// loaded, the action is a no-op (matches `tts` / `search`).
     func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws
-    /// Bug #253 — present a reader sheet from outside the chrome so its
-    /// rendered content becomes CU-free verifiable via `snapshot` + `eval`.
-    /// The handler posts `.debugBridgePresentSheet`; the active reader's
-    /// observer maps `(sheet, tab, detent)` to the SAME `@State` / route
-    /// the chrome buttons set (no parallel presentation logic). If no
-    /// reader is loaded, the action is a no-op (matches `tts` / `search` /
-    /// `highlight`).
-    func present(sheet: DebugCommand.SheetKind, tab: String?, detent: DebugCommand.SheetDetent?) async throws
-    /// Bug #263 — seed synthetic `ReadingSession` rows so the reading
-    /// dashboard (Feature #58) renders non-zero per-window totals CU-free.
-    /// The handler inserts one session per bounded time band attached to
-    /// `bookFingerprintKey` via the real persistence boundary (so the
-    /// dashboard aggregator reads them through its normal SwiftData query),
-    /// each lasting `secondsPerSession`, then refreshes the book's
-    /// `ReadingStats` aggregate. NOT idempotent — each call ADDS another
-    /// six-session spread (totals grow), so a verify run should `reset` first.
-    func seedReadingSessions(bookFingerprintKey: String, secondsPerSession: Int) async throws
-    /// Bug #271 — scroll the active presented sheet's scrollable content to a
-    /// requested end so below-fold content becomes CU-free capturable. The
-    /// handler posts `.debugBridgeScrollSheet`; the presented sheet's observer
-    /// (today `TranslationResultCard`) maps the target to a `ScrollViewReader`
-    /// `scrollTo(_:anchor:)` against its own top/bottom anchor — no parallel
-    /// scroll logic. If no scrollable sheet observes it, the action is a no-op
-    /// (matches `present` / `tts` / `search`).
-    func scrollSheet(target: DebugCommand.ScrollTarget) async throws
-    /// Bug #273 — drive `.readerNavigateToLocator` CU-free (the verification
-    /// harness for feature #71 WI-8 continuous-mode navigation). The handler
-    /// posts `.debugBridgeNavigateCommand`; the live `EPUBReaderContainerView`
-    /// observer resolves `spineIndex` → href against `viewModel.metadata`,
-    /// builds a `Locator`, and re-posts `.readerNavigateToLocator` — the SAME
-    /// channel a TOC/bookmark/search tap uses. If no matching EPUB reader is
-    /// loaded, the action is a no-op (matches `seek` / `search` / `present`).
-    func navigate(spineIndex: Int, fraction: Double?) async throws
-    /// Feature #74 — drive `.readerNavigateToLocator` for the active TXT/MD
-    /// reader CU-free so the locate "bloom" can be asserted via the DEBUG
-    /// snapshot's `landingBloomCount` / `landingBloomPeakIntensity` (the
-    /// sub-second visual can't be captured on the virtual display). The handler
-    /// resolves the `highlightIndex`-th persisted highlight for the active book
-    /// (the same order the annotations sheet shows) and posts its saved
-    /// `Locator` on `.readerNavigateToLocator` — the SAME channel a
-    /// Notes/Highlights row tap uses, so the bloom fires on the real render
-    /// path. No-op when no TXT/MD reader is presented or no Nth highlight
-    /// exists (matches `navigate` / `seek` / `present`).
-    func locate(highlightIndex: Int) async throws
-    /// Feature #17 — drive PDF highlight CREATION CU-free so the
-    /// selection-driven highlight → PDFAnnotation render + persist can be
-    /// device-verified WITHOUT a real long-press-drag text selection. The
-    /// handler posts `.debugBridgePDFHighlightCommand` carrying the page index,
-    /// the normalized rect (as a 4-element `[Double]` `[x, y, w, h]`), and the
-    /// optional color; the live `PDFReaderContainerView` observer builds a
-    /// `ReaderSelectionEvent` with a `.pdf` anchor and calls the SAME
-    /// `handleHighlightAction` the gesture uses (coordinator → `addHighlight`
-    /// → `PDFAnnotationBridge.createHighlightFromAnchor`) so the annotation
-    /// renders AND persists. If no PDF reader is loaded, no observer fires —
-    /// the URL is silently a no-op (matches `highlight` / `navigate` / `seek`).
-    func pdfHighlight(page: Int, rect: NormalizedRect, color: String?) async throws
     /// Feature #42/#75 — drive a page turn CU-free by posting the shared
     /// `.readerNextPage` / `.readerPreviousPage` notification every native reader
     /// host observes (Readium → `goForward`/`goBackward`; legacy EPUB/Foliate
@@ -119,6 +54,8 @@ protocol DebugBridgeContext {
     /// path (incl. RTL / vertical-rl reading order). No-op when no reader is
     /// presented.
     func page(direction: DebugCommand.PageDirection) async throws
+    /// Feature #74 — jump the active reader to its Nth saved highlight.
+    func locate(highlightIndex: Int) async throws
 }
 
 /// Routes parsed `DebugCommand` values to a `DebugBridgeContext`.
@@ -206,8 +143,6 @@ final class DebugBridge {
                 return "bridge.openAwaitReaderTimeout: \(key)"
             case .seekUnsupportedForFormat(let format, let position):
                 return "bridge.seekUnsupportedForFormat: \(format) \(position)"
-            case .invalidFingerprintKey(let key):
-                return "bridge.invalidFingerprintKey: \(key)"
             }
         default:
             return "unknown: \(String(describing: type(of: error)))"
@@ -232,8 +167,6 @@ final class DebugBridge {
             // — the snapshot captures the state at dispatch time.
             let msg = lastError.map { Self.stableErrorMessage(for: $0) }
             try await context.snapshot(dest: dest, lastErrorMessage: msg)
-        case .txtContent(let dest):
-            try await context.txtContent(dest: dest)
         case .eval(let bridge, let js):
             try await context.eval(bridge: bridge, js: js)
         case .tts(let action):
@@ -242,21 +175,8 @@ final class DebugBridge {
             try await context.search(query: query, index: index)
         case .highlight(let start, let end, let color):
             try await context.highlight(startUTF16: start, endUTF16: end, color: color)
-        case .present(let sheet, let tab, let detent):
-            try await context.present(sheet: sheet, tab: tab, detent: detent)
-        case .seedSessions(let bookFingerprintKey, let secondsPerSession):
-            try await context.seedReadingSessions(
-                bookFingerprintKey: bookFingerprintKey,
-                secondsPerSession: secondsPerSession
-            )
-        case .scrollSheet(let target):
-            try await context.scrollSheet(target: target)
-        case .navigate(let spineIndex, let fraction):
-            try await context.navigate(spineIndex: spineIndex, fraction: fraction)
         case .locate(let highlightIndex):
             try await context.locate(highlightIndex: highlightIndex)
-        case .pdfHighlight(let page, let rect, let color):
-            try await context.pdfHighlight(page: page, rect: rect, color: color)
         case .page(let direction):
             try await context.page(direction: direction)
         }

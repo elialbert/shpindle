@@ -15,10 +15,7 @@
 //   - settle — RealDebugBridgeContext+Settle.swift
 //   - snapshot — RealDebugBridgeContext+Snapshot.swift
 //   - eval — RealDebugBridgeContext+Eval.swift
-//   - provider — RealDebugBridgeContext+Provider.swift (Bug #243)
-//   - present — RealDebugBridgeContext+Present.swift (Bug #253)
-//   - aiAction — RealDebugBridgeContext+AIAction.swift (Bug #255)
-//   - seedReadingSessions — RealDebugBridgeContext+SeedSessions.swift (Bug #263)
+//   - page — RealDebugBridgeContext+Page.swift
 
 #if DEBUG
 
@@ -51,13 +48,6 @@ enum DebugBridgeContextError: Error, Equatable {
     /// contract. TXT / MD (offset), PDF (page), and AZW3 (Foliate consumes
     /// CFI directly) all seek; EPUB does not yet.
     case seekUnsupportedForFormat(format: String, position: String)
-    /// Bug #263: the `seed-sessions` `book` value is not a parseable
-    /// canonical fingerprint key (`format:sha256:byteCount`). A
-    /// `ReadingSession` is anchored on a `DocumentFingerprint`, so an
-    /// unparseable key can't materialize one. Fails loudly so a verify run
-    /// sees the cause via `snapshot.lastError` rather than silently seeding
-    /// nothing.
-    case invalidFingerprintKey(String)
 }
 
 /// Production DebugBridgeContext. Each handler is a thin wrapper over
@@ -112,11 +102,6 @@ final class RealDebugBridgeContext: DebugBridgeContext {
             at: ReaderSearchCoordinator.searchIndexDirectoryURL
         )
         NotificationCenter.default.post(name: .debugBridgeLibraryChanged, object: nil)
-        // Bug #271: reset is the verifier's hard session boundary — clear any
-        // unconsumed `scroll-sheet` target so a scroll requested in a prior
-        // session (whose result card never mounted) can't replay onto a later
-        // session's `TranslationResultCard`.
-        DebugBridgeScrollSheetState.shared.pendingTarget = nil
         // Bug #272: the library wipe did NOT clear persisted READER SETTINGS, so
         // a `readerAutoPageTurn=true` leaked from a prior session made the
         // AutoPageTurner advance the paged reader on open — surfacing as a "stale
@@ -145,12 +130,10 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         guard let entry = DebugFixtureCatalog.find(name: fixture) else {
             throw DebugBridgeContextError.unknownFixture(fixture)
         }
-        // Bug #124: the DebugFixtures Run Script in `project.yml` copies fixtures
-        // into `vreader.app/DebugFixtures/<name>.<ext>`. `Bundle.url(forResource:
+        // Bug #124: the DebugFixtures folder reference in `project.yml` lands
+        // fixtures at `vreader.app/DebugFixtures/<name>.<ext>`. `Bundle.url(forResource:
         // withExtension:)` only searches the bundle root, so we must point it at
-        // the subdirectory explicitly. The constant matches what the Run Script
-        // writes (and what `Self.fixtureBundleSubdirectory` documents) — keeping
-        // the two in sync is mechanical.
+        // the subdirectory explicitly (`Self.fixtureBundleSubdirectory`).
         guard let url = fixtureBundle.url(
             forResource: entry.resourceName,
             withExtension: entry.resourceExtension,
@@ -163,9 +146,8 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         log.info("seed: imported \(entry.name, privacy: .public) → key=\(result.fingerprintKey, privacy: .public) duplicate=\(result.isDuplicate)")
     }
 
-    /// Subdirectory under the fixture bundle that the build phase copies
-    /// fixtures into. See `project.yml`'s "Copy DebugFixtures (DEBUG only)"
-    /// pre-build script for the writer side. Internal so tests can use the
+    /// Subdirectory under the fixture bundle that holds the fixtures: the name
+    /// of the folder reference in `project.yml`. Internal so tests can use the
     /// same constant when staging fixture files. `nonisolated` so non-MainActor
     /// callers (e.g. DebugFixtureCatalogTests, which runs on a default actor)
     /// can read it without an isolation hop.
@@ -350,7 +332,6 @@ final class RealDebugBridgeContext: DebugBridgeContext {
     // settle/settleWithTimeout/settleTimeoutSeconds → +Settle.swift
     // snapshot/snapshotsDirectory → +Snapshot.swift
     // eval → +Eval.swift
-    // provider → +Provider.swift
 
     /// Feature #45 WI-4c-b — drive TTS from outside the active reader.
     ///
@@ -431,7 +412,6 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         )
     }
 
-    // seed-sessions → RealDebugBridgeContext+SeedSessions.swift (Bug #263)
 }
 
 #endif

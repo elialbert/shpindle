@@ -21,15 +21,6 @@ import Foundation
 ///   reader appearance. `light` is a backward-compatible alias for `paper`.
 /// - `settle?token=<id>` — write `Caches/ready-<id>.json` after layout settles.
 /// - `snapshot?dest=<file>` — write semantic state JSON to the app container.
-/// - `txt-content?dest=<file>` — write the active TXT reader's currently-
-///   rendered (post-conversion) text as JSON to the app container (bug #1218).
-///   iOS 26 SwiftUI flattens the chunked TXT reader's inner cells into the
-///   container, whose accessibility VALUE is a load-bearing state probe, so
-///   CU-free XCUITest cannot read the rendered text content. This mirrors
-///   `snapshot(dest:)` end-to-end and is the CU-free read path for Feature
-///   #28's Simp→Trad conversion verification. Output JSON shape:
-///   `{"ts", "fingerprintKey", "format", "text": <string|null>, "available": <bool>}`.
-///   Writes `{"error": "no active reader"}` when no reader is presented.
 /// - `eval?bridge=<name>&js=<base64>` — evaluate JS in the named webview bridge.
 /// - `tts?action=<start|stop>` — drive TTS from outside the reader (Feature #45
 ///   WI-4c-b). XCUITest's gesture path cannot reliably activate
@@ -49,24 +40,8 @@ import Foundation
 ///   non-negative. `color` is optional; one of `NamedHighlightColor`'s four
 ///   rawValues (`yellow` / `pink` / `green` / `blue`). No-op when no reader
 ///   is presented.
-/// - `present?sheet=<toc|highlights|settings|bookmarks>[&tab=<...>]`
-///   — present a reader sheet so its rendered content becomes CU-free
-///   verifiable via `snapshot` + `eval` (Bug #253 verification harness).
-/// - `scroll-sheet?to=<top|bottom>` — scroll the active presented sheet's
-///   scrollable content to the requested end (Bug #271 verification harness).
-/// - `seed-sessions?book=<fingerprintKey>[&seconds=<n>]` — seed a
-///   deterministic spread of synthetic `ReadingSession` rows so the reading
-///   dashboard (Feature #58) renders non-zero per-window totals CU-free
-///   (Bug #263 verification harness). The reading dashboard reads
-///   `ReadingSession` records, but `seed?fixture=…` seeds only books, so the
-///   dashboard otherwise renders all-zero data. The handler inserts one
-///   session per bounded time band (now−1h / 3d / 15d / 60d / 120d / 300d)
-///   attached to `book`, each lasting `seconds` (default 600, must be ≥1).
-///   Because the dashboard windows nest, this produces strictly-increasing
-///   per-window totals (today < 7d < 30d < 90d < 180d < all), so criteria
-///   b (windows render correct totals), c (per-book table renders), and d
-///   (sort persists) become exercisable. `book` need not match a real Book
-///   row — an orphan key surfaces as the dashboard's "(deleted)" row.
+/// - `locate?highlight=<N>` — jump to the Nth saved highlight (0-based).
+/// - `page?dir=<next|prev>` — turn one page.
 enum DebugCommand: Equatable {
     case reset
     case seed(fixture: String)
@@ -74,77 +49,13 @@ enum DebugCommand: Equatable {
     case theme(mode: ThemeMode, fontSize: Int?)
     case settle(token: String)
     case snapshot(dest: String)
-    /// Bug #1218 — `txt-content?dest=<basename>` writes the active TXT
-    /// reader's currently-rendered (post-conversion) text to
-    /// `Caches/DebugBridge/<dest>` as JSON. iOS 26 SwiftUI flattens the
-    /// chunked TXT reader's inner cells into the container (whose
-    /// accessibility VALUE is the load-bearing `restoredOffset:…` state
-    /// probe), so CU-free XCUITest cannot read the rendered text content.
-    /// This mirrors `snapshot(dest:)` and is the CU-free read path for
-    /// Feature #28's Simp→Trad conversion verification.
-    case txtContent(dest: String)
     case eval(bridge: String, js: String)
     case tts(action: String)
     case search(query: String, index: Int?)
     case highlight(startUTF16: Int, endUTF16: Int, color: String?)
-    case present(sheet: SheetKind, tab: String?, detent: SheetDetent?)
-    case seedSessions(bookFingerprintKey: String, secondsPerSession: Int)
-    /// Bug #271 — `scroll-sheet?to=<top|bottom>` scrolls the active presented
-    /// sheet's scrollable content so below-fold content becomes CU-free
-    /// capturable. `detent=large` (Bug #256) reveals the larger AI sheet, but
-    /// on the Translate tab the tall auto-extracted ORIGINAL card alone exceeds
-    /// even the `.large` height, leaving the accent translation card below the
-    /// fold; this command drives the `TranslationResultCard` ScrollView's
-    /// `ScrollViewReader` to the requested end. Issued AFTER the translation
-    /// completes (the result card only exists in the `.complete` state), which
-    /// is why it is a standalone command rather than a `present` parameter.
-    case scrollSheet(target: ScrollTarget)
-
-    /// Bug #273 — `navigate?spine=<N>[&fraction=<0...1>]` drives
-    /// `.readerNavigateToLocator` CU-free (the verification harness for feature
-    /// #71 WI-8 continuous-mode navigation, which the `search` driver cannot
-    /// exercise in continuous mode). `spine` (required, ≥0) is the target spine
-    /// index; `fraction` (optional, finite, clamped 0...1) is the intra-chapter
-    /// landing position (absent ⇒ chapter start). The handler posts
-    /// `.debugBridgeNavigateCommand`; the live `EPUBReaderContainerView` observer
-    /// resolves the index → href + builds the `Locator` + re-posts
-    /// `.readerNavigateToLocator`.
-    case navigate(spineIndex: Int, fraction: Double?)
-
     /// Feature #74 — `locate?highlight=<N>` drives `.readerNavigateToLocator`
-    /// for the active TXT/MD reader CU-free so the locate "bloom" can be
-    /// asserted. The bloom is a ~1.5s sub-second wash-lift that cannot be
-    /// screenshot/video-captured on the Screen-Sharing virtual display; this
-    /// command fires the SAME channel a Notes/Highlights row tap uses, so the
-    /// bloom fires on the real render path and the DEBUG snapshot's
-    /// `landingBloomCount` / `landingBloomPeakIntensity` prove it fired. The
-    /// handler resolves the `highlight`-indexed persisted highlight for the
-    /// active book (`PersistenceActor.fetchHighlights`, the same order the
-    /// annotations sheet shows) and posts its saved `Locator` on
-    /// `.readerNavigateToLocator`. `highlight` is required and must be a
-    /// non-negative integer (the Nth highlight, 0-based). No-op when no
-    /// TXT/MD reader is presented or no Nth highlight exists (mirrors
-    /// `navigate` / `present`).
+    /// for the active reader with its `N`-th saved highlight.
     case locate(highlightIndex: Int)
-
-    /// Feature #17 — `pdf-highlight?page=<N>&rect=<x,y,w,h>[&color=<name>]`
-    /// drives PDF highlight CREATION CU-free so feature #17's
-    /// selection-driven highlight → PDFAnnotation render + persist can be
-    /// device-verified WITHOUT a real long-press-drag text selection (which
-    /// needs a real touch / CU, unavailable on the virtual-display test
-    /// environment). `page` (required, ≥0) is the 0-based page index; `rect`
-    /// (required) is the normalized highlight rect in page coordinate space
-    /// (each of `x,y,w,h` a finite Double in 0...1); `color` (optional;
-    /// defaults to yellow downstream) is one of the four
-    /// `NamedHighlightColor` rawValues (`yellow`/`pink`/`green`/`blue`),
-    /// matching the `highlight` command's allowlist. The handler posts
-    /// `.debugBridgePDFHighlightCommand`; the live `PDFReaderContainerView`
-    /// observer builds a `ReaderSelectionEvent` with a `.pdf` anchor and calls
-    /// the SAME `handleHighlightAction` the gesture uses (coordinator →
-    /// `addHighlight` → `PDFAnnotationBridge.createHighlightFromAnchor`) so the
-    /// annotation renders AND persists.
-    case pdfHighlight(page: Int, rect: NormalizedRect, color: String?)
-
     /// Feature #42/#75 verification — `page?dir=<next|prev>` drives a page turn
     /// CU-free by posting the shared `.readerNextPage` / `.readerPreviousPage`
     /// notification every native reader host observes (Readium →
@@ -178,50 +89,6 @@ enum DebugCommand: Equatable {
         case oled
         case photo
     }
-
-    /// Which reader sheet the `present` command opens (Bug #253 —
-    /// verification harness sheet-presenter).
-    enum SheetKind: String, Equatable, CaseIterable {
-        case toc
-        case highlights
-        case settings
-        case bookmarks
-
-        var allowedTabs: Set<String>? {
-            switch self {
-            case .toc:        return ["contents", "bookmarks"]
-            case .highlights: return ["all", "highlights", "notes", "bookmarks"]
-            case .settings:   return nil
-            case .bookmarks:  return nil
-            }
-        }
-
-        var supportsDetent: Bool {
-            false
-        }
-    }
-
-    enum SheetDetent: String, Equatable, CaseIterable {
-        case medium
-        case large
-    }
-
-    enum ScrollTarget: String, Equatable, CaseIterable {
-        case top
-        case bottom
-    }
-}
-
-/// A normalized highlight rect in PDF page coordinate space — each component
-/// in 0...1, relative to the page bounds (feature #17, the `pdf-highlight`
-/// command). Mirrors the small command-local value type `ScrollTarget` rather than reaching for `CGRect` at the URL parse
-/// boundary (the parser stays free of CoreGraphics interpolation concerns;
-/// the observer converts to `CGRect` when building the `.pdf` anchor).
-struct NormalizedRect: Equatable, Sendable {
-    let x: Double
-    let y: Double
-    let w: Double
-    let h: Double
 }
 
 /// Errors produced by `DebugCommand.parse(_:)`.
@@ -305,14 +172,6 @@ extension DebugCommand {
             let dest = try requireParam("dest", in: params)
             try validateBasename(dest, paramName: "dest")
             return .snapshot(dest: dest)
-
-        case "txt-content":
-            // Bug #1218: CU-free read of the active TXT reader's rendered
-            // (post-conversion) text. `dest` is validated as a basename to
-            // stop path traversal in the output path — mirrors `snapshot`.
-            let dest = try requireParam("dest", in: params)
-            try validateBasename(dest, paramName: "dest")
-            return .txtContent(dest: dest)
 
         case "eval":
             let bridge = try requireParam("bridge", in: params)
@@ -439,155 +298,8 @@ extension DebugCommand {
             }
             return .highlight(startUTF16: parsedStart, endUTF16: parsedEnd, color: color)
 
-        case "present":
-            // Bug #253: verification harness sheet-presenter. `sheet` names
-            // which reader sheet to present; optional `tab` selects a sub-tab
-            // (validated against the sheet's vocabulary). The handler posts
-            // `.debugBridgePresentSheet`; the reader-host observer maps the
-            // (sheet, tab) to the SAME `@State` / route the chrome buttons
-            // set — no parallel presentation logic.
-            let sheetRaw = try requireParam("sheet", in: params)
-            guard let sheet = SheetKind(rawValue: sheetRaw) else {
-                let valid = SheetKind.allCases.map(\.rawValue).joined(separator: "|")
-                throw DebugCommandError.invalidParam(
-                    "sheet",
-                    reason: "expected \(valid), got \(sheetRaw)"
-                )
-            }
-            let tab: String?
-            if let rawTab = params["tab"] {
-                guard !rawTab.isEmpty else {
-                    throw DebugCommandError.invalidParam(
-                        "tab",
-                        reason: "expected a non-empty tab value, got empty value"
-                    )
-                }
-                // Reject a `tab` for sheets that take none (settings /
-                // bookmarks) so a typo surfaces rather than silently no-op.
-                guard let allowed = sheet.allowedTabs else {
-                    throw DebugCommandError.invalidParam(
-                        "tab",
-                        reason: "sheet '\(sheetRaw)' takes no tab parameter"
-                    )
-                }
-                guard allowed.contains(rawTab) else {
-                    let valid = allowed.sorted().joined(separator: "|")
-                    throw DebugCommandError.invalidParam(
-                        "tab",
-                        reason: "expected \(valid) for sheet '\(sheetRaw)', got \(rawTab)"
-                    )
-                }
-                tab = rawTab
-            } else {
-                tab = nil
-            }
-            // Bug #256: optional `detent` (AI sheet only). Reject it on sheets
-            // that don't declare `presentationDetents` so a typo surfaces
-            // rather than silently no-op (same posture as the `tab` rejection
-            // on settings/bookmarks). Empty `detent=` is a caller bug.
-            let detent: SheetDetent?
-            if let rawDetent = params["detent"] {
-                guard sheet.supportsDetent else {
-                    throw DebugCommandError.invalidParam(
-                        "detent",
-                        reason: "sheet '\(sheetRaw)' takes no detent parameter (only 'ai' supports detents)"
-                    )
-                }
-                guard !rawDetent.isEmpty else {
-                    let valid = SheetDetent.allCases.map(\.rawValue).joined(separator: "|")
-                    throw DebugCommandError.invalidParam(
-                        "detent",
-                        reason: "expected \(valid), got empty value"
-                    )
-                }
-                guard let parsedDetent = SheetDetent(rawValue: rawDetent) else {
-                    let valid = SheetDetent.allCases.map(\.rawValue).joined(separator: "|")
-                    throw DebugCommandError.invalidParam(
-                        "detent",
-                        reason: "expected \(valid), got \(rawDetent)"
-                    )
-                }
-                detent = parsedDetent
-            } else {
-                detent = nil
-            }
-            return .present(sheet: sheet, tab: tab, detent: detent)
-
-        case "seed-sessions":
-            // Bug #263: verification harness reading-session seeder. `book` is
-            // the fingerprint key the synthetic sessions attach to (required,
-            // non-empty). `seconds` is each session's durationSeconds (optional;
-            // defaults to 600; must be a positive integer — a zero/negative
-            // duration would seed sessions the aggregator clamps to 0, defeating
-            // the purpose of producing non-zero totals).
-            let book = try requireParam("book", in: params)
-            let secondsPerSession: Int
-            if let rawSeconds = params["seconds"] {
-                guard !rawSeconds.isEmpty else {
-                    throw DebugCommandError.invalidParam(
-                        "seconds",
-                        reason: "expected a positive integer, got empty value"
-                    )
-                }
-                guard let parsed = Int(rawSeconds) else {
-                    throw DebugCommandError.invalidParam(
-                        "seconds",
-                        reason: "expected a positive integer, got \(rawSeconds)"
-                    )
-                }
-                guard parsed >= 1 else {
-                    throw DebugCommandError.invalidParam(
-                        "seconds",
-                        reason: "must be ≥ 1, got \(parsed)"
-                    )
-                }
-                secondsPerSession = parsed
-            } else {
-                secondsPerSession = 600
-            }
-            return .seedSessions(bookFingerprintKey: book, secondsPerSession: secondsPerSession)
-
-        case "navigate":
-            // Bug #273: drive `.readerNavigateToLocator` CU-free — the
-            // verification harness for feature #71 WI-8 continuous-mode
-            // navigation. `spine` is required and must be a non-negative
-            // integer (the observer additionally range-checks against the
-            // loaded spine count). `fraction` is optional; when present it must
-            // be a finite number and is clamped to 0...1.
-            let rawSpine = try requireParam("spine", in: params)
-            guard let spine = Int(rawSpine), spine >= 0 else {
-                throw DebugCommandError.invalidParam(
-                    "spine",
-                    reason: "expected a non-negative integer, got \(rawSpine)"
-                )
-            }
-            let fraction: Double?
-            if let rawFraction = params["fraction"] {
-                guard !rawFraction.isEmpty else {
-                    throw DebugCommandError.invalidParam(
-                        "fraction",
-                        reason: "expected a finite number in 0...1, got empty value"
-                    )
-                }
-                guard let parsedFraction = Double(rawFraction), parsedFraction.isFinite else {
-                    throw DebugCommandError.invalidParam(
-                        "fraction",
-                        reason: "expected a finite number in 0...1, got \(rawFraction)"
-                    )
-                }
-                fraction = min(max(parsedFraction, 0), 1)
-            } else {
-                fraction = nil
-            }
-            return .navigate(spineIndex: spine, fraction: fraction)
-
         case "locate":
-            // Feature #74: drive `.readerNavigateToLocator` for the active
-            // TXT/MD reader CU-free so the locate bloom can be asserted via the
-            // DEBUG snapshot. `highlight` is required and must be a non-negative
-            // integer (the Nth persisted highlight, 0-based — the same order the
-            // annotations sheet shows). Same validation posture as `navigate`'s
-            // `spine`: empty ⇒ missingParam; negative / non-integer ⇒ invalidParam.
+            // Feature #74: jump to the Nth saved highlight.
             let rawIndex = try requireParam("highlight", in: params)
             guard let index = Int(rawIndex), index >= 0 else {
                 throw DebugCommandError.invalidParam(
@@ -596,45 +308,6 @@ extension DebugCommand {
                 )
             }
             return .locate(highlightIndex: index)
-
-        case "pdf-highlight":
-            // Feature #17: CU-free PDF highlight-creation harness. `page` is
-            // required and must be a non-negative integer (the observer
-            // additionally range-checks against the loaded page count). `rect`
-            // is required and must be exactly four comma-separated finite
-            // Doubles `x,y,w,h`, each in 0...1 (normalized page coordinate
-            // space). `color` is optional; when present it must be one of the
-            // four NamedHighlightColor rawValues (same allowlist as the
-            // `highlight` command); absent ⇒ the observer falls back to yellow.
-            let rawPage = try requireParam("page", in: params)
-            guard let page = Int(rawPage) else {
-                throw DebugCommandError.invalidParam(
-                    "page",
-                    reason: "expected a non-negative integer, got \(rawPage)"
-                )
-            }
-            guard page >= 0 else {
-                throw DebugCommandError.invalidParam(
-                    "page",
-                    reason: "must be ≥ 0, got \(page)"
-                )
-            }
-            let rawRect = try requireParam("rect", in: params)
-            let rect = try parseNormalizedRect(rawRect)
-            let color = try parseHighlightColor(params)
-            return .pdfHighlight(page: page, rect: rect, color: color)
-
-        case "scroll-sheet":
-            // Bug #271: scroll the active presented sheet's scrollable content.
-            // `to` is required; one of top|bottom (mirrors the SheetDetent
-            // allowlist posture). Empty `to=` is treated as missing by
-            // requireParam — same as every other command.
-            let toRaw = try requireParam("to", in: params)
-            guard let target = ScrollTarget(rawValue: toRaw) else {
-                let valid = ScrollTarget.allCases.map(\.rawValue).joined(separator: "|")
-                throw DebugCommandError.invalidParam("to", reason: "expected \(valid), got \(toRaw)")
-            }
-            return .scrollSheet(target: target)
 
         case "page":
             // Feature #42/#75: drive a page turn CU-free by posting the shared
@@ -653,109 +326,6 @@ extension DebugCommand {
     }
 
     // MARK: - Helpers
-
-    /// Allowlist for the highlight `color` parameter — the four
-    /// `NamedHighlightColor` rawValues (feature #60 WI-7c). Shared by the
-    /// `highlight` (Bug #237) and `pdf-highlight` (feature #17) commands.
-    /// Kept literal here rather than referencing the presenter type so the
-    /// parser stays a pure value-type with no presentation-layer coupling.
-    static let validHighlightColors: Set<String> = ["yellow", "pink", "green", "blue"]
-
-    /// Parse the optional `color` parameter common to `highlight` /
-    /// `pdf-highlight`. An empty `color=` is a caller bug (rejected); a value
-    /// outside the allowlist is rejected; an absent `color` returns nil
-    /// (observers fall back to yellow).
-    private static func parseHighlightColor(_ params: [String: String]) throws -> String? {
-        guard let rawColor = params["color"] else { return nil }
-        guard !rawColor.isEmpty else {
-            throw DebugCommandError.invalidParam(
-                "color",
-                reason: "expected one of yellow|pink|green|blue, got empty value"
-            )
-        }
-        guard validHighlightColors.contains(rawColor) else {
-            throw DebugCommandError.invalidParam(
-                "color",
-                reason: "expected one of yellow|pink|green|blue, got \(rawColor)"
-            )
-        }
-        return rawColor
-    }
-
-    /// Parse the `pdf-highlight` `rect=<x,y,w,h>` parameter (feature #17).
-    /// Requires exactly four comma-separated components, each a finite Double
-    /// in 0...1 (normalized page coordinate space). A wrong component count,
-    /// a non-numeric / non-finite component, or an out-of-range component is
-    /// rejected with `invalidParam("rect", …)` so a malformed verification URL
-    /// surfaces rather than silently creating a bogus annotation.
-    ///
-    /// Codex Gate-4 round-1 HIGH 2: also reject a rect that overflows the page
-    /// (`x + w > 1` or `y + h > 1`). The gesture path runs every anchor through
-    /// `PDFAnnotationBridge.normalizeRects`, which clamps `w <= 1 - x` /
-    /// `h <= 1 - y`; an unclamped overflow rect denormalizes OFF the page and
-    /// can never be produced by a real selection. Rejecting (rather than
-    /// silently clamping) keeps the verification harness faithful — a
-    /// caller-side mistake surfaces instead of mutating into a different rect.
-    ///
-    /// Codex Gate-4 round-2 HIGH: also reject a ZERO-AREA rect (`w <= 0` or
-    /// `h <= 0`). A real text selection always covers glyphs and therefore has
-    /// strictly positive width AND height; `PDFAnnotationBridge.createHighlight`
-    /// accepts `>= 0` dimensions, so a zero-area rect would persist an
-    /// invisible (non-rendering) annotation — a library-contaminating record
-    /// with no visible counterpart, which a gesture can never produce.
-    /// The full-page boundary (`x + w == 1` / `y + h == 1`) stays accepted —
-    /// it's a positive-area rect at the legitimate maximum.
-    private static func parseNormalizedRect(_ raw: String) throws -> NormalizedRect {
-        let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 4 else {
-            throw DebugCommandError.invalidParam(
-                "rect",
-                reason: "expected four comma-separated values x,y,w,h, got \(parts.count) component(s)"
-            )
-        }
-        var values: [Double] = []
-        for part in parts {
-            guard let value = Double(part), value.isFinite else {
-                throw DebugCommandError.invalidParam(
-                    "rect",
-                    reason: "expected a finite number in 0...1, got \(part)"
-                )
-            }
-            guard value >= 0, value <= 1 else {
-                throw DebugCommandError.invalidParam(
-                    "rect",
-                    reason: "each component must be in 0...1, got \(value)"
-                )
-            }
-            values.append(value)
-        }
-        let (x, y, w, h) = (values[0], values[1], values[2], values[3])
-        guard w > 0 else {
-            throw DebugCommandError.invalidParam(
-                "rect",
-                reason: "width must be > 0 (a zero-area rect has no glyphs under it and can't be produced by a real selection), got w=\(w)"
-            )
-        }
-        guard h > 0 else {
-            throw DebugCommandError.invalidParam(
-                "rect",
-                reason: "height must be > 0 (a zero-area rect has no glyphs under it and can't be produced by a real selection), got h=\(h)"
-            )
-        }
-        guard x + w <= 1 else {
-            throw DebugCommandError.invalidParam(
-                "rect",
-                reason: "x + w must be ≤ 1 (rect overflows the page width), got x=\(x), w=\(w)"
-            )
-        }
-        guard y + h <= 1 else {
-            throw DebugCommandError.invalidParam(
-                "rect",
-                reason: "y + h must be ≤ 1 (rect overflows the page height), got y=\(y), h=\(h)"
-            )
-        }
-        return NormalizedRect(x: x, y: y, w: w, h: h)
-    }
 
     private static func queryParams(_ url: URL) throws -> [String: String] {
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),

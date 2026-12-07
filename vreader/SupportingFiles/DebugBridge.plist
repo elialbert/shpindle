@@ -1,28 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Source-of-truth for the vreader-debug:// URL scheme registration
-  (feature #44 DebugBridge). Used in Debug builds only.
-
-  Build flow (bug #121 fix in PR for issue #235):
-  1. This file is excluded from the vreader target's Resources phase
-     (see project.yml `sources.excludes`), so it is NEVER copied as a
-     sibling resource into the .app bundle. iOS doesn't read URL types
-     from sibling plists anyway — that was the original mistake.
-  2. project.yml `postCompileScripts: "Inject DebugBridge URL types
-     (DEBUG only)"` reads this file at build time and surgically merges
-     its `CFBundleURLTypes` into the BUILT Info.plist (Debug only).
-  3. Release builds skip the inject step (gated on CONFIGURATION),
-     so the URL scheme is absent from shipped builds — verified by
-     `scripts/verify-release-no-debugbridge.sh`.
-  4. Regression of (1)+(2) is verified by
-     `scripts/verify-debug-has-debugbridge.sh`.
-
-  Editing this file: keep `CFBundleURLTypes` as the only top-level
-  key. The build script asserts this and fails Debug builds otherwise
-  — to inject any other Info.plist key, route it through the main
-  `vreader/SupportingFiles/Info.plist` (and update Release-leak gate
-  if the change is Debug-only).
+  The vreader-debug:// URL scheme (DebugBridge), Debug builds only.
+  `scripts/make-debug-plist.py` (XcodeGen postGenCommand) merges it into
+  Info-Debug.plist; run `xcodegen` after editing. CFBundleURLTypes must stay
+  the only top-level key. Checked by scripts/verify-debug-has-debugbridge.sh
+  and scripts/verify-release-no-debugbridge.sh.
 -->
 <plist version="1.0">
 <dict>

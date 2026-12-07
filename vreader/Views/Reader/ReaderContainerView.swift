@@ -355,17 +355,6 @@ struct ReaderContainerView: View {
                 handleDebugBridgeSearchCommand(query: query, index: index)
             }
         ))
-        // Bug #253 — present a reader sheet from outside the chrome so the
-        // sheet's rendered content becomes CU-free verifiable via `snapshot`
-        // + `eval`. Factored into a dedicated `ViewModifier` (same precedent
-        // as the search observer above) so adding it doesn't push `body` over
-        // SwiftUI's type-inference budget. The handler sets the SAME `@State`
-        // / `annotationsRoute` the chrome buttons set — no parallel logic.
-        .modifier(ReaderDebugBridgePresentObserver(
-            onCommand: { sheet, tab, detent in
-                handleDebugBridgePresentSheet(sheet: sheet, tab: tab, detent: detent)
-            }
-        ))
         // Bug #1218 — surface the active TXT reader's rendered (post-Simp→Trad)
         // text into the DebugBridge probe so the `txt-content` command can read
         // it CU-free. iOS 26 SwiftUI flattens the chunked TXT reader's inner

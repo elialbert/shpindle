@@ -425,8 +425,8 @@ struct VReaderApp: App {
                     .onOpenURL { [fileURLRouter] url in
                         // Feature #59 WI-2: Release builds only handle
                         // file:// URLs. vreader-debug:// is not registered
-                        // in Release per the CFBundleURLTypes injection
-                        // guard in project.yml.
+                        // in Release: only the Debug configuration's
+                        // Info-Debug.plist declares it.
                         fileURLRouter?.dispatch(url)
                     }
                 #endif
