@@ -97,6 +97,6 @@ enum RemoteBookCatalog {
             )
         }
 
-        return envelope.books
+        return envelope.books.filter(\.isImportableFormat)
     }
 }

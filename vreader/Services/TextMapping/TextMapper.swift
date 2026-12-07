@@ -7,8 +7,7 @@
 // - Empty transform list returns identity (source == display).
 // - Thread-safe: all inputs/outputs are Sendable value types.
 //
-// @coordinates-with: TextTransform.swift, OffsetMap.swift,
-//   ReflowableTextSource.swift
+// @coordinates-with: TextTransform.swift, OffsetMap.swift
 
 import Foundation
 

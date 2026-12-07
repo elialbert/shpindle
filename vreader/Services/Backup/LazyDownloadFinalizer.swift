@@ -48,6 +48,7 @@ struct LazyDownloadFinalizer: Sendable {
         case sha256Mismatch(expected: String, actual: String)
         case moveToSandboxFailed(String)
         case persistenceUpdateFailed(String)
+        case unsupportedFormat
     }
 
     private let persistence: PersistenceActor
@@ -61,11 +62,20 @@ struct LazyDownloadFinalizer: Sendable {
         self.canonicalURLResolver = canonicalURLResolver
     }
 
+    /// This path bypasses `BookImporter`, so it has to refuse retired formats
+    /// itself.
+    private static func isImportable(_ fingerprintKey: String) -> Bool {
+        DocumentFingerprint(canonicalKey: fingerprintKey)?.format.isImportableV1 == true
+    }
+
     /// Promotes the staged downloaded file into the library:
     /// 1. Streaming SHA-256 of `stagedURL` must match `meta.expectedSHA256`.
     /// 2. Move `stagedURL` → canonical sandbox path (replacing any prior
     ///    file from a previous attempt).
     /// 3. Update Book row: `fileState = .local`, `blobPath = nil`.
+    ///
+    /// A retired or unparseable format throws `.unsupportedFormat`, deletes
+    /// the staged file and leaves persistence untouched.
     ///
     /// On SHA mismatch the staged file is left alone (caller decides
     /// retention/cleanup) and persistence is untouched. On move failure
@@ -73,6 +83,11 @@ struct LazyDownloadFinalizer: Sendable {
     /// has already moved — next-launch reconcile will retry the state
     /// flip rather than try to roll the move back.
     func finalize(stagedURL: URL, meta: LazyDownloadTaskMeta) async throws {
+        guard Self.isImportable(meta.fingerprintKey) else {
+            try? FileManager.default.removeItem(at: stagedURL)
+            throw Failure.unsupportedFormat
+        }
+
         // Step 1: SHA-256 verify (streaming so very-large blobs don't spike memory).
         let actualHash: String
         do {
@@ -161,7 +176,7 @@ struct LazyDownloadFinalizer: Sendable {
         // For preserved-extension formats these can disagree, so the
         // canonical file might exist under either name. Try every
         // candidate the caller hands us; the first match wins.
-        guard !candidateExtensions.isEmpty else { return nil }
+        guard Self.isImportable(fingerprintKey), !candidateExtensions.isEmpty else { return nil }
         for ext in candidateExtensions {
             let canonical = canonicalURLResolver(fingerprintKey, ext)
             guard FileManager.default.fileExists(atPath: canonical.path) else { continue }

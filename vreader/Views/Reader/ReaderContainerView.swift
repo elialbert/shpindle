@@ -121,8 +121,6 @@ struct ReaderContainerView: View {
     /// `coverVersion` bump re-renders the cover.
     @State var coverPickCoordinator = CoverPickCoordinator()
 
-    /// Shared content cache — loads book text once, shared across search/TTS.
-
     /// Bug #142: per-reader instance token. Generated once per
     /// ReaderContainerView mount and threaded into both EPUB and Foliate
     /// bridges so the DebugBridge registry can disambiguate same-book

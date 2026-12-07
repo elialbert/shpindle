@@ -111,8 +111,12 @@ struct SelectiveRestoreCoordinator: Sendable {
     ) async throws -> SelectiveRestoreSummary {
         progress(0.0)
 
+        // Retired formats from older backups are neither preplanted nor
+        // downloaded, even if their key is selected.
+        let restorable = manifest.filter(\.isImportableFormat)
+
         // Phase 1 — preplant remote-only rows.
-        let unselected = manifest.filter { !selectedKeys.contains($0.fingerprintKey) }
+        let unselected = restorable.filter { !selectedKeys.contains($0.fingerprintKey) }
         let preplantedKeys = unselected.map(\.fingerprintKey)
         if !unselected.isEmpty {
             let records = unselected.map { Self.makeRemoteOnlyRecord(from: $0) }
@@ -143,7 +147,7 @@ struct SelectiveRestoreCoordinator: Sendable {
         )
 
         // Phase 2 — materialize selected entries.
-        let selected = manifest.filter { selectedKeys.contains($0.fingerprintKey) }
+        let selected = restorable.filter { selectedKeys.contains($0.fingerprintKey) }
         let materializeResults: [MaterializeResult]
         if selected.isEmpty {
             materializeResults = []

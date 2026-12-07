@@ -178,7 +178,6 @@ enum AccessibilityID {
     static let ttsPlayPauseButton = "ttsPlayPauseButton"
 
     // MARK: - Reading progress
-    static let nativeTextPagedView = "nativeTextPagedView"
     static let readingProgressLabel = "readingProgressLabel"
 
     // MARK: - Annotations export

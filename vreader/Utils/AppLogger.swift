@@ -14,7 +14,6 @@ import OSLog
 enum AppLogger {
     static let reader = Logger(subsystem: "com.vreader.app", category: "reader")
     static let epub = Logger(subsystem: "com.vreader.app", category: "epub")
-    static let txt = Logger(subsystem: "com.vreader.app", category: "txt")
     static let pdf = Logger(subsystem: "com.vreader.app", category: "pdf")
     static let search = Logger(subsystem: "com.vreader.app", category: "search")
     static let importer = Logger(subsystem: "com.vreader.app", category: "importer")
