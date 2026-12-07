@@ -30,6 +30,17 @@ struct Locator: Codable, Hashable, Sendable {
     let totalProgression: Double?
     let cfi: String?
 
+    /// A TOC target can include an XHTML element ID after the resource href.
+    var epubResourceHref: String? {
+        href.map { String($0.prefix(while: { $0 != "#" })) }
+    }
+
+    var epubFragment: String? {
+        guard let href, let separator = href.firstIndex(of: "#") else { return nil }
+        let fragment = String(href[href.index(after: separator)...])
+        return fragment.isEmpty ? nil : (fragment.removingPercentEncoding ?? fragment)
+    }
+
     // PDF fields
     let page: Int?
 

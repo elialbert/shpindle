@@ -17,8 +17,36 @@ struct TOCChapterProgressResult: Sendable, Equatable {
     let totalChapters: Int
 }
 
-/// Computes chapter-relative progress from TOC entries + current scroll offset.
+/// Resolves the current chapter from a reading position and its TOC.
 enum TOCChapterProgress {
+
+    /// Resolve the chapter by spine position, including documents between TOC entries.
+    static func epubChapterIndex(
+        at locator: Locator, entries: [TOCEntry], spineHrefs: [String]
+    ) -> Int? {
+        guard let storedHref = locator.href else { return nil }
+        if let exact = entries.lastIndex(where: { $0.locator.href == storedHref }) {
+            return exact
+        }
+        guard locator.bookFingerprint.format == .epub, let href = locator.epubResourceHref else { return nil }
+        // A resource-only locator has no anchor position to distinguish these entries.
+        if let sameDocument = entries.firstIndex(where: { $0.locator.epubResourceHref == href }) {
+            return sameDocument
+        }
+        let positions = Dictionary(
+            spineHrefs.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        guard let current = positions[href] else { return nil }
+        var nearest: (entry: Int, spine: Int)?
+        for (index, entry) in entries.enumerated() {
+            guard let target = entry.locator.epubResourceHref,
+                  let position = positions[target],
+                  position <= current, position >= (nearest?.spine ?? 0) else { continue }
+            nearest = (index, position)
+        }
+        return nearest?.entry
+    }
 
     /// Finds the current chapter and computes scroll fraction within it.
     ///

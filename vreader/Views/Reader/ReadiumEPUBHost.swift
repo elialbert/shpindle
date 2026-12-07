@@ -58,6 +58,7 @@ struct ReadiumEPUBHost: View {
     /// host mounts in its own `bottomOverlay`. Default `true` keeps existing test
     /// call sites compiling; the live dispatcher always passes its `isChromeVisible`.
     var isChromeVisible: Bool = true
+    var progressChapterTitle: String? = nil
     /// Task 0023: when true, finger drags draw/erase translucent highlighter ink
     /// and all reader page-turn/selection/link gestures are gated off.
     var isDrawModeActive: Bool = false

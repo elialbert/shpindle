@@ -23,7 +23,7 @@ enum ReaderTOCFactory {
     /// PRECEDING entry when the current spine item has no TOC entry (the
     /// book's own toc page; chapter prose bodies when the nav titles the
     /// chapter cover pages).
-    struct DetailedResult {
+    struct DetailedResult: Sendable {
         let entries: [TOCEntry]
         let spineHrefs: [String]
     }
@@ -48,17 +48,8 @@ enum ReaderTOCFactory {
     ) async -> DetailedResult {
         switch format {
         case "epub":
-            let parser = EPUBParser()
-            do {
-                let metadata = try await parser.open(url: fileURL)
-                await parser.close()
-                return DetailedResult(
-                    entries: TOCBuilder.fromSpineItems(metadata.spineItems, fingerprint: fingerprint),
-                    spineHrefs: metadata.spineItems.map(\.href)
-                )
-            } catch {
-                await parser.close()
-                return DetailedResult(entries: [], spineHrefs: [])
+            return await epubCache.result(for: fingerprint) {
+                await buildEPUBTOC(fileURL: fileURL, fingerprint: fingerprint)
             }
 
         case "pdf":
@@ -96,6 +87,68 @@ enum ReaderTOCFactory {
 
         default:
             return DetailedResult(entries: [], spineHrefs: [])
+        }
+    }
+
+    private static let epubCache = EPUBTOCCache()
+
+    private actor EPUBTOCCache {
+        private var inFlight: [DocumentFingerprint: Task<EPUBResult, Never>] = [:]
+        private var completed: [DocumentFingerprint: DetailedResult] = [:]
+        private var insertionOrder: [DocumentFingerprint] = []
+
+        func result(
+            for fingerprint: DocumentFingerprint,
+            build: @escaping @Sendable () async -> EPUBResult
+        ) async -> DetailedResult {
+            if let cached = completed[fingerprint] { return cached }
+            if let task = inFlight[fingerprint] { return await task.value.toc }
+
+            let task = Task.detached(priority: .utility, operation: build)
+            inFlight[fingerprint] = task
+            let result = await task.value
+            inFlight[fingerprint] = nil
+            if result.cacheFallback {
+                // Bound the number of books retained during an app session.
+                if insertionOrder.count == 16 {
+                    completed.removeValue(forKey: insertionOrder.removeFirst())
+                }
+                insertionOrder.append(fingerprint)
+                completed[fingerprint] = result.toc
+            }
+            return result.toc
+        }
+    }
+
+    private struct EPUBResult: Sendable {
+        let toc: DetailedResult
+        let cacheFallback: Bool
+    }
+
+    private static func buildEPUBTOC(
+        fileURL: URL, fingerprint: DocumentFingerprint
+    ) async -> EPUBResult {
+        let parser = EPUBParser()
+        do {
+            let metadata = try await parser.open(url: fileURL, prefetchReadingResources: false)
+            let spine = metadata.spineItems
+            let needsFallback = await !parser.hasAuthoredTOC
+            var entries: [TOCEntry] = []
+            if needsFallback {
+                let chapters = await EPUBTOCFallback.chapters(in: spine, parser: parser)
+                entries = TOCBuilder.fromEPUBChapters(chapters, fingerprint: fingerprint)
+            }
+            if entries.isEmpty {
+                entries = TOCBuilder.fromSpineItems(spine, fingerprint: fingerprint)
+            }
+            await parser.close()
+            return EPUBResult(
+                toc: DetailedResult(entries: entries, spineHrefs: spine.map(\.href)),
+                cacheFallback: needsFallback
+            )
+        } catch {
+            await parser.close()
+            return EPUBResult(toc: DetailedResult(entries: [], spineHrefs: []), cacheFallback: false)
         }
     }
 

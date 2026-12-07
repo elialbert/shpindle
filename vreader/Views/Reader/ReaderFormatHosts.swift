@@ -146,6 +146,7 @@ struct EPUBReaderHost: View {
     /// threaded into `EPUBReaderContainerView` → `EPUBWebViewBridge` →
     /// coordinator's `webView(_:didFinish:)` registry registration.
     var readerToken: UUID?
+    var progressChapterTitle: String? = nil
 
     @State private var viewModel: EPUBReaderViewModel?
     @State private var parser: EPUBParser?
@@ -161,7 +162,8 @@ struct EPUBReaderHost: View {
                     modelContainer: modelContainer,
                     ttsService: ttsService,
                     fingerprintKey: fingerprint.canonicalKey,
-                    readerToken: readerToken
+                    readerToken: readerToken,
+                    progressChapterTitle: progressChapterTitle
                 )
             } else {
                 ProgressView()

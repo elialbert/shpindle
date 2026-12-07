@@ -109,7 +109,11 @@ actor ZIPReader {
     }
 
     /// Extracts the data for a single entry.
-    func extractData(for entry: ZIPEntry) throws -> Data {
+    func extractData(for entry: ZIPEntry, maximumBytes: Int? = nil) throws -> Data {
+        if let maximumBytes,
+           entry.uncompressedSize > maximumBytes || entry.compressedSize > maximumBytes {
+            throw ZIPError.invalidArchive("Entry exceeds read limit")
+        }
         let start = Int(entry.dataOffset)
         let end = start + Int(entry.compressedSize)
         guard end <= data.count else {
@@ -121,7 +125,9 @@ actor ZIPReader {
         case 0: // Stored
             return Data(rawData)
         case 8: // Deflated
-            return try Self.inflate(Data(rawData), expectedSize: Int(entry.uncompressedSize))
+            return try Self.inflate(
+                Data(rawData), expectedSize: Int(entry.uncompressedSize), maximumBytes: maximumBytes
+            )
         default:
             throw ZIPError.unsupportedCompressionMethod(entry.compressionMethod)
         }
@@ -254,12 +260,16 @@ actor ZIPReader {
 
     /// Decompresses DEFLATE data using the Compression framework.
     /// Uses iterative buffer growth to handle entries where expectedSize is inaccurate.
-    private static func inflate(_ compressed: Data, expectedSize: Int) throws -> Data {
+    private static func inflate(
+        _ compressed: Data, expectedSize: Int, maximumBytes: Int?
+    ) throws -> Data {
         guard expectedSize > 0 else { return Data() }
 
         // Try with expected size first, then grow iteratively
+        // An extra byte distinguishes an exact-limit result from truncated output.
+        let maxBufferSize = maximumBytes.map { $0 + 1 } ?? 256 * 1024 * 1024
         var bufferSize = max(expectedSize * 2, 4096)
-        let maxBufferSize = 256 * 1024 * 1024 // 256 MB safety limit
+        if maximumBytes != nil { bufferSize = min(bufferSize, maxBufferSize) }
 
         while bufferSize <= maxBufferSize {
             var decompressed = Data(count: bufferSize)
@@ -284,7 +294,9 @@ actor ZIPReader {
                 return decompressed
             }
             // Buffer was exactly filled — might be truncated, try larger
+            if bufferSize == maxBufferSize { break }
             bufferSize *= 2
+            if maximumBytes != nil { bufferSize = min(bufferSize, maxBufferSize) }
         }
         throw ZIPError.decompressionFailed
     }
