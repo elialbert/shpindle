@@ -21,10 +21,12 @@ struct EPUBReaderTapActionTests {
     }
 
     @Test
-    func centerTapsOnImageDominatedPagesToggleHUD() {
+    func centerTapsOnImageDominatedPagesPreserveHUDAndOpenViewerWhenVisible() {
         #expect(action(x: 150, image: viewport) == .reader(.toggleChrome))
+        #expect(action(x: 150, image: viewport, chrome: true) == .openImage)
         let atThreshold = CGRect(x: 0, y: 0, width: 300, height: 480)
         #expect(action(x: 150, image: atThreshold) == .reader(.toggleChrome))
+        #expect(action(x: 150, image: atThreshold, chrome: true) == .openImage)
         let justBelowThreshold = CGRect(x: 0, y: 0, width: 300, height: 479)
         #expect(action(x: 150, image: justBelowThreshold) == .openImage)
     }

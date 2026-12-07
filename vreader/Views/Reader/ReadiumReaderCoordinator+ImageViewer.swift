@@ -102,7 +102,10 @@ enum EPUBReaderTapAction: Equatable {
             let visible = viewport.intersection(imageFrame)
             let coverage = (visible.width / viewport.width) * (visible.height / viewport.height)
             // Keep the center HUD toggle on image-dominated pages, and ignore inline ornaments.
-            if visible.contains(point), visible.width >= 48, visible.height >= 48, coverage < 0.8 {
+            guard visible.contains(point), visible.width >= 48, visible.height >= 48 else {
+                return .reader(isChromeVisible ? .toggleChrome : zoneAction)
+            }
+            if isChromeVisible || coverage < 0.8 {
                 return .openImage
             }
         }
@@ -167,6 +170,7 @@ struct EPUBViewerImage {
             if isSVG {
                 return Self(content: .svg(data), size: size, label: label)
             }
+            guard !Task.isCancelled else { return nil }
             return await decodeBitmap(data, label: label)
         }
     }
