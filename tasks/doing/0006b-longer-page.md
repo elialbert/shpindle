@@ -1,9 +1,9 @@
 ---
 id: 0006b
 title: Win back vertical page length with bars reserved
-owner: unclaimed
+owner: codex (coordinator t1b)
 depends-on: 0006 (PR #43, merged)
-branch: unassigned
+branch: task/0006b-longer-page
 ---
 
 # 0006b — Longer vertical page
