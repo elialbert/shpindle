@@ -1,7 +1,7 @@
 ---
 id: 0041
 title: Small feature cuts and Settings restructure
-owner: codex
+owner: codex (coordinator t1b)
 depends-on: 0040
 branch: task/0041-small-cuts-settings
 ---
