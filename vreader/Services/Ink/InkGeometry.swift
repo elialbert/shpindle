@@ -346,18 +346,12 @@ enum InkContentBoxCalculator {
     static func contentBox(
         in containerSize: CGSize,
         safeAreaInsets: EdgeInsets,
-        isCompactHeight: Bool,
         isCompactWidth: Bool,
         lineFitExtra: CGFloat = 0,
         pageMarginsFactor: Double = 1.0
     ) -> CGRect {
-        let vertical = ReaderMarginInfo.contentInsets(
-            isCompactHeight: isCompactHeight,
-            safeTop: safeAreaInsets.top,
-            safeBottom: safeAreaInsets.bottom
-        )
-        let top = vertical.top + max(0, lineFitExtra)
-        let bottom = vertical.bottom + max(0, lineFitExtra)
+        let top = max(0, lineFitExtra)
+        let bottom = max(0, lineFitExtra)
         let baseGutter: CGFloat = isCompactWidth ? 20.0 : 40.0
         let horizontalGutter = baseGutter * CGFloat(max(0.0, pageMarginsFactor))
         let left = safeAreaInsets.leading + horizontalGutter

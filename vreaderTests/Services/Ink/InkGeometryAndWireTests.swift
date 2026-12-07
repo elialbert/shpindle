@@ -5,11 +5,27 @@
 
 import Foundation
 import CoreGraphics
+import SwiftUI
 import Testing
 @testable import vreader
 
 @Suite("Ink geometry, reflow transform, and wire encoding (task 0023)")
 struct InkGeometryAndWireTests {
+
+    @Test("Ink content box matches navigator vertical insets")
+    func inkContentBoxUsesOnlyLineFitVerticalInsets() {
+        let box = InkContentBoxCalculator.contentBox(
+            in: CGSize(width: 400, height: 800),
+            safeAreaInsets: EdgeInsets(top: 59, leading: 8, bottom: 34, trailing: 8),
+            isCompactWidth: true,
+            lineFitExtra: 7,
+            pageMarginsFactor: 1
+        )
+        #expect(box.minY == 7)
+        #expect(box.maxY == 793)
+        #expect(box.minX == 28)
+        #expect(box.maxX == 372)
+    }
 
     // MARK: - Coordinate Normalization / Denormalization
 

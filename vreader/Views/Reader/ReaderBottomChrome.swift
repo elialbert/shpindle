@@ -1,10 +1,5 @@
-// Purpose: Feature #60 WI-6b — re-skinned bottom reader chrome. A
-// shared overlay carrying the progress scrubber, the two end-aligned
-// position labels, and the 3-button toolbar (Contents / Notes /
-// Display). Replaces the legacy `ReadingProgressBar` +
-// `ReaderBottomOverlay` pair inside each paginated format container
-// (TXT / MD / EPUB / PDF). Foliate (AZW3/MOBI) keeps its own bottom
-// overlay — plan #60 Risk (f).
+// Purpose: Shared bottom reader chrome for EPUB and PDF. Carries the
+// progress scrubber, position labels, and reading toolbar.
 //
 // Layout mirrors `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
 // `ReaderBottomChrome`. The toolbar buttons post the WI-6b reader
@@ -74,8 +69,11 @@ struct ReaderBottomChrome: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            linkHistoryControls
+            if let linkHistoryControls {
+                // Keep the EPUB viewport stable as history becomes available.
+                linkHistoryControls
+                    .frame(height: 48)
+            }
 
             VStack(spacing: 8) {
                 scrubberSection
@@ -85,21 +83,11 @@ struct ReaderBottomChrome: View {
             // The bar already sits above the home-indicator safe area (its
             // background extends under it), so only a small gap is needed.
             .padding(.bottom, 4)
-            .background(chromeBackground)
+            .background(theme.readerChromeBackground, ignoresSafeAreaEdges: [.bottom, .horizontal])
             .overlay(alignment: .top) {
                 Color(theme.ruleColor).frame(height: 0.5)
             }
         }
-    }
-
-    // MARK: - Background
-
-    /// Chrome surface: the theme `chrome` token, or a dark scrim over a
-    /// Photo-theme background image so the chrome stays legible.
-    private var chromeBackground: Color {
-        theme.usesBackgroundImage
-            ? Color.black.opacity(0.55)
-            : Color(theme.chromeColor)
     }
 
     // MARK: - Scrubber + labels

@@ -34,7 +34,7 @@ struct ReaderLinkHistoryControls: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(
-                    theme.usesBackgroundImage ? Color.black.opacity(0.55) : Color(theme.chromeColor),
+                    theme.readerChromeBackground,
                     in: Capsule()
                 )
                 .overlay(Capsule().strokeBorder(Color(theme.ruleColor), lineWidth: 0.5))

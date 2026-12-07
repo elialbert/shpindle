@@ -12,16 +12,9 @@ import UIKit
 import ReadiumNavigator
 
 extension ReadiumReaderCoordinator {
-    /// Readium's default reflowable insets plus the line-fit extra.
+    /// Reserves only the line-fit extra; chrome slots own the regular margins.
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
-        guard let view = (navigator as? UIViewController)?.view else { return nil }
-        let safe = view.window?.safeAreaInsets ?? .zero
-        let base = ReaderMarginInfo.contentInsets(
-            isCompactHeight: view.traitCollection.verticalSizeClass == .compact,
-            safeTop: safe.top, safeBottom: safe.bottom)
-        return UIEdgeInsets(
-            top: base.top + lineFitExtra, left: safe.left,
-            bottom: base.bottom + lineFitExtra, right: safe.right)
+        return UIEdgeInsets(top: lineFitExtra, left: 0, bottom: lineFitExtra, right: 0)
     }
 
     /// Paragraph, else body; line-height may be null ("normal") so font size

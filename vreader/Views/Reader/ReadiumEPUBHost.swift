@@ -179,41 +179,11 @@ struct ReadiumEPUBHost: View {
         // navigator renders clear-bodied over this layer. The compositing
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
-        //
-        // Bug #299: overlay the shared bottom chrome (scrubber + Contents / Notes
-        // / Display toolbar) on top, gated on the dispatcher's chrome
-        // visibility — restoring parity with every other reader host.
-        ZStack {
-            backgroundComposited(coreBody)
-            inkOverlaySection
-            if InkDrawModeGestureGate.allowsOverlayDismiss(
-                isDrawModeActive: isDrawModeActive,
-                isChromeVisible: isChromeVisible
-            ), case .ready = viewModel?.state {
-                // Catch page touches above Readium's link, tap, and swipe
-                // handlers while leaving the reader controls interactive.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        NotificationCenter.default.post(name: .readerContentTapped, object: nil)
-                    }
-                    .accessibilityHidden(true)
-            }
-            // Gated on ready + chrome-visible + TTS-idle (parity with the other
-            // hosts' bottomOverlay — Codex Gate-4 M2).
-            if isMarginInfoVisible {
-                ReaderMarginInfoOverlay(
-                    theme: settingsStore.theme, progress: readingProgress,
-                    showPercent: settingsStore.showMarginPercent,
-                    showClock: settingsStore.showMarginClock)
-                .transition(ReaderChromeTiming.transition)
-                .zIndex(1)
-            }
-            if isBottomChromeVisible {
+        readerContent.safeAreaInset(edge: .bottom, spacing: 0) {
+            ZStack(alignment: .bottom) {
                 bottomChromeOverlay
-                    .transition(ReaderChromeTiming.transition)
-                    .zIndex(2)
+                    .readerChromeVisible(isBottomChromeVisible)
+                inkDrawToolbarOverlay
             }
         }
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
@@ -240,6 +210,32 @@ struct ReadiumEPUBHost: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
             Task { @MainActor in
                 await reloadInkAnnotations()
+            }
+        }
+    }
+
+    private var readerContent: some View {
+        ZStack {
+            backgroundComposited(coreBody)
+            inkOverlaySection
+            if InkDrawModeGestureGate.allowsOverlayDismiss(
+                isDrawModeActive: isDrawModeActive,
+                isChromeVisible: isChromeVisible
+            ), case .ready = viewModel?.state {
+                // Catch page touches while leaving the toolbar controls interactive.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        NotificationCenter.default.post(name: .readerContentTapped, object: nil)
+                    }
+                    .accessibilityHidden(true)
+            }
+            if isMarginInfoVisible {
+                ReaderMarginInfoOverlay(
+                    theme: settingsStore.theme, progress: readingProgress,
+                    showPercent: settingsStore.showMarginPercent,
+                    showClock: settingsStore.showMarginClock)
+                .transition(ReaderChromeTiming.transition)
             }
         }
     }

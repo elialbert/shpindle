@@ -58,41 +58,7 @@ extension ReadiumEPUBHost {
                             )
                         }
                     )
-                    .ignoresSafeArea()
 
-                    if isDrawModeActive {
-                        VStack {
-                            Spacer()
-                            InkDrawToolbarView(
-                                theme: settingsStore.theme,
-                                selectedColor: session.selectedColor,
-                                tool: session.tool,
-                                canUndo: session.canUndo,
-                                unanchoredCount: visible.unanchoredOwn.count,
-                                onShowUnanchored: {
-                                    showUnanchoredInkSheet = true
-                                },
-                                onSelectColor: { session.selectColor($0) },
-                                onUndo: {
-                                    Task { @MainActor in
-                                        do {
-                                            _ = try await session.undoLastStroke()
-                                        } catch {
-                                            Self.inkHostLogger.error("Ink undo failed: \(error.localizedDescription, privacy: .public)")
-                                        }
-                                    }
-                                },
-                                onToggleEraser: { session.toggleEraser() },
-                                onDone: {
-                                    showUnanchoredInkSheet = false
-                                    session.endDrawModeSession()
-                                    onExitDrawMode?()
-                                }
-                            )
-                            .padding(.bottom, 16)
-                        }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
                 }
                 .onChange(of: proxy.size) { _, _ in
                     invalidateRenderedInkPagination()
@@ -120,24 +86,45 @@ extension ReadiumEPUBHost {
         }
     }
 
+    @ViewBuilder
+    var inkDrawToolbarOverlay: some View {
+        if isDrawModeActive, let session = inkSession {
+            let visible = inkLayer.visibleInk()
+            InkDrawToolbarView(
+                theme: settingsStore.theme,
+                selectedColor: session.selectedColor,
+                tool: session.tool,
+                canUndo: session.canUndo,
+                unanchoredCount: visible.unanchoredOwn.count,
+                onShowUnanchored: { showUnanchoredInkSheet = true },
+                onSelectColor: { session.selectColor($0) },
+                onUndo: {
+                    Task { @MainActor in
+                        do {
+                            _ = try await session.undoLastStroke()
+                        } catch {
+                            Self.inkHostLogger.error("Ink undo failed: \(error.localizedDescription, privacy: .public)")
+                        }
+                    }
+                },
+                onToggleEraser: { session.toggleEraser() },
+                onDone: {
+                    showUnanchoredInkSheet = false
+                    session.endDrawModeSession()
+                    onExitDrawMode?()
+                }
+            )
+            .padding(.bottom, 16)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
     /// Computes the exact Readium content box excluding top/bottom and horizontal page margins.
     func currentInkContentBox(containerSize: CGSize) -> CGRect {
-        let safe = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }
-            .first ?? .zero
-        let insets = EdgeInsets(
-            top: safe.top,
-            leading: safe.left,
-            bottom: safe.bottom,
-            trailing: safe.right
-        )
-        let isCompactHeight = UITraitCollection.current.verticalSizeClass == .compact
-        let isCompactWidth = UITraitCollection.current.horizontalSizeClass == .compact
         return InkContentBoxCalculator.contentBox(
             in: containerSize,
-            safeAreaInsets: insets,
-            isCompactHeight: isCompactHeight,
-            isCompactWidth: isCompactWidth,
+            safeAreaInsets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0),
+            isCompactWidth: UITraitCollection.current.horizontalSizeClass == .compact,
             lineFitExtra: 0,
             pageMarginsFactor: ReadiumEPUBReaderViewModel.defaultPageMargins
         )

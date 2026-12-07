@@ -210,7 +210,6 @@ extension ReadiumEPUBHost {
             isDrawModeActive: isDrawModeActive,
             inkLayer: inkLayer
         )
-        .ignoresSafeArea()
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) vreader
         // `Locator` href against the publication's reading-order.
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
