@@ -10,7 +10,7 @@
 // - ReadingProgressBar wired via PDFProgressHelper for page-level scrubbing.
 // - Page indicator and session time overlay at bottom.
 // - Observes .readerTextSelected for PDF annotation creation via PDFAnnotationBridge.
-// - Text selection triggers confirmationDialog with Highlight/Note/Copy actions.
+// - Text selection shows the shared selection menu (colors, Copy, Note).
 // - "Add Note" opens a TextEditor sheet and persists highlight with note text.
 // - Highlights stored in SwiftData (non-destructive — not written into the PDF file).
 // - After persisting a highlight, passes anchor to bridge for visible annotation creation.
@@ -51,8 +51,10 @@ struct PDFReaderContainerView: View {
     var isChromeVisible = true
     /// Pending PDF text selection event for highlight action menu.
     @State var pendingSelectionEvent: ReaderSelectionEvent?
-    /// Whether the highlight action sheet is visible.
-    @State private var showHighlightSheet = false
+    /// Identifies the selection the open selection menu acts on.
+    @State var pdfSelectionToken: UUID?
+    /// Incremented to make the bridge drop PDFKit's selection.
+    @State var clearSelectionID = 0
     /// Saved highlights to restore as visible annotations when the document loads.
     @State var savedHighlightRecords: [HighlightRecord]?
     /// Pending highlight to create as a visible annotation after persist.
@@ -95,6 +97,7 @@ struct PDFReaderContainerView: View {
                     highlightRecords: savedHighlightRecords,
                     pendingHighlight: pendingHighlightPayload,
                     pendingHighlightId: pendingHighlightId,
+                    clearSelectionID: clearSelectionID,
                     searchHighlightText: searchHighlightText,
                     highlightRenderer: highlightRenderer,
                     theme: settingsStore?.theme,
@@ -253,8 +256,13 @@ struct PDFReaderContainerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerTextSelected)) { notification in
             guard let event = notification.object as? ReaderSelectionEvent else { return }
-            pendingSelectionEvent = event
-            showHighlightSheet = true
+            requestSelectionMenu(for: event)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerHighlightRequested)) { note in
+            handleSelectionHighlightRequested(note)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationRequested)) { note in
+            handleSelectionNoteRequested(note)
         }
         // Bug #88: re-render highlights after annotation import
         .onReceive(NotificationCenter.default.publisher(for: .readerHighlightsDidImport)) { _ in
@@ -274,28 +282,12 @@ struct PDFReaderContainerView: View {
             }
             savedHighlightRecords?.removeAll { $0.highlightId == highlightId }
         }
-        .confirmationDialog(
-            "Text Selection",
-            isPresented: $showHighlightSheet,
-            titleVisibility: .visible
-        ) {
-            Button("Highlight") {
-                guard let event = pendingSelectionEvent,
-                      let container = modelContainer else { return }
-                handleHighlightAction(event: event, container: container)
-            }
-            Button("Add Note") {
-                noteText = ""
-                showNoteSheet = true
-            }
-            Button("Copy") {
-                guard let event = pendingSelectionEvent else { return }
-                UIPasteboard.general.string = event.selectedText
-            }
-            Button("Cancel", role: .cancel) {
-                pendingSelectionEvent = nil
-            }
-        }
+        .selectionPopoverPresenter(
+            theme: settingsStore?.theme ?? .paper,
+            actions: [.copy, .note],
+            onDismiss: { pdfSelectionToken = nil },
+            onCopied: { endSelection() }
+        )
         .sheet(isPresented: $showNoteSheet) {
             pdfNoteInputSheet
         }

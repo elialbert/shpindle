@@ -40,7 +40,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     /// when the user selects text, so the host can surface the designed
     /// `SelectionPopoverView` color picker and create a highlight. The coordinator
     /// binds this to its `shouldShowMenuForSelection` delegate callback.
-    var onSelection: (@MainActor (ReadiumNavigator.Selection) -> Void)?
+    var onSelection: (@MainActor (ReadiumNavigator.Selection, CGRect?) -> Void)?
     /// WI-8: the host-owned highlight adapter, bound to the navigator in
     /// `makeUIViewController` and released in `dismantleUIViewController`. The
     /// adapter is a `DecorableNavigator` client; the host's `HighlightCoordinator`
@@ -100,12 +100,9 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // the coordinator's `shouldShowMenuForSelection → false` gates Readium's
         // `isEnabled` but the system menu items still pass `canPerformAction`
         // when listed here. An empty set makes `canPerformAction` false for
-        // every selector, so the designed card is the SOLE selection surface —
-        // matching TXT/MD/legacy-EPUB, which suppress the entire system menu
-        // (`UIMenu(children: [])`) and ship no Copy either (the designed
-        // `vreader-reader.jsx::SelectionPopover` has no Copy action). The
-        // selection→popover callback is unaffected: it fires from the
-        // navigator's selection didSet, independent of this list.
+        // every selector, so the designed card (which has its own Copy) is the
+        // SOLE selection surface. The selection→popover callback is unaffected:
+        // it fires from the navigator's selection didSet, independent of this list.
         let config = EPUBNavigatorViewController.Configuration(
             preferences: preferences,
             editingActions: [],

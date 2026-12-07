@@ -53,6 +53,8 @@ import SwiftUI
 struct SelectionPopoverRequestPayload: Equatable, Sendable {
     let selection: TextSelectionInfo
     let requestToken: UUID?
+    /// The selection's bounds in window space; the menu is placed clear of it.
+    var selectionRect: CGRect? = nil
 }
 
 // MARK: - Request helper (wire format)
@@ -74,11 +76,13 @@ enum SelectionPopoverRequest {
     static func post(
         selection: TextSelectionInfo,
         on notificationCenter: NotificationCenter = .default,
-        requestToken: UUID? = nil
+        requestToken: UUID? = nil,
+        selectionRect: CGRect? = nil
     ) {
         let payload = SelectionPopoverRequestPayload(
             selection: selection,
-            requestToken: requestToken
+            requestToken: requestToken,
+            selectionRect: selectionRect
         )
         notificationCenter.post(
             name: .readerSelectionPopoverRequested,
@@ -129,7 +133,7 @@ enum SelectionPopoverDismissPolicy {
         currentPayload: SelectionPopoverRequestPayload
     ) -> SelectionPopoverRequestPayload? {
         switch result {
-        case .dispatched:
+        case .dispatched, .copied:
             return nil
         case .deferredNotYetWired:
             return currentPayload
@@ -178,67 +182,71 @@ enum SelectionPopoverOutsideTapPolicy {
 
 // MARK: - SwiftUI presenter modifier
 
-/// Observes `.readerSelectionPopoverRequested`, stashes the latest
-/// selection in `@State`, and presents `SelectionPopoverView` as a
-/// SwiftUI sheet. Tapped actions route through
-/// `SelectionPopoverActionRouter` (which posts the existing reader-
-/// notification surface); the close button + sheet dismiss clear
-/// the pending state.
-///
-/// Attach with `.selectionPopoverPresenter(theme:onDismiss:)`. WI-7c1
-/// committed the modifier; per-bridge attach + post calls landed per
-/// WI-7c2..7c5. WI-7c5b added `onDismiss` so the EPUB container can
-/// drop its token-cache entry when a popover closes without an
-/// action (a tokenless TXT/MD attach simply omits the closure).
+/// Observes `.readerSelectionPopoverRequested` and floats
+/// `SelectionPopoverView` next to the selection (`SelectionMenuPlacement`),
+/// hidden while a finger is down or the selection is changing
+/// (`SelectionMenuState`). Tapped actions route through
+/// `SelectionPopoverActionRouter`.
 private struct SelectionPopoverPresenterModifier: ViewModifier {
     let theme: ReaderThemeV2
+    let actions: [SelectionPopoverActionRow]
     /// Called when the card closes WITHOUT an action (close button or
-    /// tap-outside). WI-7c5b: the EPUB containers use this to `clear()`
-    /// their selection token cache so an abandoned selection doesn't
-    /// linger. Task 0010: NOT called after a dispatched action — the
+    /// tap-outside). Task 0010: NOT called after a dispatched action — the
     /// action observers (`.onReceive`) run after the action closure, so
     /// clearing then would drop the token before they resolve it.
     let onDismiss: (() -> Void)?
+    /// Called after Copy, so the host can drop its selection.
+    let onCopied: (() -> Void)?
+
     @State private var pending: SelectionPopoverRequestPayload?
-    /// Bug #338 (Codex round-1 High): the card's frame in global space, kept
-    /// fresh by the overlay's `onGeometryChange`. The outside-tap dismissal
-    /// fires only for taps OUTSIDE this frame — a simultaneous recognizer on
-    /// the content tree also sees taps that land on the overlay card, and
-    /// dismissing on those would race the card's action handlers (the
-    /// EPUB/Readium token cache is cleared by `onDismiss`).
-    @State private var cardFrame: CGRect = .zero
+    @State private var menu = SelectionMenuState()
+    @State private var cardSize: CGSize = .zero
+    @State private var containerFrame: CGRect = .zero
+    @State private var safeFrame: CGRect = .null
     /// Bug #351: when the card was presented, so the outside-tap
-    /// dismissal can ignore the selection's own terminal finger-up (which
-    /// lands on the text within milliseconds of the card appearing). See
-    /// `SelectionPopoverOutsideTapPolicy`.
+    /// dismissal can ignore the selection's own terminal finger-up.
     @State private var presentedAt: Date?
+    /// Non-nil while the "Copied" confirmation is up.
+    @State private var copyConfirmation: UUID?
+
+    private var isCardShown: Bool {
+        pending != nil && menu.isMenuVisible && cardSize != .zero && containerFrame != .zero
+    }
+
+    /// Where the card goes, in global (window) space.
+    private var cardFrame: CGRect {
+        let visible = containerFrame.intersection(safeFrame)
+        return SelectionMenuPlacement.frame(
+            selection: pending?.selectionRect,
+            cardSize: cardSize,
+            bounds: visible.isNull ? containerFrame : visible
+        )
+    }
+
+    /// A touch or tap here belongs to the card, not to the reader.
+    private func isOnCard(_ point: CGPoint) -> Bool {
+        isCardShown && cardFrame.contains(point)
+    }
 
     func body(content: Content) -> some View {
         content
-            // Bug #338: tap-outside-to-dismiss WITHOUT a hit-blocking overlay.
-            // The old full-screen `Color.clear` tap-catcher swallowed EVERY
-            // touch that wasn't a clean tap — selection-handle drags and reader
-            // scrolling were dead while the card was up, so a selection could
-            // never be refined. A SIMULTANEOUS TapGesture on the content
-            // observes taps without claiming them: a tap dismisses the card AND
-            // still reaches the reader (which clears its native selection — the
-            // same end state as before); drags / pans / long-presses are not
-            // taps, so handle refinement and scrolling flow to the underlying
-            // UIKit views untouched. A completed handle drag makes the bridge
-            // re-post `.readerSelectionPopoverRequested` (iOS re-requests the
-            // edit menu; Readium re-fires `shouldShowMenuForSelection`), so the
-            // card's quote refreshes to the expanded selection for free.
+            // Bug #338: a SIMULTANEOUS tap observes outside taps without
+            // claiming them, so handle drags and scrolling reach the reader.
             .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { value in
-                guard pending != nil, !cardFrame.contains(value.location) else { return }
-                // Bug #351: ignore the selection's own terminal finger-up
-                // (lands on the text within ms of the card appearing) —
-                // only a tap after the present-grace is a deliberate
-                // dismissal.
+                guard pending != nil, !isOnCard(value.location) else { return }
                 guard SelectionPopoverOutsideTapPolicy.shouldDismiss(
                     presentedAt: presentedAt, tapTime: Date()
                 ) else { return }
                 dismiss()
             })
+            .background(
+                SelectionTouchObserver(
+                    ignores: { isOnCard($0) },
+                    onTouchBegan: { menu.touchBegan() },
+                    onTouchEnded: { menu.touchEnded() },
+                    onSafeFrame: { safeFrame = $0 }
+                )
+            )
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverRequested)
             ) { note in
@@ -246,28 +254,50 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                     return
                 }
                 pending = payload
-                // Bug #351: stamp the present time so the outside-tap
-                // dismissal can grace-ignore the selection's own release.
-                // A handle-drag re-post refreshes this, so the drag's
-                // terminal up is graced too.
+                menu.selectionChanged()
+                copyConfirmation = nil
                 presentedAt = Date()
-                // Bug #338 (Codex round-2): while the card is up, the reader's
-                // tap grammar is suppressed so the eventual outside tap is a
-                // PURE dismissal (no page-turn away from the selected text).
+                // Bug #338: while the card is up, the reader's tap grammar is
+                // suppressed so the eventual outside tap is a PURE dismissal.
                 ReaderTapZoneRouter.selectionPopoverVisible = true
             }
-            // Bug #317: present the designed FLOATING inset card — `left`/`right`
-            // 18, ~100pt above the bottom, rounded (the card chrome lives in
-            // `SelectionPopoverView`) — as an overlay, NOT a system `.sheet` with
-            // detents + grabber + dimmed backdrop. Mirrors `vreader-reader.jsx`'s
-            // `SelectionPopover` (`position:absolute; left:18; right:18; bottom:100;
-            // borderRadius:18`). Shared modifier → all formats (TXT/MD/EPUB-Readium).
-            .overlay(alignment: .bottom) {
-                if let payload = pending {
-                    floatingCard(payload)
+            // The reader's selection went away on its own.
+            .onReceive(
+                NotificationCenter.default.publisher(for: .readerSelectionPopoverCancelled)
+            ) { _ in
+                if pending != nil { dismiss() }
+            }
+            .task(id: menu.revision) {
+                let revision = menu.revision
+                try? await Task.sleep(for: SelectionMenuState.settleDelay)
+                guard !Task.isCancelled else { return }
+                menu.settle(revision: revision)
+            }
+            .overlay {
+                GeometryReader { proxy in
+                    ZStack(alignment: .topLeading) {
+                        Color.clear.allowsHitTesting(false)
+                        if let payload = pending {
+                            floatingCard(payload, containerWidth: proxy.size.width)
+                        }
+                    }
+                    .onAppear { containerFrame = proxy.frame(in: .global) }
+                    .onChange(of: proxy.frame(in: .global)) { _, frame in containerFrame = frame }
                 }
             }
-            .animation(.spring(response: 0.32, dampingFraction: 0.86), value: pending != nil)
+            .overlay(alignment: .bottom) {
+                if copyConfirmation != nil {
+                    copiedToast
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: isCardShown)
+            .animation(.easeOut(duration: 0.2), value: copyConfirmation)
+            .task(id: copyConfirmation) {
+                guard copyConfirmation != nil else { return }
+                try? await Task.sleep(for: .seconds(1.4))
+                guard !Task.isCancelled else { return }
+                copyConfirmation = nil
+            }
             // Codex round-3 Medium: if the reader unmounts while the popover
             // is visible, the global suppression must not leak into the next
             // reader session. Unconditional reset — no grace.
@@ -279,62 +309,71 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             }
     }
 
-    @ViewBuilder
-    private func floatingCard(_ payload: SelectionPopoverRequestPayload) -> some View {
-        // Bug #338: no ZStack tap-catcher — the card alone occupies the overlay,
-        // so every touch outside its bounds reaches the live reader beneath
-        // (handle drags, scrolling); tap-outside dismissal is handled by the
-        // simultaneous gesture on the content above.
+    /// Kept mounted while hidden so its size is known before it is shown.
+    private func floatingCard(
+        _ payload: SelectionPopoverRequestPayload, containerWidth: CGFloat
+    ) -> some View {
         SelectionPopoverView(
             selectionText: payload.selection.selectedText,
             theme: theme,
-            onAction: { action in
-                let result = SelectionPopoverActionRouter.route(
-                    action: action,
-                    payload: payload
-                )
-                let next = SelectionPopoverDismissPolicy.nextPending(
-                    after: result,
-                    currentPayload: payload
-                )
-                pending = next
-                // Codex round-3 High: a dispatched action drops the tap-grammar
-                // suppression with NO dismissal grace (the action tap landed ON
-                // the card; there is no in-flight reader tap to swallow).
-                //
-                // Task 0010: do NOT fire `onDismiss` here. The hosts' action
-                // observers are SwiftUI `.onReceive`s, which run AFTER this
-                // closure returns; `onDismiss` clears the EPUB/Readium token
-                // cache, so firing it here emptied the cache before the
-                // highlight / note handler could resolve its token, and every
-                // card action silently no-op'd. The action's consumer owns
-                // (and consumes) the token; a token an action leaves unresolved
-                // is replaced by the next selection's `store`.
-                if next == nil {
-                    ReaderTapZoneRouter.selectionPopoverVisible = false
-                }
-            },
+            actions: actions,
+            onAction: { perform($0, payload: payload) },
             onClose: { dismiss() }
         )
-        .padding(.horizontal, 18)
-        .padding(.bottom, 100)
+        .frame(width: SelectionMenuPlacement.cardWidth(containerWidth: containerWidth))
+        .fixedSize(horizontal: false, vertical: true)
         .background(
-            // Track the card's global frame for the outside-tap exclusion
-            // (Codex round-1 High). GeometryReader in a background reports
-            // the framed card bounds without affecting layout.
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { cardFrame = proxy.frame(in: .global) }
-                    .onChange(of: proxy.size) { _, _ in
-                        cardFrame = proxy.frame(in: .global)
-                    }
+                    .onAppear { cardSize = proxy.size }
+                    .onChange(of: proxy.size) { _, size in cardSize = size }
             }
         )
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .offset(
+            x: cardFrame.minX - containerFrame.minX,
+            y: cardFrame.minY - containerFrame.minY
+        )
+        .opacity(isCardShown ? 1 : 0)
+        .allowsHitTesting(isCardShown)
+        .accessibilityHidden(!isCardShown)
     }
 
-    /// Closes the popover by an outside tap or the close button, preserving the
-    /// `onDismiss` callback the EPUB container uses to drop its token-cache entry.
+    private var copiedToast: some View {
+        Label("Copied", systemImage: "checkmark")
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.bottom, SelectionMenuPlacement.fallbackBottomInset)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+            .accessibilityIdentifier("selectionCopiedToast")
+    }
+
+    private func perform(_ action: SelectionPopoverAction, payload: SelectionPopoverRequestPayload) {
+        let result = SelectionPopoverActionRouter.route(action: action, payload: payload)
+        let next = SelectionPopoverDismissPolicy.nextPending(
+            after: result,
+            currentPayload: payload
+        )
+        pending = next
+        // Codex round-3 High: a dispatched action drops the tap-grammar
+        // suppression with NO dismissal grace.
+        //
+        // Task 0010: do NOT fire `onDismiss` here. The hosts' action observers
+        // are SwiftUI `.onReceive`s, which run AFTER this closure returns;
+        // `onDismiss` clears the Readium token cache they resolve from.
+        if next == nil {
+            ReaderTapZoneRouter.selectionPopoverVisible = false
+        }
+        if result == .copied {
+            copyConfirmation = UUID()
+            UIAccessibility.post(notification: .announcement, argument: "Copied")
+            onCopied?()
+        }
+    }
+
+    /// Closes the popover without an action.
     private func dismiss() {
         pending = nil
         presentedAt = nil
@@ -344,8 +383,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 
     /// Drops the popover-visible tap suppression, arming a short one-shot
     /// grace so the dismissing tap itself — whose bridge-side report arrives
-    /// asynchronously AFTER this gesture — is also swallowed (Codex round-2:
-    /// a side-zone dismiss tap must not page-turn away from the selection).
+    /// asynchronously AFTER this gesture — is also swallowed.
     private func releaseTapSuppression() {
         ReaderTapZoneRouter.selectionPopoverVisible = false
         ReaderTapZoneRouter.dismissGraceDeadline = Date().addingTimeInterval(0.4)
@@ -353,26 +391,18 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 }
 
 extension View {
-    /// Feature #60 WI-7c1: attach the SelectionPopover presenter to
-    /// a reader-container view. The presenter observes
-    /// `.readerSelectionPopoverRequested` (any object), filters
-    /// invalid payloads, and presents `SelectionPopoverView` as the
-    /// designed floating inset card (Bug #317 — overlay, not a system
-    /// sheet). Production bridges post the notification per WI-7c2..7c5.
-    ///
-    /// `onDismiss` (WI-7c5b) fires when the popover closes without an
-    /// action (close / tap-outside) — the EPUB containers pass
-    /// `{ selectionTokenCache.clear() }` so an abandoned long-press
-    /// selection doesn't linger. Task 0010: never after a dispatched
-    /// action, whose observer must still resolve the token. TXT / MD /
-    /// chunked carry their selection identity in `TextSelectionInfo`
-    /// itself and omit the closure.
+    /// Attaches the selection menu to a reader container. `onDismiss` fires
+    /// when it closes without an action (close / tap-outside, or the selection
+    /// went away), never after a dispatched action. `onCopied` fires after Copy.
     func selectionPopoverPresenter(
         theme: ReaderThemeV2,
-        onDismiss: (() -> Void)? = nil
+        actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.allCases,
+        onDismiss: (() -> Void)? = nil,
+        onCopied: (() -> Void)? = nil
     ) -> some View {
-        modifier(SelectionPopoverPresenterModifier(theme: theme, onDismiss: onDismiss))
+        modifier(SelectionPopoverPresenterModifier(
+            theme: theme, actions: actions, onDismiss: onDismiss, onCopied: onCopied
+        ))
     }
 }
-
 #endif

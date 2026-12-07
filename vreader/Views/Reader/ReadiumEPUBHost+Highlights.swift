@@ -29,6 +29,7 @@ import ReadiumNavigator
 struct ReadiumHighlightObservers: ViewModifier {
     let theme: ReaderThemeV2
     let onDismiss: () -> Void
+    let onCopied: () -> Void
     let onHighlightRequested: (Notification) -> Void
     let onHighlightRemoved: (UUID) -> Void
     let onHighlightsDidImport: () -> Void
@@ -37,7 +38,7 @@ struct ReadiumHighlightObservers: ViewModifier {
         content
             // Present the designed color-picker popover on a finalized selection
             // (rule 51 — reuse, no new UI). Close/dismiss drops the cached selection.
-            .selectionPopoverPresenter(theme: theme, onDismiss: onDismiss)
+            .selectionPopoverPresenter(theme: theme, onDismiss: onDismiss, onCopied: onCopied)
             // The popover's color tap → `.readerHighlightRequested` (token + color);
             // the host resolves the token to the cached selection and creates.
             .onReceive(NotificationCenter.default.publisher(for: .readerHighlightRequested)) { note in
@@ -68,6 +69,10 @@ extension ReadiumEPUBHost {
         ReadiumHighlightObservers(
             theme: settingsStore.theme,
             onDismiss: { readiumSelectionTokenCache.clear() },
+            onCopied: {
+                readiumSelectionTokenCache.clear()
+                navCommander.clearSelection()
+            },
             onHighlightRequested: { handleReadiumHighlightRequested($0) },
             onHighlightRemoved: { id in highlightAdapter.remove(id: id) },
             onHighlightsDidImport: { [coordinator = highlightCoordinator] in
@@ -84,7 +89,7 @@ extension ReadiumEPUBHost {
     /// anchor lives in the cached `Selection`). A selection with no highlight text
     /// is dropped — there is nothing to highlight.
     @MainActor
-    func handleReadiumSelection(_ selection: Selection) {
+    func handleReadiumSelection(_ selection: Selection, rect: CGRect?) {
         let highlight = selection.locator.text.highlight ?? ""
         guard !highlight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
@@ -95,7 +100,7 @@ extension ReadiumEPUBHost {
             startUTF16: 0,
             endUTF16: highlight.utf16.count
         )
-        SelectionPopoverRequest.post(selection: info, requestToken: token)
+        SelectionPopoverRequest.post(selection: info, requestToken: token, selectionRect: rect)
     }
 
     /// Called from the `.readerHighlightRequested` observer. Resolves the token

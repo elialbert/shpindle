@@ -273,4 +273,30 @@ struct SelectionPopoverActionRouterTests {
     private enum ObserveError: Error {
         case notificationNotFired(Notification.Name)
     }
+
+    // MARK: - Copy (task 0044)
+
+    @Test("Copy puts the selected text on the pasteboard and posts nothing")
+    func copyWritesSelectionAndPostsNothing() {
+        let center = makeIsolatedCenter()
+        final class Box: @unchecked Sendable { var count = 0 }
+        let posted = Box()
+        let observer = center.addObserver(forName: nil, object: nil, queue: nil) { _ in posted.count += 1 }
+        defer { center.removeObserver(observer) }
+        var copied: [String] = []
+
+        let result = SelectionPopoverActionRouter.route(
+            action: .copy, payload: makePayload(), notificationCenter: center,
+            copy: { copied.append($0) }
+        )
+
+        #expect(result == .copied)
+        #expect(copied == ["the rapidity of the infection"])
+        #expect(posted.count == 0)
+    }
+
+    @Test("Copy dismisses the menu")
+    func copyDismisses() {
+        #expect(SelectionPopoverDismissPolicy.nextPending(after: .copied, currentPayload: makePayload()) == nil)
+    }
 }

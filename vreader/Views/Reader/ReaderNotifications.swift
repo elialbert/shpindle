@@ -47,6 +47,9 @@ extension Notification.Name {
     /// "Read" on a selection. `object` is the `TextSelectionInfo`. The TTS host
     /// reads the selection aloud (preempts any active book-reading session).
     static let readerReadAloudRequested = Notification.Name("vreader.readerReadAloudRequested")
+    /// Posted when the reader's selection goes away without a tap on the
+    /// selection menu, so the menu closes too.
+    static let readerSelectionPopoverCancelled = Notification.Name("vreader.readerSelectionPopoverCancelled")
     /// Posted by HighlightListViewModel when a highlight is deleted from the annotations panel.
     /// The notification's `object` is the highlight UUID string. (bug #78)
     /// Reader containers observe this to remove the visual highlight immediately.
