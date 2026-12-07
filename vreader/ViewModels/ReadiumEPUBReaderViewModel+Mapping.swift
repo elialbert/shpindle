@@ -9,7 +9,7 @@
 //   `jsonString()` (sorted keys, preserves href/type/locations). Decode back via
 //   the symmetric `Locator(jsonString:)`.
 // - The legacy `Locator` leg is intentionally lossy (href + progression only):
-//   it exists so a flag-OFF reopen via the legacy engine's `loadPosition` can
+//   it exists so readers of `loadPosition` (backup, sync, mode handoff) can
 //   resume at an approximate position. Full fidelity lives in the Readium leg.
 // - `try?` everywhere — a serialization/decode failure degrades to nil, never
 //   throws (the SwiftData-safe posture documented on `VReaderLocator`).
@@ -263,7 +263,7 @@ extension ReadiumEPUBReaderViewModel {
     /// Readium's own deterministic `jsonString()` serialization (sorted keys,
     /// preserves `href`/`type`/`locations`). A best-effort, intentionally lossy
     /// legacy `Locator` (just `href` + `progression`) is also carried so a
-    /// flag-OFF reopen can resume at an approximate position. Returns nil only
+    /// `loadPosition` reader can resume at an approximate position. Returns nil only
     /// if Readium fails to serialize the locator (it never should — logged by
     /// the caller).
     nonisolated static func makeVReaderLocator(

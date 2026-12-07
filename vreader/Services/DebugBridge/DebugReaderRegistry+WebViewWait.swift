@@ -22,13 +22,11 @@
 // so the gate is also a no-op for the formats that wouldn't satisfy it
 // anyway (TXT/MD/PDF).
 //
-// Bug #277: EPUB has two render engines. The legacy EPUBWebViewBridge fills the
-// `activeEPUBWebView` slot; the Readium engine (`readiumEPUBEngine` flag) fills
-// the `activeReadiumNavigator` slot instead (Readium owns its internal spine
-// webviews, so there is no single app-owned WKWebView to register). The `.epub`
-// branch of the gate is therefore satisfied by EITHER slot, under the same
-// key+token guard — without this, a Readium-rendered EPUB never satisfied the
-// gate and `settle` always returned `webview not registered`.
+// Bug #277: the Readium EPUB engine fills the `activeReadiumNavigator` slot
+// (Readium owns its internal spine webviews, so there is no single app-owned
+// WKWebView to register). The `.epub` branch also still accepts the keyed
+// `activeEPUBWebView` slot, which has had no production writer since task 0012
+// removed the legacy engine.
 //
 // @coordinates-with DebugReaderRegistry.swift, DebugReaderRegistry+Settle.swift,
 //   RealDebugBridgeContext+Settle.swift, ReadiumDebugProbe.swift
@@ -89,16 +87,8 @@ extension DebugReaderRegistry {
         guard Self.formatRequiresWebView(format) else { return false }
         switch format.lowercased() {
         case "epub":
-            // Bug #277: EPUB can be rendered by EITHER the legacy
-            // EPUBWebViewBridge (which fills the `activeEPUBWebView` slot) OR
-            // the Readium engine (`readiumEPUBEngine` flag ON, which fills the
-            // `activeReadiumNavigator` slot — Readium owns its internal spine
-            // webviews, so there is no app-owned WKWebView to register). The
-            // Stage-2 settle gate is satisfied when EITHER slot is populated
-            // for this key, under the same `expectedReaderToken` guard the
-            // legacy path uses. Without the Readium branch, a Readium-rendered
-            // EPUB never satisfied the gate and `settle` always reported
-            // `webview not registered` despite the reader rendering.
+            // Bug #277: Readium registers its navigator, not a WKWebView.
+            // Either keyed slot satisfies the gate (see the file header).
             return hasActiveEPUBWebView(for: fingerprintKey)
                 || hasActiveReadiumNavigator(for: fingerprintKey)
         case "azw3", "azw", "mobi", "prc":

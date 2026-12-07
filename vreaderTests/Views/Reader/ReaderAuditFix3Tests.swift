@@ -1,14 +1,13 @@
 // Purpose: Tests for medium/low-severity audit fixes (Issues 5-10, batch 3).
-// Issue 5: EPUB searchHighlightJS uses safe extractContents/insertNode pattern.
 // Issue 6: PDF searchHighlightText is cleared after auto-clear timer fires.
 // Issue 7: PDF uses cancellable DispatchWorkItem for selection clear timer.
 // Issue 8: TXT programmatic scroll guard uses a counter, not a boolean.
 // Issue 9: EPUB bottom overlay VStack uses spacing: 0 (build-only, no unit test needed).
 // Issue 10: ReaderTheme epubOverrideCSS uses broad selector for font-size inheritance.
 //
-// @coordinates-with: EPUBHighlightBridge.swift, PDFViewBridge.swift,
+// @coordinates-with: PDFViewBridge.swift,
 //   PDFReaderContainerView.swift, TXTTextViewBridge.swift,
-//   EPUBReaderContainerView.swift, ReaderTheme.swift
+//   ReaderTheme.swift
 
 #if canImport(UIKit)
 import Testing
@@ -16,56 +15,6 @@ import Foundation
 import CoreGraphics
 import UIKit
 @testable import vreader
-
-// MARK: - Issue 5: EPUB searchHighlightJS cross-markup safety
-
-@Suite("AuditFix3 — Issue 5: EPUB searchHighlightJS cross-markup")
-struct EPUBSearchHighlightCrossMarkupTests {
-
-    @Test("searchHighlightJS uses extractContents+insertNode instead of surroundContents")
-    func searchHighlightJSDoesNotUseSurroundContents() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "hello world")
-        // surroundContents throws on cross-markup selections — must NOT be used
-        #expect(!js.contains("surroundContents"), "JS must not use surroundContents (fails on cross-markup)")
-    }
-
-    @Test("searchHighlightJS uses extractContents for safe wrapping")
-    func searchHighlightJSUsesExtractContents() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "hello world")
-        // The safe pattern extracts range contents and wraps them in a span
-        #expect(js.contains("extractContents"), "JS must use extractContents for cross-markup safety")
-    }
-
-    @Test("searchHighlightJS uses insertNode to re-insert wrapped content")
-    func searchHighlightJSUsesInsertNode() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "hello world")
-        #expect(js.contains("insertNode"), "JS must use insertNode to place the highlight span")
-    }
-
-    @Test("searchHighlightJS still creates vreader_search_highlight span")
-    func searchHighlightJSCreatesHighlightSpan() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "some text")
-        #expect(js.contains("vreader_search_highlight"), "JS must create a span with search highlight class")
-    }
-
-    @Test("searchHighlightJS still scrolls into view")
-    func searchHighlightJSScrollsIntoView() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "some text")
-        #expect(js.contains("scrollIntoView"), "JS must scroll to the highlighted text")
-    }
-
-    @Test("searchHighlightJS still removes previous highlights")
-    func searchHighlightJSRemovesPrevious() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "some text")
-        #expect(js.contains("querySelectorAll"), "JS must clean up previous search highlights")
-    }
-
-    @Test("searchHighlightJS still auto-clears after timeout")
-    func searchHighlightJSAutoClears() {
-        let js = EPUBHighlightBridge.searchHighlightJS(textQuote: "some text")
-        #expect(js.contains("setTimeout"), "JS must auto-clear the highlight after timeout")
-    }
-}
 
 // MARK: - Issue 6: PDF searchHighlightText cleared after auto-clear
 

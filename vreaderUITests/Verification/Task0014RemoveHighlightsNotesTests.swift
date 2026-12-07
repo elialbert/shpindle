@@ -17,8 +17,7 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
         continueAfterFailure = false
         app = launchApp(
             seed: .epubFixture,
-            resetPreferences: true,
-            extraLaunchArguments: ["-com.vreader.featureFlags.readiumEPUBEngine", "YES"]
+            resetPreferences: true
         )
     }
 

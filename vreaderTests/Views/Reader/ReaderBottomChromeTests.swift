@@ -66,11 +66,10 @@ struct ReaderBottomChromeTests {
 
     @Test("Finding #9: Only the Readium EPUB engine enables ink drawing")
     func inkDrawingOnlyEnabledForReadiumEPUBEngine() {
-        #expect(ReaderContainerView.supportsInkDrawing(format: .epub, readiumFlagEnabled: true) == true)
-        #expect(ReaderContainerView.supportsInkDrawing(format: .epub, readiumFlagEnabled: false) == false)
-        #expect(ReaderContainerView.supportsInkDrawing(format: .txt, readiumFlagEnabled: true) == false)
-        #expect(ReaderContainerView.supportsInkDrawing(format: .md, readiumFlagEnabled: true) == false)
-        #expect(ReaderContainerView.supportsInkDrawing(format: .pdf, readiumFlagEnabled: true) == false)
-        #expect(ReaderContainerView.supportsInkDrawing(format: .azw3, readiumFlagEnabled: true) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .epub) == true)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .txt) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .md) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .pdf) == false)
+        #expect(ReaderContainerView.supportsInkDrawing(format: .azw3) == false)
     }
 }

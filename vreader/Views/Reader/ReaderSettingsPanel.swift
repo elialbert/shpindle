@@ -302,10 +302,7 @@ struct ReaderSettingsPanel: View {
     }
 
     private var showsEPUBTextBrightness: Bool {
-        bookFormat == .epub && store.theme.supportsEPUBTextDimming &&
-            ReaderEngine.routeEPUB(
-                readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
-            ) == .epubReadium
+        bookFormat == .epub && store.theme.supportsEPUBTextDimming
     }
 
     private var textBrightnessSection: some View {

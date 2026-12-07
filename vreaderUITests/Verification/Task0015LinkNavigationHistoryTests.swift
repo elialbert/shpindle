@@ -7,7 +7,7 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
         let app = launchApp(
             seed: .epubFixture,
             resetPreferences: true,
-            extraLaunchArguments: ["-com.vreader.featureFlags.readiumEPUBEngine", "YES", "--link-history-fixture"]
+            extraLaunchArguments: ["--link-history-fixture"]
         )
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")

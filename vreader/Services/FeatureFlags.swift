@@ -6,7 +6,7 @@
 // - Reference type (class) so SyncService sees live changes via .shared.
 // - Thread-safe via OSAllocatedUnfairLock (iOS 16+, os framework).
 // - `static let shared` singleton configured once at startup via configure(environment:).
-// - Persisted flags (`readiumEPUBEngine`, `kindleConvertOnImport`) write their
+// - Persisted flags (`kindleConvertOnImport`) write their
 //   overrides to UserDefaults for cross-launch stickiness; see `persistedFlags`.
 // - Non-persisted overrides remain session-scoped.
 // - Convenience init(environment:) creates standalone instances for testing.
@@ -20,13 +20,6 @@ import os
 enum FeatureFlagKey: String, Sendable, CaseIterable {
     case sync
     case searchIndexingVerboseLogs
-    /// Feature #42: route EPUB rendering to the Readium Swift Toolkit engine
-    /// instead of the legacy `EPUBWebViewBridge`. **Default ON since the WI-14
-    /// human-gated G2 flip (2026-06-01)** — Readium is now the default reflowable
-    /// EPUB engine. Persisted so a user/debug override sticks across launches: a
-    /// persisted override OFF reverts to `EPUBWebViewBridge` (the dual-write to
-    /// the legacy `Locator` keeps positions safe when toggling back).
-    case readiumEPUBEngine
     /// Feature #42 Phase 2: convert Kindle files (AZW3/MOBI/KF8/PRC) to EPUB at
     /// import time so they render via the (default) Readium EPUB engine instead of
     /// the Foliate spike. **Default ON** since the human-gated G2 flip (2026-06-02,
@@ -59,7 +52,7 @@ nonisolated final class FeatureFlags: Sendable {
     private static let persistenceKeyPrefix = "com.vreader.featureFlags."
 
     /// Flags that are persisted to UserDefaults when overridden.
-    private static let persistedFlags: Set<FeatureFlagKey> = [.readiumEPUBEngine, .kindleConvertOnImport]
+    private static let persistedFlags: Set<FeatureFlagKey> = [.kindleConvertOnImport]
 
     // MARK: - Shared Singleton
 
@@ -134,15 +127,10 @@ nonisolated final class FeatureFlags: Sendable {
     /// Whether verbose search indexing logs are enabled.
     var searchIndexingVerboseLogs: Bool { isEnabled(.searchIndexingVerboseLogs) }
 
-    /// Feature #42: render EPUB via the Readium engine. **Default ON since the
-    /// WI-14 G2 flip (2026-06-01)** (see the enum doc + `defaultValue`); a
-    /// persisted user/debug `false` override reverts to `EPUBWebViewBridge`.
-    var readiumEPUBEngine: Bool { isEnabled(.readiumEPUBEngine) }
-
     // MARK: - Override Management
 
     /// Sets a runtime override for a feature flag.
-    /// Persisted flags (`readiumEPUBEngine`, `kindleConvertOnImport` — see
+    /// Persisted flags (`kindleConvertOnImport` — see
     /// `persistedFlags`) are written to UserDefaults; others remain session-scoped.
     ///
     /// - Parameters:
@@ -198,8 +186,6 @@ nonisolated final class FeatureFlags: Sendable {
             case .prod:
                 return false
             }
-        case .readiumEPUBEngine:
-            return true
         case .kindleConvertOnImport:
             return true
         }

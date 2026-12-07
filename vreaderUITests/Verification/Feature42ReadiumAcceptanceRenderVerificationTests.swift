@@ -1,16 +1,9 @@
-// Purpose: Feature #42 WI-13 — Phase-1 acceptance pass (Readium EPUB engine,
-// flag FORCED ON). This file covers the RENDER / PARSE / POSITION / THEME /
+// Purpose: Feature #42 WI-13 — Phase-1 acceptance pass (Readium EPUB engine).
+// This file covers the RENDER / PARSE / POSITION / THEME /
 // PHOTO-BG / NAVIGATION / FOOTNOTE criteria across the EPUB2 / EPUB3 / RTL /
 // CJK corpus. The HIGHLIGHT / SEARCH / BILINGUAL / TTS criteria live in
 // `Feature42ReadiumAcceptanceFeaturesVerificationTests` (split to keep each
 // file < 300 lines).
-//
-// Flag forcing: the Readium engine is gated by `FeatureFlags.shared
-// .isEnabled(.readiumEPUBEngine)`, which reads the persisted UserDefaults key
-// `com.vreader.featureFlags.readiumEPUBEngine`. Passing `-com.vreader
-// .featureFlags.readiumEPUBEngine YES` as a launch argument lands it in the
-// NSArgumentDomain that `UserDefaults.standard.object(forKey:)` reads at
-// `FeatureFlags.init`, so the EPUB dispatcher routes to `ReadiumEPUBHost`.
 //
 // Host-vs-runner (bug #242 / #1054): `xcrun simctl openurl` invoked from
 // inside the XCUITest runner sandbox exits 72 (NSPOSIX 61) in CI. We probe the
@@ -28,8 +21,7 @@
 //   (EPUB3-English is covered by mini-epub3 via the .epubFixture seed.)
 //
 // @coordinates-with: ReadiumEPUBHost.swift, ReadiumDebugProbe.swift,
-//   DebugFixtureCatalog.swift, VerificationDebugBridgeHelper.swift,
-//   FeatureFlags.swift
+//   DebugFixtureCatalog.swift, VerificationDebugBridgeHelper.swift
 
 import XCTest
 
@@ -37,9 +29,6 @@ import XCTest
 final class Feature42ReadiumAcceptanceRenderVerificationTests: XCTestCase {
     var app: XCUIApplication!
     var bridgeHelper: VerificationDebugBridgeHelper!
-
-    /// `-key value` launch args forcing the Readium engine ON.
-    static let readiumOnArgs = ["-com.vreader.featureFlags.readiumEPUBEngine", "YES"]
 
     // Corpus fingerprint keys (epub:<sha256-of-file>:<bytecount>). Pinned to
     // the bundled fixtures — recomputed if the fixture bytes change.
@@ -53,13 +42,12 @@ final class Feature42ReadiumAcceptanceRenderVerificationTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        // Seed mini-epub3 in-process (real openable EPUB3) AND force Readium ON.
+        // Seed mini-epub3 in-process (real openable EPUB3).
         // The corpus fixtures (epub2/rtl/cjk) are seeded over the bridge in the
         // bridge-reachable branch of each test.
         app = launchApp(
             seed: .epubFixture,
-            resetPreferences: true,
-            extraLaunchArguments: Self.readiumOnArgs
+            resetPreferences: true
         )
         bridgeHelper = VerificationDebugBridgeHelper(app: app)
     }

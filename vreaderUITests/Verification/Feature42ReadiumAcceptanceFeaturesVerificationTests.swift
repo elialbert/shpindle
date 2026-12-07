@@ -41,9 +41,8 @@ final class Feature42ReadiumAcceptanceFeaturesVerificationTests: XCTestCase {
         app = launchApp(
             seed: .epubFixture,
             resetPreferences: true,
-            // Readium ON + TTS mock so ttsOffsetUTF16 advances headless (WI-4e).
-            extraLaunchArguments: Feature42ReadiumAcceptanceRenderVerificationTests.readiumOnArgs
-                + ["--tts-test-mode"]
+            // TTS mock so ttsOffsetUTF16 advances headless (WI-4e).
+            extraLaunchArguments: ["--tts-test-mode"]
         )
         bridgeHelper = VerificationDebugBridgeHelper(app: app)
     }

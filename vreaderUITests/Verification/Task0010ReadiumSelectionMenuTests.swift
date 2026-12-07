@@ -17,8 +17,7 @@ final class Task0010ReadiumSelectionMenuTests: XCTestCase {
         continueAfterFailure = false
         app = launchApp(
             seed: .epubFixture,
-            resetPreferences: true,
-            extraLaunchArguments: ["-com.vreader.featureFlags.readiumEPUBEngine", "YES"]
+            resetPreferences: true
         )
     }
 

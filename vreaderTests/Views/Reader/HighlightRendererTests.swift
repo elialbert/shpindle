@@ -1,8 +1,8 @@
 // Purpose: Tests for HighlightRenderer adapters (Phase R4a).
-// Validates TextHighlightRenderer, EPUBHighlightRenderer, and
+// Validates TextHighlightRenderer and
 // PDFHighlightRenderer behavior in isolation.
 //
-// @coordinates-with: TextHighlightRenderer.swift, EPUBHighlightRenderer.swift,
+// @coordinates-with: TextHighlightRenderer.swift,
 //   PDFHighlightRenderer.swift, HighlightRenderer.swift
 
 #if canImport(UIKit)
@@ -251,138 +251,6 @@ struct TextHighlightRendererTests {
         renderer.restore(records: [])
 
         #expect(state.persistedHighlightRanges.isEmpty)
-    }
-}
-
-// MARK: - EPUBHighlightRenderer Tests
-
-@Suite("EPUBHighlightRenderer")
-struct EPUBHighlightRendererTests {
-
-    @Test @MainActor func applyInjectsCreateJS() {
-        let renderer = EPUBHighlightRenderer()
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        let anchor = AnnotationAnchor.epub(
-            href: "ch1.xhtml", cfi: "", serializedRange: makeEPUBRange()
-        )
-        let record = makeRecord(anchor: anchor)
-
-        renderer.apply(record: record)
-
-        #expect(injectedJS != nil)
-        #expect(injectedJS?.contains("__vreader_createHighlight") == true)
-    }
-
-    @Test @MainActor func applySkipsRecordWithoutEPUBAnchor() {
-        let renderer = EPUBHighlightRenderer()
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        renderer.apply(record: makeRecord()) // no anchor
-
-        #expect(injectedJS == nil)
-    }
-
-    @Test @MainActor func applySkipsRecordWithPDFAnchor() {
-        let renderer = EPUBHighlightRenderer()
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        let anchor = AnnotationAnchor.pdf(page: 0, rects: [.zero])
-        renderer.apply(record: makeRecord(anchor: anchor))
-
-        #expect(injectedJS == nil)
-    }
-
-    @Test @MainActor func applyDoesNothingWithoutCallback() {
-        let renderer = EPUBHighlightRenderer()
-        // onInjectJS is nil — should not crash
-        let anchor = AnnotationAnchor.epub(
-            href: "ch1.xhtml", cfi: "", serializedRange: makeEPUBRange()
-        )
-        renderer.apply(record: makeRecord(anchor: anchor))
-        // No assertion needed — just verifying no crash
-    }
-
-    @Test @MainActor func removeInjectsRemoveJS() {
-        let renderer = EPUBHighlightRenderer()
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-        let id = UUID()
-
-        renderer.remove(id: id)
-
-        #expect(injectedJS != nil)
-        #expect(injectedJS?.contains("__vreader_removeHighlight") == true)
-        #expect(injectedJS?.contains(id.uuidString) == true)
-    }
-
-    @Test @MainActor func restoreFiltersbyCurrentHref() {
-        let renderer = EPUBHighlightRenderer()
-        renderer.currentHref = "chapter1.xhtml"
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        let range = makeEPUBRange()
-        let anchor1 = AnnotationAnchor.epub(
-            href: "chapter1.xhtml", cfi: "", serializedRange: range
-        )
-        let anchor2 = AnnotationAnchor.epub(
-            href: "chapter2.xhtml", cfi: "", serializedRange: range
-        )
-        let records = [
-            makeRecord(anchor: anchor1),
-            makeRecord(anchor: anchor2),
-        ]
-
-        renderer.restore(records: records)
-
-        #expect(injectedJS != nil)
-        #expect(injectedJS?.contains("__vreader_createHighlight") == true)
-    }
-
-    @Test @MainActor func restoreSkipsWhenNoHref() {
-        let renderer = EPUBHighlightRenderer()
-        renderer.currentHref = nil
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        let anchor = AnnotationAnchor.epub(
-            href: "ch1.xhtml", cfi: "", serializedRange: makeEPUBRange()
-        )
-        renderer.restore(records: [makeRecord(anchor: anchor)])
-
-        #expect(injectedJS == nil)
-    }
-
-    @Test @MainActor func restoreSkipsWhenEmptyHref() {
-        let renderer = EPUBHighlightRenderer()
-        renderer.currentHref = ""
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        let anchor = AnnotationAnchor.epub(
-            href: "ch1.xhtml", cfi: "", serializedRange: makeEPUBRange()
-        )
-        renderer.restore(records: [makeRecord(anchor: anchor)])
-
-        #expect(injectedJS == nil)
-    }
-
-    @Test @MainActor func restoreSkipsWhenNoMatchingHighlights() {
-        let renderer = EPUBHighlightRenderer()
-        renderer.currentHref = "chapter3.xhtml"
-        var injectedJS: String?
-        renderer.onInjectJS = { js in injectedJS = js }
-
-        let anchor = AnnotationAnchor.epub(
-            href: "chapter1.xhtml", cfi: "", serializedRange: makeEPUBRange()
-        )
-        renderer.restore(records: [makeRecord(anchor: anchor)])
-
-        #expect(injectedJS == nil)
     }
 }
 

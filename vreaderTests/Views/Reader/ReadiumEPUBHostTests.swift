@@ -1,6 +1,6 @@
 // Purpose: Feature #42 Phase 1 WI-5 — unit tests for the testable seams of the
-// Readium EPUB host: (1) the pure dispatch routing decision (flag ON →
-// `.epubReadium`, flag OFF → `.epubWKWebView`); (2) the `EPUBLayoutPreference`
+// Readium EPUB host: (1) EPUB dispatching to
+// `.epubReadium`; (2) the `EPUBLayoutPreference`
 // → Readium `EPUBPreferences(scroll:)` mapping; (3) the coordinator's
 // `ReadiumNavigatorEvaluating` JSON serialization of a navigator eval result
 // (fed through a stub navigator-evaluator closure so no real WebView renders).
@@ -20,15 +20,7 @@ import ReadiumNavigator
 @Suite("ReadiumEPUBHost (WI-5)")
 struct ReadiumEPUBHostTests {
 
-    // MARK: - Dispatch routing (pure, flag only — task 0001: EPUB is paged-only)
-
-    @Test func routeEPUB_flagOff_isLegacyWKWebView() {
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: false) == .epubWKWebView)
-    }
-
-    @Test func routeEPUB_flagOn_isReadium() {
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true) == .epubReadium)
-    }
+    // MARK: - Dispatch routing (task 0001: EPUB is paged-only)
 
     /// Task 0001 regression: a stored global `scroll` layout (the shared
     /// `readerEPUBLayout` key TXT/MD/PDF/AZW3 still honour) loads without
@@ -43,7 +35,7 @@ struct ReadiumEPUBHostTests {
         let store = ReaderSettingsStore(defaults: defaults)
 
         #expect(store.epubLayout == .scroll)  // other formats keep it
-        #expect(ReaderEngine.routeEPUB(readiumFlagEnabled: true) == .epubReadium)
+        #expect(ReaderEngine.resolve(format: .epub) == .epubReadium)
         let prefs = ReadiumEPUBReaderViewModel.epubPreferences(
             theme: store.theme,
             typography: store.typography,
@@ -63,13 +55,6 @@ struct ReadiumEPUBHostTests {
         let store = ReaderSettingsStore(defaults: defaults)
 
         #expect(EPUBLayoutPreference.allCases.contains(store.epubLayout))
-    }
-
-    /// `resolve(format:)` stays the pure format→default-engine map (the flag
-    /// branch lives in the dispatcher, NOT here) — EPUB still resolves to the
-    /// legacy engine so a flag-unaware caller gets today's behavior.
-    @Test func resolve_epub_unchanged_isLegacy() {
-        #expect(ReaderEngine.resolve(format: .epub) == .epubWKWebView)
     }
 
     @Test func epubReadium_isACase_andRoundTrips() {

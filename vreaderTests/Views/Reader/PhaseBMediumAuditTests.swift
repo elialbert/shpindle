@@ -1,13 +1,11 @@
 // Purpose: Tests for Phase B medium-severity audit fixes (Issues 5-10).
-// Issue 5: EPUB paged CSS dynamically injected/removed on isPaged toggle.
 // Issue 6: EPUB chapter navigation resets currentPaginationPage.
 // Issue 7: PaginationCache wired into UnifiedTextRendererViewModel.
 // Issue 8: Native TXT/MD paged mode uses NativeTextPaginator.
 // Issue 9: AutoPageTurner wired for use.
 // Issue 10: EPUB unified loading reports skipped chapters.
 //
-// @coordinates-with: EPUBWebViewBridge.swift, EPUBReaderContainerView.swift,
-//   UnifiedTextRendererViewModel.swift, PaginationCache.swift,
+// @coordinates-with: UnifiedTextRendererViewModel.swift, PaginationCache.swift,
 //   NativeTextPaginator.swift, AutoPageTurner.swift, PageTurnAnimator.swift,
 //   ReaderContainerView.swift
 
@@ -17,51 +15,6 @@ import Foundation
 import CoreGraphics
 import UIKit
 @testable import vreader
-
-// MARK: - Issue 5: EPUB paged CSS live injection/removal
-
-@Suite("PhaseBMediumAudit — Issue 5: EPUB pagination CSS dynamic toggle")
-struct EPUBPaginationDynamicToggleTests {
-
-    @Test("EPUBPaginationHelper.injectPaginationCSSJS produces JS that creates style element")
-    func injectCSSJS_createsStyleElement() {
-        let js = EPUBPaginationHelper.injectPaginationCSSJS(viewportWidth: 375, viewportHeight: 667)
-        #expect(js.contains("createElement"), "JS must create a style element")
-        #expect(js.contains("vreader-pagination"), "JS must use vreader-pagination ID")
-        #expect(js.contains("appendChild"), "JS must append to head")
-    }
-
-    @Test("EPUBPaginationHelper.removePaginationCSSJS removes the pagination style element")
-    func removeCSSJS_removesStyleElement() {
-        let js = EPUBPaginationHelper.removePaginationCSSJS
-        #expect(js.contains("vreader-pagination"), "JS must target vreader-pagination ID")
-        #expect(js.contains("remove"), "JS must remove the element")
-    }
-
-    @Test("EPUBWebViewBridge Coordinator tracks isPaged state for live toggle detection")
-    @MainActor
-    func coordinatorTracksIsPaged() {
-        let coordinator = EPUBWebViewBridge.Coordinator(
-            onProgressChange: { _ in },
-            onLoadError: { _ in }
-        )
-        // Default is false
-        #expect(coordinator.isPaged == false)
-        coordinator.isPaged = true
-        #expect(coordinator.isPaged == true)
-    }
-
-    @Test("EPUBWebViewBridge Coordinator tracks previousIsPaged for change detection")
-    @MainActor
-    func coordinatorTracksPreviousIsPaged() {
-        let coordinator = EPUBWebViewBridge.Coordinator(
-            onProgressChange: { _ in },
-            onLoadError: { _ in }
-        )
-        // Should have a previousIsPaged property for change detection
-        #expect(coordinator.previousIsPaged == false)
-    }
-}
 
 // MARK: - Issue 6: EPUB chapter navigation resets pagination page
 

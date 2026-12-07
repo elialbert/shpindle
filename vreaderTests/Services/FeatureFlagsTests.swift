@@ -25,7 +25,7 @@ struct FeatureFlagsTests {
 
     @Test func kindleConvertOnImportHonorsOverride() {
         let flags = FeatureFlags(environment: .prod)
-        // Persisted-revertable (symmetric with readiumEPUBEngine): a user can turn
+        // Persisted-revertable: a user can turn
         // convert-on-import OFF to keep native Foliate-rendered Kindle.
         flags.setOverride(false, for: .kindleConvertOnImport)
         #expect(flags.isEnabled(.kindleConvertOnImport) == false)
@@ -123,60 +123,13 @@ struct FeatureFlagsTests {
     // MARK: - Flag Enum
 
     @Test func flagKeysAreExhaustive() {
-        #expect(FeatureFlagKey.allCases.count == 4)
+        #expect(FeatureFlagKey.allCases.count == 3)
         #expect(FeatureFlagKey.allCases.contains(.sync))
         #expect(FeatureFlagKey.allCases.contains(.searchIndexingVerboseLogs))
-        #expect(FeatureFlagKey.allCases.contains(.readiumEPUBEngine))
         #expect(FeatureFlagKey.allCases.contains(.kindleConvertOnImport))
     }
 
-    // MARK: - Feature #42: readiumEPUBEngine
-
-    @Test func readiumEPUBEngineDefaultsOnInAllEnvironments() {
-        // Feature #42 WI-14 (human-gated G2, 2026-06-01): default ON everywhere —
-        // the Readium navigator is now the default reflowable EPUB engine. The
-        // pre-flip default was OFF (EPUBWebViewBridge); the G2 sign-off moved it.
-        for env in AppEnvironment.allCases {
-            let flags = FeatureFlags(environment: env)
-            #expect(flags.readiumEPUBEngine == true)
-            #expect(flags.isEnabled(.readiumEPUBEngine) == true)
-        }
-    }
-
-    @Test func readiumEPUBEngineOverrideCanDisable() {
-        // Post-WI-14 the default is ON; a user can still revert to the legacy
-        // `EPUBWebViewBridge` by setting the persisted override OFF. Removing the
-        // override restores the default (now ON).
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(false, for: .readiumEPUBEngine)
-        #expect(flags.readiumEPUBEngine == false)
-        flags.removeOverride(for: .readiumEPUBEngine)
-        #expect(flags.readiumEPUBEngine == true)
-    }
-
-    @Test func readiumEPUBEngineOverridePersists() {
-        // WI-14 (Codex audit Low): the persisted OFF override must survive a
-        // reload, beating the new ON default — this is the path a user who
-        // reverts to the legacy `EPUBWebViewBridge` relies on. Persist `false`
-        // (NOT the ON default) so the reload assertion is discriminating: a
-        // regression dropping `.readiumEPUBEngine` from `persistedFlags` would
-        // make the reload read the ON default and fail this test.
-        let suiteName = "test.readiumEPUBEngine.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let flags = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        flags.setOverride(false, for: .readiumEPUBEngine)
-        #expect(defaults.bool(forKey: "com.vreader.featureFlags.readiumEPUBEngine") == false)
-
-        // A fresh instance over the same defaults reads the persisted OFF
-        // override, beating the new ON default.
-        let reloaded = FeatureFlags(environment: .prod, persistenceDefaults: defaults)
-        #expect(reloaded.readiumEPUBEngine == false)
-        // Removing the persisted override restores the new ON default.
-        reloaded.removeOverride(for: .readiumEPUBEngine)
-        #expect(reloaded.readiumEPUBEngine == true)
-    }
+    // MARK: - Persisted flags
 
     @Test func kindleConvertOnImportOverridePersists() {
         // Feature #42 Phase 2 G2 flip: the persisted OFF override must survive a

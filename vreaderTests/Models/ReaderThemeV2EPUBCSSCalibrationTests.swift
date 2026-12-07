@@ -144,41 +144,5 @@ struct ReaderThemeV2EPUBCSSCalibrationTests {
         }
     }
 
-    // MARK: - WI-3 routing seam (the actual EPUBReaderContainerView wiring)
-
-    /// `EPUBReaderContainerView.calibratedEPUBFontSize(for:)` is the pure
-    /// helper the container's `epubOverrideCSS` call site uses. It MUST
-    /// return the calibrator's `.epub` mapping of the store's unified font
-    /// size — a regression to the raw `typography.fontSize` is caught here.
-    @Test @MainActor func containerHelperRoutesThroughCalibratorEpubTarget() {
-        let store = ReaderSettingsStore(
-            defaults: UserDefaults(suiteName: "EPUBCSSCalibTests-\(UUID().uuidString)")!
-        )
-        for unified in [CGFloat(12), 18, 24, 40, 64] {
-            store.typography.fontSize = unified
-            let helperValue = EPUBReaderContainerView.calibratedEPUBFontSize(for: store)
-            let expected = store.calibrator.calibratedSize(forUnified: unified, target: .epub)
-            #expect(helperValue == expected)
-        }
-    }
-
-    /// The container helper's value is the calibrator's `.epub` mapping of the
-    /// store's unified `typography.fontSize` — the routing invariant.
-    ///
-    /// Bug #280: the `.epub` multiplier is now `1.0` (sim-measured cap-height
-    /// parity with TXT), so at unified 24 the helper correctly returns 24 —
-    /// equal to raw by design, not by a missing-calibration bug. The assertion
-    /// is against the calibrator output (the source of truth), which catches a
-    /// regression to a hard-coded constant or the wrong target just as a
-    /// `!= raw` check would have under a `> 1.0` multiplier.
-    @Test @MainActor func containerHelperMatchesCalibratorEpubMapping() {
-        let store = ReaderSettingsStore(
-            defaults: UserDefaults(suiteName: "EPUBCSSCalibTests-\(UUID().uuidString)")!
-        )
-        store.typography.fontSize = 24
-        let helperValue = EPUBReaderContainerView.calibratedEPUBFontSize(for: store)
-        #expect(helperValue == store.calibrator.calibratedSize(forUnified: 24, target: .epub))
-    }
-
     #endif
 }

@@ -3,10 +3,8 @@
 // navigation in the Readium EPUB host. The page-turn intents (`.readerNextPage`
 // / `.readerPreviousPage`) need no mapping — they call the navigator's
 // `goForward` / `goBackward` directly — so only the locator jump translation
-// lives here. Counterpart of the legacy `EPUBReaderContainerView`'s
-// `.readerNavigateToLocator` handler (which resolves the same vreader `Locator`
-// against its OPF spine metadata instead of the Readium publication's
-// reading-order hrefs).
+// lives here. `legacyRestoreTarget` (task 0012) is the stricter mapping used on
+// open for positions saved without a Readium envelope.
 //
 // Key decisions:
 // - Href resolution REUSES `ReadiumDecorationHighlightAdapter.resolveHref(_:against:)`
@@ -68,6 +66,61 @@ extension ReadiumEPUBReaderViewModel {
             ),
             text: text
         )
+    }
+
+    /// Where to open a book whose saved position has no Readium envelope (task
+    /// 0012: rows and sync / backup payloads written by the removed WKWebView
+    /// engine). In order: the saved chapter; else the chapter start nearest the
+    /// saved book progress; else nil (open at the start). Never returns a
+    /// resource that is not in `spineHrefs`. CFIs are ignored — Readium cannot
+    /// anchor them.
+    nonisolated static func legacyRestoreTarget(
+        for saved: Locator,
+        spineHrefs: [String]
+    ) -> ReadiumShared.Locator? {
+        if let index = legacySpineIndex(of: saved.epubResourceHref, in: spineHrefs) {
+            return restoreLocator(
+                spineHref: spineHrefs[index],
+                fragments: saved.epubFragment.map { [$0] } ?? [],
+                progression: unitInterval(saved.progression))
+        }
+        guard let total = unitInterval(saved.totalProgression), !spineHrefs.isEmpty else {
+            return nil
+        }
+        let index = min(Int(total * Double(spineHrefs.count)), spineHrefs.count - 1)
+        return restoreLocator(spineHref: spineHrefs[index], fragments: [], progression: nil)
+    }
+
+    /// The removed engine stored percent-DECODED, OPF-relative hrefs; Readium's
+    /// reading order is URL-encoded and container-relative.
+    private nonisolated static func legacySpineIndex(
+        of stored: String?, in spineHrefs: [String]
+    ) -> Int? {
+        guard let stored, !stored.isEmpty else { return nil }
+        if let exact = spineHrefs.firstIndex(of: stored) { return exact }
+        let decoded = spineHrefs.map { $0.removingPercentEncoding ?? $0 }
+        guard let match = ReadiumDecorationHighlightAdapter.resolveHref(
+            stored.removingPercentEncoding ?? stored, against: decoded
+        ) else { return nil }
+        return decoded.firstIndex(of: match)
+    }
+
+    private nonisolated static func restoreLocator(
+        spineHref: String, fragments: [String], progression: Double?
+    ) -> ReadiumShared.Locator? {
+        // `string:`, not `path:` — the reading-order href is already encoded.
+        guard let url = AnyURL(string: spineHref) else { return nil }
+        return ReadiumShared.Locator(
+            href: url,
+            mediaType: .xhtml,
+            locations: ReadiumShared.Locator.Locations(
+                fragments: fragments, progression: progression))
+    }
+
+    /// Stored numbers are untrusted: clamp to 0...1, drop NaN / infinity.
+    private nonisolated static func unitInterval(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(max(value, 0), 1)
     }
 }
 #endif
