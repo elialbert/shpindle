@@ -70,7 +70,7 @@ extension ReadiumReaderCoordinator {
         }
     }
 
-    /// Task 0023: measures actual rendered screen pages (`[pageCount, scrollX, vw, sw]`)
+    /// Task 0023: measures actual rendered screen pages (`[pageCount, scrollX, vw, sw, path]`)
     /// from the active spine WebView so ink resolution tracks viewport pagination
     /// across page turns, rotations, and font changes (never raw publication positions).
     func measureRenderedPagination(forHref explicitHref: String? = nil, delay: UInt64 = 0) {
@@ -82,9 +82,13 @@ extension ReadiumReaderCoordinator {
         inkPaginationTask = Task { @MainActor [weak self, weak navigator] in
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard let navigator, !Task.isCancelled, self?.inkPaginationGeneration == generation else { return }
-            let result = await navigator.evaluateJavaScript(InkRenderedPageMetrics.measurementScript)
+            // Task 0026: the probe returns the measurement plus the resource path.
+            let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
             guard let self, !Task.isCancelled, self.inkPaginationGeneration == generation,
                   self.boundNavigator === navigator else { return }
+            if case let .success(value) = result, self.showMeasuredDisplayedPage(fromProbeResult: value) {
+                return
+            }
             let resolvedHref = targetHref ?? self.lastRenderedHref
             guard let href = resolvedHref, !href.isEmpty,
                   case let .success(value) = result,

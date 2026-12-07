@@ -40,6 +40,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var inkPaginationGeneration = 0
     var inkPaginationTask: Task<Void, Never>?
     var onRenderedPaginationChange: (@MainActor @Sendable (String, InkRenderedPageMetrics) -> Void)?
+    /// Task 0026: ink rendered inside the navigator view (see `+InkLayer`).
+    var inkLayerMount: InkLayerMount?
 
     /// WI-7 photo/custom-background compositing: when true, `setupUserScripts`
     /// injects a transparent-`:root` style into each spine WebView so the
@@ -180,6 +182,7 @@ final class ReadiumReaderCoordinator: NSObject {
         inkPaginationGeneration += 1
         lastRenderedHref = nil
         onRenderedPaginationChange = nil
+        removeInkLayer()
         if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
         rotationObserver = nil
         #if DEBUG
@@ -279,6 +282,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
         lastRenderedHref = normalizedHref
+        addInkLayerViewIfNeeded()
         measureRenderedPagination(forHref: normalizedHref, delay: 0)
         // WI-7 (Gate-4 round-3): a spread just rendered — assert the AUTHORITATIVE
         // transparency state into its `localStorage` + style. This makes a fresh

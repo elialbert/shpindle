@@ -151,6 +151,9 @@ extension ReadiumEPUBHost {
                 // Remember the live locator (see `currentVReaderLocator`).
                 // Compose — the WI-6 save above still runs.
                 lastKnownReadiumLocator = locator
+                inkLayer.updateLocator(
+                    href: locator.href.string, progression: locator.locations.progression,
+                    position: locator.locations.position)
                 inkSession?.notifyPageChanged()
                 // Feature #85 WI-1: record the freshest engine-neutral position
                 // for the next host to read on a mode toggle / reopen.
@@ -183,7 +186,7 @@ extension ReadiumEPUBHost {
                 )
             },
             onRenderedPaginationChange: { href, metrics in
-                inkRenderedPaginationByHref[href] = metrics
+                inkLayer.recordRenderedMetrics(metrics, forHref: href)
             },
             // WI-8 (new-highlight): cache the finalized selection + surface the
             // designed color-picker popover (handler in `+Highlights`).
@@ -203,7 +206,8 @@ extension ReadiumEPUBHost {
             selectionAccentCSS: settingsStore.theme.selectionCSSColors.accent,
             selectionTextCSS: settingsStore.theme.selectionCSSColors.text,
             selectionTintColor: settingsStore.theme.accentColor,
-            isDrawModeActive: isDrawModeActive
+            isDrawModeActive: isDrawModeActive,
+            inkLayer: inkLayer
         )
         .ignoresSafeArea()
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) vreader

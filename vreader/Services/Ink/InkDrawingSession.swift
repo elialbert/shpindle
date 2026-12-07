@@ -129,6 +129,22 @@ final class InkDrawingSession {
         } while !Task.isCancelled
     }
 
+    /// The load for a book that just opened. Nothing else reloads ink until the
+    /// next ink edit or sync, so this load must not be lost: it runs in its own
+    /// task and ignores the caller's cancellation. SwiftUI can cancel the
+    /// host's open `.task` while the reader stays on screen.
+    func loadAnnotationsForOpenBook(
+        bookFingerprintKey: String,
+        bookId: String? = nil,
+        fileSha256: String? = nil
+    ) async throws {
+        let load = Task { @MainActor in
+            try await self.loadAnnotations(
+                bookFingerprintKey: bookFingerprintKey, bookId: bookId, fileSha256: fileSha256)
+        }
+        try await load.value
+    }
+
     func beginDrawModeSession() {
         inProgressPoints = []
         lastEraserPoint = nil

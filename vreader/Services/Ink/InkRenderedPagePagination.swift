@@ -50,22 +50,8 @@ struct InkRenderedPageMetrics: Equatable, Sendable {
         InkRenderedPageMetrics(pageCount: pageCount)
     }
 
-    /// Lightweight JS snippet returning `[pageCount, absScrollX, viewportWidth, scrollWidth]`
-    /// from the visible paginated Readium spine WebView. Never throws.
-    static let measurementScript = """
-    (function(){try{
-    var r=document.scrollingElement||document.documentElement;
-    if(!r){return null;}
-    var vw=window.innerWidth||0;
-    var sw=r.scrollWidth||0;
-    if(!(vw>0&&sw>0)){return null;}
-    var sx=Math.abs(window.scrollX||0);
-    var pc=Math.max(1,Math.round(sw/vw));
-    return [pc,sx,vw,sw];
-    }catch(e){return null;}})()
-    """
-
-    /// Decodes the JS result of `measurementScript`. Returns `nil` for invalid/unready layouts.
+    /// Decodes `[pageCount, absScrollX, viewportWidth, scrollWidth, ...]`, the head of
+    /// `InkDisplayedPage.probeScript`'s result. Returns `nil` for invalid/unready layouts.
     static func decode(from jsValue: Any?) -> InkRenderedPageMetrics? {
         guard let array = jsValue as? [Any], array.count >= 4,
               let rawCount = Self.doubleValue(array[0]),

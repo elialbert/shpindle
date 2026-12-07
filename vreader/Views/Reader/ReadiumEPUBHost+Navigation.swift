@@ -123,9 +123,13 @@ extension ReadiumReaderCoordinator {
                       navCommander?.linkHistory.isNavigating != true else { return false }
                 // Instant underneath; `PageTurnDriver` supplies the animation.
                 let options = NavigatorGoOptions(animated: false)
-                return forward
+                let turned = forward
                     ? await navigator.goForward(options: options)
                     : await navigator.goBackward(options: options)
+                // Task 0026: switch the in-navigator ink layer to the new page
+                // before the driver paints and slides it in.
+                if turned { await probeDisplayedPageAfterTurn() }
+                return turned
             },
             isRightToLeft: { [weak self] in self?.boundNavigator?.presentation.readingProgression == .rtl }
         )
