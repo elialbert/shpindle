@@ -120,9 +120,10 @@ enum TestSeeder {
     }
 
     private static func insertMultiChapterEPUB(persistence: PersistenceActor) async {
-
+        // Task 0047: one chapter long enough that a small page-height change moves page breaks.
+        let longChapter = ProcessInfo.processInfo.arguments.contains("--long-chapter-fixture")
         guard let bundleURL = Bundle.main.url(
-            forResource: "multi-chapter-epub",
+            forResource: longChapter ? "long-chapter" : "multi-chapter-epub",
             withExtension: "epub",
             subdirectory: "DebugFixtures"
         ) else {

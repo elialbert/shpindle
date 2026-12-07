@@ -115,7 +115,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
                 config: config
             )
             navigator.delegate = context.coordinator
-            context.coordinator.attach(navigator: navigator)
+            context.coordinator.attach(navigator: navigator, restoring: initialLocation)
             context.coordinator.lastFitPreferences = preferences
             if let inkLayer { context.coordinator.installInkLayer(inkLayer, on: navigator) }
             // WI-8: bind the highlight adapter to the same navigator + the
