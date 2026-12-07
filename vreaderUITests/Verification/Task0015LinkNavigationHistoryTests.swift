@@ -6,6 +6,7 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp(
             seed: .epubFixture,
+            dynamicType: .ax5,
             resetPreferences: true,
             extraLaunchArguments: ["--link-history-fixture"]
         )
@@ -27,25 +28,38 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
 
         assertPage(0)
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
+        XCTAssertTrue(web.waitForSettledReaderFrame())
+        let viewportWithoutHistory = web.frame
         XCTAssertFalse(back.exists)
         XCTAssertFalse(forward.exists)
         center.tap()
         XCTAssertTrue(chrome.waitForDisappearance(timeout: 5))
+        var noteTwoViewport = CGRect.zero
         for index in 1...3 {
             let link = web.links["Read Footnote \(index)"]
             XCTAssertTrue(link.waitForHittable(timeout: 15), "Footnote \(index)")
             link.tap()
             assertPage(index)
+            if index == 2 {
+                XCTAssertTrue(web.waitForSettledReaderFrame())
+                noteTwoViewport = web.frame
+            }
         }
 
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
+        XCTAssertTrue(back.waitForHittable(timeout: 10))
+        XCTAssertGreaterThanOrEqual(back.frame.minY, web.frame.maxY)
         for index in (0...2).reversed() {
             XCTAssertTrue(back.waitForHittable(timeout: 10))
             back.tap()
             assertPage(index)
             if index == 2 {
+                XCTAssertTrue(back.waitForHittable(timeout: 10))
                 XCTAssertTrue(forward.waitForHittable(timeout: 10))
+                XCTAssertTrue(web.waitForSettledReaderFrame())
+                XCTAssertEqual(web.frame, noteTwoViewport)
+                assertPillsClearOfProgressAndToolbar(app: app, pills: [back, forward])
                 let screenshot = XCTAttachment(screenshot: app.screenshot())
                 screenshot.name = "task0015-back-and-forward"
                 screenshot.lifetime = .keepAlways
@@ -53,6 +67,10 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
             }
         }
         XCTAssertTrue(back.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(forward.waitForHittable(timeout: 10))
+        XCTAssertTrue(web.waitForSettledReaderFrame())
+        XCTAssertEqual(web.frame, viewportWithoutHistory)
+        XCTAssertGreaterThanOrEqual(forward.frame.minY, web.frame.maxY)
 
         for index in 1...3 {
             XCTAssertTrue(forward.waitForHittable(timeout: 10))
@@ -60,5 +78,32 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
             assertPage(index)
         }
         XCTAssertTrue(forward.waitForDisappearance(timeout: 5))
+    }
+
+    private func assertPillsClearOfProgressAndToolbar(app: XCUIApplication, pills: [XCUIElement]) {
+        let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
+        let readout = app.buttons["readerMetricsReadout"]
+        XCTAssertTrue(scrubber.exists)
+        XCTAssertTrue(readout.exists)
+
+        let toolbar = [
+            AccessibilityID.readerContentsButton,
+            AccessibilityID.readerAnnotationsButton,
+            "readerDrawButton",
+            AccessibilityID.readerSettingsButton
+        ].map { app.buttons[$0] }
+        for control in toolbar {
+            XCTAssertTrue(control.exists)
+        }
+
+        for pill in pills {
+            let frame = pill.frame
+            XCTAssertEqual(frame.height, 44, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(scrubber.frame.minX - frame.maxX, 12 - 0.5)
+            XCTAssertFalse(frame.intersects(readout.frame))
+            for control in toolbar {
+                XCTAssertLessThanOrEqual(frame.maxY, control.frame.minY)
+            }
+        }
     }
 }

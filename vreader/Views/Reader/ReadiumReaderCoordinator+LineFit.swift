@@ -1,7 +1,6 @@
-// Purpose: Task 0007 — even out the top/bottom page margins. Paged Readium
-// fills whole lines, so the leftover (< 1 line) lands under the last line.
-// We measure the body line pitch + page height, then add half the leftover to
-// the top and bottom insets so the text block is a whole number of lines.
+// Purpose: Fit a whole number of lines in the paginated Readium viewport.
+// Measure the line pitch and page height, then put the leftover space
+// below the text so the first line stays close to the reader bar.
 // Measurements are generation-tokened: a result is applied only if nothing
 // changed (refit, applied inset, detach, navigator) since it started.
 //
@@ -12,9 +11,16 @@ import UIKit
 import ReadiumNavigator
 
 extension ReadiumReaderCoordinator {
-    /// Reserves only the line-fit extra; chrome slots own the regular margins.
+    /// Chrome slots own the regular margins. Put both shares of the line-fit
+    /// remainder at the bottom to keep the page's top edge fixed.
+    private var lineFitInsets: UIEdgeInsets {
+        UIEdgeInsets(
+            top: 0, left: 0, bottom: ReaderMarginInfo.lineFitBottomInset(for: lineFitExtra), right: 0
+        )
+    }
+
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
-        return UIEdgeInsets(top: lineFitExtra, left: 0, bottom: lineFitExtra, right: 0)
+        lineFitInsets
     }
 
     /// Paragraph, else body; line-height may be null ("normal") so font size
@@ -97,7 +103,7 @@ extension ReadiumReaderCoordinator {
         lineFitGeneration += 1  // drop any measurement taken under the old inset
         lineFitExtra = extra
         // Spread views re-read the delegate inset when their safe area changes.
-        navigator.additionalSafeAreaInsets = UIEdgeInsets(top: extra, left: 0, bottom: extra, right: 0)
+        navigator.additionalSafeAreaInsets = lineFitInsets
     }
 
     /// Teardown: cancel pending work and give the insets back.

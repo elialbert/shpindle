@@ -216,12 +216,7 @@ extension ReaderContainerView {
             // so they show the row. Same `BookFormat(...).capabilities`
             // lookup the reader settings panel uses (`ReaderContainerView`).
             formatCapabilities: BookFormat(rawValue: book.format.lowercased())?.capabilities,
-            // The design anchors the popover just below the top chrome.
-            // Chrome height = the Dynamic-Island inset + the ~52pt
-            // button row; add a small gap so the notch tucks under the
-            // `⋯` button. The prototype's fixed `top: 92` is the
-            // equivalent for its fixed-height chrome.
-            topInset: max(24, topSafeArea) + 56,
+            topInset: max(24, topSafeArea) + ReaderTopChrome.controlsHeight + ReaderTopChrome.bottomPadding + 4,
             onClose: {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     showMorePopover = false

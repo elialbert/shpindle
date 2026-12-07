@@ -68,25 +68,25 @@ struct ReaderBottomChrome: View {
     @State private var metricsReadout: ReaderMetricsReadout = .pages
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let linkHistoryControls {
-                // Keep the EPUB viewport stable as history becomes available.
-                linkHistoryControls
-                    .frame(height: 48)
-            }
-
-            VStack(spacing: 8) {
-                scrubberSection
-                toolbar
-            }
-            .padding(.top, 10)
-            // The bar already sits above the home-indicator safe area (its
-            // background extends under it), so only a small gap is needed.
-            .padding(.bottom, 4)
-            .background(theme.readerChromeBackground, ignoresSafeAreaEdges: [.bottom, .horizontal])
-            .overlay(alignment: .top) {
-                Color(theme.ruleColor).frame(height: 0.5)
-            }
+        VStack(spacing: 2) {
+            Color.clear
+                .frame(height: ReaderLinkHistoryControls.targetHeight)
+                .overlay {
+                    // History shares the progress row's height. Only the
+                    // width available to the progress controls changes.
+                    // The 14-point scrubber thumb extends 7 points past the track.
+                    HStack(spacing: 12) {
+                        linkHistoryControls
+                        scrubberSection
+                    }
+                    .padding(.horizontal, 16)
+                }
+            toolbar
+        }
+        .padding(.vertical, 2)
+        .background(theme.readerChromeBackground, ignoresSafeAreaEdges: [.bottom, .horizontal])
+        .overlay(alignment: .top) {
+            Color(theme.ruleColor).frame(height: 0.5)
         }
     }
 
@@ -140,7 +140,6 @@ struct ReaderBottomChrome: View {
             // the persisted choice when the book identity changes.
             .onChange(of: bookFingerprintKey) { resolvePersistedReadout() }
         }
-        .padding(.horizontal, 22)
     }
 
     /// Feature #101: seeds `metricsReadout` from the book's persisted choice

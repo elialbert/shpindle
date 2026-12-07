@@ -263,6 +263,24 @@ extension XCUIElement {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    /// Readium schedules a delayed line fit after a viewport change.
+    func waitForSettledReaderFrame(timeout: TimeInterval = 10) -> Bool {
+        var previousFrame = CGRect.zero
+        var lastChange = ProcessInfo.processInfo.systemUptime
+        let predicate = NSPredicate { _, _ in
+            let currentFrame = self.frame
+            let now = ProcessInfo.processInfo.systemUptime
+            if currentFrame.isEmpty || currentFrame != previousFrame {
+                previousFrame = currentFrame
+                lastChange = now
+            }
+            // Allow the 600 ms delayed fit to run before accepting the frame.
+            return now - lastChange >= 1
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     /// Waits for the element to no longer exist.
     ///
     /// Useful for verifying dismissal of alerts, sheets, and overlays.
