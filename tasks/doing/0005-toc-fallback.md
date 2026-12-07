@@ -1,9 +1,9 @@
 ---
 id: 0005
 title: Table of contents fallback from the in-book contents page
-owner: unassigned
+owner: codex
 depends-on: PR #2 (fork setup)
-branch:
+branch: task/0005-toc-fallback
 ---
 
 # 0005 — Table of contents fallback from the in-book contents page
