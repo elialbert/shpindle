@@ -61,8 +61,6 @@ struct DebugSnapshot: Codable, Equatable {
     /// nil field is authoritative.
     let partial: [String]?
 
-    // MARK: - Schema v3 additions (feature #74 locate-bloom readback)
-
     /// Current schema version. Update with care — consumers may pin a
     /// version they recognize.
     static let currentSchemaVersion = 4

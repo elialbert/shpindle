@@ -67,16 +67,16 @@ All commands are scheme `vreader-debug://`. Host names the command. Trailing `/`
 | `page`      | `dir=next\|prev`                   | —                                   | Turn one page (a screenful in scroll layout). Moves relative to the current EPUB position. |
 | `locate`    | `highlight=<int≥0>`                | —                                   | Jump the active reader to its Nth saved highlight (0 = newest). No-op if there is no such highlight. |
 | `search`    | `query=<str>`                      | `index=<int>`                       | Open the in-reader search sheet and run `query`; `index` taps that result. **Known fault:** on a simulator the sheet opens with an empty query. |
-| `highlight` | `start=<int>`, `end=<int>`         | `color=yellow\|pink\|green\|blue`   | Highlight UTF-16 range `[start, end)`. TXT/MD readers only. |
+| `highlight` | `start=<int>`, `end=<int>`         | `color=yellow\|pink\|green\|blue`   | **Does nothing:** only the removed TXT/Markdown readers observed it (task 0032). The URL still parses. |
 | `tts`       | `action=start\|stop`               | —                                   | Start or stop read-aloud without tapping the button. |
 
-`page`, `locate`, `search`, `highlight` and `tts` do nothing when no reader is open.
+`page`, `locate`, `search` and `tts` do nothing when no reader is open.
 
 ### Parameter validation
 
 - `token`, `dest`, `bridge`: `[A-Za-z0-9._-]{1,64}` and not dot-only.
 - `fixture`: a name in `DebugFixtureCatalog`. For EPUB use `multi-chapter-epub`; for PDF, `multi-page-pdf`.
-- `position`: PDF takes a 1-based page; TXT/MD a UTF-16 offset. EPUB is rejected with `bridge.seekUnsupportedForFormat`.
+- `position`: PDF takes a 1-based page. EPUB is rejected with `bridge.seekUnsupportedForFormat`.
 - `mode`: `dark`, `light` (alias for `paper`), `paper`, `sepia`, `oled` or `photo`.
 - `fontSize`: integer.
 - `js`: standard base64 of UTF-8 source.
@@ -150,7 +150,7 @@ cat "$DATA/Library/Caches/DebugBridge/<file>"
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "ts": "2026-12-07T11:51:48Z",
   "currentBookId": "epub:426d…:4270",
   "format": "epub",
