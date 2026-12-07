@@ -222,10 +222,11 @@ final class ShpindexSyncCoordinator {
         pending = false
         editTimer?.cancel()
         cycle?.cancel()
-        await cycle?.value
-        await uploads?.stop()
+        // Before the first await: an import finishing its hash during one must not go on to send.
         let direct = Array(directUploads.values)
         direct.forEach { $0.cancel() }
+        await cycle?.value
+        await uploads?.stop()
         for upload in direct { _ = await upload.result }
 
         do {

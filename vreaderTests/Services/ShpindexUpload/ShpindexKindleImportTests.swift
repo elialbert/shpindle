@@ -78,7 +78,7 @@ struct ShpindexKindleImportTests {
         let fixture = KindleFixture()
         await fixture.signIn()
         let file = try fixture.file("azw3")
-        let gate = HashingGate()
+        let gate = TestGate()
         var importer = fixture.importer
         importer.willHash = { await gate.hold() }
         let upload = Task { [importer] in try await importer.upload(file) }
@@ -96,7 +96,7 @@ struct ShpindexKindleImportTests {
     func cancellingDuringHashingShowsNoError() async throws {
         let fixture = KindleFixture()
         await fixture.signIn()
-        let gate = HashingGate()
+        let gate = TestGate()
         var importer = fixture.importer
         importer.willHash = { await gate.hold() }
         let viewModel = LibraryViewModel(persistence: MockLibraryPersistence(), importer: MockBookImporter())
@@ -124,6 +124,63 @@ struct ShpindexKindleImportTests {
             try await fixture.importer.upload(directory)
         }
         #expect(fixture.transport.uploadRequests.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func hashingThatEndsWhileSignOutWaitsSendsNothing() async throws {
+        let syncGate = TestGate()
+        syncGate.releasesOnCancel = false
+        let fixture = KindleFixture(sync: { await syncGate.hold() })
+        await fixture.signIn()
+        fixture.coordinator.requestInkSync(manual: true)
+        await syncGate.reached()
+        let hashGate = TestGate()
+        hashGate.releasesOnCancel = false
+        var importer = fixture.importer
+        importer.willHash = { await hashGate.hold() }
+        let file = try fixture.file("azw3")
+        let upload = Task { [importer] in try await importer.upload(file) }
+        await hashGate.reached()
+        let signingOut = Task { await fixture.coordinator.signOut() }
+        while fixture.coordinator.libraryAccount != nil { await Task.yield() }
+
+        hashGate.release()
+
+        await #expect(throws: CancellationError.self) { try await upload.value }
+        #expect(fixture.transport.uploadRequests.isEmpty)
+        syncGate.release()
+        await signingOut.value
+    }
+
+    @Test func tokenRejectedByTheUploadAsksForSignIn() async throws {
+        let fixture = KindleFixture()
+        fixture.server.finalStatus = 401
+        await fixture.signIn()
+        let file = try fixture.file("azw3")
+
+        await #expect(throws: ImportError.kindleNeedsShpindex) { try await fixture.importer.upload(file) }
+        #expect(fixture.coordinator.requiresSignIn)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func tokenRejectedElsewhereCancelsThePatchInFlight() async throws {
+        let fixture = KindleFixture()
+        fixture.transport.holdPatch = true
+        await fixture.signIn()
+        let file = try fixture.file("azw3")
+        let importer = fixture.importer
+        let upload = Task { try await importer.upload(file) }
+        await fixture.transport.patchHeld()
+
+        await #expect(throws: ShpindexSyncError.self) {
+            _ = try await fixture.coordinator.sendLibrary(
+                session: fixture.coordinator.librarySession, method: "GET",
+                path: KindleTransport.rejectedPath
+            )
+        }
+
+        await #expect(throws: CancellationError.self) { try await upload.value }
+        #expect(fixture.transport.cancelledPatches == 1)
     }
 
     /// One case fails the size check, the other only the bound on reading.
@@ -220,9 +277,10 @@ struct ShpindexKindleImportTests {
     }
 }
 
-/// Suspends an import before hashing until it is cancelled or released.
+/// Suspends its caller until released or, if `releasesOnCancel`, cancelled.
 @MainActor
-private final class HashingGate {
+private final class TestGate {
+    var releasesOnCancel = true
     private(set) var wasCancelled = false
     private var held: CheckedContinuation<Void, Never>?
     private var waiter: CheckedContinuation<Void, Never>?
@@ -237,12 +295,12 @@ private final class HashingGate {
         } onCancel: {
             Task { @MainActor in
                 self.wasCancelled = true
-                self.release()
+                if self.releasesOnCancel { self.release() }
             }
         }
     }
 
-    /// Returns once an import is suspended.
+    /// Returns once a caller is suspended.
     func reached() async {
         guard held == nil else { return }
         await withCheckedContinuation { waiter = $0 }
@@ -264,11 +322,11 @@ private final class KindleFixture {
 
     var importer: ShpindexKindleImport { ShpindexKindleImport(sync: coordinator) }
 
-    init() {
+    init(sync: @escaping ShpindexSyncCoordinator.Sync = {}) {
         transport = KindleTransport(server: server)
         coordinator = ShpindexSyncCoordinator(
             defaults: UserDefaults(suiteName: "ShpindexKindleImportTests.\(UUID())")!,
-            tokens: MemoryTokens(), transport: transport, makeSync: { _, _ in {} },
+            tokens: MemoryTokens(), transport: transport, makeSync: { _, _ in sync },
             prepareAccount: { _, _ in true }
         )
     }
@@ -291,6 +349,8 @@ private final class KindleFixture {
 
 @MainActor
 private final class KindleTransport: ShpindexHTTPTransport {
+    /// Answers 401, like any request made with a revoked token.
+    static let rejectedPath = "/v1/rejected"
     let account = AccountTransport()
     let server: UploadServer
     private(set) var uploadRequests: [ShpindexHTTPRequest] = []
@@ -305,6 +365,7 @@ private final class KindleTransport: ShpindexHTTPTransport {
     }
 
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
+        if request.url.path == Self.rejectedPath { return .init(statusCode: 401, body: Data()) }
         guard request.url.path.hasPrefix("/v1/uploads") else { return try await account.send(request) }
         uploadRequests.append(request)
         if request.method == "PATCH", holdPatch {

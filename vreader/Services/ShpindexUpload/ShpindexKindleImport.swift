@@ -38,23 +38,30 @@ struct ShpindexKindleImport {
         do {
             // Hashing is registered too, so that sign-out cancels the whole import.
             try await sync.runUpload {
-                await willHash()
-                let fingerprint = try await Self.fingerprint(of: url, maxBytes: maxBytes)
-                var upload = ShpindexBookUpload { method, path, headers, body in
-                    try await sync.sendLibrary(
-                        session: session, method: method, path: path, headers: headers, body: body
+                do {
+                    await willHash()
+                    let fingerprint = try await Self.fingerprint(of: url, maxBytes: maxBytes)
+                    var upload = ShpindexBookUpload { method, path, headers, body in
+                        try await sync.sendLibrary(
+                            session: session, method: method, path: path, headers: headers, body: body
+                        )
+                    }
+                    upload.serverConverts = true
+                    _ = try await upload.run(
+                        file: url, fingerprint: fingerprint, filename: url.lastPathComponent,
+                        resume: nil, onSession: { _ in }
                     )
+                } catch ShpindexSyncError.unauthorized {
+                    // This upload's own 401. It also cancels this task, so it is matched first.
+                    throw ImportError.kindleNeedsShpindex
+                } catch let error where Task.isCancelled || Self.isCancellation(error) {
+                    throw CancellationError()
                 }
-                upload.serverConverts = true
-                _ = try await upload.run(
-                    file: url, fingerprint: fingerprint, filename: url.lastPathComponent,
-                    resume: nil, onSession: { _ in }
-                )
             }
-        } catch let error where Self.isCancellation(error) {
-            throw CancellationError()
         } catch let error as ImportError {
             throw error
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             Self.logger.error("Kindle upload failed: \(String(describing: error), privacy: .private)")
             throw Self.importError(for: error)
