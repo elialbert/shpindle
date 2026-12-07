@@ -235,6 +235,13 @@ final class ShpindexSyncCoordinator {
     func requestSync(manual: Bool = false) -> Task<Void, Never>? {
         // Book uploads ride the same triggers: launch, foreground, sign-in, manual sync.
         uploads?.resume()
+        return requestInkSync(manual: manual)
+    }
+
+    /// Ink sync alone. The uploader uses it after linking books, so finishing an
+    /// upload never restarts the uploader.
+    @discardableResult
+    func requestInkSync(manual: Bool = false) -> Task<Void, Never>? {
         guard !isUpdatingAccount, pendingSignIn == nil, !requiresSignIn, let account else { return nil }
         if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
             if manual { lastError = ShpindexAccountError.serverRetryPending.userMessage }

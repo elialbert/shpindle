@@ -2,25 +2,44 @@
 // uploaded to Shpindex (task 0029). One JSON file per account, so queued work
 // and resumable upload ids can only ever be resumed by the account that
 // queued them (sync-protocol.md §10.2: upload sessions belong to the user).
+// A device-wide owner map records which account each book was queued for or
+// linked to, so an account switch never uploads one account's books to another.
 //
 // @coordinates-with: ShpindexBookUploader.swift
 
 import CryptoKit
 import Foundation
+import OSLog
+
+/// A server upload session that can be resumed: its id and the server's `chunk_size`.
+struct ShpindexUploadSession: Codable, Equatable, Sendable {
+    let id: String
+    let chunkSize: Int
+}
 
 struct ShpindexUploadEntry: Codable, Equatable, Sendable {
     let fingerprintKey: String
     /// Server upload session id (`u-…`) once `POST /v1/uploads` started one.
     var uploadID: String?
+    /// The `chunk_size` the server gave for `uploadID`; nil for sessions saved before it was kept.
+    var chunkSize: Int?
     var attempts = 0
     /// Earliest time of the next attempt after a failure (backoff).
     var notBefore: Date?
     /// A permanent failure (e.g. `422 invalid_epub`): kept for the status count, never retried.
     var failed = false
+
+    var session: ShpindexUploadSession? {
+        get { uploadID.map { ShpindexUploadSession(id: $0, chunkSize: chunkSize ?? 0) } }
+        set {
+            uploadID = newValue?.id
+            chunkSize = newValue?.chunkSize
+        }
+    }
 }
 
 struct ShpindexUploadQueueState: Codable, Equatable, Sendable {
-    /// False until the account's sweep of local books without a server id has run.
+    /// False until the account's one-time sweep of local books without a server id has run.
     var backfilled = false
     var entries: [ShpindexUploadEntry] = []
 
@@ -42,6 +61,7 @@ struct ShpindexUploadQueueState: Codable, Equatable, Sendable {
 /// Reads and writes queue files under Application Support. Holds no tokens.
 struct ShpindexUploadQueueStore: Sendable {
     let directory: URL
+    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
 
     static func defaultDirectory() throws -> URL {
         try FileManager.default.url(
@@ -50,18 +70,50 @@ struct ShpindexUploadQueueStore: Sendable {
     }
 
     func load(accountKey: String) throws -> ShpindexUploadQueueState {
-        let url = file(for: accountKey)
-        guard FileManager.default.fileExists(atPath: url.path) else { return .init() }
-        return try JSONDecoder().decode(ShpindexUploadQueueState.self, from: Data(contentsOf: url))
+        try read(ShpindexUploadQueueState.self, at: file(for: accountKey)) ?? .init()
     }
 
     func save(_ state: ShpindexUploadQueueState, accountKey: String) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(state).write(to: file(for: accountKey), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try write(state, to: file(for: accountKey))
     }
 
+    /// Fingerprint key → hashed account key of the account the book belongs to.
+    func loadOwners() throws -> [String: String] {
+        try read([String: String].self, at: ownersFile) ?? [:]
+    }
+
+    func saveOwners(_ owners: [String: String]) throws {
+        try write(owners, to: ownersFile)
+    }
+
+    static func ownerID(_ accountKey: String) -> String {
+        SHA256.hash(data: Data(accountKey.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A file that no longer decodes is removed and treated as empty, so one bad
+    /// write can never wedge uploads; read errors (e.g. file protection) still throw.
+    private func read<Value: Decodable>(_ type: Value.Type, at url: URL) throws -> Value? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let data = try Data(contentsOf: url)
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            Self.logger.error("Upload queue file unreadable; starting it over")
+            try FileManager.default.removeItem(at: url)
+            return nil
+        }
+    }
+
+    private func write<Value: Encodable>(_ value: Value, to url: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(value).write(
+            to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )
+    }
+
+    private var ownersFile: URL { directory.appending(path: "owners.json") }
+
     private func file(for accountKey: String) -> URL {
-        let name = SHA256.hash(data: Data(accountKey.utf8)).map { String(format: "%02x", $0) }.joined()
-        return directory.appending(path: "\(name).json")
+        directory.appending(path: "\(Self.ownerID(accountKey)).json")
     }
 }

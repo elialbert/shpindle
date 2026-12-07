@@ -45,7 +45,7 @@ struct ShpindexBookUploadTests {
         let server = UploadServer(file: Data("0123456789".utf8))
         server.session = "u-old"
         server.received = Data("012345".utf8)
-        _ = try await server.upload(uploadID: "u-old", maxChunk: 4)
+        _ = try await server.upload(resume: .init(id: "u-old", chunkSize: 4), maxChunk: 4)
         #expect(server.calls.map(\.method) == ["HEAD", "PATCH"])
         #expect(server.calls.filter { $0.method == "PATCH" }.map(\.offset) == ["6"])
         #expect(server.received == server.file)
@@ -53,7 +53,7 @@ struct ShpindexBookUploadTests {
 
     @Test func expiredSessionStartsOver() async throws {
         let server = UploadServer(file: Data("0123456789".utf8))
-        _ = try await server.upload(uploadID: "u-gone", maxChunk: 8)
+        _ = try await server.upload(resume: .init(id: "u-gone", chunkSize: 8), maxChunk: 8)
         #expect(server.calls.map(\.method) == ["HEAD", "POST", "PATCH", "PATCH"])
         #expect(server.sessions == [nil, "u-1"])
     }
@@ -65,6 +65,42 @@ struct ShpindexBookUploadTests {
         let offsets = server.calls.filter { $0.method == "PATCH" }.map(\.offset)
         #expect(offsets == ["0", "4", "4", "8"])
         #expect(server.received == server.file)
+    }
+
+    @Test func stuckOffsetMismatchStopsAfterACap() async throws {
+        let server = UploadServer(file: Data("0123456789".utf8))
+        server.alwaysMismatch = true
+        await #expect(throws: ShpindexUploadError.invalidResponse) { try await server.upload(maxChunk: 4) }
+        #expect(server.calls.filter { $0.method == "PATCH" }.count == ShpindexBookUpload.maxMismatches)
+    }
+
+    @Test func completeStoredSessionDedupesInsteadOfResuming() async throws {
+        let server = UploadServer(file: Data("0123456789".utf8))
+        server.session = "u-old"
+        server.received = server.file
+        server.exists = true
+        let book = try await server.upload(resume: .init(id: "u-old", chunkSize: 4), maxChunk: 4)
+        #expect(book.bookID == UploadServer.bookID)
+        #expect(server.calls.map(\.method) == ["HEAD", "POST"])
+        #expect(server.sessions == [nil])
+    }
+
+    @Test func mismatchAtFullSizeStartsOverOnce() async throws {
+        let server = UploadServer(file: Data("0123456789".utf8))
+        server.mismatchOnce = 1
+        server.mismatchOffset = 10
+        _ = try await server.upload(maxChunk: 4)
+        #expect(Array(server.calls.map(\.method).prefix(3)) == ["POST", "PATCH", "POST"])
+        #expect(server.sessions == ["u-1", nil, "u-2"])
+        #expect(server.received == server.file)
+    }
+
+    @Test func resumeKeepsTheSessionsChunkSize() async throws {
+        let server = UploadServer(file: Data("0123456789".utf8))
+        server.session = "u-old"
+        server.received = Data("0".utf8)
+        _ = try await server.upload(resume: .init(id: "u-old", chunkSize: 3), maxChunk: 4)
+        #expect(server.calls.filter { $0.method == "PATCH" }.map(\.size) == [3, 3, 3])
     }
 
     @Test func rejectionIsPermanent() async throws {
@@ -84,7 +120,7 @@ struct ShpindexBookUploadTests {
 
     @Test func unsafeSessionIDNeverReachesThePath() async throws {
         let server = UploadServer(file: Data("0123456789".utf8))
-        _ = try await server.upload(uploadID: "../books/x", maxChunk: 16)
+        _ = try await server.upload(resume: .init(id: "../books/x", chunkSize: 16), maxChunk: 16)
         #expect(server.calls.allSatisfy { !$0.path.contains("..") })
         #expect(server.calls.first?.method == "POST")
         #expect(ShpindexBookUpload.isValidID("u-AZ_09"))
@@ -121,6 +157,12 @@ final class UploadServer {
     var session: String?
     var received = Data()
     var mismatchOnce: Int?
+    /// The `Upload-Offset` a `mismatchOnce` 409 reports; defaults to the bytes received.
+    var mismatchOffset: Int?
+    /// Every PATCH answers 409 at offset 0 (a stuck server).
+    var alwaysMismatch = false
+    /// Replaces the POST answer (e.g. a captive portal's HTML page).
+    var postOverride: ShpindexHTTPResponse?
     var finalStatus = 201
     var bookSHA: String?
     var failStatus: Int?
@@ -138,11 +180,11 @@ final class UploadServer {
         try? FileManager.default.removeItem(at: url)
     }
 
-    func upload(uploadID: String? = nil, maxChunk: Int = 8) async throws -> ShpindexLibraryBook {
+    func upload(resume: ShpindexUploadSession? = nil, maxChunk: Int = 8) async throws -> ShpindexLibraryBook {
         let client = ShpindexBookUpload(send: { [self] in respond($0, $1, $2, $3) }, maxChunkSize: maxChunk)
         return try await client.run(
-            file: url, fingerprint: fingerprint, filename: "Book.epub", uploadID: uploadID,
-            onSession: { self.sessions.append($0) }
+            file: url, fingerprint: fingerprint, filename: "Book.epub", resume: resume,
+            onSession: { self.sessions.append($0?.id) }
         )
     }
 
@@ -157,6 +199,7 @@ final class UploadServer {
         if let failStatus { return .init(statusCode: failStatus) }
         switch method {
         case "POST":
+            if let postOverride { return postOverride }
             if exists { return .init(statusCode: 200, body: Data(#"{"status":"exists",\#(bookJSON.dropFirst())"#.utf8)) }
             nextID += 1
             session = "u-\(nextID)"
@@ -166,9 +209,10 @@ final class UploadServer {
             guard path == "/v1/uploads/\(session ?? "-")" else { return .init(statusCode: 404) }
             return .init(statusCode: 204, headers: ["Upload-Offset": "\(received.count)"])
         default:
+            if alwaysMismatch { return .init(statusCode: 409, headers: ["Upload-Offset": "0"]) }
             if let mismatch = mismatchOnce, calls.filter({ $0.method == "PATCH" }).count == mismatch {
                 mismatchOnce = nil
-                return .init(statusCode: 409, headers: ["Upload-Offset": "\(received.count)"])
+                return .init(statusCode: 409, headers: ["Upload-Offset": "\(mismatchOffset ?? received.count)"])
             }
             guard headers["Upload-Offset"] == "\(received.count)", let body else { return .init(statusCode: 409) }
             received += body

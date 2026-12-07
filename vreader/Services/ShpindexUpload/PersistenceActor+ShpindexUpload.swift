@@ -14,6 +14,7 @@ struct ShpindexUploadCandidate: Equatable, Sendable {
 
 extension PersistenceActor {
     /// Fingerprint keys of local EPUBs with no Shpindex link, oldest import first.
+    /// Books downloaded from Shpindex are left out: the library client links those.
     func shpindexUploadBacklog() throws -> [String] {
         let context = ModelContext(modelContainer)
         let epub = BookFormat.epub.rawValue
@@ -21,7 +22,14 @@ extension PersistenceActor {
         var books = FetchDescriptor<Book>(predicate: #Predicate { $0.format == epub && $0.fileState == local })
         books.sortBy = [SortDescriptor(\.addedAt)]
         let linked = try linkedFingerprintKeys(context)
-        return try context.fetch(books).map(\.fingerprintKey).filter { !linked.contains($0) }
+        return try context.fetch(books)
+            .filter { !linked.contains($0.fingerprintKey) && $0.provenance.source != .shpindex }
+            .map(\.fingerprintKey)
+    }
+
+    /// Fingerprint keys of every book linked to a server book, in no particular order.
+    func shpindexLinkedFingerprintKeys() throws -> [String] {
+        Array(try linkedFingerprintKeys(ModelContext(modelContainer)))
     }
 
     /// The book behind `fingerprintKey` if it still needs uploading; nil when it was

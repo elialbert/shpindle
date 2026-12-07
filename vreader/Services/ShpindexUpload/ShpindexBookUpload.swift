@@ -12,7 +12,7 @@ enum ShpindexUploadError: Error, Equatable {
     case rejected(statusCode: Int, code: String?)
     /// The sandbox copy is missing or no longer matches its fingerprint.
     case localFileUnavailable
-    /// The server's answer broke the protocol (bad id, offset or book).
+    /// The server's answer broke the protocol (bad id, offset or book). Retried with backoff.
     case invalidResponse
 
     var userMessage: String {
@@ -54,39 +54,52 @@ struct ShpindexBookUpload {
         let code: String?
     }
 
-    /// Uploads `file`, resuming `uploadID` if the server still has it. `onSession`
-    /// receives each new session id (or nil once one is gone) so the caller can persist it.
+    /// 409s in a row (no forward progress) before the attempt is given up and retried later.
+    static let maxMismatches = 3
+
+    /// Uploads `file`, resuming `resume` if the server still has it. `onSession`
+    /// receives each new session (or nil once one is gone) so the caller can persist it.
     func run(
-        file: URL, fingerprint: DocumentFingerprint, filename: String, uploadID: String?,
-        onSession: (String?) -> Void
+        file: URL, fingerprint: DocumentFingerprint, filename: String, resume: ShpindexUploadSession?,
+        onSession: (ShpindexUploadSession?) -> Void
     ) async throws -> ShpindexLibraryBook {
         let reader = try ChunkReader(url: file, size: fingerprint.fileByteCount)
         var session: (id: String, offset: Int64, chunk: Int)?
-        if let uploadID, Self.isValidID(uploadID), let offset = try await currentOffset(uploadID, size: reader.size) {
-            session = (uploadID, offset, maxChunkSize)
-        } else if uploadID != nil {
+        if let resume, Self.isValidID(resume.id),
+           let offset = try await currentOffset(resume.id, size: reader.size), offset < reader.size {
+            session = (resume.id, offset, chunk(resume.chunkSize))
+        } else if resume != nil {
+            // Gone, or every byte already arrived (the final answer was lost): POST again,
+            // which returns the finished book as `exists`.
             onSession(nil)
         }
         var restarted = false
+        var mismatches = 0
         while true {
             try Task.checkCancellation()
             guard let current = session else {
                 switch try await create(fingerprint: fingerprint, filename: filename) {
                 case .exists(let book):
                     return try verified(book, fingerprint)
-                case .created(let id, let offset, let chunk):
-                    onSession(id)
-                    session = (id, offset, chunk)
+                case .created(let created):
+                    onSession(created)
+                    session = (created.id, 0, created.chunkSize)
                 }
                 continue
             }
             switch try await patch(current, reader: reader) {
             case .advanced(let offset):
+                mismatches = 0
+                session?.offset = offset
+            case .mismatch(let offset):
+                mismatches += 1
+                guard mismatches < Self.maxMismatches else { throw ShpindexUploadError.invalidResponse }
                 session?.offset = offset
             case .finished(let book):
                 return try verified(book, fingerprint)
             case .expired:
-                // Idle sessions expire after 24 h; start once more from zero.
+                // Idle sessions expire after 24 h, and a session holding every byte is
+                // finished: start once more with POST.
                 guard !restarted else { throw ShpindexUploadError.invalidResponse }
                 restarted = true
                 onSession(nil)
@@ -97,7 +110,12 @@ struct ShpindexBookUpload {
 
     private enum Start {
         case exists(ShpindexLibraryBook)
-        case created(String, Int64, Int)
+        case created(ShpindexUploadSession)
+    }
+
+    /// The request size: the server's `chunk_size` when it gave one, never above the memory bound.
+    private func chunk(_ serverChunk: Int?) -> Int {
+        min(maxChunkSize, serverChunk.flatMap { $0 > 0 ? $0 : nil } ?? maxChunkSize)
     }
 
     private func create(fingerprint: DocumentFingerprint, filename: String) async throws -> Start {
@@ -110,11 +128,11 @@ struct ShpindexBookUpload {
             return .exists(try decode(BookEnvelope.self, response.body).book)
         case 201:
             let created = try decode(Created.self, response.body)
-            guard Self.isValidID(created.id), (0...fingerprint.fileByteCount).contains(created.offset) else {
+            // A new session starts empty; anything else is not a session this client can drive.
+            guard Self.isValidID(created.id), created.offset == 0 else {
                 throw ShpindexUploadError.invalidResponse
             }
-            let chunk = min(maxChunkSize, created.chunkSize.flatMap { $0 > 0 ? $0 : nil } ?? maxChunkSize)
-            return .created(created.id, created.offset, chunk)
+            return .created(.init(id: created.id, chunkSize: chunk(created.chunkSize)))
         default:
             throw failure(response)
         }
@@ -136,12 +154,14 @@ struct ShpindexBookUpload {
 
     private enum Step {
         case advanced(Int64)
+        /// `409`: continue from the server's offset (counted, so a stuck server cannot spin us).
+        case mismatch(Int64)
         case finished(ShpindexLibraryBook)
         case expired
     }
 
     private func patch(_ session: (id: String, offset: Int64, chunk: Int), reader: ChunkReader) async throws -> Step {
-        let chunk = try reader.read(at: session.offset, count: session.chunk)
+        let chunk = try await reader.read(at: session.offset, count: session.chunk)
         let end = session.offset + Int64(chunk.count)
         let headers = [
             "Upload-Offset": String(session.offset),
@@ -159,9 +179,11 @@ struct ShpindexBookUpload {
             return .finished(try decode(BookEnvelope.self, response.body).book)
         case 409:
             // `upload_offset_mismatch`: continue from the server's offset.
-            if let offset = Self.offset(response, size: reader.size) { return .advanced(offset) }
-            guard let offset = try await currentOffset(session.id, size: reader.size) else { return .expired }
-            return .advanced(offset)
+            var offset = Self.offset(response, size: reader.size)
+            if offset == nil { offset = try await currentOffset(session.id, size: reader.size) }
+            // Gone, or holding every byte (the final answer was lost): start over with POST.
+            guard let offset, offset < reader.size else { return .expired }
+            return .mismatch(offset)
         case 404:
             return .expired
         default:
@@ -214,8 +236,9 @@ struct ShpindexBookUpload {
     }
 }
 
-/// Reads bounded slices of the sandbox copy; checks its length against the fingerprint.
-private final class ChunkReader {
+/// Reads bounded slices of the sandbox copy, off the main actor; checks its length
+/// against the fingerprint.
+private actor ChunkReader {
     let size: Int64
     private let handle: FileHandle
 
@@ -237,7 +260,7 @@ private final class ChunkReader {
             try handle.close()
         } catch {
             Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
-                .error("Closing upload file failed: \(error.localizedDescription, privacy: .public)")
+                .error("Closing upload file failed: \(error.localizedDescription, privacy: .private)")
         }
     }
 

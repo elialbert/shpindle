@@ -1,19 +1,23 @@
 // Purpose: Background uploader for phone-imported books (task 0029). Queues
-// imports and a one-time backfill per account, uploads them one at a time with
-// `ShpindexBookUpload`, links each to its server book id with 0025's linking,
-// and retries transient failures with capped exponential backoff and jitter.
+// imports and a sweep of local books per account, uploads them one at a time
+// with `ShpindexBookUpload`, links each to its server book id with 0025's
+// linking, and retries transient failures with capped exponential backoff.
 //
 // Key decisions:
 // - Every request goes through `ShpindexSyncCoordinator.sendLibrary`, which adds
 //   the token only for the signed-in account's own server and fails once the
 //   library session changes (sign-out, re-login, account switch).
-// - The queue is stored per account; the worker only reads the queue of the
-//   account it started for, so queued work never moves to another account.
+// - The queue is stored per account, and each book is owned by the first account
+//   it was queued for or linked to: another account never uploads it, so
+//   switching accounts never moves one account's books to another.
 // - Queue state is never held across an `await`: each change reloads, edits and
 //   saves the file in one main-actor step.
+// - Only `.rejected` is permanent; every other failure backs off and retries.
+//   Cancellation (`CancellationError` or `URLError.cancelled`) changes nothing.
 //
 // @coordinates-with: ShpindexSyncCoordinator.swift, ShpindexBookUpload.swift,
-//   ShpindexUploadQueue.swift, PersistenceActor+ShpindexUpload.swift
+//   ShpindexUploadQueue.swift, ShpindexBookUploader+Queue.swift,
+//   PersistenceActor+ShpindexUpload.swift
 
 import Foundation
 import Observation
@@ -33,12 +37,12 @@ final class ShpindexBookUploader {
     /// True while a backoff timer will restart the worker.
     var retryScheduled: Bool { wake != nil }
 
-    @ObservationIgnored private weak var sync: ShpindexSyncCoordinator?
-    @ObservationIgnored private let store: PersistenceActor
-    @ObservationIgnored private let queue: ShpindexUploadQueueStore?
+    @ObservationIgnored weak var sync: ShpindexSyncCoordinator?
+    @ObservationIgnored let store: PersistenceActor
+    @ObservationIgnored let queue: ShpindexUploadQueueStore?
+    @ObservationIgnored let now: () -> Date
+    @ObservationIgnored let jitter: () -> Double
     @ObservationIgnored private let wait: Wait
-    @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private let jitter: () -> Double
     @ObservationIgnored private let maxChunkSize: Int
     @ObservationIgnored private let locate: FileLocator
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -47,8 +51,7 @@ final class ShpindexBookUploader {
     @ObservationIgnored private var rerun = false
     @ObservationIgnored nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
 
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
-    static let maxBackoff: Double = 300
+    static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
 
     init(
         sync: ShpindexSyncCoordinator,
@@ -79,18 +82,10 @@ final class ShpindexBookUploader {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    private static func defaultQueue() -> ShpindexUploadQueueStore? {
-        do {
-            return ShpindexUploadQueueStore(directory: try ShpindexUploadQueueStore.defaultDirectory())
-        } catch {
-            logger.error("Upload queue unavailable: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-    }
-
     // MARK: - Triggers
 
-    /// Called when an account becomes active: runs the backfill sweep again.
+    /// Called when an account becomes active. The next pass sweeps local books
+    /// that belong to no account yet (e.g. imported while signed out).
     func accountDidSignIn(_ account: ShpindexAccount) {
         cancel()
         mutate(account.tokenKey) { $0.backfilled = false }
@@ -101,18 +96,24 @@ final class ShpindexBookUploader {
     func bookImported(_ fingerprintKey: String) -> Task<Void, Never>? {
         guard fingerprintKey.hasPrefix("epub:"), let sync, !sync.isUpdatingAccount,
               let accountKey = sync.account?.tokenKey else { return nil }
-        return Task { await self.enqueue(fingerprintKey, accountKey: accountKey) }
+        let session = sync.librarySession
+        return Task { await self.enqueue(fingerprintKey, accountKey: accountKey, session: session) }
     }
 
-    private func enqueue(_ fingerprintKey: String, accountKey: String) async {
+    private func enqueue(_ fingerprintKey: String, accountKey: String, session: UUID) async {
         do {
             // Books 0025 downloads from Shpindex are linked by the library client itself.
             guard let candidate = try await store.shpindexUploadCandidate(fingerprintKey),
-                  candidate.source != .shpindex, sync?.account?.tokenKey == accountKey else { return }
+                  candidate.source != .shpindex else { return }
+            // Sign-out, re-login or an account switch may have started while the
+            // store answered: then the book is left for the next sign-in's sweep.
+            guard let sync, sync.librarySession == session, !sync.isUpdatingAccount,
+                  sync.account?.tokenKey == accountKey, claim([fingerprintKey], for: accountKey) == [fingerprintKey]
+            else { return }
             mutate(accountKey) { $0.enqueue(fingerprintKey) }
             resume()
         } catch {
-            Self.logger.error("Could not queue an imported book: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Could not queue an imported book: \(error.localizedDescription, privacy: .private)")
         }
     }
 
@@ -169,58 +170,61 @@ final class ShpindexBookUploader {
 
     // MARK: - Worker
 
+    /// `linked` to a server book; `skipped` (dropped, refused, or not this
+    /// account's), go on; `pause` after a transient failure was given a backoff.
+    private enum Outcome { case linked, skipped, pause }
+
     private func work() async {
         guard let sync, let account = sync.libraryAccount else { return }
         let session = sync.librarySession
         let key = account.tokenKey
         var linkedAny = false
         do {
-            try await backfill(key, session: session)
+            try await sweep(key, session: session)
             // Each entry gets at most one attempt per pass, so a queue file that
             // cannot be saved can never spin this loop.
             var tried = Set<String>()
             while let entry = nextDue(key, excluding: tried) {
                 tried.insert(entry.fingerprintKey)
                 try sync.checkLibrarySession(session)
-                guard try await upload(entry, accountKey: key, session: session, sync: sync) else { break }
-                linkedAny = true
+                let outcome = try await upload(entry, accountKey: key, session: session, sync: sync)
+                if outcome == .linked { linkedAny = true }
+                if outcome == .pause { break }
             }
-            scheduleWake(key)
+            try sync.checkLibrarySession(session)
+            wake = nextWake(key)
         } catch {
-            Self.logger.info("Book uploads paused: \(String(describing: error), privacy: .public)")
+            Self.logger.info("Book uploads paused (\(String(describing: type(of: error)), privacy: .public))")
         }
         refreshCounts(key)
-        // Lets ink sync pick up the new server ids right away.
-        if linkedAny, !Task.isCancelled { sync.requestSync() }
+        // Lets ink sync pick up the new server ids; this does not restart uploads.
+        if linkedAny, !Task.isCancelled, sync.librarySession == session { sync.requestInkSync() }
     }
 
-    private func backfill(_ key: String, session: UUID) async throws {
+    /// Queues local books that belong to no account yet; one sweep per sign-in.
+    private func sweep(_ key: String, session: UUID) async throws {
         guard let queue, !(try queue.load(accountKey: key)).backfilled else { return }
+        let linked = try await store.shpindexLinkedFingerprintKeys()
         let backlog = try await store.shpindexUploadBacklog()
         try sync?.checkLibrarySession(session)
+        // Books linked now were linked by this account (an account switch resets links).
+        claim(linked, for: key)
+        let mine = claim(backlog, for: key)
         mutate(key) { state in
-            backlog.forEach { state.enqueue($0) }
+            mine.forEach { state.enqueue($0) }
             state.backfilled = true
         }
     }
 
-    private func nextDue(_ key: String, excluding tried: Set<String>) -> ShpindexUploadEntry? {
-        let date = now()
-        return load(key)?.entries.first {
-            !$0.failed && !tried.contains($0.fingerprintKey) && ($0.notBefore ?? .distantPast) <= date
-        }
-    }
-
-    /// Uploads one entry. Returns true to continue with the next entry, false to
-    /// pause after a transient failure; throws when the account stopped (stop all).
     private func upload(
         _ entry: ShpindexUploadEntry, accountKey key: String, session: UUID, sync: ShpindexSyncCoordinator
-    ) async throws -> Bool {
+    ) async throws -> Outcome {
         let fingerprintKey = entry.fingerprintKey
         guard let candidate = try await store.shpindexUploadCandidate(fingerprintKey),
+              candidate.source != .shpindex, owns(fingerprintKey, key),
               let fingerprint = DocumentFingerprint(canonicalKey: fingerprintKey) else {
             mutate(key) { $0.remove(fingerprintKey) }
-            return true
+            return .skipped
         }
         let client = ShpindexBookUpload(send: { method, path, headers, body in
             try await sync.sendLibrary(session: session, method: method, path: path, headers: headers, body: body)
@@ -228,30 +232,34 @@ final class ShpindexBookUploader {
         do {
             let book = try await client.run(
                 file: locate(fingerprintKey, fingerprint.format.rawValue), fingerprint: fingerprint,
-                filename: Self.filename(candidate.title), uploadID: entry.uploadID,
-                onSession: { id in self.mutate(key) { $0.update(fingerprintKey) { $0.uploadID = id } } }
+                filename: Self.filename(candidate.title), resume: entry.session,
+                onSession: { session in self.mutate(key) { $0.update(fingerprintKey) { $0.session = session } } }
             )
             try sync.checkLibrarySession(session)
             try await store.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: key)
             mutate(key) { $0.remove(fingerprintKey) }
-            return true
+            return .linked
         } catch {
             return try handle(error, fingerprintKey: fingerprintKey, accountKey: key)
         }
     }
 
-    private func handle(_ error: Error, fingerprintKey: String, accountKey key: String) throws -> Bool {
+    private func handle(_ error: Error, fingerprintKey: String, accountKey key: String) throws -> Outcome {
+        // URLSession reports a cancelled task as `URLError(.cancelled)`, not `CancellationError`.
+        if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+            throw CancellationError()
+        }
         switch error {
-        case is CancellationError, ShpindexLibraryError.notSignedIn, ShpindexSyncError.unauthorized:
+        case ShpindexLibraryError.notSignedIn, ShpindexSyncError.unauthorized:
             throw error
         case ShpindexLibraryError.importFailed, ShpindexLibraryError.invalidBook:
             // The local book went away, or the server already tombstoned this book.
             mutate(key) { $0.remove(fingerprintKey) }
-            return true
-        case is ShpindexUploadError:
-            Self.logger.error("Book upload refused: \(String(describing: error), privacy: .public)")
+            return .skipped
+        case ShpindexUploadError.rejected(let status, _):
+            Self.logger.error("Book upload refused (HTTP \(status, privacy: .public))")
             mutate(key) { $0.update(fingerprintKey) { $0.failed = true } }
-            return true
+            return .skipped
         default:
             let date = now()
             mutate(key) { state in
@@ -260,70 +268,30 @@ final class ShpindexBookUploader {
                     entry.notBefore = date.addingTimeInterval(self.backoff(after: entry.attempts, error: error))
                 }
             }
-            return false
+            return .pause
         }
     }
 
-    /// 1 s, 2 s, 4 s … capped at 5 min, with jitter; a server Retry-After wins when longer.
-    func backoff(after attempts: Int, error: Error) -> TimeInterval {
-        let exponential = min(Self.maxBackoff, pow(2, Double(max(0, attempts - 1)))) * jitter()
-        guard case .retryAfter(_, let delay) = error as? ShpindexSyncError else { return exponential }
-        let seconds = Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18
-        return max(exponential, min(seconds, 3600))
-    }
-
-    private func scheduleWake(_ key: String) {
+    private func nextWake(_ key: String) -> Task<Void, Never>? {
         wake?.cancel()
-        wake = nil
         let next = load(key)?.entries.filter { !$0.failed }.compactMap(\.notBefore).min()
-        guard let next else { return }
+        guard let next else { return nil }
         let delay = max(1, next.timeIntervalSince(now()))
         let wait = wait
-        wake = Task { [weak self] in
+        return Task { [weak self] in
             do {
                 try await wait(.seconds(delay))
             } catch {
                 return
             }
+            self?.wake = nil
             self?.resume()
         }
     }
 
-    // MARK: - Queue file
-
-    private func load(_ key: String) -> ShpindexUploadQueueState? {
-        guard let queue else { return nil }
-        do {
-            return try queue.load(accountKey: key)
-        } catch {
-            Self.logger.error("Upload queue unreadable: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-    }
-
-    private func mutate(_ key: String, _ change: (inout ShpindexUploadQueueState) -> Void) {
-        guard let queue, var state = load(key) else { return }
-        change(&state)
-        do {
-            try queue.save(state, accountKey: key)
-        } catch {
-            Self.logger.error("Upload queue not saved: \(error.localizedDescription, privacy: .public)")
-        }
-        refreshCounts(key, state: state)
-    }
-
-    private func refreshCounts(_ key: String, state: ShpindexUploadQueueState? = nil) {
+    func refreshCounts(_ key: String, state: ShpindexUploadQueueState? = nil) {
         guard sync?.account?.tokenKey == key, let state = state ?? load(key) else { return }
         failedCount = state.entries.filter(\.failed).count
         pendingCount = state.entries.count - failedCount
-    }
-
-    /// The server only uses the name for display; keep it plain and short.
-    static func filename(_ title: String) -> String {
-        let cleaned = title.unicodeScalars.filter {
-            !CharacterSet.controlCharacters.contains($0) && !"/\\:".unicodeScalars.contains($0)
-        }
-        let base = String(String.UnicodeScalarView(cleaned)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (base.isEmpty ? "book" : String(base.prefix(100))) + ".epub"
     }
 }

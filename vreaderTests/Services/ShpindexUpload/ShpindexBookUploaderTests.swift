@@ -108,7 +108,7 @@ struct ShpindexBookUploaderTests {
         #expect(try await fixture.isLinked())
     }
 
-    @Test func otherAccountNeverResumesQueuedSession() async throws {
+    @Test func otherAccountNeverUploadsTheFirstAccountsQueuedBook() async throws {
         let fixture = try await UploaderFixture()
         try await fixture.addBook()
         fixture.transport.holdPatch = true
@@ -119,19 +119,111 @@ struct ShpindexBookUploaderTests {
         await fixture.drain()
 
         fixture.transport.holdPatch = false
-        fixture.transport.account.userID = "5b0f3c55-8a51-4b1e-9d83-0c7a2f0e6d11"
-        fixture.transport.account.token = "other-token"
         let before = fixture.transport.uploadRequests.count
+        await fixture.switchAccount()
+        await fixture.drain()
+
+        #expect(try fixture.accountKey() != first)
+        #expect(fixture.transport.uploadRequests.count == before)
+        #expect(try fixture.queue.load(accountKey: first).entries.map(\.uploadID) == ["u-1"])
+        #expect(try fixture.queue.load(accountKey: fixture.accountKey()).entries.isEmpty)
+        #expect(try await !fixture.isLinked())
+    }
+
+    @Test func otherAccountNeverReuploadsTheFirstAccountsLinkedBook() async throws {
+        let fixture = try await UploaderFixture()
+        try await fixture.addBook()
+        await fixture.signIn()
+        await fixture.drain()
+        #expect(try await fixture.isLinked())
+        await fixture.coordinator.signOut()
+
+        let before = fixture.transport.uploadRequests.count
+        await fixture.switchAccount()
+        await fixture.drain()
+
+        // The switch reset the links, but the book stays the first account's.
+        #expect(try await !fixture.isLinked())
+        #expect(fixture.transport.uploadRequests.count == before)
+        #expect(fixture.uploader.pendingCount == 0)
+    }
+
+    @Test func urlSessionCancellationOnSignOutLeavesNoRetry() async throws {
+        let fixture = try await UploaderFixture()
+        try await fixture.addBook()
+        fixture.transport.holdPatch = true
+        fixture.transport.cancelError = URLError(.cancelled)
+        await fixture.signIn()
+        await fixture.transport.patchHeld()
+        let account = try fixture.accountKey()
+
+        await fixture.coordinator.signOut()
+        await fixture.drain()
+
+        let entry = try #require(try fixture.queue.load(accountKey: account).entries.first)
+        #expect(fixture.transport.cancelledPatches == 1)
+        #expect(entry.attempts == 0)
+        #expect(entry.notBefore == nil)
+        #expect(!entry.failed)
+        #expect(!fixture.uploader.retryScheduled)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func unsaveableQueueCannotLoopAfterLinking() async throws {
+        let fixture = try await UploaderFixture()
+        await fixture.signIn()
+        await fixture.drain()
+        try await fixture.addBook()
+        let account = try fixture.accountKey()
+        var state = try fixture.queue.load(accountKey: account)
+        state.enqueue(fixture.key)
+        try fixture.queue.save(state, accountKey: account)
+        try fixture.queue.saveOwners([fixture.key: ShpindexUploadQueueStore.ownerID(account)])
+        let directory = fixture.queue.directory.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory)
+        defer { _ = try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory) }
+
+        fixture.coordinator.requestSync()
+        await fixture.drain()
+        fixture.coordinator.requestSync()
+        await fixture.drain()
+
+        // The entry could not be removed, yet it was uploaded once and is not retried.
+        #expect(try fixture.queue.load(accountKey: account).entries.map(\.fingerprintKey) == [fixture.key])
+        #expect(fixture.transport.uploadRequests.filter { $0.method == "POST" }.count == 1)
+        #expect(try await fixture.isLinked())
+    }
+
+    @Test func unexpectedServerAnswerIsRetriedNotFailed() async throws {
+        let fixture = try await UploaderFixture()
+        fixture.server.postOverride = .init(statusCode: 200, body: Data("<html>portal</html>".utf8))
+        try await fixture.addBook()
         await fixture.signIn()
         await fixture.drain()
 
-        let second = fixture.transport.uploadRequests.dropFirst(before)
-        #expect(try fixture.accountKey() != first)
-        #expect(!second.contains { $0.url.path.hasSuffix("/u-1") })
-        #expect(second.first?.method == "POST")
-        #expect(second.allSatisfy { $0.headers["Authorization"] == "Bearer other-token" })
-        #expect(try fixture.queue.load(accountKey: first).entries.map(\.uploadID) == ["u-1"])
-        #expect(try await fixture.isLinked())
+        let entry = try #require(try fixture.queue.load(accountKey: fixture.accountKey()).entries.first)
+        #expect(!entry.failed)
+        #expect(entry.attempts == 1)
+        #expect(fixture.uploader.failedCount == 0)
+        #expect(fixture.uploader.retryScheduled)
+    }
+
+    @Test func importRacingSignOutIsNotQueued() async throws {
+        let fixture = try await UploaderFixture()
+        await fixture.signIn()
+        await fixture.drain()
+        let account = try fixture.accountKey()
+        try await fixture.addBook()
+
+        let queued = fixture.uploader.bookImported(fixture.key)
+        await fixture.coordinator.signOut()
+        await queued?.value
+        await fixture.drain()
+
+        #expect(queued != nil)
+        #expect(try fixture.queue.load(accountKey: account).entries.isEmpty)
+        #expect(fixture.uploader.pendingCount == 0)
+        #expect(fixture.transport.uploadRequests.isEmpty)
     }
 
     @Test func transientFailureBacksOffQuietly() async throws {
@@ -228,6 +320,13 @@ private final class UploaderFixture {
         ))
     }
 
+    /// Signs in as a different user on the same server.
+    func switchAccount() async {
+        transport.account.userID = "5b0f3c55-8a51-4b1e-9d83-0c7a2f0e6d11"
+        transport.account.token = "other-token"
+        await signIn()
+    }
+
     /// Signs in the way the account screen does: sign in, then request a sync.
     func signIn() async {
         await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
@@ -264,6 +363,8 @@ private final class UploadTransport: ShpindexHTTPTransport {
     let server: UploadServer
     var requests: [ShpindexHTTPRequest] = []
     var holdPatch = false
+    /// What a cancelled held PATCH throws; URLSession throws `URLError(.cancelled)`.
+    var cancelError: any Error = CancellationError()
     private(set) var cancelledPatches = 0
     private var held: CheckedContinuation<Void, Never>?
     private var heldWaiter: CheckedContinuation<Void, Never>?
@@ -287,7 +388,7 @@ private final class UploadTransport: ShpindexHTTPTransport {
                 Task { @MainActor in self.releaseHeld() }
             }
             cancelledPatches += 1
-            throw CancellationError()
+            throw cancelError
         }
         return server.respond(request.method, request.url.path, request.headers, request.body)
     }
