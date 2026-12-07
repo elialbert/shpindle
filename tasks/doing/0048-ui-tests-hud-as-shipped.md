@@ -1,7 +1,7 @@
 ---
 id: 0048
 title: UI tests start with the HUD hidden, like the shipped app
-owner: —
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0048-ui-tests-hud-as-shipped
 ---
