@@ -1,13 +1,11 @@
-// Purpose: Task 0004 — in-app Third-Party Notices screen surfacing bundled
-// font and open-source library licenses (starting with Literata 3.103 under
-// the SIL Open Font License 1.1, alongside Source Serif 4 and Readium).
+// Purpose: Task 0004/0037 — in-app Third-Party Notices screen listing every
+// third-party component that ships in the app, with its licence text.
 //
 // Key decisions:
+// - `THIRD_PARTY_NOTICES.md` is the single source of truth: it is bundled as an
+//   app resource and parsed here, so the repo file and the screen cannot drift.
 // - Pure value model (`ThirdPartyNotice`) separate from the SwiftUI view so
-//   unit tests verify every bundled license resource loads cleanly.
-// - Reads bundled font license files (`Literata-LICENSE.txt`,
-//   `SourceSerif4-LICENSE.md`) directly from the app
-//   bundle so the displayed license text stays in sync with the shipped files.
+//   unit tests verify the bundled notices parse completely.
 // - Theme-tinted with `ReaderThemeV2` to match `SettingsView` and
 //   `DiagnosticsLogView`.
 //
@@ -16,7 +14,7 @@
 
 import SwiftUI
 
-/// Metadata and bundled license loader for one third-party component.
+/// One third-party component, parsed from a `##` section of the notices file.
 struct ThirdPartyNotice: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
@@ -24,59 +22,58 @@ struct ThirdPartyNotice: Identifiable, Equatable, Sendable {
     let copyright: String
     let licenseName: String
     let upstreamURL: String
-    let bundledLicenseResource: String?
-    let bundledLicenseExtension: String?
-    let inlineLicenseSummary: String
+    /// The section's note followed by the contents of its code fences.
+    let licenseText: String
 
-    /// Loads the full license text from the app bundle when a bundled license
-    /// resource is declared, falling back to `inlineLicenseSummary`.
-    func loadLicenseText(bundle: Bundle = .main) -> String? {
-        if let resource = bundledLicenseResource,
-           let ext = bundledLicenseExtension {
-            guard let url = bundle.url(forResource: resource, withExtension: ext) else {
-                return nil
-            }
-            return try? String(contentsOf: url, encoding: .utf8)
+    /// Components shipped in the app, in the order the notices file lists them.
+    static let all: [ThirdPartyNotice] = load()
+
+    static func load(bundle: Bundle = .main) -> [ThirdPartyNotice] {
+        guard let url = bundle.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md"),
+              let markdown = try? String(contentsOf: url, encoding: .utf8) else {
+            return []
         }
-        return inlineLicenseSummary
+        return parse(markdown)
     }
 
-    /// Canonical list of third-party components shipped in vreader.
-    static let all: [ThirdPartyNotice] = [
-        ThirdPartyNotice(
-            id: "literata",
-            name: "Literata",
-            version: "3.103",
-            copyright: "Copyright 2017 The Literata Project Authors",
-            licenseName: "SIL Open Font License 1.1",
-            upstreamURL: "https://github.com/googlefonts/literata",
-            bundledLicenseResource: "Literata-LICENSE",
-            bundledLicenseExtension: "txt",
-            inlineLicenseSummary: "Licensed under the SIL Open Font License, Version 1.1."
-        ),
-        ThirdPartyNotice(
-            id: "source-serif-4",
-            name: "Source Serif 4",
-            version: "4.005",
-            copyright: "Copyright 2014–2023 Adobe",
-            licenseName: "SIL Open Font License 1.1",
-            upstreamURL: "https://github.com/adobe-fonts/source-serif",
-            bundledLicenseResource: "SourceSerif4-LICENSE",
-            bundledLicenseExtension: "md",
-            inlineLicenseSummary: "Licensed under the SIL Open Font License, Version 1.1."
-        ),
-        ThirdPartyNotice(
-            id: "readium-swift-toolkit",
-            name: "Readium Swift Toolkit",
-            version: "3.9.0",
-            copyright: "Copyright 2018–2026 Readium Foundation",
-            licenseName: "BSD 3-Clause License",
-            upstreamURL: "https://github.com/readium/swift-toolkit",
-            bundledLicenseResource: nil,
-            bundledLicenseExtension: nil,
-            inlineLicenseSummary: "Licensed under the BSD 3-Clause License. See https://github.com/readium/swift-toolkit/blob/main/LICENSE."
-        ),
-    ]
+    /// Splits the notices markdown into one notice per `## ` heading. Lines
+    /// inside code fences are licence text, even if they look like markdown.
+    static func parse(_ markdown: String) -> [ThirdPartyNotice] {
+        var sections: [(name: String, fields: [String: String], body: [Substring])] = []
+        var inFence = false
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("```") {
+                inFence.toggle()
+            } else if !inFence, line.hasPrefix("## ") {
+                sections.append((String(line.dropFirst(3)), [:], []))
+            } else if !sections.isEmpty {
+                if !inFence, let field = parseField(line) {
+                    sections[sections.count - 1].fields[field.key] = field.value
+                } else {
+                    sections[sections.count - 1].body.append(line)
+                }
+            }
+        }
+        return sections.map { section in
+            ThirdPartyNotice(
+                id: section.name.lowercased().replacingOccurrences(of: " ", with: "-"),
+                name: section.name,
+                version: section.fields["Version"] ?? "",
+                copyright: section.fields["Copyright"] ?? "",
+                licenseName: section.fields["License"] ?? "",
+                upstreamURL: section.fields["Source"] ?? "",
+                licenseText: section.body.joined(separator: "\n")
+                    .trimmingCharacters(in: .newlines)
+            )
+        }
+    }
+
+    /// Parses a `- **Key:** value` bullet.
+    private static func parseField(_ line: Substring) -> (key: String, value: String)? {
+        guard line.hasPrefix("- **"), let end = line.range(of: ":** ") else { return nil }
+        let key = line[line.index(line.startIndex, offsetBy: 4)..<end.lowerBound]
+        return (String(key), String(line[end.upperBound...]))
+    }
 }
 
 /// Lists third-party fonts and libraries bundled with vreader.
@@ -128,13 +125,19 @@ private struct ThirdPartyNoticeDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            // Lazy, one Text per paragraph: some licence texts are long enough
+            // that a single Text can fail to render.
+            LazyVStack(alignment: .leading, spacing: 12) {
                 headerBlock
                 Divider()
-                Text(notice.loadLicenseText() ?? notice.inlineLicenseSummary)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Color(theme.inkColor))
-                    .textSelection(.enabled)
+                let paragraphs = notice.licenseText.components(separatedBy: "\n\n")
+                ForEach(paragraphs.indices, id: \.self) { index in
+                    Text(paragraphs[index])
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Color(theme.inkColor))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .padding(16)
         }
