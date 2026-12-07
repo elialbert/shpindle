@@ -72,10 +72,14 @@ extension ReadiumEPUBHost {
             // decoration's `point`/`rect` are already in this view's space.
             hostViewProvider: { [weak highlightAdapter] in highlightAdapter?.hostView }
         )
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
+            screenBrightness = Double(UIScreen.main.brightness)
+        }
         .onDisappear { onHostDisappear() }
         // Bug #345 (Codex round-1 High): pause/resume the session with the
         // scene phase so backgrounded time never counts.
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active { screenBrightness = Double(UIScreen.main.brightness) }
             handleScenePhaseChange(newPhase)
         }
     }
@@ -103,10 +107,11 @@ extension ReadiumEPUBHost {
                 // WI-7: clear the HTML body background so the composited
                 // ThemeBackgroundView shows through (photo/custom-bg path).
                 transparentBackground: shouldRenderTransparentBackground,
-                // Bug #336 reopen: flush-justify only for CJK publications.
                 isCJKContent: ReadiumEPUBReaderViewModel.isCJKLanguage(
                     publication.metadata.languages.first
-                )
+                ),
+                screenBrightness: settingsStore.theme.supportsEPUBTextDimming ? screenBrightness : 1,
+                textBrightnessOffset: settingsStore.epubTextBrightnessOffset
             ),
             fingerprintKey: fingerprint.canonicalKey,
             readerToken: readerToken,

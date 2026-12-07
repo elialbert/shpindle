@@ -14,6 +14,7 @@
 
 import Testing
 import Foundation
+import UIKit
 import ReadiumShared
 import ReadiumNavigator
 @testable import vreader
@@ -29,12 +30,63 @@ struct ReadiumEPUBPreferencesMappingTests {
     /// input is the host's concern (Gate-4 round-1 — verified at the call site).
     private func prefs(
         theme: ReaderThemeV2 = .paper,
-        typography: TypographySettings = TypographySettings()
+        typography: TypographySettings = TypographySettings(),
+        screenBrightness: Double = 1,
+        textBrightnessOffset: Double = 0
     ) -> EPUBPreferences {
         ReadiumEPUBReaderViewModel.epubPreferences(
             theme: theme, typography: typography,
-            calibratedFontSizePt: typography.fontSize
+            calibratedFontSizePt: typography.fontSize,
+            screenBrightness: screenBrightness,
+            textBrightnessOffset: textBrightnessOffset
         )
+    }
+
+    @Test(arguments: [
+        (-0.1, 80), (0.0, 80), (0.1, 99), (0.25, 124), (0.5, 155),
+        (0.75, 174), (1.0, 180), (1.1, 180), (Double.nan, 180),
+    ])
+    func nightTextFollowsScreenBrightness(_ brightness: Double, _ gray: Int) {
+        let expected = Color(rawValue: gray * 0x010101)
+        #expect(prefs(theme: .dark, screenBrightness: brightness).textColor == expected)
+        #expect(prefs(theme: .oled, screenBrightness: brightness).textColor == expected)
+    }
+
+    @Test(arguments: [
+        (-2.0, 115), (-0.5, 135), (0.0, 155), (0.5, 175),
+        (2.0, 195), (Double.infinity, 155),
+    ])
+    func manualOffsetAdjustsAutomaticInk(_ offset: Double, _ gray: Int) {
+        let expected = Color(rawValue: gray * 0x010101)
+        let adjusted = prefs(theme: .dark, screenBrightness: 0.5, textBrightnessOffset: offset)
+        #expect(adjusted.textColor == expected)
+        var automatic = prefs(theme: .dark, screenBrightness: 0.5)
+        automatic.textColor = adjusted.textColor
+        #expect(adjusted == automatic)
+    }
+
+    @Test(arguments: [ReaderThemeV2.paper, .sepia, .photo])
+    func otherThemesKeepTheirInk(_ theme: ReaderThemeV2) {
+        let adjusted = prefs(theme: theme, screenBrightness: 0, textBrightnessOffset: -1)
+        #expect(adjusted.textColor == Color(uiColor: theme.inkColor))
+    }
+
+    @Test func onlyLayoutPreferenceChangesRequireRefitting() {
+        let dark = prefs(theme: .dark)
+        let dimmed = prefs(theme: .dark, screenBrightness: 0)
+        let paper = prefs(theme: .paper)
+        let larger = prefs(theme: .dark, typography: TypographySettings(fontSize: 24))
+        #expect(!ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: dimmed))
+        #expect(!ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: paper))
+        #expect(ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: larger))
+    }
+
+    @Test func defaultProseUsesParagraphSpacingAndNormalTracking() {
+        let p = prefs()
+        #expect(p.paragraphSpacing == 0.5)
+        #expect(p.paragraphIndent == 0)
+        #expect(p.letterSpacing == nil)
+        #expect(p.wordSpacing == 0)
     }
 
     // MARK: - Theme → Readium Theme base + explicit colors
@@ -99,7 +151,10 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(p.backgroundColor != nil)
         #expect(p.textColor != nil)
         #expect(p.backgroundColor == Color(uiColor: vTheme.backgroundColor))
-        #expect(p.textColor == Color(uiColor: vTheme.inkColor))
+        let ink = vTheme.supportsEPUBTextDimming
+            ? UIColor(white: 180.0 / 255, alpha: 1)
+            : vTheme.inkColor
+        #expect(p.textColor == Color(uiColor: ink))
     }
 
     /// OLED pure-black is the case Readium's `.dark` (#000000) happens to match,
@@ -198,6 +253,25 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(p.publisherStyles == false)
     }
 
+    @Test func explicitCJKSpacingAppliesToCJKContent() {
+        let typography = TypographySettings(cjkSpacing: true)
+        let cjk = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: typography, calibratedFontSizePt: 17, isCJKContent: true
+        )
+        #expect(cjk.letterSpacing == 0.1)
+        #expect(prefs(typography: typography).letterSpacing == nil)
+    }
+
+    @Test func defaultCJKTypographyPreservesNativeParagraphTreatment() {
+        let cjk = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: TypographySettings(), calibratedFontSizePt: 17, isCJKContent: true
+        )
+        #expect(cjk.letterSpacing == nil)
+        #expect(cjk.wordSpacing == nil)
+        #expect(cjk.paragraphIndent == nil)
+        #expect(cjk.paragraphSpacing == nil)
+    }
+
     @Test func fontFamily_system_isSansSerif() {
         // .system → .sansSerif (Gate-4 round-1): with publisherStyles=false a nil
         // family would fall back to Readium's old-style serif, not vreader's SF.
@@ -236,17 +310,17 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(prefs(theme: .dark).scroll == false)
     }
 
-    @Test func pageMargins_isFivePercentPhoneDefault() throws {
+    @Test func pageMargins_givesTwentyFourPointPhoneGutter() throws {
         let m = try #require(prefs().pageMargins)
         #expect(m.isFinite)
-        #expect(m == 1.0)
+        #expect(m == 1.2)
         #expect(m == ReadiumEPUBReaderViewModel.defaultPageMargins)
     }
 
-    @Test func justifiedTypographyCSS_setsNegativeWordSpacingAndHyphenationLimits() {
-        #expect(ReadiumEPUBReaderViewModel.justifiedWordSpacingEm == -0.02)
+    @Test func justifiedTypographyCSS_setsHyphenationLimits() {
         let css = ReadiumReaderCoordinator.justifiedTypographyCSS
-        #expect(css.contains("word-spacing:-0.02em !important;"))
+        #expect(!css.contains("--USER__paraIndent"))
+        #expect(css.contains("letter-spacing:var(--USER__letterSpacing) !important;"))
         #expect(css.contains("-webkit-hyphenate-limit-before:3;"))
         #expect(css.contains("-webkit-hyphenate-limit-after:3;"))
         #expect(css.contains("-webkit-hyphenate-limit-lines:2;"))

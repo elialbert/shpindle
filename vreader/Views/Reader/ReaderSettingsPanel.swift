@@ -50,6 +50,7 @@ struct ReaderSettingsPanel: View {
     var bookFormat: BookFormat? = nil
     /// Whether per-book settings are currently enabled for this book.
     @State private var isPerBookEnabled = false
+    @State private var screenBrightness = Double(UIScreen.main.brightness)
     /// Photo picker state for theme background (feature #32).
     @State private var backgroundPickerItem: PhotosPickerItem?
     /// Bug #134: surface theme-background load/save/remove failures.
@@ -242,6 +243,9 @@ struct ReaderSettingsPanel: View {
     @ViewBuilder
     private var displaySectionList: some View {
         themeSection
+        if showsEPUBTextBrightness {
+            textBrightnessSection
+        }
         themeBackgroundSection
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
         if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
@@ -294,6 +298,39 @@ struct ReaderSettingsPanel: View {
             .padding(.vertical, 8)
         } header: {
             sectionHeader("Theme")
+        }
+    }
+
+    private var showsEPUBTextBrightness: Bool {
+        bookFormat == .epub && store.theme.supportsEPUBTextDimming &&
+            ReaderEngine.routeEPUB(
+                readiumFlagEnabled: FeatureFlags.shared.isEnabled(.readiumEPUBEngine)
+            ) == .epubReadium
+    }
+
+    private var textBrightnessSection: some View {
+        Section {
+            SettingsSliderRow(
+                value: Binding(
+                    get: { CGFloat(store.epubTextBrightnessOffset) },
+                    set: { store.epubTextBrightnessOffset = Double($0) }
+                ),
+                range: -1...1,
+                step: 0.1,
+                leading: .symbol("sun.min"),
+                trailing: .symbol("sun.max"),
+                accessibilityLabel: "Text brightness adjustment",
+                theme: sheetTheme
+            )
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            if store.epubTextBrightnessOffset != 0 {
+                Button("Reset to Automatic") { store.epubTextBrightnessOffset = 0 }
+            }
+        } header: {
+            sectionHeader("Text Brightness")
+        } footer: {
+            sectionFooter("Adjusts text relative to screen brightness.")
         }
     }
 
@@ -757,7 +794,7 @@ struct ReaderSettingsPanel: View {
                 .font(previewFont)
                 .tracking(store.cjkLetterSpacing)
                 .lineSpacing(store.lineSpacingPoints)
-                .foregroundStyle(Color(store.uiTextColor))
+                .foregroundStyle(previewInk)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(store.uiBackgroundColor))
@@ -765,6 +802,16 @@ struct ReaderSettingsPanel: View {
         } header: {
             sectionHeader("Preview")
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
+            screenBrightness = Double(UIScreen.main.brightness)
+        }
+    }
+
+    private var previewInk: Color {
+        guard showsEPUBTextBrightness else { return Color(store.uiTextColor) }
+        return Color(store.theme.epubTextColor(
+            screenBrightness: screenBrightness, offset: store.epubTextBrightnessOffset
+        ))
     }
 
     private var previewText: String {

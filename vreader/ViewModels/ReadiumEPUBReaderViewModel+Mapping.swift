@@ -20,7 +20,7 @@
 // task 0001). Key decisions:
 // - Theme: vreader's 5 themes collapse onto Readium's 3 bases (`paper → .light`,
 //   `sepia → .sepia`, `dark`/`oled`/`photo → .dark`) AND each carries vreader's
-//   EXACT `backgroundColor`/`inkColor` as explicit `Color` overrides. Readium's
+//   theme background and EPUB-specific body ink as explicit `Color` overrides.
 //   `EPUBSettings.effectiveBackgroundColor` is `backgroundColor ?? theme.bg`, so
 //   the explicit color WINS over the base swatch — the base theme only seeds the
 //   CSS class (selection/link tinting, image filter) while vreader's warm paper /
@@ -39,9 +39,7 @@
 //   `CSSFontFamilyDeclaration`) is a documented Phase-1 follow-up.
 // - publisherStyles = false so vreader's font/theme overrides actually apply over
 //   the book's own CSS (Readium ignores most overrides when publisherStyles on).
-// - pageMargins = 1.0 (publisher default factor); the host's `.ignoresSafeArea()`
-//   + the navigator's own safe-area insets keep content off the Dynamic Island /
-//   home indicator (#163), so a modest factor is sufficient.
+// - pageMargins = 1.2 times the Readium gutter. The host handles vertical insets.
 //
 // WI-7 photo/custom-background compositing (resolves the prior Phase-1
 // limitation that gated the WI-14 default-ON flip): the `.photo` theme +
@@ -80,19 +78,9 @@ extension ReadiumEPUBReaderViewModel {
     /// `.epub` size, not the raw unified pt — see `epubPreferences`.)
     nonisolated static var fontSizeBasePt: CGFloat { 18.0 }
 
-    /// Default horizontal page-margin factor (Task 0020, owner-may-flip):
-    /// 1.0× ReadiumCSS's `--RS__pageGutter` (20px on phone portrait = ~5.0% of
-    /// a 393–402pt screen width, down from 1.25× = 25px / ~6.4%; 40px on tablet
-    /// portrait). Horizontal only; top/bottom insets stay owned by
-    /// `ReaderMarginInfo.contentInsets` (Task 0007).
-    nonisolated static var defaultPageMargins: Double { 1.0 }
+    /// Horizontal page-margin factor. Phone portrait uses 24pt per side (20pt × 1.2).
+    nonisolated static var defaultPageMargins: Double { 1.2 }
 
-    /// Task 0020 (owner-may-flip readability defaults): subtle negative word
-    /// spacing + hyphenation limits injected into Readium spine documents so
-    /// justified Latin paragraphs show fewer wide inter-word rivers. Readium's
-    /// `EPUBPreferences.wordSpacing` clamps negative values to 0, so these
-    /// ride the coordinator's static user-script stylesheet instead.
-    nonisolated static var justifiedWordSpacingEm: Double { -0.02 }
     nonisolated static var hyphenateLimitWordLength: Int { 6 }
     nonisolated static var hyphenateLimitBefore: Int { 3 }
     nonisolated static var hyphenateLimitAfter: Int { 3 }
@@ -124,18 +112,14 @@ extension ReadiumEPUBReaderViewModel {
     /// otherwise paints it `effectiveBackgroundColor` = the theme swatch when the
     /// pref is nil). The text color stays the theme ink for legibility over the
     /// image. Default `false` → the unchanged opaque theme-color path.
-    /// Bug #336 (reopen): `true` when the publication's primary language is
-    /// CJK — only then is body text flush-justified. Latin justification
-    /// stretches inter-word spaces on short non-final lines (hyphenation can't
-    /// absorb a 5-word subtitle), so Latin/`en` renders natural ragged-right —
-    /// the Western norm and the user's repeated ask. Derive via
-    /// `isCJKLanguage(_:)` from the publication metadata.
     nonisolated static func epubPreferences(
         theme: ReaderThemeV2,
         typography: TypographySettings,
         calibratedFontSizePt: CGFloat,
         transparentBackground: Bool = false,
-        isCJKContent: Bool = false
+        isCJKContent: Bool = false,
+        screenBrightness: Double = 1,
+        textBrightnessOffset: Double = 0
     ) -> EPUBPreferences {
         let bg: ReadiumNavigator.Color? = transparentBackground
             ? nil
@@ -159,8 +143,13 @@ extension ReadiumEPUBReaderViewModel {
             // doesn't hyphenate; justify stays clean). Declared before
             // `lineHeight` per the `EPUBPreferences` init parameter order.
             hyphens: true,
+            // Readium halves this value when converting to rem.
+            letterSpacing: isCJKContent && typography.cjkSpacing ? 0.1 : nil,
             lineHeight: Double(typography.lineSpacing),
             pageMargins: defaultPageMargins,
+            // CJK layouts use their own paragraph cues, including vertical indents.
+            paragraphIndent: isCJKContent ? nil : 0,
+            paragraphSpacing: isCJKContent ? nil : 0.5,
             publisherStyles: false,
             // Task 0001: EPUB is paged-only. If scrolling returns it will be
             // this Readium preference, not the removed custom WebView engine.
@@ -170,13 +159,16 @@ extension ReadiumEPUBReaderViewModel {
             // points. Headings stay un-justified via the coordinator's heading
             // alignment user script.
             textAlign: .justify,
-            textColor: Color(uiColor: theme.inkColor),
-            theme: readiumTheme(for: theme)
+            textColor: Color(uiColor: theme.epubTextColor(
+                screenBrightness: screenBrightness, offset: textBrightnessOffset
+            )),
+            theme: readiumTheme(for: theme),
+            wordSpacing: isCJKContent ? nil : 0
         )
     }
 
     /// Bug #336: is `tag` (a BCP-47-ish `dc:language` value) a CJK language?
-    /// Drives the justify gate — shared, pure, table-tested. Matches on the
+    /// Drives spacing preferences. Matches on the
     /// primary subtag so `zh`, `zh-Hans`, `ja-JP`, `ko` all qualify.
     nonisolated static func isCJKLanguage(_ tag: String?) -> Bool {
         guard let tag, !tag.isEmpty else { return false }

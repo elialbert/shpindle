@@ -19,6 +19,29 @@ import UIKit
         #expect(s.typography.lineSpacing == 1.5) // Task 0004
     }
 
+    @Test func epubTextBrightnessOffsetPersistsAndResetsToAutomatic() {
+        let name = "RSS-brightness-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ReaderSettingsStore(defaults: defaults)
+        #expect(store.epubTextBrightnessOffset == 0)
+        #expect(defaults.object(forKey: ReaderSettingsStore.epubTextBrightnessOffsetKey) == nil)
+
+        store.epubTextBrightnessOffset = -0.4
+        #expect(ReaderSettingsStore(defaults: defaults).epubTextBrightnessOffset == -0.4)
+        store.epubTextBrightnessOffset = 2
+        #expect(ReaderSettingsStore(defaults: defaults).epubTextBrightnessOffset == 1)
+
+        defaults.removeObject(forKey: ReaderSettingsStore.epubTextBrightnessOffsetKey)
+        store.reconcileFromDefaults()
+        #expect(store.epubTextBrightnessOffset == 0)
+        #expect(defaults.object(forKey: ReaderSettingsStore.epubTextBrightnessOffsetKey) == nil)
+
+        store.epubTextBrightnessOffset = 0.5
+        store.epubTextBrightnessOffset = 0
+        #expect(ReaderSettingsStore(defaults: defaults).epubTextBrightnessOffset == 0)
+    }
+
     @Test func existingPersistedTypographyWinsOverNewDefaults() {
         let n = "RSS-existing-\(UUID().uuidString)"
         let d = UserDefaults(suiteName: n)!
@@ -29,6 +52,7 @@ import UIKit
         #expect(store.typography.fontSize == 20)
         #expect(store.typography.lineSpacing == 1.3)
         #expect(store.typography.fontFamily == .system)
+        #expect(store.epubTextBrightnessOffset == 0)
         d.removePersistentDomain(forName: n)
     }
     #if canImport(UIKit)
@@ -277,6 +301,7 @@ import UIKit
             ReaderSettingsStore.chineseConversionKey,
             ReaderSettingsStore.showMarginPercentKey,
             ReaderSettingsStore.showMarginClockKey,
+            ReaderSettingsStore.epubTextBrightnessOffsetKey,
         ]
         let actual = ReaderSettingsStore.allPersistedDefaultsKeys
         #expect(Set(actual) == expected, "allPersistedDefaultsKeys drifted from the *Key constants")

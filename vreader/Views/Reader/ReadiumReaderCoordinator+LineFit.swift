@@ -114,10 +114,22 @@ extension ReadiumReaderCoordinator {
         boundNavigator?.additionalSafeAreaInsets = .zero
     }
 
-    /// Called on every representable update; refits only when preferences differ.
+    nonisolated static func requiresLayoutRefit(
+        from previous: EPUBPreferences, to current: EPUBPreferences
+    ) -> Bool {
+        var layout = previous
+        // Color and appearance preferences affect paint only.
+        layout.textColor = current.textColor
+        layout.backgroundColor = current.backgroundColor
+        layout.theme = current.theme
+        return layout != current
+    }
+
+    /// Refits when a submitted preference changes layout.
     func preferencesChanged(_ preferences: EPUBPreferences) {
         defer { lastFitPreferences = preferences }
-        guard let last = lastFitPreferences, last != preferences else { return }
+        guard let last = lastFitPreferences,
+              Self.requiresLayoutRefit(from: last, to: preferences) else { return }
         refitLines(delay: 600_000_000)
         measureRenderedPagination(delay: 350_000_000)
     }

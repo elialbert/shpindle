@@ -65,19 +65,17 @@ extension ReadiumReaderCoordinator {
     /// Element id for the Task 0020 justified-text readability `<style>`.
     nonisolated static var justifiedTypographyStyleID: String { "vreader-justified-typography" }
 
-    /// Task 0020: CSS that reduces wide word-gap rivers in justified prose.
-    /// Applies a slight negative `word-spacing` and WebKit/standard hyphenation
-    /// limits to body prose while resetting headings and monospace code blocks
-    /// to normal spacing. Values come from `ReadiumEPUBReaderViewModel`'s
-    /// owner-may-flip constants.
+    /// Limits hyphenation in justified prose and keeps headings and code unhyphenated.
     nonisolated static var justifiedTypographyCSS: String {
-        let ws = String(format: "%.2fem", ReadiumEPUBReaderViewModel.justifiedWordSpacingEm)
         let wordLen = ReadiumEPUBReaderViewModel.hyphenateLimitWordLength
         let before = ReadiumEPUBReaderViewModel.hyphenateLimitBefore
         let after = ReadiumEPUBReaderViewModel.hyphenateLimitAfter
         let lines = ReadiumEPUBReaderViewModel.hyphenateLimitLines
-        return "body,p,li,dd,blockquote{"
-            + "word-spacing:\(ws) !important;"
+        // Apply the optional character spacing in CJK, whose stylesheets omit it.
+        return ":root[style*=\"--USER__letterSpacing\"] :is(p,li,dd,blockquote){"
+            + "letter-spacing:var(--USER__letterSpacing) !important;"
+            + "}"
+            + "body,p,li,dd,blockquote{"
             + "-webkit-hyphenate-limit-before:\(before);"
             + "-webkit-hyphenate-limit-after:\(after);"
             + "-webkit-hyphenate-limit-lines:\(lines);"
@@ -135,8 +133,7 @@ extension ReadiumReaderCoordinator {
             """,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false
         ))
-        // Task 0020: subtle negative word-spacing + hyphenation limits for
-        // cleaner justified paragraphs without wide inter-word rivers.
+        // Limit consecutive hyphenated lines in justified prose.
         userContentController.addUserScript(WKUserScript(
             source: Self.justifiedTypographyStyleJS,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false
