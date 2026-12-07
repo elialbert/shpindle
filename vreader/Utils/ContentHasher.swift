@@ -22,6 +22,9 @@ struct HashResult: Sendable, Equatable {
 /// Computes SHA-256 hash by streaming file contents in chunks.
 enum ContentHasher {
 
+    /// The file holds more than the caller's `maxBytes`.
+    struct TooLarge: Error {}
+
     /// Chunk size for streaming reads (64KB).
     private static let chunkSize = 64 * 1024
 
@@ -31,12 +34,13 @@ enum ContentHasher {
     /// to a background context before calling this method.
     ///
     /// - Parameter fileURL: The file URL to hash.
+    /// - Parameter maxBytes: Reading stops with `TooLarge` once the file exceeds this.
     /// - Returns: A `HashResult` with the hex digest and byte count.
     /// - Throws: `ImportError.hashComputationFailed` if the file cannot be read,
     ///           `ImportError.cancelled` if the task is cancelled.
-    static func hash(fileAt fileURL: URL) async throws -> HashResult {
+    static func hash(fileAt fileURL: URL, maxBytes: Int64 = .max) async throws -> HashResult {
         do {
-            return try computeHash(fileAt: fileURL)
+            return try computeHash(fileAt: fileURL, maxBytes: maxBytes)
         } catch is CancellationError {
             throw ImportError.cancelled
         }
@@ -45,7 +49,7 @@ enum ContentHasher {
     /// Synchronous hash computation on the calling thread.
     /// Note: The pre-check `isReadableFile` is informational (TOCTOU caveat).
     /// The actual read via FileHandle will throw if the file vanishes between check and open.
-    private static func computeHash(fileAt fileURL: URL) throws -> HashResult {
+    private static func computeHash(fileAt fileURL: URL, maxBytes: Int64) throws -> HashResult {
         guard FileManager.default.isReadableFile(atPath: fileURL.path) else {
             throw ImportError.hashComputationFailed("File not readable")
         }
@@ -80,6 +84,7 @@ enum ContentHasher {
             guard let data = chunk, !data.isEmpty else { break }
             hasher.update(data: data)
             totalBytes += Int64(data.count)
+            guard totalBytes <= maxBytes else { throw TooLarge() }
         }
 
         let digest = hasher.finalize()

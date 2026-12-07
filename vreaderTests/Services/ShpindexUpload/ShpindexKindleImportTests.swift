@@ -57,6 +57,64 @@ struct ShpindexKindleImportTests {
         #expect(fixture.transport.uploadRequests.isEmpty)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func signOutCancelsThePatchInFlight() async throws {
+        let fixture = KindleFixture()
+        fixture.transport.holdPatch = true
+        await fixture.signIn()
+        let file = try fixture.file("azw3")
+        let importer = fixture.importer
+        let upload = Task { try await importer.upload(file) }
+        await fixture.transport.patchHeld()
+
+        await fixture.coordinator.signOut()
+
+        #expect(fixture.transport.cancelledPatches == 1)
+        await #expect(throws: CancellationError.self) { try await upload.value }
+    }
+
+    /// One case fails the size check, the other only the bound on reading.
+    @Test func oversizedFileIsRefusedWithoutAnyRequest() async throws {
+        let fixture = KindleFixture()
+        await fixture.signIn()
+        let file = try fixture.file("azw3")
+        var importer = fixture.importer
+        importer.maxBytes = 9
+
+        await #expect(throws: ImportError.kindleRejected) { try await importer.upload(file) }
+        await #expect(throws: ContentHasher.TooLarge.self) {
+            try await ContentHasher.hash(fileAt: file, maxBytes: 9)
+        }
+        #expect(try await ContentHasher.hash(fileAt: file, maxBytes: 10).byteCount == 10)
+        #expect(fixture.transport.uploadRequests.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("application/x-mobipocket-ebook", "mobi"),
+        ("application/vnd.amazon.ebook", "azw"),
+        ("application/vnd.amazon.mobi8-ebook", "azw3"),
+        ("application/x-mobi8-ebook", "azw3"),
+        ("Application/X-Mobipocket-Ebook", "mobi"),
+    ])
+    func opdsKindleMIMETypeReachesTheKindleRoute(mime: String, ext: String) async throws {
+        let link = OPDSLink(rel: nil, href: "https://example.test/download/123", type: mime, title: nil)
+        let importer = MockBookImporter()
+        let viewModel = LibraryViewModel(persistence: MockLibraryPersistence(), importer: importer)
+        var sent: [URL] = []
+        viewModel.importKindle = {
+            sent.append($0)
+            return ShpindexKindleImport.sentMessage
+        }
+        // The name `OPDSEntryView` saves the download under.
+        let downloaded = URL(fileURLWithPath: "/tmp/Title.\(link.downloadFileExtension)")
+
+        await viewModel.importFiles([downloaded])
+
+        #expect(link.downloadFileExtension == ext)
+        #expect(sent == [downloaded])
+        #expect(await importer.importedURLs.isEmpty)
+    }
+
     @Test func libraryImportShowsTheNoticeAndKeepsKindleFilesAwayFromTheImporter() async throws {
         let importer = MockBookImporter()
         let viewModel = LibraryViewModel(persistence: MockLibraryPersistence(), importer: importer)
@@ -149,6 +207,11 @@ private final class KindleTransport: ShpindexHTTPTransport {
     let account = AccountTransport()
     let server: UploadServer
     private(set) var uploadRequests: [ShpindexHTTPRequest] = []
+    /// Parks the next PATCH until its task is cancelled, like URLSession.
+    var holdPatch = false
+    private(set) var cancelledPatches = 0
+    private var held: CheckedContinuation<Void, Never>?
+    private var heldWaiter: CheckedContinuation<Void, Never>?
 
     init(server: UploadServer) {
         self.server = server
@@ -157,6 +220,28 @@ private final class KindleTransport: ShpindexHTTPTransport {
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
         guard request.url.path.hasPrefix("/v1/uploads") else { return try await account.send(request) }
         uploadRequests.append(request)
+        if request.method == "PATCH", holdPatch {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    held = continuation
+                    heldWaiter?.resume()
+                    heldWaiter = nil
+                }
+            } onCancel: {
+                Task { @MainActor in
+                    self.held?.resume()
+                    self.held = nil
+                }
+            }
+            cancelledPatches += 1
+            throw URLError(.cancelled)
+        }
         return server.respond(request.method, request.url.path, request.headers, request.body)
+    }
+
+    /// Returns once a PATCH is parked.
+    func patchHeld() async {
+        guard held == nil else { return }
+        await withCheckedContinuation { heldWaiter = $0 }
     }
 }

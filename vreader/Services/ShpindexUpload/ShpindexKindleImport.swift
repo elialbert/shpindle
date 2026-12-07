@@ -14,8 +14,12 @@ struct ShpindexKindleImport {
     static let sentMessage =
         "Sent to Shpindex. It appears as an EPUB in your Shpindex library once the server converts it; download it from there."
 
+    /// The protocol's `limits.max_upload_mb` default; larger files are never read or sent.
+    static let maxBytes: Int64 = 200 * 1024 * 1024
+
     /// Nil when the app has no Shpindex coordinator (then every import is refused).
     let sync: ShpindexSyncCoordinator?
+    var maxBytes = Self.maxBytes
 
     private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
 
@@ -29,17 +33,20 @@ struct ShpindexKindleImport {
         let accessGranted = url.startAccessingSecurityScopedResource()
         defer { if accessGranted { url.stopAccessingSecurityScopedResource() } }
 
-        let fingerprint = try await Self.fingerprint(of: url)
+        let fingerprint = try await Self.fingerprint(of: url, maxBytes: maxBytes)
         var upload = ShpindexBookUpload { method, path, headers, body in
             try await sync.sendLibrary(session: session, method: method, path: path, headers: headers, body: body)
         }
         upload.serverConverts = true
+        let kindle = upload
         do {
-            _ = try await upload.run(
-                file: url, fingerprint: fingerprint, filename: url.lastPathComponent,
-                resume: nil, onSession: { _ in }
-            )
-        } catch is CancellationError {
+            try await sync.runUpload {
+                _ = try await kindle.run(
+                    file: url, fingerprint: fingerprint, filename: url.lastPathComponent,
+                    resume: nil, onSession: { _ in }
+                )
+            }
+        } catch let error where error is CancellationError || (error as? URLError)?.code == .cancelled {
             throw CancellationError()
         } catch {
             Self.logger.error("Kindle upload failed: \(String(describing: error), privacy: .private)")
@@ -48,8 +55,19 @@ struct ShpindexKindleImport {
         return Self.sentMessage
     }
 
-    private static func fingerprint(of url: URL) async throws -> DocumentFingerprint {
-        let hash = try await ContentHasher.hash(fileAt: url)
+    private static func fingerprint(of url: URL, maxBytes: Int64) async throws -> DocumentFingerprint {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize else {
+            throw ImportError.fileNotReadable("Not a regular Kindle file")
+        }
+        guard Int64(size) <= maxBytes else { throw ImportError.kindleRejected }
+        let hash: HashResult
+        do {
+            // The file can grow after the size check, so reading is bounded too.
+            hash = try await ContentHasher.hash(fileAt: url, maxBytes: maxBytes)
+        } catch is ContentHasher.TooLarge {
+            throw ImportError.kindleRejected
+        }
         guard let fingerprint = DocumentFingerprint.validated(
             contentSHA256: hash.sha256Hex, fileByteCount: hash.byteCount, format: .azw3
         ), fingerprint.fileByteCount > 0 else {

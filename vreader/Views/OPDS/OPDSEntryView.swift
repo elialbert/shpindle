@@ -140,7 +140,7 @@ struct OPDSEntryView: View {
             )
 
             // Determine file extension from MIME type or URL
-            let ext = fileExtension(for: link)
+            let ext = link.downloadFileExtension
             let namedURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("\(entry.title).\(ext)")
 
@@ -161,16 +161,6 @@ struct OPDSEntryView: View {
         }
 
         isDownloading = false
-    }
-
-    private func fileExtension(for link: OPDSLink) -> String {
-        if let type = link.type {
-            if type.contains("epub") { return "epub" }
-            if type.contains("pdf") { return "pdf" }
-        }
-        // Fall back to URL extension
-        let pathExt = URL(string: link.href)?.pathExtension
-        return pathExt?.isEmpty == false ? pathExt! : "epub"
     }
 }
 
