@@ -46,7 +46,7 @@ extension ReadiumEPUBReaderViewModel {
         fromVReader vreaderLocator: Locator,
         spineHrefs: [String]
     ) -> ReadiumShared.Locator? {
-        guard let storedHref = vreaderLocator.href, !storedHref.isEmpty else {
+        guard let storedHref = vreaderLocator.epubResourceHref, !storedHref.isEmpty else {
             return nil
         }
         let resolved = ReadiumDecorationHighlightAdapter
@@ -63,6 +63,7 @@ extension ReadiumEPUBReaderViewModel {
             href: relative,
             mediaType: .xhtml,
             locations: ReadiumShared.Locator.Locations(
+                fragments: vreaderLocator.epubFragment.map { [$0] } ?? [],
                 progression: vreaderLocator.progression
             ),
             text: text

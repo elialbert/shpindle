@@ -51,11 +51,17 @@ enum ReaderTOCFactory {
             let parser = EPUBParser()
             do {
                 let metadata = try await parser.open(url: fileURL)
+                let spine = metadata.spineItems
+                var entries: [TOCEntry] = []
+                if await !parser.hasAuthoredTOC {
+                    let chapters = await EPUBTOCFallback.chapters(in: spine, parser: parser)
+                    entries = TOCBuilder.fromEPUBChapters(chapters, fingerprint: fingerprint)
+                }
+                if entries.isEmpty {
+                    entries = TOCBuilder.fromSpineItems(spine, fingerprint: fingerprint)
+                }
                 await parser.close()
-                return DetailedResult(
-                    entries: TOCBuilder.fromSpineItems(metadata.spineItems, fingerprint: fingerprint),
-                    spineHrefs: metadata.spineItems.map(\.href)
-                )
+                return DetailedResult(entries: entries, spineHrefs: spine.map(\.href))
             } catch {
                 await parser.close()
                 return DetailedResult(entries: [], spineHrefs: [])

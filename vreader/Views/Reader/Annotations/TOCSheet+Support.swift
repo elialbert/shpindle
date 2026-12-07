@@ -67,10 +67,8 @@ extension TOCSheet {
 
     /// Index of the `tocEntries` entry containing `locator` — matched by
     /// `charOffsetUTF16` (TXT/MD), `page` (PDF), or `href` (EPUB),
-    /// picking the last entry at or before the position. Lifted verbatim
-    /// from `TOCListView.activeEntryIndex` (the logic is correct; only
-    /// the row rendering is new — Gate-2 round-2 finding 1). Shared by
-    /// the current-chapter highlight and bookmark-chapter derivation.
+    /// picking the entry at or before the position. Shared by the
+    /// current-chapter highlight and bookmark-chapter derivation.
     func matchedEntryIndex(for locator: Locator) -> Int? {
         if let offset = locator.charOffsetUTF16 {
             var best: Int?
@@ -86,32 +84,8 @@ extension TOCSheet {
             }
             return best
         }
-        if let href = locator.href {
-            var best: Int?
-            for (i, entry) in tocEntries.enumerated() {
-                if entry.locator.href == href { best = i }
-            }
-            if best != nil { return best }
-            // Bug #313 r2: the current spine item has NO TOC entry — common
-            // in real books (the book's own toc page; chapter PROSE bodies
-            // when the nav titles the chapter COVER pages, as in "The Half
-            // Second"). Fall back to the nearest PRECEDING entry in SPINE
-            // order — the same `<=` convention the charOffset (TXT) and page
-            // (PDF) branches already use. Gated on the host supplying the
-            // spine order; a position before the first entry stays nil
-            // ("open at the top, don't guess").
-            if let spineIdx = spineHrefs.firstIndex(of: href) {
-                var fallback: Int?
-                for (i, entry) in tocEntries.enumerated() {
-                    if let entryHref = entry.locator.href,
-                       let entryIdx = spineHrefs.firstIndex(of: entryHref),
-                       entryIdx <= spineIdx {
-                        fallback = i
-                    }
-                }
-                return fallback
-            }
-            return nil
+        if locator.href != nil {
+            return TOCChapterProgress.epubChapterIndex(at: locator, entries: tocEntries, spineHrefs: spineHrefs)
         }
         return nil
     }

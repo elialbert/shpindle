@@ -142,6 +142,14 @@ extension ReaderContainerView {
         }
     }
 
+    var epubProgressChapterTitle: String? {
+        guard let currentLocator,
+              let index = TOCChapterProgress.epubChapterIndex(
+                  at: currentLocator, entries: tocEntries, spineHrefs: tocSpineHrefs
+              ) else { return nil }
+        return tocEntries[index].title
+    }
+
     // MARK: - Sheets & Placeholders
 
     /// Search sheet — uses SearchView when search pipeline is ready.

@@ -25,6 +25,7 @@ struct EPUBReaderContainerView: View {
     var fingerprintKey: String?
     /// Bug #142: per-reader instance token paired with fingerprintKey.
     var readerToken: UUID?
+    var progressChapterTitle: String? = nil
 
     /// Feature #70 WI-3: the EPUB body font size the container injects into
     /// `epubOverrideCSS`, routed through the calibrator's `.epub` target so
@@ -367,7 +368,7 @@ struct EPUBReaderContainerView: View {
     /// this expression in reasonable time").
     private func handleNavigateToLocator(_ notification: Notification) {
         guard let locator = notification.object as? Locator,
-              let href = locator.href,
+              let href = locator.epubResourceHref,
               let meta = viewModel.metadata,
               let base = resourceBase else { return }
         if let spineIndex = meta.spineItems.firstIndex(where: { $0.href == href }) {
@@ -391,7 +392,10 @@ struct EPUBReaderContainerView: View {
             }
             // Ensure chapter extracted before WKWebView loads it (bug #102)
             Task { await ensureChapterExtracted(href: href) }
-            contentURL = base.appendingPathComponent(href)
+            let chapterURL = base.appendingPathComponent(href)
+            var targetURL = URLComponents(url: chapterURL, resolvingAgainstBaseURL: true)
+            targetURL?.fragment = locator.epubFragment
+            contentURL = targetURL?.url ?? chapterURL
             // Inject search highlight JS after page loads (bug #43)
             // Issue 4: Pass progression so JS scrolls before find()
             if let textQuote = locator.textQuote {

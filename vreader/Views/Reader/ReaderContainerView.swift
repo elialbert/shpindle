@@ -874,6 +874,7 @@ struct ReaderContainerView: View {
                     readerToken: readerToken,
                     ttsService: ttsService,
                     isChromeVisible: isChromeVisible,
+                    progressChapterTitle: epubProgressChapterTitle,
                     isDrawModeActive: isDrawModeActive,
                     onExitDrawMode: {
                         withAnimation(.easeInOut(duration: 0.2)) {
@@ -888,7 +889,8 @@ struct ReaderContainerView: View {
                     modelContainer: modelContext.container,
                     settingsStore: settingsStore,
                     ttsService: ttsService,
-                    readerToken: readerToken
+                    readerToken: readerToken,
+                    progressChapterTitle: epubProgressChapterTitle
                 )
             }
         case .epubReadium:
@@ -902,6 +904,7 @@ struct ReaderContainerView: View {
                 readerToken: readerToken,
                 ttsService: ttsService,
                 isChromeVisible: isChromeVisible,
+                progressChapterTitle: epubProgressChapterTitle,
                 isDrawModeActive: isDrawModeActive,
                 onExitDrawMode: {
                     withAnimation(.easeInOut(duration: 0.2)) {

@@ -64,10 +64,8 @@ extension HighlightsSheet {
             for (i, e) in tocEntries.enumerated() {
                 if let p = e.locator.page, p <= page { best = i }
             }
-        } else if let href = locator.href {
-            for (i, e) in tocEntries.enumerated() {
-                if e.locator.href == href { best = i }
-            }
+        } else if locator.href != nil {
+            best = TOCChapterProgress.epubChapterIndex(at: locator, entries: tocEntries, spineHrefs: [])
         }
         guard let index = best else { return nil }
         return tocEntries[index].title

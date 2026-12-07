@@ -555,3 +555,107 @@ struct EPUBCoverIntegrationTests {
         #expect(metadata.coverImageHref == nil)
     }
 }
+
+@Suite("EPUB TOC fallback")
+struct EPUBTOCFallbackTests {
+    @Test(arguments: ["Contents", "Overview"])
+    func prefersContentsLinksOverHeadings(title: String) async throws {
+        let result = try await build(
+            frontTitle: title,
+            front: """
+            <h1>Intro</h1>
+            <a href="../text/one.xhtml#start"><em>The</em> Beginning</a>
+            <a href="../text/two.xhtml">The End</a>
+            <a href="https://example.org">Publisher</a>
+            """,
+            one: "<h1 id=\"start\">Heading One</h1>",
+            two: "<h2>Heading Two</h2>"
+        )
+        #expect(result.entries.map(\.title) == ["The Beginning", "The End"])
+        #expect(result.entries.map(\.locator.href) == ["text/one.xhtml#start", "text/two.xhtml"])
+        #expect(result.spineHrefs == ["front/index.xhtml", "text/one.xhtml", "text/two.xhtml"])
+    }
+
+    @Test func namedContentsCanHaveOneLinkAndIntroductoryProse() async throws {
+        let result = try await build(
+            front: """
+            <h1>  Table of Contents  </h1>
+            <p>This chapter list contains only one chapter in this edition of the book.</p>
+            <a href="../text/one.xhtml">Start here</a>
+            """,
+            one: "<h1>Heading One</h1>",
+            two: "<p>End matter</p>"
+        )
+        #expect(result.entries.map(\.title) == ["Start here"])
+    }
+
+    @Test func usesOpeningHeadingsWhenLinksDoNotPointMostlyToSpine() async throws {
+        let result = try await build(
+            frontTitle: "Table of Contents",
+            front: """
+            <a href="../text/one.xhtml">One</a>
+            <a href="#credits">Credits</a>
+            <a href="https://example.org">Publisher</a>
+            <h2>Later subtitle</h2>
+            """,
+            one: "<section><h1>第一章 &amp; <em>Prelude</em></h1><p>Text</p></section>",
+            two: "<h2>Opening subtitle</h2>"
+        )
+        #expect(result.entries.map(\.title) == ["第一章 & Prelude", "Opening subtitle"])
+        #expect(result.entries.map(\.locator.href) == ["text/one.xhtml", "text/two.xhtml"])
+    }
+
+    @Test func usesSpineWhenNoOpeningHeadingsExist() async throws {
+        let result = try await build(front: "<p>Front matter</p>", one: "<p>One</p>", two: "<p>Two</p>")
+        #expect(result.entries.map(\.title) == ["Section 1", "Section 2", "Section 3"])
+        #expect(result.entries.compactMap(\.locator.href) == result.spineHrefs)
+    }
+
+    @Test func preservesAuthoredTOC() async throws {
+        let result = try await build(
+            frontTitle: "Contents",
+            front: "<a href=\"../text/one.xhtml\">Fallback</a>",
+            one: "<h1>Heading One</h1>",
+            two: "<h2>Heading Two</h2>",
+            nav: "<li><a href=\"text/two.xhtml\">Authored chapter</a></li>"
+        )
+        #expect(result.entries.map(\.title) == ["Authored chapter"])
+        #expect(result.entries.map(\.locator.href) == ["text/two.xhtml"])
+    }
+
+    private func build(
+        frontTitle: String = "Front matter", front: String, one: String, two: String, nav: String = ""
+    ) async throws -> ReaderTOCFactory.DetailedResult {
+        let hrefs = ["front/index.xhtml", "text/one.xhtml", "text/two.xhtml"]
+        var opf = String(decoding: EPUBTemplate.contentOPF(hrefs: hrefs), as: UTF8.self)
+        opf = opf.replacingOccurrences(
+            of: "<manifest>",
+            with: "<manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+        )
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("toc-\(UUID()).epub")
+        let archive = try ZIPWriter.createArchive(entries: [
+            .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
+            .init(name: "META-INF/container.xml", data: EPUBTemplate.containerXML(opfPath: "OPS/book.opf")),
+            .init(name: "OPS/book.opf", data: Data(opf.utf8)),
+            .init(name: "OPS/nav.xhtml", data: xhtml("Navigation", "<nav epub:type=\"toc\"><ol>\(nav)</ol></nav>")),
+            .init(name: "OPS/\(hrefs[0])", data: xhtml(frontTitle, front)),
+            .init(name: "OPS/\(hrefs[1])", data: xhtml("One", one)),
+            .init(name: "OPS/\(hrefs[2])", data: xhtml("Two", two)),
+        ])
+        try archive.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let fingerprint = DocumentFingerprint(
+            contentSHA256: String(repeating: "a", count: 64),
+            fileByteCount: Int64(archive.count), format: .epub
+        )
+        return await ReaderTOCFactory.buildTOCDetailed(format: "epub", fileURL: url, fingerprint: fingerprint)
+    }
+
+    private func xhtml(_ title: String, _ body: String) -> Data {
+        Data("""
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+        <head><title>\(title)</title></head><body>\(body)</body>
+        </html>
+        """.utf8)
+    }
+}

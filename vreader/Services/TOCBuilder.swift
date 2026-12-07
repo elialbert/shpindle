@@ -44,6 +44,17 @@ enum TOCBuilder {
         }
     }
 
+    static func fromEPUBChapters(
+        _ chapters: [EPUBTOCFallback.Chapter], fingerprint: DocumentFingerprint
+    ) -> [TOCEntry] {
+        chapters.enumerated().compactMap { index, chapter in
+            guard let locator = LocatorFactory.epub(
+                fingerprint: fingerprint, href: chapter.href, progression: 0
+            ) else { return nil }
+            return TOCEntry(title: chapter.title, level: 0, locator: locator, sequenceIndex: index)
+        }
+    }
+
     // MARK: - PDF
 
     /// Builds TOC entries from PDF outline entries.

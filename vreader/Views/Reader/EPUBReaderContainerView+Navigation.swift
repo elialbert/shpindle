@@ -33,7 +33,7 @@ extension EPUBReaderContainerView {
             progress: $readingProgress,
             onSeek: { handleProgressSeek($0) },
             discreteSteps: epubDiscreteSteps,
-            leadingLabel: epubProgressLabel ?? "",
+            leadingLabel: progressChapterTitle ?? epubProgressLabel ?? "",
             // Feature #101: the trailing slot is the pages readout ("Chapter
             // N of M" — the legacy-EPUB plan contract); session time lives
             // inside the time readout.

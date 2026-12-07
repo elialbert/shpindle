@@ -32,6 +32,7 @@ actor EPUBParser: EPUBParserProtocol {
     private var _isOpen = false
 
     var isOpen: Bool { _isOpen }
+    private(set) var hasAuthoredTOC = false
 
     deinit {
         // PERF: No cleanup needed — cache directory is persistent.
@@ -156,7 +157,8 @@ actor EPUBParser: EPUBParserProtocol {
         let navTitles = Self.extractNavTitles(
             navHref: result.navHref, ncxHref: result.ncxHref, opfDir: opfDirURL
         )
-        if !navTitles.isEmpty {
+        hasAuthoredTOC = !navTitles.isEmpty
+        if hasAuthoredTOC {
             metadata = metadata.withResolvedTitles(navTitles)
         }
 
@@ -166,6 +168,7 @@ actor EPUBParser: EPUBParserProtocol {
 
     func close() async {
         _isOpen = false
+        hasAuthoredTOC = false
         opfDir = nil
         zipReader = nil
         // PERF: Do NOT delete cache directory — persistent cache for instant reopen.

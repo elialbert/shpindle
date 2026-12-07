@@ -95,18 +95,22 @@ extension ReadiumEPUBHost {
     var bottomChromeOverlay: some View {
         let preview = progressSeekState.previewProgress
         let labels = ReadiumBottomChromeSeek.labels(preview ?? readingProgress)
+        let chapter = preview == nil ? progressChapterTitle : nil
+        let leadingLabel = chapter.map { "\(labels.read) · \($0)" } ?? labels.read
+        let leadingAccessibility = chapter.map { "\(labels.readAccessibility), \($0)" }
+            ?? labels.readAccessibility
         return ReaderBottomChrome(
             theme: settingsStore.theme,
             progress: .constant(readingProgress),
             onSeek: { seekBottomChrome(toFraction: $0) },
-            leadingLabel: labels.read,
+            leadingLabel: leadingLabel,
             trailingLabel: labels.remaining,
             seekPreview: ReaderScrubPreview(
                 progress: preview,
                 label: { ReadiumBottomChromeSeek.labels($0).read },
                 onDrag: { _ = progressSeekState.handle(.dragged($0)) }
             ),
-            leadingAccessibilityLabel: labels.readAccessibility,
+            leadingAccessibilityLabel: leadingAccessibility,
             trailingAccessibilityLabel: labels.remainingAccessibility,
             timeTrailingLabel: viewModel?.timeReadoutDisplay,
             bookFingerprintKey: fingerprint.canonicalKey,
