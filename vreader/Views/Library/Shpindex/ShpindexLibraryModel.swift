@@ -10,10 +10,32 @@ final class ShpindexLibraryModel: Identifiable {
         var sort = ShpindexLibrarySort.title
     }
 
+    /// Multi-select. Books stay selected across searches until select mode ends.
+    struct Selection {
+        fileprivate(set) var books: [UUID: ShpindexLibraryBook] = [:]
+        /// Selection order, which is also download order.
+        fileprivate(set) var order: [UUID] = []
+
+        fileprivate mutating func insert(_ book: ShpindexLibraryBook) {
+            if books.updateValue(book, forKey: book.id) == nil { order.append(book.id) }
+        }
+
+        fileprivate mutating func remove(_ id: UUID) {
+            if books.removeValue(forKey: id) != nil { order.removeAll { $0 == id } }
+        }
+    }
+
+    static let maxConcurrentDownloads = 3
+    /// Bounds "Select All", which pages through the server's results.
+    static let selectAllLimit = 500
+    private static let selectAllPageLimit = 20
+
     struct Download: Identifiable {
         let book: ShpindexLibraryBook
         var id: UUID { book.id }
         var state = State.queued
+        /// Queued from select mode: it never opens itself, not even on retry.
+        var isBatch = false
 
         enum State {
             case queued
@@ -30,6 +52,11 @@ final class ShpindexLibraryModel: Identifiable {
     private(set) var hasLoaded = false
     private(set) var localBooks: [LibraryBookItem] = []
     private(set) var downloads: [Download] = []
+    /// Non-nil while in select mode.
+    private(set) var selection: Selection?
+    private(set) var isSelectingAll = false
+    /// Set when "Select All" could not cover every result.
+    private(set) var selectionNotice: String?
     /// A book ready to be opened; the view hands it to the library and clears it.
     var bookToOpen: LibraryBookItem?
     /// False while the sheet is closed, so a finishing download never takes over the screen.
@@ -39,10 +66,9 @@ final class ShpindexLibraryModel: Identifiable {
     private let store: PersistenceActor
     private let importer: any BookImporting
     private let onImported: @MainActor () async -> Void
-    private var activeID: UUID?
+    private var workers: [UUID: (task: Task<Void, Never>, fingerprint: String)] = [:]
     /// Only the most recently tapped book opens itself when its download finishes.
     private var openID: UUID?
-    private(set) var worker: Task<Void, Never>?
     private var listRequest = UUID()
     private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexLibrary")
 
@@ -59,6 +85,100 @@ final class ShpindexLibraryModel: Identifiable {
     func close() {
         isVisible = false
         openID = nil
+        endSelection()
+    }
+
+    // MARK: - Selection
+
+    func beginSelection() {
+        openID = nil
+        selection = Selection()
+        selectionNotice = nil
+    }
+
+    func endSelection() {
+        selection = nil
+        selectionNotice = nil
+    }
+
+    /// False for books already on the phone and books already on their way.
+    func isSelectable(_ book: ShpindexLibraryBook) -> Bool {
+        readableCopy(of: book) == nil && !isDownloading(book.id)
+    }
+
+    func isDownloading(_ id: UUID) -> Bool {
+        downloads.contains {
+            guard $0.id == id else { return false }
+            if case .failed = $0.state { return false }
+            return true
+        }
+    }
+
+    func isSelected(_ book: ShpindexLibraryBook) -> Bool {
+        selection?.books[book.id] != nil && isSelectable(book)
+    }
+
+    var selectedBooks: [ShpindexLibraryBook] {
+        guard let selection else { return [] }
+        return selection.order.compactMap { selection.books[$0] }.filter(isSelectable)
+    }
+
+    /// True when every selectable result is loaded and selected.
+    var allResultsSelected: Bool {
+        let selectable = books.filter(isSelectable)
+        return nextPage == nil && !selectable.isEmpty && selectable.allSatisfy(isSelected)
+    }
+
+    func toggleSelection(_ book: ShpindexLibraryBook) {
+        if selection?.books[book.id] != nil {
+            selection?.remove(book.id)
+        } else if isSelectable(book) {
+            selection?.insert(book)
+        }
+    }
+
+    /// Deselects the current results only; picks from other searches stay.
+    func deselectResults() {
+        for book in books { selection?.remove(book.id) }
+        selectionNotice = nil
+    }
+
+    /// Selects every result of the current search, loading the pages not yet shown.
+    func selectAllResults() async {
+        guard selection != nil, hasLoaded, !isSelectingAll else { return }
+        isSelectingAll = true
+        selectionNotice = nil
+        defer { isSelectingAll = false }
+        let request = listRequest
+        var pages = 0
+        while nextPage != nil, books.count < Self.selectAllLimit, pages < Self.selectAllPageLimit {
+            if isLoading {
+                // The list footer is fetching this page already.
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            } else {
+                await loadMore()
+                pages += 1
+            }
+            guard request == listRequest, selection != nil else { return }
+            if listError != nil { break }
+        }
+        for book in books.prefix(Self.selectAllLimit) where isSelectable(book) { selection?.insert(book) }
+        if nextPage != nil || books.count > Self.selectAllLimit {
+            let count = min(books.count, Self.selectAllLimit)
+            selectionNotice = "Select All covered only the first \(count) results."
+        }
+    }
+
+    func downloadSelected() {
+        let chosen = selectedBooks
+        endSelection()
+        openID = nil
+        for book in chosen {
+            // A book that failed earlier goes to the back of the queue again.
+            downloads.removeAll { $0.id == book.id }
+            downloads.append(Download(book: book, isBatch: true))
+        }
+        startDownloads()
     }
 
     func readableCopy(of book: ShpindexLibraryBook) -> LibraryBookItem? {
@@ -145,24 +265,40 @@ final class ShpindexLibraryModel: Identifiable {
         openID = book.id
         guard !downloads.contains(where: { $0.id == book.id }) else { return }
         downloads.append(Download(book: book))
-        startNextDownload()
+        startDownloads()
     }
 
     func retry(_ download: Download) {
-        openID = download.id
+        if !download.isBatch { openID = download.id }
         update(download.id, state: .queued)
-        startNextDownload()
+        startDownloads()
+    }
+
+    func retryFailed() {
+        for index in downloads.indices {
+            if case .failed = downloads[index].state {
+                downloads[index].state = .queued
+                downloads[index].isBatch = true
+            }
+        }
+        startDownloads()
     }
 
     func cancel(_ id: UUID) {
         downloads.removeAll { $0.id == id }
-        if activeID == id { worker?.cancel() }
+        workers[id]?.task.cancel()
     }
 
     func stop() {
         downloads.removeAll()
         openID = nil
-        worker?.cancel()
+        endSelection()
+        for worker in workers.values { worker.task.cancel() }
+    }
+
+    /// Returns once nothing is running or queued to run.
+    func waitForDownloads() async {
+        while let worker = workers.values.first { await worker.task.value }
     }
 
     private func update(_ id: UUID, state: Download.State) {
@@ -170,31 +306,38 @@ final class ShpindexLibraryModel: Identifiable {
         downloads[index].state = state
     }
 
-    private func startNextDownload() {
-        guard worker == nil, let next = downloads.first(where: {
-            if case .queued = $0.state { return true }
-            return false
-        }) else { return }
+    /// Fills the free slots from the queue, oldest first.
+    private func startDownloads() {
+        while workers.count < Self.maxConcurrentDownloads, let next = downloads.first(where: { download in
+            guard case .queued = download.state else { return false }
+            // A cancelled transfer of this book may still be unwinding, and two server
+            // entries for one file must not import it at the same time.
+            return workers[download.id] == nil
+                && !workers.values.contains { $0.fingerprint == download.book.file.fingerprint }
+        }) {
+            start(next)
+        }
+    }
 
-        activeID = next.id
+    private func start(_ next: Download) {
         update(next.id, state: .active(0))
-        worker = Task {
+        let task = Task {
             defer {
-                worker = nil
-                activeID = nil
-                startNextDownload()
+                workers[next.id] = nil
+                startDownloads()
             }
             do {
                 let local = try await obtainLocalCopy(next.book)
                 try client.checkSession()
                 downloads.removeAll { $0.id == next.id }
                 await onImported()
-                if openID == next.id, isVisible { bookToOpen = local }
+                if openID == next.id, isVisible, selection == nil { bookToOpen = local }
             } catch {
                 guard !Task.isCancelled else { return }
                 update(next.id, state: .failed(ShpindexLibraryError.message(for: error)))
             }
         }
+        workers[next.id] = (task, next.book.file.fingerprint)
     }
 
     private func obtainLocalCopy(_ book: ShpindexLibraryBook) async throws -> LibraryBookItem {
@@ -205,7 +348,11 @@ final class ShpindexLibraryModel: Identifiable {
             return local
         }
 
-        return try await client.withDownload(book, progress: { self.update(book.id, state: .active($0)) }) { file in
+        let progress: (Double) -> Void = { fraction in
+            // A cancelled transfer must not mark a newly queued entry as running.
+            if !Task.isCancelled { self.update(book.id, state: .active(fraction)) }
+        }
+        return try await client.withDownload(book, progress: progress) { file in
             try client.checkSession()
             _ = try await importer.importFile(at: file, source: .shpindex, titleOverride: book.title)
             localBooks = try await store.fetchAllLibraryBooks()

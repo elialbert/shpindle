@@ -184,7 +184,13 @@ struct VReaderApp: App {
                 importer: importer,
                 preferenceStore: UserDefaultsPreferenceStore()
             )
+            #if DEBUG
+            let shpindex = ProcessInfo.processInfo.arguments.contains(ShpindexFixtureServer.launchArgument)
+                ? ShpindexFixtureServer.coordinator(store: persistence)
+                : ShpindexSyncCoordinator(store: persistence)
+            #else
             let shpindex = ShpindexSyncCoordinator(store: persistence)
+            #endif
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
             self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
