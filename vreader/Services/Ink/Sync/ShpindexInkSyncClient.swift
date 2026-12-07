@@ -535,7 +535,7 @@ actor ShpindexInkSyncClient {
     }
 
     private func validateOKResponse(_ response: ShpindexHTTPResponse) throws {
-        if response.statusCode == 401 || response.statusCode == 403 {
+        if response.statusCode == 401 {
             throw ShpindexSyncError.unauthorized
         }
         guard (200..<300).contains(response.statusCode) else {

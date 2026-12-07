@@ -23,6 +23,8 @@ struct VReaderApp: App {
     /// Live PersistenceActor — exposed via SwiftUI Environment for sub-screens
     /// (e.g. WebDAVSettingsView) that need direct access without protocol wrapping.
     private let persistenceActor: PersistenceActor?
+    @State private var shpindexSync: ShpindexSyncCoordinator?
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Live BookImporter — exposed via SwiftUI Environment for feature #46's
     /// WebDAV materializing restore (`WebDAVSettingsView` passes it through to
@@ -306,6 +308,7 @@ struct VReaderApp: App {
                 syncMonitor: syncMonitor
             )
             self.persistenceActor = persistence
+            _shpindexSync = State(initialValue: ShpindexSyncCoordinator(store: persistence))
             self.bookImporterRef = importer
             // Feature #59 WI-2: route incoming file:// URLs from iOS Share
             // Sheet / "Open in vreader" to the just-constructed importer.
@@ -402,6 +405,11 @@ struct VReaderApp: App {
     var body: some Scene {
         WindowGroup {
             appContent
+                .environment(\.shpindexSync, shpindexSync)
+                .task { shpindexSync?.requestSync() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { shpindexSync?.requestSync() }
+                }
                 .background {
                     // Supply the window default while allowing the active reader
                     // to prefer its resolved per-book appearance.

@@ -42,7 +42,7 @@ protocol ShpindexHTTPTransport: Sendable {
 final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Sendable {
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = URLSession(configuration: .ephemeral)) {
         self.session = session
     }
 
@@ -53,7 +53,7 @@ final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Senda
         for (key, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: key)
         }
-        let (data, response) = try await session.data(for: urlRequest)
+        let (data, response) = try await session.data(for: urlRequest, delegate: ShpindexRedirectPolicy())
         guard let http = response as? HTTPURLResponse else {
             throw ShpindexSyncError.invalidHTTPResponse
         }
@@ -62,6 +62,19 @@ final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Senda
             headers[String(describing: key)] = String(describing: value)
         }
         return ShpindexHTTPResponse(statusCode: http.statusCode, headers: headers, body: data)
+    }
+}
+
+/// Credentials and bearer tokens are scoped to the configured server.
+private final class ShpindexRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 

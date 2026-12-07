@@ -53,6 +53,7 @@ import SwiftData
 /// App settings screen presented as a sheet (feature #60 WI-10 re-skin,
 /// feature #67 WI-4 profile card + row restyle).
 struct SettingsView: View {
+    @Environment(\.shpindexSync) private var shpindexSync
     @Environment(\.dismiss) private var dismiss
     @Environment(\.persistenceActor) private var persistenceActor
     @Environment(\.modelContext) var modelContext
@@ -203,6 +204,15 @@ struct SettingsView: View {
     @ViewBuilder
     private var cloudAndSyncSection: some View {
         Section {
+            if let shpindexSync {
+                NavigationLink {
+                    ShpindexAccountView(coordinator: shpindexSync)
+                } label: {
+                    Label("Shpindex Account", systemImage: "person.crop.circle")
+                }
+                .accessibilityIdentifier("settingsShpindexAccount")
+            }
+
             NavigationLink {
                 WebDAVSettingsView()
             } label: {
