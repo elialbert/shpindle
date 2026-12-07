@@ -17,7 +17,8 @@
 // - WebKit can report the pre-turn scroll position for a moment after a
 //   native scroll, so the probe retries until the page differs from the one
 //   shown before the turn. If it never does, the layer shows no ink until the
-//   next measurement rather than the previous page's ink.
+//   next measurement rather than the previous page's ink. If no probe returns
+//   a page at all (Readium's fixed-layout spreads), ink follows the locator.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumEPUBHost+Navigation.swift,
 //   InkPageLayerModel.swift, InkPageLayerView.swift, InkDisplayedPage.swift
@@ -99,30 +100,38 @@ extension ReadiumReaderCoordinator {
         // A measurement started before this turn would report the old page.
         inkPaginationTask?.cancel()
         inkPaginationGeneration += 1
-        let previous = mount.shownPage.map(Self.pageKey)
+        let previous = mount.shownPage.map(InkTurnProbe.key)
+        var results: [InkDisplayedPage?] = []
         for attempt in 0..<Self.inkProbeAttempts {
             if attempt > 0 {
                 do { try await Task.sleep(nanoseconds: Self.inkProbeRetryNanoseconds) } catch { return }
             }
-            guard let page = await probeDisplayedPage() else { continue }
-            if Self.pageKey(page) != previous {
+            results.append(await probeDisplayedPage())
+            if case let .turned(page) = InkTurnProbe.evaluate(results, previousKey: previous) {
                 log.debug("Ink layer: page after turn probed on attempt \(attempt + 1, privacy: .public)")
                 show(page, in: mount)
                 return
             }
         }
-        log.warning("Ink layer: page after turn not identified; hiding ink until next measurement")
+        let outcome = InkTurnProbe.evaluate(results, previousKey: previous)
+        if outcome == .samePage {
+            log.warning("Ink layer: page after turn not identified; hiding ink until next measurement")
+        } else {
+            log.info("Ink layer: page probe unavailable after turn; following the locator")
+        }
         mount.shownPage = nil
-        mount.model.markDisplayedPageUnknown()
+        mount.model.applyTurnProbe(outcome)
     }
 
     /// Takes a probe result measured outside a turn (location change, layout
     /// change). false when there is no layer or the page was not identified.
     @discardableResult
     func showMeasuredDisplayedPage(fromProbeResult value: Any?) -> Bool {
-        guard let mount = inkLayerMount,
-              let page = InkDisplayedPage.decode(from: value, readingOrderHrefs: readingOrderHrefs())
-        else { return false }
+        guard let mount = inkLayerMount else { return false }
+        guard let page = InkDisplayedPage.decode(from: value, readingOrderHrefs: readingOrderHrefs()) else {
+            mount.model.measurementProbeFailed()
+            return false
+        }
         show(page, in: mount)
         return true
     }
@@ -142,11 +151,6 @@ extension ReadiumReaderCoordinator {
 
     private func readingOrderHrefs() -> [String] {
         boundNavigator?.publication.readingOrder.map(\.href) ?? []
-    }
-
-    private static func pageKey(_ page: InkDisplayedPage) -> String {
-        let index = InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: page.metrics)
-        return "\(page.href)#\(index)"
     }
 }
 #endif

@@ -8,6 +8,8 @@
 //   swipe already turned back from.
 // - A turned page that could not be probed shows no ink rather than the
 //   previous page's ink, until the next measurement identifies it.
+// - Where probes return nothing at all (Readium's fixed-layout spreads), the
+//   locator decides, as it did before the layer moved into the navigator.
 //
 // @coordinates-with: InkDisplayedPage.swift, InkPageLayerView.swift,
 //   ReadiumReaderCoordinator+InkLayer.swift, ReadiumEPUBHost+Ink.swift
@@ -67,6 +69,27 @@ final class InkPageLayerModel {
     func markDisplayedPageUnknown() {
         displayedHref = nil
         awaitingDisplayedPage = true
+    }
+
+    /// Shows the page a turn's probes found, or what to do without one.
+    func applyTurnProbe(_ probe: InkTurnProbe) {
+        switch probe {
+        case .turned(let page): showDisplayedPage(page)
+        case .samePage: markDisplayedPageUnknown()
+        case .unavailable: followLocator()
+        }
+    }
+
+    /// A measurement could not probe the page. An unidentified page falls back
+    /// to the locator, which that measurement's location change just updated;
+    /// a page already probed stays.
+    func measurementProbeFailed() {
+        if awaitingDisplayedPage { followLocator() }
+    }
+
+    private func followLocator() {
+        displayedHref = nil
+        awaitingDisplayedPage = false
     }
 
     /// Layout changed: every measurement is stale. Falls back to the locator

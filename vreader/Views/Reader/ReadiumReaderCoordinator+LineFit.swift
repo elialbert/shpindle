@@ -86,9 +86,9 @@ extension ReadiumReaderCoordinator {
             let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
             guard let self, !Task.isCancelled, self.inkPaginationGeneration == generation,
                   self.boundNavigator === navigator else { return }
-            if case let .success(value) = result, self.showMeasuredDisplayedPage(fromProbeResult: value) {
-                return
-            }
+            var probed: Any?
+            if case let .success(value) = result { probed = value }
+            if self.showMeasuredDisplayedPage(fromProbeResult: probed) { return }
             let resolvedHref = targetHref ?? self.lastRenderedHref
             guard let href = resolvedHref, !href.isEmpty,
                   case let .success(value) = result,

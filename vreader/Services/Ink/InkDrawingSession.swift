@@ -68,6 +68,9 @@ final class InkDrawingSession {
     private var persistenceTail: Task<Void, Never>?
 
     private var editRevision = 0
+    /// Bumped by every `loadAnnotations`; only the newest load publishes, so
+    /// an open-time load that outlives its caller cannot overwrite a newer reload.
+    private var loadGeneration = 0
     private let onLocalEdit: @MainActor () -> Void
     private let store: (any InkPersisting)?
 
@@ -107,6 +110,8 @@ final class InkDrawingSession {
         fileSha256: String? = nil
     ) async throws {
         guard let store else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         repeat {
             let revision = editRevision
             await persistenceTail?.value
@@ -120,7 +125,7 @@ final class InkDrawingSession {
                 bookId: bookId,
                 fileSha256: fileSha256
             )
-            if Task.isCancelled { return }
+            if Task.isCancelled || generation != loadGeneration { return }
             if revision == editRevision {
                 ownAnnotations = own
                 teammateAnnotations = teammate
