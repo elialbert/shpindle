@@ -13,16 +13,18 @@ actor MockSearchService: SearchProviding {
     private(set) var indexedKeys: [String] = []
     private(set) var removedKeys: [String] = []
     private var indexed: Set<String> = []
-    var indexDelay: Duration?
     var shouldThrow = false
+    private var isHeld = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var callWaiters: [CheckedContinuation<Void, Never>] = []
 
     func indexBook(
         fingerprint: DocumentFingerprint,
         textUnits: [TextUnit],
         segmentBaseOffsets: [Int: Int]?
     ) async throws {
-        if let delay = indexDelay {
-            try await Task.sleep(for: delay)
+        if isHeld {
+            await withCheckedContinuation { held.append($0) }
         }
         if shouldThrow {
             throw SearchServiceTestError.indexFailed
@@ -30,6 +32,8 @@ actor MockSearchService: SearchProviding {
         indexCallCount += 1
         indexedKeys.append(fingerprint.canonicalKey)
         indexed.insert(fingerprint.canonicalKey)
+        callWaiters.forEach { $0.resume() }
+        callWaiters = []
     }
 
     func search(
@@ -55,7 +59,7 @@ enum SearchServiceTestError: Error {
     case indexFailed
 }
 
-@Suite("BackgroundIndexingCoordinator", .tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan (20s poll flake)"))
+@Suite("BackgroundIndexingCoordinator", .timeLimit(.minutes(1)))
 struct BackgroundIndexingCoordinatorTests {
 
     // MARK: - Helpers
@@ -85,9 +89,7 @@ struct BackgroundIndexingCoordinatorTests {
             segmentBaseOffsets: nil
         )
 
-        // Bug #236: poll for background indexing to finish rather than a
-        // fixed sleep — the background task lags under CPU contention.
-        await pollUntil { await coordinator.indexingStatus(fingerprint: Self.fp1) == .indexed }
+        await coordinator.waitUntilIdle()
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .indexed)
@@ -104,9 +106,7 @@ struct BackgroundIndexingCoordinatorTests {
             segmentBaseOffsets: nil
         )
 
-        // Bug #236: poll for the search service to be called rather than
-        // a fixed sleep — the background task lags under CPU contention.
-        await pollUntil { await mock.indexCallCount == 1 }
+        await coordinator.waitUntilIdle()
 
         let count = await mock.indexCallCount
         #expect(count == 1)
@@ -145,8 +145,7 @@ struct BackgroundIndexingCoordinatorTests {
             segmentBaseOffsets: nil
         )
 
-        // Bug #236: poll for background indexing to finish (load-safe).
-        await pollUntil { await coordinator.indexingStatus(fingerprint: Self.fp1) == .indexed }
+        await coordinator.waitUntilIdle()
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .indexed)
@@ -164,12 +163,7 @@ struct BackgroundIndexingCoordinatorTests {
             segmentBaseOffsets: nil
         )
 
-        // Bug #236: poll for the indexing attempt to settle into .failed
-        // rather than a fixed sleep — the background task lags under load.
-        await pollUntil {
-            if case .failed = await coordinator.indexingStatus(fingerprint: Self.fp1) { return true }
-            return false
-        }
+        await coordinator.waitUntilIdle()
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         if case .failed = status {
@@ -199,13 +193,7 @@ struct BackgroundIndexingCoordinatorTests {
             segmentBaseOffsets: nil
         )
 
-        // Bug #236: poll for both books to finish indexing rather than a
-        // fixed sleep — the serial background queue lags under load.
-        await pollUntil {
-            let s1 = await coordinator.indexingStatus(fingerprint: Self.fp1)
-            let s2 = await coordinator.indexingStatus(fingerprint: Self.fp2)
-            return s1 == .indexed && s2 == .indexed
-        }
+        await coordinator.waitUntilIdle()
 
         let count = await mock.indexCallCount
         #expect(count == 2)
@@ -248,31 +236,22 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueDeduplicatesSameFingerprint() async {
         let mock = MockSearchService()
-        await mock.setDelay(.milliseconds(50))
+        await mock.hold()
         let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units1 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Version 1")]
         let units2 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Version 2")]
 
-        // Enqueue same fingerprint twice before processing starts
-        await coordinator.enqueueIndexing(
-            fingerprint: Self.fp1,
-            textUnits: units1,
-            segmentBaseOffsets: nil
-        )
-        await coordinator.enqueueIndexing(
-            fingerprint: Self.fp1,
-            textUnits: units2,
-            segmentBaseOffsets: nil
-        )
-
-        // Bug #236: poll for indexing to finish rather than a fixed sleep
-        // — the 50 ms-delayed background work lags under CPU contention.
-        await pollUntil { await coordinator.indexingStatus(fingerprint: Self.fp1) == .indexed }
+        // Another book occupies the serial queue, so both fp1 jobs are pending.
+        await coordinator.enqueueIndexing(fingerprint: Self.fp2, textUnits: units1, segmentBaseOffsets: nil)
+        await coordinator.enqueueIndexing(fingerprint: Self.fp1, textUnits: units1, segmentBaseOffsets: nil)
+        await coordinator.enqueueIndexing(fingerprint: Self.fp1, textUnits: units2, segmentBaseOffsets: nil)
+        await mock.release()
+        await coordinator.waitUntilIdle()
 
         // Should only index once (deduped), not twice
-        let count = await mock.indexCallCount
-        #expect(count == 1)
+        let keys = await mock.indexedKeys
+        #expect(keys == [Self.fp2.canonicalKey, Self.fp1.canonicalKey])
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .indexed)
     }
@@ -289,8 +268,7 @@ struct BackgroundIndexingCoordinatorTests {
             segmentBaseOffsets: nil
         )
 
-        // Bug #236: poll for indexing to finish rather than a fixed sleep.
-        await pollUntil { await coordinator.indexingStatus(fingerprint: Self.fp1) == .indexed }
+        await coordinator.waitUntilIdle()
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .indexed) // Empty units should still succeed
@@ -312,8 +290,8 @@ struct BackgroundIndexingCoordinatorTests {
     /// Fix: capture `self` strongly in the detached task so the actor
     /// stays alive until processing drains. Verified here by creating
     /// the coordinator inside an `async let` block, awaiting it, then
-    /// dropping the strong reference. After a grace period, the mock
-    /// must have been called — proving the actor survived to process
+    /// dropping the strong reference. The mock
+    /// must then be called — proving the actor survived to process
     /// the queue without an external retainer.
     @Test func enqueueIndexing_processesEvenWhenCallerDropsCoordinator() async throws {
         let mock = MockSearchService()
@@ -322,7 +300,9 @@ struct BackgroundIndexingCoordinatorTests {
         // Inner scope: create coordinator, enqueue, then exit scope so
         // the local strong reference goes out of scope.
         do {
-            let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+            // Nothing here awaits the drain task to escalate it, so don't
+            // leave it at background priority under a parallel test run.
+            let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
             weakCoordinator = coordinator
             let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
             await coordinator.enqueueIndexing(
@@ -332,9 +312,7 @@ struct BackgroundIndexingCoordinatorTests {
             )
         } // `coordinator` strong reference released here
 
-        // Bug #236: poll for the detached background task to run rather
-        // than a fixed grace period — it lags under CPU contention.
-        await pollUntil { await mock.indexCallCount == 1 }
+        await mock.waitForIndexCall()
 
         // The mock should have been called even though the caller's
         // strong reference was dropped. If `processQueue` was scheduled
@@ -360,7 +338,20 @@ extension MockSearchService {
         shouldThrow = value
     }
 
-    func setDelay(_ delay: Duration?) {
-        indexDelay = delay
+    /// Makes `indexBook` suspend until `release()`.
+    func hold() {
+        isHeld = true
+    }
+
+    func release() {
+        isHeld = false
+        held.forEach { $0.resume() }
+        held = []
+    }
+
+    /// Suspends until at least one `indexBook` call has completed.
+    func waitForIndexCall() async {
+        guard indexCallCount == 0 else { return }
+        await withCheckedContinuation { callWaiters.append($0) }
     }
 }

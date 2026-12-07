@@ -46,6 +46,7 @@ struct ReaderSettingsPanel: View {
     var bookFormat: BookFormat? = nil
     /// Whether per-book settings are currently enabled for this book.
     @State private var isPerBookEnabled = false
+    @State private var fontSizeDraft = DebouncedSliderValue()
     @State private var screenBrightness = Double(UIScreen.main.brightness)
     /// Photo picker state for theme background (feature #32).
     @State private var backgroundPickerItem: PhotosPickerItem?
@@ -149,6 +150,8 @@ struct ReaderSettingsPanel: View {
             .toggleStyle(ControlTrackToggleStyle(theme: sheetTheme))
         }
         .onAppear { loadPerBookState() }
+        // `onChange` may not fire during teardown, so save explicitly.
+        .onDisappear { if fontSizeDraft.flush() { syncPerBookIfEnabled() } }
         .onChange(of: store.typography.fontSize) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: store.typography.lineSpacing) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: store.typography.fontFamily) { _, _ in syncPerBookIfEnabled() }
@@ -515,14 +518,16 @@ struct ReaderSettingsPanel: View {
 
     /// Feature #66 WI-1 + Task 0020: stepped accent-track `SettingsSliderRow`
     /// with visible tick marks at each stop in `TypographySettings.fontSizeStops`
-    /// and a light haptic per step.
+    /// and a light haptic per step. The size is applied once the drag pauses.
     @ViewBuilder
     private var fontSizeSection: some View {
         Section {
             SettingsSliderRow(
                 value: Binding(
-                    get: { store.typography.fontSize },
-                    set: { store.typography.fontSize = $0 }
+                    get: { fontSizeDraft.draft ?? store.typography.fontSize },
+                    set: { size in
+                        fontSizeDraft.set(size) { [store] in store.typography.fontSize = $0 }
+                    }
                 ),
                 stops: TypographySettings.fontSizeStops,
                 leading: .text("Aa", size: 12),

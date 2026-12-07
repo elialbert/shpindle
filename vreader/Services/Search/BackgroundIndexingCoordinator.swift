@@ -7,6 +7,8 @@
 // - Serial queue via AsyncStream to avoid concurrent index writes.
 // - Background priority tasks for non-blocking indexing.
 // - Supports enqueue, cancel, and status checking.
+// - `waitUntilIdle()` awaits the drain task, so callers never poll and the
+//   waiter's priority escalates the background work.
 //
 // @coordinates-with SearchService.swift, SearchTextExtractor.swift
 
@@ -50,9 +52,12 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
     private var cancelledKeys: Set<String> = []
     private var pendingJobs: [(String, [TextUnit], [Int: Int]?)] = []
     private var isProcessing = false
+    private var processingTask: Task<Void, Never>?
+    private let priority: TaskPriority
 
-    init(searchService: any SearchProviding) {
+    init(searchService: any SearchProviding, priority: TaskPriority = .background) {
         self.searchService = searchService
+        self.priority = priority
     }
 
     func enqueueIndexing(
@@ -84,7 +89,7 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
             // drain them. Once `processQueue` returns (queue empty,
             // `isProcessing = false`), the Task's strong reference drops
             // and the actor can be deallocated normally.
-            Task.detached(priority: .background) {
+            processingTask = Task.detached(priority: priority) {
                 await self.processQueue()
             }
         }
@@ -101,6 +106,11 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
 
     func indexingStatus(fingerprint: DocumentFingerprint) async -> IndexingStatus {
         statuses[fingerprint.canonicalKey] ?? .notIndexed
+    }
+
+    /// Suspends until the queue has drained. Returns at once when idle.
+    func waitUntilIdle() async {
+        await processingTask?.value
     }
 
     // MARK: - Private

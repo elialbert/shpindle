@@ -6,8 +6,7 @@
 // completes. `pollUntil` waits for the actual signal with a generous
 // timeout instead of guessing a duration.
 //
-// @coordinates-with: XCUITestMockSpeechSynthesizerTests.swift,
-//   BackgroundIndexingCoordinatorTests.swift
+// @coordinates-with: XCUITestMockSpeechSynthesizerTests.swift
 
 import Foundation
 
