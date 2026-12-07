@@ -98,6 +98,7 @@ final class ReaderSettingsStore {
         self.defaults = defaults
         // Task 0021: the page-turn setting is gone; drop any saved value.
         defaults.removeObject(forKey: "readerPageTurnAnimation")
+        defaults.removeObject(forKey: "inkDrawToolbarAtTop")
         self.theme = Self.loadTheme(defaults)
         self.storedEPUBTextBrightnessOffset = Self.loadEPUBTextBrightnessOffset(defaults)
         self.typography = Self.loadTypography(defaults)

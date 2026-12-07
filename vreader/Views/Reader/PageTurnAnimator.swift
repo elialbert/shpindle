@@ -23,7 +23,7 @@ enum PageTurnAnimator {
         var reversed: Direction { self == .forward ? .backward : .forward }
     }
 
-    static let duration: TimeInterval = 0.13
+    static let duration: TimeInterval = 0.1105
 
     /// -1 when pages move left (forward in left-to-right books), +1 when right.
     static func slideSign(_ direction: Direction, rightToLeft: Bool) -> CGFloat {

@@ -95,6 +95,11 @@ enum TestDynamicType {
     }
 }
 
+// MARK: - Reader HUD
+
+/// Launch argument that keeps the shipped "HUD hidden on open" behaviour.
+let readerHUDAsShippedArgument = "--reader-hud-as-shipped"
+
 // MARK: - Launch Helper
 
 /// Namespace for app launch utilities.
@@ -168,6 +173,12 @@ func vreaderUITests_launchApp(
     }
 
     args.append(contentsOf: extraLaunchArguments)
+
+    // Task 0045: books open with the reader HUD hidden. Most tests drive the
+    // HUD's controls, so they start with it shown; pass this to opt out.
+    if !extraLaunchArguments.contains(readerHUDAsShippedArgument) {
+        args.append("--reader-chrome-visible")
+    }
 
     app.launchArguments = args
     app.launch()
