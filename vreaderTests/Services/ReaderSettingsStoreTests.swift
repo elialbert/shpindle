@@ -138,6 +138,17 @@ import UIKit
         #expect(defaults.object(forKey: "readerPageTurnAnimation") == nil)
     }
 
+    @Test func removedInkToolbarPositionIsCleanedUp() throws {
+        let suite = "RSS-ink-toolbar-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "inkDrawToolbarAtTop")
+
+        _ = ReaderSettingsStore(defaults: defaults)
+
+        #expect(defaults.object(forKey: "inkDrawToolbarAtTop") == nil)
+    }
+
     @Test func persistenceRoundTrip() {
         let n = "RSS-p-\(UUID().uuidString)"; let d = UserDefaults(suiteName: n)!
         var s1 = ReaderSettingsStore(defaults: d); s1.theme = .sepia; s1.typography.fontSize = 24

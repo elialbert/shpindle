@@ -239,7 +239,6 @@ enum TestSeeder {
         "readerEPUBLayout",
         "readerChineseConversion",
         "readerTapZoneConfig",
-        InkDrawToolbarView.atTopDefaultsKey,
     ]
 
     /// Removes every key in `knownPreferenceKeys` from the supplied

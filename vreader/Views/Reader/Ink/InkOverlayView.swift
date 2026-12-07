@@ -32,8 +32,13 @@ struct InkOverlayView: View {
     let isDarkTheme: Bool
     let isDrawModeActive: Bool
     let tool: InkTool
+    /// True from touch down until the finger lifts or the touch is cancelled.
+    var onTouchActiveChanged: (Bool) -> Void = { _ in }
     let onDragChanged: (CGPoint) -> Void
     let onDragEnded: (CGPoint) -> Void
+
+    /// SwiftUI resets this on end and on cancel; `onEnded` skips cancels.
+    @GestureState private var isTouching = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -53,6 +58,8 @@ struct InkOverlayView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(isDrawModeActive)
+        .onChange(of: isTouching) { _, touching in onTouchActiveChanged(touching) }
+        .onChange(of: isDrawModeActive) { _, _ in onTouchActiveChanged(false) }
     }
 
     private var inkCanvas: some View {
@@ -103,6 +110,7 @@ struct InkOverlayView: View {
 
     private var drawGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($isTouching) { _, state, _ in state = true }
             .onChanged { value in
                 let local = CGPoint(
                     x: value.location.x - contentBox.minX,

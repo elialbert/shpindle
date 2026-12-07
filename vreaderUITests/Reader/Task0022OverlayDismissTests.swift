@@ -6,7 +6,10 @@ final class Task0022OverlayDismissTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
-        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
+        let app = launchApp(
+            seed: .multiChapterEPUB, resetPreferences: true,
+            extraLaunchArguments: [readerHUDAsShippedArgument]
+        )
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
@@ -17,8 +20,11 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let display = app.buttons[AccessibilityID.readerSettingsButton]
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
-        XCTAssertTrue(display.waitForHittable(timeout: 10))
+        XCTAssertTrue(webView.staticTexts.firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(webView.waitForSettledReaderFrame())
+        XCTAssertFalse(back.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(display.waitForHittable(timeout: 10))
         XCTAssertGreaterThan(webView.frame.height, app.frame.height * 0.8,
                              "Portrait text should use nearly the full screen")
         assertChromeOverlaysFullHeightPage(app: app, webView: webView, portrait: true)
@@ -108,54 +114,124 @@ final class Task0022OverlayDismissTests: XCTestCase {
         add(attachment)
     }
 
-    func testDrawToolbarMovesBetweenEdgesWithoutMovingText() {
+    func testBookOpensWithHUDHiddenOnFirstOpenAndReopen() {
+        continueAfterFailure = false
+        let app = launchApp(
+            seed: .multiChapterEPUB, resetPreferences: true,
+            extraLaunchArguments: [readerHUDAsShippedArgument]
+        )
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        let display = app.buttons[AccessibilityID.readerSettingsButton]
+        for pass in ["first-open", "reopen"] {
+            openFirstBook(app)
+            XCTAssertFalse(back.exists, "\(pass): top bar starts hidden")
+            XCTAssertFalse(display.exists, "\(pass): bottom bar starts hidden")
+            attachScreenshot(named: "\(pass)-hud-hidden")
+
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(back.waitForHittable(timeout: 5), "\(pass): a tap shows the HUD")
+            XCTAssertTrue(display.waitForHittable(timeout: 5))
+            back.tap()
+        }
+    }
+
+    func testPDFOpensWithHUDHidden() throws {
+        continueAfterFailure = false
+        let app = launchApp(
+            seed: .empty, resetPreferences: true,
+            extraLaunchArguments: [readerHUDAsShippedArgument]
+        )
+        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+        ).firstMatch
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        let page = app.descendants(matching: .any)["pdfReaderContainer"].firstMatch
+        for pass in ["first-open", "reopen"] {
+            XCTAssertTrue(card.waitForHittable(timeout: 20))
+            card.tap()
+            XCTAssertTrue(page.waitForExistence(timeout: 30))
+            XCTAssertFalse(back.exists, "\(pass): HUD starts hidden")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(back.waitForHittable(timeout: 5), "\(pass): a tap shows the HUD")
+            back.tap()
+        }
+    }
+
+    func testDrawToolbarHidesWhileDrawingAndErasing() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        var app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
-        var move = enterDrawMode(app)
+        let app = launchApp(
+            seed: .multiChapterEPUB, resetPreferences: true,
+            extraLaunchArguments: [readerHUDAsShippedArgument]
+        )
+        openFirstBook(app)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let draw = app.buttons["readerDrawButton"]
+        XCTAssertTrue(draw.waitForHittable(timeout: 10))
+        draw.tap()
+        let done = app.buttons["inkDoneButton"]
+        let eraser = app.buttons["inkEraserButton"]
+        XCTAssertTrue(done.waitForHittable(timeout: 10))
+        XCTAssertFalse(app.buttons["inkToolbarPositionButton"].exists)
+        XCTAssertGreaterThan(done.frame.minY, app.frame.midY, "Toolbar sits at the bottom")
+        assertDrawToolbarFitsScreen(app)
+
         let webView = app.webViews.firstMatch
         let text = webView.staticTexts.firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 15))
         XCTAssertTrue(webView.waitForSettledReaderFrame())
         let viewport = webView.frame
         let textFrame = text.frame
-        let middle = app.frame.midY
-        XCTAssertGreaterThan(move.frame.minY, middle, "Toolbar starts at the bottom")
-        assertDrawToolbarFitsScreen(app)
+        let doneFrame = done.frame
+        attachScreenshot(named: "draw-mode")
 
-        move.tap()
-        XCTAssertTrue(move.waitForHittable(timeout: 5))
-        XCTAssertLessThan(move.frame.maxY, middle, "Toolbar moved to the top")
-        XCTAssertEqual(webView.frame, viewport)
-        XCTAssertEqual(text.frame, textFrame)
-        attachScreenshot(named: "draw-toolbar-top")
-
-        // The choice survives a relaunch.
-        app.terminate()
-        app = launchApp(seed: .multiChapterEPUB)
-        move = enterDrawMode(app)
-        XCTAssertLessThan(move.frame.maxY, middle, "Top position is remembered")
-
-        move.tap()
-        XCTAssertTrue(move.waitForHittable(timeout: 5))
-        XCTAssertGreaterThan(move.frame.minY, middle, "Toolbar moved back to the bottom")
-        attachScreenshot(named: "draw-toolbar-bottom")
+        for tool in ["stroke", "erase"] {
+            if tool == "erase" { eraser.tap() }
+            XCTAssertTrue(done.waitForHittable(timeout: 5))
+            let idle = pixels(in: doneFrame, app: app)
+            let during = holdTouchAndCapture(app, frame: doneFrame)
+            XCTAssertNotEqual(during, idle, "\(tool): toolbar fades out while touching")
+            XCTAssertTrue(done.waitForHittable(timeout: 5), "\(tool): toolbar returns on lift")
+            XCTAssertEqual(done.frame, doneFrame)
+            XCTAssertEqual(webView.frame, viewport)
+            XCTAssertEqual(text.frame, textFrame)
+        }
     }
 
-    /// Opens the first book and starts draw mode; returns the move button.
-    private func enterDrawMode(_ app: XCUIApplication) -> XCUIElement {
+    /// Drags across the upper page, holding the finger down long enough to
+    /// capture `frame` mid-touch. XCTest runs the main queue while it waits.
+    private func holdTouchAndCapture(_ app: XCUIApplication, frame: CGRect) -> Data? {
+        var captured: Data?
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            MainActor.assumeIsolated {
+                captured = self.pixels(in: frame, app: app)
+                self.attachScreenshot(named: "draw-touch-down")
+            }
+        }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 5)
+        XCTAssertNotNil(captured, "Screenshot was taken during the touch")
+        return captured
+    }
+
+    private func pixels(in frame: CGRect, app: XCUIApplication) -> Data? {
+        let image = XCUIScreen.main.screenshot().image
+        let scale = image.size.width * image.scale / app.frame.width
+        let rect = frame.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        return image.cgImage?.cropping(to: rect).flatMap { UIImage(cgImage: $0).pngData() }
+    }
+
+    private func openFirstBook(_ app: XCUIApplication) {
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
         XCTAssertTrue(card.waitForHittable(timeout: 20))
         card.tap()
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 45))
-        let draw = app.buttons["readerDrawButton"]
-        XCTAssertTrue(draw.waitForHittable(timeout: 10))
-        draw.tap()
-        let move = app.buttons["inkToolbarPositionButton"]
-        XCTAssertTrue(move.waitForHittable(timeout: 10))
-        return move
+        let webView = app.webViews.firstMatch
+        XCTAssertTrue(webView.waitForExistence(timeout: 45))
+        XCTAssertTrue(webView.staticTexts.firstMatch.waitForExistence(timeout: 45))
+        XCTAssertTrue(webView.waitForSettledReaderFrame())
     }
 
     private func assertDrawToolbarFitsScreen(_ app: XCUIApplication) {
@@ -173,7 +249,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let app = launchApp(
             seed: .epubFixture,
             resetPreferences: true,
-            extraLaunchArguments: ["--link-history-fixture"]
+            extraLaunchArguments: ["--link-history-fixture", readerHUDAsShippedArgument]
         )
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
@@ -188,6 +264,8 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let rightEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         XCTAssertTrue(start.waitForExistence(timeout: 45))
+        XCTAssertFalse(chrome.exists)
+        center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
 
         rightEdge.tap()
