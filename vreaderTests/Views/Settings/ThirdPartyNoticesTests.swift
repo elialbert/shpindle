@@ -84,6 +84,13 @@ struct ThirdPartyNoticesTests {
         ))
     }
 
+    @Test func notices_attributeTheStackOverflowCodeInSwiftSoup() throws {
+        let notice = try #require(ThirdPartyNotice.all.first { $0.name == "SwiftSoup" })
+        #expect(notice.licenseText.contains("Vadim Yelagin"))
+        #expect(notice.licenseText.contains("https://stackoverflow.com/a/33674192"))
+        #expect(notice.licenseText.contains("https://creativecommons.org/licenses/by-sa/3.0/"))
+    }
+
     @Test func parse_readsFieldsAndKeepsFencedMarkdownAsLicenceText() throws {
         let notices = ThirdPartyNotice.parse("""
         # Title

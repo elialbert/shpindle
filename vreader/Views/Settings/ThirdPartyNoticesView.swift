@@ -133,7 +133,7 @@ private struct ThirdPartyNoticeDetailView: View {
                 let paragraphs = notice.licenseText.components(separatedBy: "\n\n")
                 ForEach(paragraphs.indices, id: \.self) { index in
                     Text(paragraphs[index])
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(Color(theme.inkColor))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

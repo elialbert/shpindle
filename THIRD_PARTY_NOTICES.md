@@ -383,6 +383,8 @@ SOFTWARE.
 - **License:** MIT License
 - **Source:** https://github.com/scinfu/SwiftSoup
 
+Includes code by Vadim Yelagin: the binary search in Sources/BinarySearch.swift, adapted from the Stack Overflow answer at https://stackoverflow.com/a/33674192 and licensed under CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). The rest of SwiftSoup is under the MIT License below.
+
 ```text
 The MIT License
 
