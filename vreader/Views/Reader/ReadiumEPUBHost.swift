@@ -204,13 +204,13 @@ struct ReadiumEPUBHost: View {
                     theme: settingsStore.theme, progress: readingProgress,
                     showPercent: settingsStore.showMarginPercent,
                     showClock: settingsStore.showMarginClock)
+                .transition(ReaderChromeTiming.transition)
+                .zIndex(1)
             }
             if isBottomChromeVisible {
-                VStack(spacing: 0) {
-                    Spacer()
-                    bottomChromeOverlay
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                bottomChromeOverlay
+                    .transition(ReaderChromeTiming.transition)
+                    .zIndex(2)
             }
         }
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
