@@ -7,8 +7,8 @@
 // - Serial queue via AsyncStream to avoid concurrent index writes.
 // - Background priority tasks for non-blocking indexing.
 // - Supports enqueue, cancel, and status checking.
-// - `waitUntilIdle()` awaits the drain task, so callers never poll and the
-//   waiter's priority escalates the background work.
+// - `waitUntilIdle()` awaits the drain task, so callers never poll. Awaiting
+//   does not reliably speed up `.background` work, so tests pass `.medium`.
 //
 // @coordinates-with SearchService.swift, SearchTextExtractor.swift
 

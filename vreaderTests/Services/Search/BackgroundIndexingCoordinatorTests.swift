@@ -1,5 +1,8 @@
 // Purpose: Tests for BackgroundIndexingCoordinator — enqueue, cancel,
 // status tracking, serial execution, edge cases.
+//
+// Every coordinator here runs at `.medium`: the system can starve the app's
+// `.background` default for minutes, even while a test awaits it.
 
 import Testing
 import Foundation
@@ -80,7 +83,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueIndexingSetsStatusToIndexing() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
         await coordinator.enqueueIndexing(
@@ -97,7 +100,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueCallsSearchService() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
         await coordinator.enqueueIndexing(
@@ -116,7 +119,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func cancelChangesStatusToNotIndexed() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         // Cancel before enqueue — should be no-op
         await coordinator.cancelIndexing(fingerprint: Self.fp1)
@@ -128,7 +131,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func statusNotIndexedByDefault() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .notIndexed)
@@ -136,7 +139,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func statusIndexedAfterSuccess() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Test")]
         await coordinator.enqueueIndexing(
@@ -154,7 +157,7 @@ struct BackgroundIndexingCoordinatorTests {
     @Test func statusFailedAfterError() async {
         let mock = MockSearchService()
         await mock.setThrow(true)
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Test")]
         await coordinator.enqueueIndexing(
@@ -177,7 +180,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func multipleBooksSerialized() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let units1 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Book one")]
         let units2 = [TextUnit(sourceUnitId: "pdf:page:0", text: "Book two")]
@@ -237,7 +240,7 @@ struct BackgroundIndexingCoordinatorTests {
     @Test func enqueueDeduplicatesSameFingerprint() async {
         let mock = MockSearchService()
         await mock.hold()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         let units1 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Version 1")]
         let units2 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Version 2")]
@@ -260,7 +263,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueEmptyTextUnits() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
 
         await coordinator.enqueueIndexing(
             fingerprint: Self.fp1,
@@ -300,8 +303,6 @@ struct BackgroundIndexingCoordinatorTests {
         // Inner scope: create coordinator, enqueue, then exit scope so
         // the local strong reference goes out of scope.
         do {
-            // Nothing here awaits the drain task to escalate it, so don't
-            // leave it at background priority under a parallel test run.
             let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
             weakCoordinator = coordinator
             let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
