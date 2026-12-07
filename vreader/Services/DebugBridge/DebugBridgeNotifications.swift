@@ -127,21 +127,6 @@ extension Notification.Name {
     ///   the observer resets the binding to the default `.medium`.
     static let debugBridgePresentSheet = Notification.Name("vreader.debugBridge.presentSheet")
 
-    /// Posted by RealDebugBridgeContext.seekFraction (Bug #267) to drive the
-    /// active Foliate (AZW3/MOBI) reader to a fractional position so the
-    /// harness can reach a *distinguishable non-start* position for Bug #265's
-    /// save→reopen→restore round-trip. The live `FoliateContainerView`
-    /// observer re-posts `.foliateRequestSeekFraction` (the SAME channel the
-    /// bottom-chrome scrubber uses → `readerAPI.goToFraction`) with its own
-    /// `fingerprintKey` injected, because the spike's seek observer filters by
-    /// key. If no Foliate reader is loaded, no observer fires — the URL is
-    /// silently a no-op (mirrors `present` / `tts` / `search`).
-    ///
-    /// userInfo:
-    /// - `"fraction"`: Double — the target reading fraction, clamped 0...1 by
-    ///   the parser.
-    static let debugBridgeSeekFraction = Notification.Name("vreader.debugBridge.seekFraction")
-
     /// Posted by RealDebugBridgeContext.scrollSheet (Bug #271) to scroll the
     /// active presented sheet's scrollable content to a requested end so
     /// below-fold content becomes CU-free capturable. Today the only observer

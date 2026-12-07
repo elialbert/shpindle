@@ -1,8 +1,6 @@
 // Purpose: Protocol and concrete implementations for book metadata extraction.
 // EPUBMetadataExtractor reads OPF metadata (title, author) and extracts cover
-// image bytes from the EPUB ZIP archive. AZW3MetadataExtractor delegates cover
-// extraction to MOBICoverExtractor (native PDB/MOBI header parsing).
-// Other formats use filename-based stubs.
+// image bytes from the EPUB ZIP archive. Other formats use filename-based stubs.
 //
 // Key decisions:
 // - Protocol-based design allows easy testing with mocks.
@@ -11,7 +9,7 @@
 // - Cover extraction is fast (<50ms) — lightweight OPF-only parse + single entry read.
 //
 // @coordinates-with: BookImporter.swift, EPUBParser.swift, ZIPReader.swift,
-//   CustomCoverStore.swift, MOBICoverExtractor.swift
+//   CustomCoverStore.swift
 
 import Foundation
 import UIKit
@@ -264,34 +262,10 @@ struct PDFMetadataExtractor: MetadataExtractor {
     }
 }
 
-/// Extractor for AZW3/MOBI files. Title from EXTH 503 (Updated title) +
-/// author from EXTH 100, parsed natively from the MOBI binary. Falls back
-/// to filename-derived title when EXTH is unavailable (truncated file,
-/// missing EXTH header, or non-MOBI content). Cover image is extracted by
-/// native MOBI header parsing (`MOBICoverExtractor`).
-///
-/// Bug #149 / GH #340 fix: pre-fix returned `.fromFilename(fileURL)`
-/// unconditionally, so imported AZW3 books showed their filename as the
-/// title even when EXTH metadata was present.
-struct AZW3MetadataExtractor: MetadataExtractor {
+/// Kindle files reach this only when a backup restores an old Kindle entry
+/// (task 0033); the manifest supplies the title.
+struct KindleMetadataExtractor: MetadataExtractor {
     func extractMetadata(from fileURL: URL) async throws -> BookMetadata {
-        let exth = MOBIMetadataParser.extractTitleAndAuthor(from: fileURL)
-        if exth.title != nil || exth.author != nil {
-            // Use EXTH-extracted title when available; fall back to filename
-            // for the title field if EXTH 503 was missing but EXTH 100 was
-            // present (rare, but possible for files with only an author).
-            let fallback = BookMetadata.fromFilename(fileURL)
-            return BookMetadata(
-                title: exth.title ?? fallback.title,
-                author: exth.author,
-                coverImagePath: nil
-            )
-        }
-        // No EXTH 503 / 100 → keep historical filename-based fallback.
-        return .fromFilename(fileURL)
-    }
-
-    func extractCoverImage(from fileURL: URL) async -> UIImage? {
-        MOBICoverExtractor.extractCover(from: fileURL)
+        .fromFilename(fileURL)
     }
 }

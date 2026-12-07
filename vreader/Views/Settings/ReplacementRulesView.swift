@@ -27,13 +27,13 @@ struct ReplacementRulesView: View {
     /// stale for MD. The rewritten copy states the post-#54 reality: rules
     /// apply automatically when reading Markdown and EPUB today (feature #54
     /// Phase D-1 wired EPUB via `EPUBReplacementJS` on both the Readium and the
-    /// legacy WKWebView engines); AZW3 / TXT support is pending; PDF is not
+    /// legacy WKWebView engines); TXT support is pending; PDF is not
     /// supported. Pinned as a static constant so
     /// `ReplacementRulesViewBannerTests` can regression-guard the copy
     /// without inspecting the view tree. Update the test in lockstep with
     /// any copy change.
     static let nativeModeBannerText =
-        "Rules apply automatically when reading Markdown and EPUB files. Support for AZW3 and TXT is coming in a later update; PDF is not supported."
+        "Rules apply automatically when reading Markdown and EPUB files. Support for TXT is coming in a later update; PDF is not supported."
 
     var body: some View {
         List {
@@ -41,7 +41,7 @@ struct ReplacementRulesView: View {
             // where replacement rules apply so users don't silently
             // configure rules that won't take effect. Post-feature-#54,
             // native Markdown applies rules automatically (WI-7 wired
-            // `MDFileLoader` through `ReplacementTransform`); EPUB / AZW3 /
+            // `MDFileLoader` through `ReplacementTransform`); EPUB /
             // TXT support is pending Phase D / feature #42; PDF is not
             // supported.
             Section {

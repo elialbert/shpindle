@@ -88,11 +88,6 @@ enum DebugCommand: Equatable {
     case search(query: String, index: Int?)
     case highlight(startUTF16: Int, endUTF16: Int, color: String?)
     case present(sheet: SheetKind, tab: String?, detent: SheetDetent?)
-    /// Bug #267 — `seek?fraction=<0...1>` drives the active Foliate (AZW3/MOBI)
-    /// reader to a fractional position (`readerAPI.goToFraction`) so the
-    /// harness can reach a distinguishable non-start position. `fraction` is
-    /// clamped to 0...1; a non-finite value is rejected by the parser.
-    case seekFraction(fraction: Double)
     case seedSessions(bookFingerprintKey: String, secondsPerSession: Int)
     /// Bug #271 — `scroll-sheet?to=<top|bottom>` scrolls the active presented
     /// sheet's scrollable content so below-fold content becomes CU-free
@@ -129,7 +124,7 @@ enum DebugCommand: Equatable {
     /// `.readerNavigateToLocator`. `highlight` is required and must be a
     /// non-negative integer (the Nth highlight, 0-based). No-op when no
     /// TXT/MD reader is presented or no Nth highlight exists (mirrors
-    /// `navigate` / `seek` / `present`).
+    /// `navigate` / `present`).
     case locate(highlightIndex: Int)
 
     /// Feature #17 — `pdf-highlight?page=<N>&rect=<x,y,w,h>[&color=<name>]`
@@ -552,27 +547,13 @@ extension DebugCommand {
             }
             return .seedSessions(bookFingerprintKey: book, secondsPerSession: secondsPerSession)
 
-        case "seek":
-            // Bug #267: drive the active Foliate reader to a fractional
-            // position. `fraction` is required; must be a finite number; it is
-            // clamped to 0...1 (a verifier passing 0.5 reaches mid-book even if
-            // it slightly overshoots, rather than erroring).
-            let rawFraction = try requireParam("fraction", in: params)
-            guard let parsed = Double(rawFraction), parsed.isFinite else {
-                throw DebugCommandError.invalidParam(
-                    "fraction",
-                    reason: "expected a finite number in 0...1, got \(rawFraction)"
-                )
-            }
-            return .seekFraction(fraction: min(max(parsed, 0), 1))
-
         case "navigate":
             // Bug #273: drive `.readerNavigateToLocator` CU-free — the
             // verification harness for feature #71 WI-8 continuous-mode
             // navigation. `spine` is required and must be a non-negative
             // integer (the observer additionally range-checks against the
             // loaded spine count). `fraction` is optional; when present it must
-            // be a finite number and is clamped to 0...1 (mirrors `seek`).
+            // be a finite number and is clamped to 0...1.
             let rawSpine = try requireParam("spine", in: params)
             guard let spine = Int(rawSpine), spine >= 0 else {
                 throw DebugCommandError.invalidParam(

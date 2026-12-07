@@ -149,6 +149,19 @@ struct OPDSLink: Sendable, Equatable {
         return nil
     }
 
+    /// Extension to save a download under; import routing goes by it. The MIME
+    /// type wins because acquisition URLs often have no extension.
+    var downloadFileExtension: String {
+        let mime = type?.lowercased() ?? ""
+        if mime.contains("epub") { return "epub" }
+        if mime.contains("pdf") { return "pdf" }
+        if mime.contains("mobi8") || mime.contains("azw3") { return "azw3" }
+        if mime.contains("mobipocket") || mime.contains("x-mobi") { return "mobi" }
+        if mime.contains("vnd.amazon.ebook") || mime.contains("azw") { return "azw" }
+        let pathExtension = URL(string: href)?.pathExtension ?? ""
+        return pathExtension.isEmpty ? "epub" : pathExtension
+    }
+
     /// Resolves the href against a base URL. Returns nil if both href and base are invalid.
     func resolvedHref(against baseURL: URL?) -> URL? {
         if let absolute = URL(string: href), absolute.scheme != nil {

@@ -57,15 +57,7 @@ extension DebugReaderRegistry {
     /// .lowercased())`; this helper must do the same or it would silently
     /// skip the gate for any mixed-case row.
     static func formatRequiresWebView(_ format: String) -> Bool {
-        // Foliate is the single host for the AZW3 family per
-        // `FormatCapabilities` (azw3, azw, mobi, prc). Match the lower-
-        // case strings the snapshot path emits.
-        switch format.lowercased() {
-        case "epub", "azw3", "azw", "mobi", "prc":
-            return true
-        default:
-            return false
-        }
+        format.lowercased() == "epub"
     }
 
     /// Return `true` if the WebView slot the given `format` is gated on
@@ -91,13 +83,6 @@ extension DebugReaderRegistry {
             // Either keyed slot satisfies the gate (see the file header).
             return hasActiveEPUBWebView(for: fingerprintKey)
                 || hasActiveReadiumNavigator(for: fingerprintKey)
-        case "azw3", "azw", "mobi", "prc":
-            guard activeFoliateWebViewKeyInternal == fingerprintKey,
-                  rawActiveFoliateWebViewForTests != nil,
-                  let activeToken = rawActiveFoliateWebViewTokenForTests,
-                  expectedReaderTokenForTests == activeToken
-            else { return false }
-            return true
         default:
             return false
         }
@@ -139,7 +124,7 @@ extension DebugReaderRegistry {
 
     /// Bounded poll waiting for `hasActiveWebView(for:format:)` to become
     /// true. The poll interval is small enough (50ms) that on the happy
-    /// path (where `setActiveEPUBWebView` / `setActiveFoliateWebView` has
+    /// path (where `setActiveEPUBWebView` has
     /// already fired by the time settle reaches this gate) the wait is
     /// effectively zero; the wait grows only when the WebView slot is
     /// genuinely lagging or stale-token-mismatched — exactly the scenarios

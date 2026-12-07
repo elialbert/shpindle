@@ -113,9 +113,8 @@ final class ReaderSettingsStore {
     /// consistent perceived size across TXT/MD/EPUB/AZW3-MOBI. Stateless
     /// `Sendable` value type with the shipped `.standard` profile. Exposed
     /// `internal` (not `private`) so `EPUBReaderContainerView` (`.epub`
-    /// target) and `FoliateSpikeView` (`.foliate` target) can read it — the
-    /// EPUB and AZW3/MOBI paths build their CSS inside their container views,
-    /// not via this store's config accessors.
+    /// target) can read it — the EPUB path builds its CSS inside its container
+    /// view, not via this store's config accessors.
     let calibrator = FontSizeCalibrator()
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

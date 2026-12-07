@@ -33,13 +33,8 @@ struct BookImporterOriginalExtensionTests {
     private func makeImporter() async throws -> (BookImporter, MockPersistenceActor, URL) {
         let mock = MockPersistenceActor()
         let sandbox = try makeSandboxDir()
-        // Native Kindle extension-preservation tests: convert-on-import is now
-        // default ON (Phase-2 G2), so pin the override OFF to test the native
-        // .azw3 path deterministically (not via the synthetic-fixture fallback).
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(false, for: .kindleConvertOnImport)
         return (
-            BookImporter(persistence: mock, sandboxBooksDirectory: sandbox, featureFlags: flags),
+            BookImporter(persistence: mock, sandboxBooksDirectory: sandbox),
             mock,
             sandbox
         )
@@ -80,7 +75,7 @@ struct BookImporterOriginalExtensionTests {
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let (importer, mock, _) = try await makeImporter()
-        let result = try await importer.importFile(at: fileURL, source: .filesApp)
+        let result = try await importer.importFile(at: fileURL, source: .restore)
 
         let stored = await mock.book(forKey: result.fingerprintKey)
         // Canonical format collapses to azw3 (BookFormat.azw3.fileExtensions == ["azw3","azw","mobi","prc"]).
@@ -118,7 +113,7 @@ struct BookImporterOriginalExtensionTests {
         defer { try? FileManager.default.removeItem(at: mobiURL) }
 
         let (importer, mock, _) = try await makeImporter()
-        let firstResult = try await importer.importFile(at: mobiURL, source: .filesApp)
+        let firstResult = try await importer.importFile(at: mobiURL, source: .restore)
         #expect(firstResult.isDuplicate == false)
 
         // Copy the same bytes into a different file with .azw3 extension.
@@ -126,7 +121,7 @@ struct BookImporterOriginalExtensionTests {
         try FileManager.default.copyItem(at: mobiURL, to: azw3URL)
         defer { try? FileManager.default.removeItem(at: azw3URL) }
 
-        let secondResult = try await importer.importFile(at: azw3URL, source: .shareSheet)
+        let secondResult = try await importer.importFile(at: azw3URL, source: .restore)
         #expect(secondResult.isDuplicate == true)
 
         // Stored extension should still be the first import's extension.

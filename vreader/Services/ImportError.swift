@@ -42,6 +42,22 @@ enum ImportError: Error, Equatable, Sendable {
     /// Persistence operation failed during import.
     case persistenceFailed
 
+    /// Kindle files are converted by Shpindex, and nobody is signed in (task 0033).
+    case kindleNeedsShpindex
+
+    /// Shpindex refused the Kindle file (DRM, damaged, too large, not a Kindle book).
+    case kindleRejected
+
+    /// No answer in time; the server may still be converting.
+    case kindleUploadTimedOut
+
+    /// Any other failure while sending a Kindle file to Shpindex.
+    case kindleUploadFailed
+
+    /// Shown when importing a Kindle file signed out, and for old Kindle library entries.
+    static let kindleNeedsShpindexMessage =
+        "Kindle files need Shpindex. Sign in to Shpindex and import the file again to get it as an EPUB."
+
     /// User-facing error message suitable for display in UI.
     /// Keeps messages generic to avoid leaking system/path details.
     var userMessage: String {
@@ -69,6 +85,14 @@ enum ImportError: Error, Equatable, Sendable {
             return "The book could not be found in the library."
         case .persistenceFailed:
             return "Could not save the book to the library."
+        case .kindleNeedsShpindex:
+            return Self.kindleNeedsShpindexMessage
+        case .kindleRejected:
+            return "Shpindex could not convert this Kindle book. It may be DRM-protected, damaged or too large."
+        case .kindleUploadTimedOut:
+            return "Shpindex is taking a while. Check your Shpindex library in a few minutes, or import the file again."
+        case .kindleUploadFailed:
+            return "Could not send this Kindle book to Shpindex. Check your connection and try again."
         }
     }
 

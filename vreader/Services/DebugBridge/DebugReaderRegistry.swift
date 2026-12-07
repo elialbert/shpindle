@@ -226,43 +226,6 @@ final class DebugReaderRegistry {
     /// `epubWebView(for:token:)`.
     var activeEPUBWebViewKeyInternal: String? { activeEPUBWebViewKey }
 
-    /// Bug #141: weak side-channel ref to the active Foliate (AZW3/MOBI)
-    /// webview. Same keyed + per-reader-token protection as the EPUB
-    /// binding above (bug #142). Set by `FoliateViewCoordinator` and
-    /// `FoliateSpikeView.Coordinator` via `setActiveFoliateWebView`.
-    private weak var activeFoliateWebViewRef: WKWebView?
-    private var activeFoliateWebViewKey: String?
-    private var activeFoliateWebViewToken: UUID?
-
-    /// Set the active Foliate webview for `fingerprintKey` + per-reader
-    /// `token`. Same stale-write protection as the EPUB pair.
-    func setActiveFoliateWebView(_ webView: WKWebView, for fingerprintKey: String, token: UUID) {
-        if let expected = expectedReaderToken, expected != token {
-            return // stale didFinish; ignore
-        }
-        activeFoliateWebViewRef = webView
-        activeFoliateWebViewKey = fingerprintKey
-        activeFoliateWebViewToken = token
-    }
-
-    /// Return the active Foliate webview iff both `fingerprintKey` and
-    /// `token` match. Same race protection as the EPUB pair.
-    func foliateWebView(for fingerprintKey: String, token: UUID) -> WKWebView? {
-        guard activeFoliateWebViewKey == fingerprintKey,
-              activeFoliateWebViewToken == token else { return nil }
-        return activeFoliateWebViewRef
-    }
-
-    /// Test seam — symmetric to the EPUB triplet.
-    var rawActiveFoliateWebViewKeyForTests: String? { activeFoliateWebViewKey }
-    var rawActiveFoliateWebViewForTests: WKWebView? { activeFoliateWebViewRef }
-    var rawActiveFoliateWebViewTokenForTests: UUID? { activeFoliateWebViewToken }
-
-    /// Bug #250: read-only key accessor used by `+WebViewWait.swift` for
-    /// the Foliate (AZW3/MOBI) slot. Same posture as
-    /// `activeEPUBWebViewKeyInternal` — token-keyed reads stay on
-    /// `foliateWebView(for:token:)`.
-    var activeFoliateWebViewKeyInternal: String? { activeFoliateWebViewKey }
     #endif
 
     /// Feature #42 Phase 1 (WI-4): weak side-channel ref to the active
@@ -409,12 +372,6 @@ final class DebugReaderRegistry {
                 activeEPUBWebViewKey = nil
                 activeEPUBWebViewToken = nil
             }
-            // Bug #141: same protection for the Foliate webview slot.
-            if activeFoliateWebViewKey == reader.fingerprintKey {
-                activeFoliateWebViewRef = nil
-                activeFoliateWebViewKey = nil
-                activeFoliateWebViewToken = nil
-            }
             #endif
             // Feature #42 (WI-4): drop the Readium navigator side-channel when
             // its owning probe leaves. Not WebKit-gated — the navigator type
@@ -447,9 +404,6 @@ final class DebugReaderRegistry {
         activeEPUBWebViewRef = nil
         activeEPUBWebViewKey = nil
         activeEPUBWebViewToken = nil
-        activeFoliateWebViewRef = nil
-        activeFoliateWebViewKey = nil
-        activeFoliateWebViewToken = nil
         #endif
         // Feature #42 (WI-4): clear the Readium navigator slot too (not
         // WebKit-gated — see the stored-property doc above).

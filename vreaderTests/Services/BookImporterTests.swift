@@ -40,124 +40,51 @@ struct BookImporterTests {
 
     private func makeImporter(
         persistence: MockPersistenceActor? = nil,
-        sandboxDir: URL? = nil,
-        featureFlags: FeatureFlags? = nil
+        sandboxDir: URL? = nil
     ) async throws -> (BookImporter, MockPersistenceActor, URL) {
         let mock = persistence ?? MockPersistenceActor()
         let sandbox = try sandboxDir ?? makeSandboxDir()
         let importer = BookImporter(
             persistence: mock,
-            sandboxBooksDirectory: sandbox,
-            featureFlags: featureFlags ?? FeatureFlags(environment: .prod)
+            sandboxBooksDirectory: sandbox
         )
         return (importer, mock, sandbox)
     }
 
-    /// First real AZW3 under `<repo>/test-books/books/azw3`, or nil in CI.
-    /// Repo root derived from this source file's path (no hard-coded username).
-    private static var realAzw3Path: String? {
-        let dir = URL(fileURLWithPath: #filePath)   // …/vreaderTests/Services/<this>
-            .deletingLastPathComponent()            // Services/
-            .deletingLastPathComponent()            // vreaderTests/
-            .deletingLastPathComponent()            // <repo root>
-            .appendingPathComponent("test-books/books/azw3")
-        guard let items = try? FileManager.default.contentsOfDirectory(atPath: dir.path),
-              let azw3 = items.first(where: { $0.lowercased().hasSuffix(".azw3") })
-        else { return nil }
-        return dir.appendingPathComponent(azw3).path
+    private func makeTempKindleFile(_ ext: String = "azw3") throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kindle-\(UUID().uuidString).\(ext)")
+        try Data("synthetic kindle bytes".utf8).write(to: url)
+        return url
     }
 
-    /// Copy the real AZW3 fixture to a temp `.azw3` the importer can consume.
-    private func copyRealAzw3ToTemp() throws -> URL? {
-        guard let path = Self.realAzw3Path else { return nil }
-        let dest = FileManager.default.temporaryDirectory
-            .appendingPathComponent("import-azw3-\(UUID().uuidString).azw3")
-        try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: dest)
-        return dest
-    }
+    // MARK: - Kindle files are converted by Shpindex, never imported here (task 0033)
 
-    // MARK: - Feature #42 Phase 2 WI-4b: Kindle convert-on-import (gated)
-
-    @Test("flag OFF (explicit override) + AZW3 → imported as native .azw3")
-    func convertOnImportFlagOffKeepsAzw3() async throws {
-        guard let azw3 = try copyRealAzw3ToTemp() else { return }  // CI / no fixture
-        defer { try? FileManager.default.removeItem(at: azw3) }
-        let flags = FeatureFlags(environment: .prod)
-        // Convert-on-import is now default ON (Phase-2 G2 flip) — set the override
-        // OFF explicitly to exercise the native (revert) path.
-        flags.setOverride(false, for: .kindleConvertOnImport)
-        let (importer, _, sandbox) = try await makeImporter(featureFlags: flags)
+    @Test("a Kindle file is refused with the Shpindex message and adds nothing",
+          arguments: ["azw3", "azw", "mobi", "prc", "MOBI"])
+    func kindleImportRefused(ext: String) async throws {
+        let file = try makeTempKindleFile(ext)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let (importer, mock, sandbox) = try await makeImporter()
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        let result = try await importer.importFile(at: azw3, source: .filesApp)
-        #expect(result.fingerprint.format == .azw3, "flag OFF must import natively")
+        await #expect(throws: ImportError.kindleNeedsShpindex) {
+            try await importer.importFile(at: file, source: .filesApp)
+        }
+        #expect(await mock.insertCallCount == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.path).isEmpty)
     }
 
-    @Test("flag ON + AZW3 → imported as a first-class .epub with Kindle origin recorded")
-    func convertOnImportFlagOnProducesEpub() async throws {
-        guard let azw3 = try copyRealAzw3ToTemp() else { return }
-        defer { try? FileManager.default.removeItem(at: azw3) }
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .kindleConvertOnImport)
-        let (importer, _, sandbox) = try await makeImporter(featureFlags: flags)
+    @Test("restore still brings back a Kindle row, so old backups lose nothing")
+    func kindleRestoreStillAccepted() async throws {
+        let file = try makeTempKindleFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let (importer, mock, sandbox) = try await makeImporter()
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        let result = try await importer.importFile(at: azw3, source: .filesApp)
-        // Identity is the converted EPUB's — format .epub, self-consistent.
-        #expect(result.fingerprint.format == .epub, "flag ON must convert to EPUB")
-        #expect(result.provenance.convertedFromKindleExtension == "azw3")
-        #expect(result.provenance.converterVersion == MobiEPUBConverter.version)
-        // Display metadata recovered from the self-describing EPUB.
-        #expect(!result.title.isEmpty)
-        // Re-import the same AZW3 dedupes (deterministic conversion → same key).
-        let again = try await importer.importFile(at: azw3, source: .filesApp)
-        #expect(again.fingerprintKey == result.fingerprintKey)
-        #expect(again.isDuplicate)
-        // Bug #307: the dedupe path must PRESERVE the Kindle origin, not wipe it.
-        #expect(again.provenance.convertedFromKindleExtension == "azw3")
-        #expect(again.provenance.converterVersion == MobiEPUBConverter.version)
-    }
-
-    // MARK: - Feature #108: converted-Kindle source-bytes canonical identity
-
-    @Test("flag ON + AZW3 → sourceCanonicalKey = source bytes; fingerprintKey stays EPUB")
-    func convertOnImportPersistsSourceCanonicalKey() async throws {
-        guard let azw3 = try copyRealAzw3ToTemp() else { return }  // CI / no fixture
-        defer { try? FileManager.default.removeItem(at: azw3) }
-        // The canonical cross-platform key = SHA-256 of the SOURCE bytes, format azw3.
-        let srcHash = try await ContentHasher.hash(fileAt: azw3)
-        let expectedSourceKey = "azw3:\(srcHash.sha256Hex):\(srcHash.byteCount)"
-
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .kindleConvertOnImport)
-        let (importer, mock, sandbox) = try await makeImporter(featureFlags: flags)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let result = try await importer.importFile(at: azw3, source: .filesApp)
-        // Local primary identity stays the converted EPUB (drives rendering + blob).
-        #expect(result.fingerprint.format == .epub)
-        #expect(result.fingerprintKey.hasPrefix("epub:"))
-        // Cross-platform canonical identity is the SOURCE bytes.
-        #expect(result.sourceCanonicalKey == expectedSourceKey)
-        // And it is PERSISTED on the row.
-        let stored = await mock.book(forKey: result.fingerprintKey)
-        #expect(stored?.sourceCanonicalKey == expectedSourceKey)
-    }
-
-    @Test("flag OFF (native AZW3) → sourceCanonicalKey nil (fingerprintKey already IS source)")
-    func nativeKindleImportLeavesSourceCanonicalKeyNil() async throws {
-        guard let azw3 = try copyRealAzw3ToTemp() else { return }
-        defer { try? FileManager.default.removeItem(at: azw3) }
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(false, for: .kindleConvertOnImport)
-        let (importer, mock, sandbox) = try await makeImporter(featureFlags: flags)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let result = try await importer.importFile(at: azw3, source: .filesApp)
+        let result = try await importer.importFile(at: file, source: .restore)
         #expect(result.fingerprint.format == .azw3)
-        #expect(result.sourceCanonicalKey == nil)
-        let stored = await mock.book(forKey: result.fingerprintKey)
-        #expect(stored?.sourceCanonicalKey == nil)
+        #expect(await mock.book(forKey: result.fingerprintKey) != nil)
     }
 
     @Test("non-Kindle import → sourceCanonicalKey nil")
@@ -168,86 +95,6 @@ struct BookImporterTests {
         defer { try? FileManager.default.removeItem(at: sandbox) }
         let result = try await importer.importFile(at: txt, source: .filesApp)
         #expect(result.sourceCanonicalKey == nil)
-    }
-
-    @Test("re-importing a pre-#108 converted book (nil source key) backfills it")
-    func dedupeBackfillsNilSourceCanonicalKey() async throws {
-        guard let azw3 = try copyRealAzw3ToTemp() else { return }
-        defer { try? FileManager.default.removeItem(at: azw3) }
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .kindleConvertOnImport)
-        let (importer, mock, sandbox) = try await makeImporter(featureFlags: flags)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let first = try await importer.importFile(at: azw3, source: .filesApp)
-        let sourceKey = try #require(first.sourceCanonicalKey)
-        // Simulate a pre-#108 grandfathered row: nil source key on disk.
-        await mock.seedSourceCanonicalKey(nil, forKey: first.fingerprintKey)
-        #expect(await mock.book(forKey: first.fingerprintKey)?.sourceCanonicalKey == nil)
-
-        // Re-import the real AZW3 → dedupe hit → backfill the now-computable key.
-        let again = try await importer.importFile(at: azw3, source: .shareSheet)
-        #expect(again.isDuplicate)
-        #expect(again.sourceCanonicalKey == sourceKey)
-        #expect(await mock.book(forKey: first.fingerprintKey)?.sourceCanonicalKey == sourceKey)
-        #expect(await mock.setSourceCanonicalKeyCallCount == 1)
-    }
-
-    @Test("converted-Kindle dedupe re-import preserves sourceCanonicalKey")
-    func convertedDedupePreservesSourceCanonicalKey() async throws {
-        guard let azw3 = try copyRealAzw3ToTemp() else { return }
-        defer { try? FileManager.default.removeItem(at: azw3) }
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .kindleConvertOnImport)
-        let (importer, mock, sandbox) = try await makeImporter(featureFlags: flags)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let first = try await importer.importFile(at: azw3, source: .filesApp)
-        let again = try await importer.importFile(at: azw3, source: .shareSheet)
-        #expect(again.isDuplicate)
-        #expect(again.sourceCanonicalKey == first.sourceCanonicalKey)
-        #expect(again.sourceCanonicalKey != nil)
-        let stored = await mock.book(forKey: again.fingerprintKey)
-        #expect(stored?.sourceCanonicalKey == first.sourceCanonicalKey)
-    }
-
-    @Test("flag ON + non-Kindle (txt) → untouched, no conversion")
-    func convertOnImportIgnoresNonKindle() async throws {
-        let txt = try makeTempTxtFile(content: "plain text body for import")
-        defer { try? FileManager.default.removeItem(at: txt) }
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .kindleConvertOnImport)
-        let (importer, _, sandbox) = try await makeImporter(featureFlags: flags)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let result = try await importer.importFile(at: txt, source: .filesApp)
-        #expect(result.fingerprint.format == .txt)
-    }
-
-    @Test("flag ON + unconvertible .azw3 → semantic failure is caught, falls back to native")
-    func convertOnImportFallsBackOnSemanticFailure() async throws {
-        // A non-Kindle file masquerading as .azw3 → libmobi load fails →
-        // MobiDecodeError. The importer must CATCH it and fall back to native
-        // import, never propagate the conversion error. CI-safe (synthetic).
-        let fake = FileManager.default.temporaryDirectory
-            .appendingPathComponent("fake-\(UUID().uuidString).azw3")
-        try Data("not a real kindle file, just text".utf8).write(to: fake)
-        defer { try? FileManager.default.removeItem(at: fake) }
-        let flags = FeatureFlags(environment: .prod)
-        flags.setOverride(true, for: .kindleConvertOnImport)
-        let (importer, _, sandbox) = try await makeImporter(featureFlags: flags)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        do {
-            let result = try await importer.importFile(at: fake, source: .filesApp)
-            // Fallback succeeded → imported natively (still .azw3, NOT .epub).
-            #expect(result.fingerprint.format == .azw3)
-        } catch is MobiDecodeError {
-            Issue.record("conversion MobiDecodeError must NOT propagate — fallback should swallow it")
-        } catch {
-            // The native importer may itself reject the fake file; acceptable —
-            // the guarantee under test is that the conversion error was caught.
-        }
     }
 
     // MARK: - Happy Path: TXT Import

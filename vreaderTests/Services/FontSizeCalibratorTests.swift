@@ -258,15 +258,12 @@ struct FontSizeCalibratorTests {
         #expect(calibrator.calibratedFoliateSize(forUnified: 12) == 8)
     }
 
-    /// The calibrated Foliate value is already inside 8...72, so
-    /// FoliateJSEscaper.clampFontSize is a verified no-op for every in-range
-    /// unified value (the "belt-and-braces" claim).
+    /// The calibrated value stays inside 8...72 for every in-range unified value.
     @Test func calibratedFoliateSizeIsAlreadyWithinFoliateBand() {
         let calibrator = FontSizeCalibrator()
         for unified in stride(from: CGFloat(12), through: 64, by: 1) {
             let size = calibrator.calibratedFoliateSize(forUnified: unified)
             #expect(size >= 8 && size <= 72)
-            #expect(FoliateJSEscaper.clampFontSize(size) == size)
         }
     }
 

@@ -24,7 +24,7 @@ struct ReaderSettingsStoreCalibrationTests {
     // MARK: - Calibrator presence
 
     /// The store exposes a `FontSizeCalibrator` (default profile) — readable
-    /// by `EPUBReaderContainerView` / `FoliateSpikeView` in WI-3/WI-4.
+    /// by the EPUB reader.
     @Test func storeExposesCalibratorWithStandardProfile() {
         let s = makeStore()
         #expect(s.calibrator.profile == FontSizeCalibrationProfile.standard)

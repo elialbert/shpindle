@@ -20,7 +20,7 @@
 //     (NOT getBoundingClientRect, which yields the line-box height, a
 //     font-metric-dependent value that is not the cap-height).
 //   - Foliate: identical WKWebView measurement with the SAME body CSS
-//     FoliateStyleMapper.themeCSS emits (font-size: <px>px; no body
+//     the removed Kindle reader emitted (font-size: <px>px; no body
 //     font-family, so the WebKit UA default font applies). NOTE: this UA
 //     default does NOT resolve to the same face as EPUB's
 //     `-apple-system` stack — the measured cap-heights differ (EPUB ~16.91
@@ -32,7 +32,7 @@
 // they work in the unit-test host without a virtual-display rAF dependency.
 //
 // @coordinates-with: FontSizeCalibration.swift (the literals under test),
-//   FontSizeCalibrator.swift, ReaderThemeV2+EPUBCSS.swift, FoliateStyleMapper.swift
+//   FontSizeCalibrator.swift, ReaderThemeV2+EPUBCSS.swift
 
 #if canImport(UIKit)
 import Testing
@@ -126,8 +126,7 @@ struct FontSizeCalibrationMeasurementTests {
     ///     -apple-system, system-ui, sans-serif` (the .system stack
     ///     ReaderThemeV2.epubOverrideCSS injects).
     ///   - foliate: WKWebView body CSS `font-size: <unified>px;` with the
-    ///     default UA font-family (FoliateStyleMapper emits no body font-family
-    ///     for .system).
+    ///     default UA font-family (no body font-family for .system).
     @Test func measuredMultipliersMatchTheStandardProfile() async throws {
         let unified = Self.referenceUnified
 

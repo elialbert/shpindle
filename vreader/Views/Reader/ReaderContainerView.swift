@@ -133,29 +133,6 @@ struct ReaderContainerView: View {
     /// state with no Release-build cost beyond a UUID.
     @State private var readerToken: UUID = UUID()
 
-    /// Feature #57: handle to the live `FoliateSpikeView.Coordinator`
-    /// for AZW3/MOBI books, populated by the spike's `makeCoordinator()`.
-    /// The TTS path (`startTTS()`) calls the Coordinator's
-    /// `extractPlainText()` through this box once the book has rendered.
-    /// Holds the Coordinator `weak`, so this `@State` does not leak the
-    /// reader. `internal` (not `private`) because `startAZW3TTS` lives
-    /// in the `+Sheets.swift` extension — same reason as the sibling
-    /// `showSettings` / `showShareSheet` flags.
-    @State var foliateCoordinatorBox = FoliateCoordinatorBox()
-
-    /// Feature #57 (round-2 Finding 1): the in-flight AZW3/MOBI
-    /// extraction gate. The whole-book `extractPlainText()` section
-    /// walk takes noticeable time; a rapid second speaker tap before
-    /// it completes must not spawn a duplicate walk. `startAZW3TTS`
-    /// stores its extraction `Task` here while it runs and clears it
-    /// on completion; a re-tap with this non-nil is a no-op.
-    /// `Task<String?, Never>` — `extractPlainText()` is non-throwing
-    /// (its own 12 s timeout maps a hang to nil), so the gate always
-    /// clears. `@State`-owned per-reader handle, never a global.
-    /// `internal` for the `+Sheets.swift` extension (same reason as
-    /// `foliateCoordinatorBox` above).
-    @State var azw3ExtractionTask: Task<String?, Never>?
-
     #if DEBUG
     /// DebugBridge probe (feature #44). Registers on appear, unregisters on
     /// disappear. Holds a closure that the registry queries for the current
@@ -292,18 +269,6 @@ struct ReaderContainerView: View {
         .sheet(isPresented: $showDictionary) {
             DictionarySheet(word: dictionaryWord)
         }
-        // Bug #262 / GH #1136: the live AZW3/MOBI Contents source. Folded
-        // into a dedicated `ViewModifier` (not an inline `.onReceive`)
-        // because the body expression is already at SwiftUI's type-inference
-        // ceiling — an inline observer trips "unable to type-check in
-        // reasonable time".
-        .modifier(FoliateTOCAvailableObserver(
-            bookFingerprintKey: book.fingerprintKey,
-            onEntries: { entries in
-                tocEntries = entries
-                tocDidLoad = true
-            }
-        ))
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
             currentLocator = locator
@@ -556,18 +521,9 @@ struct ReaderContainerView: View {
         // deferred-TOC call is dropped — `ensureTOCReady()` is now an
         // eager preload in the reader-load `.task` above, so the TOC is
         // ready before the Contents chrome button is reachable.
-        // Feature #57: cancel an in-flight AZW3/MOBI TTS extraction
-        // walk when the reader is dismissed, so a late completion can
-        // never call `startSpeaking` after the reader has closed. The
-        // post-await block in `startAZW3TTS` also re-checks
-        // `Task.isCancelled`, so cancellation here suppresses late
-        // speech even if the walk had already resolved.
-        // Bug #238 (DEBUG-only): same posture for the bridge-search
-        // task — kill it so a late result tap can never post
-        // `.readerNavigateToLocator` after the reader closes.
+        // Bug #238 (DEBUG-only): kill the bridge-search task so a late result
+        // tap can never post `.readerNavigateToLocator` after the reader closes.
         .onDisappear {
-            azw3ExtractionTask?.cancel()
-            azw3ExtractionTask = nil
             #if DEBUG
             debugBridgeSearchTask?.cancel()
             debugBridgeSearchTask = nil
@@ -620,41 +576,6 @@ struct ReaderContainerView: View {
             // fired `didFinish` (page-load complete), else suspends
             // until it does or the timeout throws `settleTimeout` —
             // replacing the 100ms placeholder for native EPUB.
-            probe.settleStrategy = { @MainActor timeout in
-                try await DebugReaderRegistry.shared.awaitReaderSettled(
-                    for: key, token: token, timeout: timeout
-                )
-            }
-        } else if resolvedFingerprintFormat == .azw3 {
-            // BookFormat.azw3 covers all Foliate-rendered formats
-            // (azw3/azw/mobi/prc per FormatCapabilities); the
-            // FoliateViewBridge is the single host for all of them.
-            // Bug #141: wire jsEvaluator for AZW3/MOBI via the same
-            // keyed-binding pattern as the bug #126 EPUB fix. Foliate
-            // hosts a separate WKWebView (FoliateViewBridge) registered
-            // via `setActiveFoliateWebView(_:for:)` from the
-            // FoliateViewCoordinator's didFinish.
-            let key = book.fingerprintKey
-            let token = readerToken
-            let formatString = book.format
-            probe.jsEvaluator = { @MainActor script in
-                guard let webView = DebugReaderRegistry.shared.foliateWebView(for: key, token: token) else {
-                    throw DebugReaderProbeError.evalUnsupported(format: formatString)
-                }
-                let raw = try await webView.evaluateJavaScript(script)
-                let normalized: Any = raw ?? NSNull()
-                return try JSONSerialization.data(
-                    withJSONObject: normalized,
-                    options: [.fragmentsAllowed]
-                )
-            }
-            // Bug #141: wire settleStrategy for AZW3/MOBI. Foliate-js
-            // fires `relocate` only after the book is paginated and
-            // rendered; `FoliateSpikeView.Coordinator` marks the
-            // reader settled from its `relocate` handler. The registry
-            // fast-paths if that already fired, else suspends until it
-            // does or the timeout throws `settleTimeout` — replacing
-            // the 100ms placeholder for the Foliate path.
             probe.settleStrategy = { @MainActor timeout in
                 try await DebugReaderRegistry.shared.awaitReaderSettled(
                     for: key, token: token, timeout: timeout
@@ -855,18 +776,8 @@ struct ReaderContainerView: View {
                 settingsStore: settingsStore,
                 ttsService: ttsService
             )
-        case .foliateWeb:
-            // Wraps the live AZW3/MOBI spike. Bug #260: `ttsService` is
-            // threaded so the bottom chrome hides while TTS plays
-            // (it would otherwise stack over the TTS control bar).
-            FoliateContainerView(
-                bookURL: resolvedFileURL,
-                fingerprintKey: book.fingerprintKey,
-                readerToken: readerToken,
-                settingsStore: settingsStore,
-                coordinatorBox: foliateCoordinatorBox,
-                ttsService: ttsService
-            )
+        case .unsupportedKindle:
+            unsupportedKindleView
         }
     }
 
@@ -884,6 +795,20 @@ struct ReaderContainerView: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityIdentifier("fingerprintErrorView")
+    }
+
+    /// Old Kindle entries have no on-device reader; the library can delete them.
+    var unsupportedKindleView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "doc.questionmark")
+                .font(.system(size: 48))
+            Text(ImportError.kindleNeedsShpindexMessage)
+                .font(.title3)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.secondary)
+        .padding(32)
+        .accessibilityIdentifier("unsupportedKindleView")
     }
 
     /// Shown when the book's format string maps to no known `BookFormat`.

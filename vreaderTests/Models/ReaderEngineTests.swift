@@ -24,8 +24,8 @@ struct ReaderEngineTests {
         #expect(ReaderEngine.resolve(format: .epub) == .epubReadium)
     }
 
-    @Test func resolve_azw3_isFoliateWeb() {
-        #expect(ReaderEngine.resolve(format: .azw3) == .foliateWeb)
+    @Test func resolve_azw3_isUnsupportedKindle() {
+        #expect(ReaderEngine.resolve(format: .azw3) == .unsupportedKindle)
     }
 
     @Test func resolve_pdf_isPDFKit() {
@@ -52,7 +52,7 @@ struct ReaderEngineTests {
         #expect(all.contains(.textNative))
         #expect(all.contains(.markdownNative))
         #expect(all.contains(.epubReadium))
-        #expect(all.contains(.foliateWeb))
+        #expect(all.contains(.unsupportedKindle))
         #expect(all.contains(.pdfKit))
     }
 
@@ -62,7 +62,7 @@ struct ReaderEngineTests {
         #expect(ReaderEngine.textNative.rawValue == "textNative")
         #expect(ReaderEngine.markdownNative.rawValue == "markdownNative")
         #expect(ReaderEngine.epubReadium.rawValue == "epubReadium")
-        #expect(ReaderEngine.foliateWeb.rawValue == "foliateWeb")
+        #expect(ReaderEngine.unsupportedKindle.rawValue == "unsupportedKindle")
         #expect(ReaderEngine.pdfKit.rawValue == "pdfKit")
     }
 

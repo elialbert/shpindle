@@ -47,7 +47,7 @@
 //   - PDF and AZW3/MOBI have no openable debug seed (`TestSeeder` only
 //     provides real-file TXT/MD/EPUB fixtures; the `.books` PDF records
 //     are metadata-only and never open — Bug #209). Their `ReaderEngine`
-//     routing (`pdfKit`, `foliateWeb`) is covered by `ReaderEngineTests`.
+//     routing (`pdfKit`, `unsupportedKindle`) is covered by `ReaderEngineTests`.
 //
 // @coordinates-with: ReaderSettingsPanel.swift, ReaderContainerView.swift,
 //   ReaderEngine.swift, VerificationSettingsHelper.swift, TestSeeder.swift

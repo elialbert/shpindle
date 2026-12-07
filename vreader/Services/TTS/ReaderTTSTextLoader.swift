@@ -3,9 +3,9 @@
 //
 // Key decisions:
 // - TXT/MD read as UTF-8, PDF via PDFKit page strings, EPUB via spine items + HTML strip.
-// - AZW3/MOBI is not handled here; the Foliate WebView extracts its own text.
+// - AZW3/MOBI has no reader (task 0033), so no text is loaded for it.
 //
-// @coordinates-with: TTSTextSource.swift, ReaderContainerView+Sheets.swift
+// @coordinates-with: ReaderContainerView+Sheets.swift
 
 import Foundation
 import PDFKit

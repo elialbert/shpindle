@@ -10,10 +10,11 @@
 //   The clamp is unconditional — it does not trust the multiplier.
 // - The clamp ranges are sourced from the EXISTING renderer limits, not
 //   invented here: TXT/MD/EPUB use TypographySettings.fontSizeRange (12...64);
-//   Foliate uses 8...72 (the band FoliateJSEscaper.clampFontSize enforces).
+//   Foliate uses 8...72. The `.foliate` target has no renderer since task 0033
+//   removed the Kindle reader; drop it once the TXT/MD targets settle (0032).
 //
 // @coordinates-with: FontSizeCalibration.swift, ReaderSettingsStore.swift,
-//   EPUBReaderContainerView.swift, FoliateSpikeView.swift
+//   EPUBReaderContainerView.swift
 
 import Foundation
 
@@ -28,12 +29,12 @@ struct FontSizeCalibrator: Sendable {
     /// `TypographySettings.fontSizeRange.upperBound`.
     static let textMaximum: CGFloat = 64
 
-    /// Lower clamp for the Foliate (AZW3/MOBI) renderer. Sourced from the band
-    /// `FoliateJSEscaper.clampFontSize` enforces.
+    /// Lower clamp for the Foliate (AZW3/MOBI) renderer. The band the
+    /// removed Foliate reader accepted.
     static let foliateMinimum: Int = 8
 
-    /// Upper clamp for the Foliate (AZW3/MOBI) renderer. Sourced from the band
-    /// `FoliateJSEscaper.clampFontSize` enforces.
+    /// Upper clamp for the Foliate (AZW3/MOBI) renderer. The band the
+    /// removed Foliate reader accepted.
     static let foliateMaximum: Int = 72
 
     /// The per-target multiplier set this calibrator applies.
@@ -77,10 +78,7 @@ struct FontSizeCalibrator: Sendable {
     /// Map the stored unified font-size value to the integer px value Foliate
     /// consumes.
     ///
-    /// Rounds the calibrated CGFloat and clamps to Foliate's `8...72` band
-    /// BEFORE `FoliateJSEscaper.clampFontSize` ever sees it, so that downstream
-    /// clamp is a verified belt-and-braces no-op rather than a silent value
-    /// change.
+    /// Rounds the calibrated CGFloat and clamps to Foliate's `8...72` band.
     ///
     /// Rounding rule: `.toNearestOrAwayFromZero` (the default behaviour of
     /// `FloatingPoint.rounded()`, stated explicitly here so the contract is

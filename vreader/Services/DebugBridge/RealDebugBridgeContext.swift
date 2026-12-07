@@ -211,12 +211,12 @@ final class RealDebugBridgeContext: DebugBridgeContext {
                     position: position,
                     reason: "Unknown book format."
                 )
+            } catch let DebugPositionResolverError.formatUnsupported(format) {
+                throw DebugBridgeContextError.seekUnsupportedForFormat(
+                    format: format,
+                    position: position
+                )
             }
-            // Note: `DebugPositionResolver.resolve` handles every BookFormat
-            // directly and never throws `formatUnsupported`, so there is no
-            // `catch` arm for it. Feature #54 retired the Native/Unified
-            // reading mode, so there is also no longer a unified-mode seek
-            // guard here — every format takes its native seek path.
         } else {
             resolvedPosition = nil
         }
@@ -225,8 +225,7 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         // up front rather than open at offset 0 and silently drop the seek. The
         // EPUB navigate handler resolves the spine by `href`; a CFI-only seek
         // would no-op. Failing here (before opening) keeps the bug's original
-        // "fail loudly instead of opening at the wrong place" contract. AZW3
-        // takes the Foliate CFI path (which DOES seek), so only EPUB is gated.
+        // "fail loudly instead of opening at the wrong place" contract.
         if case .epubCFI = resolvedPosition, let position {
             throw DebugBridgeContextError.seekUnsupportedForFormat(
                 format: book.format,

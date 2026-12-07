@@ -24,7 +24,6 @@ struct DebugFixture: Equatable {
         case epub
         case txt
         case pdf
-        case azw3
         case md
     }
 }
@@ -41,24 +40,9 @@ enum DebugFixtureCatalog {
         DebugFixture(name: "war-and-peace", format: .txt,  resourceName: "war-and-peace", resourceExtension: "txt"),
         DebugFixture(name: "bloom-sample",  format: .txt,  resourceName: "bloom-sample",  resourceExtension: "txt"),
         DebugFixture(name: "mini-epub3",    format: .epub, resourceName: "mini-epub3",    resourceExtension: "epub"),
-        // Public-domain MOBI ("The Masque of the Red Death", Edgar Allan Poe,
-        // Project Gutenberg ebook 1064). Stored under the .azw3 extension
-        // because vreader's `BookFormat.azw3` collapses MOBI/AZW/AZW3/PRC into
-        // one importer path; Foliate-js sniffs the magic bytes at runtime.
-        // 128 KB compressed. Unblocks Foliate eval device-verification (bug #143).
-        DebugFixture(name: "mini-azw3",     format: .azw3, resourceName: "mini-azw3",     resourceExtension: "azw3"),
-        // Bug #325: a SYNTHETIC public-domain AZW3 (KF8, built via Calibre
-        // ebook-convert from a hand-authored EPUB) whose spine alternates
-        // heading-only "PART ONE"/"PART TWO" DIVIDER sections (shorter than a
-        // viewport) with long content sections — the exact structure that sticks
-        // the Foliate windowed scroller (`#ensureWindow` can't advance `#index`
-        // past a sub-viewport section, so the next content section never mounts).
-        // Requires `--disable-kindle-convert` so it stays native-Foliate (default
-        // convert-on-import would turn it into an EPUB rendered by Readium).
-        DebugFixture(name: "divider-azw3",  format: .azw3, resourceName: "divider-azw3",  resourceExtension: "azw3"),
         // Feature #70 WI-4: a small synthetic Markdown fixture so the `.md`
         // reader path is automatable — needed for feature #70's final
-        // 4-format (TXT/MD/EPUB/AZW3) calibration acceptance pass. The MD
+        // TXT/MD/EPUB calibration acceptance pass. The MD
         // catalog had no entry before this; the `Format.md` case already
         // existed.
         DebugFixture(name: "mini-markdown", format: .md,   resourceName: "mini-markdown", resourceExtension: "md"),

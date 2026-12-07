@@ -3,7 +3,7 @@
 // chosen entirely inside the app (feature #54).
 //
 // Key decisions:
-// - Five engines, one per rendering host. EPUB renders only through Readium
+// - One engine per rendering host, plus the unsupported-Kindle notice. EPUB renders only through Readium
 //   (task 0012 removed the legacy WKWebView EPUB engine).
 // - `resolve(format:)` is a pure, total function over BookFormat.
 // - String-backed RawRepresentable so the value is stable and debuggable;
@@ -25,8 +25,8 @@ enum ReaderEngine: String, Sendable, Hashable, CaseIterable {
     case markdownNative
     /// Readium Swift Toolkit EPUB reader (`EPUBNavigatorViewController`).
     case epubReadium
-    /// Foliate-js based reader (WKWebView + Foliate bundle) — AZW3/MOBI today.
-    case foliateWeb
+    /// No on-device reader: Kindle entries show the "needs Shpindex" notice (task 0033).
+    case unsupportedKindle
     /// PDF reader (PDFKit `PDFView`).
     case pdfKit
 
@@ -38,7 +38,7 @@ enum ReaderEngine: String, Sendable, Hashable, CaseIterable {
         case .txt:  return .textNative
         case .md:   return .markdownNative
         case .epub: return .epubReadium
-        case .azw3: return .foliateWeb
+        case .azw3: return .unsupportedKindle
         case .pdf:  return .pdfKit
         }
     }

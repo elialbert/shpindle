@@ -48,16 +48,12 @@ final class DebugPositionResolverTests: XCTestCase {
         XCTAssertThrowsError(try DebugPositionResolver.resolve("", format: "epub"))
     }
 
-    // MARK: - AZW3 (Foliate CFI)
+    // MARK: - AZW3 (no reader, task 0033)
 
-    func test_resolve_azw3_cfiString_returnsFoliateCFI() throws {
-        let cfi = "epubcfi(/6/12!/4/3)"
-        let pos = try DebugPositionResolver.resolve(cfi, format: "azw3")
-        XCTAssertEqual(pos, .foliateCFI(cfi))
-    }
-
-    func test_resolve_azw3_emptyString_throws() {
-        XCTAssertThrowsError(try DebugPositionResolver.resolve("", format: "azw3"))
+    func test_resolve_azw3_throwsFormatUnsupported() {
+        XCTAssertThrowsError(try DebugPositionResolver.resolve("epubcfi(/6/12!/4/3)", format: "azw3")) {
+            XCTAssertEqual($0 as? DebugPositionResolverError, .formatUnsupported(format: "azw3"))
+        }
     }
 
     // MARK: - PDF (1-based page)
@@ -150,14 +146,6 @@ final class DebugPositionResolverTests: XCTestCase {
         XCTAssertNil(locator?.page)
     }
 
-    func test_locator_foliateCFI_buildsCFILocator() {
-        let fp = makeFingerprint(.azw3)
-        let cfi = "epubcfi(/6/12!/4/3)"
-        let locator = DebugPosition.foliateCFI(cfi).locator(bookFingerprint: fp)
-        XCTAssertEqual(locator?.cfi, cfi)
-        XCTAssertNil(locator?.charOffsetUTF16)
-        XCTAssertNil(locator?.page)
-    }
 }
 
 #endif

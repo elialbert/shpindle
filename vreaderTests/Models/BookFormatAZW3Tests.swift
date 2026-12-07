@@ -1,5 +1,5 @@
 // Purpose: Tests for BookFormat.azw3 — raw value, file extensions, importability,
-// FormatCapabilities, and integration with importableFormats / CaseIterable.
+// reader capabilities, and integration with importableFormats / CaseIterable.
 
 import Testing
 import Foundation
@@ -85,115 +85,21 @@ struct BookFormatAZW3Tests {
         #expect(restored == .azw3)
     }
 
-    // MARK: - FormatCapabilities
+    // MARK: - No reader (task 0033)
 
-    @Test("azw3 supports textSelection")
-    func capabilitiesTextSelection() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.textSelection))
+    @Test("azw3 has no reader capabilities, EPUB-complexity flag included")
+    func noCapabilities() {
+        #expect(BookFormat.azw3.capabilities.isEmpty)
+        #expect(FormatCapabilities.capabilities(for: .azw3, isComplexEPUB: true).isEmpty)
     }
 
-    @Test("azw3 supports highlights")
-    func capabilitiesHighlights() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.highlights))
-    }
-
-    @Test("azw3 supports tts (Foliate-webview TTS wiring shipped — feature #57)")
-    func capabilitiesSupportTTS() {
-        // Feature #57 wired the AZW3/MOBI TTS path (whole-book
-        // plain-text extraction from the Foliate WKWebView →
-        // AVSpeechSynthesizer), so `.tts` is back in
-        // `FormatCapabilities.azw3` — reversing the bug #176 / GH #602
-        // (PR #644) cap-gate. This BookFormatAZW3Tests assertion
-        // exercises the `BookFormat.azw3.capabilities` convenience
-        // property — the path through which production view-models
-        // and host dispatchers resolve capabilities — so a regression
-        // in the convenience wrapper would surface here even if the
-        // underlying FormatCapabilities call returned the right set.
-        // (History: PR #644 removed `.tts`; bug #200 / GH #737 fixed
-        // a stale assertion to match; feature #57 re-adds it.)
-        let caps = BookFormat.azw3.capabilities
-        #expect(caps.contains(.tts))
-    }
-
-    @Test("azw3 supports nativePagination")
-    func capabilitiesNativePagination() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.nativePagination))
-    }
-
-    @Test("azw3 supports toc")
-    func capabilitiesTOC() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.toc))
-    }
-
-    @Test("azw3 supports search")
-    func capabilitiesSearch() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.search))
-    }
-
-    @Test("azw3 supports bookmarks")
-    func capabilitiesBookmarks() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.bookmarks))
-    }
-
-    @Test("azw3 supports annotations")
-    func capabilitiesAnnotations() {
-        let caps = FormatCapabilities.capabilities(for: .azw3)
-        #expect(caps.contains(.annotations))
-    }
-
-    // MARK: - FormatCapabilities Boundary / Negative
-
-    @Test("azw3 capabilities match EPUB simple capabilities")
-    func capabilitiesMatchSimpleEPUB() {
-        // Feature #57: with `.tts` re-added to AZW3 (the bug #176 /
-        // GH #602 cap-gate reversed once the Foliate-webview TTS path
-        // was wired), AZW3's capability set now equals EPUB-simple's
-        // directly — both support `.tts` because both have a wired
-        // TTS path. (Pre-#57 the documented diff was exactly `.tts`,
-        // per bug #200 / GH #737; feature #57 closes that diff.)
-        let azw3Caps = FormatCapabilities.capabilities(for: .azw3)
-        let epubCaps = FormatCapabilities.capabilities(for: .epub, isComplexEPUB: false)
-        #expect(azw3Caps == epubCaps,
-                "azw3 capability set must equal EPUB-simple's set (both include .tts post-#57)")
-        #expect(azw3Caps.contains(.tts),
-                "azw3 includes .tts — feature #57 wired the Foliate-webview TTS path")
-    }
-
-    @Test("isComplexEPUB parameter is ignored for azw3")
-    func isComplexEPUBIgnoredForAZW3() {
-        let normal = FormatCapabilities.capabilities(for: .azw3, isComplexEPUB: false)
-        let complex = FormatCapabilities.capabilities(for: .azw3, isComplexEPUB: true)
-        #expect(normal == complex)
-    }
-
-    @Test("azw3 convenience property matches direct factory call")
-    func conveniencePropertyMatchesFactory() {
-        let convenience = BookFormat.azw3.capabilities
-        let direct = FormatCapabilities.capabilities(for: .azw3)
-        #expect(convenience == direct)
-    }
-
-    // MARK: - Universal capabilities still hold with azw3 added
-
-    @Test("all formats (including azw3) support search")
-    func allFormatsSupportSearch() {
-        for format in BookFormat.allCases {
-            let caps = FormatCapabilities.capabilities(for: format)
-            #expect(caps.contains(.search), "Expected \(format) to support search")
+    @Test("every Kindle extension is recognised, whatever its case")
+    func kindleExtensions() {
+        for ext in ["azw3", "azw", "mobi", "prc", "AZW3", "Mobi"] {
+            #expect(BookFormat.isKindleExtension(ext), "\(ext)")
         }
-    }
-
-    @Test("all formats (including azw3) support bookmarks")
-    func allFormatsSupportBookmarks() {
-        for format in BookFormat.allCases {
-            let caps = FormatCapabilities.capabilities(for: format)
-            #expect(caps.contains(.bookmarks), "Expected \(format) to support bookmarks")
+        for ext in ["epub", "pdf", ""] {
+            #expect(!BookFormat.isKindleExtension(ext), "\(ext)")
         }
     }
 }

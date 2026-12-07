@@ -7,11 +7,7 @@
 // `ReaderMorePopover` then had to honor that gate rather than render
 // every row unconditionally.
 //
-// Feature #57 wired the AZW3/MOBI TTS path and re-added `.tts` to the
-// AZW3 capability set, so AZW3/MOBI now SHOW the `Read aloud` row. PDF
-// remains the format that genuinely lacks `.tts`. These tests pin the
-// gate as a per-capability contract: TTS-capable formats show the row,
-// non-TTS formats (PDF, empty caps) hide it.
+// PDF lacks `.tts`; Kindle entries have no reader (task 0033), so no caps.
 //
 // The gate lives in `ReaderMoreMenuRow.visibleRows(for:)` so the
 // design's row contract stays testable without a SwiftUI render path —
@@ -30,10 +26,7 @@ import Foundation
 struct ReaderMorePopoverTTSGateTests {
 
     @Test func readAloud_absent_whenFormatLacksTTS() {
-        // PDF never had `.tts` (PDFKit has no TTS path) — it must drop
-        // the Read aloud row. (AZW3/MOBI used to be here too, under the
-        // bug #176 cap-gate; feature #57 wired AZW3 TTS and re-added
-        // `.tts`, so AZW3 now moves to the positive test below.)
+        // PDF never had `.tts` (PDFKit has no TTS path).
         let caps = FormatCapabilities.capabilities(for: .pdf)
         let rows = ReaderMoreMenuRow.visibleRows(for: caps)
         #expect(
@@ -43,9 +36,8 @@ struct ReaderMorePopoverTTSGateTests {
     }
 
     @Test func readAloud_present_whenFormatHasTTS() {
-        // TXT, MD, EPUB, and — since feature #57 — AZW3/MOBI advertise
-        // `.tts`, so the row stays.
-        for format in [BookFormat.txt, .md, .epub, .azw3] {
+        // TXT, MD and EPUB advertise `.tts`, so the row stays.
+        for format in [BookFormat.txt, .md, .epub] {
             let caps = FormatCapabilities.capabilities(for: format)
             let rows = ReaderMoreMenuRow.visibleRows(for: caps)
             #expect(
@@ -149,15 +141,6 @@ struct ReaderMorePopoverTTSGateTests {
     @Test func popover_resolvedRows_keepReadAloud_forFormatWithTTS() {
         let epub = FormatCapabilities.capabilities(for: .epub)
         #expect(makePopover(capabilities: epub).resolvedRows.contains(.readAloud))
-    }
-
-    @MainActor
-    @Test func popover_resolvedRows_keepReadAloud_forAZW3() {
-        // Feature #57: AZW3/MOBI regained `.tts`, so the popover must
-        // surface the Read aloud row for it — the user-visible half of
-        // the WI-3 cap-gate reversal.
-        let azw3 = FormatCapabilities.capabilities(for: .azw3)
-        #expect(makePopover(capabilities: azw3).resolvedRows.contains(.readAloud))
     }
 
     @MainActor

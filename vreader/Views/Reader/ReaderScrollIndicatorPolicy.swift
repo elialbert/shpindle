@@ -8,7 +8,7 @@
 //
 // @coordinates-with: TXTTextViewBridge.swift, TXTChunkedReaderBridge.swift,
 //   EPUBWebViewBridge.swift, EPUBContinuousScrollJS.swift,
-//   FoliateViewBridge.swift, ReadiumNavigatorRepresentable.swift,
+//   ReadiumNavigatorRepresentable.swift,
 //   PDFViewBridge.swift
 
 #if canImport(UIKit)

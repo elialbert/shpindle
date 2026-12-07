@@ -58,6 +58,7 @@ final class ShpindexSyncCoordinator {
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var pendingManual = false
     @ObservationIgnored private var consecutiveFailures = 0
+    @ObservationIgnored private var directUploads: [UUID: Task<Void, any Error>] = [:]
 
     convenience init(
         store: PersistenceActor,
@@ -79,6 +80,20 @@ final class ShpindexSyncCoordinator {
     /// Test seam: attaches an uploader built with test doubles.
     func attachUploads(_ uploader: ShpindexBookUploader) {
         uploads = uploader
+    }
+
+    /// Runs an upload that `uploads` does not queue (a Kindle file), so that
+    /// sign-out and a rejected token cancel its request in flight.
+    func runUpload(_ operation: @escaping @MainActor () async throws -> Void) async throws {
+        let id = UUID()
+        let task = Task { try await operation() }
+        directUploads[id] = task
+        defer { directUploads[id] = nil }
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     init(
@@ -207,8 +222,12 @@ final class ShpindexSyncCoordinator {
         pending = false
         editTimer?.cancel()
         cycle?.cancel()
+        // Before the first await: an import finishing its hash during one must not go on to send.
+        let direct = Array(directUploads.values)
+        direct.forEach { $0.cancel() }
         await cycle?.value
         await uploads?.stop()
+        for upload in direct { _ = await upload.result }
 
         do {
             if let token = try tokens.token(for: account.tokenKey) {
@@ -347,6 +366,7 @@ final class ShpindexSyncCoordinator {
         cycle?.cancel()
         editTimer?.cancel()
         uploads?.cancel()
+        directUploads.values.forEach { $0.cancel() }
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
         lastError = Self.reLoginMessage

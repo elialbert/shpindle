@@ -8,7 +8,7 @@ Personal iOS book reader ([elialbert/shpindle](https://github.com/elialbert/shpi
 
 ## Scope
 
-- **Formats:** EPUB (Readium Swift Toolkit 3.9, paged mode), PDF, Kindle (`.mobi`/`.azw3` via libmobi convert-on-import).
+- **Formats:** EPUB (Readium Swift Toolkit 3.9, paged mode), PDF. Kindle files (`.mobi`/`.azw`/`.azw3`) are uploaded to Shpindex, which converts them to EPUB; they need a signed-in Shpindex account.
 - **Reading:** Highlights & notes, ink drawing, TOC, full-text search, on-device TTS.
 - **Sync:** Pairs with [Shpindex](https://github.com/elialbert/shpindex) (self-hosted) for sign-in, position/highlight/ink sync, and book download.
 

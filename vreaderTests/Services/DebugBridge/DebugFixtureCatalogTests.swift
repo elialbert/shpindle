@@ -13,9 +13,9 @@ final class DebugFixtureCatalogTests: XCTestCase {
     func test_all_returnsKnownFixtureNames() {
         let names = DebugFixtureCatalog.all().map { $0.name }
         XCTAssertEqual(Set(names), [
-            "war-and-peace", "bloom-sample", "mini-epub3", "mini-azw3", "mini-markdown",
+            "war-and-peace", "bloom-sample", "mini-epub3", "mini-markdown",
             "multi-chapter-epub", "multi-page-pdf",
-            "mini-epub2", "mini-rtl", "mini-cjk", "mini-cjk-vlong", "divider-azw3",
+            "mini-epub2", "mini-rtl", "mini-cjk", "mini-cjk-vlong",
         ])
     }
 
@@ -52,14 +52,6 @@ final class DebugFixtureCatalogTests: XCTestCase {
         XCTAssertEqual(entry.format, .epub)
         XCTAssertEqual(entry.resourceName, "mini-epub3")
         XCTAssertEqual(entry.resourceExtension, "epub")
-    }
-
-    func test_find_miniAzw3_returnsAZW3Fixture() throws {
-        let entry = try XCTUnwrap(DebugFixtureCatalog.find(name: "mini-azw3"))
-        XCTAssertEqual(entry.name, "mini-azw3")
-        XCTAssertEqual(entry.format, .azw3)
-        XCTAssertEqual(entry.resourceName, "mini-azw3")
-        XCTAssertEqual(entry.resourceExtension, "azw3")
     }
 
     func test_find_byName_returnsMatchingFixture() throws {

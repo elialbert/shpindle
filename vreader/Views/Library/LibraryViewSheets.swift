@@ -122,6 +122,11 @@ private struct LibraryAlerts: ViewModifier {
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
+            .alert("Shpindex", isPresented: hasNotice) {
+                Button("OK") { viewModel.clearNotice() }
+            } message: {
+                Text(viewModel.noticeMessage ?? "")
+            }
             .alert(
                 "Delete Book",
                 isPresented: .init(
@@ -142,6 +147,10 @@ private struct LibraryAlerts: ViewModifier {
                     Text("Are you sure you want to delete \"\(book.title)\"? This cannot be undone.")
                 }
             }
+    }
+
+    private var hasNotice: Binding<Bool> {
+        Binding(get: { viewModel.noticeMessage != nil }, set: { if !$0 { viewModel.clearNotice() } })
     }
 
     private var hasError: Binding<Bool> {

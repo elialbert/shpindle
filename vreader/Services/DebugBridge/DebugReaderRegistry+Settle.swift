@@ -16,8 +16,7 @@
 // the registry's `unregister(_:)` / `reset()`.
 //
 // @coordinates-with DebugReaderRegistry.swift, DebugReaderProbeAdapter.swift,
-//   EPUBWebViewBridgeCoordinator.swift, FoliateViewCoordinator.swift,
-//   FoliateSpikeView.swift, ReaderContainerView.swift
+//   EPUBWebViewBridgeCoordinator.swift, ReaderContainerView.swift
 // DEBUG-only.
 
 #if DEBUG

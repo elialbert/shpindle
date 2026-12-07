@@ -2,13 +2,13 @@
 Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpindex.
 
 ## Product scope (do not add features outside it)
-- Formats: EPUB (Readium), PDF, Kindle via libmobi convert-on-import.
+- Formats: EPUB (Readium), PDF. Kindle files are converted by Shpindex (upload on import).
 - Reading, highlights + notes, ink, TOC, search, on-device TTS.
 - Shpindex: sign-in, position/highlight/ink sync, book download.
 
 ## Layout
 - vreader/App, Models (SwiftData, current schema in Models/Migration),
-  Services/{Readium,Ink,Shpindex,Search,Import,Kindle}, Views/.
+  Services/{Readium,Ink,Shpindex,Search,Import,ShpindexUpload}, Views/.
 - vreaderTests (Swift Testing), vreaderUITests (XCUITest).
 - project.yml is the source of truth: run `xcodegen` after editing it.
 

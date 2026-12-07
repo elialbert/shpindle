@@ -110,8 +110,6 @@ struct VReaderApp: App {
                     || config.seedMDTOC
                     || config.seedMDMultiPage
                     || config.seedEPUBFixture
-                    || config.seedAZW3Fixture
-                    || config.seedDividerAZW3
                     || config.seedMultiChapterEPUB
                     || config.seedKeepExisting
                 modelConfig = needsDiskBackedStore
@@ -186,21 +184,6 @@ struct VReaderApp: App {
             }
 
             #if DEBUG
-            // Feature #42 Phase 2 (DEBUG): force convert-on-import ON for a
-            // verification run regardless of any persisted override. Since the G2
-            // flip (2026-06-02) the flag is default-ON, so this is now mainly a
-            // way to override a persisted OFF; it only applies to a launch that
-            // explicitly passes --enable-kindle-convert.
-            if config.enableKindleConvert {
-                FeatureFlags.shared.setOverride(true, for: .kindleConvertOnImport)
-            }
-            // Bug #325 verification: force convert-on-import OFF so a seeded AZW3
-            // stays native-Foliate (the windowed scroller under test) instead of
-            // converting to an EPUB rendered by Readium.
-            if config.disableKindleConvert {
-                FeatureFlags.shared.setOverride(false, for: .kindleConvertOnImport)
-            }
-
             // Seed test data before creating the ViewModel to avoid race with LibraryView.loadBooks().
             // Uses Task.detached + semaphore to block init until seeding completes.
             // Bounded timeout prevents indefinite hang if seeding fails.
@@ -256,10 +239,6 @@ struct VReaderApp: App {
                         await TestSeeder.seedMDMultiPage(persistence: persistence)
                     } else if seedConfig.seedEPUBFixture {
                         await TestSeeder.seedMiniEPUB(persistence: persistence)
-                    } else if seedConfig.seedAZW3Fixture {
-                        await TestSeeder.seedMiniAZW3(persistence: persistence)
-                    } else if seedConfig.seedDividerAZW3 {
-                        await TestSeeder.seedDividerAZW3(persistence: persistence)
                     } else if seedConfig.seedMultiChapterEPUB {
                         await TestSeeder.seedMultiChapterEPUB(persistence: persistence)
                     } else if seedConfig.seedTwoBooks {
@@ -299,22 +278,28 @@ struct VReaderApp: App {
                 sandboxBooksDirectory: booksDir
             )
 
+            let libraryViewModel = LibraryViewModel(
+                persistence: persistence,
+                importer: importer,
+                preferenceStore: UserDefaultsPreferenceStore()
+            )
+            let shpindex = ShpindexSyncCoordinator(store: persistence)
+            libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
             self.contentView = ContentView(
-                viewModel: LibraryViewModel(
-                    persistence: persistence,
-                    importer: importer,
-                    preferenceStore: UserDefaultsPreferenceStore()
-                ),
+                viewModel: libraryViewModel,
                 syncMonitor: syncMonitor
             )
             self.persistenceActor = persistence
-            _shpindexSync = State(initialValue: ShpindexSyncCoordinator(store: persistence))
+            _shpindexSync = State(initialValue: shpindex)
             self.bookImporterRef = importer
             // Feature #59 WI-2: route incoming file:// URLs from iOS Share
             // Sheet / "Open in vreader" to the just-constructed importer.
             // The unknown-extension reporter is a no-op for now — a future
             // iteration can wire a toast or alert presenter here.
-            self.fileURLRouter = FileURLImportRouter(bookImporter: importer)
+            self.fileURLRouter = FileURLImportRouter(
+                bookImporter: importer,
+                importKindle: { await libraryViewModel.importFiles([$0]) }
+            )
 
             // Feature #47: construct the policy + lazy-download
             // coordinator alongside the persistence actor so reattach
@@ -522,16 +507,6 @@ struct TestLaunchConfig: Sendable {
     /// real-file seed. Implies a disk-backed store (EPUB import + selective
     /// extraction touch the filesystem).
     let seedEPUBFixture: Bool
-    /// `--seed-azw3-fixture` — seed the bundled `mini-azw3.azw3` as a
-    /// single real, openable AZW3 book. Bug #233 / GH #964: the XCUITest
-    /// `launchApp(seed:)` helper had no way to open a Foliate-rendered
-    /// (AZW3/MOBI) book, which blocked CU-free verification of feature #57
-    /// (AZW3/MOBI TTS). Mirrors `seedEPUBFixture` — implies a disk-backed
-    /// store (AZW3 import touches the filesystem).
-    let seedAZW3Fixture: Bool
-    /// `--seed-divider-azw3` (DEBUG, Bug #325): seed the synthetic
-    /// divider-structured AZW3 native-to-Foliate for the windowed-scroll repro.
-    let seedDividerAZW3: Bool
     /// `--seed-multi-chapter-epub` (Bug #1561 / Feature #85): seed the bundled
     /// `multi-chapter-epub.epub` (4 viewport-tall chapters) as a real, openable
     /// EPUB so an XCUITest can drive a REAL cross-chapter scroll in the legacy #71
@@ -575,16 +550,6 @@ struct TestLaunchConfig: Sendable {
     /// without a real audio session (which fails to activate under
     /// XCUITest headless mode on iPhone 17 Pro Simulator).
     let ttsTestMode: Bool
-    /// `--enable-kindle-convert` (feature #42 Phase 2 WI-5, DEBUG): force
-    /// `FeatureFlags.kindleConvertOnImport` ON so a verification run can import a
-    /// Kindle file and confirm it converts to a first-class EPUB. The flag is
-    /// otherwise default-OFF (ships dark until the human-gated flip).
-    let enableKindleConvert: Bool
-    /// `--disable-kindle-convert` (DEBUG, Bug #325): force
-    /// `FeatureFlags.kindleConvertOnImport` OFF so a seeded AZW3 stays
-    /// native-Foliate for the windowed-scroll repro.
-    let disableKindleConvert: Bool
-
     /// Parses launch arguments into a typed config.
     /// Unknown flags are silently ignored.
     static func parse(_ arguments: [String]) -> TestLaunchConfig {
@@ -632,8 +597,6 @@ struct TestLaunchConfig: Sendable {
             seedMDMultiPage: args.contains("--seed-md-multi-page"),
             seedTwoBooks: args.contains("--seed-two-books"),
             seedEPUBFixture: args.contains("--seed-epub-fixture"),
-            seedAZW3Fixture: args.contains("--seed-azw3-fixture"),
-            seedDividerAZW3: args.contains("--seed-divider-azw3"),
             seedMultiChapterEPUB: args.contains("--seed-multi-chapter-epub"),
             seedReplacementRule: args.contains("--seed-replacement-rule"),
             seedCorruptDB: args.contains("--seed-corrupt-db"),
@@ -644,9 +607,7 @@ struct TestLaunchConfig: Sendable {
             dynamicTypeOverride: dynamicType,
             enableSync: args.contains("--enable-sync"),
             reduceMotion: args.contains("--reduce-motion"),
-            ttsTestMode: args.contains("--tts-test-mode"),
-            enableKindleConvert: args.contains("--enable-kindle-convert"),
-            disableKindleConvert: args.contains("--disable-kindle-convert")
+            ttsTestMode: args.contains("--tts-test-mode")
         )
     }
 
@@ -661,8 +622,6 @@ struct TestLaunchConfig: Sendable {
         seedMDMultiPage: false,
         seedTwoBooks: false,
         seedEPUBFixture: false,
-        seedAZW3Fixture: false,
-        seedDividerAZW3: false,
         seedMultiChapterEPUB: false,
         seedReplacementRule: false,
         seedCorruptDB: false,
@@ -673,9 +632,7 @@ struct TestLaunchConfig: Sendable {
         dynamicTypeOverride: nil,
         enableSync: false,
         reduceMotion: false,
-        ttsTestMode: false,
-        enableKindleConvert: false,
-        disableKindleConvert: false
+        ttsTestMode: false
     )
 }
 

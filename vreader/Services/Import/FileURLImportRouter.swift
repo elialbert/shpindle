@@ -24,14 +24,17 @@ import OSLog
 @MainActor
 final class FileURLImportRouter {
     private let bookImporter: any BookImporting
+    private let importKindle: ((URL) async -> Void)?
     private let reportUnknownExtension: (String) -> Void
     private let logger = Logger(subsystem: "com.vreader.app", category: "FileURLImportRouter")
 
     init(
         bookImporter: any BookImporting,
+        importKindle: ((URL) async -> Void)? = nil,
         reportUnknownExtension: @escaping (String) -> Void = { _ in }
     ) {
         self.bookImporter = bookImporter
+        self.importKindle = importKindle
         self.reportUnknownExtension = reportUnknownExtension
     }
 
@@ -55,6 +58,13 @@ final class FileURLImportRouter {
         guard BookFormat.isSupportedExtension(pathExtension) else {
             logger.info("Unsupported extension '\(pathExtension, privacy: .public)' for incoming file URL; reporting to user")
             reportUnknownExtension(pathExtension)
+            return true
+        }
+
+        // Kindle files go to the library's import, which uploads or refuses them
+        // and tells the user which happened.
+        if let importKindle, BookFormat.isKindleExtension(pathExtension) {
+            Task { @MainActor in await importKindle(url) }
             return true
         }
 
