@@ -1,6 +1,6 @@
 // Purpose: Compact floating draw toolbar shown while ink draw mode is active
-// (task 0023 §1 & §3): 6 highlight color swatches, Undo, Eraser toggle, and Done.
-// Keeps the reading page unobstructed while drawing.
+// (task 0023 §1 & §3): 6 highlight color swatches, Undo, Eraser toggle, a
+// top/bottom move button (task 0042: the toolbar floats over the page), and Done.
 //
 // @coordinates-with: InkModels.swift, InkDrawingSession.swift,
 //   InkOverlayView.swift, ReadiumEPUBHost+Ink.swift
@@ -9,15 +9,20 @@ import SwiftUI
 
 /// Compact floating pill toolbar for translucent highlighter ink drawing.
 struct InkDrawToolbarView: View {
+    /// UserDefaults key remembering which screen edge the toolbar sits on.
+    nonisolated static let atTopDefaultsKey = "inkDrawToolbarAtTop"
+
     let theme: ReaderThemeV2
     let selectedColor: InkHighlightColor
     let tool: InkTool
     let canUndo: Bool
+    let isAtTop: Bool
     var unanchoredCount: Int = 0
     var onShowUnanchored: (() -> Void)? = nil
     let onSelectColor: (InkHighlightColor) -> Void
     let onUndo: () -> Void
     let onToggleEraser: () -> Void
+    let onTogglePosition: () -> Void
     let onDone: () -> Void
 
     nonisolated static func unanchoredBannerLabel(count: Int) -> String? {
@@ -64,15 +69,16 @@ struct InkDrawToolbarView: View {
     }
 
     private var mainToolbarPill: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             colorSwatches
             divider
             undoButton
             eraserButton
+            positionButton
             divider
             doneButton
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(toolbarBackground)
         .clipShape(Capsule())
@@ -90,7 +96,7 @@ struct InkDrawToolbarView: View {
     }
 
     private var colorSwatches: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(InkHighlightColor.allCases, id: \.self) { color in
                 let isSelected = (tool == .highlighter && selectedColor == color)
                 Button {
@@ -151,6 +157,18 @@ struct InkDrawToolbarView: View {
         .accessibilityLabel(active ? "Disable eraser" : "Enable eraser")
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("inkEraserButton")
+    }
+
+    private var positionButton: some View {
+        Button(action: onTogglePosition) {
+            Image(systemName: isAtTop ? "arrow.down.to.line" : "arrow.up.to.line")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color(theme.inkColor))
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(isAtTop ? "Move toolbar to bottom" : "Move toolbar to top")
+        .accessibilityIdentifier("inkToolbarPositionButton")
     }
 
     private var doneButton: some View {

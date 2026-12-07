@@ -95,6 +95,7 @@ extension ReadiumEPUBHost {
                 selectedColor: session.selectedColor,
                 tool: session.tool,
                 canUndo: session.canUndo,
+                isAtTop: isInkToolbarAtTop,
                 unanchoredCount: visible.unanchoredOwn.count,
                 onShowUnanchored: { showUnanchoredInkSheet = true },
                 onSelectColor: { session.selectColor($0) },
@@ -108,14 +109,15 @@ extension ReadiumEPUBHost {
                     }
                 },
                 onToggleEraser: { session.toggleEraser() },
+                onTogglePosition: { isInkToolbarAtTop.toggle() },
                 onDone: {
                     showUnanchoredInkSheet = false
                     session.endDrawModeSession()
                     onExitDrawMode?()
                 }
             )
-            .padding(.bottom, 16)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .padding(isInkToolbarAtTop ? .top : .bottom, 16)
+            .transition(.move(edge: isInkToolbarAtTop ? .top : .bottom).combined(with: .opacity))
         }
     }
 

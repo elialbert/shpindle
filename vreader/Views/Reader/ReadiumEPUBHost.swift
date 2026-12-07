@@ -166,6 +166,7 @@ struct ReadiumEPUBHost: View {
     /// inside the navigator view (it holds the rendered pagination maps).
     @State var inkLayer = InkPageLayerModel()
     @State var showUnanchoredInkSheet = false
+    @AppStorage(InkDrawToolbarView.atTopDefaultsKey) var isInkToolbarAtTop = false
 
     var body: some View {
         // WI-7: compose the decorative background BEHIND the navigator, mirroring
@@ -176,11 +177,12 @@ struct ReadiumEPUBHost: View {
         // 300-line budget.
         // Task 0042: the chrome and draw toolbar are drawn over the page.
         readerContent.overlay(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                bottomChromeOverlay
-                    .readerChromeVisible(isBottomChromeVisible)
-                inkDrawToolbarOverlay
-            }
+            bottomChromeOverlay
+                .readerChromeVisible(isBottomChromeVisible)
+        }
+        // The user can move the toolbar to reach the lines it covers.
+        .overlay(alignment: isInkToolbarAtTop ? .top : .bottom) {
+            inkDrawToolbarOverlay
         }
         // WI-8 highlight observers, incl. the selection card overlay. Task 0010:
         // attached HERE so the card draws ABOVE the bottom chrome; attached to

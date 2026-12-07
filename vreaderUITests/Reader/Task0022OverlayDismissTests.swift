@@ -108,6 +108,66 @@ final class Task0022OverlayDismissTests: XCTestCase {
         add(attachment)
     }
 
+    func testDrawToolbarMovesBetweenEdgesWithoutMovingText() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        var app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
+        var move = enterDrawMode(app)
+        let webView = app.webViews.firstMatch
+        let text = webView.staticTexts.firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 15))
+        XCTAssertTrue(webView.waitForSettledReaderFrame())
+        let viewport = webView.frame
+        let textFrame = text.frame
+        let middle = app.frame.midY
+        XCTAssertGreaterThan(move.frame.minY, middle, "Toolbar starts at the bottom")
+        assertDrawToolbarFitsScreen(app)
+
+        move.tap()
+        XCTAssertTrue(move.waitForHittable(timeout: 5))
+        XCTAssertLessThan(move.frame.maxY, middle, "Toolbar moved to the top")
+        XCTAssertEqual(webView.frame, viewport)
+        XCTAssertEqual(text.frame, textFrame)
+        attachScreenshot(named: "draw-toolbar-top")
+
+        // The choice survives a relaunch.
+        app.terminate()
+        app = launchApp(seed: .multiChapterEPUB)
+        move = enterDrawMode(app)
+        XCTAssertLessThan(move.frame.maxY, middle, "Top position is remembered")
+
+        move.tap()
+        XCTAssertTrue(move.waitForHittable(timeout: 5))
+        XCTAssertGreaterThan(move.frame.minY, middle, "Toolbar moved back to the bottom")
+        attachScreenshot(named: "draw-toolbar-bottom")
+    }
+
+    /// Opens the first book and starts draw mode; returns the move button.
+    private func enterDrawMode(_ app: XCUIApplication) -> XCUIElement {
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+        ).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 20))
+        card.tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 45))
+        let draw = app.buttons["readerDrawButton"]
+        XCTAssertTrue(draw.waitForHittable(timeout: 10))
+        draw.tap()
+        let move = app.buttons["inkToolbarPositionButton"]
+        XCTAssertTrue(move.waitForHittable(timeout: 10))
+        return move
+    }
+
+    private func assertDrawToolbarFitsScreen(_ app: XCUIApplication) {
+        for id in ["inkColorSwatch_", "inkDoneButton"] {
+            let button = app.buttons.matching(
+                NSPredicate(format: "identifier BEGINSWITH %@", id)
+            ).firstMatch
+            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(app.frame.contains(button.frame))
+        }
+    }
+
     func testPageGesturesWhileChromeIsVisible() {
         continueAfterFailure = false
         let app = launchApp(
