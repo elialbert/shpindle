@@ -6,7 +6,7 @@ import Testing
 @testable import vreader
 
 @MainActor
-@Suite("ReadingDashboardViewModel")
+@Suite("ReadingDashboardViewModel", .tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan"))
 struct ReadingDashboardViewModelTests {
 
     // MARK: - Test doubles

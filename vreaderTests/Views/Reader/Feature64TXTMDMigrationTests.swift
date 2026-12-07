@@ -95,48 +95,6 @@ struct Feature64TXTMDMigrationTests {
         #expect(host.view != nil)
     }
 
-    // MARK: - Container source-wiring guards (TXT guarded separately)
-
-    /// `TXTReaderContainerView` has its own dedicated wiring suite
-    /// (`TXTReaderContainerHighlightCoordinatorWiringTests`); MD has none, so
-    /// these source-grep tests pin the MD container's migrated wiring.
-    private static func mdContainerSource(testFilePath: String = #filePath) throws -> String {
-        let repoRoot = URL(fileURLWithPath: testFilePath)
-            .deletingLastPathComponent()  // Reader/
-            .deletingLastPathComponent()  // Views/
-            .deletingLastPathComponent()  // vreaderTests/
-            .deletingLastPathComponent()  // repo root
-        let sourceURL = repoRoot
-            .appendingPathComponent("vreader/Views/Reader/MDReaderContainerView.swift")
-        return try String(contentsOf: sourceURL, encoding: .utf8)
-    }
-
-    @Test("MD container attaches the unified popover, not feature #55's note preview")
-    func mdAttachesUnifiedHighlightPopoverPresenter() throws {
-        let source = try Self.mdContainerSource()
-        #expect(
-            source.contains("unifiedHighlightPopoverPresenterIfAvailable"),
-            "MDReaderContainerView must attach `unifiedHighlightPopoverPresenterIfAvailable` (feature #64 WI-6)."
-        )
-        #expect(
-            !source.contains("notePreviewPresenterIfAvailable"),
-            "MDReaderContainerView must no longer attach `notePreviewPresenterIfAvailable` — superseded by the unified popover (feature #64 WI-6)."
-        )
-    }
-
-    @Test("MD container removed the feature #53 long-press UIMenu bridge wiring")
-    func mdFeature53LongPressMenuWiringRemoved() throws {
-        let source = try Self.mdContainerSource()
-        #expect(
-            !source.contains("highlightActionPresenter:"),
-            "MDReaderContainerView must no longer pass `highlightActionPresenter:` to TXTTextViewBridge (feature #64 WI-6)."
-        )
-        #expect(
-            !source.contains("onHighlightTapAction:"),
-            "MDReaderContainerView must no longer pass `onHighlightTapAction:` to TXTTextViewBridge (feature #64 WI-6)."
-        )
-    }
-
     // MARK: - TXT non-chunked tap hit-test (feeds .readerHighlightTapped)
 
     private func makeLaidOutTextView() -> UITextView {

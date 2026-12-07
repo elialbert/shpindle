@@ -594,7 +594,7 @@ private extension WKWebView {
 
 // Bug #336: the document-language injection that makes `hyphens: auto` engage on
 // the legacy stitched host document (whose <html> has no lang of its own).
-@Suite("EPUBWebViewBridge - langInjectionJS (bug #336)")
+@Suite("EPUBWebViewBridge - langInjectionJS (bug #336)", .tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan"))
 @MainActor  // langInjectionJS is main-actor isolated; off-main calls trap on Xcode 27
 struct EPUBWebViewBridgeLangJSTests {
 

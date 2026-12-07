@@ -21,7 +21,7 @@ import Foundation
 @testable import vreader
 
 @MainActor
-@Suite("DebugReaderRegistry settle core — bug #141")
+@Suite("DebugReaderRegistry settle core — bug #141", .tags(.debugBridge), .disabled(if: isFastTestPlan, "Excluded from Fast test plan (DebugBridge)"))
 struct DebugReaderRegistrySettleCoreTests {
 
     /// Each test gets its OWN isolated registry instance — not the

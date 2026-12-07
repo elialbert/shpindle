@@ -81,7 +81,8 @@ struct SearchWiringTests {
         #expect(viewModel.results.isEmpty)
     }
 
-    @Test func backgroundIndexingCoordinatorIndexesBook() async throws {
+    @Test(.tags(.quarantined), .disabled(if: isFastTestPlan, "Quarantined from Fast test plan (background-priority poll flake)"))
+    func backgroundIndexingCoordinatorIndexesBook() async throws {
         let store = try SearchIndexStore()
         let service = SearchService(store: store)
         let coordinator = BackgroundIndexingCoordinator(searchService: service)

@@ -17,7 +17,7 @@ import Foundation
 @testable import vreader
 
 @MainActor
-@Suite("DebugReaderRegistry.awaitReader — feature #49 WI-7a")
+@Suite("DebugReaderRegistry.awaitReader — feature #49 WI-7a", .tags(.debugBridge), .disabled(if: isFastTestPlan, "Excluded from Fast test plan (DebugBridge)"))
 struct DebugReaderRegistryAwaitReaderTests {
 
     /// Test-only fake probe satisfying the protocol.
