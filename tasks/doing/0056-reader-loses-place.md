@@ -1,9 +1,9 @@
 ---
 id: 0056
 title: Reader loses place (stale position after restore; rotation to page 1)
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0051 (ReaderRender harness, merged)
-branch:
+branch: task/0056-reader-loses-place
 ---
 
 # 0056: reader loses your place (stale position after restore; rotation to page 1)
