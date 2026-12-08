@@ -75,18 +75,9 @@ struct ReaderContainerView: View {
     @State var showShareSheet = false
     @State private var showDictionary = false
     @State private var dictionaryWord: String = ""
-    private static var initialChromeVisible: Bool {
-        #if DEBUG
-        // UI tests of the HUD's own controls start with it shown.
-        ProcessInfo.processInfo.arguments.contains("--reader-chrome-visible")
-        #else
-        false
-        #endif
-    }
-
     /// Controls whether the navigation bar chrome is visible. Books open with it
     /// hidden (task 0045); tap content to toggle.
-    @State private var isChromeVisible = ReaderContainerView.initialChromeVisible
+    @State private var isChromeVisible = false
     /// Task 0023: whether translucent highlighter ink draw mode is active.
     @State private var isDrawModeActive = false
     /// Computed TOC entries for the current book (format-specific).

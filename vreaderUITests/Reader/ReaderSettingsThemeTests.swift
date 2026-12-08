@@ -1,7 +1,7 @@
 // WI-UI-7: Reader Settings Panel — Theme Picker
 //
 // Tests verify the theme picker section within the settings panel:
-// three theme circles (light, sepia, dark), their touch targets,
+// theme circles (Paper, Sepia, Dark), their touch targets,
 // selection state, and accessibility labels.
 
 import XCTest
@@ -12,7 +12,7 @@ final class ReaderSettingsThemeTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture, resetPreferences: true)
     }
 
     override func tearDownWithError() throws {
@@ -23,6 +23,7 @@ final class ReaderSettingsThemeTests: XCTestCase {
 
     private func navigateToFirstBookAndOpenSettings() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
 
         // Wait for reader chrome to fully load before interacting
         let backButton = app.buttons[AccessibilityID.readerBackButton]
@@ -42,9 +43,9 @@ final class ReaderSettingsThemeTests: XCTestCase {
         navigateToFirstBookAndOpenSettings()
 
         // ReaderSettingsPanel renders three theme circles with accessibility labels
-        let lightTheme = app.buttons["light theme"]
-        let sepiaTheme = app.buttons["sepia theme"]
-        let darkTheme = app.buttons["dark theme"]
+        let lightTheme = app.buttons["Paper theme"]
+        let sepiaTheme = app.buttons["Sepia theme"]
+        let darkTheme = app.buttons["Dark theme"]
 
         XCTAssertTrue(lightTheme.waitForExistence(timeout: 3), "Light theme circle should exist")
         XCTAssertTrue(sepiaTheme.waitForExistence(timeout: 3), "Sepia theme circle should exist")
@@ -56,7 +57,7 @@ final class ReaderSettingsThemeTests: XCTestCase {
     func testThemeCircleTouchTargets() {
         navigateToFirstBookAndOpenSettings()
 
-        let themeButtons = ["light theme", "sepia theme", "dark theme"]
+        let themeButtons = ["Paper theme", "Sepia theme", "Dark theme"]
         for label in themeButtons {
             let button = app.buttons[label]
             XCTAssertTrue(button.waitForExistence(timeout: 3), "\(label) button should exist")
@@ -78,7 +79,7 @@ final class ReaderSettingsThemeTests: XCTestCase {
     func testThemeCircleSelection() {
         navigateToFirstBookAndOpenSettings()
 
-        let themes = ["light theme", "sepia theme", "dark theme"]
+        let themes = ["Paper theme", "Sepia theme", "Dark theme"]
         for theme in themes {
             let button = app.buttons[theme]
             XCTAssertTrue(button.waitForExistence(timeout: 3), "\(theme) button should exist")
@@ -105,15 +106,15 @@ final class ReaderSettingsThemeTests: XCTestCase {
 
         // Verify buttons are findable by their accessibility labels
         XCTAssertTrue(
-            app.buttons["light theme"].waitForExistence(timeout: 3),
-            "Should find button with label 'light theme'"
+            app.buttons["Paper theme"].waitForExistence(timeout: 3),
+            "Should find button with label 'Paper theme'"
         )
         XCTAssertTrue(
-            app.buttons["sepia theme"].waitForExistence(timeout: 3),
+            app.buttons["Sepia theme"].waitForExistence(timeout: 3),
             "Should find button with label 'sepia theme'"
         )
         XCTAssertTrue(
-            app.buttons["dark theme"].waitForExistence(timeout: 3),
+            app.buttons["Dark theme"].waitForExistence(timeout: 3),
             "Should find button with label 'dark theme'"
         )
     }

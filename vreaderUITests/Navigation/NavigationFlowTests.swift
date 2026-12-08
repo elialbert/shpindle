@@ -12,7 +12,7 @@ final class NavigationFlowTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture)
     }
 
     override func tearDownWithError() throws {
@@ -25,8 +25,7 @@ final class NavigationFlowTests: XCTestCase {
     @discardableResult
     private func navigateToFirstBook() -> Bool {
         tapFirstBook(in: app)
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-        return backButton.waitForExistence(timeout: 5)
+        return showReaderHUD(in: app)
     }
 
     /// Navigate back to library from reader.
@@ -35,38 +34,6 @@ final class NavigationFlowTests: XCTestCase {
         if backButton.waitForExistence(timeout: 3) {
             backButton.tap()
         }
-    }
-
-    /// Relaunches with the `.epubFixture` seed and opens the seeded book
-    /// into the reader. Feature #62: the annotations sheets open from the
-    /// reader bottom chrome, which only renders once a book's content
-    /// loads — the class-default `.books` seed's fixtures are
-    /// metadata-only (no backing file, "The file could not be found",
-    /// Bug #209 / #214), so the reader never finishes loading and the
-    /// chrome's Notes button never becomes hittable. The card tap is
-    /// retried for the library `LazyVGrid` initial-layout race.
-    @discardableResult
-    private func openSeededReaderBook() -> Bool {
-        app.terminate()
-        app = launchApp(seed: .epubFixture)
-
-        let card = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
-        ).firstMatch
-        let row = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
-        ).firstMatch
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-
-        for _ in 0..<3 {
-            if card.waitForExistence(timeout: 15) {
-                if card.waitForHittable(timeout: 8) || card.exists { card.tap() }
-            } else if row.waitForExistence(timeout: 3) {
-                if row.waitForHittable(timeout: 8) || row.exists { row.tap() }
-            }
-            if backButton.waitForExistence(timeout: 20) { return true }
-        }
-        return false
     }
 
     /// Reveals the auto-hidden reader chrome (a content tap toggles it
@@ -117,9 +84,9 @@ final class NavigationFlowTests: XCTestCase {
         XCTAssertTrue(settingsPanel.waitForExistence(timeout: 5),
                       "Reader settings panel should appear")
 
-        let settingsTitle = app.staticTexts["Reading Settings"]
+        let settingsTitle = app.staticTexts["Display"]
         XCTAssertTrue(settingsTitle.waitForExistence(timeout: 3),
-                      "Settings panel should show 'Reading Settings' title")
+                      "Settings panel should show 'Display' title")
 
         // Dismiss by swiping down
         settingsPanel.swipeDown()
@@ -134,7 +101,7 @@ final class NavigationFlowTests: XCTestCase {
 
     /// Reader -> tap annotations -> verify panel -> switch tab -> dismiss -> verify reader.
     func testReaderAnnotationsRoundTrip() throws {
-        XCTAssertTrue(openSeededReaderBook(), "Should navigate to reader")
+        XCTAssertTrue(navigateToFirstBook(), "Should navigate to reader")
 
         // Feature #62: the Notes bottom-chrome button opens `HighlightsSheet`.
         let annotationsButton = chromeButton(AccessibilityID.readerAnnotationsButton)
@@ -166,10 +133,8 @@ final class NavigationFlowTests: XCTestCase {
 
     /// Library -> book -> settings -> dismiss -> annotations -> dismiss -> back -> library.
     func testFullNavigationRoundTrip() throws {
-        // Step 1: Library -> Reader (`.epubFixture` — the annotations
-        // sheet in Step 4 needs a real, openable book; see
-        // `openSeededReaderBook`).
-        XCTAssertTrue(openSeededReaderBook(), "Should navigate to reader")
+        // Step 1: Library -> Reader
+        XCTAssertTrue(navigateToFirstBook(), "Should navigate to reader")
 
         // Step 2: Reader -> Settings sheet
         let settingsButton = chromeButton(AccessibilityID.readerSettingsButton)
@@ -207,21 +172,11 @@ final class NavigationFlowTests: XCTestCase {
 
     // MARK: - Rapid Back Navigation
 
-    /// Tap book then immediately tap back — tests resilience to rapid navigation.
+    /// Tap book, show the HUD as soon as there is a page, and go straight back.
     func testRapidBackNavigation() throws {
         tapFirstBook(in: app)
-
-        // Immediately try to tap back (before reader fully loads)
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-        if backButton.waitForExistence(timeout: 2) {
-            backButton.tap()
-        } else {
-            // If back button hasn't appeared yet, try the navigation bar back
-            let navBackButton = app.navigationBars.buttons.firstMatch
-            if navBackButton.waitForExistence(timeout: 2) {
-                navBackButton.tap()
-            }
-        }
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
+        app.buttons[AccessibilityID.readerBackButton].tap()
 
         // After rapid back-navigation, the library should return.
         // Wait long enough for any transition to settle.
@@ -236,7 +191,7 @@ final class NavigationFlowTests: XCTestCase {
     func testReduceMotionTransitions() throws {
         // Relaunch with reduce motion flag
         app.terminate()
-        app = launchApp(seed: .books, reduceMotion: true)
+        app = launchApp(seed: .epubFixture, reduceMotion: true)
 
         // Full round trip with reduce motion
         XCTAssertTrue(navigateToFirstBook(), "Should navigate to reader with reduce motion")

@@ -2,7 +2,7 @@
 // Provides settle + snapshot integration for verification tests in feature #45.
 //
 // Key decisions:
-// - All simctl calls use posix_spawn (available on all Darwin platforms) rather
+// - All simctl calls target this runner's own simulator and use posix_spawn (available on all Darwin platforms) rather
 //   than Foundation.Process (macOS-only) so the helper compiles for iOS SDK.
 // - settleApp polls the app container for the sentinel file written by
 //   RealDebugBridgeContext+Settle.swift rather than sleeping.
@@ -17,7 +17,7 @@ import Darwin
 
 /// Wraps vreader-debug:// URL commands for UITest verification flows.
 /// Every method is a fire-and-observe call: the command is dispatched via
-/// `xcrun simctl openurl booted`, then the caller waits on an observable
+/// `xcrun simctl openurl <this simulator>`, then the caller waits on an observable
 /// side effect (sentinel file or UI state change).
 struct VerificationDebugBridgeHelper {
     let app: XCUIApplication
@@ -295,15 +295,20 @@ struct VerificationDebugBridgeHelper {
 
     // MARK: - Private
 
-    private func send(_ url: URL) {
-        simctl(["openurl", "booted", url.absoluteString], captureOutput: false)
+    /// This runner's own simulator. `booted` could pick any other booted one.
+    private var simulatorID: String {
+        ProcessInfo.processInfo.environment["SIMULATOR_UDID"] ?? "booted"
     }
 
-    /// Resolves the booted simulator's data container for the app via
-    /// `xcrun simctl get_app_container booted com.vreader.app data`.
+    private func send(_ url: URL) {
+        simctl(["openurl", simulatorID, url.absoluteString], captureOutput: false)
+    }
+
+    /// Resolves this simulator's data container for the app via
+    /// `xcrun simctl get_app_container <udid> com.vreader.app data`.
     private func appDataContainerPath() -> URL? {
         guard let output = simctl(
-            ["get_app_container", "booted", "com.vreader.app", "data"],
+            ["get_app_container", simulatorID, "com.vreader.app", "data"],
             captureOutput: true
         ) else { return nil }
         let path = output.trimmingCharacters(in: .whitespacesAndNewlines)

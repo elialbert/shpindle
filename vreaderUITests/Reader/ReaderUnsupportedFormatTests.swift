@@ -30,9 +30,11 @@ final class ReaderUnsupportedFormatTests: XCTestCase {
             app.staticTexts["This format is no longer supported"].waitForExistence(timeout: 5),
             "'\(title)' should open to the unsupported-format message"
         )
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
-        backButton.tap()
+        // No page to tap here, so no HUD: leave with the back swipe.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        )
         XCTAssertTrue(
             app.otherElements[AccessibilityID.libraryView].waitForExistence(timeout: 5),
             "Back should return to the library"

@@ -17,7 +17,7 @@ final class SearchSheetPlaceholderTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture, resetPreferences: true)
     }
 
     override func tearDownWithError() throws {
@@ -28,6 +28,7 @@ final class SearchSheetPlaceholderTests: XCTestCase {
 
     private func navigateToFirstBookAndOpenSearch() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
 
         let searchButton = app.buttons[AccessibilityID.readerSearchButton]
         XCTAssertTrue(searchButton.waitForHittable(timeout: 5), "Search button should be hittable")

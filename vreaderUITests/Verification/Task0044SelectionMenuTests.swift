@@ -23,12 +23,11 @@ final class Task0044SelectionMenuTests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "seeded book card should exist")
-        let back = app.buttons[AccessibilityID.readerBackButton]
         for _ in 0..<3 {
             if card.exists { card.tap() }
-            if back.waitForExistence(timeout: 15) { break }
+            if showReaderHUD(in: app, timeout: 15) { break }
         }
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "reader should open")
+        XCTAssertTrue(showReaderHUD(in: app, timeout: 5), "reader should open")
     }
 
     private func attachScreenshot(_ name: String) {

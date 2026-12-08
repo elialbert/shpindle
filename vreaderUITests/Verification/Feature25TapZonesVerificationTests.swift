@@ -65,8 +65,8 @@ final class Feature25TapZonesVerificationTests: XCTestCase {
     ) -> XCUIElement {
         tapFirstBook(in: app)
         XCTAssertTrue(
-            app.buttons[AccessibilityID.readerBackButton].waitForExistence(timeout: 25),
-            "Reader should load (readerBackButton present)",
+            showReaderHUD(in: app),
+            "Reader should load and show its HUD on a tap",
             file: file, line: line
         )
         let displayButton = app.buttons[AccessibilityID.readerSettingsButton]
@@ -173,6 +173,7 @@ final class Feature25TapZonesVerificationTests: XCTestCase {
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
 
         XCTAssertTrue(page.waitForExistence(timeout: 45))
+        XCTAssertTrue(showReaderHUD(in: app))
         for x in [0.17, 0.83] {
             XCTAssertTrue(backButton.waitForHittable(timeout: 5))
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.45)).tap()

@@ -11,7 +11,7 @@ final class ReaderSettingsSheetTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture, resetPreferences: true)
     }
 
     override func tearDownWithError() throws {
@@ -34,6 +34,7 @@ final class ReaderSettingsSheetTests: XCTestCase {
 
     func testSettingsSheetPresents() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
         openSettingsSheet()
 
         let settingsPanel = app.otherElements[AccessibilityID.readerSettingsPanel]
@@ -45,17 +46,19 @@ final class ReaderSettingsSheetTests: XCTestCase {
 
     func testSettingsSheetTitle() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
         openSettingsSheet()
 
-        let title = app.navigationBars["Reading Settings"]
+        let title = app.staticTexts["Display"]
         XCTAssertTrue(
             title.waitForExistence(timeout: 5),
-            "Settings sheet should show 'Reading Settings' title"
+            "Settings sheet should show 'Display' title"
         )
     }
 
     func testSettingsSheetDismiss() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
         openSettingsSheet()
 
         let settingsPanel = app.otherElements[AccessibilityID.readerSettingsPanel]

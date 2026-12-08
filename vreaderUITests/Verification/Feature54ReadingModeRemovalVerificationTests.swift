@@ -70,14 +70,13 @@ final class Feature54ReadingModeRemovalVerificationTests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
         ).firstMatch
 
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
         for _ in 0..<3 {
             if card.waitForExistence(timeout: 15) {
                 if card.waitForHittable(timeout: 8) || card.exists { card.tap() }
             } else if row.waitForExistence(timeout: 3) {
                 if row.waitForHittable(timeout: 8) || row.exists { row.tap() }
             }
-            if backButton.waitForExistence(timeout: 20) { return true }
+            if showReaderHUD(in: app, timeout: 20) { return true }
         }
         return false
     }
@@ -103,7 +102,6 @@ final class Feature54ReadingModeRemovalVerificationTests: XCTestCase {
         let row = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
         ).firstMatch
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
 
         for _ in 0..<4 {
             let target: XCUIElement
@@ -122,7 +120,7 @@ final class Feature54ReadingModeRemovalVerificationTests: XCTestCase {
                 target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                     .tap()
             }
-            if backButton.waitForExistence(timeout: 20) { return true }
+            if showReaderHUD(in: app, timeout: 20) { return true }
         }
         return false
     }

@@ -24,8 +24,7 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
     @discardableResult
     private func navigateToFirstBook() -> Bool {
         tapFirstBook(in: app)
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-        return backButton.waitForExistence(timeout: 5)
+        return showReaderHUD(in: app)
     }
 
     /// Navigate back to library from reader.
@@ -63,9 +62,9 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
 
     // MARK: - Reader Audits
 
-    /// Accessibility audit on reader container (format placeholder).
+    /// Accessibility audit on reader container with its HUD up.
     func testReaderContainerAudit() {
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture)
 
         guard navigateToFirstBook() else {
             XCTFail("Could not navigate to reader")
@@ -77,7 +76,7 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
 
     /// Accessibility audit on reader settings sheet.
     func testReaderSettingsAudit() {
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture)
 
         guard navigateToFirstBook() else {
             XCTFail("Could not navigate to reader")
@@ -163,7 +162,6 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         let row = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
         ).firstMatch
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
 
         for _ in 0..<3 {
             if card.waitForExistence(timeout: 15) {
@@ -171,14 +169,14 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
             } else if row.waitForExistence(timeout: 3) {
                 if row.waitForHittable(timeout: 8) || row.exists { row.tap() }
             }
-            if backButton.waitForExistence(timeout: 20) { return true }
+            if showReaderHUD(in: app, timeout: 20) { return true }
         }
         return false
     }
 
     /// Accessibility audit on search sheet.
     func testSearchSheetAudit() {
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture)
 
         guard navigateToFirstBook() else {
             XCTFail("Could not navigate to reader")
@@ -251,6 +249,7 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         auditCurrentScreen(app: app)
 
         // Navigate to reader and audit
+        app = launchApp(seed: .epubFixture, colorScheme: .dark)
         guard navigateToFirstBook() else {
             XCTFail("Could not navigate to reader in dark mode")
             return
@@ -277,6 +276,7 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         auditCurrentScreen(app: app)
 
         // Navigate to reader and audit chrome at AX5
+        app = launchApp(seed: .epubFixture, dynamicType: .ax5)
         guard navigateToFirstBook() else {
             XCTFail("Could not navigate to reader at AX5 Dynamic Type")
             return

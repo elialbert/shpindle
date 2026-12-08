@@ -174,7 +174,6 @@ final class Feature26TextToSpeechVerificationTests: XCTestCase {
         let row = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
         ).firstMatch
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
 
         for _ in 0..<3 {
             if card.waitForExistence(timeout: 20) {
@@ -182,7 +181,7 @@ final class Feature26TextToSpeechVerificationTests: XCTestCase {
             } else if row.waitForExistence(timeout: 3) {
                 if row.waitForHittable(timeout: 10) || row.exists { row.tap() }
             }
-            if backButton.waitForExistence(timeout: 30) { return true }
+            if showReaderHUD(in: app, timeout: 30) { return true }
         }
         return false
     }

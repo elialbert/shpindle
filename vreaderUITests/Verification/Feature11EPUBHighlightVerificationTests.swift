@@ -77,14 +77,13 @@ final class Feature11EPUBHighlightVerificationTests: XCTestCase {
         ).firstMatch
         guard card.waitForExistence(timeout: 20) else { return false }
 
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
         for _ in 0..<3 {
             if card.waitForHittable(timeout: 8) {
                 card.tap()
             } else if card.exists {
                 card.tap()
             }
-            if backButton.waitForExistence(timeout: 20) {
+            if showReaderHUD(in: app, timeout: 20) {
                 return true
             }
         }

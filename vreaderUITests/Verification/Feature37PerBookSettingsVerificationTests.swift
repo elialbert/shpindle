@@ -140,7 +140,7 @@ final class Feature37PerBookSettingsVerificationTests: XCTestCase {
 
         // 2. Wait for reader chrome to appear (reader loaded)
         XCTAssertTrue(
-            app.buttons[AccessibilityID.readerBackButton].waitForExistence(timeout: 15),
+            showReaderHUD(in: app),
             "Reader should load (back button visible)"
         )
 
@@ -179,7 +179,7 @@ final class Feature37PerBookSettingsVerificationTests: XCTestCase {
 
         // 7. Wait for this reader to load
         XCTAssertTrue(
-            app.buttons[AccessibilityID.readerBackButton].waitForExistence(timeout: 15),
+            showReaderHUD(in: app),
             "Second book reader should load"
         )
 
@@ -209,7 +209,7 @@ final class Feature37PerBookSettingsVerificationTests: XCTestCase {
         openFirstBook()
 
         XCTAssertTrue(
-            app.buttons[AccessibilityID.readerBackButton].waitForExistence(timeout: 15),
+            showReaderHUD(in: app),
             "Reader should load"
         )
 
@@ -239,7 +239,7 @@ final class Feature37PerBookSettingsVerificationTests: XCTestCase {
         tapFirstBook(in: app)
 
         XCTAssertTrue(
-            app.buttons[AccessibilityID.readerBackButton].waitForExistence(timeout: 15),
+            showReaderHUD(in: app),
             "Reader should reload"
         )
 
