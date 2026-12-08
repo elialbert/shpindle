@@ -289,12 +289,12 @@ struct PDFReaderContainerView: View {
         }
         .selectionPopoverPresenter(
             theme: settingsStore?.theme ?? .paper,
-            actions: [.copy, .note],
+            actions: SelectionPopoverActionRow.menu(readAloud: false),
             bottomObstructionTop: isBottomChromeShown ? bottomChromeTop : nil,
             onDismiss: { endSelection() },
             // PDFKit already dropped it; clearing again could hit a newer one.
             onSelectionLost: { pdfSelectionToken = nil },
-            onCopied: { endSelection() }
+            onSelectionUsed: { endSelection() }
         )
         .sheet(isPresented: $showNoteSheet) {
             pdfNoteInputSheet

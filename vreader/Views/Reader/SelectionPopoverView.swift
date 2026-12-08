@@ -8,7 +8,7 @@
 //   │ "<selection preview>"                    │  ← italic serif, sub, 2-line clamp
 //   │ ⬤ ⬤ ⬤ ⬤              ✕                   │  ← 4 color circles, close
 //   │ ─────────────────────────────────         │  ← rule divider
-//   │ [Copy] [Note] [Read]                     │  ← actions
+//   │ [Copy] [Note] [Read] [Look Up] [Translate]│  ← actions
 //   └──────────────────────────────────────────┘
 //
 // **Production wiring is deferred to WI-7b.** This file ships the
@@ -40,7 +40,7 @@ struct SelectionPopoverView: View {
     let theme: ReaderThemeV2
 
     /// The action buttons this reader supports.
-    var actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.allCases
+    var actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.menu(readAloud: true)
 
     /// Single funnel for every user tap. The callback receives a
     /// `SelectionPopoverAction` (WI-3 dispatch enum) describing
@@ -147,6 +147,9 @@ struct SelectionPopoverView: View {
                         Text(row.label)
                             .font(Font(ReaderTypography.body(for: .inter, size: 10.5)))
                             .fontWeight(.medium)
+                            // Five buttons are tight on a narrow phone.
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .foregroundColor(actionForeground(for: row))
                     .frame(maxWidth: .infinity)

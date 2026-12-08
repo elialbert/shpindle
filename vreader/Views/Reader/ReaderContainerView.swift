@@ -73,8 +73,6 @@ struct ReaderContainerView: View {
     /// Feature #60 WI-6c: whether the system share sheet for the book
     /// file is presented — driven by the More-menu's "Share book" row.
     @State var showShareSheet = false
-    @State private var showDictionary = false
-    @State private var dictionaryWord: String = ""
     /// Controls whether the navigation bar chrome is visible. Books open with it
     /// hidden (task 0045); tap content to toggle.
     @State private var isChromeVisible = false
@@ -245,19 +243,10 @@ struct ReaderContainerView: View {
         // it stays dark-on-light. WI-11 migrated `theme` to
         // `ReaderThemeV2`, so the token is read directly.
         .preferredColorScheme(settingsStore.theme.preferredColorScheme)
-        .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { notification in
-            guard let info = notification.object as? TextSelectionInfo else { return }
-            if let word = DictionaryLookup.extractWord(from: info.selectedText) {
-                dictionaryWord = word
-                showDictionary = true
-            }
-        }
+        .modifier(ReaderLookupTranslateObserver())
         .modifier(ReaderReadAloudObserver(
             speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }
         ))
-        .sheet(isPresented: $showDictionary) {
-            DictionarySheet(word: dictionaryWord)
-        }
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
             currentLocator = locator

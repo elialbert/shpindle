@@ -1,31 +1,26 @@
-// Purpose: Dictionary lookup and word extraction for Define-on-Select.
-// Provides system dictionary integration via UIReferenceLibraryViewController
-// and word extraction from text selections.
+// Purpose: Look Up and Translate on a selection: system dictionary access via
+// UIReferenceLibraryViewController, and cleanup of the selected text.
 //
 // Key decisions:
 // - enum namespace (no instances needed — all static).
-// - extractWord splits on whitespace and returns the first non-empty token.
+// - lookUpTerm keeps phrases whole: the system dictionary defines them too.
 // - canLookUp wraps UIReferenceLibraryViewController.dictionaryHasDefinition.
-// - Menu title constants for consistency across bridges.
 // - The two UIKit-touching members (`canLookUp`, `viewController(for:)`) are
 //   `@MainActor`: `UIReferenceLibraryViewController` is a `UIViewController`
 //   subclass, and both constructing it and calling `dictionaryHasDefinition`
 //   are main-thread-only UIKit APIs. Isolating them makes any off-main call a
 //   compile error rather than a runtime crash — bug #221 was a flaky test-host
 //   crash caused by `viewController(for:)` running on a background cooperative
-//   thread under Swift Testing's parallel scheduler. `extractWord` and the
-//   menu-title constants stay non-isolated — they touch no UIKit.
+//   thread under Swift Testing's parallel scheduler. The text helpers stay
+//   non-isolated — they touch no UIKit.
 //
 // @coordinates-with ReaderNotifications.swift
 
 #if canImport(UIKit)
 import UIKit
 
-/// Dictionary lookup utilities for Define on text selection.
+/// Utilities for Look Up and Translate on a text selection.
 enum DictionaryLookup {
-
-    /// Menu title for the "Define" action in the edit menu.
-    static let defineMenuTitle = "Define"
 
     /// Check if the system dictionary can define a word.
     ///
@@ -53,19 +48,28 @@ enum DictionaryLookup {
         UIReferenceLibraryViewController(term: word)
     }
 
-    /// Extract a single word from selected text for dictionary lookup.
-    ///
-    /// Trims whitespace/newlines, then returns the first whitespace-delimited token.
-    /// Returns `nil` if the selection is empty or whitespace-only.
-    ///
-    /// - Parameter selection: The selected text string.
-    /// - Returns: The first word, or `nil` if no word can be extracted.
-    static func extractWord(from selection: String) -> String? {
-        let trimmed = selection.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        // Split on all whitespace characters (spaces, tabs, newlines)
-        return trimmed.components(separatedBy: .whitespacesAndNewlines)
-            .first { !$0.isEmpty }
+    /// Longest term handed to the dictionary; book text is untrusted.
+    static let maxTermLength = 100
+    /// Longest text handed to the translation overlay.
+    static let maxTranslationLength = 5_000
+
+    /// The selection as a dictionary term: the whole phrase, on one line,
+    /// without soft hyphens. `nil` if nothing is left.
+    static func lookUpTerm(from selection: String) -> String? {
+        let term = selection.prefix(maxTermLength * 2)
+            .replacingOccurrences(of: "\u{00AD}", with: "")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        return term.isEmpty ? nil : String(term.prefix(maxTermLength))
+    }
+
+    /// The selection as translation input: line breaks kept, soft hyphens
+    /// dropped. `nil` if nothing is left.
+    static func translationText(from selection: String) -> String? {
+        let text = String(selection.prefix(maxTranslationLength))
+            .replacingOccurrences(of: "\u{00AD}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 }
 #endif

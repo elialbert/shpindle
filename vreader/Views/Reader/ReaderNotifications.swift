@@ -40,9 +40,11 @@ extension Notification.Name {
     static let readerPreviousPage = Notification.Name("vreader.readerPreviousPage")
     /// Posted by TapZoneOverlay when the user taps the "next page" zone.
     static let readerNextPage = Notification.Name("vreader.readerNextPage")
-    /// Posted by text view bridges when the user selects "Define" from the edit menu.
+    /// Posted by the selection menu's Look Up.
     /// The notification's `object` is a `TextSelectionInfo` with selected text and range.
     static let readerDefineRequested = Notification.Name("vreader.readerDefineRequested")
+    /// Translate the selection with the system overlay (task 0059).
+    static let readerTranslateRequested = Notification.Name("vreader.readerTranslateRequested")
     /// Feature #78: posted by `SelectionPopoverActionRouter` when the user taps
     /// "Read" on a selection. `object` is the `TextSelectionInfo`. The TTS host
     /// reads the selection aloud (preempts any active book-reading session).

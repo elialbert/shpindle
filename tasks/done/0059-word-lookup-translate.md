@@ -35,3 +35,8 @@ iOS has system support for both, so this is **app-only with no shpindex work**:
 - No regression to highlight/note actions or to the 0049 HUD tap. Fast plan green.
 - The report covers device checks (offline dictionary, translation language download prompt) and the iOS version
   limits.
+
+## Found (before this change)
+The custom selection card was the only menu: colors, Copy, Note, Read (PDF: colors, Copy, Note). The stock
+menu is suppressed in both readers (EPUB: `editingActions: []`; PDF: `SelectionMenuSuppressingPDFView`), so
+there was no Look Up or Translate anywhere, PDF included. Both are now card buttons in EPUB and PDF.
