@@ -16,6 +16,9 @@ import ReadiumNavigator
 
 /// The tap state machine, apart from `PointerEvent` (which tests cannot build).
 struct ReaderTapRecognizer {
+    /// How far a finger may drift from where it landed and still be tapping.
+    private static let slop: CGFloat = 10
+
     private var pending: (id: AnyHashable, location: CGPoint)?
 
     /// Whether this event completes a tap.
@@ -27,8 +30,7 @@ struct ReaderTapRecognizer {
             // A drag, or a second finger on the move.
             if let start = pending,
                start.id != id
-                || abs(start.location.x - location.x) > 1
-                || abs(start.location.y - location.y) > 1 {
+                || hypot(location.x - start.location.x, location.y - start.location.y) > Self.slop {
                 pending = nil
             }
         case .up:

@@ -28,7 +28,7 @@ struct ReaderTapRecognizerTests {
         }
     }
 
-    @Test func dragIsNotATap() {
+    @Test func largeDragIsNotATap() {
         var recognizer = ReaderTapRecognizer()
         _ = recognizer.receive(.down, id: 1, at: point)
         _ = recognizer.receive(.move, id: 1, at: CGPoint(x: 140, y: 200))
@@ -36,12 +36,26 @@ struct ReaderTapRecognizerTests {
         #expect(!tap4)
     }
 
-    @Test func jitterWithinOnePointIsStillATap() {
+    @Test func slowTapDriftingInSmallMovesIsStillATap() {
         var recognizer = ReaderTapRecognizer()
         _ = recognizer.receive(.down, id: 1, at: point)
-        _ = recognizer.receive(.move, id: 1, at: CGPoint(x: 101, y: 199))
-        let tap5 = recognizer.receive(.up, id: 1, at: point)
+        for step in 1...4 {
+            let drifted = CGPoint(x: 100 + CGFloat(step) * 1.5, y: 200 + CGFloat(step))
+            _ = recognizer.receive(.move, id: 1, at: drifted)
+        }
+        let tap5 = recognizer.receive(.up, id: 1, at: CGPoint(x: 106, y: 204))
         #expect(tap5)
+    }
+
+    /// The limit is on total travel, not on each step.
+    @Test func slowDragInSmallMovesIsNotATap() {
+        var recognizer = ReaderTapRecognizer()
+        _ = recognizer.receive(.down, id: 1, at: point)
+        for step in 1...8 {
+            _ = recognizer.receive(.move, id: 1, at: CGPoint(x: 100 + CGFloat(step) * 2, y: 200))
+        }
+        let tap10 = recognizer.receive(.up, id: 1, at: CGPoint(x: 116, y: 200))
+        #expect(!tap10)
     }
 
     @Test func cancelledTouchIsNotATap() {
