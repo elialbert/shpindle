@@ -23,16 +23,19 @@ final class PageTurnDriver {
     private final class Request {
         let direction: PageTurnAnimator.Direction
         let isDrag: Bool
+        let isSwipe: Bool
         /// Stale once a jump has moved the driver to a newer generation.
         let generation: Int
         var translationX: CGFloat = 0
         /// nil while the finger is still down.
         var commit: Bool?
         var transition: PageTurnTransition?
+        var performance: ReaderPerformance?
 
-        init(_ direction: PageTurnAnimator.Direction, isDrag: Bool, generation: Int) {
+        init(_ direction: PageTurnAnimator.Direction, isDrag: Bool, isSwipe: Bool, generation: Int) {
             self.direction = direction
             self.isDrag = isDrag
+            self.isSwipe = isSwipe
             self.generation = generation
         }
 
@@ -57,6 +60,7 @@ final class PageTurnDriver {
     /// The newest snapshot laid over the page, whatever state its turn is in.
     private var overlay: PageTurnTransition?
     private var generation = 0
+    private(set) var navigationPerformance: ReaderPerformance?
 
     init(
         host: UIView,
@@ -83,12 +87,12 @@ final class PageTurnDriver {
         return travelled >= 36 || (travelled >= 12 && speed >= 350)
     }
 
-    func turn(_ direction: PageTurnAnimator.Direction) {
-        start(Request(direction, isDrag: false, generation: generation))
+    func turn(_ direction: PageTurnAnimator.Direction, swipe: Bool = false) {
+        start(Request(direction, isDrag: false, isSwipe: swipe, generation: generation))
     }
 
     func beginDrag(_ direction: PageTurnAnimator.Direction) {
-        let request = Request(direction, isDrag: true, generation: generation)
+        let request = Request(direction, isDrag: true, isSwipe: true, generation: generation)
         start(request)
         drag = request
     }
@@ -116,16 +120,20 @@ final class PageTurnDriver {
         guard let request = visible, let transition = request.transition else { return }
         visible = nil
         if request.commit == false {
+            request.performance?.finish(completed: false)
             transition.hold()
             enqueue { [weak self] in await self?.turnBack(request) }
         } else {
             transition.finish()
+            request.performance?.finish()
         }
     }
 
     /// Voids every queued, running and rolling-back turn and clears the screen
     /// (before a jump or teardown). A navigator call already made still lands.
     func invalidate() {
+        latest?.performance?.finish(completed: false)
+        visible?.performance?.finish(completed: false)
         generation += 1
         latest = nil
         visible = nil
@@ -159,10 +167,23 @@ final class PageTurnDriver {
     // MARK: - Private
 
     private func start(_ request: Request) {
+        let forward = request.direction == .forward
+        let operation: ReaderPerformance.Operation = request.isSwipe
+            ? (forward ? .swipeForward : .swipeBackward)
+            : (forward ? .tapForward : .tapBackward)
+        let trace = ReaderPerformance(operation)
+        trace.input(at: request.isDrag ? ReaderPerformance.touchDown : ReaderPerformance.touchUp)
+        request.performance = trace
         PageTurnTrace.begin()
         finishCurrent()
         latest = request
-        enqueue { [weak self] in await self?.run(request) }
+        enqueue { [weak self] in
+            guard let self else {
+                request.performance?.finish(completed: false)
+                return
+            }
+            await run(request)
+        }
     }
 
     private func enqueue(_ work: @escaping @MainActor () async -> Void) {
@@ -174,31 +195,49 @@ final class PageTurnDriver {
     }
 
     private func run(_ request: Request) async {
+        let trace = request.performance
+        trace?.mark("queueEnd")
         guard request.generation == generation,
-              let transition = makeTransition(request.direction) else { return }
+              let transition = makeTransition(request.direction) else {
+            trace?.finish(completed: false)
+            return
+        }
+        trace?.mark("snapshot")
         request.transition = transition
         overlay = transition
         PageTurnTrace.mark(.snapshot)
-        guard await turnPage(request.direction == .forward) else {
+        navigationPerformance = trace
+        let turned = await turnPage(request.direction == .forward)
+        navigationPerformance = nil
+        guard turned else {
             transition.finish()
+            trace?.finish(completed: false)
             return
         }
+        trace?.mark("inkReady")
         await awaitPaint()
-        guard request.generation == generation else { return }
+        guard request.generation == generation else {
+            trace?.finish(completed: false)
+            return
+        }
         guard latest === request else {
+            trace?.finish(completed: false)
             if request.commit == false { await turnBack(request) } else { transition.finish() }
             return
         }
         visible = request
         PageTurnTrace.mark(.revealed)
+        trace?.mark("reveal")
         transition.setProgress(request.isDrag ? request.progress : 0)
         if !request.isDrag || request.commit != nil { settle(request) }
     }
 
     private func settle(_ request: Request) {
+        request.performance?.mark("animationStart")
         request.transition?.animate(to: request.commit == false ? 0 : 1) { [weak self] in
             guard self?.visible === request else { return }
             PageTurnTrace.mark(.settled)
+            request.performance?.finish(completed: request.commit != false)
             self?.finishCurrent()
         }
     }

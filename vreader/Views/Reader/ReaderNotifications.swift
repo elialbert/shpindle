@@ -228,5 +228,6 @@ struct ReaderHighlightEditRequest: Sendable, Equatable {
 
 /// Marks Contents row jumps on the shared locator notification.
 enum ReaderNavigationIntent {
+    static let performanceKey = "readerPerformanceOperation"
     static let contentsKey = "fromContents"
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import QuartzCore
 
 @main
 @MainActor
@@ -40,12 +41,15 @@ struct VReaderApp: App {
     #endif
 
     init() {
+        ReaderPerformance.launchStarted = CACurrentMediaTime()
+        ReaderPerformance.launchCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         Task.detached(priority: .utility) { LegacyWebDAVCleanup.run() }
         let resolvedConfig = AppConfiguration()
         self.appConfig = resolvedConfig
         FeatureFlags.shared.configure(environment: resolvedConfig.environment)
 
         #if DEBUG
+        if ReaderPerformance.isBenchmarking { MainRunLoopTrace.start() }
         let config = TestLaunchConfig.parse(ProcessInfo.processInfo.arguments)
         self.testConfig = config
 
@@ -160,6 +164,9 @@ struct VReaderApp: App {
                         await TestSeeder.seedMultiChapterEPUB(persistence: persistence)
                     } else if seedConfig.seedReaderRender {
                         await TestSeeder.seedReaderRender(persistence: persistence)
+                        if let path = ProcessInfo.processInfo.environment["VREADER_PERF_FIXTURE"] {
+                            await TestSeeder.seedPerformanceFixture(path: path, persistence: persistence)
+                        }
                     } else if seedConfig.seedTwoBooks {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {

@@ -44,6 +44,8 @@ extension ReadiumReaderCoordinator {
                 try? await Task.sleep(nanoseconds: 180_000_000_000)
                 guard !Task.isCancelled else { return }
             }
+            ReaderOpenTrace.mark("restoreFallback")
+            self?.layoutPerformance?.mark("restoreFallback")
             self?.revealPage()
         }
     }
@@ -53,9 +55,14 @@ extension ReadiumReaderCoordinator {
     func revealPage() {
         revealFallbackTask?.cancel()
         revealFallbackTask = nil
+        boundNavigator?.view.layer.mask = nil
         ReaderOpenTrace.mark("reveal")
         ReaderOpenTrace.end()
-        boundNavigator?.view.layer.mask = nil
+        if let trace = layoutPerformance {
+            layoutPerformance = nil
+            trace.mark("reveal")
+            trace.finish()
+        }
     }
 
     /// Goes back to the last position passed on once Readium has laid the
@@ -78,6 +85,8 @@ extension ReadiumReaderCoordinator {
         cancelOpenProbe()
         guard let navigator = boundNavigator,
               let target = restoreTarget ?? lastDeliveredLocation else { return }
+        layoutPerformance?.finish(completed: false)
+        layoutPerformance = ReaderPerformance(.rotation)
         restoreTarget = target
         restoreTask?.cancel()
         restoreTask = nil
@@ -103,6 +112,7 @@ extension ReadiumReaderCoordinator {
             ReaderOpenTrace.mark("lineFit")
             if let navigator { await self?.waitForStableLayout(of: navigator) }
             ReaderOpenTrace.mark("stable")
+            self?.layoutPerformance?.mark("stable")
             if navigator?.publication.metadata.layout == .fixed {
                 await self?.restoreFixedLayout(to: target)
                 return
@@ -134,6 +144,7 @@ extension ReadiumReaderCoordinator {
             }
             guard !Task.isCancelled else { return }
             ReaderOpenTrace.mark("matched")
+            self?.layoutPerformance?.mark("matched")
             self?.endRestore(reached: target)
         }
     }
@@ -156,11 +167,15 @@ extension ReadiumReaderCoordinator {
     private func goForRestore(
         to target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
     ) async -> Bool {
+        let trace = ReaderOpenTrace.performance ?? layoutPerformance
+        let started = trace?.elapsedMs
+        trace?.mark("restoreGoStart")
         let go = Task { @MainActor in
             await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
         }
         restoreGo = go
         let went = await go.value
+        if let trace, let started { trace.accumulate("restoreGoWall", ms: trace.elapsedMs - started) }
         if restoreGo == go { restoreGo = nil }
         return went
     }

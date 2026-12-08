@@ -108,6 +108,7 @@ extension ReadiumReaderCoordinator {
         _ navigator: EPUBNavigatorViewController,
         setupUserScripts userContentController: WKUserContentController
     ) {
+        ReaderOpenTrace.performance?.mark("webScriptsSetup")
         userContentController.addUserScript(WKUserScript(
             source: Self.transparentStyleApplyJS,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false

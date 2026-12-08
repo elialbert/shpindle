@@ -8,6 +8,7 @@
 
 #if canImport(UIKit)
 import Foundation
+import QuartzCore
 import ReadiumNavigator
 
 extension ReadiumReaderCoordinator {
@@ -36,6 +37,9 @@ extension ReadiumReaderCoordinator {
         _ script: String, in navigator: EPUBNavigatorViewController,
         limit: UInt64 = 1_500_000_000
     ) async -> Result<Any, Error> {
+        let trace = ReaderOpenTrace.performance ?? layoutPerformance
+        let started = CACurrentMediaTime()
+        defer { trace?.accumulate("scriptWall", ms: (CACurrentMediaTime() - started) * 1000) }
         let reply = ScriptReply()
         let timer = Task { @MainActor in
             try? await Task.sleep(nanoseconds: limit)

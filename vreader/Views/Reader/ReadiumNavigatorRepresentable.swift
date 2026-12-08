@@ -111,6 +111,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
         do {
+            ReaderPerformance.chapters = publication.readingOrder.count
+            ReaderOpenTrace.performance?.chapterCount = publication.readingOrder.count
             ReaderOpenTrace.mark("navigatorStart")
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
@@ -148,6 +150,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             ReaderOpenTrace.mark("navigator")
             return navigator
         } catch {
+            ReaderOpenTrace.end(completed: false)
             context.coordinator.log.error(
                 "ReadiumEPUB navigator init failed: \(String(describing: error), privacy: .public)"
             )
@@ -194,9 +197,28 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             // container-view re-paint, since `submitPreferences` itself re-paints
             // the navigator view to `effectiveBackgroundColor`.
             if context.coordinator.lastFitPreferences != preferences {
+                let previous = context.coordinator.lastFitPreferences
+                let operation: ReaderPerformance.Operation
+                if previous?.fontSize != preferences.fontSize {
+                    operation = .fontSize
+                } else if previous?.theme != preferences.theme || previous?.textColor != preferences.textColor
+                            || previous?.backgroundColor != preferences.backgroundColor {
+                    operation = .theme
+                } else {
+                    operation = .preferences
+                }
+                let trace = ReaderPerformance(operation)
+                trace.recordAppearanceInput()
                 navigator.submitPreferences(preferences)
+                trace.mark("submitPreferences")
                 // Task 0007: font size and spacing changes require a fresh line fit.
                 context.coordinator.preferencesChanged(preferences)
+                if let previous, ReadiumReaderCoordinator.requiresLayoutRefit(from: previous, to: preferences) {
+                    context.coordinator.layoutPerformance?.finish(completed: false)
+                    context.coordinator.layoutPerformance = trace
+                } else {
+                    context.coordinator.probeWebFrame(in: navigator, trace: trace)
+                }
             }
             // WI-7: re-apply container/WebView opacity. Spine WebViews mount
             // lazily as the reader paginates, and a Display-settings change can

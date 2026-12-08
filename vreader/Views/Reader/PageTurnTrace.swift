@@ -1,5 +1,4 @@
-// Purpose: Task 0057 — timing of the page-turn path. Signposts for Instruments
-// in every build; in DEBUG, with `VREADER_TURN_LOG=<path>` set, one JSON line
+// Purpose: Task 0057 — timing of the page-turn path. In DEBUG, with `VREADER_TURN_LOG=<path>` set, one JSON line
 // per turn for the simulator benchmark.
 //
 // Key decisions:
@@ -16,7 +15,6 @@
 
 #if canImport(UIKit)
 import Foundation
-import os
 import QuartzCore
 import UIKit
 
@@ -36,23 +34,13 @@ enum PageTurnTrace {
         case settled
     }
 
-    private static let signposter = OSSignposter(subsystem: "com.vreader.app", category: "PageTurn")
-    private static var interval: OSSignpostIntervalState?
-
     static func begin() {
-        if let interval { signposter.endInterval("turn", interval) }
-        interval = signposter.beginInterval("turn")
         #if DEBUG
         Log.begin()
         #endif
     }
 
     static func mark(_ stage: Stage) {
-        signposter.emitEvent("stage", "\(stage.rawValue, privacy: .public)")
-        if stage == .settled, let current = interval {
-            signposter.endInterval("turn", current)
-            interval = nil
-        }
         #if DEBUG
         Log.mark(stage)
         #endif
@@ -60,10 +48,7 @@ enum PageTurnTrace {
 
     /// Records the finger lifting, to time Readium's delivery of the tap.
     static func observeTouches(in view: UIView) {
-        #if DEBUG
-        guard Log.url != nil else { return }
         view.addGestureRecognizer(TouchUpObserver())
-        #endif
     }
 
     #if DEBUG
@@ -119,7 +104,9 @@ enum PageTurnTrace {
         }
     }
 
-    /// Sees every touch end under its view and never recognizes anything.
+    #endif
+
+    /// Observes UIKit input timestamps without recognizing or delaying gestures.
     private final class TouchUpObserver: UIGestureRecognizer {
         init() {
             super.init(target: nil, action: nil)
@@ -128,8 +115,16 @@ enum PageTurnTrace {
             delaysTouchesEnded = false
         }
 
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            ReaderPerformance.touchDown = touches.first?.timestamp
+            ReaderPerformance.touchUp = nil
+        }
+
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            ReaderPerformance.touchUp = touches.first?.timestamp
+            #if DEBUG
             Log.lastTouchUp = touches.first?.timestamp ?? CACurrentMediaTime()
+            #endif
             state = .failed
         }
 
@@ -137,6 +132,5 @@ enum PageTurnTrace {
             state = .failed
         }
     }
-    #endif
 }
 #endif
