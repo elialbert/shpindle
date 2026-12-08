@@ -17,18 +17,26 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     /// Before the fix each of these reopened one page earlier, every time.
     private let driftingHeights: [CGFloat] = [688, 736]
 
+    /// Remembered line fits, kept from other tests and the app.
+    private let suiteName = "reopen-\(UUID().uuidString)"
+    private lazy var defaults = UserDefaults(suiteName: suiteName)!
+
+    override func tearDown() async throws {
+        UserDefaults.standard.removePersistentDomain(forName: suiteName)
+    }
+
     func testReopeningRepeatedlyLandsOnTheSamePage() async throws {
         let publication = try await openFixture()
         for height in driftingHeights {
             let size = CGSize(width: 402, height: height)
-            let first = try await Reader(publication: publication, size: size, initialLocation: nil)
+            let first = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: nil)
             await first.turnForward(40)
             let left = try await first.settledPage()
             var saved = try XCTUnwrap(first.locators.last)
             first.close()
 
             for reopen in 1...3 {
-                let reader = try await Reader(publication: publication, size: size, initialLocation: saved)
+                let reader = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: saved)
                 let page = try await reader.settledPage()
                 XCTAssertEqual(page.index, left.index, "height \(height), reopen \(reopen)")
                 // Nothing the host would save may point anywhere else.
@@ -45,13 +53,13 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     func testPageTurnAfterReopeningMovesOnFromTheSavedPage() async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
-        let first = try await Reader(publication: publication, size: size, initialLocation: nil)
+        let first = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: nil)
         await first.turnForward(40)
         let left = try await first.settledPage()
         let saved = try XCTUnwrap(first.locators.last)
         first.close()
 
-        let reader = try await Reader(publication: publication, size: size, initialLocation: saved)
+        let reader = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: saved)
         _ = try await reader.settledPage()
         await reader.turnForward(1)
         let page = try await reader.settledPage()
@@ -65,7 +73,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let publication = try await openFixture()
         for height in driftingHeights {
             let size = CGSize(width: 402, height: height)
-            let first = try await Reader(publication: publication, size: size, initialLocation: nil)
+            let first = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: nil)
             await first.turnForward(40)
             let left = try await first.settledPage()
             let saved = try XCTUnwrap(first.locators.last)
@@ -73,7 +81,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
             let ink = try await inkLayer(on: saved, publication: publication)
 
             let reader = try await Reader(
-                publication: publication, size: size, initialLocation: saved, ink: ink)
+                defaults: defaults, publication: publication, size: size, initialLocation: saved, ink: ink)
             _ = try await reader.settledPage()
             let frames = reader.frames
             reader.close()
@@ -100,27 +108,92 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     func testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage() async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
-        let first = try await Reader(publication: publication, size: size, initialLocation: nil)
+        let (left, saved) = try await leave(publication, size: size)
+        forgetLineFits()
+
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size,
+            initialLocation: saved, settle: false)
+        try await reader.waitUntil("the slow restore to start") { reader.isRestoringSlowly }
+        reader.restartCover(fallback: 50_000_000)
+        _ = try await reader.settledPage()
+        XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
+        reader.close()
+    }
+
+    func testWrongRememberedLineFitStillShowsOnlyTheSavedPage() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let (left, saved) = try await leave(publication, size: size)
+        let key = ReadiumReaderCoordinator.lineFitKey("task0047")
+        let right = defaults.double(forKey: key)
+        defaults.set(right + 23, forKey: key)
+
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size, initialLocation: saved)
+        XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
+        XCTAssertEqual(
+            Set(reader.locators.compactMap(\.locations.progression)),
+            Set([saved.locations.progression].compactMap { $0 }))
+        XCTAssertEqual(defaults.double(forKey: key), right, accuracy: 0.001)
+        reader.close()
+    }
+
+    /// Task 0058: as when Readium replaces the page view a script waits on.
+    func testScriptThatNeverReturnsDoesNotStopTheRestore() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let (left, saved) = try await leave(publication, size: size)
+
+        var scripts = 0
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size,
+            initialLocation: saved, settle: false,
+            scriptHangs: { scripts += 1; return scripts == 1 })
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        let page = try await reader.settledPage()
+        XCTAssertEqual(page.index, left.index)
+        XCTAssertEqual(reader.locators.first?.locations.progression, saved.locations.progression)
+        reader.close()
+    }
+
+    /// Not even the slow restore can then run, so the fallback must.
+    func testPageIsUncoveredWhenNoScriptReturns() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let (_, saved) = try await leave(publication, size: size)
+
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size,
+            initialLocation: saved, settle: false,
+            revealFallbackDelay: 4_000_000_000, scriptHangs: { true })
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        try await Task.sleep(nanoseconds: 6_000_000_000)
+        // The slow restore may cover it once more, for no longer than before.
+        try await reader.waitUntil("the page to stay uncovered") { !reader.isCovered }
+        XCTAssertEqual(reader.locators.count, 0)
+        // And a turn is not blocked.
+        await reader.swipeForward()
+        try await reader.waitUntil("the turn to be reported") { !reader.locators.isEmpty }
+        reader.close()
+    }
+
+    /// Reads on 40 pages and closes, returning where that was.
+    private func leave(
+        _ publication: Publication, size: CGSize
+    ) async throws -> (Frame.Page, ReadiumShared.Locator) {
+        let first = try await Reader(
+            defaults: defaults, publication: publication, size: size, initialLocation: nil)
         await first.turnForward(40)
         let left = try await first.settledPage()
         let saved = try XCTUnwrap(first.locators.last)
         first.close()
+        return (Frame.Page(index: left.index, count: left.count), saved)
+    }
 
-        for remembersLineFit in [false, true] {
-            if !remembersLineFit {
-                for key in ["task0047", nil] {
-                    UserDefaults.standard.removeObject(forKey: ReadiumReaderCoordinator.lineFitKey(key))
-                }
-            }
-            let reader = try await Reader(
-                publication: publication, size: size, initialLocation: saved,
-                revealFallbackDelay: 50_000_000)
-            _ = try await reader.settledPage()
-            XCTAssertEqual(
-                reader.frames.compactMap(\.shown).removingRepeats(),
-                [Frame.Page(index: left.index, count: left.count)],
-                "remembered line fit: \(remembersLineFit)")
-            reader.close()
+    private func forgetLineFits() {
+        for key in ["task0047", nil] {
+            defaults.removeObject(forKey: ReadiumReaderCoordinator.lineFitKey(key))
         }
     }
 
@@ -131,7 +204,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let saved = locator(publication.readingOrder[2], progression: 0)
 
         let reader = try await Reader(
-            publication: publication, size: CGSize(width: 402, height: 688),
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
             initialLocation: saved, settle: false)
         // A restore that gives up passes nothing on, so this tells them apart.
         try await reader.waitUntil("the restore to finish") {
@@ -146,13 +219,13 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     func testTurnWhileRotationCoversThePageIsIgnored() async throws {
         let publication = try await openFixture()
         let first = try await Reader(
-            publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
         await first.turnForward(40)
         _ = try await first.settledPage()
         let saved = try XCTUnwrap(first.locators.last)
         first.close()
         let reader = try await Reader(
-            publication: publication, size: CGSize(width: 402, height: 688), initialLocation: saved)
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: saved)
 
         reader.resize(to: CGSize(width: 688, height: 402))
         XCTAssertTrue(reader.isCovered)
@@ -177,7 +250,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let publication = try await openFixture()
         let saved = locator(publication.readingOrder[0], progression: 0.5)
         let reader = try await Reader(
-            publication: publication, size: CGSize(width: 402, height: 688),
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
             initialLocation: saved, settle: false)
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(reader.isCovered)
@@ -315,7 +388,8 @@ private final class FrameRecorder: NSObject {
             if count > 1 {
                 loaded = Frame.Page(index: Int((scroll.contentOffset.x / width).rounded()), count: count)
             }
-            visible = sequence(first: webView as UIView, next: \.superview)
+            // Readium hides the scroll view until it has placed the chapter.
+            visible = scroll.alpha > 0.01 && sequence(first: webView as UIView, next: \.superview)
                 .allSatisfy { !$0.isHidden && $0.alpha > 0.01 && $0.layer.mask == nil }
         }
         let hasInk = !(ink?.visibleInk().own.isEmpty ?? true)
@@ -353,9 +427,10 @@ private final class Reader {
     var locators: [ReadiumShared.Locator] { box.locators }
 
     init(
-        publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
+        defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
         ink: InkPageLayerModel? = nil, settle: Bool = true,
-        revealFallbackDelay: UInt64? = nil
+        // Long, so a loaded machine cannot uncover a chapter still loading.
+        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
@@ -375,7 +450,9 @@ private final class Reader {
                 preferences: preferences, editingActions: [],
                 fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
         navigator.delegate = coordinator
-        if let revealFallbackDelay { coordinator.revealFallbackDelay = revealFallbackDelay }
+        coordinator.lineFitDefaults = defaults
+        coordinator.scriptHangsForTests = scriptHangs
+        coordinator.revealFallbackDelay = revealFallbackDelay
         coordinator.attach(navigator: navigator, restoring: initialLocation)
         if let ink { coordinator.installInkLayer(ink, on: navigator) }
 
@@ -394,6 +471,12 @@ private final class Reader {
     }
 
     var isCovered: Bool { navigator.view.layer.mask != nil }
+    var isRestoringSlowly: Bool { coordinator.restoreTask != nil }
+
+    func restartCover(fallback: UInt64) {
+        coordinator.revealFallbackDelay = fallback
+        coordinator.coverPageUntilRestored(navigator)
+    }
 
     func resize(to size: CGSize) {
         window.frame = CGRect(origin: .zero, size: size)
@@ -408,7 +491,7 @@ private final class Reader {
     }
 
     func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
-        for _ in 0..<200 {
+        for _ in 0..<600 {
             if condition() { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }

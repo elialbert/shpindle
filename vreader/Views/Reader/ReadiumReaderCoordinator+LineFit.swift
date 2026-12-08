@@ -56,9 +56,12 @@ extension ReadiumReaderCoordinator {
             guard let self, !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
             guard let extra = measured else {
-                self.applyLineFit(0, to: navigator)  // unusable: clear the previous fit
+                // Unusable: clear the previous fit, but remember nothing. A
+                // chapter too slow to answer says nothing about its fit.
+                if !self.isScriptUnanswered { self.applyLineFit(0, to: navigator) }
                 return
             }
+            self.rememberLineFit(extra)
             // Exact compare (sub-pixel noise only): a stale nonzero inset when
             // the new fit is zero would cost a line.
             // The page height can change under an unchanged fit.
@@ -73,7 +76,7 @@ extension ReadiumReaderCoordinator {
 
     /// The fit the chapter on screen needs, or nil when it cannot be measured.
     func measureLineFit(of navigator: EPUBNavigatorViewController) async -> CGFloat? {
-        let result = await navigator.evaluateJavaScript(Self.lineFitScript)
+        let result = await evaluate(Self.lineFitScript, in: navigator)
         guard case let .success(value) = result,
               let m = ReaderMarginInfo.decodeLineFitMeasurement(value) else { return nil }
         // The unfitted page height. Not rebuilt from `innerHeight`: that is a
@@ -99,15 +102,17 @@ extension ReadiumReaderCoordinator {
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard let navigator, !Task.isCancelled, self?.inkPaginationGeneration == generation else { return }
             // Task 0026: the probe returns the measurement plus the resource path.
-            let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
+            // Longer than a restore's: a dropped measurement loses the ink.
+            let result = await self?.evaluate(
+                InkDisplayedPage.probeScript, in: navigator, limit: 10_000_000_000)
             guard let self, !Task.isCancelled, self.inkPaginationGeneration == generation,
                   self.boundNavigator === navigator else { return }
             var probed: Any?
-            if case let .success(value) = result { probed = value }
+            if case let .success(value)? = result { probed = value }
             if self.showMeasuredDisplayedPage(fromProbeResult: probed) { return }
             let resolvedHref = targetHref ?? self.lastRenderedHref
             guard let href = resolvedHref, !href.isEmpty,
-                  case let .success(value) = result,
+                  case let .success(value)? = result,
                   let metrics = InkRenderedPageMetrics.decode(from: value) else {
                 return
             }
@@ -119,7 +124,7 @@ extension ReadiumReaderCoordinator {
     /// that the open restore checks against a fresh measurement.
     func seedLineFit(on navigator: EPUBNavigatorViewController) {
         guard navigator.publication.metadata.layout != .fixed else { return }
-        let defaults = UserDefaults.standard
+        let defaults = lineFitDefaults
         let stored = (defaults.object(forKey: Self.lineFitKey(fingerprintKey))
             ?? defaults.object(forKey: Self.lineFitKey(nil))) as? Double
         guard let stored, stored.isFinite, stored > 0, stored < 100 else { return }
@@ -131,9 +136,12 @@ extension ReadiumReaderCoordinator {
         fingerprintKey.map { "readerLineFit.\($0)" } ?? "readerLineFit"
     }
 
+    private func rememberLineFit(_ extra: CGFloat) {
+        lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(fingerprintKey))
+        lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(nil))
+    }
+
     private func applyLineFit(_ extra: CGFloat, to navigator: EPUBNavigatorViewController) {
-        UserDefaults.standard.set(Double(extra), forKey: Self.lineFitKey(fingerprintKey))
-        UserDefaults.standard.set(Double(extra), forKey: Self.lineFitKey(nil))
         guard extra != lineFitExtra
                 || bottomInset(for: extra) != navigator.additionalSafeAreaInsets.bottom else { return }
         lineFitGeneration += 1  // drop any measurement taken under the old inset

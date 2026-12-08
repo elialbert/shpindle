@@ -71,10 +71,18 @@ final class ReadiumReaderCoordinator: NSObject {
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
     var restoreGo: Task<Bool, Never>?
-    /// Task 0058: the page opened on, until Readium reports it (see `+OpenRestore`).
+    /// Task 0058: the quick check on open and its time limit (see `+OpenRestore`).
+    var openProbeTask: Task<Void, Never>?
+    var openProbeDeadline: Task<Void, Never>?
+    /// The page opened on, until Readium reports it.
+    var openedPage: OpenedPage?
     /// How long a cover waits for a restore to start. Tests shorten it.
     var revealFallbackDelay: UInt64 = 10_000_000_000
-    var openedPage: OpenedPage?
+    /// How many page scripts in a row have run out of time (see `+Script`).
+    var unansweredScripts = 0
+    var isScriptUnanswered: Bool { unansweredScripts > 0 }
+    /// Where line fits are remembered. Tests use their own.
+    var lineFitDefaults = UserDefaults.standard
     /// Task 0056: where a width change returns to.
     var lastDeliveredLocation: ReadiumShared.Locator?
     var widthObservation: NSKeyValueObservation?
@@ -115,6 +123,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// is unit-testable without a rendered spine WebView. Returns the raw value
     /// Readium's `Result<Any, Error>.success` would carry (`nil` = JS undefined).
     var evaluatorForTests: ((String) async -> Any?)?
+    /// Test seam: a page script for which this is true never returns.
+    var scriptHangsForTests: (() -> Bool)?
     #endif
 
     init(
@@ -211,6 +221,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
+        cancelOpenProbe()
         openedPage = nil
         widthObservation = nil
         lastDeliveredLocation = nil

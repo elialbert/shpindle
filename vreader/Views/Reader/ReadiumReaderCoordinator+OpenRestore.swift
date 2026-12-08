@@ -1,15 +1,18 @@
 // Purpose: Uncover the saved page on open as soon as it is provably right
 // (task 0058). The line fit of the last session is put in place before the
 // first layout (`+LineFit`), so Readium's `initialLocation` already lands in
-// the final layout. When the chapter reports itself loaded, one measurement
-// proves it: the fit is unchanged and the screen holds the target. Anything
-// else falls back to the slow restore (`+Restore`).
+// the final layout. Two matching looks prove it: the fit is unchanged and the
+// screen holds the target. Anything else falls back to the slow restore
+// (`+Restore`).
 //
 // Key decisions:
-// - Starts at attach and waits on the script itself, not on location callbacks
-//   (how many arrive before the page shows varies): `evaluateJavaScript`
-//   returns only once the chapter has loaded and been moved to
-//   `initialLocation`.
+// - Starts at attach and waits on a script, not on location callbacks (how
+//   many arrive before the page shows varies). A script sent while the chapter
+//   is loading answers once Readium has moved it to `initialLocation`, but one
+//   sent after the load can answer during Readium's 0.5 s of settling, before
+//   that move. So one look is not proof.
+// - It is not `restoreTask`: until the slow restore starts, the cover's
+//   fallback still applies. Once the chapter reports a location it has 1.5 s.
 // - A location for the opened page can still arrive after the uncover. It is
 //   the page's start, not the saved spot, so it is not passed on (task 0056:
 //   positions must not creep).
@@ -24,7 +27,7 @@ import ReadiumShared
 
 extension ReadiumReaderCoordinator {
     /// The page uncovered by `restoreOnOpen`, until Readium reports it.
-    struct OpenedPage {
+    struct OpenedPage: Equatable {
         let href: String
         let page: Int
         let pageCount: Int
@@ -37,7 +40,8 @@ extension ReadiumReaderCoordinator {
     }
 
     func restoreOnOpen() {
-        guard restoreTask == nil, let navigator = boundNavigator, let target = restoreTarget,
+        guard openProbeTask == nil, restoreTask == nil,
+              let navigator = boundNavigator, let target = restoreTarget,
               // Only a paged, reflowable page can be proven by its progression.
               navigator.publication.metadata.layout != .fixed,
               !navigator.presentation.scroll,
@@ -46,36 +50,69 @@ extension ReadiumReaderCoordinator {
         else { return }
         // The fit the first layout is made with.
         let seeded = lineFitExtra
-        restoreTask = Task { @MainActor [weak self, weak navigator] in
+        openProbeTask = Task { @MainActor [weak self, weak navigator] in
             // Readium makes its pages a moment after the view appears; until
-            // then a script fails at once.
+            // then a script fails at once. One that is not answered is sent
+            // again: its page view may have been replaced.
             for _ in 0..<500 {
-                guard let navigator, !Task.isCancelled else { return }
-                if case .success = await navigator.evaluateJavaScript("1") { break }
+                guard let self, let navigator, !Task.isCancelled else { return }
+                if case .success = await self.evaluate("1", in: navigator) { break }
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
-            guard let self, let navigator, !Task.isCancelled else { return }
-            let fit = await self.measureLineFit(of: navigator)
-            // A refit may have applied another one meanwhile; the chapter is
-            // then still laid out for the old one and about to move.
-            if let fit, abs(fit - seeded) <= 0.001, self.lineFitExtra == seeded,
-               let metrics = await Self.metricsHolding(target, in: navigator),
-               !Task.isCancelled {
-                ReaderOpenTrace.mark("matched")
-                self.openedPage = OpenedPage(
-                    href: InkAnchorBuilder.normalizeHref(target.href.string),
-                    page: InkRenderedPagePagination.currentPageIndex(
-                        locatorProgression: nil, metrics: metrics),
-                    pageCount: metrics.pageCount)
-                self.endRestore(reached: target)
-                return
+            var held: OpenedPage?
+            // Long enough to outlast Readium's settling.
+            for _ in 0..<8 {
+                guard let self, let navigator, !Task.isCancelled else { return }
+                guard let fit = await self.measureLineFit(of: navigator),
+                      abs(fit - seeded) <= 0.001 else { break }
+                let metrics = await self.metricsHolding(target, in: navigator)
+                guard !Task.isCancelled else { return }
+                // A refit may have applied another fit meanwhile; the chapter
+                // is then still laid out for the old one and about to move.
+                guard self.lineFitExtra == seeded else { break }
+                let shown = metrics.map {
+                    OpenedPage(
+                        href: InkAnchorBuilder.normalizeHref(target.href.string),
+                        page: InkRenderedPagePagination.currentPageIndex(
+                            locatorProgression: nil, metrics: $0),
+                        pageCount: $0.pageCount)
+                }
+                if let shown, shown == held {
+                    ReaderOpenTrace.mark("matched")
+                    self.openedPage = shown
+                    self.endRestore(reached: target)
+                    return
+                }
+                held = shown
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
             guard !Task.isCancelled else { return }
             // No fit from last time, or it no longer applies.
-            self.restoreTask = nil
-            self.refitLines()
-            self.restoreAfterLineFit()
+            self?.restoreSlowly()
         }
+    }
+
+    /// The chapter has reported a location: it is there to be checked.
+    func limitOpenProbe() {
+        guard openProbeDeadline == nil else { return }
+        openProbeDeadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.restoreSlowly()
+        }
+    }
+
+    func cancelOpenProbe() {
+        openProbeTask?.cancel()
+        openProbeTask = nil
+        openProbeDeadline?.cancel()
+        openProbeDeadline = nil
+    }
+
+    private func restoreSlowly() {
+        cancelOpenProbe()
+        refitLines()
+        restoreAfterLineFit()
     }
 }
 #endif

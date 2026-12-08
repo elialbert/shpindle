@@ -32,14 +32,15 @@ extension ReadiumReaderCoordinator {
         navigator.view.layer.mask = CALayer()
         revealFallbackTask?.cancel()
         revealFallbackTask = Task { @MainActor [weak self, delay = revealFallbackDelay] in
-            // A chapter that never reports a location must not stay blank.
+            // A chapter that never loads must not stay blank.
             try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
             // A restore under way ends itself, reached or given up. Uncovering
-            // under it shows the pages it has yet to leave (task 0058).
-            if self?.restoreTask != nil {
-                // Last resort: a script or move that never returns. Far past
-                // any slow load: a loaded simulator has taken over 70 s.
+            // under it shows the pages it has yet to leave (task 0058). One
+            // whose scripts go unanswered, twice running, is not getting
+            // anywhere; a single late answer is only a busy device.
+            if self?.restoreTask != nil, (self?.unansweredScripts ?? 0) < 2 {
+                // Last resort: a move that never returns.
                 try? await Task.sleep(nanoseconds: 180_000_000_000)
                 guard !Task.isCancelled else { return }
             }
@@ -74,6 +75,7 @@ extension ReadiumReaderCoordinator {
 
     private func restoreAfterRelayout() {
         openedPage = nil
+        cancelOpenProbe()
         guard let navigator = boundNavigator,
               let target = restoreTarget ?? lastDeliveredLocation else { return }
         restoreTarget = target
@@ -85,9 +87,12 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Called for each location while a restore is pending; the first one
-    /// (the chapter has rendered) starts it.
+    /// (the chapter has rendered) starts it, once the check on open is over.
     func restoreAfterLineFit() {
         guard restoreTask == nil, let navigator = boundNavigator, let target = restoreTarget else { return }
+        if openProbeTask != nil { return limitOpenProbe() }
+        // The fallback may have uncovered a chapter that was slow to load.
+        if !isPageCovered { coverPageUntilRestored(navigator) }
         restoreTask = Task { @MainActor [weak self, weak navigator] in
             // A later location restarts the fit, so wait for the newest one.
             var generation: Int?
@@ -96,7 +101,7 @@ extension ReadiumReaderCoordinator {
                 await self.lineFitTask?.value
             }
             ReaderOpenTrace.mark("lineFit")
-            if let navigator { await Self.waitForStableLayout(of: navigator) }
+            if let navigator { await self?.waitForStableLayout(of: navigator) }
             ReaderOpenTrace.mark("stable")
             if navigator?.publication.metadata.layout == .fixed {
                 await self?.restoreFixedLayout(to: target)
@@ -113,7 +118,7 @@ extension ReadiumReaderCoordinator {
                     _ = await self?.goForRestore(to: target, in: navigator)
                 }
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                if let shown = await Self.pageHolding(target, in: navigator) {
+                if let shown = await self?.pageHolding(target, in: navigator) {
                     matches = shown == page ? matches + 1 : 1
                     page = shown
                 } else {
@@ -161,7 +166,7 @@ extension ReadiumReaderCoordinator {
     }
 
     /// The page on screen, if it holds `target`.
-    private static func pageHolding(
+    private func pageHolding(
         _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
     ) async -> Int? {
         await metricsHolding(target, in: navigator).map {
@@ -170,10 +175,10 @@ extension ReadiumReaderCoordinator {
     }
 
     /// The pagination on screen, if the page there holds `target`.
-    static func metricsHolding(
+    func metricsHolding(
         _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
     ) async -> InkRenderedPageMetrics? {
-        let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
+        let result = await evaluate(InkDisplayedPage.probeScript, in: navigator)
         guard case let .success(value) = result,
               let page = InkDisplayedPage.decode(
                 from: value, readingOrderHrefs: navigator.publication.readingOrder.map(\.href))
@@ -181,7 +186,7 @@ extension ReadiumReaderCoordinator {
         let byProgression = !navigator.presentation.scroll
             && target.text.highlight == nil && target.locations.fragments.isEmpty
         // The web view's own width: Readium may not give it all of ours.
-        let width = onScreenWebView(in: navigator.view)?.bounds.width ?? navigator.view.bounds.width
+        let width = Self.onScreenWebView(in: navigator.view)?.bounds.width ?? navigator.view.bounds.width
         guard ReadiumRestoreCheck.isReached(
             href: InkAnchorBuilder.normalizeHref(target.href.string),
             progression: byProgression ? target.locations.progression : nil,
@@ -214,6 +219,7 @@ extension ReadiumReaderCoordinator {
     func endRestore(reached: ReadiumShared.Locator?) {
         guard restoreTarget != nil else { return }
         restoreTarget = nil
+        cancelOpenProbe()
         restoreTask?.cancel()
         restoreTask = nil
         // The target itself, not the page's start: rotations must not creep.
@@ -237,13 +243,13 @@ extension ReadiumReaderCoordinator {
     }
 
     /// The web view repaginates some frames after an inset change.
-    private static func waitForStableLayout(of navigator: EPUBNavigatorViewController) async {
+    private func waitForStableLayout(of navigator: EPUBNavigatorViewController) async {
         var last = ""
         var unchanged = 0
         for _ in 0..<30 where unchanged < 3 && !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 100_000_000)
-            let result = await navigator.evaluateJavaScript(
-                "window.innerHeight+':'+document.scrollingElement.scrollWidth")
+            let result = await evaluate(
+                "window.innerHeight+':'+document.scrollingElement.scrollWidth", in: navigator)
             guard case let .success(value) = result, let size = value as? String else { continue }
             unchanged = size == last ? unchanged + 1 : 0
             last = size
