@@ -4,6 +4,7 @@
 #if canImport(UIKit)
 import XCTest
 import UIKit
+import WebKit
 import ReadiumNavigator
 import ReadiumShared
 @testable import vreader
@@ -57,6 +58,58 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         reader.close()
     }
 
+    /// Task 0050: the reopened book never shows another page on the way, and
+    /// ink is only ever drawn on the page it belongs to.
+    func testReopeningShowsOnlyTheSavedPageAndItsInk() async throws {
+        let publication = try await openFixture()
+        for height in driftingHeights {
+            let size = CGSize(width: 402, height: height)
+            let first = try await Reader(publication: publication, size: size, initialLocation: nil)
+            await first.turnForward(40)
+            let left = try await first.settledPage()
+            let saved = try XCTUnwrap(first.locators.last)
+            first.close()
+            let ink = try await inkLayer(on: saved, publication: publication)
+
+            let reader = try await Reader(
+                publication: publication, size: size, initialLocation: saved, ink: ink)
+            _ = try await reader.settledPage()
+            let frames = reader.frames
+            reader.close()
+
+            let target = Frame.Page(index: left.index, count: left.count)
+            XCTAssertEqual(
+                frames.compactMap(\.shown).removingRepeats(), [target],
+                "height \(height): pages put on screen")
+            XCTAssertEqual(
+                frames.filter(\.hasInk).compactMap(\.loaded).removingRepeats(), [target],
+                "height \(height): pages ink was drawn on")
+            XCTAssertEqual(
+                frames.filter { $0.shown != nil }.map(\.hasInk).removingRepeats().last, true,
+                "height \(height): the saved page ends with its ink")
+            XCTAssertLessThanOrEqual(
+                frames.map(\.hasInk).removingRepeats().filter { $0 }.count, 1,
+                "height \(height): ink was drawn, cleared and drawn again")
+        }
+    }
+
+    /// An ink layer holding one stroke anchored at `locator`.
+    private func inkLayer(
+        on locator: ReadiumShared.Locator, publication: Publication
+    ) async throws -> InkPageLayerModel {
+        let session = InkDrawingSession()
+        _ = try await session.commitStroke(
+            InkStroke(points: [InkPoint(x: 100, y: 100), InkPoint(x: 800, y: 100)]),
+            pageAnchor: InkAnchorBuilder.makeAnchor(from: locator),
+            layout: InkLayout(aspectRatio: 0.6, fontSize: 20, layoutId: InkConstants.readiumLayoutId),
+            bookId: "task0050", bookFingerprintKey: "task0050", fileSha256: nil)
+        let model = InkPageLayerModel()
+        model.session = session
+        model.readingOrderHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
+        model.contentBox = CGRect(x: 20, y: 20, width: 360, height: 600)
+        return model
+    }
+
     private func openFixture() async throws -> Publication {
         let url = try XCTUnwrap(Bundle.main.url(
             forResource: "long-chapter", withExtension: "epub", subdirectory: "DebugFixtures"))
@@ -66,6 +119,69 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
             throw CocoaError(.fileReadCorruptFile)
         }
         return publication
+    }
+}
+
+/// What one display frame held.
+private struct Frame {
+    struct Page: Equatable { let index: Int; let count: Int }
+    /// The column the web view is on, whether or not it can be seen.
+    let loaded: Page?
+    /// The same, only when it can be seen.
+    let shown: Page?
+    let hasInk: Bool
+}
+
+/// Records the navigator once per display refresh, from native view state.
+@MainActor
+private final class FrameRecorder: NSObject {
+    private(set) var frames: [Frame] = []
+    private weak var root: UIView?
+    private let ink: InkPageLayerModel?
+    private var link: CADisplayLink?
+
+    init(root: UIView, ink: InkPageLayerModel?) {
+        self.root = root
+        self.ink = ink
+        super.init()
+        link = CADisplayLink(target: self, selector: #selector(record))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func record() {
+        guard let root else { return }
+        let webView = Self.webViews(in: root).first {
+            $0.convert($0.bounds, to: root).contains(CGPoint(x: root.bounds.midX, y: root.bounds.midY))
+        }
+        var loaded: Frame.Page?
+        var visible = false
+        if let webView, webView.scrollView.bounds.width > 0 {
+            let scroll = webView.scrollView
+            let width = scroll.bounds.width
+            let count = Int((scroll.contentSize.width / width).rounded())
+            if count > 1 {
+                loaded = Frame.Page(index: Int((scroll.contentOffset.x / width).rounded()), count: count)
+            }
+            visible = sequence(first: webView as UIView, next: \.superview)
+                .allSatisfy { !$0.isHidden && $0.alpha > 0.01 && $0.layer.mask == nil }
+        }
+        let hasInk = !(ink?.visibleInk().own.isEmpty ?? true)
+        frames.append(Frame(loaded: loaded, shown: visible ? loaded : nil, hasInk: hasInk))
+    }
+
+    private static func webViews(in view: UIView) -> [WKWebView] {
+        view.subviews.flatMap { ($0 as? WKWebView).map { [$0] } ?? webViews(in: $0) }
+    }
+}
+
+private extension Array where Element: Equatable {
+    func removingRepeats() -> [Element] {
+        reduce(into: []) { if $0.last != $1 { $0.append($1) } }
     }
 }
 
@@ -80,15 +196,27 @@ private final class Reader {
     private let navigator: EPUBNavigatorViewController
     private let coordinator: ReadiumReaderCoordinator
     private let box = Box()
+    private var recorder: FrameRecorder?
+
+    /// Every frame since the navigator was put on screen.
+    var frames: [Frame] { recorder?.frames ?? [] }
 
     /// Every location the host was told about (and would save).
     var locators: [ReadiumShared.Locator] { box.locators }
 
-    init(publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?) async throws {
+    init(
+        publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
+        ink: InkPageLayerModel? = nil
+    ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
             fingerprintKey: "task0047", readerToken: UUID(),
-            onLocationChange: { box.locators.append($0) },
+            onLocationChange: {
+                box.locators.append($0)
+                ink?.updateLocator(
+                    href: $0.href.string, progression: $0.locations.progression,
+                    position: $0.locations.position)
+            },
             highlightAdapter: ReadiumDecorationHighlightAdapter())
         let preferences = ReadiumEPUBReaderViewModel.epubPreferences(
             theme: .paper, typography: TypographySettings(), calibratedFontSizePt: 20)
@@ -99,6 +227,7 @@ private final class Reader {
                 fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
         navigator.delegate = coordinator
         coordinator.attach(navigator: navigator, restoring: initialLocation)
+        if let ink { coordinator.installInkLayer(ink, on: navigator) }
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         window = UIWindow(windowScene: scene)
@@ -110,6 +239,7 @@ private final class Reader {
         navigator.view.frame = CGRect(origin: .zero, size: size)
         root.view.addSubview(navigator.view)
         navigator.didMove(toParent: root)
+        recorder = FrameRecorder(root: navigator.view, ink: ink)
         _ = try await settledPage()
     }
 
@@ -140,6 +270,7 @@ private final class Reader {
     }
 
     func close() {
+        recorder?.stop()
         coordinator.detach()
         navigator.willMove(toParent: nil)
         navigator.view.removeFromSuperview()

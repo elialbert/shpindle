@@ -69,6 +69,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
     var heldLocation: ReadiumShared.Locator?
+    /// Task 0050: uncovers the page if a restore never gets going.
+    var revealFallbackTask: Task<Void, Never>?
 
     /// Bug #340: the current theme's selection-wash colors as CSS color
     /// strings (set by the representable on build + every theme change;
@@ -140,6 +142,7 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         self.boundNavigator = navigator
         restoreTarget = restoring
+        if restoring != nil { coverPageUntilRestored(navigator) }
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
         installPageTurns(on: navigator)
@@ -188,6 +191,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask = nil
         restoreTarget = nil
         heldLocation = nil
+        revealPage()
         cancelImageLoad()
         if let readerTapObserver {
             boundNavigator?.removeObserver(readerTapObserver)
