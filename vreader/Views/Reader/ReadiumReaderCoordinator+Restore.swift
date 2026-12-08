@@ -31,10 +31,18 @@ extension ReadiumReaderCoordinator {
     func coverPageUntilRestored(_ navigator: EPUBNavigatorViewController) {
         navigator.view.layer.mask = CALayer()
         revealFallbackTask?.cancel()
-        revealFallbackTask = Task { @MainActor [weak self] in
+        revealFallbackTask = Task { @MainActor [weak self, delay = revealFallbackDelay] in
             // A chapter that never reports a location must not stay blank.
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
+            // A restore under way ends itself, reached or given up. Uncovering
+            // under it shows the pages it has yet to leave (task 0058).
+            if self?.restoreTask != nil {
+                // Last resort: a script or move that never returns. Far past
+                // any slow load: a loaded simulator has taken over 70 s.
+                try? await Task.sleep(nanoseconds: 180_000_000_000)
+                guard !Task.isCancelled else { return }
+            }
             self?.revealPage()
         }
     }

@@ -72,6 +72,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var restoreTask: Task<Void, Never>?
     var restoreGo: Task<Bool, Never>?
     /// Task 0058: the page opened on, until Readium reports it (see `+OpenRestore`).
+    /// How long a cover waits for a restore to start. Tests shorten it.
+    var revealFallbackDelay: UInt64 = 10_000_000_000
     var openedPage: OpenedPage?
     /// Task 0056: where a width change returns to.
     var lastDeliveredLocation: ReadiumShared.Locator?

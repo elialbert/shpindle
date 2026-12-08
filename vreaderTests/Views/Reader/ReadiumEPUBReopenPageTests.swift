@@ -94,6 +94,36 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         }
     }
 
+    /// Task 0058: on a loaded machine the restore outlasts the cover's
+    /// fallback, which must not uncover the page it has yet to move from.
+    /// Without a remembered line fit the restore is the slow one.
+    func testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let first = try await Reader(publication: publication, size: size, initialLocation: nil)
+        await first.turnForward(40)
+        let left = try await first.settledPage()
+        let saved = try XCTUnwrap(first.locators.last)
+        first.close()
+
+        for remembersLineFit in [false, true] {
+            if !remembersLineFit {
+                for key in ["task0047", nil] {
+                    UserDefaults.standard.removeObject(forKey: ReadiumReaderCoordinator.lineFitKey(key))
+                }
+            }
+            let reader = try await Reader(
+                publication: publication, size: size, initialLocation: saved,
+                revealFallbackDelay: 50_000_000)
+            _ = try await reader.settledPage()
+            XCTAssertEqual(
+                reader.frames.compactMap(\.shown).removingRepeats(),
+                [Frame.Page(index: left.index, count: left.count)],
+                "remembered line fit: \(remembersLineFit)")
+            reader.close()
+        }
+    }
+
     /// Task 0056: the page probe returns nothing for fixed layout.
     func testFixedLayoutBookFinishesItsRestore() async throws {
         let publication = try await open(try fixedLayoutBook(pages: 4))
@@ -324,7 +354,8 @@ private final class Reader {
 
     init(
         publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
-        ink: InkPageLayerModel? = nil, settle: Bool = true
+        ink: InkPageLayerModel? = nil, settle: Bool = true,
+        revealFallbackDelay: UInt64? = nil
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
@@ -344,6 +375,7 @@ private final class Reader {
                 preferences: preferences, editingActions: [],
                 fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
         navigator.delegate = coordinator
+        if let revealFallbackDelay { coordinator.revealFallbackDelay = revealFallbackDelay }
         coordinator.attach(navigator: navigator, restoring: initialLocation)
         if let ink { coordinator.installInkLayer(ink, on: navigator) }
 

@@ -44,6 +44,8 @@ extension ReadiumReaderCoordinator {
               target.locations.progression != nil,
               target.text.highlight == nil, target.locations.fragments.isEmpty
         else { return }
+        // The fit the first layout is made with.
+        let seeded = lineFitExtra
         restoreTask = Task { @MainActor [weak self, weak navigator] in
             // Readium makes its pages a moment after the view appears; until
             // then a script fails at once.
@@ -54,7 +56,9 @@ extension ReadiumReaderCoordinator {
             }
             guard let self, let navigator, !Task.isCancelled else { return }
             let fit = await self.measureLineFit(of: navigator)
-            if let fit, abs(fit - self.lineFitExtra) <= 0.001,
+            // A refit may have applied another one meanwhile; the chapter is
+            // then still laid out for the old one and about to move.
+            if let fit, abs(fit - seeded) <= 0.001, self.lineFitExtra == seeded,
                let metrics = await Self.metricsHolding(target, in: navigator),
                !Task.isCancelled {
                 ReaderOpenTrace.mark("matched")
