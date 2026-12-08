@@ -1,5 +1,6 @@
 // Task 0047: reopening an EPUB lands on the page it was left on. Runs a real
 // Readium navigator and coordinator in a window of a chosen size.
+// Task 0056: nothing else is passed on while the position is being restored.
 
 #if canImport(UIKit)
 import XCTest
@@ -93,6 +94,119 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         }
     }
 
+    /// Task 0056: the page probe returns nothing for fixed layout.
+    func testFixedLayoutBookFinishesItsRestore() async throws {
+        let publication = try await open(try fixedLayoutBook(pages: 4))
+        XCTAssertEqual(publication.metadata.layout, .fixed)
+        let saved = locator(publication.readingOrder[2], progression: 0)
+
+        let reader = try await Reader(
+            publication: publication, size: CGSize(width: 402, height: 688),
+            initialLocation: saved, settle: false)
+        // A restore that gives up passes nothing on, so this tells them apart.
+        try await reader.waitUntil("the restore to finish") {
+            !reader.locators.isEmpty && !reader.isCovered
+        }
+        XCTAssertEqual(reader.locators.first?.href.string, saved.href.string)
+        reader.close()
+    }
+
+    /// Task 0056: a turn under the rotation cover would start from whatever
+    /// page Readium reloaded, so it is dropped.
+    func testTurnWhileRotationCoversThePageIsIgnored() async throws {
+        let publication = try await openFixture()
+        let first = try await Reader(
+            publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
+        await first.turnForward(40)
+        _ = try await first.settledPage()
+        let saved = try XCTUnwrap(first.locators.last)
+        first.close()
+        let reader = try await Reader(
+            publication: publication, size: CGSize(width: 402, height: 688), initialLocation: saved)
+
+        reader.resize(to: CGSize(width: 688, height: 402))
+        XCTAssertTrue(reader.isCovered)
+        let before = reader.locators.count
+        await reader.swipeForward()
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        let rotated = try await reader.settledPage()
+
+        let wanted = try XCTUnwrap(saved.locations.progression)
+        XCTAssertEqual(rotated.index, Int(wanted * Double(rotated.count) + 0.002))
+        XCTAssertEqual(
+            Set(reader.locators.dropFirst(before).compactMap(\.locations.progression)), [wanted])
+
+        // Uncovered, the same swipe turns.
+        await reader.swipeForward()
+        let turned = try await reader.settledPage()
+        XCTAssertEqual(turned.index, rotated.index + 1)
+        reader.close()
+    }
+
+    func testClosingBeforeTheRestoreEndsPassesNothingOn() async throws {
+        let publication = try await openFixture()
+        let saved = locator(publication.readingOrder[0], progression: 0.5)
+        let reader = try await Reader(
+            publication: publication, size: CGSize(width: 402, height: 688),
+            initialLocation: saved, settle: false)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(reader.isCovered)
+        reader.close()
+        XCTAssertEqual(reader.locators.count, 0)
+    }
+
+    private func locator(_ link: ReadiumShared.Link, progression: Double) -> ReadiumShared.Locator {
+        ReadiumShared.Locator(
+            href: link.url(), mediaType: .xhtml, locations: .init(progression: progression))
+    }
+
+    private func fixedLayoutBook(pages: Int) throws -> URL {
+        let ids = (1...pages).map { "p\($0)" }
+        var entries: [ZIPWriter.Entry] = [
+            .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
+            .init(name: "META-INF/container.xml", data: Data("""
+            <?xml version="1.0"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.utf8)),
+            .init(name: "content.opf", data: Data("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="id">task0056-fixed</dc:identifier>
+                <dc:title>Fixed</dc:title><dc:language>en</dc:language>
+                <meta property="rendition:layout">pre-paginated</meta>
+              </metadata>
+              <manifest>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                \(ids.map { "<item id=\"\($0)\" href=\"\($0).xhtml\" media-type=\"application/xhtml+xml\"/>" }.joined())
+              </manifest>
+              <spine>\(ids.map { "<itemref idref=\"\($0)\"/>" }.joined())</spine>
+            </package>
+            """.utf8)),
+            .init(name: "nav.xhtml", data: Data("""
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+              <head><title>Nav</title></head>
+              <body><nav epub:type="toc"><ol><li><a href="p1.xhtml">Start</a></li></ol></nav></body>
+            </html>
+            """.utf8)),
+        ]
+        entries += ids.map { id in
+            .init(name: "\(id).xhtml", data: Data("""
+            <html xmlns="http://www.w3.org/1999/xhtml">
+              <head><title>\(id)</title><meta name="viewport" content="width=600, height=800"/></head>
+              <body><p>Page \(id)</p></body>
+            </html>
+            """.utf8))
+        }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("task0056-\(UUID().uuidString).epub")
+        try ZIPWriter.createArchive(entries: entries).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
     /// An ink layer holding one stroke anchored at `locator`.
     private func inkLayer(
         on locator: ReadiumShared.Locator, publication: Publication
@@ -113,6 +227,10 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     private func openFixture() async throws -> Publication {
         let url = try XCTUnwrap(Bundle.main.url(
             forResource: "long-chapter", withExtension: "epub", subdirectory: "DebugFixtures"))
+        return try await open(url)
+    }
+
+    private func open(_ url: URL) async throws -> Publication {
         let viewModel = ReadiumEPUBReaderViewModel(fileURL: url)
         await viewModel.open()
         guard case let .ready(publication) = viewModel.state else {
@@ -206,7 +324,7 @@ private final class Reader {
 
     init(
         publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
-        ink: InkPageLayerModel? = nil
+        ink: InkPageLayerModel? = nil, settle: Bool = true
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
@@ -240,7 +358,29 @@ private final class Reader {
         root.view.addSubview(navigator.view)
         navigator.didMove(toParent: root)
         recorder = FrameRecorder(root: navigator.view, ink: ink)
-        _ = try await settledPage()
+        if settle { _ = try await settledPage() }
+    }
+
+    var isCovered: Bool { navigator.view.layer.mask != nil }
+
+    func resize(to size: CGSize) {
+        window.frame = CGRect(origin: .zero, size: size)
+        navigator.view.frame = CGRect(origin: .zero, size: size)
+        window.layoutIfNeeded()
+    }
+
+    /// The reader's own page turn, as a swipe or tap makes it.
+    func swipeForward() async {
+        coordinator.goToNextPage()
+        await coordinator.pageTurns?.waitUntilIdle()
+    }
+
+    func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTFail("timed out waiting for \(what)")
     }
 
     func turnForward(_ count: Int) async {

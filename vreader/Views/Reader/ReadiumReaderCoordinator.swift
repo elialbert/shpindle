@@ -68,7 +68,11 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Task 0047: the saved position still to be applied (see `+Restore`).
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
-    var heldLocation: ReadiumShared.Locator?
+    var restoreGo: Task<Bool, Never>?
+    /// Task 0056: where a width change returns to.
+    var lastDeliveredLocation: ReadiumShared.Locator?
+    var widthObservation: NSKeyValueObservation?
+    var observedWidth: CGFloat = 0
     /// Task 0050: uncovers the page if a restore never gets going.
     var revealFallbackTask: Task<Void, Never>?
 
@@ -136,6 +140,7 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func deliver(_ locator: ReadiumShared.Locator) {
+        lastDeliveredLocation = locator
         onLocationChange?(locator)
     }
 
@@ -148,6 +153,7 @@ final class ReadiumReaderCoordinator: NSObject {
         #endif
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
+        restoreOnWidthChange(of: navigator)
         installPageTurns(on: navigator)
         pageTurnPan?.isEnabled = !isDrawModeActive
         // WI-9a: bind the host's nav sink to this coordinator's nav methods so
@@ -196,7 +202,8 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
-        heldLocation = nil
+        widthObservation = nil
+        lastDeliveredLocation = nil
         revealPage()
         cancelImageLoad()
         if let readerTapObserver {
@@ -299,7 +306,8 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange locator: ReadiumShared.Locator) {
         // WI-6: forward the reported locator to the host VM's debounced save so
         // the reading position persists as the user navigates/scrolls.
-        if restoreTarget == nil { deliver(locator) } else { heldLocation = locator }
+        // Ignored during a restore or relayout: it may not be where they are.
+        if restoreTarget == nil { deliver(locator) }
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
         lastRenderedHref = normalizedHref

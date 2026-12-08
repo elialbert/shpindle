@@ -2,15 +2,25 @@
 // A position is saved from the line-fitted layout, but Readium applies
 // `initialLocation` before the line fit exists: the page is taller, the
 // chapter has fewer columns, and the position rounds down to the page before.
-// So the position is applied again once the first fit has settled. Locations
-// are held back until then, so a close in between keeps the saved position.
+// So the position is applied again once the first fit has settled.
 // Task 0050: the page and its ink stay covered until then too, so the earlier
 // layouts are never seen.
+// Task 0056: the same happens when the width changes (rotation): Readium
+// reloads from its own idea of the position, which can be a chapter start
+// reported while it was loading. Readium's locations are ignored until the
+// screen is seen to hold the target, so a close in between keeps the saved
+// position. Fixed-layout pages cannot be probed, so there a successful
+// `go(to:)` is the proof.
+// Page turns are ignored while the cover is up. Only the app's own turns and
+// jumps end a restore early: Readium's keyboard and VoiceOver moves are pulled
+// back.
 //
-// @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+LineFit.swift
+// @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+LineFit.swift,
+//   ReadiumRestoreCheck.swift
 
 #if canImport(UIKit)
 import Foundation
+import WebKit
 import ReadiumNavigator
 import ReadiumShared
 import QuartzCore
@@ -20,6 +30,7 @@ extension ReadiumReaderCoordinator {
     /// mask, unlike `alpha` or `isHidden`, still lets taps and swipes through.
     func coverPageUntilRestored(_ navigator: EPUBNavigatorViewController) {
         navigator.view.layer.mask = CALayer()
+        revealFallbackTask?.cancel()
         revealFallbackTask = Task { @MainActor [weak self] in
             // A chapter that never reports a location must not stay blank.
             try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -28,10 +39,38 @@ extension ReadiumReaderCoordinator {
         }
     }
 
+    var isPageCovered: Bool { boundNavigator?.view.layer.mask != nil }
+
     func revealPage() {
         revealFallbackTask?.cancel()
         revealFallbackTask = nil
         boundNavigator?.view.layer.mask = nil
+    }
+
+    /// Goes back to the last position passed on once Readium has laid the
+    /// chapter out for the new width.
+    func restoreOnWidthChange(of navigator: EPUBNavigatorViewController) {
+        observedWidth = navigator.view.bounds.width
+        widthObservation = navigator.view.layer.observe(\.bounds) { [weak self] layer, _ in
+            let width = layer.bounds.width
+            MainActor.assumeIsolated {
+                guard let self, width > 0, width != self.observedWidth else { return }
+                let isFirstLayout = self.observedWidth == 0
+                self.observedWidth = width
+                if !isFirstLayout { self.restoreAfterRelayout() }
+            }
+        }
+    }
+
+    private func restoreAfterRelayout() {
+        guard let navigator = boundNavigator,
+              let target = restoreTarget ?? lastDeliveredLocation else { return }
+        restoreTarget = target
+        restoreTask?.cancel()
+        restoreTask = nil
+        coverPageUntilRestored(navigator)
+        refitLines(delay: 600_000_000)
+        restoreAfterLineFit()
     }
 
     /// Called for each location while a restore is pending; the first one
@@ -46,24 +85,116 @@ extension ReadiumReaderCoordinator {
                 await self.lineFitTask?.value
             }
             if let navigator { await Self.waitForStableLayout(of: navigator) }
-            guard let navigator, !Task.isCancelled else { return }
-            _ = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
-            // Readium reports a move after a 300 ms debounce.
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            if navigator?.publication.metadata.layout == .fixed {
+                await self?.restoreFixedLayout(to: target)
+                return
+            }
+            // Several matches on one page in a row: while loading a chapter,
+            // Readium scrolls it once more after it first appears.
+            var page: Int?
+            var matches = 0
+            var misses = 0
+            while matches < 5 {
+                guard let navigator, !Task.isCancelled else { return }
+                if matches == 0, misses % 10 == 0 {
+                    _ = await self?.goForRestore(to: target, in: navigator)
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if let shown = await Self.pageHolding(target, in: navigator) {
+                    matches = shown == page ? matches + 1 : 1
+                    page = shown
+                } else {
+                    matches = 0
+                    misses += 1
+                }
+                // About half a minute: stop pulling the page back, and pass
+                // nothing on.
+                if misses >= 300, !Task.isCancelled {
+                    self?.abandonRestore()
+                    return
+                }
+            }
             guard !Task.isCancelled else { return }
-            self?.finishRestore()
+            self?.endRestore(reached: target)
         }
     }
 
-    /// Ends a pending restore and passes on where the reader is. Also called
-    /// when the reader moves first: they must not be pulled back.
-    func finishRestore() {
+    private func restoreFixedLayout(to target: ReadiumShared.Locator) async {
+        // Readium refuses while it is still loading or moving.
+        for _ in 0..<300 {
+            guard let navigator = boundNavigator, !Task.isCancelled else { return }
+            let went = await goForRestore(to: target, in: navigator)
+            // The same pause as after any move, for the page to be drawn.
+            try? await Task.sleep(nanoseconds: went ? 500_000_000 : 100_000_000)
+            guard !Task.isCancelled else { return }
+            if went { return endRestore(reached: target) }
+        }
+        abandonRestore()
+    }
+
+    /// Kept in `restoreGo` while it runs: Readium refuses a turn or jump made
+    /// during another one, so those wait for this.
+    private func goForRestore(
+        to target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async -> Bool {
+        let go = Task { @MainActor in
+            await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+        }
+        restoreGo = go
+        let went = await go.value
+        if restoreGo == go { restoreGo = nil }
+        return went
+    }
+
+    /// The page on screen, if it holds `target`.
+    private static func pageHolding(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async -> Int? {
+        let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
+        guard case let .success(value) = result,
+              let page = InkDisplayedPage.decode(
+                from: value, readingOrderHrefs: navigator.publication.readingOrder.map(\.href))
+        else { return nil }
+        let byProgression = !navigator.presentation.scroll
+            && target.text.highlight == nil && target.locations.fragments.isEmpty
+        // The web view's own width: Readium may not give it all of ours.
+        let width = onScreenWebView(in: navigator.view)?.bounds.width ?? navigator.view.bounds.width
+        guard ReadiumRestoreCheck.isReached(
+            href: InkAnchorBuilder.normalizeHref(target.href.string),
+            progression: byProgression ? target.locations.progression : nil,
+            on: page, viewWidth: width)
+        else { return nil }
+        return InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: page.metrics)
+    }
+
+    /// Readium also keeps the neighbouring chapters' web views, off screen.
+    private static func onScreenWebView(in root: UIView) -> WKWebView? {
+        var pending = [root]
+        while let view = pending.popLast() {
+            if let webView = view as? WKWebView {
+                let frame = webView.convert(webView.bounds, to: root)
+                if frame.contains(CGPoint(x: root.bounds.midX, y: root.bounds.midY)) { return webView }
+            } else {
+                pending.append(contentsOf: view.subviews)
+            }
+        }
+        return nil
+    }
+
+    /// Ends a restore without passing a position on: the reader moved first
+    /// (Readium reports where to), or the target never came up.
+    /// A turn or jump must then wait for `restoreGo`.
+    func abandonRestore() {
+        endRestore(reached: nil)
+    }
+
+    private func endRestore(reached: ReadiumShared.Locator?) {
         guard restoreTarget != nil else { return }
         restoreTarget = nil
         restoreTask?.cancel()
         restoreTask = nil
-        if let heldLocation { deliver(heldLocation) }
-        heldLocation = nil
+        // The target itself, not the page's start: rotations must not creep.
+        if let reached { deliver(reached) }
         revealPageWithItsInk()
     }
 
@@ -77,7 +208,8 @@ extension ReadiumReaderCoordinator {
                 generation = self.inkPaginationGeneration
                 await self.inkPaginationTask?.value
             }
-            self?.revealPage()
+            // Unless a rotation has covered it again meanwhile.
+            if self?.restoreTarget == nil { self?.revealPage() }
         }
     }
 
