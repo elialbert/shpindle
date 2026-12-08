@@ -147,7 +147,8 @@ extension ReadiumReaderCoordinator {
                 PageTurnTrace.mark(.probed)
                 return turned
             },
-            isRightToLeft: { [weak self] in self?.boundNavigator?.presentation.readingProgression == .rtl }
+            isRightToLeft: { [weak self] in self?.boundNavigator?.presentation.readingProgression == .rtl },
+            haptic: pageTurnHaptic
         )
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePageTurnPan(_:)))
         pan.maximumNumberOfTouches = 1

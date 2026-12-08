@@ -75,6 +75,7 @@ struct PDFReaderContainerView: View {
     @State private var searchHighlightText: String?
     /// Page navigator for tap zone integration (WI-B09).
     @State private var pageNavigator = PDFPageNavigator()
+    @State private var pageTurnHaptic = PageTurnHaptic()
 
     var body: some View {
         ZStack {
@@ -223,17 +224,11 @@ struct PDFReaderContainerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
             guard viewModel.isDocumentLoaded else { return }
-            pageNavigator.nextPage()
-            let page = pageNavigator.currentPage
-            restoredPage = page
-            viewModel.pageDidChange(to: page)
+            turnPage { $0.nextPage() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerPreviousPage)) { _ in
             guard viewModel.isDocumentLoaded else { return }
-            pageNavigator.previousPage()
-            let page = pageNavigator.currentPage
-            restoredPage = page
-            viewModel.pageDidChange(to: page)
+            turnPage { $0.previousPage() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
             guard let locator = notification.object as? Locator,
@@ -303,6 +298,15 @@ struct PDFReaderContainerView: View {
 
     private var isBottomChromeShown: Bool {
         viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
+    }
+
+    /// A tap-zone page turn. Restores and jumps set the page directly.
+    private func turnPage(_ move: (BasePageNavigator) -> Void) {
+        pageTurnHaptic.isEnabled = settingsStore?.hapticOnPageTurn ?? false
+        pageTurnHaptic.turn(pageNavigator, move)
+        let page = pageNavigator.currentPage
+        restoredPage = page
+        viewModel.pageDidChange(to: page)
     }
 }
 #endif
