@@ -72,8 +72,10 @@ extension ReadiumReaderCoordinator {
     /// Task 0023: measures actual rendered screen pages (`[pageCount, scrollX, vw, sw, path]`)
     /// from the active spine WebView so ink resolution tracks viewport pagination
     /// across page turns, rotations, and font changes (never raw publication positions).
+    /// Task 0050: not while a restore is pending; that layout is about to change,
+    /// and ink resolved against it belongs to another page.
     func measureRenderedPagination(forHref explicitHref: String? = nil, delay: UInt64 = 0) {
-        guard let navigator = boundNavigator else { return }
+        guard restoreTarget == nil, let navigator = boundNavigator else { return }
         inkPaginationTask?.cancel()
         inkPaginationGeneration += 1
         let generation = inkPaginationGeneration
