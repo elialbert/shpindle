@@ -1,7 +1,7 @@
 ---
 id: 0062
 title: Optional tiny haptic tap on page turn
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: 0058, 0060
 branch: task/0062-page-turn-haptic
 ---
