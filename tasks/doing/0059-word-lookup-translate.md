@@ -1,7 +1,7 @@
 ---
 id: 0059
 title: Word lookup and translation from a text selection (iOS system features)
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0058
 branch: task/0059-word-lookup-translate
 ---
