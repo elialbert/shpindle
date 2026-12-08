@@ -17,7 +17,7 @@ extension ReadiumReaderCoordinator {
         UIEdgeInsets(top: 0, left: 0, bottom: bottomInset(for: lineFitExtra), right: 0)
     }
 
-    private func bottomInset(for extra: CGFloat) -> CGFloat {
+    func bottomInset(for extra: CGFloat) -> CGFloat {
         ReaderMarginInfo.pagedBottomInset(
             viewportHeight: boundNavigator?.view.bounds.height ?? 0, extra: extra
         )

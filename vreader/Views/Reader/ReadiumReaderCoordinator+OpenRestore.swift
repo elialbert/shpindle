@@ -1,9 +1,9 @@
 // Purpose: Uncover the saved page on open as soon as it is provably right
 // (task 0058). The line fit of the last session is put in place before the
 // first layout (`+LineFit`), so Readium's `initialLocation` already lands in
-// the final layout. Two matching looks prove it: the fit is unchanged and the
-// screen holds the target. Anything else falls back to the slow restore
-// (`+Restore`).
+// the final layout. Two matching looks prove it: the fit and its inset are
+// unchanged and the screen holds the target. Anything else falls back to the
+// slow restore (`+Restore`).
 //
 // Key decisions:
 // - Starts at attach and waits on a script, not on location callbacks (how
@@ -60,6 +60,7 @@ extension ReadiumReaderCoordinator {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
             var held: OpenedPage?
+            var heldInset: CGFloat?
             // Long enough to outlast Readium's settling.
             for _ in 0..<8 {
                 guard let self, let navigator, !Task.isCancelled else { return }
@@ -70,20 +71,26 @@ extension ReadiumReaderCoordinator {
                 // A refit may have applied another fit meanwhile; the chapter
                 // is then still laid out for the old one and about to move.
                 guard self.lineFitExtra == seeded else { break }
-                let shown = metrics.map {
+                // The same fit can still call for another inset, by under a
+                // point, once the page has its real height (task 0060). Until
+                // a refit has applied it, the chapter is about to move.
+                let inset = navigator.additionalSafeAreaInsets.bottom
+                let isInsetCurrent = abs(inset - self.bottomInset(for: seeded)) <= 0.001
+                let shown = !isInsetCurrent ? nil : metrics.map {
                     OpenedPage(
                         href: InkAnchorBuilder.normalizeHref(target.href.string),
                         page: InkRenderedPagePagination.currentPageIndex(
                             locatorProgression: nil, metrics: $0),
                         pageCount: $0.pageCount)
                 }
-                if let shown, shown == held {
+                if let shown, shown == held, inset == heldInset {
                     ReaderOpenTrace.mark("matched")
                     self.openedPage = shown
                     self.endRestore(reached: target)
                     return
                 }
                 held = shown
+                heldInset = inset
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             guard !Task.isCancelled else { return }
