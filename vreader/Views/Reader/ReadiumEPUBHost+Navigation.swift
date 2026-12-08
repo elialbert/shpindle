@@ -130,9 +130,11 @@ extension ReadiumReaderCoordinator {
                 let turned = forward
                     ? await navigator.goForward(options: options)
                     : await navigator.goBackward(options: options)
+                PageTurnTrace.mark(.navigated)
                 // Task 0026: switch the in-navigator ink layer to the new page
                 // before the driver paints and slides it in.
                 if turned { await probeDisplayedPageAfterTurn() }
+                PageTurnTrace.mark(.probed)
                 return turned
             },
             isRightToLeft: { [weak self] in self?.boundNavigator?.presentation.readingProgression == .rtl }
@@ -142,6 +144,7 @@ extension ReadiumReaderCoordinator {
         pan.delegate = self
         navigator.view.addGestureRecognizer(pan)
         pageTurnPan = pan
+        PageTurnTrace.observeTouches(in: navigator.view)
     }
 
     @objc private func handlePageTurnPan(_ pan: UIPanGestureRecognizer) {
@@ -160,6 +163,7 @@ extension ReadiumReaderCoordinator {
             guard pan.state == .ended, PageTurnDriver.commitsDrag(
                 distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
             ) else { return }
+            navigator.takeFirstResponderFromSubviews()
             pageTurns.turn(swipedLeft != rtl ? .forward : .backward)
             return
         }
@@ -167,6 +171,8 @@ extension ReadiumReaderCoordinator {
         case .began:
             let direction: PageTurnAnimator.Direction = (velocity < 0) != rtl ? .forward : .backward
             pageTurnPanSign = PageTurnAnimator.slideSign(direction, rightToLeft: rtl)
+            // Task 0057: swipes only; see `PageTurnResponder.swift`.
+            navigator.takeFirstResponderFromSubviews()
             pageTurns.beginDrag(direction)
             pageTurns.updateDrag(translationX: distance)
         case .changed:
