@@ -1,7 +1,8 @@
 // Purpose: Task 0051 — touches on decorated pages must not break the reader.
 // After each gesture over a highlight, ink, a link or plain text, a tap still
 // toggles the HUD and taps still turn pages. Guards task 0049, where a touch
-// lifting over a highlight left the reader deaf to taps.
+// lifting over a highlight left the reader deaf to taps. Task 0060: a tap on or
+// beside a link follows it without turning the page.
 //
 // @coordinates-with: ReaderRenderTestCase.swift, ReaderTapObserver.swift
 
@@ -15,6 +16,7 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
     func testGesturesOverDecoratedPages() throws {
         launch(position: "ink")
         openBook()
+        assertNoVerticalScroll()
 
         // The seeded strokes run across the middle of the page.
         XCTAssertTrue(try currentPage().holds(0.30), "on the ink page")
@@ -36,7 +38,68 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         exerciseGestures(on: "link", aim: try XCTUnwrap(touchPoints()?.link))
     }
 
+    /// Task 0060. WebKit gives a link the click of a finger just beside it,
+    /// while the page reports a plain touch there: that tap used to turn the
+    /// page and follow the link. The fixture link reaches into both edge zones.
+    func testEdgeTapOnALinkNeverAlsoTurnsThePage() throws {
+        // Font size 20 is also where the page was 1/3 pt taller than its view.
+        launch(position: "link", fontSize: 20)
+        openBook()
+        assertNoVerticalScroll()
+        let (link, edges) = try linkOnPage()
+        XCTAssertGreaterThan(edges[1], screen.width * 2 / 3, "the link reaches the next-page zone")
+        XCTAssertLessThan(edges[0], screen.width / 3, "the link reaches the previous-page zone")
+        let besideLink = point(edges[1] + 2, link[1])
+
+        // With the HUD up, a link tap only puts the HUD away.
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        let page = try currentPage()
+        blankPoint().tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "the HUD")
+        var mark = events().count
+        besideLink.tap()
+        XCTAssertTrue(back.waitForDisappearance(timeout: 10), "the link tap hides the HUD")
+        XCTAssertEqual(events().dropFirst(mark).compactMap(\.shownPage).filter { $0 != page }, [])
+
+        // Near the link, but not near enough for WebKit: still a page turn.
+        mark = events().count
+        point(edges[1] + 14, link[1]).tap()
+        waitForEvents(after: mark, "the next page") {
+            $0.compactMap(\.shownPage).last.map { $0.page == page.page + 1 } == true
+        }
+        turnBack("back to the link")
+
+        mark = events().count
+        besideLink.tap()
+        assertOnlyTheLinkWasFollowed(after: mark)
+
+        // On the link itself, in the previous-page zone.
+        app.terminate()
+        launch(position: "link", fontSize: 20)
+        openBook()
+        mark = events().count
+        point(try linkOnPage().edges[0] + 10, link[1]).tap()
+        assertOnlyTheLinkWasFollowed(after: mark)
+    }
+
     // MARK: - Helpers
+
+    private func linkOnPage() throws -> (centre: [Double], edges: [Double]) {
+        (try XCTUnwrap(touchPoints()?.link), try XCTUnwrap(touchPoints()?.linkEdges))
+    }
+
+    /// No page but the link's target may appear: a turn would show a neighbour.
+    private func assertOnlyTheLinkWasFollowed(after mark: Int) {
+        let lines = waitForEvents(after: mark, "the link to be followed") {
+            $0.last?.event == "settled" && $0.contains { $0.shownPage?.href == "appendix.xhtml" }
+        }
+        let pages = lines.compactMap(\.shownPage)
+        XCTAssertEqual(
+            pages.filter { $0.href != "appendix.xhtml" && $0 != pages.first }, [],
+            "the tap also turned the page"
+        )
+        XCTAssertEqual(pages.last?.page, 0, "the start of the link's target")
+    }
 
     private var middle: [Double] { [screen.width / 2, screen.height / 2] }
 

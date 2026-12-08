@@ -14,8 +14,12 @@ extension ReadiumReaderCoordinator {
     /// The host owns the regular margins (`ReaderMarginInfo`). Put both shares of the line-fit
     /// remainder at the bottom to keep the page's top edge fixed.
     private var lineFitInsets: UIEdgeInsets {
-        UIEdgeInsets(
-            top: 0, left: 0, bottom: ReaderMarginInfo.lineFitBottomInset(for: lineFitExtra), right: 0
+        UIEdgeInsets(top: 0, left: 0, bottom: bottomInset(for: lineFitExtra), right: 0)
+    }
+
+    private func bottomInset(for extra: CGFloat) -> CGFloat {
+        ReaderMarginInfo.pagedBottomInset(
+            viewportHeight: boundNavigator?.view.bounds.height ?? 0, extra: extra
         )
     }
 
@@ -64,9 +68,13 @@ extension ReadiumReaderCoordinator {
                 scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
             // Exact compare (sub-pixel noise only): a stale nonzero inset when
             // the new fit is zero would cost a line.
-            guard abs(extra - extraAtStart) > 0.001 else { return }
+            // The page height can change under an unchanged fit.
+            guard abs(extra - extraAtStart) > 0.001
+                    || abs(self.bottomInset(for: extra) - navigator.additionalSafeAreaInsets.bottom) > 0.001
+            else { return }
             self.applyLineFit(extra, to: navigator)
             self.measureRenderedPagination(delay: 150_000_000)
+            self.refreshLinkRects(after: .milliseconds(150))
         }
     }
 
@@ -102,7 +110,8 @@ extension ReadiumReaderCoordinator {
     }
 
     private func applyLineFit(_ extra: CGFloat, to navigator: EPUBNavigatorViewController) {
-        guard extra != lineFitExtra else { return }
+        guard extra != lineFitExtra
+                || bottomInset(for: extra) != navigator.additionalSafeAreaInsets.bottom else { return }
         lineFitGeneration += 1  // drop any measurement taken under the old inset
         lineFitExtra = extra
         // Spread views re-read the delegate inset when their safe area changes.
@@ -138,6 +147,7 @@ extension ReadiumReaderCoordinator {
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
         refitLines(delay: 600_000_000)
         measureRenderedPagination(delay: 350_000_000)
+        remeasureLinkRects()
     }
 
     func observeRotationForLineFit() {
@@ -148,6 +158,7 @@ extension ReadiumReaderCoordinator {
             Task { @MainActor [weak self] in
                 self?.refitLines(delay: 600_000_000)
                 self?.measureRenderedPagination(delay: 350_000_000)
+                self?.remeasureLinkRects()
             }
         }
     }

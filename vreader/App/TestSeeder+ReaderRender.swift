@@ -6,6 +6,7 @@
 // - `--render-position=<name>` picks where the saved position lands. The ink is
 //   anchored at the `ink` progression, so restore and ink resolve to the same
 //   page whatever the page count is.
+// - `--render-font-size=<n>` overrides the default font size (task 0060).
 // - The position is saved as a Readium envelope, the form the reader itself
 //   writes, so reopening goes through the real restore path.
 // - Fixed ink ids: deleting a book keeps its ink, so reseeding must upsert.
@@ -81,7 +82,11 @@ extension TestSeeder {
     private static func seedRenderPreferences() {
         let defaults = UserDefaults.standard
         defaults.set(EPUBLayoutPreference.paged.rawValue, forKey: "readerEPUBLayout")
-        let typography = TypographySettings(fontSize: TypographySettings.defaultFontSize, lineSpacing: 1.5)
+        let requested = ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix("--render-font-size=") }?
+            .split(separator: "=").last.flatMap { Double($0) }
+        let fontSize = requested.map { CGFloat($0) } ?? TypographySettings.defaultFontSize
+        let typography = TypographySettings(fontSize: fontSize, lineSpacing: 1.5)
         if let data = try? JSONEncoder().encode(typography) {
             defaults.set(data, forKey: "readerTypography")
         }

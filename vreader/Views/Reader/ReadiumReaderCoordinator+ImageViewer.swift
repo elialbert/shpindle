@@ -3,13 +3,14 @@ import UIKit
 import ImageIO
 @_spi(ExperimentalTargetElement) import ReadiumNavigator
 @preconcurrency import ReadiumShared
+import WebKit
 
 extension ReadiumReaderCoordinator {
     func observeReaderTaps(on navigator: EPUBNavigatorViewController) {
         // The legacy delegate tap receives only the point. Observe the same
         // activation with its content target so each tap takes a single route.
-        readerTapObserver = navigator.addObserver(ReaderTapObserver { [weak self] event in
-            self?.handleReaderTap(event) ?? false
+        readerTapObserver = navigator.addObserver(ReaderTapObserver { [weak self] event, begunAt in
+            await self?.handleReaderTap(event, begunAt: begunAt) ?? false
         })
     }
 
@@ -24,8 +25,12 @@ extension ReadiumReaderCoordinator {
         )
     }
 
-    private func handleReaderTap(_ event: PointerEvent) -> Bool {
-        guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive),
+    private func handleReaderTap(_ event: PointerEvent, begunAt: ContinuousClock.Instant) async -> Bool {
+        // Suppression is checked on both sides of the wait: a grace window can
+        // run out during it, and a popover can come up (task 0060).
+        guard !ReaderTapZoneRouter.isSuppressed(),
+              !(await linkClaimsTap(at: event.location, begunAt: begunAt)),
+              InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive),
               let navigator = boundNavigator,
               !ReaderTapZoneRouter.isSuppressed() else { return false }
 
@@ -50,6 +55,76 @@ extension ReadiumReaderCoordinator {
             ReaderTapZoneRouter.dispatch(action)
             return isChromeVisible && action == .toggleChrome
         }
+    }
+
+    /// Task 0060. WebKit's click can follow the touch by tens of milliseconds,
+    /// so beside a link wait to see whether it takes this tap. Elsewhere, which
+    /// is nearly every page turn, answer at once from the cached link rects.
+    private func linkClaimsTap(at point: CGPoint, begunAt: ContinuousClock.Instant) async -> Bool {
+        if linkTapGuard.claims(tapBegunAt: begunAt) { return true }
+        var near = cachedNearLink(point)
+        if near == nil {
+            // No rects for this layout yet: ask the page.
+            let asked = await boundNavigator?.evaluateJavaScript(ReaderLinkTapGuard.nearLinkScript(at: point))
+            if case let .success(value) = asked { near = value as? Bool }
+        }
+        if near == true {
+            let deadline = ContinuousClock.now + ReaderLinkTapGuard.grace
+            while !linkTapGuard.claims(tapBegunAt: begunAt), ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        return linkTapGuard.claims(tapBegunAt: begunAt)
+    }
+
+    /// Whether a link is within reach of a tap, or nil if the cache cannot say.
+    private func cachedNearLink(_ point: CGPoint) -> Bool? {
+        guard let root = boundNavigator?.view, let links = linkRects,
+              let webView = Self.pageWebView(in: root),
+              links.describes(webView, size: webView.bounds.size, contentSize: webView.scrollView.contentSize)
+        else { return nil }
+        return links.isNearLink(webView.scrollView.convert(point, from: root))
+    }
+
+    /// Measures the links of the chapter on screen. Call when it loads, settles
+    /// or re-lays out. `delay` waits for repagination first.
+    func refreshLinkRects(after delay: Duration = .zero) {
+        Task { @MainActor [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard let root = self?.boundNavigator?.view,
+                  let webView = Self.pageWebView(in: root) else { return }
+            let size = webView.bounds.size
+            let contentSize = webView.scrollView.contentSize
+            webView.evaluateJavaScript(ReaderLinkRects.script) { [weak self, weak webView] value, _ in
+                guard let self, let webView, webView.bounds.size == size,
+                      webView.scrollView.contentSize == contentSize else { return }
+                linkRects = ReaderLinkRects(
+                    scriptResult: value, page: webView, size: size, contentSize: contentSize,
+                    offset: webView.scrollView.contentOffset)
+            }
+        }
+    }
+
+    /// Forgets the rects now (a re-layout can keep every size the same) and
+    /// measures again once the page has repaginated.
+    func remeasureLinkRects() {
+        linkRects = nil
+        refreshLinkRects(after: .milliseconds(600))
+    }
+
+    /// The web view under the middle of the reader; Readium keeps the
+    /// neighbouring chapters' web views off screen.
+    private static func pageWebView(in root: UIView) -> WKWebView? {
+        var pending = [root]
+        while let view = pending.popLast() {
+            if let webView = view as? WKWebView {
+                let frame = webView.convert(webView.bounds, to: root)
+                if frame.contains(CGPoint(x: root.bounds.midX, y: root.bounds.midY)) { return webView }
+            } else {
+                pending.append(contentsOf: view.subviews)
+            }
+        }
+        return nil
     }
 
     private func openImage(

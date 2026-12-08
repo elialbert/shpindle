@@ -30,6 +30,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// dispatch `goForward` / `goBackward` / `go(to:)` to the live navigator.
     weak var boundNavigator: EPUBNavigatorViewController?
     var readerTapObserver: InputObservableToken?
+    var linkTapGuard = ReaderLinkTapGuard()
+    var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
     var pageTurnPan: UIPanGestureRecognizer?
@@ -211,6 +213,7 @@ final class ReadiumReaderCoordinator: NSObject {
             self.readerTapObserver = nil
         }
         resetLineFit()
+        linkRects = nil
         inkPaginationTask?.cancel()
         inkPaginationTask = nil
         inkPaginationGeneration += 1
@@ -279,6 +282,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else {
             return false
         }
@@ -296,6 +300,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
+        linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else { return }
         cancelImageLoad()
         if !dismissChromeOnPageTap(), UIApplication.shared.canOpenURL(url) {
@@ -321,6 +326,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         syncTransparentState()
         refitLines()
         restoreAfterLineFit()
+        refreshLinkRects()
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()
