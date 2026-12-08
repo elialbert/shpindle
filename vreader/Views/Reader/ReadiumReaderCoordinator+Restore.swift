@@ -9,13 +9,18 @@
 // reloads from its own idea of the position, which can be a chapter start
 // reported while it was loading. Readium's locations are ignored until the
 // screen is seen to hold the target, so a close in between keeps the saved
-// position.
+// position. Fixed-layout pages cannot be probed, so there a successful
+// `go(to:)` is the proof.
+// Page turns are ignored while the cover is up. Only the app's own turns and
+// jumps end a restore early: Readium's keyboard and VoiceOver moves are pulled
+// back.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+LineFit.swift,
 //   ReadiumRestoreCheck.swift
 
 #if canImport(UIKit)
 import Foundation
+import WebKit
 import ReadiumNavigator
 import ReadiumShared
 import QuartzCore
@@ -33,6 +38,8 @@ extension ReadiumReaderCoordinator {
             self?.revealPage()
         }
     }
+
+    var isPageCovered: Bool { boundNavigator?.view.layer.mask != nil }
 
     func revealPage() {
         revealFallbackTask?.cancel()
@@ -78,18 +85,24 @@ extension ReadiumReaderCoordinator {
                 await self.lineFitTask?.value
             }
             if let navigator { await Self.waitForStableLayout(of: navigator) }
-            // Several matches in a row: while loading a chapter, Readium
-            // scrolls it once more after it first appears.
+            if navigator?.publication.metadata.layout == .fixed {
+                await self?.restoreFixedLayout(to: target)
+                return
+            }
+            // Several matches on one page in a row: while loading a chapter,
+            // Readium scrolls it once more after it first appears.
+            var page: Int?
             var matches = 0
             var misses = 0
             while matches < 5 {
                 guard let navigator, !Task.isCancelled else { return }
                 if matches == 0, misses % 10 == 0 {
-                    _ = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+                    _ = await self?.goForRestore(to: target, in: navigator)
                 }
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                if await Self.isShowing(target, in: navigator) {
-                    matches += 1
+                if let shown = await Self.pageHolding(target, in: navigator) {
+                    matches = shown == page ? matches + 1 : 1
+                    page = shown
                 } else {
                     matches = 0
                     misses += 1
@@ -106,24 +119,71 @@ extension ReadiumReaderCoordinator {
         }
     }
 
-    private static func isShowing(
-        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    private func restoreFixedLayout(to target: ReadiumShared.Locator) async {
+        // Readium refuses while it is still loading or moving.
+        for _ in 0..<300 {
+            guard let navigator = boundNavigator, !Task.isCancelled else { return }
+            let went = await goForRestore(to: target, in: navigator)
+            // The same pause as after any move, for the page to be drawn.
+            try? await Task.sleep(nanoseconds: went ? 500_000_000 : 100_000_000)
+            guard !Task.isCancelled else { return }
+            if went { return endRestore(reached: target) }
+        }
+        abandonRestore()
+    }
+
+    /// Kept in `restoreGo` while it runs: Readium refuses a turn or jump made
+    /// during another one, so those wait for this.
+    private func goForRestore(
+        to target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
     ) async -> Bool {
+        let go = Task { @MainActor in
+            await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+        }
+        restoreGo = go
+        let went = await go.value
+        if restoreGo == go { restoreGo = nil }
+        return went
+    }
+
+    /// The page on screen, if it holds `target`.
+    private static func pageHolding(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async -> Int? {
         let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
         guard case let .success(value) = result,
               let page = InkDisplayedPage.decode(
                 from: value, readingOrderHrefs: navigator.publication.readingOrder.map(\.href))
-        else { return false }
+        else { return nil }
         let byProgression = !navigator.presentation.scroll
             && target.text.highlight == nil && target.locations.fragments.isEmpty
-        return ReadiumRestoreCheck.isReached(
+        // The web view's own width: Readium may not give it all of ours.
+        let width = onScreenWebView(in: navigator.view)?.bounds.width ?? navigator.view.bounds.width
+        guard ReadiumRestoreCheck.isReached(
             href: InkAnchorBuilder.normalizeHref(target.href.string),
             progression: byProgression ? target.locations.progression : nil,
-            on: page, viewWidth: navigator.view.bounds.width)
+            on: page, viewWidth: width)
+        else { return nil }
+        return InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: page.metrics)
+    }
+
+    /// Readium also keeps the neighbouring chapters' web views, off screen.
+    private static func onScreenWebView(in root: UIView) -> WKWebView? {
+        var pending = [root]
+        while let view = pending.popLast() {
+            if let webView = view as? WKWebView {
+                let frame = webView.convert(webView.bounds, to: root)
+                if frame.contains(CGPoint(x: root.bounds.midX, y: root.bounds.midY)) { return webView }
+            } else {
+                pending.append(contentsOf: view.subviews)
+            }
+        }
+        return nil
     }
 
     /// Ends a restore without passing a position on: the reader moved first
     /// (Readium reports where to), or the target never came up.
+    /// A turn or jump must then wait for `restoreGo`.
     func abandonRestore() {
         endRestore(reached: nil)
     }

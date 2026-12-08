@@ -68,6 +68,7 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Task 0047: the saved position still to be applied (see `+Restore`).
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
+    var restoreGo: Task<Bool, Never>?
     /// Task 0056: where a width change returns to.
     var lastDeliveredLocation: ReadiumShared.Locator?
     var widthObservation: NSKeyValueObservation?

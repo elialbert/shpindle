@@ -121,7 +121,10 @@ extension ReadiumReaderCoordinator {
                 // Resolved per turn so a detached reader drops it.
                 guard let self, let navigator = boundNavigator,
                       navCommander?.linkHistory.isNavigating != true else { return false }
+                // Task 0056: under the cover Readium may be on any page.
+                if restoreTarget != nil, isPageCovered { return false }
                 abandonRestore()
+                _ = await restoreGo?.value
                 // Instant underneath; `PageTurnDriver` supplies the animation.
                 let options = NavigatorGoOptions(animated: false)
                 let turned = forward
@@ -196,6 +199,7 @@ extension ReadiumReaderCoordinator {
         abandonRestore()
         return await afterPageTurns { [weak self] in
             // Re-checked: waiting for a turn in flight can outlive both.
+            _ = await self?.restoreGo?.value
             guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
             guard let history = navCommander?.linkHistory else {
                 return await navigator.go(to: locator, options: options)
@@ -214,6 +218,7 @@ extension ReadiumReaderCoordinator {
                   direction == .back ? history.canGoBack : history.canGoForward else { return }
             abandonRestore()
             await afterPageTurns { [weak self] in
+                _ = await self?.restoreGo?.value
                 guard self?.boundNavigator === navigator,
                       let origin = navigator.currentLocation else { return }
                 await history.move(direction, from: origin) { target in
