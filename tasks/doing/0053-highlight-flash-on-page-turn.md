@@ -1,7 +1,7 @@
 ---
 id: 0053
 title: Highlight flashes (redrawn) when turning onto a page that has one
-owner: —
+owner: claude (coordinator t1b)
 depends-on: —
 branch: task/0053-highlight-flash-on-page-turn
 ---
