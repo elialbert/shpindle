@@ -88,6 +88,28 @@ struct SelectionPopoverActionRouterTests {
         #expect(posted != nil, "read must post .readerReadAloudRequested")
     }
 
+    @Test("Look Up and Translate post their request with the selection, and close the menu")
+    func lookUpAndTranslateRoute() throws {
+        let cases: [(SelectionPopoverAction, Notification.Name)] = [
+            (.lookUp, .readerDefineRequested),
+            (.translate, .readerTranslateRequested),
+        ]
+        for (action, name) in cases {
+            var result: SelectionPopoverActionRouter.Result?
+            let received = try captureNotification(name: name) { center in
+                result = SelectionPopoverActionRouter.route(
+                    action: action, payload: makePayload(), notificationCenter: center,
+                    copy: { _ in Issue.record("must not touch the pasteboard") }
+                )
+            }
+            let info = try #require(received.object as? TextSelectionInfo)
+            #expect(info.selectedText == "the rapidity of the infection")
+            #expect(result == .dispatched(name))
+            #expect(SelectionPopoverDismissPolicy.nextPending(
+                after: .dispatched(name), currentPayload: makePayload()) == nil)
+        }
+    }
+
     // MARK: - Highlight color routing
 
     @Test("highlight(.yellow) posts .readerHighlightRequested with selection + color")

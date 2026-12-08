@@ -111,6 +111,12 @@ enum SelectionPopoverActionRouter {
                 userInfo: makeUserInfo(token: payload.requestToken, color: nil)
             )
             return .dispatched(.readerReadAloudRequested)
+        case .lookUp:
+            notificationCenter.post(name: .readerDefineRequested, object: selection)
+            return .dispatched(.readerDefineRequested)
+        case .translate:
+            notificationCenter.post(name: .readerTranslateRequested, object: selection)
+            return .dispatched(.readerTranslateRequested)
         }
     }
 

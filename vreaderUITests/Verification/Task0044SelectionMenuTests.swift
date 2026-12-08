@@ -92,7 +92,7 @@ final class Task0044SelectionMenuTests: XCTestCase {
         point.press(forDuration: 1.2)
         let copy = app.buttons["selectionPopoverCopy"]
         XCTAssertTrue(copy.waitForHittable(timeout: 5), "menu should offer Copy")
-        XCTAssertFalse(app.buttons["selectionPopoverRead"].exists, "PDF keeps Copy and Note only")
+        XCTAssertFalse(app.buttons["selectionPopoverRead"].exists, "PDF has no Read aloud")
         assertMenuClear(of: point.screenPoint, "menu covers the selection")
         let card = app.otherElements["selectionPopover"].frame
         let scrubber = app.otherElements["readingProgressScrubber"].frame

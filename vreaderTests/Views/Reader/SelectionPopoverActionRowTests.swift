@@ -24,14 +24,29 @@ struct SelectionPopoverActionRowTests {
 
     // MARK: - Cardinality + order
 
-    @Test("Action row has exactly 3 entries")
-    func actionRowCount() {
-        #expect(SelectionPopoverActionRow.allCases.count == 3)
+    @Test("EPUB menu: Copy, Note, Read, Look Up, Translate")
+    func epubMenu() {
+        #expect(SelectionPopoverActionRow.menu(readAloud: true, translation: true)
+                == [.copy, .note, .read, .lookUp, .translate])
     }
 
-    @Test("Action row order matches design bundle (Copy / Note / Read)")
-    func actionRowOrder() {
-        #expect(SelectionPopoverActionRow.allCases == [.copy, .note, .read])
+    @Test("PDF menu has Look Up and Translate but no Read")
+    func pdfMenu() {
+        #expect(SelectionPopoverActionRow.menu(readAloud: false, translation: true)
+                == [.copy, .note, .lookUp, .translate])
+    }
+
+    @Test("Translate is hidden where the system cannot present it; Look Up stays")
+    func menuWithoutTranslation() {
+        #expect(SelectionPopoverActionRow.menu(readAloud: true, translation: false)
+                == [.copy, .note, .read, .lookUp])
+    }
+
+    @Test("Translation availability follows iOS 17.4")
+    func translationAvailability() {
+        var expected = false
+        if #available(iOS 17.4, *) { expected = true }
+        #expect(SelectionPopoverActionRow.isTranslationAvailable == expected)
     }
 
     // MARK: - Mapping to dispatch action (WI-3 enum)
@@ -41,6 +56,8 @@ struct SelectionPopoverActionRowTests {
         #expect(SelectionPopoverActionRow.copy.dispatchAction == .copy)
         #expect(SelectionPopoverActionRow.note.dispatchAction == .note)
         #expect(SelectionPopoverActionRow.read.dispatchAction == .read)
+        #expect(SelectionPopoverActionRow.lookUp.dispatchAction == .lookUp)
+        #expect(SelectionPopoverActionRow.translate.dispatchAction == .translate)
     }
 
     // MARK: - Accent slot (one and only one)
@@ -83,5 +100,7 @@ struct SelectionPopoverActionRowTests {
         #expect(SelectionPopoverActionRow.copy.accessibilityIdentifier == "selectionPopoverCopy")
         #expect(SelectionPopoverActionRow.note.accessibilityIdentifier == "selectionPopoverNote")
         #expect(SelectionPopoverActionRow.read.accessibilityIdentifier == "selectionPopoverRead")
+        #expect(SelectionPopoverActionRow.lookUp.accessibilityIdentifier == "selectionPopoverLookUp")
+        #expect(SelectionPopoverActionRow.translate.accessibilityIdentifier == "selectionPopoverTranslate")
     }
 }

@@ -29,7 +29,7 @@ import ReadiumNavigator
 struct ReadiumHighlightObservers: ViewModifier {
     let theme: ReaderThemeV2
     let onDismiss: () -> Void
-    let onCopied: () -> Void
+    let onSelectionUsed: () -> Void
     let onHighlightRequested: (Notification) -> Void
     let onHighlightRemoved: (UUID) -> Void
     let onHighlightsDidImport: () -> Void
@@ -38,7 +38,7 @@ struct ReadiumHighlightObservers: ViewModifier {
         content
             // Present the designed color-picker popover on a finalized selection
             // (rule 51 — reuse, no new UI). Close/dismiss drops the cached selection.
-            .selectionPopoverPresenter(theme: theme, onDismiss: onDismiss, onCopied: onCopied)
+            .selectionPopoverPresenter(theme: theme, onDismiss: onDismiss, onSelectionUsed: onSelectionUsed)
             // The popover's color tap → `.readerHighlightRequested` (token + color);
             // the host resolves the token to the cached selection and creates.
             .onReceive(NotificationCenter.default.publisher(for: .readerHighlightRequested)) { note in
@@ -69,7 +69,7 @@ extension ReadiumEPUBHost {
         ReadiumHighlightObservers(
             theme: settingsStore.theme,
             onDismiss: { readiumSelectionTokenCache.clear() },
-            onCopied: {
+            onSelectionUsed: {
                 readiumSelectionTokenCache.clear()
                 navCommander.clearSelection()
             },

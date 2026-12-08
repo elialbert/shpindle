@@ -22,95 +22,36 @@ import Foundation
 @MainActor
 struct DictionaryLookupTests {
 
-    // MARK: - extractWord: single word
+    // MARK: - lookUpTerm
 
-    @Test func extractWord_fromSelection_singleWord() {
-        let result = DictionaryLookup.extractWord(from: "hello")
-        #expect(result == "hello")
+    @Test(arguments: [
+        ("hello", "hello"),
+        (" hello ", "hello"),
+        ("ice cream", "ice cream"),
+        ("\nNew\n\tYork\n", "New York"),
+        ("dic\u{00AD}tion\u{00AD}ary", "dictionary"),
+        ("你好", "你好"),
+    ])
+    func lookUpTerm_keepsThePhraseOnOneLine(selection: String, term: String) {
+        #expect(DictionaryLookup.lookUpTerm(from: selection) == term)
     }
 
-    // MARK: - extractWord: trimmed
-
-    @Test func extractWord_fromSelection_trimmed() {
-        let result = DictionaryLookup.extractWord(from: " hello ")
-        #expect(result == "hello")
+    @Test(arguments: ["", "   ", "\n\t", "\u{00AD}"])
+    func lookUpTerm_isNilWhenNothingIsLeft(selection: String) {
+        #expect(DictionaryLookup.lookUpTerm(from: selection) == nil)
+        #expect(DictionaryLookup.translationText(from: selection) == nil)
     }
 
-    // MARK: - extractWord: empty string
-
-    @Test func extractWord_fromSelection_emptyString() {
-        let result = DictionaryLookup.extractWord(from: "")
-        #expect(result == nil)
+    @Test func selectionsAreBounded() {
+        let huge = String(repeating: "word ", count: 100_000)
+        #expect(DictionaryLookup.lookUpTerm(from: huge)?.count == DictionaryLookup.maxTermLength)
+        let text = DictionaryLookup.translationText(from: huge)
+        #expect((text?.count ?? 0) <= DictionaryLookup.maxTranslationLength)
+        #expect((text?.count ?? 0) > DictionaryLookup.maxTranslationLength - 5)
     }
 
-    // MARK: - extractWord: whitespace only
-
-    @Test func extractWord_fromSelection_whitespaceOnly() {
-        let result = DictionaryLookup.extractWord(from: "   ")
-        #expect(result == nil)
-    }
-
-    // MARK: - extractWord: multiple words takes first
-
-    @Test func extractWord_fromSelection_multipleWords_takesFirst() {
-        let result = DictionaryLookup.extractWord(from: "hello world")
-        #expect(result == "hello")
-    }
-
-    // MARK: - extractWord: newlines
-
-    @Test func extractWord_fromSelection_newlines() {
-        let result = DictionaryLookup.extractWord(from: "\nhello\nworld\n")
-        #expect(result == "hello")
-    }
-
-    // MARK: - extractWord: tabs
-
-    @Test func extractWord_fromSelection_tabs() {
-        let result = DictionaryLookup.extractWord(from: "\thello\tworld")
-        #expect(result == "hello")
-    }
-
-    // MARK: - extractWord: CJK single character
-
-    @Test func extractWord_fromSelection_CJKCharacter() {
-        let result = DictionaryLookup.extractWord(from: "你好")
-        #expect(result == "你好")
-    }
-
-    // MARK: - extractWord: CJK with spaces
-
-    @Test func extractWord_fromSelection_CJKWithSpaces() {
-        let result = DictionaryLookup.extractWord(from: " 你好 世界 ")
-        #expect(result == "你好")
-    }
-
-    // MARK: - extractWord: mixed CJK and English
-
-    @Test func extractWord_fromSelection_mixedCJKEnglish() {
-        let result = DictionaryLookup.extractWord(from: "hello 你好")
-        #expect(result == "hello")
-    }
-
-    // MARK: - extractWord: emoji
-
-    @Test func extractWord_fromSelection_emoji() {
-        let result = DictionaryLookup.extractWord(from: "🎉 party")
-        #expect(result == "🎉")
-    }
-
-    // MARK: - extractWord: single space between words
-
-    @Test func extractWord_fromSelection_singleSpace() {
-        let result = DictionaryLookup.extractWord(from: "a b")
-        #expect(result == "a")
-    }
-
-    // MARK: - extractWord: leading punctuation
-
-    @Test func extractWord_fromSelection_punctuation() {
-        let result = DictionaryLookup.extractWord(from: "hello!")
-        #expect(result == "hello!")
+    @Test func translationText_keepsLineBreaks() {
+        #expect(DictionaryLookup.translationText(from: " one\ntwo ") == "one\ntwo")
     }
 
     // MARK: - canLookUp: common English word (device-dependent)
@@ -159,11 +100,5 @@ struct DictionaryLookupTests {
         let first = DictionaryLookup.viewController(for: "hello")
         let second = DictionaryLookup.viewController(for: "hello")
         #expect(first !== second)
-    }
-
-    // MARK: - defineMenuTitle
-
-    @Test func defineMenuTitle_returnsCorrectTitle() {
-        #expect(DictionaryLookup.defineMenuTitle == "Define")
     }
 }

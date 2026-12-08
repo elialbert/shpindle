@@ -199,8 +199,9 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
     let onDismiss: (() -> Void)?
     /// Called when the card closes because the reader's selection went away.
     let onSelectionLost: (() -> Void)?
-    /// Called after Copy, so the host can drop its selection.
-    let onCopied: (() -> Void)?
+    /// Called after Copy, Look Up or Translate, which are finished with the
+    /// text, so the host can drop its selection.
+    let onSelectionUsed: (() -> Void)?
 
     @State private var pending: SelectionPopoverRequestPayload?
     @State private var menu = SelectionMenuState()
@@ -376,7 +377,12 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
         if result == .copied {
             copyConfirmation = UUID()
             UIAccessibility.post(notification: .announcement, argument: "Copied")
-            onCopied?()
+        }
+        // These carry their text with them; Highlight and Note still need the
+        // selection when their observers run.
+        switch action {
+        case .copy, .lookUp, .translate: onSelectionUsed?()
+        case .highlight, .note, .read: break
         }
     }
 
@@ -405,18 +411,19 @@ extension View {
     /// Attaches the selection menu to a reader container. `onDismiss` fires
     /// when the user closes it without an action (close / tap-outside), never
     /// after a dispatched action. `onSelectionLost` fires when the selection
-    /// went away on its own. `onCopied` fires after Copy.
+    /// went away on its own. `onSelectionUsed` fires after Copy, Look Up and
+    /// Translate.
     func selectionPopoverPresenter(
         theme: ReaderThemeV2,
-        actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.allCases,
+        actions: [SelectionPopoverActionRow] = SelectionPopoverActionRow.menu(readAloud: true),
         bottomObstructionTop: CGFloat? = nil,
         onDismiss: (() -> Void)? = nil,
         onSelectionLost: (() -> Void)? = nil,
-        onCopied: (() -> Void)? = nil
+        onSelectionUsed: (() -> Void)? = nil
     ) -> some View {
         modifier(SelectionPopoverPresenterModifier(
             theme: theme, actions: actions, bottomObstructionTop: bottomObstructionTop,
-            onDismiss: onDismiss, onSelectionLost: onSelectionLost, onCopied: onCopied
+            onDismiss: onDismiss, onSelectionLost: onSelectionLost, onSelectionUsed: onSelectionUsed
         ))
     }
 }
