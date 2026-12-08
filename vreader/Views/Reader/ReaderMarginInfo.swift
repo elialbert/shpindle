@@ -76,6 +76,19 @@ extension ReaderMarginInfo {
         2 * max(0, extra)
     }
 
+    /// The inset to take off a page `viewportHeight` tall: the line-fit share,
+    /// rounded so the web view left over is a whole number of points. WebKit
+    /// lays a page out in whole points, so in a 746⅔ pt view the content is
+    /// 747 pt, and that ⅓ pt of scroll cancels vertical drags (task 0060).
+    /// Rounds the web view up where there is room, so no line is lost.
+    static func pagedBottomInset(viewportHeight: CGFloat, extra: CGFloat) -> CGFloat {
+        let share = lineFitBottomInset(for: extra)
+        guard viewportHeight.isFinite, viewportHeight >= 1 else { return share }
+        // The tolerance keeps float noise from adding a point.
+        let height = min(viewportHeight.rounded(.down), (viewportHeight - share - 0.001).rounded(.up))
+        return viewportHeight - height
+    }
+
     /// Usable line pitch: the computed line-height, else `fontSize * 1.2` (CSS
     /// `line-height: normal`), else nil.
     static func resolvedPitch(lineHeight: Double?, fontSize: Double?) -> Double? {

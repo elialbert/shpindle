@@ -7,6 +7,9 @@
 //   highlight never ends, and `.activate` then ignores every later tap.
 // - The newest `down` therefore replaces any pointer still open. The one cost:
 //   two fingers tapping without moving count as one tap.
+// - A tap WebKit gave to a link does nothing else (task 0060). Readium drops
+//   pointer events that start on a link, but WebKit also gives a link the click
+//   of a finger that lands just beside it, and those events do arrive here.
 //
 // @coordinates-with: ReadiumReaderCoordinator+ImageViewer.swift
 
@@ -44,12 +47,44 @@ struct ReaderTapRecognizer {
     }
 }
 
+/// Whether a link took the touch behind a tap (task 0060).
+struct ReaderLinkTapGuard {
+    /// The link delegate can run shortly before the touch's `down` reaches the
+    /// observer, so an activation this much earlier still belongs to it.
+    static let lead: Duration = .milliseconds(500)
+    /// How long a tap beside a link waits for the link to be activated.
+    static let grace: Duration = .milliseconds(350)
+    /// How far from a link, in points, WebKit may still give it a finger's click.
+    static let reach: CGFloat = 30
+
+    /// Whether a link is within `reach` of `point`. A reflowable page fills the
+    /// navigator from its top left, so the two share coordinates.
+    static func nearLinkScript(at point: CGPoint) -> String {
+        """
+        (function(x,y,d){return Array.prototype.some.call(document.querySelectorAll('a[href]'),function(a){
+        return Array.prototype.some.call(a.getClientRects(),function(r){
+        return x>r.left-d&&x<r.right+d&&y>r.top-d&&y<r.bottom+d;});});})(\(point.x),\(point.y),\(reach))
+        """
+    }
+
+    private var activatedAt: ContinuousClock.Instant?
+
+    mutating func linkActivated(at instant: ContinuousClock.Instant = .now) {
+        activatedAt = instant
+    }
+
+    func claims(tapBegunAt begun: ContinuousClock.Instant) -> Bool {
+        activatedAt.map { $0 >= begun - Self.lead } ?? false
+    }
+}
+
 @MainActor
 final class ReaderTapObserver: InputObserving {
     private var recognizer = ReaderTapRecognizer()
-    private let onTap: @MainActor (PointerEvent) -> Bool
+    private var begunAt = ContinuousClock.now
+    private let onTap: @MainActor (PointerEvent, ContinuousClock.Instant) async -> Bool
 
-    init(onTap: @escaping @MainActor (PointerEvent) -> Bool) {
+    init(onTap: @escaping @MainActor (PointerEvent, ContinuousClock.Instant) async -> Bool) {
         self.onTap = onTap
     }
 
@@ -63,10 +98,11 @@ final class ReaderTapObserver: InputObserving {
             recognizer = ReaderTapRecognizer()
             return false
         }
+        if event.phase == .down { begunAt = .now }
         guard recognizer.receive(event.phase, id: event.pointer.id, at: event.location) else {
             return false
         }
-        return onTap(event)
+        return await onTap(event, begunAt)
     }
 
     func didReceive(_ event: KeyEvent) async -> Bool { false }

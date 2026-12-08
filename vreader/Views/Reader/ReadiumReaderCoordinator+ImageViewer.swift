@@ -8,8 +8,8 @@ extension ReadiumReaderCoordinator {
     func observeReaderTaps(on navigator: EPUBNavigatorViewController) {
         // The legacy delegate tap receives only the point. Observe the same
         // activation with its content target so each tap takes a single route.
-        readerTapObserver = navigator.addObserver(ReaderTapObserver { [weak self] event in
-            self?.handleReaderTap(event) ?? false
+        readerTapObserver = navigator.addObserver(ReaderTapObserver { [weak self] event, begunAt in
+            await self?.handleReaderTap(event, begunAt: begunAt) ?? false
         })
     }
 
@@ -24,8 +24,9 @@ extension ReadiumReaderCoordinator {
         )
     }
 
-    private func handleReaderTap(_ event: PointerEvent) -> Bool {
-        guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive),
+    private func handleReaderTap(_ event: PointerEvent, begunAt: ContinuousClock.Instant) async -> Bool {
+        guard !(await linkClaimsTap(at: event.location, begunAt: begunAt)),
+              InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive),
               let navigator = boundNavigator,
               !ReaderTapZoneRouter.isSuppressed() else { return false }
 
@@ -50,6 +51,21 @@ extension ReadiumReaderCoordinator {
             ReaderTapZoneRouter.dispatch(action)
             return isChromeVisible && action == .toggleChrome
         }
+    }
+
+    /// Task 0060. WebKit's click can follow the touch by tens of milliseconds,
+    /// so beside a link wait to see whether it takes this tap. Elsewhere, which
+    /// is nearly every page turn, answer at once.
+    private func linkClaimsTap(at point: CGPoint, begunAt: ContinuousClock.Instant) async -> Bool {
+        if linkTapGuard.claims(tapBegunAt: begunAt) { return true }
+        let near = await boundNavigator?.evaluateJavaScript(ReaderLinkTapGuard.nearLinkScript(at: point))
+        if case let .success(value) = near, value as? Bool == true {
+            let deadline = ContinuousClock.now + ReaderLinkTapGuard.grace
+            while !linkTapGuard.claims(tapBegunAt: begunAt), ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        return linkTapGuard.claims(tapBegunAt: begunAt)
     }
 
     private func openImage(

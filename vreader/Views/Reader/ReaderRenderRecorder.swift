@@ -97,6 +97,10 @@ final class ReaderRenderRecorder: NSObject {
             line["href"] = webView.url?.lastPathComponent ?? ""
             line["page"] = Int((abs(scroll.contentOffset.x) / width).rounded())
             line["pages"] = max(1, Int((scroll.contentSize.width / width).rounded()))
+            // Paged layout must not scroll vertically at all: even 1/3 pt makes
+            // the scroll view claim vertical drags (task 0060).
+            let overflow = scroll.contentSize.height - webView.bounds.height
+            line["overflow"] = (overflow * 100).rounded() / 100
         }
         line["ink"] = drawnInk(coordinator)
 
@@ -166,7 +170,7 @@ final class ReaderRenderRecorder: NSObject {
         webView.evaluateJavaScript(Self.decorationScript) { [weak self] value, _ in
             guard let self, self.link != nil else { return }
             self.probing = false
-            guard let numbers = value as? [Double], numbers.count == 11 else { return }
+            guard let numbers = value as? [Double], numbers.count == 13 else { return }
             var line: [String: Any] = [
                 "event": "decorations",
                 "href": webView.url?.lastPathComponent ?? "",
@@ -179,6 +183,9 @@ final class ReaderRenderRecorder: NSObject {
                 guard x >= 0 else { continue }
                 line[name] = [(origin.x + x).rounded(), (origin.y + y).rounded()]
             }
+            if numbers[11] >= 0 {
+                line["linkEdges"] = [origin.x + numbers[11], origin.x + numbers[12]]
+            }
             let signature = Self.encode(line)
             guard signature != self.lastDecorations else { return }
             self.lastDecorations = signature
@@ -188,7 +195,7 @@ final class ReaderRenderRecorder: NSObject {
     }
 
     /// `[highlights in the chapter, highlights on screen, highlights removed so
-    /// far, highlight x, y, link x, y, blank x, y, drag x, y]`. The points are where a test
+    /// far, highlight x, y, link x, y, blank x, y, drag x, y, link left, right]`. The points are where a test
     /// can touch each thing, in viewport coordinates, or -1. "Blank" is in the
     /// middle of the page, clear of highlights and links. "Drag" is clear text
     /// straight above or below the highlight point: a test drags from there.
@@ -261,8 +268,9 @@ final class ReaderRenderRecorder: NSObject {
                 }
             });
         });
+        var link = links.filter(onScreen)[0];
         return [drawn.length, visible, window.__vreaderRemoved]
-            .concat(highlight, centre(links), blank, drag);
+            .concat(highlight, centre(links), blank, drag, link ? [link.left, link.right] : [-1, -1]);
     })();
     """
 

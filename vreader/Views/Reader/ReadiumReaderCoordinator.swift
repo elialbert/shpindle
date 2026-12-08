@@ -30,6 +30,7 @@ final class ReadiumReaderCoordinator: NSObject {
     /// dispatch `goForward` / `goBackward` / `go(to:)` to the live navigator.
     weak var boundNavigator: EPUBNavigatorViewController?
     var readerTapObserver: InputObservableToken?
+    var linkTapGuard = ReaderLinkTapGuard()
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
     var pageTurnPan: UIPanGestureRecognizer?
@@ -279,6 +280,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else {
             return false
         }
@@ -296,6 +298,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
+        linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else { return }
         cancelImageLoad()
         if !dismissChromeOnPageTap(), UIApplication.shared.canOpenURL(url) {

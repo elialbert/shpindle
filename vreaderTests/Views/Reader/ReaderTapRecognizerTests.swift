@@ -83,4 +83,22 @@ struct ReaderTapRecognizerTests {
         let tap9 = recognizer.receive(.up, id: 1, at: point)
         #expect(!tap9)
     }
+
+    /// Task 0060: the link delegate runs on either side of the touch reaching us.
+    @Test func aLinkClaimsTheTapAroundItsActivation() {
+        let down = ContinuousClock.now
+        var links = ReaderLinkTapGuard()
+        #expect(!links.claims(tapBegunAt: down))
+        for offset in [-100, 0, 100] {
+            links.linkActivated(at: down + .milliseconds(offset))
+            #expect(links.claims(tapBegunAt: down))
+        }
+    }
+
+    @Test func anEarlierLinkDoesNotClaimALaterTap() {
+        let down = ContinuousClock.now
+        var links = ReaderLinkTapGuard()
+        links.linkActivated(at: down - ReaderLinkTapGuard.lead - .milliseconds(1))
+        #expect(!links.claims(tapBegunAt: down))
+    }
 }
