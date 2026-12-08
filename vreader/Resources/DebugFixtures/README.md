@@ -10,6 +10,7 @@ deterministic on-device test setup.
 | `image-viewer.epub` | synthetic EPUB 3 with a generated landscape PNG and an image link, used by the `--image-viewer-fixture` UI-test seed | n/a | 6,474 | 7,116 | Project-internal | n/a |
 | `multi-chapter-epub.epub` | hand-authored synthetic (4 chapters × 40 paragraphs, viewport-tall, EPUB 3.x) — feature #71 continuous-scroll navigation harness (Bug #273) | n/a | 4,270 | 52,662 | Project-internal | n/a |
 | `long-chapter.epub` | hand-authored synthetic (`multi-chapter-epub` with 240 paragraphs in chapter 1, EPUB 3.x) — task 0047 reopen-page tests; not in the DebugBridge catalog | n/a | 5,575 | n/a | Project-internal | n/a |
+| `reader-render.epub` | synthetic EPUB 3 (240 one-line paragraphs, a generated PNG, an internal link to an appendix) — task 0051 render harness, seeded by `--seed-reader-render`; not in the DebugBridge catalog | n/a | 3,760 | n/a | Project-internal | n/a |
 | `multi-page-pdf.pdf` | synthetic text-layer PDF generated via `cupsfilter` (6 pages, selectable text) — feature #17 PDF render/theme harness | PDF 1.3, 6 pages | 23,685 | 23,685 | Project-internal | n/a |
 
 ## Adding a new fixture
