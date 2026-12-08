@@ -11,16 +11,22 @@ final class ReaderNavigationTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture)
     }
 
     override func tearDownWithError() throws {
         app = nil
     }
 
+    private func openReader() {
+        tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
+    }
+
     // MARK: - Navigation to Format Readers
 
     func testNavigateToEPUBReader() {
+        app = launchApp(seed: .books)
         tapBook(titled: "Test EPUB Book", in: app)
         let placeholder = app.staticTexts[AccessibilityID.epubReaderPlaceholder]
         XCTAssertTrue(
@@ -30,6 +36,7 @@ final class ReaderNavigationTests: XCTestCase {
     }
 
     func testNavigateToPDFReader() {
+        app = launchApp(seed: .books)
         tapBook(titled: "Test PDF Document", in: app)
         let container = app.otherElements[AccessibilityID.pdfReaderContainer]
         XCTAssertTrue(
@@ -41,7 +48,7 @@ final class ReaderNavigationTests: XCTestCase {
     // MARK: - Back Navigation
 
     func testBackButtonReturnsToLibrary() {
-        tapFirstBook(in: app)
+        openReader()
 
         let backButton = app.buttons[AccessibilityID.readerBackButton]
         XCTAssertTrue(
@@ -60,7 +67,7 @@ final class ReaderNavigationTests: XCTestCase {
     // MARK: - Toolbar Buttons
 
     func testToolbarButtonsExist() {
-        tapFirstBook(in: app)
+        openReader()
 
         let searchButton = app.buttons[AccessibilityID.readerSearchButton]
         let annotationsButton = app.buttons[AccessibilityID.readerAnnotationsButton]
@@ -72,7 +79,7 @@ final class ReaderNavigationTests: XCTestCase {
     }
 
     func testToolbarButtonAccessibilityLabels() {
-        tapFirstBook(in: app)
+        openReader()
 
         let searchButton = app.buttons["Search in book"]
         let annotationsButton = app.buttons["Bookmarks and annotations"]
@@ -93,7 +100,7 @@ final class ReaderNavigationTests: XCTestCase {
     }
 
     func testAllToolbarButtonsHittable() {
-        tapFirstBook(in: app)
+        openReader()
 
         let searchButton = app.buttons[AccessibilityID.readerSearchButton]
         let annotationsButton = app.buttons[AccessibilityID.readerAnnotationsButton]
@@ -107,7 +114,7 @@ final class ReaderNavigationTests: XCTestCase {
     // MARK: - Accessibility
 
     func testReaderChromeAccessibilityAudit() {
-        tapFirstBook(in: app)
+        openReader()
 
         // Wait for reader to fully load
         let backButton = app.buttons[AccessibilityID.readerBackButton]

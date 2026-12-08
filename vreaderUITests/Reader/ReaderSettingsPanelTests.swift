@@ -34,6 +34,7 @@ final class ReaderSettingsPanelTests: XCTestCase {
     /// `readerSettingsPanel` element exists.
     private func openReaderSettingsPanel() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Tapping the page should show the HUD")
 
         let settingsButton = app.buttons[AccessibilityID.readerSettingsButton]
         XCTAssertTrue(
