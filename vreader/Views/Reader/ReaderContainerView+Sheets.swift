@@ -119,7 +119,7 @@ extension ReaderContainerView {
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator,
-                        object: locator
+                        object: locator, userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.search]
                     )
                     showSearch = false
                 },
@@ -276,7 +276,8 @@ extension ReaderContainerView {
                 initialTab: initialTab,
                 onNavigate: { locator in
                     NotificationCenter.default.post(
-                        name: .readerNavigateToLocator, object: locator
+                        name: .readerNavigateToLocator, object: locator,
+                        userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.annotation]
                     )
                 },
                 onNavigateContents: { locator in
@@ -302,7 +303,8 @@ extension ReaderContainerView {
                 initialFilter: initialFilter,
                 onNavigate: { locator in
                     NotificationCenter.default.post(
-                        name: .readerNavigateToLocator, object: locator
+                        name: .readerNavigateToLocator, object: locator,
+                        userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.annotation]
                     )
                 },
                 onDismiss: { annotationsRoute = nil }

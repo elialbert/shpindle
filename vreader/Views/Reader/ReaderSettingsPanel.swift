@@ -24,6 +24,7 @@
 
 import PhotosUI
 import SwiftUI
+import QuartzCore
 
 /// Settings panel for reader appearance.
 struct ReaderSettingsPanel: View {
@@ -347,6 +348,9 @@ struct ReaderSettingsPanel: View {
     private func themeSwatch(_ theme: ReaderThemeV2) -> some View {
         let isSelected = store.theme == theme
         Button {
+            if bookFormat == .epub, !isSelected {
+                ReaderPerformance.noteAppearance(.theme, inputAt: CACurrentMediaTime())
+            }
             store.theme = theme
         } label: {
             VStack(spacing: 6) {
@@ -525,7 +529,14 @@ struct ReaderSettingsPanel: View {
                 value: Binding(
                     get: { fontSizeDraft.draft ?? store.typography.fontSize },
                     set: { size in
-                        fontSizeDraft.set(size) { [store] in store.typography.fontSize = $0 }
+                        let inputAt = CACurrentMediaTime()
+                        let isEPUB = bookFormat == .epub
+                        fontSizeDraft.set(size) { [store] in
+                            if isEPUB, store.typography.fontSize != $0 {
+                                ReaderPerformance.noteAppearance(.fontSize, inputAt: inputAt)
+                            }
+                            store.typography.fontSize = $0
+                        }
                     }
                 ),
                 stops: TypographySettings.fontSizeStops,

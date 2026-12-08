@@ -40,6 +40,15 @@ struct ReadiumLinkHistory {
 enum ReadiumJumpSource: Sendable {
     case link, contents, scrubber, other
 
+    var performanceOperation: ReaderPerformance.Operation {
+        switch self {
+        case .link: .link
+        case .contents: .contents
+        case .scrubber: .scrubber
+        case .other: .jump
+        }
+    }
+
     func tracks(from origin: ReadiumShared.Locator, to target: ReadiumShared.Locator) -> Bool {
         guard origin != target else { return false }
         switch self {

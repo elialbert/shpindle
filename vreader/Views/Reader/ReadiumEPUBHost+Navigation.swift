@@ -43,7 +43,7 @@ import ReadiumNavigator
 final class ReadiumNavCommander {
     let linkHistory = ReadiumLinkHistoryRouter()
     var onHistoryMove: (@MainActor (ReadiumHistoryDirection) -> Void)?
-    var onContentsJump: (@MainActor (ReadiumShared.Locator) -> Void)?
+    var onForeground: (@MainActor () -> Void)?
     /// Task 0023: triggers re-measurement of the active spine's rendered screen pages
     /// after viewport resize, rotation, or typography changes.
     var onRefreshInkPagination: (@MainActor () -> Void)?
@@ -53,7 +53,8 @@ final class ReadiumNavCommander {
     private var onNextPage: (@MainActor @Sendable () -> Void)?
     private var onPreviousPage: (@MainActor @Sendable () -> Void)?
     private var onNavigate: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)?
-    private var onSeek: (@MainActor @Sendable (ReadiumShared.Locator) async -> Bool)?
+    var tracedNavigate: (@MainActor (ReadiumShared.Locator, ReadiumJumpSource, ReaderPerformance) -> Void)?
+    private var onSeek: (@MainActor @Sendable (ReadiumShared.Locator, ReaderPerformance?) async -> Bool)?
     /// WI-8 (new-highlight): dismisses the navigator's live text selection after
     /// a highlight is created, so the native Readium edit menu clears with the
     /// popover. Bound by the coordinator on `attach`; no-op after `detach`.
@@ -67,7 +68,7 @@ final class ReadiumNavCommander {
         previous: @escaping @MainActor @Sendable () -> Void,
         navigate: @escaping @MainActor @Sendable (ReadiumShared.Locator) -> Void,
         clearSelection: @escaping @MainActor @Sendable () -> Void,
-        seek: (@MainActor @Sendable (ReadiumShared.Locator) async -> Bool)? = nil
+        seek: (@MainActor @Sendable (ReadiumShared.Locator, ReaderPerformance?) async -> Bool)? = nil
     ) {
         onNextPage = next
         onPreviousPage = previous
@@ -82,10 +83,11 @@ final class ReadiumNavCommander {
         onNextPage = nil
         onPreviousPage = nil
         onNavigate = nil
+        tracedNavigate = nil
         onSeek = nil
         onClearSelection = nil
         onHistoryMove = nil
-        onContentsJump = nil
+        onForeground = nil
         onRefreshInkPagination = nil
         linkHistory.reset()
     }
@@ -94,8 +96,8 @@ final class ReadiumNavCommander {
     func previousPage() { onPreviousPage?() }
     func navigate(to locator: ReadiumShared.Locator) { onNavigate?(locator) }
     /// Reports a rejected jump so the scrubber can restore the current position.
-    func seek(to locator: ReadiumShared.Locator) async -> Bool {
-        await onSeek?(locator) ?? false
+    func seek(to locator: ReadiumShared.Locator, performance: ReaderPerformance) async -> Bool {
+        await onSeek?(locator, performance) ?? false
     }
 
     func clearSelection() { onClearSelection?() }
@@ -126,14 +128,22 @@ extension ReadiumReaderCoordinator {
                 abandonRestore()
                 _ = await restoreGo?.value
                 // Instant underneath; `PageTurnDriver` supplies the animation.
+                let trace = pageTurns?.navigationPerformance
+                let originalURL = Self.pageWebView(in: navigator.view)?.url
+                trace?.mark("readiumStart")
                 let options = NavigatorGoOptions(animated: false)
                 let turned = forward
                     ? await navigator.goForward(options: options)
                     : await navigator.goBackward(options: options)
+                trace?.mark("readiumEnd")
                 PageTurnTrace.mark(.navigated)
                 // Task 0026: switch the in-navigator ink layer to the new page
                 // before the driver paints and slides it in.
-                if turned { await probeDisplayedPageAfterTurn() }
+                if turned {
+                    await probeDisplayedPageAfterTurn()
+                    if let originalURL, let destination = Self.pageWebView(in: navigator.view)?.url,
+                       originalURL != destination { trace?.classifyChapterTurn() }
+                }
                 PageTurnTrace.mark(.probed)
                 return turned
             },
@@ -164,7 +174,7 @@ extension ReadiumReaderCoordinator {
                 distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
             ) else { return }
             navigator.takeFirstResponderFromSubviews()
-            pageTurns.turn(swipedLeft != rtl ? .forward : .backward)
+            pageTurns.turn(swipedLeft != rtl ? .forward : .backward, swipe: true)
             return
         }
         switch pan.state {
@@ -189,32 +199,51 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Jumps to a Readium locator (TOC / bookmark / search result) via `go(to:)`.
-    func navigate(to readiumLocator: ReadiumShared.Locator, source: ReadiumJumpSource = .other) {
+    func navigate(
+        to readiumLocator: ReadiumShared.Locator, source: ReadiumJumpSource = .other,
+        performance: ReaderPerformance? = nil
+    ) {
         Task { [weak self] in
-            _ = await self?.performNavigation(to: readiumLocator, source: source)
+            guard let self else {
+                performance?.finish(completed: false)
+                return
+            }
+            _ = await performNavigation(to: readiumLocator, source: source, performance: performance)
         }
     }
 
     func performNavigation(
         to locator: ReadiumShared.Locator, source: ReadiumJumpSource,
-        options: NavigatorGoOptions = NavigatorGoOptions(animated: true)
+        options: NavigatorGoOptions = NavigatorGoOptions(animated: true),
+        performance: ReaderPerformance? = nil
     ) async -> Bool {
+        let trace = performance ?? ReaderPerformance(source.performanceOperation)
+        var completed = false
+        defer { trace.finish(completed: completed) }
         // A jump during another jump is rejected, as the history router would.
         guard !Task.isCancelled, let navigator = boundNavigator,
               navCommander?.linkHistory.isNavigating != true else { return false }
         abandonRestore()
-        return await afterPageTurns { [weak self] in
+        completed = await afterPageTurns { [weak self] in
             // Re-checked: waiting for a turn in flight can outlive both.
             _ = await self?.restoreGo?.value
             guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
+            trace.mark("queueEnd")
             guard let history = navCommander?.linkHistory else {
-                return await navigator.go(to: locator, options: options)
+                trace.mark("readiumStart")
+                let moved = await navigator.go(to: locator, options: options)
+                trace.mark("readiumEnd")
+                return moved
             }
             let target = navigator.publication.normalizeLocator(locator)
             return await history.jump(from: navigator.currentLocation, to: target, source: source) {
-                await navigator.go(to: target, options: options)
+                trace.mark("readiumStart")
+                let moved = await navigator.go(to: target, options: options)
+                trace.mark("readiumEnd")
+                return moved
             }
         }
+        return completed
     }
 
     func moveInHistory(_ direction: ReadiumHistoryDirection) {

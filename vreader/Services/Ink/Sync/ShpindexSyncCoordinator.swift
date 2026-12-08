@@ -345,9 +345,14 @@ final class ShpindexSyncCoordinator {
             pending = false
             pendingManual = false
             guard let sync, !Task.isCancelled else { return }
+            let trace = ReaderPerformance(.inkSync, includesBook: false)
+            var synced = false
+            defer { trace.finish(completed: synced) }
             do {
                 try await sync()
+                trace.mark("syncReturned")
                 guard !Task.isCancelled else { return }
+                synced = true
                 lastSync = Date()
                 defaults.set(lastSync, forKey: Self.lastSyncKey)
                 lastError = nil

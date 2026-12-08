@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(ReaderSettingsStore.showMarginClockKey) private var showMarginClock = true
     @State private var isCopyingLogs = false
     @State private var logsCopied = false
+    @State private var performanceLogCopied = false
 
     private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
@@ -114,6 +115,19 @@ struct SettingsView: View {
             }
             .disabled(isCopyingLogs)
             .accessibilityIdentifier("settingsCopyLogs")
+            Button {
+                UIPasteboard.general.string = ReaderPerformance.exportText()
+                performanceLogCopied = true
+            } label: {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: "doc.on.doc"),
+                    iconBackground: SettingsRowPalette.diagnostics.background.color,
+                    title: performanceLogCopied ? "Performance Log Copied" : "Copy performance log",
+                    showsChevron: false
+                )
+            }
+            .accessibilityIdentifier("settingsCopyPerformanceLog")
         } header: {
             SettingsSectionHeader(theme: theme, title: "About")
         }

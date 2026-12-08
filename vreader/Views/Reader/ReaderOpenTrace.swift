@@ -5,13 +5,12 @@
 // @coordinates-with: LibraryView.swift, ReadiumEPUBHost+Body.swift,
 //   ReaderRenderRecorder.swift
 
-import OSLog
 import QuartzCore
 
 @MainActor
 enum ReaderOpenTrace {
-    private static let signposter = OSSignposter(subsystem: "com.vreader.app", category: "BookOpen")
-    private static var interval: OSSignpostIntervalState?
+    static private(set) var performance: ReaderPerformance?
+    private static var lastBook: String?
 
     #if DEBUG
     static private(set) var tappedAt: CFTimeInterval?
@@ -21,9 +20,20 @@ enum ReaderOpenTrace {
     #endif
 
     /// The library tap.
-    static func begin() {
-        if let interval { signposter.endInterval("open", interval) }
-        interval = signposter.beginInterval("open")
+    static func begin(book: LibraryBookItem) {
+        performance?.finish(completed: false)
+        ReaderPerformance.bookBytes = book.fileByteCount
+        ReaderPerformance.chapters = nil
+        let operation: ReaderPerformance.Operation = lastBook.map {
+            $0 == book.fingerprintKey ? .openSame : .openDifferent
+        } ?? .openCold
+        lastBook = book.fingerprintKey
+        let trace = ReaderPerformance(operation)
+        if operation == .openCold {
+            trace.metric("appInitToLibrary", ms: ReaderPerformance.libraryReadyMs)
+            trace.metric("libraryMainCPU", ms: ReaderPerformance.libraryMainCPUMs)
+        }
+        performance = trace
         #if DEBUG
         tappedAt = CACurrentMediaTime()
         marks = []
@@ -31,7 +41,7 @@ enum ReaderOpenTrace {
     }
 
     static func mark(_ name: StaticString) {
-        signposter.emitEvent("openStep", "\(String(describing: name), privacy: .public)")
+        performance?.mark(name)
         #if DEBUG
         let now = CACurrentMediaTime()
         marks.append((String(describing: name), now))
@@ -40,8 +50,8 @@ enum ReaderOpenTrace {
     }
 
     /// The saved page is on screen.
-    static func end() {
-        if let interval { signposter.endInterval("open", interval) }
-        interval = nil
+    static func end(completed: Bool = true) {
+        performance?.finish(completed: completed)
+        performance = nil
     }
 }

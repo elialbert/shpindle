@@ -114,7 +114,7 @@ extension ReadiumReaderCoordinator {
 
     /// The web view under the middle of the reader; Readium keeps the
     /// neighbouring chapters' web views off screen.
-    private static func pageWebView(in root: UIView) -> WKWebView? {
+    static func pageWebView(in root: UIView) -> WKWebView? {
         var pending = [root]
         while let view = pending.popLast() {
             if let webView = view as? WKWebView {

@@ -300,6 +300,9 @@ final class ReadiumEPUBReaderViewModel {
     /// are non-fatal (logged) — a failed position save degrades gracefully.
     private func persist(_ readiumLocator: ReadiumShared.Locator) async {
         guard let persistence else { return }
+        let trace = ReaderPerformance(.positionSave)
+        var saved = false
+        defer { trace.finish(completed: saved) }
         guard let envelope = ReadiumEPUBReaderViewModel.makeVReaderLocator(
             from: readiumLocator,
             fingerprintKey: fingerprint.canonicalKey,
@@ -309,6 +312,7 @@ final class ReadiumEPUBReaderViewModel {
             log.error("ReadiumEPUB position save: failed to map locator")
             return
         }
+        trace.mark("mapped")
         do {
             try await persistence.saveVReaderLocator(
                 bookFingerprintKey: fingerprint.canonicalKey,
@@ -316,6 +320,7 @@ final class ReadiumEPUBReaderViewModel {
                 legacyLocator: legacy,
                 deviceId: deviceId
             )
+            saved = true
         } catch {
             log.error(
                 "ReadiumEPUB position save failed: \(String(describing: error), privacy: .public)"

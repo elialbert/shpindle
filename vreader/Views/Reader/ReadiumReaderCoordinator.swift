@@ -11,6 +11,7 @@
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
+import QuartzCore
 import WebKit
 import OSLog
 @preconcurrency import ReadiumShared
@@ -59,6 +60,13 @@ final class ReadiumReaderCoordinator: NSObject {
     /// whole number of lines (see `+LineFit`).
     var lineFitExtra: CGFloat = 0
     var rotationObserver: NSObjectProtocol?
+    var layoutPerformance: ReaderPerformance?
+    var foregroundPerformance: ReaderPerformance?
+    var foregroundWatchdog: Task<Void, Never>?
+    #if DEBUG
+    var openingPerformance: ReaderPerformance?
+    let performanceDocuments = NSMapTable<WKWebView, NSURL>.weakToStrongObjects()
+    #endif
     /// Bumped whenever a pending measurement must be discarded (new refit,
     /// inset applied, detach).
     var lineFitGeneration = 0
@@ -167,6 +175,7 @@ final class ReadiumReaderCoordinator: NSObject {
         seedLineFit(on: navigator)
         if restoring != nil { coverPageUntilRestored(navigator) }
         #if DEBUG
+        openingPerformance = ReaderOpenTrace.performance
         ReaderRenderRecorder.start(self)
         #endif
         observeReaderTaps(on: navigator)
@@ -182,11 +191,15 @@ final class ReadiumReaderCoordinator: NSObject {
             previous: { [weak self] in self?.goToPreviousPage() },
             navigate: { [weak self] locator in self?.navigate(to: locator) },
             clearSelection: { [weak self] in self?.clearActiveSelection() },
-            seek: { [weak self] locator in await self?.performNavigation(to: locator, source: .scrubber) ?? false }
+            seek: { [weak self] locator, trace in
+                await self?.performNavigation(to: locator, source: .scrubber, performance: trace) ?? false
+            }
         )
-        navCommander?.onContentsJump = { [weak self] locator in
-            self?.navigate(to: locator, source: .contents)
+        navCommander?.tracedNavigate = { [weak self] locator, source, trace in
+            guard let self else { return trace.finish(completed: false) }
+            navigate(to: locator, source: source, performance: trace)
         }
+        navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)
         }
@@ -225,6 +238,9 @@ final class ReadiumReaderCoordinator: NSObject {
         openedPage = nil
         widthObservation = nil
         lastDeliveredLocation = nil
+        ReaderOpenTrace.end(completed: false)
+        layoutPerformance?.finish(completed: false)
+        layoutPerformance = nil
         revealPage()
         cancelImageLoad()
         if let readerTapObserver {
@@ -241,6 +257,10 @@ final class ReadiumReaderCoordinator: NSObject {
         removeInkLayer()
         if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
         rotationObserver = nil
+        foregroundWatchdog?.cancel()
+        foregroundWatchdog = nil
+        foregroundPerformance?.finish(completed: false)
+        foregroundPerformance = nil
         #if DEBUG
         DebugReaderRegistry.shared.clearActiveReadiumNavigator(
             for: fingerprintKey, token: readerToken
@@ -332,6 +352,14 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // the reading position persists as the user navigates/scrolls.
         // Ignored during a restore or relayout: it may not be where they are.
         ReaderOpenTrace.mark("location")
+        let trace = pageTurns?.navigationPerformance
+        trace?.mark("location")
+        let callbackStart = CACurrentMediaTime()
+        defer { trace?.metric("locationCallbackWall", ms: (CACurrentMediaTime() - callbackStart) * 1000) }
+        if let foreground = foregroundPerformance, let epub = navigator as? EPUBNavigatorViewController {
+            foreground.mark("location")
+            probeWebFrame(in: epub, trace: foreground)
+        }
         if restoreTarget == nil {
             if openedPage?.isReported(by: locator) != true { deliver(locator) }
             openedPage = nil
@@ -368,8 +396,13 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         )
         if let epub = navigator as? EPUBNavigatorViewController {
             startDecorationProbeIfRequested(on: epub)
+            traceDocumentIfNeeded(in: epub)
         }
         #endif
+        if !isPageCovered, ReaderOpenTrace.performance != nil {
+            ReaderOpenTrace.mark("uncoveredLocation")
+            ReaderOpenTrace.end()
+        }
     }
 }
 

@@ -75,6 +75,9 @@ extension TestSeeder {
             try await seedRenderHighlights(persistence: persistence, fingerprint: fingerprint)
             try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
             try await seedRenderPosition(persistence: persistence, fingerprint: fingerprint)
+            if ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil {
+                try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: renderHref)
+            }
         } catch {
             AppLogger.general.warning("failed to seed reader-render: \(error)")
         }

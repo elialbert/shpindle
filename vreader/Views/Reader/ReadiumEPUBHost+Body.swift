@@ -219,15 +219,23 @@ extension ReadiumEPUBHost {
             navCommander.previousPage()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
+            let isContents = notification.userInfo?[ReaderNavigationIntent.contentsKey] as? Bool == true
+            let operation = notification.userInfo?[ReaderNavigationIntent.performanceKey] as? ReaderPerformance.Operation
+                ?? (isContents ? .contents : .jump)
+            let trace = ReaderPerformance(operation)
             guard let vLocator = notification.object as? Locator,
                   let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
                     fromVReader: vLocator,
                     spineHrefs: publication.readingOrder.map(\.href)
-                  ) else { return }
-            if notification.userInfo?[ReaderNavigationIntent.contentsKey] as? Bool == true {
-                navCommander.onContentsJump?(readiumLocator)
+                  ) else {
+                trace.finish(completed: false)
+                return
+            }
+            trace.mark("mapped")
+            if let navigate = navCommander.tracedNavigate {
+                navigate(readiumLocator, isContents ? .contents : .other, trace)
             } else {
-                navCommander.navigate(to: readiumLocator)
+                trace.finish(completed: false)
             }
         }
     }
@@ -297,8 +305,10 @@ extension ReadiumEPUBHost {
         // decorations are book-wide; the navigator renders only those whose
         // locators fall on visible spine items.
         await highlightCoordinator?.restoreAll()
+        ReaderOpenTrace.mark("highlights")
         if case .ready(let publication) = vm.state {
             await loadInkForOpenPublication(publication)
+            ReaderOpenTrace.mark("inkLoaded")
         }
     }
 
@@ -317,19 +327,22 @@ extension ReadiumEPUBHost {
         case .background, .inactive:
             let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
             Task {
+                let trace = ReaderPerformance(.backgroundSave)
                 await viewModel.onBackground()
+                trace.finish()
                 if bgTaskID != .invalid {
                     UIApplication.shared.endBackgroundTask(bgTaskID)
                 }
             }
         case .active:
-            break
+            navCommander.onForeground?()
         @unknown default:
             break
         }
     }
 
     func onHostDisappear() {
+        ReaderOpenTrace.end(completed: false)
         navCommander.linkHistory.reset()
         progressSeekTask?.cancel()
         progressSeekTask = nil

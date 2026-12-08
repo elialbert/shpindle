@@ -9,6 +9,7 @@
 // "Continue reading" rail, and the grid/list body.
 //
 import SwiftUI
+import QuartzCore
 
 import UniformTypeIdentifiers
 
@@ -68,6 +69,14 @@ struct LibraryView: View {
             }
             .task {
                 await viewModel.loadBooks()
+                if let launch = ReaderPerformance.launchStarted {
+                    ReaderPerformance.libraryReadyMs = (CACurrentMediaTime() - launch) * 1000
+                    if let cpu = ReaderPerformance.launchCPU {
+                        ReaderPerformance.libraryMainCPUMs =
+                            Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1_000_000
+                    }
+                    ReaderPerformance.launchStarted = nil
+                }
             }
             .onChange(of: navigationPath) { _, newPath in
                 // Reset chrome visibility when returning from reader (bug #72)
@@ -286,7 +295,9 @@ struct LibraryView: View {
             viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
             return
         }
-        ReaderOpenTrace.begin()
+        if book.format.lowercased() == "epub" {
+            ReaderOpenTrace.begin(book: book)
+        }
         isPushingReader = true
         navigationPath.append(book)
     }

@@ -52,9 +52,19 @@ extension ReadiumReaderCoordinator {
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard let navigator, !Task.isCancelled, self?.lineFitGeneration == generation else { return }
             self?.lineFitDelayPending = false
+            let trace = delay > 0 ? self?.layoutPerformance : nil
+            trace?.mark("lineFitStart")
             let measured = await self?.measureLineFit(of: navigator)
+            trace?.mark("lineFitMeasured")
             guard let self, !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
+            defer {
+                if let trace, !self.isPageCovered, self.layoutPerformance === trace {
+                    self.layoutPerformance = nil
+                    trace.mark("lineFitApplied")
+                    self.probeWebFrame(in: navigator, trace: trace)
+                }
+            }
             guard let extra = measured else {
                 // Unusable: clear the previous fit, but remember nothing. A
                 // chapter too slow to answer says nothing about its fit.

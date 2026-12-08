@@ -150,14 +150,19 @@ extension ReadiumEPUBHost {
     @MainActor
     func seekBottomChrome(toFraction fraction: Double) {
         guard let request = progressSeekState.handle(.released(fraction)) else { return }
+        let trace = ReaderPerformance(.scrubber)
         let previousTask = progressSeekTask
         previousTask?.cancel()
         progressSeekTask = Task {
-            defer { progressSeekState.finish(request) }
+            defer {
+                trace.finish(completed: false)
+                progressSeekState.finish(request)
+            }
             // Readium accepts one jump at a time. A superseded jump may still
             // be finishing even after its task is cancelled.
             await previousTask?.value
             guard !Task.isCancelled, case .ready(let publication) = viewModel?.state else { return }
+            trace.mark("lookupStart")
             let target = await ReadiumBottomChromeSeek.target(fraction: request.fraction, in: publication)
             guard !Task.isCancelled else { return }
             guard let target else {
@@ -165,8 +170,9 @@ extension ReadiumEPUBHost {
                     .warning("Could not resolve the reading progress seek")
                 return
             }
+            trace.mark("lookupEnd")
             progressSeekState.beginNavigation(request)
-            guard await navCommander.seek(to: target), !Task.isCancelled else { return }
+            guard await navCommander.seek(to: target, performance: trace), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the
             // same page. Allow the normal relocate to arrive before falling back.
             do {

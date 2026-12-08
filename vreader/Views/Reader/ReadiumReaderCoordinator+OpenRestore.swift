@@ -50,13 +50,17 @@ extension ReadiumReaderCoordinator {
         else { return }
         // The fit the first layout is made with.
         let seeded = lineFitExtra
+        ReaderOpenTrace.performance?.mark("fastProbeStart")
         openProbeTask = Task { @MainActor [weak self, weak navigator] in
             // Readium makes its pages a moment after the view appears; until
             // then a script fails at once. One that is not answered is sent
             // again: its page view may have been replaced.
             for _ in 0..<500 {
                 guard let self, let navigator, !Task.isCancelled else { return }
-                if case .success = await self.evaluate("1", in: navigator) { break }
+                if case .success = await self.evaluate("1", in: navigator) {
+                    ReaderOpenTrace.performance?.mark("firstScript")
+                    break
+                }
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
             var held: OpenedPage?
@@ -84,6 +88,7 @@ extension ReadiumReaderCoordinator {
                         pageCount: $0.pageCount)
                 }
                 if let shown, shown == held, inset == heldInset {
+                    ReaderOpenTrace.performance?.mark("fastMatch")
                     ReaderOpenTrace.mark("matched")
                     self.openedPage = shown
                     self.endRestore(reached: target)
@@ -117,6 +122,7 @@ extension ReadiumReaderCoordinator {
     }
 
     private func restoreSlowly() {
+        ReaderOpenTrace.performance?.mark("slowPath")
         cancelOpenProbe()
         refitLines()
         restoreAfterLineFit()
