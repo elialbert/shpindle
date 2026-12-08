@@ -2,7 +2,7 @@
 id: 0050
 title: Opening a book shows the wrong page, then visibly turns (ink flashes)
 owner: —
-depends-on: 0049
+depends-on: —
 branch: task/0050-open-visible-page-turn
 ---
 
