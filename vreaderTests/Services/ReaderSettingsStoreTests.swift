@@ -271,6 +271,7 @@ import UIKit
             ReaderSettingsStore.showMarginPercentKey,
             ReaderSettingsStore.showMarginClockKey,
             ReaderSettingsStore.epubTextBrightnessOffsetKey,
+            ReaderSettingsStore.hapticOnPageTurnKey,
         ]
         let actual = ReaderSettingsStore.allPersistedDefaultsKeys
         #expect(Set(actual) == expected, "allPersistedDefaultsKeys drifted from the *Key constants")

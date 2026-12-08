@@ -35,6 +35,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
+    /// Task 0062: enabled by the representable from the reader setting.
+    let pageTurnHaptic = PageTurnHaptic()
     var pageTurnPan: UIPanGestureRecognizer?
     /// Slide direction of the drag in progress.
     var pageTurnPanSign: CGFloat = -1

@@ -247,6 +247,7 @@ struct ReaderSettingsPanel: View {
         themeBackgroundSection
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
         if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
+            pageTurnSection
             marginInfoSection
         }
         fontSizeSection
@@ -496,6 +497,17 @@ struct ReaderSettingsPanel: View {
             )
         } footer: {
             sectionFooter("Scroll uses continuous vertical scrolling. Paged uses horizontal page turns.")
+        }
+    }
+
+    // MARK: - Page turn (task 0062)
+
+    private var pageTurnSection: some View {
+        Section {
+            Toggle("Haptic on page turn", isOn: $store.hapticOnPageTurn)
+                .accessibilityIdentifier("pageTurnHapticToggle")
+        } header: {
+            sectionHeader("Page turns")
         }
     }
 

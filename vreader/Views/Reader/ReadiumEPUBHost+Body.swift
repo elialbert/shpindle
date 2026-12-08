@@ -206,6 +206,7 @@ extension ReadiumEPUBHost {
             selectionTintColor: settingsStore.theme.accentColor,
             isChromeVisible: isChromeVisible,
             isDrawModeActive: isDrawModeActive,
+            hapticOnPageTurn: settingsStore.hapticOnPageTurn,
             inkLayer: inkLayer
         )
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) vreader

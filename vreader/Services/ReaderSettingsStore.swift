@@ -15,6 +15,7 @@ final class ReaderSettingsStore {
     static let chineseConversionKey = "readerChineseConversion"
     static let showMarginPercentKey = "readerShowMarginPercent"
     static let showMarginClockKey = "readerShowMarginClock"
+    static let hapticOnPageTurnKey = "readerHapticOnPageTurn"
 
     /// Canonical list of every UserDefaults key this store persists. Single
     /// source of truth so consumers that need to clear/enumerate reader settings
@@ -27,6 +28,7 @@ final class ReaderSettingsStore {
         epubLayoutKey,
         chineseConversionKey,
         showMarginPercentKey, showMarginClockKey,
+        hapticOnPageTurnKey,
     ]
 
     /// The reader color theme. Feature #60 WI-11: migrated from the
@@ -64,6 +66,10 @@ final class ReaderSettingsStore {
     }
     var showMarginClock: Bool {
         didSet { guard !suppressPersistence else { return }; defaults.set(showMarginClock, forKey: Self.showMarginClockKey) }
+    }
+    /// Task 0062: global, not per-book. Default OFF.
+    var hapticOnPageTurn: Bool {
+        didSet { guard !suppressPersistence else { return }; defaults.set(hapticOnPageTurn, forKey: Self.hapticOnPageTurnKey) }
     }
     var typography: TypographySettings {
         didSet { guard !suppressPersistence else { return }; if let data = try? JSONEncoder().encode(typography) { defaults.set(data, forKey: Self.typographyKey) } }
@@ -106,6 +112,7 @@ final class ReaderSettingsStore {
         self.chineseConversion = Self.loadChineseConversion(defaults)
         self.showMarginPercent = defaults.object(forKey: Self.showMarginPercentKey) as? Bool ?? true
         self.showMarginClock = defaults.object(forKey: Self.showMarginClockKey) as? Bool ?? true
+        self.hapticOnPageTurn = defaults.bool(forKey: Self.hapticOnPageTurnKey)
         self.useCustomBackground = defaults.bool(forKey: Self.useCustomBackgroundKey)
         self._backgroundOpacity = Self.loadBackgroundOpacity(defaults)
     }

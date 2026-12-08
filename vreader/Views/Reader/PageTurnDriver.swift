@@ -12,6 +12,8 @@
 // - A locator jump voids every earlier turn and rollback, then takes its place
 //   in the same queue: it waits for the navigator call already in flight, and
 //   turns requested meanwhile wait for it.
+// - A turn that moved the page and was kept reports to `haptic` once, after its
+//   animation (task 0062). Abandoned, refused and voided turns do not.
 //
 // @coordinates-with PageTurnAnimator.swift, ReadiumEPUBHost+Navigation.swift
 
@@ -50,6 +52,7 @@ final class PageTurnDriver {
     private let isRightToLeft: @MainActor () -> Bool
     private let reduceMotion: @MainActor () -> Bool
     private let awaitPaint: @MainActor () async -> Void
+    private let haptic: PageTurnHaptic?
 
     private var tail: Task<Void, Never>?
     /// The most recently requested turn; older ones are superseded.
@@ -70,13 +73,15 @@ final class PageTurnDriver {
         // About two frames: lets WebKit put the new page on screen.
         awaitPaint: @escaping @MainActor () async -> Void = {
             try? await Task.sleep(for: .milliseconds(34))
-        }
+        },
+        haptic: PageTurnHaptic? = nil
     ) {
         self.host = host
         self.turnPage = turnPage
         self.isRightToLeft = isRightToLeft
         self.reduceMotion = reduceMotion
         self.awaitPaint = awaitPaint
+        self.haptic = haptic
     }
 
     /// Whether a released drag should keep the turn.
@@ -126,6 +131,7 @@ final class PageTurnDriver {
         } else {
             transition.finish()
             request.performance?.finish()
+            haptic?.turnCompleted()
         }
     }
 
@@ -175,6 +181,7 @@ final class PageTurnDriver {
         trace.input(at: request.isDrag ? ReaderPerformance.touchDown : ReaderPerformance.touchUp)
         request.performance = trace
         PageTurnTrace.begin()
+        haptic?.turnStarted()
         finishCurrent()
         latest = request
         enqueue { [weak self] in
@@ -222,7 +229,12 @@ final class PageTurnDriver {
         }
         guard latest === request else {
             trace?.finish(completed: false)
-            if request.commit == false { await turnBack(request) } else { transition.finish() }
+            if request.commit == false {
+                await turnBack(request)
+            } else {
+                transition.finish()
+                haptic?.turnCompleted()
+            }
             return
         }
         visible = request
