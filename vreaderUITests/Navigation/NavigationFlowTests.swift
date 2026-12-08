@@ -170,19 +170,21 @@ final class NavigationFlowTests: XCTestCase {
                       "Library view should reappear after full round trip")
     }
 
-    // MARK: - Rapid Back Navigation
+    // MARK: - Back Navigation
 
-    /// Tap book, show the HUD as soon as there is a page, and go straight back.
-    func testRapidBackNavigation() throws {
+    /// Open a book, show the HUD as soon as there is a page, and go straight back.
+    func testBackAsSoonAsPageAppears() throws {
         tapFirstBook(in: app)
         XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
         app.buttons[AccessibilityID.readerBackButton].tap()
 
-        // After rapid back-navigation, the library should return.
-        // Wait long enough for any transition to settle.
-        let libraryView = app.otherElements[AccessibilityID.libraryView]
-        XCTAssertTrue(libraryView.waitForExistence(timeout: 10),
-                      "Library view should reappear after rapid back navigation")
+        // The library stays in the accessibility tree behind the reader, so
+        // check that a book card can be tapped again.
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+        ).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 10),
+                      "Library should be on screen again")
     }
 
     // MARK: - Reduce Motion Transitions
