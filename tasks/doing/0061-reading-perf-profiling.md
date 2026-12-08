@@ -1,7 +1,7 @@
 ---
 id: 0061
 title: Performance profiling epic, step 1: measure where reading is slow (simulator + phone)
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: 0058, 0060
 branch: task/0061-reading-perf-profiling
 ---
