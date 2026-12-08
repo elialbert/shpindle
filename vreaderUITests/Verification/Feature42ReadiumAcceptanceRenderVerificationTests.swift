@@ -111,7 +111,6 @@ final class Feature42ReadiumAcceptanceRenderVerificationTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "seeded EPUB card should appear")
 
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
         var pushed = false
         for _ in 0..<3 {
             if card.waitForHittable(timeout: 8) {
@@ -119,7 +118,7 @@ final class Feature42ReadiumAcceptanceRenderVerificationTests: XCTestCase {
             } else if card.exists {
                 card.tap()
             }
-            if backButton.waitForExistence(timeout: 25) {
+            if showReaderHUD(in: app, timeout: 25) {
                 pushed = true
                 break
             }

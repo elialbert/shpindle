@@ -12,7 +12,7 @@ final class ReaderSettingsTypographyTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture, resetPreferences: true)
     }
 
     override func tearDownWithError() throws {
@@ -23,6 +23,7 @@ final class ReaderSettingsTypographyTests: XCTestCase {
 
     private func navigateToFirstBookAndOpenSettings() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
 
         // Wait for reader chrome to fully load before interacting
         let backButton = app.buttons[AccessibilityID.readerBackButton]
@@ -50,6 +51,20 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         }
     }
 
+    /// Drags until `element` is in the panel's lazily rendered list. A swipe
+    /// flings past the middle sections, so each drag holds before lifting.
+    private func scrollSettings(to element: XCUIElement) {
+        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
+        for _ in 0..<10 where !element.exists {
+            panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(
+                forDuration: 0.05,
+                thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.2
+            )
+        }
+    }
+
     // MARK: - Font Size Slider
 
     func testFontSizeSliderExists() {
@@ -59,6 +74,7 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         // into a single cell-level accessibility element. The Slider is not
         // exposed individually. Verify the "Font Size" section exists instead.
         let sectionHeader = app.staticTexts["Font Size"]
+        scrollSettings(to: sectionHeader)
         XCTAssertTrue(
             sectionHeader.waitForExistence(timeout: 3),
             "Font Size section should exist in settings panel"
@@ -68,18 +84,18 @@ final class ReaderSettingsTypographyTests: XCTestCase {
     func testFontSizeSliderAccessibilityLabel() {
         navigateToFirstBookAndOpenSettings()
 
-        // Verify the Font Size section header exists (confirms panel loaded
-        // and section is rendered). On iOS 26, individual Slider elements
-        // are merged into their parent cell and not queryable separately.
+        // The Theme section is at the top (confirms the List is rendering).
+        let themeHeader = app.staticTexts["Theme"]
+        XCTAssertTrue(themeHeader.waitForExistence(timeout: 3), "Theme section should exist")
+
+        // On iOS 26, individual Slider elements are merged into their parent
+        // cell and not queryable separately, so check the section header.
         let sectionHeader = app.staticTexts["Font Size"]
+        scrollSettings(to: sectionHeader)
         XCTAssertTrue(
             sectionHeader.waitForExistence(timeout: 3),
             "Font Size section should exist in settings panel"
         )
-
-        // Verify the Theme section also exists (confirms List is rendering)
-        let themeHeader = app.staticTexts["Theme"]
-        XCTAssertTrue(themeHeader.exists, "Theme section should exist")
     }
 
     // MARK: - Line Spacing Slider
@@ -88,9 +104,9 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         navigateToFirstBookAndOpenSettings()
 
         // Line spacing is below the fold in medium sheet detent — scroll down
-        scrollSettingsDown()
-
         let slider = findByLabel("Line spacing")
+        scrollSettings(to: slider)
+
         XCTAssertTrue(
             slider.waitForExistence(timeout: 3),
             "Line spacing slider should exist in settings panel"

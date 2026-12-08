@@ -110,7 +110,6 @@ final class Feature63SearchPanelVerificationTests: XCTestCase {
         let row = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookRow_'")
         ).firstMatch
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
 
         for _ in 0..<3 {
             if card.waitForExistence(timeout: 15) {
@@ -118,7 +117,7 @@ final class Feature63SearchPanelVerificationTests: XCTestCase {
             } else if row.waitForExistence(timeout: 3) {
                 if row.waitForHittable(timeout: 8) || row.exists { row.tap() }
             }
-            if backButton.waitForExistence(timeout: 20) { return true }
+            if showReaderHUD(in: app, timeout: 20) { return true }
         }
         return false
     }

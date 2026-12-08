@@ -27,7 +27,7 @@ final class Task0015LinkNavigationHistoryTests: XCTestCase {
         }
 
         assertPage(0)
-        XCTAssertTrue(chrome.waitForHittable(timeout: 5))
+        XCTAssertTrue(showReaderHUD(in: app))
         XCTAssertTrue(web.waitForSettledReaderFrame())
         let viewportWithoutHistory = web.frame
         XCTAssertFalse(back.exists)

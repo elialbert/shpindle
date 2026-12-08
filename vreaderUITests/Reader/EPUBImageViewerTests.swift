@@ -133,7 +133,8 @@ final class EPUBImageViewerTests: XCTestCase {
         card.tap()
         XCTAssertTrue(app.webViews.staticTexts["Tap this line for controls."]
             .waitForHittable(timeout: 45))
-        XCTAssertTrue(app.buttons[AccessibilityID.readerBackButton].waitForHittable(timeout: 5))
+        // Below the image, which has a tap of its own.
+        XCTAssertTrue(showReaderHUD(in: app, at: CGVector(dx: 0.5, dy: 0.8)))
         XCTAssertTrue(app.webViews.firstMatch.waitForSettledReaderFrame())
         return app
     }

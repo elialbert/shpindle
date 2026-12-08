@@ -22,7 +22,7 @@ final class Task0053HighlightPageTurnTests: XCTestCase {
             app = launchApp(
                 seed: .multiChapterEPUB, resetPreferences: true,
                 extraLaunchArguments: [
-                    readerHUDAsShippedArgument, "--decoration-removal-probe",
+                    "--decoration-removal-probe",
                     // A property-list data literal for the stored typography.
                     "-readerTypography",
                     "<" + Data("{\"fontSize\":\(fontSize)}".utf8)

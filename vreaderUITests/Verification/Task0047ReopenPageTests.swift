@@ -18,7 +18,7 @@ final class Task0047ReopenPageTests: XCTestCase {
         let app = launchApp(
             seed: .twoBooks, resetPreferences: true,
             extraLaunchArguments: [
-                readerHUDAsShippedArgument, "--long-chapter-fixture",
+                "--long-chapter-fixture",
                 "-readerTypography", Self.typography,
             ]
         )
