@@ -20,6 +20,10 @@ struct RenderEvent: Decodable, Equatable {
     }
 
     let event: String
+    /// A `mark` line's step name.
+    let name: String?
+    /// Milliseconds since the library tap.
+    let sinceTap: Double?
     /// Seconds since the reader opened.
     let t: Double
     let covered: Bool?
@@ -27,6 +31,8 @@ struct RenderEvent: Decodable, Equatable {
     let href: String?
     let page: Int?
     let pages: Int?
+    /// Points by which the page's content is taller than the web view.
+    let overflow: Double?
     let ink: [Ink]?
     let drawn: Int?
     let visible: Int?
@@ -35,6 +41,8 @@ struct RenderEvent: Decodable, Equatable {
     let link: [Double]?
     let blank: [Double]?
     let drag: [Double]?
+    /// Screen x of the left and right edge of the link on the page.
+    let linkEdges: [Double]?
 }
 
 /// A page as the reader shows it.
@@ -76,6 +84,8 @@ class ReaderRenderTestCase: XCTestCase {
     static let chapter = "chapter1.xhtml"
 
     var app: XCUIApplication!
+    /// Extra environment for the app, set by a subclass before `launch`.
+    var launchEnvironment: [String: String] = [:]
     private var logURL: URL!
     /// The portrait screen size, asked once: each query costs a UI snapshot.
     private(set) lazy var screen: CGSize = app.frame.size
@@ -104,8 +114,10 @@ class ReaderRenderTestCase: XCTestCase {
 
     /// Launches on a freshly seeded library, the book left at `position`
     /// (`ink`, `highlight`, `link` or `plain`).
-    func launch(position: String) {
-        launch(arguments: ["--seed-reader-render", "--render-position=\(position)"])
+    func launch(position: String, fontSize: Int? = nil) {
+        var arguments = ["--seed-reader-render", "--render-position=\(position)"]
+        if let fontSize { arguments.append("--render-font-size=\(fontSize)") }
+        launch(arguments: arguments)
     }
 
     /// Kills the app and starts it again on the same library.
@@ -118,6 +130,7 @@ class ReaderRenderTestCase: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["--uitesting"] + arguments
         app.launchEnvironment["VREADER_RENDER_LOG"] = logURL.path
+        for (key, value) in launchEnvironment { app.launchEnvironment[key] = value }
         app.launch()
     }
 
@@ -186,6 +199,16 @@ class ReaderRenderTestCase: XCTestCase {
     }
 
     // MARK: - Reading the log
+
+    /// Task 0060: a paged page taller than its web view scrolls by the
+    /// difference, which cancels vertical drags.
+    func assertNoVerticalScroll(file: StaticString = #filePath, line: UInt = #line) {
+        let overflow = events().last { $0.shownPage != nil }?.overflow
+        XCTAssertNotNil(overflow, "no page on screen", file: file, line: line)
+        XCTAssertLessThanOrEqual(
+            overflow ?? 0, 0, "the page is taller than the web view", file: file, line: line
+        )
+    }
 
     func events() -> [RenderEvent] {
         guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return [] }

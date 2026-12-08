@@ -51,6 +51,7 @@ private final class HighlightedReader {
     private let coordinator: ReadiumReaderCoordinator
     private let adapter = ReadiumDecorationHighlightAdapter()
     private let box = Box()
+    private let suiteName = "highlight-\(UUID().uuidString)"
 
     init(publication: Publication, height: CGFloat) async throws {
         let box = self.box
@@ -66,6 +67,8 @@ private final class HighlightedReader {
                 editingActions: [],
                 fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
         navigator.delegate = coordinator
+        // Line fits are remembered here, not in the app's defaults.
+        coordinator.lineFitDefaults = UserDefaults(suiteName: suiteName)!
         coordinator.attach(navigator: navigator, restoring: nil)
         adapter.attach(navigator: navigator, spineHrefs: publication.readingOrder.map(\.href))
         coordinator.installPageTurns(on: navigator)
@@ -185,6 +188,7 @@ private final class HighlightedReader {
 
     func close() {
         coordinator.detach()
+        UserDefaults.standard.removePersistentDomain(forName: suiteName)
         adapter.detach()
         navigator.willMove(toParent: nil)
         navigator.view.removeFromSuperview()

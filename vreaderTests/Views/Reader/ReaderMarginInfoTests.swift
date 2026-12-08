@@ -94,6 +94,35 @@ import Foundation
         }
     }
 
+    /// Task 0060: WebKit's page is a whole number of points tall, so the web
+    /// view must be too, and never taller than the space it has.
+    @Test(arguments: [1.0, 2.0, 3.0])
+    func pagedWebViewIsAWholeNumberOfPointsAndKeepsEveryLine(scale: Double) {
+        let heights = [746.0, 747.0, 752.0, 752 + 1.0 / 3, 752 + 2.0 / 3, 741.5, 330.0, 1210.0]
+        for height in heights {
+            for fontSize in stride(from: 12.0, through: 40.0, by: 1) {
+                for leading in [1.2, 1.4, 1.5, 1.6, 2.0] {
+                    let pitch = fontSize * leading
+                    let extra = ReaderMarginInfo.lineFitExtra(
+                        viewportHeight: height, pitch: pitch, scale: scale)
+                    let inset = ReaderMarginInfo.pagedBottomInset(viewportHeight: height, extra: extra)
+                    let webView = height - inset
+                    #expect(inset >= 0 && abs(webView - webView.rounded()) < 1e-9)
+                    #expect(inset < pitch + 1)
+                    let lines = (height / pitch).rounded(.down) * pitch
+                    if height.rounded(.down) >= lines { #expect(webView >= lines - 0.001) }
+                }
+            }
+        }
+    }
+
+    /// The reported case: a third of a point left over from the line fit.
+    @Test func pagedInsetDropsThePixelFraction() {
+        let inset = ReaderMarginInfo.pagedBottomInset(viewportHeight: 752, extra: 8.0 / 3)
+        #expect(inset == 5)
+        #expect(ReaderMarginInfo.pagedBottomInset(viewportHeight: 0, extra: 3) == 6)
+    }
+
     @Test func pitchFallsBackToFontSizeThenNil() {
         #expect(ReaderMarginInfo.resolvedPitch(lineHeight: 24, fontSize: 16) == 24)
         #expect(ReaderMarginInfo.resolvedPitch(lineHeight: nil, fontSize: 20) == 24)

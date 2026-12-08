@@ -37,6 +37,9 @@ final class ReaderRenderRecorder: NSObject {
     private var stableFrames = 0
     private var reportedSettled = false
     private var probing = false
+    /// Off for timing runs: a script per frame slows the open being timed.
+    private let probesDecorations =
+        ProcessInfo.processInfo.environment["VREADER_RENDER_TIMING"] == nil
 
     static func start(_ coordinator: ReadiumReaderCoordinator) {
         guard let path = ProcessInfo.processInfo.environment["VREADER_RENDER_LOG"] else { return }
@@ -60,6 +63,8 @@ final class ReaderRenderRecorder: NSObject {
         super.init()
         _ = try? output.seekToEnd()
         write(["event": "open"])
+        for mark in ReaderOpenTrace.marks { write(mark: mark.name, at: mark.at) }
+        ReaderOpenTrace.onMark = { [weak self] name, at in self?.write(mark: name, at: at) }
         let link = CADisplayLink(target: self, selector: #selector(sample))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -78,6 +83,7 @@ final class ReaderRenderRecorder: NSObject {
         NotificationCenter.default.removeObserver(self)
         link?.invalidate()
         link = nil
+        ReaderOpenTrace.onMark = nil
         write(["event": "close"])
         try? output.close()
     }
@@ -97,6 +103,10 @@ final class ReaderRenderRecorder: NSObject {
             line["href"] = webView.url?.lastPathComponent ?? ""
             line["page"] = Int((abs(scroll.contentOffset.x) / width).rounded())
             line["pages"] = max(1, Int((scroll.contentSize.width / width).rounded()))
+            // Paged layout must not scroll vertically at all: even 1/3 pt makes
+            // the scroll view claim vertical drags (task 0060).
+            let overflow = scroll.contentSize.height - webView.bounds.height
+            line["overflow"] = (overflow * 100).rounded() / 100
         }
         line["ink"] = drawnInk(coordinator)
 
@@ -106,7 +116,7 @@ final class ReaderRenderRecorder: NSObject {
             write(line)
             noteChange()
         }
-        if let webView { probeDecorations(webView) }
+        if let webView, probesDecorations { probeDecorations(webView) }
 
         stableFrames += 1
         if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil,
@@ -166,7 +176,7 @@ final class ReaderRenderRecorder: NSObject {
         webView.evaluateJavaScript(Self.decorationScript) { [weak self] value, _ in
             guard let self, self.link != nil else { return }
             self.probing = false
-            guard let numbers = value as? [Double], numbers.count == 11 else { return }
+            guard let numbers = value as? [Double], numbers.count == 13 else { return }
             var line: [String: Any] = [
                 "event": "decorations",
                 "href": webView.url?.lastPathComponent ?? "",
@@ -179,6 +189,9 @@ final class ReaderRenderRecorder: NSObject {
                 guard x >= 0 else { continue }
                 line[name] = [(origin.x + x).rounded(), (origin.y + y).rounded()]
             }
+            if numbers[11] >= 0 {
+                line["linkEdges"] = [origin.x + numbers[11], origin.x + numbers[12]]
+            }
             let signature = Self.encode(line)
             guard signature != self.lastDecorations else { return }
             self.lastDecorations = signature
@@ -188,7 +201,7 @@ final class ReaderRenderRecorder: NSObject {
     }
 
     /// `[highlights in the chapter, highlights on screen, highlights removed so
-    /// far, highlight x, y, link x, y, blank x, y, drag x, y]`. The points are where a test
+    /// far, highlight x, y, link x, y, blank x, y, drag x, y, link left, right]`. The points are where a test
     /// can touch each thing, in viewport coordinates, or -1. "Blank" is in the
     /// middle of the page, clear of highlights and links. "Drag" is clear text
     /// straight above or below the highlight point: a test drags from there.
@@ -261,8 +274,9 @@ final class ReaderRenderRecorder: NSObject {
                 }
             });
         });
+        var link = links.filter(onScreen)[0];
         return [drawn.length, visible, window.__vreaderRemoved]
-            .concat(highlight, centre(links), blank, drag);
+            .concat(highlight, centre(links), blank, drag, link ? [link.left, link.right] : [-1, -1]);
     })();
     """
 
@@ -272,10 +286,22 @@ final class ReaderRenderRecorder: NSObject {
         return String(decoding: data, as: UTF8.self)
     }
 
+    private func write(mark name: String, at: CFTimeInterval) {
+        guard let tappedAt = ReaderOpenTrace.tappedAt else { return }
+        write(["event": "mark", "name": name, "sinceTap": Self.milliseconds(at - tappedAt)])
+    }
+
+    private static func milliseconds(_ seconds: CFTimeInterval) -> Double {
+        (seconds * 1_000_000).rounded() / 1000
+    }
+
     private func write(_ line: [String: Any]) {
         // Seconds since the reader opened. Not part of the change signature.
         var line = line
         line["t"] = ((CACurrentMediaTime() - openedAt) * 1000).rounded() / 1000
+        if line["sinceTap"] == nil, let tappedAt = ReaderOpenTrace.tappedAt {
+            line["sinceTap"] = Self.milliseconds(CACurrentMediaTime() - tappedAt)
+        }
         try? output.write(contentsOf: Data((Self.encode(line) + "\n").utf8))
     }
 }

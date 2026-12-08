@@ -286,6 +286,7 @@ struct LibraryView: View {
             viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
             return
         }
+        ReaderOpenTrace.begin()
         isPushingReader = true
         navigationPath.append(book)
     }

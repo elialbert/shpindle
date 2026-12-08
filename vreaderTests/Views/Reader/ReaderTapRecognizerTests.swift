@@ -83,4 +83,58 @@ struct ReaderTapRecognizerTests {
         let tap9 = recognizer.receive(.up, id: 1, at: point)
         #expect(!tap9)
     }
+
+    /// Task 0060: the link delegate runs on either side of the touch reaching us.
+    @Test func aLinkClaimsTheTapAroundItsActivation() {
+        let down = ContinuousClock.now
+        var links = ReaderLinkTapGuard()
+        #expect(!links.claims(tapBegunAt: down))
+        for offset in [-100, 0, 100] {
+            links.linkActivated(at: down + .milliseconds(offset))
+            #expect(links.claims(tapBegunAt: down))
+        }
+    }
+
+    @Test func anEarlierLinkDoesNotClaimALaterTap() {
+        let down = ContinuousClock.now
+        var links = ReaderLinkTapGuard()
+        links.linkActivated(at: down - ReaderLinkTapGuard.lead - .milliseconds(1))
+        #expect(!links.claims(tapBegunAt: down))
+    }
+
+    /// Rects are kept in scroll-content coordinates: a page turn within the
+    /// chapter must not move them.
+    @Test func cachedLinkRectsAreJudgedInContentCoordinates() throws {
+        let page = NSObject()
+        let size = CGSize(width: 400, height: 700)
+        let content = CGSize(width: 2000, height: 700)
+        // Scrolled one page along, with a link at viewport x 100...200, y 300...320.
+        let links = try #require(ReaderLinkRects(
+            scriptResult: [400.0, 0.0, 100.0, 300.0, 200.0, 320.0], page: page,
+            size: size, contentSize: content, offset: CGPoint(x: 400, y: 0)))
+        #expect(links.isNearLink(CGPoint(x: 550, y: 310)))
+        #expect(links.isNearLink(CGPoint(x: 600 + ReaderLinkTapGuard.reach - 1, y: 310)))
+        #expect(!links.isNearLink(CGPoint(x: 600 + ReaderLinkTapGuard.reach + 1, y: 310)))
+        #expect(!links.isNearLink(CGPoint(x: 150, y: 310)))
+    }
+
+    @Test func cachedLinkRectsGoStaleWithTheLayout() throws {
+        let page = NSObject()
+        let size = CGSize(width: 400, height: 700)
+        let content = CGSize(width: 2000, height: 700)
+        let links = try #require(ReaderLinkRects(
+            scriptResult: [0.0, 0.0], page: page, size: size, contentSize: content, offset: .zero))
+        #expect(links.describes(page, size: size, contentSize: content))
+        #expect(!links.describes(NSObject(), size: size, contentSize: content))
+        #expect(!links.describes(page, size: CGSize(width: 700, height: 400), contentSize: content))
+        #expect(!links.describes(page, size: size, contentSize: CGSize(width: 2400, height: 700)))
+    }
+
+    @Test(arguments: [
+        [], [0.0], [0.0, 0.0, 1.0], [-400.0, 0.0],
+    ] as [[Double]])
+    func unusableLinkMeasurementsAreNotCached(values: [Double]) {
+        #expect(ReaderLinkRects(
+            scriptResult: values, page: NSObject(), size: .zero, contentSize: .zero, offset: .zero) == nil)
+    }
 }

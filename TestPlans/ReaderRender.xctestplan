@@ -20,7 +20,8 @@
       "parallelizable" : false,
       "selectedTests" : [
         "ReaderRenderFrameTests",
-        "ReaderRenderGestureTests"
+        "ReaderRenderGestureTests",
+        "ReaderRenderOpenTests"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",
