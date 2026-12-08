@@ -1,3 +1,11 @@
+---
+id: 0056
+title: Reader loses place (stale position after restore; rotation to page 1)
+owner: unassigned
+depends-on: 0051 (ReaderRender harness, merged)
+branch:
+---
+
 # 0056: reader loses your place (stale position after restore; rotation to page 1)
 
 Priority: bug, smooth reading. Found by the 0051 ReaderRender harness (see the harness section in AGENTS.md).
