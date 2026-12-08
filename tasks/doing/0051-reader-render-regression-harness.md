@@ -1,9 +1,9 @@
 ---
 id: 0051
 title: Reader render regression harness (real web view, decorated fixture book, frame-sequence assertions)
-owner: —
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0050
-branch: task/0051-reader-render-harness
+branch: task/0051-reader-render-regression-harness
 ---
 
 # 0051 — Reader render regression harness
