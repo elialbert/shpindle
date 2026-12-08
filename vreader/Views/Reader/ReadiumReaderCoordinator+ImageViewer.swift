@@ -8,7 +8,7 @@ extension ReadiumReaderCoordinator {
     func observeReaderTaps(on navigator: EPUBNavigatorViewController) {
         // The legacy delegate tap receives only the point. Observe the same
         // activation with its content target so each tap takes a single route.
-        readerTapObserver = navigator.addObserver(.activate { [weak self] event in
+        readerTapObserver = navigator.addObserver(ReaderTapObserver { [weak self] event in
             self?.handleReaderTap(event) ?? false
         })
     }
