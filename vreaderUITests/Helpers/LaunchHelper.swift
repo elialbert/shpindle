@@ -97,8 +97,33 @@ enum TestDynamicType {
 
 // MARK: - Reader HUD
 
-/// Launch argument that keeps the shipped "HUD hidden on open" behaviour.
-let readerHUDAsShippedArgument = "--reader-hud-as-shipped"
+/// Books open with the reader HUD hidden. Waits for the page, then taps it as a
+/// reader does until the HUD is up. Returns `false` if no page or HUD appears.
+///
+/// Pass `point` when the middle of the page holds something with its own tap.
+@MainActor
+@discardableResult
+func showReaderHUD(
+    in app: XCUIApplication,
+    at point: CGVector = CGVector(dx: 0.5, dy: 0.5),
+    timeout: TimeInterval = 30
+) -> Bool {
+    let back = app.buttons[AccessibilityID.readerBackButton]
+    let epubText = app.webViews.staticTexts.firstMatch
+    let pdfPage = app.descendants(matching: .any)[AccessibilityID.pdfReaderContainer].firstMatch
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+        if back.isHittable { return true }
+        if epubText.exists || pdfPage.exists {
+            app.coordinate(withNormalizedOffset: point).tap()
+            // Long enough that a slow HUD is not toggled off by the next tap.
+            if back.waitForHittable(timeout: 3) { return true }
+        } else {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+    } while Date() < deadline
+    return false
+}
 
 // MARK: - Launch Helper
 
@@ -174,11 +199,6 @@ func vreaderUITests_launchApp(
 
     args.append(contentsOf: extraLaunchArguments)
 
-    // Task 0045: books open with the reader HUD hidden. Most tests drive the
-    // HUD's controls, so they start with it shown; pass this to opt out.
-    if !extraLaunchArguments.contains(readerHUDAsShippedArgument) {
-        args.append("--reader-chrome-visible")
-    }
 
     app.launchArguments = args
     app.launch()

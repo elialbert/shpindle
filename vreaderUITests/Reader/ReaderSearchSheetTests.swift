@@ -16,7 +16,7 @@ final class ReaderSearchSheetTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(seed: .books)
+        app = launchApp(seed: .epubFixture, resetPreferences: true)
     }
 
     override func tearDownWithError() throws {
@@ -35,6 +35,7 @@ final class ReaderSearchSheetTests: XCTestCase {
 
     func testSearchSheetPresents() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
         openSearchSheet()
 
         let searchSheet = app.otherElements[AccessibilityID.searchSheet]
@@ -46,6 +47,7 @@ final class ReaderSearchSheetTests: XCTestCase {
 
     func testSearchSheetDismiss() {
         tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should show its HUD on a tap")
         openSearchSheet()
 
         let searchSheet = app.otherElements[AccessibilityID.searchSheet]

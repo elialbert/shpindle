@@ -75,18 +75,9 @@ struct ReaderContainerView: View {
     @State var showShareSheet = false
     @State private var showDictionary = false
     @State private var dictionaryWord: String = ""
-    private static var initialChromeVisible: Bool {
-        #if DEBUG
-        // UI tests of the HUD's own controls start with it shown.
-        ProcessInfo.processInfo.arguments.contains("--reader-chrome-visible")
-        #else
-        false
-        #endif
-    }
-
     /// Controls whether the navigation bar chrome is visible. Books open with it
     /// hidden (task 0045); tap content to toggle.
-    @State private var isChromeVisible = ReaderContainerView.initialChromeVisible
+    @State private var isChromeVisible = false
     /// Task 0023: whether translucent highlighter ink draw mode is active.
     @State private var isDrawModeActive = false
     /// Computed TOC entries for the current book (format-specific).
@@ -245,8 +236,8 @@ struct ReaderContainerView: View {
         .accessibilityAction(named: isChromeVisible ? "Hide toolbar" : "Show toolbar") {
             toggleChrome()
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .statusBarHidden(!isChromeVisible)
+        .toolbar(showsSystemNavigationBar ? .visible : .hidden, for: .navigationBar)
+        .statusBarHidden(!isChromeVisible && !showsSystemNavigationBar)
         // Feature #60 WI-10: tint the status bar to match the reader
         // theme. `preferredColorScheme` resolves to `.dark` for the
         // dark-family themes (Dark / OLED / Photo) so the status-bar
@@ -583,6 +574,19 @@ struct ReaderContainerView: View {
                 showMorePopover = false
             }
         }
+    }
+
+    /// Task 0055: a book with no reader has no page to tap, so the reader chrome
+    /// never appears. The system bar supplies Back and the back swipe instead.
+    nonisolated static func showsSystemNavigationBar(format: BookFormat) -> Bool {
+        switch ReaderEngine.resolve(format: format) {
+        case .unsupported, .unsupportedKindle: true
+        case .epubReadium, .pdfKit: false
+        }
+    }
+
+    var showsSystemNavigationBar: Bool {
+        Self.showsSystemNavigationBar(format: resolvedFingerprintFormat)
     }
 
     /// Task 0023 (finding #9): ink drawing is only supported by the Readium EPUB engine.

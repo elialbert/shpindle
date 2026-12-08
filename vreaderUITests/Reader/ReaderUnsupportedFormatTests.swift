@@ -1,5 +1,5 @@
 // Retired formats (task 0032): a TXT or Markdown book already in the library
-// opens to the "no longer supported" message, and back navigation still works.
+// opens to the "no longer supported" message.
 
 import XCTest
 
@@ -17,25 +17,32 @@ final class ReaderUnsupportedFormatTests: XCTestCase {
     }
 
     func testTXTBookShowsUnsupportedMessage() {
-        assertUnsupported(title: "Test Plain Text")
+        let message = openUnsupported(title: "Test Plain Text")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        )
+        XCTAssertTrue(message.waitForDisappearance(timeout: 5),
+                      "The back swipe should close the reader")
     }
 
     func testMarkdownBookShowsUnsupportedMessage() {
-        assertUnsupported(title: "Test Markdown")
+        let message = openUnsupported(title: "Test Markdown")
+        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable,
+                      "The screen should show a Back button")
+        back.tap()
+        XCTAssertTrue(message.waitForDisappearance(timeout: 5),
+                      "Back should return to the library")
     }
 
-    private func assertUnsupported(title: String) {
+    private func openUnsupported(title: String) -> XCUIElement {
         tapBook(titled: title, in: app)
+        let message = app.staticTexts["This format is no longer supported"]
         XCTAssertTrue(
-            app.staticTexts["This format is no longer supported"].waitForExistence(timeout: 5),
+            message.waitForExistence(timeout: 5),
             "'\(title)' should open to the unsupported-format message"
         )
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-        XCTAssertTrue(backButton.waitForExistence(timeout: 5))
-        backButton.tap()
-        XCTAssertTrue(
-            app.otherElements[AccessibilityID.libraryView].waitForExistence(timeout: 5),
-            "Back should return to the library"
-        )
+        return message
     }
 }

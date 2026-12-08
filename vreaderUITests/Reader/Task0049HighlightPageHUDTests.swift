@@ -14,10 +14,7 @@ final class Task0049HighlightPageHUDTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = launchApp(
-            seed: .multiChapterEPUB, resetPreferences: true,
-            extraLaunchArguments: [readerHUDAsShippedArgument]
-        )
+        app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
     }
 
     func testHUDOpensAfterFlickingOntoHighlightedPage() {

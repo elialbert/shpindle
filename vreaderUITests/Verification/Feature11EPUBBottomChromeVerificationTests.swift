@@ -62,17 +62,15 @@ final class Feature11EPUBBottomChromeVerificationTests: XCTestCase {
         ).firstMatch
         guard card.waitForExistence(timeout: 20) else { return false }
 
-        let backButton = app.buttons[AccessibilityID.readerBackButton]
-        // Up to 3 tap attempts — the reader's back button appears as soon
-        // as navigation pushes the reader (it is not gated on EPUB parse),
-        // so a 20s window per attempt is generous for a cold simulator.
+        // Up to 3 tap attempts, each allowing a cold simulator 20s to render
+        // the page before the HUD is asked for.
         for _ in 0..<3 {
             if card.waitForHittable(timeout: 8) {
                 card.tap()
             } else if card.exists {
                 card.tap()
             }
-            if backButton.waitForExistence(timeout: 20) {
+            if showReaderHUD(in: app, timeout: 20) {
                 return true
             }
         }

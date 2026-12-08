@@ -6,10 +6,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
-        let app = launchApp(
-            seed: .multiChapterEPUB, resetPreferences: true,
-            extraLaunchArguments: [readerHUDAsShippedArgument]
-        )
+        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
@@ -116,10 +113,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
 
     func testBookOpensWithHUDHiddenOnFirstOpenAndReopen() {
         continueAfterFailure = false
-        let app = launchApp(
-            seed: .multiChapterEPUB, resetPreferences: true,
-            extraLaunchArguments: [readerHUDAsShippedArgument]
-        )
+        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
         let back = app.buttons[AccessibilityID.readerBackButton]
         let display = app.buttons[AccessibilityID.readerSettingsButton]
         for pass in ["first-open", "reopen"] {
@@ -137,10 +131,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
 
     func testPDFOpensWithHUDHidden() throws {
         continueAfterFailure = false
-        let app = launchApp(
-            seed: .empty, resetPreferences: true,
-            extraLaunchArguments: [readerHUDAsShippedArgument]
-        )
+        let app = launchApp(seed: .empty, resetPreferences: true)
         app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
@@ -161,10 +152,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
     func testDrawToolbarHidesWhileDrawingAndErasing() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchApp(
-            seed: .multiChapterEPUB, resetPreferences: true,
-            extraLaunchArguments: [readerHUDAsShippedArgument]
-        )
+        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
         openFirstBook(app)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let draw = app.buttons["readerDrawButton"]
@@ -249,7 +237,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let app = launchApp(
             seed: .epubFixture,
             resetPreferences: true,
-            extraLaunchArguments: ["--link-history-fixture", readerHUDAsShippedArgument]
+            extraLaunchArguments: ["--link-history-fixture"]
         )
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")

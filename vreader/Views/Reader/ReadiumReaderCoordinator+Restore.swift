@@ -4,6 +4,8 @@
 // chapter has fewer columns, and the position rounds down to the page before.
 // So the position is applied again once the first fit has settled. Locations
 // are held back until then, so a close in between keeps the saved position.
+// Task 0050: the page and its ink stay covered until then too, so the earlier
+// layouts are never seen.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+LineFit.swift
 
@@ -11,8 +13,27 @@
 import Foundation
 import ReadiumNavigator
 import ReadiumShared
+import QuartzCore
 
 extension ReadiumReaderCoordinator {
+    /// Masks the navigator, leaving the reader's own background showing. A
+    /// mask, unlike `alpha` or `isHidden`, still lets taps and swipes through.
+    func coverPageUntilRestored(_ navigator: EPUBNavigatorViewController) {
+        navigator.view.layer.mask = CALayer()
+        revealFallbackTask = Task { @MainActor [weak self] in
+            // A chapter that never reports a location must not stay blank.
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.revealPage()
+        }
+    }
+
+    func revealPage() {
+        revealFallbackTask?.cancel()
+        revealFallbackTask = nil
+        boundNavigator?.view.layer.mask = nil
+    }
+
     /// Called for each location while a restore is pending; the first one
     /// (the chapter has rendered) starts it.
     func restoreAfterLineFit() {
@@ -43,6 +64,21 @@ extension ReadiumReaderCoordinator {
         restoreTask = nil
         if let heldLocation { deliver(heldLocation) }
         heldLocation = nil
+        revealPageWithItsInk()
+    }
+
+    /// Measures which page is up, then uncovers it, so ink appears with it.
+    private func revealPageWithItsInk() {
+        measureRenderedPagination()
+        Task { @MainActor [weak self] in
+            // A newer measurement replaces the one in flight; wait for it.
+            var generation: Int?
+            while let self, generation != self.inkPaginationGeneration {
+                generation = self.inkPaginationGeneration
+                await self.inkPaginationTask?.value
+            }
+            self?.revealPage()
+        }
     }
 
     /// The web view repaginates some frames after an inset change.

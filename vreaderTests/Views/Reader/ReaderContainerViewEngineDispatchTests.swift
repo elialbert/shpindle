@@ -40,4 +40,15 @@ struct ReaderContainerViewEngineDispatchTests {
             #expect(ReaderEngine.resolve(format: fingerprint.format) == ReaderEngine.resolve(format: format))
         }
     }
+
+    @Test func onlyBooksWithoutAReaderShowTheSystemNavigationBar() {
+        let withoutReader: Set<BookFormat> = [.txt, .md, .azw3]
+        for format in BookFormat.allCases {
+            #expect(
+                ReaderContainerView.showsSystemNavigationBar(format: format)
+                    == withoutReader.contains(format),
+                "BookFormat.\(format.rawValue)"
+            )
+        }
+    }
 }

@@ -32,12 +32,11 @@ final class Task0010ReadiumSelectionMenuTests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "seeded EPUB card should exist")
-        let back = app.buttons[AccessibilityID.readerBackButton]
         for _ in 0..<3 {
             if card.exists { card.tap() }
-            if back.waitForExistence(timeout: 15) { break }
+            if showReaderHUD(in: app, timeout: 15) { break }
         }
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "reader should open")
+        XCTAssertTrue(showReaderHUD(in: app, timeout: 5), "reader should open")
         XCTAssertTrue(
             app.buttons[AccessibilityID.readerSettingsButton].waitForExistence(timeout: 20),
             "reader chrome should mount once content loads"
