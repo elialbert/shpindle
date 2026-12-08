@@ -236,8 +236,8 @@ struct ReaderContainerView: View {
         .accessibilityAction(named: isChromeVisible ? "Hide toolbar" : "Show toolbar") {
             toggleChrome()
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .statusBarHidden(!isChromeVisible)
+        .toolbar(showsSystemNavigationBar ? .visible : .hidden, for: .navigationBar)
+        .statusBarHidden(!isChromeVisible && !showsSystemNavigationBar)
         // Feature #60 WI-10: tint the status bar to match the reader
         // theme. `preferredColorScheme` resolves to `.dark` for the
         // dark-family themes (Dark / OLED / Photo) so the status-bar
@@ -574,6 +574,19 @@ struct ReaderContainerView: View {
                 showMorePopover = false
             }
         }
+    }
+
+    /// Task 0055: a book with no reader has no page to tap, so the reader chrome
+    /// never appears. The system bar supplies Back and the back swipe instead.
+    nonisolated static func showsSystemNavigationBar(format: BookFormat) -> Bool {
+        switch ReaderEngine.resolve(format: format) {
+        case .unsupported, .unsupportedKindle: true
+        case .epubReadium, .pdfKit: false
+        }
+    }
+
+    var showsSystemNavigationBar: Bool {
+        Self.showsSystemNavigationBar(format: resolvedFingerprintFormat)
     }
 
     /// Task 0023 (finding #9): ink drawing is only supported by the Readium EPUB engine.
