@@ -1,5 +1,5 @@
 // Purpose: Fit a whole number of lines in the paginated Readium viewport.
-// Measure the line pitch and page height, then put the leftover space
+// Measure the line pitch, then put the leftover space
 // below the text so the first line stays close to the reader bar.
 // Measurements are generation-tokened: a result is applied only if nothing
 // changed (refit, applied inset, detach, navigator) since it started.
@@ -56,13 +56,14 @@ extension ReadiumReaderCoordinator {
                 self.applyLineFit(0, to: navigator)  // unusable: clear the previous fit
                 return
             }
-            // innerHeight was measured under `extraAtStart`; add it back.
+            // The unfitted page height. Not rebuilt from `innerHeight`: that is a
+            // whole number, so adding the fractional inset back drifted and the
+            // fit alternated on every turn, redrawing highlights (task 0053).
             let extra = ReaderMarginInfo.lineFitExtra(
-                viewportHeight: m.height + 2 * extraAtStart, pitch: m.pitch,
+                viewportHeight: navigator.view.bounds.height, pitch: m.pitch,
                 scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
             // Exact compare (sub-pixel noise only): a stale nonzero inset when
-            // the new fit is zero would cost a line. Stable: height is corrected
-            // by `extraAtStart`, so re-measuring yields the same target.
+            // the new fit is zero would cost a line.
             guard abs(extra - extraAtStart) > 0.001 else { return }
             self.applyLineFit(extra, to: navigator)
             self.measureRenderedPagination(delay: 150_000_000)
