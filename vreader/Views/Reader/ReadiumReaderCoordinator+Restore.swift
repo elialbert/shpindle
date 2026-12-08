@@ -252,8 +252,22 @@ extension ReadiumReaderCoordinator {
                 generation = self.inkPaginationGeneration
                 await self.inkPaginationTask?.value
             }
+            await self?.waitForSpreadShown()
             // Unless a rotation has covered it again meanwhile.
             if self?.restoreTarget == nil { self?.revealPage() }
+        }
+    }
+
+    /// Readium keeps a chapter's page transparent until it has finished loading
+    /// it, which can be after its scripts already place it at the target.
+    /// Uncovering before then shows the ink over no page. Bounded: the cover's
+    /// own fallback is not to be outwaited.
+    private func waitForSpreadShown() async {
+        for _ in 0..<100 {
+            guard !Task.isCancelled, restoreTarget == nil, let navigator = boundNavigator,
+                  let webView = Self.onScreenWebView(in: navigator.view),
+                  webView.scrollView.alpha < 0.01 else { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 
