@@ -16,7 +16,6 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         XCTAssertTrue(first.holds(0.30), "should open at the saved place, got \(first)")
         assertInkOnEveryFrame(opened, "cold open")
 
-        turnAwayAndBack()
         closeBook()
         let reopened = openForFrames(inProcess: true)
         XCTAssertEqual(try assertOnlyOnePage(reopened, "reopen"), first)
@@ -41,24 +40,13 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
 
         closeBook()
         let reopened = openForFrames(inProcess: true)
-        // Found by this harness (task 0051), not fixed here. Closing a book
-        // straight after opening it and opening it again in the same app run
-        // can (a) leave the page without its highlights and (b) land on page 1,
-        // when the open reported a stale position that the close then saved.
-        // Remove once fixed. Not strict: (b) is a race.
-        let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        continueAfterFailure = true
-        try XCTExpectFailure(
-            "reopen without a page turn: highlights missing or place lost", options: options
-        ) {
-            XCTAssertEqual(try assertOnlyOnePage(reopened, "reopen"), first)
-            assertHighlightsStayDrawn(reopened, "reopen")
-        }
+        // Task 0056: the first open must not leave a stale position to be saved.
+        XCTAssertEqual(try assertOnlyOnePage(reopened, "reopen"), first)
+        assertHighlightsStayDrawn(reopened, "reopen")
     }
 
     /// The three things that can disturb an open reader, in one launch.
-    /// Rotation and font size go last: they do not keep the place yet.
+    /// Font size goes last: it does not keep the place yet.
     func testBackgroundRotationAndFontSizeKeepThePlace() throws {
         launch(position: "ink")
         openBook()
@@ -86,18 +74,10 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         XCUIDevice.shared.orientation = .portrait
         let back = waitForRepagination(after: mark)
 
-        // Found by this harness (task 0051), not fixed here: rotating can drop
-        // the reader on page 1 and leave it there, and while the page reloads
-        // the old ink stays over the blank screen. Remove once fixed. Not
-        // strict: losing the place is intermittent.
-        let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        continueAfterFailure = true
-        try XCTExpectFailure("rotation loses the place or strands ink", options: options) {
-            try assertStaysAtPlace(rotated, progression: 0.30, "rotating to landscape")
-            try assertStaysAtPlace(back, progression: 0.30, "rotating back to portrait")
-            assertNoInkWithoutPage(rotated + back, "rotation")
-        }
+        // Task 0056.
+        try assertStaysAtPlace(rotated, progression: 0.30, "rotating to landscape")
+        try assertStaysAtPlace(back, progression: 0.30, "rotating back to portrait")
+        assertNoInkWithoutPage(rotated + back, "rotation")
 
         // A larger font.
         let beforeResize = try currentPage()
@@ -116,20 +96,15 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         // Found by this harness (task 0051), not fixed here: the reader keeps
         // the same page number in the new layout, which is an earlier place in
         // the text. Remove once fixed.
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        continueAfterFailure = true
         try XCTExpectFailure("a font size change loses the place", options: options) {
             try assertStaysAtPlace(resized, progression: 0.30, "changing the font size")
         }
     }
 
     // MARK: - Opening
-
-    /// Leaves the app with a freshly reported position, so that the reopen that
-    /// follows tests the open itself and not the stale-position race noted in
-    /// the highlight test.
-    private func turnAwayAndBack() {
-        turnForward()
-        turnBack()
-    }
 
     /// Opens the book, once more if the first try was so slow that the app gave
     /// up covering the page. `inProcess` retries by closing and reopening;

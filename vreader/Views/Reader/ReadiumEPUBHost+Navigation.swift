@@ -121,7 +121,7 @@ extension ReadiumReaderCoordinator {
                 // Resolved per turn so a detached reader drops it.
                 guard let self, let navigator = boundNavigator,
                       navCommander?.linkHistory.isNavigating != true else { return false }
-                finishRestore()
+                abandonRestore()
                 // Instant underneath; `PageTurnDriver` supplies the animation.
                 let options = NavigatorGoOptions(animated: false)
                 let turned = forward
@@ -193,7 +193,7 @@ extension ReadiumReaderCoordinator {
         // A jump during another jump is rejected, as the history router would.
         guard !Task.isCancelled, let navigator = boundNavigator,
               navCommander?.linkHistory.isNavigating != true else { return false }
-        finishRestore()
+        abandonRestore()
         return await afterPageTurns { [weak self] in
             // Re-checked: waiting for a turn in flight can outlive both.
             guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
@@ -212,7 +212,7 @@ extension ReadiumReaderCoordinator {
             guard let self, let navigator = boundNavigator,
                   let history = navCommander?.linkHistory, !history.isNavigating,
                   direction == .back ? history.canGoBack : history.canGoForward else { return }
-            finishRestore()
+            abandonRestore()
             await afterPageTurns { [weak self] in
                 guard self?.boundNavigator === navigator,
                       let origin = navigator.currentLocation else { return }
