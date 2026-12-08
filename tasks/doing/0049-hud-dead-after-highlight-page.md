@@ -1,7 +1,7 @@
 ---
 id: 0049
 title: HUD stops opening after paging onto a highlighted page (regression)
-owner: —
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0049-hud-dead-after-highlight-page
 ---
