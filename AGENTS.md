@@ -26,6 +26,13 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 - Untrusted input (books, server JSON): no force unwraps, bounded sizes.
 - Debug-only code lives behind #if DEBUG.
 
+## Before any phone deploy (required while `ci` is off)
+- Run scripts/run-tests.sh --plan ReaderRender; it must pass. It checks what the
+  reader shows on open, re-layout and return, and that touches on highlights,
+  ink and links leave it responding.
+- The tests read ReaderRenderRecorder's log (DEBUG only). Wait on its events,
+  never sleep. An XCTExpectFailure there marks a known open bug.
+
 ## Verifying on simulator
 - DebugBridge (DEBUG builds): see scripts/verify-*-debugbridge.sh.
 - Screenshots go to logs outside the repo; never commit them.

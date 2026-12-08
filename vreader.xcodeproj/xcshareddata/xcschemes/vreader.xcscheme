@@ -41,6 +41,9 @@
          <TestPlanReference
             reference = "container:TestPlans/Verification.xctestplan">
          </TestPlanReference>
+         <TestPlanReference
+            reference = "container:TestPlans/ReaderRender.xctestplan">
+         </TestPlanReference>
       </TestPlans>
       <MacroExpansion>
          <BuildableReference

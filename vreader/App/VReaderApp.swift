@@ -83,6 +83,7 @@ struct VReaderApp: App {
             if config.isUITesting {
                 let needsDiskBackedStore = config.seedEPUBFixture
                     || config.seedMultiChapterEPUB
+                    || config.seedReaderRender
                     || config.seedKeepExisting
                 modelConfig = needsDiskBackedStore
                     ? ModelConfiguration()
@@ -157,6 +158,8 @@ struct VReaderApp: App {
                         await TestSeeder.seedMiniEPUB(persistence: persistence)
                     } else if seedConfig.seedMultiChapterEPUB {
                         await TestSeeder.seedMultiChapterEPUB(persistence: persistence)
+                    } else if seedConfig.seedReaderRender {
+                        await TestSeeder.seedReaderRender(persistence: persistence)
                     } else if seedConfig.seedTwoBooks {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {
@@ -164,9 +167,12 @@ struct VReaderApp: App {
                     }
                     semaphore.signal()
                 }
-                let waitResult = semaphore.wait(timeout: .now() + 5.0)
+                // The render fixture's first seed after an install can pass 5 s
+                // on a loaded machine (task 0051).
+                let seedTimeout = config.seedReaderRender ? 60.0 : 5.0
+                let waitResult = semaphore.wait(timeout: .now() + seedTimeout)
                 if waitResult == .timedOut {
-                    assertionFailure("Test seeding timed out after 5 seconds")
+                    assertionFailure("Test seeding timed out after \(seedTimeout) seconds")
                 }
             }
             #endif
@@ -341,6 +347,8 @@ struct TestLaunchConfig: Sendable {
     /// EPUB so an XCUITest can drive a REAL cross-chapter scroll in the legacy #71
     /// continuous-stitch path. Implies a disk-backed store.
     let seedMultiChapterEPUB: Bool
+    /// Task 0051: `reader-render.epub` with highlights, ink and a saved position.
+    let seedReaderRender: Bool
     let seedCorruptDB: Bool
     /// `--uitesting-no-seed` — skip seeding, expect the previous launch's
     /// SwiftData store to remain. Used for terminate-then-relaunch tests
@@ -416,6 +424,7 @@ struct TestLaunchConfig: Sendable {
             seedTwoBooks: args.contains("--seed-two-books"),
             seedEPUBFixture: args.contains("--seed-epub-fixture"),
             seedMultiChapterEPUB: args.contains("--seed-multi-chapter-epub"),
+            seedReaderRender: args.contains("--seed-reader-render"),
             seedCorruptDB: args.contains("--seed-corrupt-db"),
             seedKeepExisting: args.contains("--uitesting-no-seed"),
             seedResetPreferences: args.contains("--reset-preferences"),
@@ -435,6 +444,7 @@ struct TestLaunchConfig: Sendable {
         seedTwoBooks: false,
         seedEPUBFixture: false,
         seedMultiChapterEPUB: false,
+        seedReaderRender: false,
         seedCorruptDB: false,
         seedKeepExisting: false,
         seedResetPreferences: false,

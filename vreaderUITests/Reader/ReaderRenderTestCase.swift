@@ -1,0 +1,240 @@
+// Purpose: Shared driver for the reader render regression harness (task 0051):
+// launches the app on the seeded render fixture and reads the log written by
+// the app's `ReaderRenderRecorder`.
+//
+// Key decisions:
+// - Each test has its own log file in the runner's temporary directory; the
+//   simulator app can write to it.
+// - Waits are predicate expectations on that file. No sleeps.
+//
+// @coordinates-with: ReaderRenderRecorder.swift, TestSeeder+ReaderRender.swift
+
+import XCTest
+
+/// One line of the recorder's log.
+struct RenderEvent: Decodable, Equatable {
+    struct Ink: Decodable, Equatable, Hashable {
+        let id: String
+        let href: String
+        let progression: Double
+    }
+
+    let event: String
+    /// Seconds since the reader opened.
+    let t: Double
+    let covered: Bool?
+    let restoring: Bool?
+    let href: String?
+    let page: Int?
+    let pages: Int?
+    let ink: [Ink]?
+    let drawn: Int?
+    let visible: Int?
+    let removed: Int?
+    let highlight: [Double]?
+    let link: [Double]?
+    let blank: [Double]?
+    let drag: [Double]?
+}
+
+/// A page as the reader shows it.
+struct RenderPage: Hashable, CustomStringConvertible {
+    let href: String
+    let page: Int
+    let pages: Int
+
+    var description: String { "\(href) page \(page + 1)/\(pages)" }
+
+    /// Whether this page is the one holding `progression` of its chapter. Same
+    /// rounding as Readium's scroll snapping.
+    func holds(_ progression: Double) -> Bool {
+        page == min(pages - 1, Int((progression * Double(pages) + 0.002).rounded(.down)))
+    }
+}
+
+extension Array where Element == RenderEvent {
+    /// Whether the app uncovered the page through its 10 s restore fallback.
+    /// That is how a very slow open is meant to look (a heavily loaded
+    /// machine), not a missing cover, which uncovers at once.
+    var hitRestoreFallback: Bool {
+        guard let uncovered = first(where: { $0.event == "page" && $0.covered == false })
+        else { return false }
+        return uncovered.restoring == true && uncovered.t >= 9.9
+    }
+}
+
+extension RenderEvent {
+    /// The page on screen, or nil when this line shows none to the user.
+    var shownPage: RenderPage? {
+        guard event == "page", covered == false, let href, let page, let pages else { return nil }
+        return RenderPage(href: href, page: page, pages: pages)
+    }
+}
+
+@MainActor
+class ReaderRenderTestCase: XCTestCase {
+    static let chapter = "chapter1.xhtml"
+
+    var app: XCUIApplication!
+    private var logURL: URL!
+    /// The portrait screen size, asked once: each query costs a UI snapshot.
+    private(set) lazy var screen: CGSize = app.frame.size
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        logURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("render-\(UUID().uuidString).jsonl")
+    }
+
+    override func tearDown() async throws {
+        if let testRun, testRun.failureCount > 0, let logURL,
+           let log = try? Data(contentsOf: logURL) {
+            let attachment = XCTAttachment(data: log, uniformTypeIdentifier: "public.plain-text")
+            attachment.name = "render-log.jsonl"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        app?.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        if let logURL { try? FileManager.default.removeItem(at: logURL) }
+    }
+
+    // MARK: - Driving the app
+
+    /// Launches on a freshly seeded library, the book left at `position`
+    /// (`ink`, `highlight`, `link` or `plain`).
+    func launch(position: String) {
+        launch(arguments: ["--seed-reader-render", "--render-position=\(position)"])
+    }
+
+    /// Kills the app and starts it again on the same library.
+    func relaunch() {
+        app.terminate()
+        launch(arguments: ["--uitesting-no-seed"])
+    }
+
+    private func launch(arguments: [String]) {
+        app = XCUIApplication()
+        app.launchArguments = ["--uitesting"] + arguments
+        app.launchEnvironment["VREADER_RENDER_LOG"] = logURL.path
+        app.launch()
+    }
+
+    /// Opens the book from the library and returns every line of that session
+    /// up to the moment it settled.
+    @discardableResult
+    func openBook(file: StaticString = #filePath, line: UInt = #line) -> [RenderEvent] {
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+        ).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 30), "book card", file: file, line: line)
+        let mark = events().count
+        card.tap()
+        return waitForSettled(after: mark, file: file, line: line)
+    }
+
+    func closeBook(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD", file: file, line: line)
+        let mark = events().count
+        app.buttons[AccessibilityID.readerBackButton].tap()
+        waitForEvents(after: mark, "reader closed", file: file, line: line) {
+            $0.contains { $0.event == "close" }
+        }
+    }
+
+    func turnForward(_ context: String = "") {
+        turn(atX: 0.96, by: 1, context)
+    }
+
+    func turnBack(_ context: String = "") {
+        turn(atX: 0.04, by: -1, context)
+    }
+
+    /// Taps a page edge and waits for the neighbouring page to be on screen.
+    private func turn(atX x: Double, by step: Int, _ context: String) {
+        guard let from = try? currentPage() else { return XCTFail("no page on screen") }
+        let mark = events().count
+        point(screen.width * x, screen.height / 2).tap()
+        waitForEvents(after: mark, "a tap to turn the page \(context)", timeout: 30) {
+            $0.compactMap(\.shownPage).last.map { $0.page == from.page + step } == true
+        }
+    }
+
+    func point(_ x: Double, _ y: Double) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    /// The latest touch points the recorder found on the page.
+    func touchPoints() -> RenderEvent? {
+        events().last { $0.event == "decorations" }
+    }
+
+    /// A spot in the middle of the page with nothing of its own to tap.
+    func blankPoint() -> XCUICoordinate {
+        guard let blank = touchPoints()?.blank else {
+            return app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        }
+        return point(blank[0], blank[1])
+    }
+
+    private func blankOffset() -> CGVector {
+        guard let blank = touchPoints()?.blank else {
+            return CGVector(dx: 0.5, dy: 0.5)
+        }
+        return CGVector(dx: blank[0] / screen.width, dy: blank[1] / screen.height)
+    }
+
+    // MARK: - Reading the log
+
+    func events() -> [RenderEvent] {
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return [] }
+        // A line still being written does not decode; it is read next time.
+        return text.split(separator: "\n").compactMap {
+            try? JSONDecoder().decode(RenderEvent.self, from: Data($0.utf8))
+        }
+    }
+
+    @discardableResult
+    func waitForEvents(
+        after mark: Int,
+        _ what: String,
+        timeout: TimeInterval = 90,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        until done: ([RenderEvent]) -> Bool
+    ) -> [RenderEvent] {
+        // A polled condition, not a sleep: `XCTNSPredicateExpectation` only
+        // looks once a second, which alone would break the plan's time budget.
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            let latest = Array(events().dropFirst(mark))
+            if done(latest) { return latest }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        } while Date() < deadline
+        let latest = Array(events().dropFirst(mark))
+        XCTFail(
+            "timed out waiting for \(what); last lines: \(latest.suffix(8))",
+            file: file, line: line
+        )
+        return latest
+    }
+
+    /// Waits until the newest line after `mark` says the picture stopped changing.
+    @discardableResult
+    func waitForSettled(
+        after mark: Int, file: StaticString = #filePath, line: UInt = #line
+    ) -> [RenderEvent] {
+        waitForEvents(after: mark, "the reader to settle", file: file, line: line) {
+            $0.last?.event == "settled"
+        }
+    }
+
+    /// The page on screen now.
+    func currentPage(file: StaticString = #filePath, line: UInt = #line) throws -> RenderPage {
+        try XCTUnwrap(
+            events().reversed().lazy.compactMap(\.shownPage).first,
+            "no page on screen", file: file, line: line
+        )
+    }
+}

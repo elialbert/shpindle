@@ -143,6 +143,9 @@ final class ReadiumReaderCoordinator: NSObject {
         self.boundNavigator = navigator
         restoreTarget = restoring
         if restoring != nil { coverPageUntilRestored(navigator) }
+        #if DEBUG
+        ReaderRenderRecorder.start(self)
+        #endif
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
         installPageTurns(on: navigator)
@@ -187,6 +190,9 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func detach() {
+        #if DEBUG
+        ReaderRenderRecorder.stop(self)
+        #endif
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil

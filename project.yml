@@ -167,6 +167,7 @@ targets:
           defaultPlan: true
         - path: TestPlans/Fast.xctestplan
         - path: TestPlans/Verification.xctestplan
+        - path: TestPlans/ReaderRender.xctestplan
 
   vreaderTests:
     type: bundle.unit-test

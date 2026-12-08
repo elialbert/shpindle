@@ -1,0 +1,33 @@
+{
+  "configurations" : [
+    {
+      "id" : "B7E1C4A2-5D2F-4E0A-9C61-0051A0510051",
+      "name" : "Default",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:vreader.xcodeproj",
+      "identifier" : "EBA1124C87F46CD360E5071F",
+      "name" : "vreader"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "selectedTests" : [
+        "ReaderRenderFrameTests",
+        "ReaderRenderGestureTests"
+      ],
+      "target" : {
+        "containerPath" : "container:vreader.xcodeproj",
+        "identifier" : "35CF62F8DE93E01EBFCE3BA0",
+        "name" : "vreaderUITests"
+      }
+    }
+  ],
+  "version" : 1
+}
