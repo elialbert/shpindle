@@ -1,7 +1,7 @@
 ---
 id: 0060
 title: Edge tap on a link turns AND follows; 1/3-pt overscroll cancels drags
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0051
 branch: task/0060-tap-and-drag-correctness
 ---
