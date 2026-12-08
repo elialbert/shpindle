@@ -20,6 +20,10 @@ struct RenderEvent: Decodable, Equatable {
     }
 
     let event: String
+    /// A `mark` line's step name.
+    let name: String?
+    /// Milliseconds since the library tap.
+    let sinceTap: Double?
     /// Seconds since the reader opened.
     let t: Double
     let covered: Bool?
@@ -80,6 +84,8 @@ class ReaderRenderTestCase: XCTestCase {
     static let chapter = "chapter1.xhtml"
 
     var app: XCUIApplication!
+    /// Extra environment for the app, set by a subclass before `launch`.
+    var launchEnvironment: [String: String] = [:]
     private var logURL: URL!
     /// The portrait screen size, asked once: each query costs a UI snapshot.
     private(set) lazy var screen: CGSize = app.frame.size
@@ -124,6 +130,7 @@ class ReaderRenderTestCase: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["--uitesting"] + arguments
         app.launchEnvironment["VREADER_RENDER_LOG"] = logURL.path
+        for (key, value) in launchEnvironment { app.launchEnvironment[key] = value }
         app.launch()
     }
 

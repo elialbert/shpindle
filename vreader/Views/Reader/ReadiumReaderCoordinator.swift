@@ -18,7 +18,7 @@ import ReadiumNavigator
 
 @MainActor
 final class ReadiumReaderCoordinator: NSObject {
-    private let fingerprintKey: String
+    let fingerprintKey: String
     private let readerToken: UUID
     // Not `private`/`fileprivate` so the WI-9a `+Navigation` extension's nav
     // methods can log a no-navigator dispatch.
@@ -71,6 +71,18 @@ final class ReadiumReaderCoordinator: NSObject {
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
     var restoreGo: Task<Bool, Never>?
+    /// Task 0058: the quick check on open and its time limit (see `+OpenRestore`).
+    var openProbeTask: Task<Void, Never>?
+    var openProbeDeadline: Task<Void, Never>?
+    /// The page opened on, until Readium reports it.
+    var openedPage: OpenedPage?
+    /// How long a cover waits for a restore to start. Tests shorten it.
+    var revealFallbackDelay: UInt64 = 10_000_000_000
+    /// How many page scripts in a row have run out of time (see `+Script`).
+    var unansweredScripts = 0
+    var isScriptUnanswered: Bool { unansweredScripts > 0 }
+    /// Where line fits are remembered. Tests use their own.
+    var lineFitDefaults = UserDefaults.standard
     /// Task 0056: where a width change returns to.
     var lastDeliveredLocation: ReadiumShared.Locator?
     var widthObservation: NSKeyValueObservation?
@@ -111,6 +123,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// is unit-testable without a rendered spine WebView. Returns the raw value
     /// Readium's `Result<Any, Error>.success` would carry (`nil` = JS undefined).
     var evaluatorForTests: ((String) async -> Any?)?
+    /// Test seam: a page script for which this is true never returns.
+    var scriptHangsForTests: (() -> Bool)?
     #endif
 
     init(
@@ -149,6 +163,8 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         self.boundNavigator = navigator
         restoreTarget = restoring
+        // Task 0058: before the first layout, so `initialLocation` lands in it.
+        seedLineFit(on: navigator)
         if restoring != nil { coverPageUntilRestored(navigator) }
         #if DEBUG
         ReaderRenderRecorder.start(self)
@@ -177,6 +193,7 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.onRefreshInkPagination = { [weak self] in
             self?.measureRenderedPagination(delay: 200_000_000)
         }
+        restoreOnOpen()
     }
 
     /// High (bug #252 lesson): host-teardown hook called from the
@@ -204,6 +221,8 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
+        cancelOpenProbe()
+        openedPage = nil
         widthObservation = nil
         lastDeliveredLocation = nil
         revealPage()
@@ -312,7 +331,11 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // WI-6: forward the reported locator to the host VM's debounced save so
         // the reading position persists as the user navigates/scrolls.
         // Ignored during a restore or relayout: it may not be where they are.
-        if restoreTarget == nil { deliver(locator) }
+        ReaderOpenTrace.mark("location")
+        if restoreTarget == nil {
+            if openedPage?.isReported(by: locator) != true { deliver(locator) }
+            openedPage = nil
+        }
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
         lastRenderedHref = normalizedHref

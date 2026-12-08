@@ -37,6 +37,9 @@ final class ReaderRenderRecorder: NSObject {
     private var stableFrames = 0
     private var reportedSettled = false
     private var probing = false
+    /// Off for timing runs: a script per frame slows the open being timed.
+    private let probesDecorations =
+        ProcessInfo.processInfo.environment["VREADER_RENDER_TIMING"] == nil
 
     static func start(_ coordinator: ReadiumReaderCoordinator) {
         guard let path = ProcessInfo.processInfo.environment["VREADER_RENDER_LOG"] else { return }
@@ -60,6 +63,8 @@ final class ReaderRenderRecorder: NSObject {
         super.init()
         _ = try? output.seekToEnd()
         write(["event": "open"])
+        for mark in ReaderOpenTrace.marks { write(mark: mark.name, at: mark.at) }
+        ReaderOpenTrace.onMark = { [weak self] name, at in self?.write(mark: name, at: at) }
         let link = CADisplayLink(target: self, selector: #selector(sample))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -78,6 +83,7 @@ final class ReaderRenderRecorder: NSObject {
         NotificationCenter.default.removeObserver(self)
         link?.invalidate()
         link = nil
+        ReaderOpenTrace.onMark = nil
         write(["event": "close"])
         try? output.close()
     }
@@ -110,7 +116,7 @@ final class ReaderRenderRecorder: NSObject {
             write(line)
             noteChange()
         }
-        if let webView { probeDecorations(webView) }
+        if let webView, probesDecorations { probeDecorations(webView) }
 
         stableFrames += 1
         if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil,
@@ -280,10 +286,22 @@ final class ReaderRenderRecorder: NSObject {
         return String(decoding: data, as: UTF8.self)
     }
 
+    private func write(mark name: String, at: CFTimeInterval) {
+        guard let tappedAt = ReaderOpenTrace.tappedAt else { return }
+        write(["event": "mark", "name": name, "sinceTap": Self.milliseconds(at - tappedAt)])
+    }
+
+    private static func milliseconds(_ seconds: CFTimeInterval) -> Double {
+        (seconds * 1_000_000).rounded() / 1000
+    }
+
     private func write(_ line: [String: Any]) {
         // Seconds since the reader opened. Not part of the change signature.
         var line = line
         line["t"] = ((CACurrentMediaTime() - openedAt) * 1000).rounded() / 1000
+        if line["sinceTap"] == nil, let tappedAt = ReaderOpenTrace.tappedAt {
+            line["sinceTap"] = Self.milliseconds(CACurrentMediaTime() - tappedAt)
+        }
         try? output.write(contentsOf: Data((Self.encode(line) + "\n").utf8))
     }
 }

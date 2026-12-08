@@ -149,7 +149,8 @@ final class ReadiumEPUBReaderViewModel {
                 // High (Gate-4 round 2): the host disappeared mid-open — do
                 // NOT install the freshly-opened publication into a closed VM.
                 guard !isClosed else { return }
-                state = .ready(publication)
+                ReaderOpenTrace.mark("publication")
+            state = .ready(publication)
                 log.info("ReadiumEPUB opened: \(publication.metadata.title ?? "untitled", privacy: .public)")
                 if let positionStore = persistence as? any ReadingPositionPersisting {
                     try? await positionStore.updateLastOpened(bookFingerprintKey: fingerprint.canonicalKey, date: Date())

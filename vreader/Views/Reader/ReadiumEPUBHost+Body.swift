@@ -236,6 +236,7 @@ extension ReadiumEPUBHost {
     /// position before mount, open parser + publication, restore.
     func openHostTask() async {
         guard viewModel == nil else { return }
+        ReaderOpenTrace.mark("hostTask")
         let persistence = PersistenceActor(modelContainer: modelContainer)
         let vm = ReadiumEPUBReaderViewModel(
             fileURL: fileURL,
@@ -278,7 +279,9 @@ extension ReadiumEPUBHost {
         }
         // Build the parser BEFORE `vm.open()` mounts the navigator so spine hrefs
         // are available to the first relocate.
+        ReaderOpenTrace.mark("position")
         await openParser()
+        ReaderOpenTrace.mark("parser")
         await vm.open()
         // Codex round-2 Medium: if the open completed while the app was
         // already backgrounded (user opened a book and immediately switched
