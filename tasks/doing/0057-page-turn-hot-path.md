@@ -1,9 +1,9 @@
 ---
 id: 0057
 title: Page-turn hot path - make turns as lag-free as possible
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0056 (restore/rotation rework, PR #59) should merge first
-branch:
+branch: task/0057-page-turn-hot-path
 ---
 
 # 0057: page-turn hot path
