@@ -1,7 +1,7 @@
 ---
 id: 0058
 title: Instant book open - no blank delay before the saved page appears
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0056
 branch: task/0058-instant-book-open
 ---
