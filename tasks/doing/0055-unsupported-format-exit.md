@@ -1,7 +1,7 @@
 ---
 id: 0055
 title: "Bug: no way out of the unsupported-format reader screen"
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: —
 branch: task/0055-unsupported-format-exit
 ---
