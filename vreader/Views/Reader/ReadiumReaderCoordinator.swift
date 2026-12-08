@@ -31,6 +31,7 @@ final class ReadiumReaderCoordinator: NSObject {
     weak var boundNavigator: EPUBNavigatorViewController?
     var readerTapObserver: InputObservableToken?
     var linkTapGuard = ReaderLinkTapGuard()
+    var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
     var pageTurnPan: UIPanGestureRecognizer?
@@ -212,6 +213,7 @@ final class ReadiumReaderCoordinator: NSObject {
             self.readerTapObserver = nil
         }
         resetLineFit()
+        linkRects = nil
         inkPaginationTask?.cancel()
         inkPaginationTask = nil
         inkPaginationGeneration += 1
@@ -324,6 +326,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         syncTransparentState()
         refitLines()
         restoreAfterLineFit()
+        refreshLinkRects()
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()

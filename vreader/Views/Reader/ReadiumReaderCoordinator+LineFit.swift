@@ -74,6 +74,7 @@ extension ReadiumReaderCoordinator {
             else { return }
             self.applyLineFit(extra, to: navigator)
             self.measureRenderedPagination(delay: 150_000_000)
+            self.refreshLinkRects(after: .milliseconds(150))
         }
     }
 
@@ -146,6 +147,7 @@ extension ReadiumReaderCoordinator {
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
         refitLines(delay: 600_000_000)
         measureRenderedPagination(delay: 350_000_000)
+        remeasureLinkRects()
     }
 
     func observeRotationForLineFit() {
@@ -156,6 +158,7 @@ extension ReadiumReaderCoordinator {
             Task { @MainActor [weak self] in
                 self?.refitLines(delay: 600_000_000)
                 self?.measureRenderedPagination(delay: 350_000_000)
+                self?.remeasureLinkRects()
             }
         }
     }
