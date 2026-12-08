@@ -329,6 +329,9 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         DebugReaderRegistry.shared.markReaderSettled(
             for: fingerprintKey, token: readerToken
         )
+        if let epub = navigator as? EPUBNavigatorViewController {
+            startDecorationProbeIfRequested(on: epub)
+        }
         #endif
     }
 }
