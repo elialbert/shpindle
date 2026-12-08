@@ -111,6 +111,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
         do {
+            ReaderOpenTrace.mark("navigatorStart")
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
                 initialLocation: initialLocation,
@@ -144,6 +145,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             // Bug #348: no system scroll indicator on the reading surface —
             // walk the navigator's spine webviews (private wrapping).
             ReaderScrollIndicatorPolicy.hideIndicators(in: navigator.view)
+            ReaderOpenTrace.mark("navigator")
             return navigator
         } catch {
             context.coordinator.log.error(

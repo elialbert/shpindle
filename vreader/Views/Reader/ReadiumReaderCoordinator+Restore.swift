@@ -44,6 +44,8 @@ extension ReadiumReaderCoordinator {
     func revealPage() {
         revealFallbackTask?.cancel()
         revealFallbackTask = nil
+        ReaderOpenTrace.mark("reveal")
+        ReaderOpenTrace.end()
         boundNavigator?.view.layer.mask = nil
     }
 
@@ -63,6 +65,7 @@ extension ReadiumReaderCoordinator {
     }
 
     private func restoreAfterRelayout() {
+        openedPage = nil
         guard let navigator = boundNavigator,
               let target = restoreTarget ?? lastDeliveredLocation else { return }
         restoreTarget = target
@@ -84,7 +87,9 @@ extension ReadiumReaderCoordinator {
                 generation = self.lineFitGeneration
                 await self.lineFitTask?.value
             }
+            ReaderOpenTrace.mark("lineFit")
             if let navigator { await Self.waitForStableLayout(of: navigator) }
+            ReaderOpenTrace.mark("stable")
             if navigator?.publication.metadata.layout == .fixed {
                 await self?.restoreFixedLayout(to: target)
                 return
@@ -115,6 +120,7 @@ extension ReadiumReaderCoordinator {
                 }
             }
             guard !Task.isCancelled else { return }
+            ReaderOpenTrace.mark("matched")
             self?.endRestore(reached: target)
         }
     }
@@ -150,6 +156,15 @@ extension ReadiumReaderCoordinator {
     private static func pageHolding(
         _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
     ) async -> Int? {
+        await metricsHolding(target, in: navigator).map {
+            InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: $0)
+        }
+    }
+
+    /// The pagination on screen, if the page there holds `target`.
+    static func metricsHolding(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async -> InkRenderedPageMetrics? {
         let result = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript)
         guard case let .success(value) = result,
               let page = InkDisplayedPage.decode(
@@ -164,7 +179,7 @@ extension ReadiumReaderCoordinator {
             progression: byProgression ? target.locations.progression : nil,
             on: page, viewWidth: width)
         else { return nil }
-        return InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: page.metrics)
+        return page.metrics
     }
 
     /// Readium also keeps the neighbouring chapters' web views, off screen.
@@ -188,7 +203,7 @@ extension ReadiumReaderCoordinator {
         endRestore(reached: nil)
     }
 
-    private func endRestore(reached: ReadiumShared.Locator?) {
+    func endRestore(reached: ReadiumShared.Locator?) {
         guard restoreTarget != nil else { return }
         restoreTarget = nil
         restoreTask?.cancel()

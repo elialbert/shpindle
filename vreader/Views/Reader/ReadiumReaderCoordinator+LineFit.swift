@@ -52,20 +52,13 @@ extension ReadiumReaderCoordinator {
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard let navigator, !Task.isCancelled, self?.lineFitGeneration == generation else { return }
             self?.lineFitDelayPending = false
-            let result = await navigator.evaluateJavaScript(Self.lineFitScript)
+            let measured = await self?.measureLineFit(of: navigator)
             guard let self, !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
-            guard case let .success(value) = result,
-                  let m = ReaderMarginInfo.decodeLineFitMeasurement(value) else {
+            guard let extra = measured else {
                 self.applyLineFit(0, to: navigator)  // unusable: clear the previous fit
                 return
             }
-            // The unfitted page height. Not rebuilt from `innerHeight`: that is a
-            // whole number, so adding the fractional inset back drifted and the
-            // fit alternated on every turn, redrawing highlights (task 0053).
-            let extra = ReaderMarginInfo.lineFitExtra(
-                viewportHeight: navigator.view.bounds.height, pitch: m.pitch,
-                scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
             // Exact compare (sub-pixel noise only): a stale nonzero inset when
             // the new fit is zero would cost a line.
             // The page height can change under an unchanged fit.
@@ -76,6 +69,19 @@ extension ReadiumReaderCoordinator {
             self.measureRenderedPagination(delay: 150_000_000)
             self.refreshLinkRects(after: .milliseconds(150))
         }
+    }
+
+    /// The fit the chapter on screen needs, or nil when it cannot be measured.
+    func measureLineFit(of navigator: EPUBNavigatorViewController) async -> CGFloat? {
+        let result = await navigator.evaluateJavaScript(Self.lineFitScript)
+        guard case let .success(value) = result,
+              let m = ReaderMarginInfo.decodeLineFitMeasurement(value) else { return nil }
+        // The unfitted page height. Not rebuilt from `innerHeight`: that is a
+        // whole number, so adding the fractional inset back drifted and the
+        // fit alternated on every turn, redrawing highlights (task 0053).
+        return ReaderMarginInfo.lineFitExtra(
+            viewportHeight: navigator.view.bounds.height, pitch: m.pitch,
+            scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
     }
 
     /// Task 0023: measures actual rendered screen pages (`[pageCount, scrollX, vw, sw, path]`)
@@ -109,7 +115,25 @@ extension ReadiumReaderCoordinator {
         }
     }
 
+    /// Task 0058: the fit last used for this book, else for any book. A guess
+    /// that the open restore checks against a fresh measurement.
+    func seedLineFit(on navigator: EPUBNavigatorViewController) {
+        guard navigator.publication.metadata.layout != .fixed else { return }
+        let defaults = UserDefaults.standard
+        let stored = (defaults.object(forKey: Self.lineFitKey(fingerprintKey))
+            ?? defaults.object(forKey: Self.lineFitKey(nil))) as? Double
+        guard let stored, stored.isFinite, stored > 0, stored < 100 else { return }
+        lineFitExtra = CGFloat(stored)
+        navigator.additionalSafeAreaInsets = lineFitInsets
+    }
+
+    nonisolated static func lineFitKey(_ fingerprintKey: String?) -> String {
+        fingerprintKey.map { "readerLineFit.\($0)" } ?? "readerLineFit"
+    }
+
     private func applyLineFit(_ extra: CGFloat, to navigator: EPUBNavigatorViewController) {
+        UserDefaults.standard.set(Double(extra), forKey: Self.lineFitKey(fingerprintKey))
+        UserDefaults.standard.set(Double(extra), forKey: Self.lineFitKey(nil))
         guard extra != lineFitExtra
                 || bottomInset(for: extra) != navigator.additionalSafeAreaInsets.bottom else { return }
         lineFitGeneration += 1  // drop any measurement taken under the old inset

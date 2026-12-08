@@ -34,6 +34,11 @@ extension TestSeeder {
     static func seedReaderRender(persistence: PersistenceActor) async {
         await clearAllBooks(persistence: persistence)
         clearKnownPreferences()
+        // A fresh library has no line fit from last time either.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys
+        where key.hasPrefix(ReadiumReaderCoordinator.lineFitKey(nil)) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         seedRenderPreferences()
 
         guard let url = Bundle.main.url(
