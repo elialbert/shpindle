@@ -159,6 +159,7 @@ final class PageTurnDriver {
     // MARK: - Private
 
     private func start(_ request: Request) {
+        PageTurnTrace.begin()
         finishCurrent()
         latest = request
         enqueue { [weak self] in await self?.run(request) }
@@ -177,6 +178,7 @@ final class PageTurnDriver {
               let transition = makeTransition(request.direction) else { return }
         request.transition = transition
         overlay = transition
+        PageTurnTrace.mark(.snapshot)
         guard await turnPage(request.direction == .forward) else {
             transition.finish()
             return
@@ -188,6 +190,7 @@ final class PageTurnDriver {
             return
         }
         visible = request
+        PageTurnTrace.mark(.revealed)
         transition.setProgress(request.isDrag ? request.progress : 0)
         if !request.isDrag || request.commit != nil { settle(request) }
     }
@@ -195,6 +198,7 @@ final class PageTurnDriver {
     private func settle(_ request: Request) {
         request.transition?.animate(to: request.commit == false ? 0 : 1) { [weak self] in
             guard self?.visible === request else { return }
+            PageTurnTrace.mark(.settled)
             self?.finishCurrent()
         }
     }
