@@ -106,6 +106,59 @@ final class Task0059LookupTranslateTests: XCTestCase {
                       "a tap should show the HUD again")
     }
 
+    /// Task 0088: the first Look Up after opening a book showed the dictionary
+    /// for about a second, then something closed it. Select right after open,
+    /// with no warm-up, and check the dictionary is still up once the reader's
+    /// deferred open work has had time to run.
+    func test_epub_firstLookUpAfterOpen_staysPresented() {
+        app = launchApp(seed: .epubFixture, resetPreferences: true)
+        openFirstBook()
+        let paragraph = app.webViews.staticTexts.element(boundBy: 1)
+        XCTAssertTrue(paragraph.waitForHittable(timeout: 45))
+        let word = paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.12))
+
+        choose("selectionPopoverLookUp", selectingAt: word)
+        assertDictionaryStaysUp()
+    }
+
+    /// Task 0088: the dictionary must not belong to SwiftUI view state. The
+    /// launch argument rebuilds the view that hosts Look Up a second after the
+    /// request (the reader re-rendering around it); the dictionary stays up.
+    func test_epub_lookUp_survivesHostRebuild() {
+        app = launchApp(seed: .epubFixture, resetPreferences: true,
+                        extraLaunchArguments: ["--uitest-rebuild-lookup-host"])
+        openFirstBook()
+        let paragraph = app.webViews.staticTexts.element(boundBy: 1)
+        XCTAssertTrue(paragraph.waitForHittable(timeout: 45))
+        let word = paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.12))
+
+        choose("selectionPopoverLookUp", selectingAt: word)
+        assertDictionaryStaysUp()
+        // The rebuild (one second after the request) must really have
+        // happened while the dictionary was up, or this test proves nothing.
+        let rebuilds = app.descendants(matching: .any)["lookupObserverRebuilds"]
+        let rebuilt = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == '1'"), object: rebuilds)
+        XCTAssertEqual(XCTWaiter().wait(for: [rebuilt], timeout: 10), .completed,
+                       "the Look Up observer should have been rebuilt once")
+    }
+
+    /// Waits for the dictionary, checks nothing closes it, then closes it.
+    private func assertDictionaryStaysUp() {
+        let done = app.buttons.matching(
+            NSPredicate(format: "identifier == 'DDUIDone' OR label == 'Done'")
+        ).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20), "system dictionary should appear")
+        // Bounded wait for the failure: the sheet closing on its own.
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: done)
+        let result = XCTWaiter().wait(for: [closed], timeout: 6)
+        attach("lookup-after-wait")
+        XCTAssertEqual(result, .timedOut, "the dictionary closed without the user")
+        done.tap()
+        XCTAssertTrue(done.waitForDisappearance(timeout: 10), "dictionary should close")
+    }
+
     func test_pdf_lookUpAndTranslate_presentSystemUI() throws {
         app = launchApp(seed: .empty, resetPreferences: true)
         app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
