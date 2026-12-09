@@ -201,5 +201,61 @@ struct UIKitHighlightPopoverPresenterTests {
         presenter.dismissCard(completion: { ran = true })
         #expect(ran)
     }
+
+    // MARK: - Task 0079: reopen after a dismissal the presenter never heard about
+
+    @Test func presentCard_afterCardDismissedBehindPresentersBack_presentsAgain() async {
+        let (window, root, anchor) = makeHostedAnchor()
+        defer { window.isHidden = true }
+        let presenter = UIKitHighlightPopoverPresenter()
+        let same = content()
+        func present() {
+            presenter.presentCard(
+                same, theme: theme(), mode: .reading, noteDraft: "",
+                pressedColor: nil, in: anchor,
+                onAction: { _ in }, onDraftChange: { _ in }, onDismiss: {}
+            )
+        }
+        present()
+        #expect(root.presentedViewController != nil)
+
+        // Let the present transition finish, then drop the card without the
+        // presenter being told (the outside tap).
+        var spins = 0
+        while root.presentedViewController?.isBeingPresented != false, spins < 500 {
+            spins += 1
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        root.dismiss(animated: false)
+        spins = 0
+        while root.presentedViewController != nil, spins < 500 {
+            spins += 1
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(root.presentedViewController == nil)
+
+        // Tapping the same highlight again must show the card again.
+        present()
+        #expect(root.presentedViewController is UIHostingController<HighlightActionCardView>)
+    }
+
+    @Test func popoverDismissCallback_reportsOnDismissExactlyOnce() {
+        let (window, root, anchor) = makeHostedAnchor()
+        defer { window.isHidden = true }
+        let presenter = UIKitHighlightPopoverPresenter()
+        var dismissals = 0
+        presenter.presentCard(
+            content(), theme: theme(), mode: .reading, noteDraft: "",
+            pressedColor: nil, in: anchor,
+            onAction: { _ in }, onDraftChange: { _ in }, onDismiss: { dismissals += 1 }
+        )
+        guard let popover = root.presentedViewController?.popoverPresentationController,
+              let delegate = popover.delegate else {
+            Issue.record("no popover delegate"); return
+        }
+        delegate.popoverPresentationControllerDidDismissPopover?(popover)
+        delegate.presentationControllerDidDismiss?(popover)
+        #expect(dismissals == 1)
+    }
 }
 #endif

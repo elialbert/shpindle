@@ -62,6 +62,11 @@ final class HighlightPopoverSurfaceCoordinator {
     /// the real dismissal completion (R2-F7).
     func routePresentation(theme: ReaderThemeV2) {
         guard let content = router.content else {
+            // Task 0079: the router can clear itself (Copy, Share, delete...)
+            // without going through `dismissEverything`. Keep the view model in
+            // step, else the next tap on the same highlight republishes an equal
+            // `presented`, `onChange` never fires, and the menu never returns.
+            if viewModel.presented != nil { viewModel.dismiss() }
             releaseHighlightTapSuppression()
             tearDownSurfaces { [weak self] in
                 guard let self else { return }
@@ -253,6 +258,13 @@ struct HighlightPopoverModifier: ViewModifier {
             ) { note in
                 guard let event = HighlightPopoverRequest.event(from: note) else { return }
                 pendingEditTask?.cancel(); pendingEditTask = nil; latestEditToken = nil
+                // Task 0079: a tap reaching the page means no popover is truly
+                // on screen. If state still says one is, a dismissal was missed;
+                // clear it so the same highlight's content changes (nil → value)
+                // and `routePresentation` runs again.
+                if router.isPresented || viewModel.presented != nil || coordinator.sheetContent != nil {
+                    coordinator.dismissEverything()
+                }
                 Task { await viewModel.handleTap(event, chapter: chapter) }
             }
             .onReceive(

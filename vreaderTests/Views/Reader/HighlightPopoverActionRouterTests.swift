@@ -791,5 +791,46 @@ struct HighlightPopoverActionRouterTests {
         #expect(spy.presentedContent == nil)
         #expect(!ReaderTapZoneRouter.highlightPopoverVisible)
     }
+
+    @Test func routerInitiatedDismiss_clearsViewModel_soSameHighlightReopens() async throws {
+        defer {
+            ReaderTapZoneRouter.highlightPopoverVisible = false
+            ReaderTapZoneRouter.dismissGraceDeadline = .distantPast
+        }
+        let id = UUID()
+        let record = routerRecord(id: id, note: "short", color: "yellow")
+        let viewModel = HighlightPopoverViewModel(
+            persistence: StaticLookupMock(records: [id: record]),
+            bookFingerprintKey: routerFP.canonicalKey
+        )
+        let router = makeRouter()
+        let spy = CardPresenterSpy()
+        let hostView = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let coordinator = HighlightPopoverSurfaceCoordinator(
+            viewModel: viewModel, router: router, cardPresenter: spy,
+            hostViewProvider: { hostView }, isVoiceOverRunning: { false }
+        )
+        let tap = ReaderHighlightTapEvent(
+            highlightID: id, sourceRect: CGRect(x: 20, y: 120, width: 140, height: 22)
+        )
+
+        await viewModel.handleTap(tap, chapter: "Ch. 1")
+        router.present(try #require(viewModel.presented))
+        coordinator.routePresentation(theme: .paper)
+        #expect(spy.presentCalls.count == 1)
+
+        // The router closes itself (Copy / Share / delete outcome).
+        router.dismiss()
+        coordinator.routePresentation(theme: .paper)
+        #expect(viewModel.presented == nil)
+
+        // The same highlight, same rect, tapped again: content must change.
+        await viewModel.handleTap(tap, chapter: "Ch. 1")
+        #expect(viewModel.presented?.id == id)
+        router.present(try #require(viewModel.presented))
+        coordinator.routePresentation(theme: .paper)
+        #expect(router.content?.id == id)
+        #expect(spy.presentCalls.count == 2)
+    }
 }
 #endif
