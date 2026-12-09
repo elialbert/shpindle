@@ -1,7 +1,7 @@
 ---
 id: 0082
 title: Highlights missing after reopening a book
-owner: codex (coordinator t1b)
+owner: codex (worker t84)
 depends-on: none
 branch: task/0082-reopen-highlights
 ---
