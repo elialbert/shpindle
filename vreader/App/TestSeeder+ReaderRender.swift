@@ -160,8 +160,16 @@ extension TestSeeder {
         let argument = ProcessInfo.processInfo.arguments
             .first { $0.hasPrefix("--render-position=") }
         guard let name = argument?.split(separator: "=").last,
-              let progression = renderPositions[String(name)],
-              let href = AnyURL(string: renderHref) else { return }
+              let progression = renderPositions[String(name)] else { return }
+        try await seedReadiumPosition(
+            persistence: persistence, fingerprint: fingerprint, href: renderHref, progression: progression
+        )
+    }
+
+    static func seedReadiumPosition(
+        persistence: PersistenceActor, fingerprint: DocumentFingerprint, href: String, progression: Double
+    ) async throws {
+        guard let href = AnyURL(string: href) else { return }
         let readium = ReadiumShared.Locator(
             href: href,
             mediaType: .xhtml,

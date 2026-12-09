@@ -31,7 +31,7 @@ final class ReadingPerformanceTests: XCTestCase {
     }
 
     func testOpens() throws {
-        try start("opens", position: "ink", large: true)
+        try start("opens", position: "ink", large: true, seedSavedPosition: true)
         for run in 0..<(repetitions * 2) {
             app.terminate()
             app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
@@ -251,7 +251,8 @@ final class ReadingPerformanceTests: XCTestCase {
     }
 
     private func start(
-        _ group: String, position: String, large: Bool = false, seed: String = "--seed-reader-render"
+        _ group: String, position: String, large: Bool = false, seed: String = "--seed-reader-render",
+        seedSavedPosition: Bool = false
     ) throws {
         let directory = try XCTUnwrap(environment["VREADER_PERF_DIR"])
         let name = useLargeFixture ? "large-" + group : group
@@ -260,6 +261,7 @@ final class ReadingPerformanceTests: XCTestCase {
         app.launchArguments = [
             "--uitesting", seed, "--render-position=\(position)", "--reader-default-layout=paged"
         ]
+        if seedSavedPosition { app.launchArguments += ["--perf-seed-saved-position"] }
         app.launchEnvironment["VREADER_PERF_LOG"] = output.path
         if large {
             app.launchEnvironment["VREADER_PERF_FIXTURE"] = URL(fileURLWithPath: directory)
