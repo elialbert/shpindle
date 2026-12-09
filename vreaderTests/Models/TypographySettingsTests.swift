@@ -328,4 +328,9 @@ struct TypographyLineSpacingStopsTests {
             #expect(t.lineSpacing == s)
         }
     }
+
+    @Test func accessibilityValue_readsMultiplier() {
+        #expect(TypographySettings.lineSpacingAccessibilityValue(1.5) == "1.5×")
+        #expect(TypographySettings.lineSpacingAccessibilityValue(2.0) == "2.0×")
+    }
 }

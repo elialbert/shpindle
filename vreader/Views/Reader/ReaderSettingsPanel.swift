@@ -47,6 +47,7 @@ struct ReaderSettingsPanel: View {
     /// Whether per-book settings are currently enabled for this book.
     @State private var isPerBookEnabled = false
     @State private var fontSizeDraft = DebouncedSliderValue()
+    @State private var lineSpacingDraft = DebouncedSliderValue()
     @State private var screenBrightness = Double(UIScreen.main.brightness)
     /// Photo picker state for theme background (feature #32).
     @State private var backgroundPickerItem: PhotosPickerItem?
@@ -152,7 +153,11 @@ struct ReaderSettingsPanel: View {
         }
         .onAppear { loadPerBookState() }
         // `onChange` may not fire during teardown, so save explicitly.
-        .onDisappear { if fontSizeDraft.flush() { syncPerBookIfEnabled() } }
+        .onDisappear {
+            let size = fontSizeDraft.flush()
+            let spacing = lineSpacingDraft.flush()
+            if size || spacing { syncPerBookIfEnabled() }
+        }
         .onChange(of: store.typography.fontSize) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: store.typography.lineSpacing) { _, _ in syncPerBookIfEnabled() }
         .onChange(of: store.typography.fontFamily) { _, _ in syncPerBookIfEnabled() }
@@ -601,15 +606,22 @@ struct ReaderSettingsPanel: View {
                     // Legacy off-stop values display (and on first change
                     // become) the nearest stop; the stored value is untouched
                     // until the user moves the slider.
-                    get: { TypographySettings.nearestLineSpacingStop(to: store.typography.lineSpacing) },
-                    set: { store.typography.lineSpacing = TypographySettings.nearestLineSpacingStop(to: $0) }
+                    get: {
+                        lineSpacingDraft.draft
+                            ?? TypographySettings.nearestLineSpacingStop(to: store.typography.lineSpacing)
+                    },
+                    set: { spacing in
+                        let snapped = TypographySettings.nearestLineSpacingStop(to: spacing)
+                        lineSpacingDraft.set(snapped) { [store] in store.typography.lineSpacing = $0 }
+                    }
                 ),
                 stops: TypographySettings.lineSpacingStops,
                 leading: .symbol("text.justify"),
                 trailing: .symbol("line.3.horizontal"),
                 accessibilityLabel: "Line spacing",
                 theme: sheetTheme,
-                reset: .init(title: "Line Spacing", value: TypographySettings.defaultLineSpacing)
+                reset: .init(title: "Line Spacing", value: TypographySettings.defaultLineSpacing),
+                accessibilityValue: { TypographySettings.lineSpacingAccessibilityValue($0) }
             )
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -692,6 +704,7 @@ struct ReaderSettingsPanel: View {
         PerBookSettingsStore.delete(for: key, baseURL: baseURL)
         // A pending size belongs to the override just removed.
         fontSizeDraft.discard()
+        lineSpacingDraft.discard()
         // Bug #147: re-resolve from globals so the live reader reflects
         // the new state immediately. Without this, the live store keeps
         // whatever values were applied while the override was active

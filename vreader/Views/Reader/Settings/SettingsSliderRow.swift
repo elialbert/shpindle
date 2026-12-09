@@ -63,6 +63,8 @@ struct SettingsSliderRow: View {
     let accessibilityLabel: String
     var reset: Reset?
     var valueText: String?
+    /// VoiceOver value for the stepped slider; defaults to "N pt" (font size).
+    var accessibilityValue: (@Sendable (CGFloat) -> String)?
 
     struct Reset {
         let title: String
@@ -109,8 +111,10 @@ struct SettingsSliderRow: View {
         trailing: Glyph,
         accessibilityLabel: String,
         theme: ReaderThemeV2 = .default,
-        reset: Reset? = nil
+        reset: Reset? = nil,
+        accessibilityValue: (@Sendable (CGFloat) -> String)? = nil
     ) {
+        self.accessibilityValue = accessibilityValue
         let sorted = stops.sorted()
         let lo = sorted.first ?? 0
         let hi = sorted.last ?? lo
@@ -457,7 +461,7 @@ struct SettingsSliderRow: View {
                 step: 1
             )
             .accessibilityLabel(accessibilityLabel)
-            .accessibilityValue("\(Int(value.rounded())) pt")
+            .accessibilityValue(accessibilityValue?(value) ?? "\(Int(value.rounded())) pt")
         } else {
             Slider(
                 value: Binding(

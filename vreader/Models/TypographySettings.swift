@@ -89,6 +89,11 @@ struct TypographySettings: Codable, Sendable, Equatable {
         return best
     }
 
+    /// VoiceOver value for a line-spacing stop, e.g. "1.5×".
+    static func lineSpacingAccessibilityValue(_ value: CGFloat) -> String {
+        "\(Double(value).formatted(.number.precision(.fractionLength(1))))×"
+    }
+
     /// Default reading line spacing multiplier (Task 0004: Kindle-like 1.4–1.5
     /// leading, aligned to the 0.1 slider grid). Single source for init +
     /// Codable fallback.
