@@ -598,11 +598,13 @@ struct ReaderSettingsPanel: View {
         Section {
             SettingsSliderRow(
                 value: Binding(
-                    get: { store.typography.lineSpacing },
-                    set: { store.typography.lineSpacing = $0 }
+                    // Legacy off-stop values display (and on first change
+                    // become) the nearest stop; the stored value is untouched
+                    // until the user moves the slider.
+                    get: { TypographySettings.nearestLineSpacingStop(to: store.typography.lineSpacing) },
+                    set: { store.typography.lineSpacing = TypographySettings.nearestLineSpacingStop(to: $0) }
                 ),
-                range: TypographySettings.lineSpacingRange,
-                step: 0.1,
+                stops: TypographySettings.lineSpacingStops,
                 leading: .symbol("text.justify"),
                 trailing: .symbol("line.3.horizontal"),
                 accessibilityLabel: "Line spacing",

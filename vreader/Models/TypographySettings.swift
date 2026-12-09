@@ -72,6 +72,23 @@ struct TypographySettings: Codable, Sendable, Equatable {
     /// Allowed line spacing multiplier range.
     static let lineSpacingRange: ClosedRange<CGFloat> = 1.0...2.0
 
+    /// Discrete line-spacing stops offered by the Display panel slider (Task 0075).
+    /// Evenly spaced 0.1× steps across `lineSpacingRange`; includes the default.
+    /// Literal values (not computed) so each stop is the exact stored CGFloat.
+    static let lineSpacingStops: [CGFloat] = [1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0]
+
+    /// Nearest line-spacing stop to `value` (Task 0075). Used to display a
+    /// legacy/off-stop stored value on the stepped slider. Non-finite input
+    /// falls back to the default; ties resolve to the lower stop.
+    static func nearestLineSpacingStop(to value: CGFloat) -> CGFloat {
+        guard value.isFinite else { return defaultLineSpacing }
+        var best = lineSpacingStops[0]
+        for stop in lineSpacingStops where abs(stop - value) < abs(best - value) {
+            best = stop
+        }
+        return best
+    }
+
     /// Default reading line spacing multiplier (Task 0004: Kindle-like 1.4–1.5
     /// leading, aligned to the 0.1 slider grid). Single source for init +
     /// Codable fallback.
