@@ -1,12 +1,12 @@
 ---
-id: 0061
+id: 0066
 title: Swift-to-web-view bridge - research a push bridge on a Readium fork, then build it if it pays off
 owner: unassigned
 depends-on: 0058 (instant book open, PR #62) and 0060 (tap and drag correctness, PR #63) should merge first; both touch the same probes
 branch:
 ---
 
-# 0061: a faster, less racy Swift-to-web-view bridge
+# 0066: a faster, less racy Swift-to-web-view bridge
 
 Eli (2026-12-08): page turns and reader features feel slow and buggy because
 of the web view. He approved this direction, but wants **research and
@@ -67,8 +67,10 @@ Deliver a report in `logs/` (the coordinator names the file) that answers:
    - Where are spread web views created?
    - What is the smallest patch that exposes them?
    - Does upstream already have, or plan, an equivalent hook? Check the
-     issues, discussions and `main`. Prefer upstreaming a small patch to
-     keeping a long-lived fork.
+     issues, discussions and `main`. Fork policy (Eli 2026-12-08): fork at
+     `elialbert/swift-toolkit`, one small commit per patch, no upstream PRs;
+     coordinate with candidate 5 ("destination frame ready" hook) in the
+     factory's Readium patch list so both share one fork commit.
    - Estimate the cost of keeping the fork rebased on Readium releases.
 4. **Spike.** On a throwaway branch, build the smallest version that answers
    the question: the hook, one push message replacing the ink and line-fit
@@ -89,8 +91,7 @@ Deliver a report in `logs/` (the coordinator names the file) that answers:
 ## Phase 2: build (only after an approved "go" or "partial")
 
 Scope follows the Phase 1 recommendation. For "go":
-- Pin vreader to the fork, with the patch kept small and documented. Open an
-  upstream PR if Readium would take it.
+- Pin vreader to the fork, with the patch kept small and documented (no upstream PR).
 - Move every probe listed above to the push bridge, or to `callAsyncJavaScript`
   where a query is unavoidable.
 - Diff highlight application per resource.
