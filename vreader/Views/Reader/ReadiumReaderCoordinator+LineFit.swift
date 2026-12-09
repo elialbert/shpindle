@@ -232,16 +232,17 @@ extension ReadiumReaderCoordinator {
 
     /// Task 0058: the fit last used for this book, else for any book. A guess
     /// that the open restore checks against a fresh measurement.
-    func seedLineFit(on navigator: EPUBNavigatorViewController) {
-        guard navigator.publication.metadata.layout != .fixed else { return }
+    func seedLineFit(on navigator: EPUBNavigatorViewController) -> Bool {
+        guard navigator.publication.metadata.layout != .fixed else { return false }
         // Task 0081: this typography's fit. The unkeyed one (older builds, or a
         // typography not seen yet) is only a guess the open then corrects.
         let stored = ReaderLineFitMemory.recall(
             book: fingerprintKey, signature: typographySignature, in: lineFitDefaults)
             ?? ReaderLineFitMemory.recall(book: fingerprintKey, signature: nil, in: lineFitDefaults)
-        guard let stored else { return }
+        guard let stored else { return false }
         lineFitExtra = CGFloat(stored)
         navigator.additionalSafeAreaInsets = lineFitInsets
+        return true
     }
 
     nonisolated static func lineFitKey(_ fingerprintKey: String?) -> String {

@@ -189,7 +189,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTarget = restoring
         if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
-        seedLineFit(on: navigator)
+        let hasSavedLineFit = seedLineFit(on: navigator)
         if restoring != nil { coverPageUntilRestored(navigator) }
         #if DEBUG
         openingPerformance = ReaderOpenTrace.performance
@@ -223,7 +223,9 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.onRefreshInkPagination = { [weak self] in
             self?.measureRenderedPagination(delay: 200_000_000)
         }
-        restoreOnOpen()
+        // With an empty fit cache, measure on the first location callback,
+        // while Readium is still building the initial decorations.
+        if hasSavedLineFit { restoreOnOpen() }
     }
 
     /// High (bug #252 lesson): host-teardown hook called from the
