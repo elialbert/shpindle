@@ -21,14 +21,17 @@ final class ReaderSettingsRowThemeTests: XCTestCase {
 
     /// Luminance (0...1) of the row card behind the Custom Background switch.
     private func rowCardLuminance(_ app: XCUIApplication) -> CGFloat? {
-        let toggle = app.switches["Custom background"].exists
-            ? app.switches["Custom background"]
-            : app.switches.matching(NSPredicate(format: "label ==[c] %@", "Custom Background")).firstMatch
+        let toggle = app.switches["Custom background"]
         guard toggle.waitForExistence(timeout: 5) else { return nil }
+        // Let the theme change settle: the row must be on screen and hittable.
+        guard toggle.waitForHittable(timeout: 5) else { return nil }
         let shot = app.screenshot().image
         guard let cg = shot.cgImage else { return nil }
         let scale = CGFloat(cg.width) / app.frame.width
-        let point = CGPoint(x: (toggle.frame.minX - 12) * scale, y: toggle.frame.midY * scale)
+        // The switch element spans the whole row. Sample ~70% across it: right of
+        // the label text, left of the switch, so the pixel is bare card fill.
+        let sampleX = toggle.frame.minX + toggle.frame.width * 0.7
+        let point = CGPoint(x: sampleX * scale, y: toggle.frame.midY * scale)
         guard let cropped = cg.cropping(to: CGRect(x: point.x, y: point.y, width: 1, height: 1)) else { return nil }
         var px = [UInt8](repeating: 0, count: 4)
         guard let ctx = CGContext(
@@ -40,10 +43,19 @@ final class ReaderSettingsRowThemeTests: XCTestCase {
         return (0.2126 * CGFloat(px[0]) + 0.7152 * CGFloat(px[1]) + 0.0722 * CGFloat(px[2])) / 255
     }
 
+    /// Waits until the theme button reports selected (the tap has been applied).
+    private func expectSelected(_ button: XCUIElement) {
+        let selected = NSPredicate(format: "isSelected == true")
+        let exp = XCTNSPredicateExpectation(predicate: selected, object: button)
+        XCTAssertEqual(XCTWaiter().wait(for: [exp], timeout: 5), .completed, "\(button.label) never became selected")
+    }
+
     func testDarkThemeRowsAreDarkWhileSystemIsLight() {
         let app = launchApp(seed: .epubFixture, colorScheme: .light, resetPreferences: true)
         openSettings(app)
-        app.buttons["Dark theme"].tap()
+        let dark = app.buttons["Dark theme"]
+        dark.tap()
+        expectSelected(dark)
         let lum = rowCardLuminance(app)
         XCTAssertNotNil(lum, "Could not sample the Custom Background row")
         XCTAssertLessThan(lum ?? 1, 0.3, "Dark-theme row card must be dark even with a light system appearance")
@@ -52,7 +64,9 @@ final class ReaderSettingsRowThemeTests: XCTestCase {
     func testPaperThemeRowsAreLightWhileSystemIsDark() {
         let app = launchApp(seed: .epubFixture, colorScheme: .dark, resetPreferences: true)
         openSettings(app)
-        app.buttons["Paper theme"].tap()
+        let paper = app.buttons["Paper theme"]
+        paper.tap()
+        expectSelected(paper)
         let lum = rowCardLuminance(app)
         XCTAssertNotNil(lum, "Could not sample the Custom Background row")
         XCTAssertGreaterThan(lum ?? 0, 0.7, "Paper-theme row card must be light even with a dark system appearance")

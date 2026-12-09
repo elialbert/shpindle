@@ -347,8 +347,8 @@ final class ReaderSettingsTypographyTests: XCTestCase {
 
     func testSettingsPanelAccessibilityAudit() {
         navigateToFirstBookAndOpenSettings()
-        // .elementDetection excluded: it flags the reader page text visible
-        // behind the modal sheet (not in the a11y tree while the sheet is up).
+        // .elementDetection excluded: it likely flags the reader page text
+        // visible behind the modal sheet (not in the a11y tree while the sheet is up).
         // Same precedent as AnnotationsPanelPlaceholderTests and
         // GlobalAccessibilityAuditTests. All other audit types stay on.
         auditCurrentScreen(app: app, excluding: .elementDetection)
