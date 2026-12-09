@@ -118,21 +118,21 @@ extension ReadiumEPUBHost {
         let leadingLabel = loading
             ? ReaderMarginInfo.loadingText : chapter.map { "\(leadingBase) · \($0)" } ?? leadingBase
         let leadingAccessibility = loading
-            ? "Loading" : chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
+            ? ReaderMarginInfo.loadingAccessibilityText : chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
             ?? pageTitle ?? labels.readAccessibility
         return ReaderBottomChrome(
             theme: settingsStore.theme,
             progress: .constant(readingProgress),
             onSeek: { seekBottomChrome(toFraction: $0) },
             leadingLabel: leadingLabel,
-            trailingLabel: labels.remaining,
+            trailingLabel: loading ? "" : labels.remaining,
             seekPreview: ReaderScrubPreview(
                 progress: preview,
                 label: { pageMap?.title(forFraction: $0) ?? ReadiumBottomChromeSeek.labels($0).read },
                 onDrag: { _ = progressSeekState.handle(.dragged($0)) }
             ),
             leadingAccessibilityLabel: leadingAccessibility,
-            trailingAccessibilityLabel: labels.remainingAccessibility,
+            trailingAccessibilityLabel: loading ? "" : labels.remainingAccessibility,
             bookFingerprintKey: fingerprint.canonicalKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
             linkHistoryControls: ReaderLinkHistoryControls(

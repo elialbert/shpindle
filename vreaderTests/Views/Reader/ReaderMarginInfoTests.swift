@@ -60,6 +60,7 @@ import Foundation
     @Test func percentReadoutIsLoadingUntilLocationKnown() {
         #expect(ReaderMarginInfo.percentReadout(0, hasLocation: false) == ReaderMarginInfo.loadingText)
         #expect(ReaderMarginInfo.loadingText == "Loading\u{2026}")
+        #expect(ReaderMarginInfo.loadingAccessibilityText == "Loading")
         // A genuine 0% at the start of a loaded book still reads 0%.
         #expect(ReaderMarginInfo.percentReadout(0, hasLocation: true) == "0%")
         #expect(ReaderMarginInfo.percentReadout(0.43, hasLocation: true) == "43%")

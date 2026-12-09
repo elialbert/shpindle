@@ -15,6 +15,8 @@ enum ReaderMarginInfo {
 
     /// Shown in place of the percent until the first real location arrives.
     static let loadingText = String(localized: "Loading\u{2026}")
+    /// The VoiceOver form of `loadingText`.
+    static let loadingAccessibilityText = String(localized: "Loading")
 
     /// The percent readout: "Loading…" while no location is known yet, so a
     /// genuine 0% at the start of a book still reads "0%".
