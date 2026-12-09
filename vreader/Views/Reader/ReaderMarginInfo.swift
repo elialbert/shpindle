@@ -13,6 +13,15 @@ enum ReaderMarginInfo {
         return "\(Int((clamped * 100).rounded()))%"
     }
 
+    /// Shown in place of the percent until the first real location arrives.
+    static let loadingText = String(localized: "Loading\u{2026}")
+
+    /// The percent readout: "Loading…" while no location is known yet, so a
+    /// genuine 0% at the start of a book still reads "0%".
+    static func percentReadout(_ fraction: Double, hasLocation: Bool) -> String {
+        hasLocation ? percentText(fraction) : loadingText
+    }
+
     /// Short localized time, e.g. "9:41 AM".
     static func timeText(
         _ date: Date, locale: Locale = .current, timeZone: TimeZone = .current
@@ -121,6 +130,7 @@ extension ReaderMarginInfo {
 struct ReaderMarginInfoOverlay: View {
     let theme: ReaderThemeV2
     let progress: Double
+    var hasLocation = true
     let showPercent: Bool
     let showClock: Bool
 
@@ -143,7 +153,8 @@ struct ReaderMarginInfoOverlay: View {
         TimelineView(.everyMinute) { context in
             let text = ReaderMarginInfo.readoutText(
                 clock: showClock ? ReaderMarginInfo.timeText(context.date) : nil,
-                percent: showPercent ? ReaderMarginInfo.percentText(progress) : nil)
+                percent: showPercent
+                    ? ReaderMarginInfo.percentReadout(progress, hasLocation: hasLocation) : nil)
             if let text {
                 Text(text)
                     .font(.system(size: 11, weight: .regular).monospacedDigit())

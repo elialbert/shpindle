@@ -154,6 +154,8 @@ struct ReadiumEPUBHost: View {
     @State var readingProgress: Double = 0
     /// Task 0078: page numbers for the scrubber / Go to page (nil until ready).
     @State var pageMap: ReaderPageMap?
+    /// False until the first `locationDidChange`; the readouts say "Loading…" until then.
+    @State var hasReadingLocation = false
     /// Keeps the target separate from the last navigator-reported position.
     @State var progressSeekState = ReaderProgressSeekState()
     /// Resolves and submits the latest release. Teardown cancels the task.
@@ -239,7 +241,7 @@ struct ReadiumEPUBHost: View {
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             if isMarginInfoVisible {
                 ReaderMarginInfoOverlay(
-                    theme: settingsStore.theme, progress: readingProgress,
+                    theme: settingsStore.theme, progress: readingProgress, hasLocation: hasReadingLocation,
                     showPercent: settingsStore.showMarginPercent,
                     showClock: settingsStore.showMarginClock)
                 .transition(ReaderChromeTiming.transition)

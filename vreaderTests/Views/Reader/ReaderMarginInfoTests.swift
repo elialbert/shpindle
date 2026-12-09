@@ -57,6 +57,14 @@ import Foundation
         #expect(ReaderMarginInfo.percentText(input) == expected)
     }
 
+    @Test func percentReadoutIsLoadingUntilLocationKnown() {
+        #expect(ReaderMarginInfo.percentReadout(0, hasLocation: false) == ReaderMarginInfo.loadingText)
+        #expect(ReaderMarginInfo.loadingText == "Loading\u{2026}")
+        // A genuine 0% at the start of a loaded book still reads 0%.
+        #expect(ReaderMarginInfo.percentReadout(0, hasLocation: true) == "0%")
+        #expect(ReaderMarginInfo.percentReadout(0.43, hasLocation: true) == "43%")
+    }
+
     @Test func clockFormatsInGivenLocaleAndZone() {
         let date = Date(timeIntervalSince1970: 0) // 00:00 UTC
         let text = ReaderMarginInfo.timeText(

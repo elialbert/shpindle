@@ -114,8 +114,11 @@ extension ReadiumEPUBHost {
         let pageMap = pageMap
         let pageTitle = pageMap?.title(forFraction: preview ?? readingProgress)
         let leadingBase = pageTitle ?? labels.read
-        let leadingLabel = chapter.map { "\(leadingBase) · \($0)" } ?? leadingBase
-        let leadingAccessibility = chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
+        let loading = preview == nil && !hasReadingLocation
+        let leadingLabel = loading
+            ? ReaderMarginInfo.loadingText : chapter.map { "\(leadingBase) · \($0)" } ?? leadingBase
+        let leadingAccessibility = loading
+            ? "Loading" : chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
             ?? pageTitle ?? labels.readAccessibility
         return ReaderBottomChrome(
             theme: settingsStore.theme,
@@ -161,6 +164,7 @@ extension ReadiumEPUBHost {
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
+        hasReadingLocation = true
         progressSeekState.didRelocate(href: locator.href.string)
     }
 
