@@ -39,7 +39,10 @@ Do: **double-tap the slider row resets it to the default**, plus a small
 visible affordance: when the value differs from default, show a tappable
 "Reset" (or `arrow.counterclockwise` glyph) in the row's header/label line;
 hidden at default. Light haptic on reset. Defaults come from the existing
-model defaults (`TypographySettings` etc.), not new constants. VoiceOver: add
+model defaults (`TypographySettings` etc.), not new constants. The
+Text Brightness row (also a `SettingsSliderRow`) is included: its existing
+"Reset to Automatic" button becomes the same reset affordance (offset 0), so
+all sliders reset the same way; keep "Automatic" in its wording. VoiceOver: add
 an accessibility action "Reset to default". Owner-may-flip: the exact affordance.
 
 ## 3. Sliders steal vertical scroll (bug)
@@ -52,8 +55,12 @@ vertical scroll that starts on a slider moves the slider. Fix so that:
   it ends without vertical movement).
 - Same behaviour for every slider in the reader settings sheet (replace or
   wrap the native `Slider` for background opacity if needed).
-Unit-test the direction decision as a pure function. A UI test that a vertical
-swipe starting on a slider leaves the value unchanged is welcome if reliable.
+Unit-test the direction decision as a pure function. Ignoring vertical updates
+is NOT enough if the row's gesture still consumes the touch: the sheet must
+actually scroll. Verify with a UI test that a vertical drag starting on a
+slider both moves the sheet (an element's frame changes) and leaves the value
+unchanged; if automation is unreliable, say so and give the exact manual check
+for Eli.
 
 ## 4. Default night text brightness ~15% brighter
 
@@ -75,4 +82,7 @@ or TestFlight from the worker.
 
 ## Done when
 Fast plan green on the Air, report says which haptic cause it was, and the
-three behaviours are covered by tests.
+behaviours are covered by tests. A fake sink proves delivery, not feel: the
+report may say "delivery verified; perceptibility pending device check" and
+must list the phone checks for Eli (toggle live in an open book, tap turn,
+swipe, chapter-boundary turn).
