@@ -121,6 +121,34 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         reader.close()
     }
 
+    /// Task 0081: a font size change must not leave the next open a stale fit.
+    func testReopenAfterFontSizeChangeSeedsThatSizesFit() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        var saved: [CGFloat: (Frame.Page, ReadiumShared.Locator, Double)] = [:]
+        for fontSize: CGFloat in [18, 26] {
+            let first = try await Reader(
+                defaults: defaults, publication: publication, size: size,
+                initialLocation: nil, fontSize: fontSize)
+            await first.turnForward(20)
+            let left = try await first.settledPage()
+            let locator = try XCTUnwrap(first.locators.last)
+            let fit = defaults.double(forKey: ReadiumReaderCoordinator.lineFitKey("task0047"))
+            first.close()
+            saved[fontSize] = (Frame.Page(index: left.index, count: left.count), locator, fit)
+        }
+        // Back and forth: each open is seeded with the fit of its own size.
+        for fontSize: CGFloat in [18, 26, 18] {
+            let (left, locator, fit) = try XCTUnwrap(saved[fontSize])
+            let reader = try await Reader(
+                defaults: defaults, publication: publication, size: size,
+                initialLocation: locator, fontSize: fontSize)
+            XCTAssertEqual(reader.seededFit, fit, accuracy: 0.001, "font \(fontSize)")
+            XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left], "font \(fontSize)")
+            reader.close()
+        }
+    }
+
     func testWrongRememberedLineFitStillShowsOnlyTheSavedPage() async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
@@ -192,8 +220,9 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     }
 
     private func forgetLineFits() {
-        for key in ["task0047", nil] {
-            defaults.removeObject(forKey: ReadiumReaderCoordinator.lineFitKey(key))
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix(ReadiumReaderCoordinator.lineFitKey(nil)) {
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -428,7 +457,7 @@ private final class Reader {
 
     init(
         defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
-        ink: InkPageLayerModel? = nil, settle: Bool = true,
+        ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
         revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil
     ) async throws {
@@ -442,8 +471,10 @@ private final class Reader {
                     position: $0.locations.position)
             },
             highlightAdapter: ReadiumDecorationHighlightAdapter())
+        var typography = TypographySettings()
+        if let fontSize { typography.fontSize = fontSize }
         let preferences = ReadiumEPUBReaderViewModel.epubPreferences(
-            theme: .paper, typography: TypographySettings(), calibratedFontSizePt: 20)
+            theme: .paper, typography: typography, calibratedFontSizePt: 20)
         navigator = try EPUBNavigatorViewController(
             publication: publication, initialLocation: initialLocation,
             config: .init(
@@ -453,7 +484,10 @@ private final class Reader {
         coordinator.lineFitDefaults = defaults
         coordinator.scriptHangsForTests = scriptHangs
         coordinator.revealFallbackDelay = revealFallbackDelay
+        coordinator.lastFitPreferences = preferences
+        coordinator.typographySignature = ReaderLineFitMemory.signature(of: preferences)
         coordinator.attach(navigator: navigator, restoring: initialLocation)
+        seededFit = Double(coordinator.lineFitExtra)
         if let ink { coordinator.installInkLayer(ink, on: navigator) }
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
@@ -469,6 +503,9 @@ private final class Reader {
         recorder = FrameRecorder(root: navigator.view, ink: ink)
         if settle { _ = try await settledPage() }
     }
+
+    /// The fit the first layout was made with.
+    private(set) var seededFit = 0.0
 
     var isCovered: Bool { navigator.view.layer.mask != nil }
     var isRestoringSlowly: Bool { coordinator.restoreTask != nil }

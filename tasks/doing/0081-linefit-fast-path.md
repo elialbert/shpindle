@@ -1,7 +1,7 @@
 ---
 id: 0081
 title: Keep the fast open path after a typography change (stale line fit)
-owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
+owner: Claude Sonnet (worker vreader-0081)
 depends-on: []
 branch: task/0081-linefit-fast-path
 ---
