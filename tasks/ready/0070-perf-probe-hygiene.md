@@ -1,6 +1,13 @@
-# 0070: release probe hygiene + perf/settings follow-ups
+---
+id: 0070
+title: Release probe hygiene + perf/settings follow-ups
+owner: unclaimed
+depends-on: 0061, 0069
+branch: task/0070-perf-probe-hygiene
+---
 
-Owner: unclaimed
+# 0070 Release probe hygiene + perf/settings follow-ups
+
 Type: bug fix / hygiene (no user-visible behaviour change except fewer wasted JS calls)
 
 ## Why
