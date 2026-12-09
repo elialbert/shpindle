@@ -36,6 +36,16 @@ enum ReadiumBottomChromeSeek {
         )
     }
 
+    /// A fixed-layout spread shows two reading-order pages and reports one of
+    /// them, so a jump to either must end the hold. Neighbours of the target
+    /// are accepted there; reflowable books accept the target only.
+    static func spreadHrefs(
+        for target: String, readingOrder: [String], isFixedLayout: Bool
+    ) -> [String] {
+        guard isFixedLayout, let index = readingOrder.firstIndex(of: target) else { return [] }
+        return [index - 1, index + 1].filter { readingOrder.indices.contains($0) }.map { readingOrder[$0] }
+    }
+
     /// The shared chrome is visible only while the reader is ready and TTS is idle.
     static func shouldShow(isChromeVisible: Bool, isReady: Bool, ttsIsIdle: Bool) -> Bool {
         isChromeVisible && isReady && ttsIsIdle
@@ -58,7 +68,7 @@ struct ReaderProgressSeekState {
     private var dragProgress: Double?
     private var pending: Request?
     private var navigating: Request?
-    private var navigatingHref: String?
+    private var navigatingHrefs: Set<String> = []
 
     var previewProgress: Double? { dragProgress ?? pending?.fraction }
 
@@ -72,17 +82,21 @@ struct ReaderProgressSeekState {
             let request = Request(fraction: fraction)
             pending = request
             navigating = nil
-            navigatingHref = nil
+            navigatingHrefs = []
             return request
         }
     }
 
     /// `targetHref` is the resolved target's resource, used to tell this
     /// jump's relocation from a late one belonging to a superseded jump.
-    mutating func beginNavigation(_ request: Request, targetHref: String? = nil) {
+    /// `alsoHrefs` are the other pages of the target's spread: a fixed-layout
+    /// spread reports the left page's href even when the jump was to the right.
+    mutating func beginNavigation(
+        _ request: Request, targetHref: String? = nil, alsoHrefs: [String] = []
+    ) {
         if pending == request {
             navigating = request
-            navigatingHref = targetHref
+            navigatingHrefs = Set(([targetHref].compactMap { $0 }) + alsoHrefs)
         }
     }
 
@@ -93,7 +107,7 @@ struct ReaderProgressSeekState {
     /// the hold if no matching relocation ever arrives.
     mutating func didRelocate(href: String? = nil) {
         guard let navigating else { return }
-        if let href, let navigatingHref, href != navigatingHref { return }
+        if let href, !navigatingHrefs.isEmpty, !navigatingHrefs.contains(href) { return }
         finish(navigating)
     }
 
@@ -101,7 +115,7 @@ struct ReaderProgressSeekState {
         guard pending == request else { return }
         pending = nil
         navigating = nil
-        navigatingHref = nil
+        navigatingHrefs = []
     }
 }
 
@@ -194,7 +208,12 @@ extension ReadiumEPUBHost {
                 return
             }
             trace.mark("lookupEnd")
-            progressSeekState.beginNavigation(request, targetHref: target.href.string)
+            let spread = ReadiumBottomChromeSeek.spreadHrefs(
+                for: target.href.string,
+                readingOrder: publication.readingOrder.map { $0.href },
+                isFixedLayout: publication.metadata.layout == .fixed)
+            progressSeekState.beginNavigation(
+                request, targetHref: target.href.string, alsoHrefs: spread)
             guard await navCommander.seek(to: target, performance: trace), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the
             // same page. Allow the normal relocate to arrive before falling back.

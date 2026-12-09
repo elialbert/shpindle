@@ -141,6 +141,28 @@ struct ReaderProgressSeekStateTests {
         #expect(state.previewProgress == nil)
     }
 
+    @Test func spreadPartnerRelocationEndsHold() throws {
+        // Jump to the right page of a spread; Readium reports the left page.
+        let order = ["p1.xhtml", "p2.xhtml", "p3.xhtml"]
+        let spread = ReadiumBottomChromeSeek.spreadHrefs(
+            for: "p2.xhtml", readingOrder: order, isFixedLayout: true)
+        #expect(Set(spread) == ["p1.xhtml", "p3.xhtml"])
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: spread)
+        state.didRelocate(href: "p1.xhtml")
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func reflowableAcceptsOnlyTarget() {
+        let order = ["a.xhtml", "b.xhtml", "c.xhtml"]
+        #expect(ReadiumBottomChromeSeek.spreadHrefs(
+            for: "b.xhtml", readingOrder: order, isFixedLayout: false).isEmpty)
+        #expect(ReadiumBottomChromeSeek.spreadHrefs(
+            for: "zzz", readingOrder: order, isFixedLayout: true).isEmpty)
+    }
+
     @Test func unknownHrefEndsHoldAsBefore() throws {
         var state = ReaderProgressSeekState()
         let release = state.handle(.released(0.50))
