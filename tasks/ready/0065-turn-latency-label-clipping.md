@@ -26,7 +26,9 @@ baselines separately (≥10 samples each, median and p90). Include the existing
 deliberate 350 ms link grace (`ReaderTapObserver.swift` ~line 57, used in
 `ReadiumReaderCoordinator+ImageViewer.swift`): it may explain the 400 ms
 sample — say whether it fires on taps away from links and whether it can be
-limited to taps that actually land on/near a link. Done = tap-turn
+limited to taps that actually land on/near a link. Measure three cases
+separately: taps away from links, taps near links, and taps when the link
+cache is invalid (that path awaits JavaScript before dispatch). Done = tap-turn
 touch-up→handler median ≤ 50 ms when not on a link, or a documented reason why
 not.
 
