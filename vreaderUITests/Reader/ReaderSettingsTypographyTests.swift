@@ -225,6 +225,8 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         guard let value = slider.value as? String else {
             return XCTFail("The slider exposes its value", line: line)
         }
+        let title = app.staticTexts["Opacity"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Row title is shown", line: line)
         let text = app.staticTexts[value]
         XCTAssertTrue(text.waitForExistence(timeout: 5), "Value text \(value) is shown", line: line)
         let row = slider.frame

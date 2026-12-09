@@ -67,6 +67,10 @@ final class ReadiumReaderCoordinator: NSObject {
     var layoutPerformance: ReaderPerformance?
     var foregroundPerformance: ReaderPerformance?
     var foregroundWatchdog: Task<Void, Never>?
+    var foregroundResignObserver: NSObjectProtocol?
+    #if DEBUG
+    static var webFrameProbeCalls = 0
+    #endif
     #if DEBUG
     var openingPerformance: ReaderPerformance?
     let performanceDocuments = NSMapTable<WKWebView, NSURL>.weakToStrongObjects()
@@ -267,10 +271,7 @@ final class ReadiumReaderCoordinator: NSObject {
         removeInkLayer()
         if let rotationObserver { NotificationCenter.default.removeObserver(rotationObserver) }
         rotationObserver = nil
-        foregroundWatchdog?.cancel()
-        foregroundWatchdog = nil
-        foregroundPerformance?.finish(completed: false)
-        foregroundPerformance = nil
+        endForegroundTrace(completed: false)
         #if DEBUG
         DebugReaderRegistry.shared.clearActiveReadiumNavigator(
             for: fingerprintKey, token: readerToken
