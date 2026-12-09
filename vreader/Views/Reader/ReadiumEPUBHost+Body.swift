@@ -75,6 +75,9 @@ extension ReadiumEPUBHost {
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
             screenBrightness = Double(UIScreen.main.brightness)
         }
+        .onChange(of: openFailed) { _, failed in
+            if failed { snapshotModel.dismiss() }
+        }
         .onDisappear { onHostDisappear() }
         // Bug #345 (Codex round-1 High): pause/resume the session with the
         // scene phase so backgrounded time never counts.
@@ -207,7 +210,8 @@ extension ReadiumEPUBHost {
             isChromeVisible: isChromeVisible,
             isDrawModeActive: isDrawModeActive,
             settingsStore: settingsStore,
-            inkLayer: inkLayer
+            inkLayer: inkLayer,
+            snapshotModel: snapshotModel
         )
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) vreader
         // `Locator` href against the publication's reading-order.
@@ -279,6 +283,10 @@ extension ReadiumEPUBHost {
         // (Gate-2 Critical) without the pre-mount race (Gate-4 round-1 High).
         if let envelope = await vm.restoredReadiumLocator() {
             restoredLocator = envelope
+            snapshotModel.leaving = { [self] in captureOpenSnapshot() }
+            snapshotModel.prepare { [self] size in
+                snapshotKey(for: envelope, size: size)
+            }
         } else if let handoff = ReaderPositionHandoff.shared
             .latestLocator(forKey: fingerprint.canonicalKey) {
             pendingCrossEngineRestore = handoff
@@ -326,6 +334,7 @@ extension ReadiumEPUBHost {
         guard let viewModel else { return }
         switch newPhase {
         case .background, .inactive:
+            captureOpenSnapshot()
             let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
             Task {
                 let trace = ReaderPerformance(.backgroundSave)
@@ -343,6 +352,8 @@ extension ReadiumEPUBHost {
     }
 
     func onHostDisappear() {
+        snapshotModel.dismiss()
+        snapshotModel.detach()
         ReaderOpenTrace.end(completed: false)
         navCommander.linkHistory.reset()
         progressSeekTask?.cancel()

@@ -166,6 +166,9 @@ struct ReadiumEPUBHost: View {
     /// inside the navigator view (it holds the rendered pagination maps).
     @State var inkLayer = InkPageLayerModel()
     @State var showUnanchoredInkSheet = false
+    /// Task 0077: the last-page picture over the loading reader.
+    @State var snapshotModel = OpenSnapshotModel()
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
     /// A finger is drawing or erasing; hides the draw toolbar (task 0045).
     @State var isInkTouchActive = false
 
@@ -227,6 +230,8 @@ struct ReadiumEPUBHost: View {
             // The navigator and ink capture share one margin, so the ink
             // content box matches the text box.
             backgroundComposited(coreBody)
+                // Before the padding, so the picture has the navigator's frame.
+                .overlay { OpenSnapshotOverlay(model: snapshotModel) }
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             inkOverlaySection
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)

@@ -105,6 +105,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var observedWidth: CGFloat = 0
     /// Task 0050: uncovers the page if a restore never gets going.
     var revealFallbackTask: Task<Void, Never>?
+    /// Task 0077: the last-page picture shown until the page is uncovered.
+    weak var snapshotModel: OpenSnapshotModel?
 
     /// Bug #340: the current theme's selection-wash colors as CSS color
     /// strings (set by the representable on build + every theme change;
