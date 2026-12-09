@@ -113,8 +113,8 @@ final class ReadiumEPUBReaderViewModel {
     /// Idempotent: a second call after a successful open is a no-op so a
     /// transient host re-mount does not reopen. The heavy parse runs inside
     /// Readium's async executors (off the main actor); the `Publication` is
-    /// stored back on this @MainActor VM.
-    func open() async {
+    /// stored back on this @MainActor VM after the host prepares its overlays.
+    func open(prepareForDisplay: (@MainActor (ReadiumShared.Publication) async -> Void)? = nil) async {
         if case .ready = state { return }
         guard !isClosed else { return }
 
@@ -150,7 +150,9 @@ final class ReadiumEPUBReaderViewModel {
                 // NOT install the freshly-opened publication into a closed VM.
                 guard !isClosed else { return }
                 ReaderOpenTrace.mark("publication")
-            state = .ready(publication)
+                await prepareForDisplay?(publication)
+                guard !isClosed else { return }
+                state = .ready(publication)
                 log.info("ReadiumEPUB opened: \(publication.metadata.title ?? "untitled", privacy: .public)")
                 if let positionStore = persistence as? any ReadingPositionPersisting {
                     try? await positionStore.updateLastOpened(bookFingerprintKey: fingerprint.canonicalKey, date: Date())

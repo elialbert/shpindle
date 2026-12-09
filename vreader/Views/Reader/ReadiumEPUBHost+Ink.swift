@@ -156,8 +156,8 @@ extension ReadiumEPUBHost {
         inkLayer.session = session
         inkLayer.readingOrderHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
         do {
-            // Called at the end of the host's open `.task`, which SwiftUI may
-            // already have cancelled (task 0026 open-time bug).
+            // SwiftUI can cancel the host's open task while the reader stays
+            // on screen. The open load has its own lifetime (task 0026).
             try await session.loadAnnotationsForOpenBook(
                 bookFingerprintKey: fingerprint.canonicalKey,
                 bookId: nil,
@@ -188,7 +188,6 @@ extension ReadiumEPUBHost {
             }
             inkLayer.publicationPositionsByHref = map
         }
-        navCommander.onRefreshInkPagination?()
     }
 
     func reloadInkAnnotations() async {
