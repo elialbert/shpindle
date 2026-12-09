@@ -1,7 +1,7 @@
 ---
 id: 0086
 title: Body text shows through the bottom reader bar
-owner: codex (coordinator t1b)
+owner: codex (vreader-0086 worker)
 depends-on: none
 branch: task/0086-bottom-bar-backdrop
 ---
