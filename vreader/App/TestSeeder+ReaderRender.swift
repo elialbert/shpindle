@@ -34,6 +34,7 @@ extension TestSeeder {
     static func seedReaderRender(persistence: PersistenceActor) async {
         await clearAllBooks(persistence: persistence)
         clearKnownPreferences()
+        OpenSnapshotStore.shared.removeAll()
         // A fresh library has no line fit from last time either.
         for key in UserDefaults.standard.dictionaryRepresentation().keys
         where key.hasPrefix(ReadiumReaderCoordinator.lineFitKey(nil)) {
