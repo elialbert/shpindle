@@ -32,6 +32,8 @@ struct ReaderScrubber: View {
     let onSeek: (Double) -> Void
     let discreteSteps: Int?
     let seekPreview: ReaderScrubPreview?
+    /// Task 0078: spoken value for readers without a `seekPreview` (PDF).
+    var valueLabel: ((Double) -> String)? = nil
     @GestureState private var isDragging = false
     /// Finger position during a preview drag; only this view re-renders per tick.
     @State private var localDrag: Double?
@@ -99,6 +101,7 @@ struct ReaderScrubber: View {
         .accessibilityElement()
         .accessibilityLabel("Reading progress scrubber")
         .accessibilityValue(seekPreview?.label(displayedProgress)
+            ?? valueLabel?(displayedProgress)
             ?? ReadingProgressBar.formatLabel(progress: displayedProgress, label: nil))
         .accessibilityIdentifier("readingProgressScrubber")
     }

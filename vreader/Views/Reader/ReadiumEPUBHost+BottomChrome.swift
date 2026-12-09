@@ -111,9 +111,12 @@ extension ReadiumEPUBHost {
         let preview = progressSeekState.previewProgress
         let labels = ReadiumBottomChromeSeek.labels(preview ?? readingProgress)
         let chapter = preview == nil ? progressChapterTitle : nil
-        let leadingLabel = chapter.map { "\(labels.read) · \($0)" } ?? labels.read
-        let leadingAccessibility = chapter.map { "\(labels.readAccessibility), \($0)" }
-            ?? labels.readAccessibility
+        let pageMap = pageMap
+        let pageTitle = pageMap?.title(forFraction: preview ?? readingProgress)
+        let leadingBase = pageTitle ?? labels.read
+        let leadingLabel = chapter.map { "\(leadingBase) · \($0)" } ?? leadingBase
+        let leadingAccessibility = chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
+            ?? pageTitle ?? labels.readAccessibility
         return ReaderBottomChrome(
             theme: settingsStore.theme,
             progress: .constant(readingProgress),
@@ -122,7 +125,7 @@ extension ReadiumEPUBHost {
             trailingLabel: labels.remaining,
             seekPreview: ReaderScrubPreview(
                 progress: preview,
-                label: { ReadiumBottomChromeSeek.labels($0).read },
+                label: { pageMap?.title(forFraction: $0) ?? ReadiumBottomChromeSeek.labels($0).read },
                 onDrag: { _ = progressSeekState.handle(.dragged($0)) }
             ),
             leadingAccessibilityLabel: leadingAccessibility,
@@ -133,6 +136,7 @@ extension ReadiumEPUBHost {
                 theme: settingsStore.theme, history: navCommander.linkHistory,
                 onMove: { navCommander.onHistoryMove?($0) }
             ),
+            goToPageEnabled: (pageMap?.count ?? 0) > 0,
             supportsInkDrawing: true
         )
     }

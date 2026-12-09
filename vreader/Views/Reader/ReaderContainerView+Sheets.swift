@@ -274,6 +274,10 @@ extension ReaderContainerView {
                 spineHrefs: tocSpineHrefs,
                 theme: settingsStore.theme,
                 initialTab: initialTab,
+                pageMap: pageMap,
+                onGoToFraction: { fraction in
+                    NotificationCenter.default.post(name: .readerGoToFraction, object: fraction)
+                },
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,

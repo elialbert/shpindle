@@ -152,6 +152,8 @@ struct ReadiumEPUBHost: View {
     /// Whole-book reading progress (0…1) for the scrubber thumb, updated from
     /// each Readium `locationDidChange` (`+BottomChrome`).
     @State var readingProgress: Double = 0
+    /// Task 0078: page numbers for the scrubber / Go to page (nil until ready).
+    @State var pageMap: ReaderPageMap?
     /// Keeps the target separate from the last navigator-reported position.
     @State var progressSeekState = ReaderProgressSeekState()
     /// Resolves and submits the latest release. Teardown cancels the task.
@@ -180,7 +182,7 @@ struct ReadiumEPUBHost: View {
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
         // Task 0042: the chrome and draw toolbar are drawn over the page.
-        readerContent.overlay(alignment: .bottom) {
+        withPageMap(readerContent).overlay(alignment: .bottom) {
             bottomChromeOverlay
                 .readerChromeVisible(isBottomChromeVisible)
         }

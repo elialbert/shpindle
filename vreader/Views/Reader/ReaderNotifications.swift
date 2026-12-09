@@ -92,6 +92,15 @@ extension Notification.Name {
     static let readerOpenContents = Notification.Name("vreader.readerOpenContents")
     static let readerOpenNotes = Notification.Name("vreader.readerOpenNotes")
     static let readerOpenDisplay = Notification.Name("vreader.readerOpenDisplay")
+    /// Task 0078: posted when the user taps the page label in the bottom chrome.
+    /// `ReaderContainerView` presents the Go to page sheet.
+    static let readerOpenGoToPage = Notification.Name("vreader.readerOpenGoToPage")
+    /// Task 0078: posted with a whole-book fraction (`object` is a `Double`) to
+    /// jump there. The format host seeks exactly as a scrubber release does.
+    static let readerGoToFraction = Notification.Name("vreader.readerGoToFraction")
+    /// Task 0078: posted by the format host once its `ReaderPageMap` is ready
+    /// (`object` is the map). Display only; never synced.
+    static let readerPageMapDidChange = Notification.Name("vreader.readerPageMapDidChange")
     /// Task 0023: posted by the bottom chrome toolbar Draw button to enter/exit
     /// translucent highlighter ink draw mode.
     static let readerToggleDrawMode = Notification.Name("vreader.readerToggleDrawMode")
