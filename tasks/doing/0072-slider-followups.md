@@ -1,7 +1,7 @@
 ---
 id: 0072
 title: Settings slider and scrubber follow-ups (tap lag, VoiceOver, pan direction, drag stutter)
-owner: Claude Sonnet (coordinator t1b)
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: 0064, 0071
 branch: task/0072-slider-followups
 ---
