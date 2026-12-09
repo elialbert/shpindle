@@ -85,6 +85,7 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
     ) {
         // Idempotent: a present for the already-live highlight is an update,
         // not a dismiss-re-present (R2-F6 — no flicker, keyboard preserved).
+        reconcileStalePresentation()
         if phase == .presenting, presentedContentID == content.id {
             updateCard(
                 content: content, mode: mode, noteDraft: noteDraft,
@@ -107,6 +108,23 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
         case .dismissing:
             pendingRequest = request
         }
+    }
+
+    /// Task 0079: a card dismissed behind the presenter's back (outside tap or
+    /// swipe whose delegate callback never arrived) leaves `phase == .presenting`
+    /// with nothing on screen, so every later tap was treated as an in-place
+    /// update of a ghost and the menu never came back. Detect that and reset.
+    private func reconcileStalePresentation() {
+        guard phase == .presenting else { return }
+        if let host = presentedHost, host.presentingViewController != nil || host.isBeingPresented {
+            return
+        }
+        presentedHost = nil
+        presentedContentID = nil
+        liveCallbacks = nil
+        liveTheme = nil
+        popoverDelegate = nil
+        phase = .idle
     }
 
     func updateCard(
@@ -253,7 +271,23 @@ private final class HighlightPopoverDelegate: NSObject, UIPopoverPresentationCon
         .none
     }
 
+    private var didReport = false
+
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        report()
+    }
+
+    /// UIKit reports an outside-tap dismissal of a popover here; the generic
+    /// presentation callback is not reliably sent for it (task 0079).
+    func popoverPresentationControllerDidDismissPopover(
+        _ popoverPresentationController: UIPopoverPresentationController
+    ) {
+        report()
+    }
+
+    private func report() {
+        guard !didReport else { return }
+        didReport = true
         let onDismiss = self.onDismiss
         MainActor.assumeIsolated { onDismiss() }
     }
