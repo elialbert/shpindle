@@ -45,6 +45,8 @@ enum ReaderLineFitMemory {
     static func remember(
         _ extra: Double, book: String, signature: String?, in defaults: UserDefaults
     ) {
+        // Without a signature the keys are the legacy ones, which are not indexed.
+        guard let signature else { return }
         let keys = [key(book: book, signature: signature), key(book: nil, signature: signature)]
         var index = (defaults.stringArray(forKey: indexKey) ?? []).filter { !keys.contains($0) }
         for key in keys {

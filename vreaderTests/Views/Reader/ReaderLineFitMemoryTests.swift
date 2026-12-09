@@ -52,6 +52,13 @@ struct ReaderLineFitMemoryTests {
         #expect(ReaderLineFitMemory.recall(book: "b", signature: "other", in: store) == nil)
     }
 
+    @Test func rememberWithoutSignatureLeavesLegacyKeysOutOfTheIndex() {
+        let store = defaults()
+        ReaderLineFitMemory.remember(5, book: "b", signature: nil, in: store)
+        #expect(store.stringArray(forKey: "readerLineFitIndex") == nil)
+        #expect(store.object(forKey: ReaderLineFitMemory.key(book: "b", signature: nil)) == nil)
+    }
+
     @Test func unusableValuesAreIgnored() {
         let store = defaults()
         store.set(500.0, forKey: ReaderLineFitMemory.key(book: "b", signature: "s"))

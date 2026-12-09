@@ -153,16 +153,26 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
         let (left, saved) = try await leave(publication, size: size)
+        // Every remembered fit for this book, keyed or not, is made wrong.
+        let wrongKeys = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(ReadiumReaderCoordinator.lineFitKey(nil)) && $0 != "readerLineFitIndex" }
         let key = ReadiumReaderCoordinator.lineFitKey("task0047")
         let right = defaults.double(forKey: key)
-        defaults.set(right + 23, forKey: key)
+        XCTAssertGreaterThan(right, 0)
+        let signature = ReaderLineFitMemory.signature(of: ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: TypographySettings(), calibratedFontSizePt: 20))
+        let keyed = ReaderLineFitMemory.key(book: "task0047", signature: signature)
+        XCTAssertTrue(wrongKeys.contains(keyed))
+        for wrong in wrongKeys { defaults.set(right + 23, forKey: wrong) }
 
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size, initialLocation: saved)
+        XCTAssertEqual(reader.seededFit, right + 23, accuracy: 0.001)
         XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
         XCTAssertEqual(
             Set(reader.locators.compactMap(\.locations.progression)),
             Set([saved.locations.progression].compactMap { $0 }))
+        XCTAssertEqual(defaults.double(forKey: keyed), right, accuracy: 0.001)
         XCTAssertEqual(defaults.double(forKey: key), right, accuracy: 0.001)
         reader.close()
     }
