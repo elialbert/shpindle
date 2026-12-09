@@ -16,6 +16,7 @@
 
 import Testing
 import Foundation
+import UIKit
 @testable import vreader
 
 @Suite("DictionaryLookup")
@@ -100,5 +101,30 @@ struct DictionaryLookupTests {
         let first = DictionaryLookup.viewController(for: "hello")
         let second = DictionaryLookup.viewController(for: "hello")
         #expect(first !== second)
+    }
+}
+
+/// Task 0088 review: a request that arrives while the top-most controller is
+/// appearing or going away must wait for it, not present on its parent.
+@MainActor
+@Suite("LookUpPresenter")
+struct LookUpPresenterTests {
+    @Test func waitsWhileTheTopMostIsTransitioning() {
+        #expect(LookUpPresenter.step(topIsTransitioning: true, topShowsTerm: false) == .wait)
+        #expect(LookUpPresenter.step(topIsTransitioning: true, topShowsTerm: true) == .wait)
+    }
+
+    @Test func presentsWhenSettled() {
+        #expect(LookUpPresenter.step(topIsTransitioning: false, topShowsTerm: false) == .present)
+    }
+
+    @Test func doesNotPresentTheSameTermTwice() {
+        #expect(LookUpPresenter.step(topIsTransitioning: false, topShowsTerm: true) == .alreadyShown)
+    }
+
+    @Test func topOfAChainWithNothingPresentedIsTheRoot() {
+        let root = UIViewController()
+        #expect(LookUpPresenter.topViewController(from: root) === root)
+        #expect(LookUpPresenter.topViewController(from: nil) == nil)
     }
 }

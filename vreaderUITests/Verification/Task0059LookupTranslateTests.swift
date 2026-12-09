@@ -134,6 +134,13 @@ final class Task0059LookupTranslateTests: XCTestCase {
 
         choose("selectionPopoverLookUp", selectingAt: word)
         assertDictionaryStaysUp()
+        // The rebuild (one second after the request) must really have
+        // happened while the dictionary was up, or this test proves nothing.
+        let rebuilds = app.descendants(matching: .any)["lookupObserverRebuilds"]
+        let rebuilt = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == '1'"), object: rebuilds)
+        XCTAssertEqual(XCTWaiter().wait(for: [rebuilt], timeout: 10), .completed,
+                       "the Look Up observer should have been rebuilt once")
     }
 
     /// Waits for the dictionary, checks nothing closes it, then closes it.

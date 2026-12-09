@@ -27,27 +27,81 @@ import UIKit
 /// Presents the system dictionary over whatever is on screen.
 @MainActor
 enum LookUpPresenter {
-    /// Presents the dictionary for `term`. Returns false when there is no
-    /// window to present from.
-    @discardableResult
-    static func present(term: String) -> Bool {
-        guard let presenter = topViewController(from: activeRootViewController()) else {
-            AppLogger.reader.error("Look Up: no view controller to present from")
-            return false
-        }
-        if let shown = presenter as? LookUpViewController, shown.term == term { return true }
-        let dictionary = LookUpViewController(term: term)
-        presenter.present(dictionary, animated: true)
-        AppLogger.reader.notice(
-            "Look Up shown from \(String(describing: type(of: presenter)), privacy: .public)")
-        return true
+    /// How many times a request waits for a transition before giving up.
+    static let maxAttempts = 20
+
+    /// What to do with a request, given the top of the presentation chain.
+    enum Step: Equatable {
+        /// Present on the top-most controller.
+        case present
+        /// The dictionary for this term is already up.
+        case alreadyShown
+        /// The top-most controller is appearing or going away: wait for it.
+        case wait
     }
 
-    /// The view controller at the top of `root`'s presentation chain, skipping
-    /// one that is on its way out.
+    /// Pure decision: a controller mid-transition still holds the
+    /// presentation slot, so presenting on it (or on its parent) is dropped.
+    static func step(topIsTransitioning: Bool, topShowsTerm: Bool) -> Step {
+        if topIsTransitioning { return .wait }
+        if topShowsTerm { return .alreadyShown }
+        return .present
+    }
+
+    /// Presents the dictionary for `term`, waiting out any presentation or
+    /// dismissal in flight and retrying if UIKit refuses it.
+    static func present(term: String, attempt: Int = 0) {
+        guard let top = topViewController(from: activeRootViewController()) else {
+            AppLogger.reader.error("Look Up: no view controller to present from")
+            return
+        }
+        let transitioning = top.isBeingDismissed || top.isBeingPresented
+            || top.transitionCoordinator != nil
+        let showsTerm = (top as? LookUpViewController)?.term == term
+        switch step(topIsTransitioning: transitioning, topShowsTerm: showsTerm) {
+        case .alreadyShown:
+            return
+        case .wait:
+            retry(term: term, attempt: attempt, after: top.transitionCoordinator)
+        case .present:
+            let dictionary = LookUpViewController(term: term)
+            top.present(dictionary, animated: true)
+            // UIKit drops a presentation it cannot make (it only logs a
+            // warning); `presentingViewController` is set at once when it took.
+            guard dictionary.presentingViewController != nil else {
+                AppLogger.reader.notice("Look Up: presentation refused, retrying")
+                retry(term: term, attempt: attempt, after: nil)
+                return
+            }
+            AppLogger.reader.notice(
+                "Look Up shown from \(String(describing: type(of: top)), privacy: .public)")
+        }
+    }
+
+    private static func retry(
+        term: String, attempt: Int, after coordinator: (any UIViewControllerTransitionCoordinator)?
+    ) {
+        guard attempt + 1 < maxAttempts else {
+            AppLogger.reader.error("Look Up: gave up waiting for a transition to finish")
+            return
+        }
+        if let coordinator {
+            coordinator.animate(alongsideTransition: nil) { _ in
+                Task { @MainActor in present(term: term, attempt: attempt + 1) }
+            }
+        } else {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                present(term: term, attempt: attempt + 1)
+            }
+        }
+    }
+
+    /// The view controller at the top of `root`'s presentation chain. One on
+    /// its way out still holds the slot, so it is returned, not skipped.
     static func topViewController(from root: UIViewController?) -> UIViewController? {
         var top = root
-        while let next = top?.presentedViewController, !next.isBeingDismissed {
+        while let next = top?.presentedViewController {
             top = next
         }
         return top
@@ -98,14 +152,14 @@ final class LookUpViewController: UIReferenceLibraryViewController {
 struct ReaderLookupTranslateObserver: ViewModifier {
     @State private var translationText = ""
     @State private var isTranslating = false
-    #if DEBUG
-    /// Task 0088: UI tests rebuild the Look Up host while the dictionary is up.
-    @State private var hostGeneration = 0
-    #endif
 
     func body(content: Content) -> some View {
         content
-            .background { lookUpHost }
+            .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { note in
+                guard let info = note.object as? TextSelectionInfo,
+                      let word = DictionaryLookup.lookUpTerm(from: info.selectedText) else { return }
+                LookUpPresenter.present(term: word)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .readerTranslateRequested)) { note in
                 guard let info = note.object as? TextSelectionInfo,
                       let text = DictionaryLookup.translationText(from: info.selectedText) else { return }
@@ -114,42 +168,44 @@ struct ReaderLookupTranslateObserver: ViewModifier {
             }
             .modifier(TranslationOverlay(isPresented: $isTranslating, text: translationText))
     }
-
-    @ViewBuilder private var lookUpHost: some View {
-        #if DEBUG
-        LookUpRequestHost()
-            .id(hostGeneration)
-            .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { _ in
-                guard ProcessInfo.processInfo.arguments.contains(Self.rebuildHostArgument) else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1))
-                    hostGeneration += 1
-                }
-            }
-        #else
-        LookUpRequestHost()
-        #endif
-    }
-
-    #if DEBUG
-    /// Launch argument: rebuild the Look Up host 1 s after a Look Up request,
-    /// as a re-render of the reader around it would.
-    static let rebuildHostArgument = "--uitest-rebuild-lookup-host"
-    #endif
 }
 
-/// Turns `.readerDefineRequested` into the dictionary. Holds no state: what
-/// is on screen belongs to UIKit, so rebuilding this view cannot close it.
-private struct LookUpRequestHost: View {
-    var body: some View {
-        Color.clear
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { note in
-                guard let info = note.object as? TextSelectionInfo,
-                      let word = DictionaryLookup.lookUpTerm(from: info.selectedText) else { return }
-                LookUpPresenter.present(term: word)
-            }
+/// Attaches `ReaderLookupTranslateObserver` to the reader. In DEBUG, with
+/// `rebuildArgument`, it hangs the observer on its own view instead and
+/// rebuilds that view (new identity, fresh state) one second after each Look
+/// Up request: what a re-render around the old SwiftUI-owned sheet did.
+/// `lookupObserverRebuilds` reports how many rebuilds happened.
+struct ReaderLookupTranslateAttachment: ViewModifier {
+    #if DEBUG
+    static let rebuildArgument = "--uitest-rebuild-lookup-host"
+    @State private var rebuilds = 0
+    private let rebuildsObserver = ProcessInfo.processInfo.arguments.contains(rebuildArgument)
+    #endif
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+        if rebuildsObserver {
+            content
+                .background {
+                    Color.clear
+                        .modifier(ReaderLookupTranslateObserver())
+                        .id(rebuilds)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("lookupObserverRebuilds")
+                        .accessibilityValue("\(rebuilds)")
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .readerDefineRequested)) { _ in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1))
+                        rebuilds += 1
+                    }
+                }
+        } else {
+            content.modifier(ReaderLookupTranslateObserver())
+        }
+        #else
+        content.modifier(ReaderLookupTranslateObserver())
+        #endif
     }
 }
 
