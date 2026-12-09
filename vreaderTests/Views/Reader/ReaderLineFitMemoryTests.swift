@@ -19,6 +19,12 @@ struct ReaderLineFitMemoryTests {
         EPUBPreferences(fontSize: size, theme: theme)
     }
 
+    @Test func remembersAValidZeroFit() {
+        let store = defaults()
+        ReaderLineFitMemory.remember(0, book: "a", signature: "s", in: store)
+        #expect(ReaderLineFitMemory.recall(book: "a", signature: "s", in: store) == 0)
+    }
+
     @Test func signatureIgnoresPaintOnlyChanges() {
         var dark = prefs(theme: .dark)
         dark.textColor = Color(hex: "#ffffff")

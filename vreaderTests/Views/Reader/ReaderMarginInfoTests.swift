@@ -34,6 +34,28 @@ import Foundation
         #expect(result.replacementInset == 0)
     }
 
+    @Test(arguments: [
+        (3.0, 3.0, 6.0, 6.0, false),
+        (3.0001, 3.0, 6.0001, 6.0, false),
+        (0.0, 3.0, 0.0, 6.0, true),
+        (3.0, 3.0, 6.0, 6.5, true)
+    ] as [(CGFloat, CGFloat, CGFloat, CGFloat, Bool)])
+    func refitOnlyWhenTheMeasuredFitOrEffectiveInsetDiffers(
+        measured: CGFloat, applied: CGFloat, expectedInset: CGFloat, appliedInset: CGFloat, needsUpdate: Bool
+    ) {
+        #expect(ReadiumReaderCoordinator.needsLineFitUpdate(
+            measured: measured, applied: applied, expectedInset: expectedInset, appliedInset: appliedInset
+        ) == needsUpdate)
+    }
+
+    @Test func openRefitRejectsAPullFromBeforeTheViewportChanged() {
+        let result = ReadiumReaderCoordinator.decodePulledLineFit(
+            [21, 18, 600, "/book/a.xhtml"], urlPath: "/book/a.xhtml",
+            expectedHref: "a.xhtml", readingOrder: ["a.xhtml"], expectedHeight: 605
+        ) { _ in 7 }
+        #expect(result == .stale)
+    }
+
     @Test func bothItemsDefaultOn() {
         let s = makeStore()
         #expect(s.showMarginPercent)

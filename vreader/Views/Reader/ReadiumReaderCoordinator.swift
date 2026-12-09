@@ -189,7 +189,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTarget = restoring
         if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
-        seedLineFit(on: navigator)
+        let hasSavedLineFit = seedLineFit(on: navigator)
         if restoring != nil { coverPageUntilRestored(navigator) }
         #if DEBUG
         openingPerformance = ReaderOpenTrace.performance
@@ -223,7 +223,9 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.onRefreshInkPagination = { [weak self] in
             self?.measureRenderedPagination(delay: 200_000_000)
         }
-        restoreOnOpen()
+        // With an empty fit cache, measure on the first location callback,
+        // while Readium is still building the initial decorations.
+        if hasSavedLineFit { restoreOnOpen() }
     }
 
     /// High (bug #252 lesson): host-teardown hook called from the
@@ -391,7 +393,9 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // the same origin (the self-gating applier alone would honor the stale
         // value). Idempotent + cheap; the `+Transparency` extension owns it.
         syncTransparentState()
-        refitLines()
+        // The open probe owns the fit until it confirms the page or hands
+        // off to the slow restore.
+        if openProbeTask == nil { refitLines() }
         restoreAfterLineFit()
         refreshLinkRects()
         // Bug #340: assert the themed ::selection style into the freshly

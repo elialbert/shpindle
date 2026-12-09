@@ -1,6 +1,5 @@
-// The saved line fit lets Readium land in the final layout on open. Confirm
-// the current spread's fit and progression before uncovering it. A timeout
-// falls back to the two matching pulls used when the bridge is disabled.
+// Confirm the saved position and whole-line viewport before uncovering the
+// opening spread. Correct a stale inset once while the spread is still masked.
 #if canImport(UIKit)
 import Foundation
 import WebKit
@@ -30,68 +29,95 @@ extension ReadiumReaderCoordinator {
               target.locations.progression != nil,
               target.text.highlight == nil, target.locations.fragments.isEmpty
         else { return }
-        // The fit the first layout is made with.
-        let seeded = lineFitExtra
         ReaderOpenTrace.performance?.mark("fastProbeStart")
         openProbeTask = Task { @MainActor [weak self, weak navigator] in
-            if let navigator, await self?.restoreOpenFromBridge(target, seeded: seeded, in: navigator) == true {
-                return
-            }
+            guard let self, let navigator else { return }
+            if await self.restoreOpenFromBridge(target, in: navigator) { return }
             guard !Task.isCancelled else { return }
             // Readium makes its pages a moment after the view appears; until
             // then a script fails at once. One that is not answered is sent
             // again: its page view may have been replaced.
             for _ in 0..<500 {
-                guard let self, let navigator, !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return }
                 if case .success = await self.evaluate("1", in: navigator) {
                     ReaderOpenTrace.performance?.mark("firstScript")
                     break
                 }
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
-            var held: OpenedPage?
-            var heldInset: CGFloat?
-            // Long enough to outlast Readium's settling.
-            for _ in 0..<8 {
-                guard let self, let navigator, !Task.isCancelled else { return }
-                guard case let .measured(fit) = await self.measureLineFit(of: navigator),
-                      abs(fit - seeded) <= 0.001 else { break }
-                let metrics = await self.metricsHolding(target, in: navigator)
-                guard !Task.isCancelled else { return }
-                // A refit may have applied another fit meanwhile; the chapter
-                // is then still laid out for the old one and about to move.
-                guard self.lineFitExtra == seeded else { break }
-                // The same fit can still call for another inset, by under a
-                // point, once the page has its real height (task 0060). Until
-                // a refit has applied it, the chapter is about to move.
-                let inset = navigator.additionalSafeAreaInsets.bottom
-                let isInsetCurrent = abs(inset - self.bottomInset(for: seeded)) <= 0.001
-                let shown = !isInsetCurrent ? nil : metrics.map {
-                    OpenedPage(
-                        href: InkAnchorBuilder.normalizeHref(target.href.string),
-                        page: InkRenderedPagePagination.currentPageIndex(
-                            locatorProgression: nil, metrics: $0),
-                        pageCount: $0.pageCount)
-                }
-                if let shown, shown == held, inset == heldInset {
-                    ReaderOpenTrace.performance?.mark("fastMatch")
-                    ReaderOpenTrace.mark("matched")
-                    self.openedPage = shown
-                    self.endRestore(reached: target)
-                    return
-                }
-                held = shown
-                heldInset = inset
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            guard !Task.isCancelled else { return }
-            // No fit from last time, or it no longer applies.
-            self?.restoreSlowly()
+            if await self.confirmOpenWithPulls(target, in: navigator) { return }
+            if !Task.isCancelled { self.restoreSlowly() }
         }
     }
 
+    private func confirmOpenWithPulls(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController,
+        afterNudge: Bool = false
+    ) async -> Bool {
+        var nudged = afterNudge
+        var held: OpenedPage?
+        var heldInset: CGFloat?
+        weak var heldWebView: WKWebView?
+        let href = InkAnchorBuilder.normalizeHref(target.href.string)
+        // Require two matching positions, and after a nudge require WebKit to
+        // report the new viewport before either sample can count.
+        for _ in 0..<8 {
+            guard !Task.isCancelled, isPageCovered, restoreTarget == target,
+                  !lineFitDelayPending else { return false }
+            let generation = lineFitGeneration
+            let inset = navigator.additionalSafeAreaInsets.bottom
+            let height = nudged ? navigator.view.bounds.height - inset : nil
+            let measured = await measureLineFit(of: navigator, expectedHeight: height)
+            guard !Task.isCancelled, isPageCovered, lineFitGeneration == generation else { return false }
+            guard case let .measured(fit) = measured else {
+                guard nudged, measured == .stale else { return false }
+                held = nil
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
+            }
+            if needsLineFitUpdate(fit, in: navigator) {
+                guard !nudged else { return false }
+                nudgeLineFitOnOpen(fit, in: navigator)
+                nudged = true
+                held = nil
+                continue
+            }
+            guard let webView = Self.pageWebView(in: navigator.view) else { return false }
+            let metrics = await metricsHolding(target, in: navigator)
+            guard !Task.isCancelled, isPageCovered, lineFitGeneration == generation,
+                  Self.pageWebView(in: navigator.view) === webView,
+                  navigator.additionalSafeAreaInsets.bottom == inset else { return false }
+            let shown = metrics.map {
+                OpenedPage(
+                    href: href,
+                    page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: $0),
+                    pageCount: $0.pageCount)
+            }
+            if let shown, shown == held, inset == heldInset, webView === heldWebView {
+                rememberOpenLineFit(fit)
+                ReaderOpenTrace.performance?.mark("fastMatch")
+                if nudged { ReaderOpenTrace.mark("fastRefitMatch") }
+                ReaderOpenTrace.mark("matched")
+                openedPage = shown
+                endRestore(reached: target)
+                return true
+            }
+            held = shown
+            heldInset = inset
+            heldWebView = webView
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
+    private func nudgeLineFitOnOpen(_ fit: CGFloat, in navigator: EPUBNavigatorViewController) {
+        ReaderOpenTrace.mark("openLineFitNudge")
+        applyLineFit(fit, to: navigator)
+        navigator.view.layoutIfNeeded()
+    }
+
     private func restoreOpenFromBridge(
-        _ target: ReadiumShared.Locator, seeded: CGFloat, in navigator: EPUBNavigatorViewController
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
     ) async -> Bool {
         guard let progression = bridgeProgression(for: target, in: navigator) else { return false }
         let href = InkAnchorBuilder.normalizeHref(target.href.string)
@@ -102,21 +128,26 @@ extension ReadiumReaderCoordinator {
         // A load can precede Readium's initial move. Check the settled
         // pagination again once Readium has shown the spread.
         await waitForSpreadShown(whileRestoring: target)
-        guard restoreTarget == target,
+        guard !Task.isCancelled, restoreTarget == target, isPageCovered,
               (Self.pageWebView(in: navigator.view)?.scrollView.alpha ?? 0) >= 0.01,
               let sample = await nextBridgeSample(
                 in: navigator, href: href, generation: generation, timeout: .zero, settled: true,
                 matching: { $0.message.instance == early.message.instance })
         else { return false }
-        guard lineFitExtra == seeded, let fit = lineFit(of: sample, in: navigator),
-              abs(fit - seeded) <= 0.001,
-              abs(navigator.additionalSafeAreaInsets.bottom - bottomInset(for: seeded)) <= 0.001,
-              ReadiumRestoreCheck.isReached(
-                href: href, progression: progression, on: sample.page, viewWidth: sample.page.metrics.viewportWidth)
+        guard !lineFitDelayPending, let fit = lineFit(of: sample, in: navigator) else { return false }
+        if needsLineFitUpdate(fit, in: navigator) {
+            nudgeLineFitOnOpen(fit, in: navigator)
+            if await confirmOpenWithPulls(target, in: navigator, afterNudge: true) { return true }
+            if !Task.isCancelled { restoreSlowly() }
+            return true
+        }
+        guard ReadiumRestoreCheck.isReached(
+            href: href, progression: progression, on: sample.page, viewWidth: sample.page.metrics.viewportWidth)
         else {
             restoreSlowly()
             return true
         }
+        rememberOpenLineFit(fit)
         ReaderOpenTrace.performance?.mark("bridgeFastMatch")
         ReaderOpenTrace.mark("matched")
         endRestore(reached: target, measuredPage: sample.page)

@@ -6,6 +6,7 @@ final class ReadingPerformanceTests: XCTestCase {
     private struct Sample: Decodable {
         let operation: String
         let completed: Bool
+        let totalMs: Double
         let phasesMs: [String: Double]
     }
 
@@ -154,6 +155,46 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
+    func testReopenAfterFontSizeRoundTrip() throws {
+        try start("font-size-reopen", position: "plain")
+        try open(fixtureTitle, as: "openCold")
+        try changeFontSize(at: [0.25])
+        closeReader()
+        for _ in 0..<repetitions {
+            try reportReopen("normal")
+            try changeFontSize(at: [0.85, 0.25])
+            closeReader()
+            try reportReopen("round-trip")
+            closeReader()
+        }
+    }
+
+    private func changeFontSize(at fractions: [CGFloat]) throws {
+        showHUD()
+        app.buttons[AccessibilityID.readerSettingsButton].tap()
+        let slider = fontSizeSlider()
+        for fraction in fractions {
+            try measure("fontSize") {
+                slider.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5)).tap()
+            }
+        }
+        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
+        let start = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+        let end = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        for _ in 0..<2 where panel.exists {
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(panel.waitForDisappearance(timeout: 10))
+    }
+
+    private func reportReopen(_ scenario: String) throws {
+        let sample = try open(fixtureTitle, as: "openSame")
+        let phases = sample.phasesMs
+        let path = phases["fastRefitMatch"] != nil ? "refit"
+            : phases["slowPath"] != nil ? "slow" : "fast"
+        print("FONT-SIZE-REOPEN \(scenario) total=\(sample.totalMs) location=\(phases["location"] ?? -1) path=\(path)")
+    }
+
     func testSettings() throws {
         try start("settings", position: "ink", large: useLargeFixture)
         try open(fixtureTitle, as: "openCold")
@@ -174,6 +215,19 @@ final class ReadingPerformanceTests: XCTestCase {
             XCTAssertTrue(theme.waitForHittable(timeout: 10))
             try measure("theme") { theme.tap() }
         }
+        let slider = fontSizeSlider()
+        for run in 0..<repetitions {
+            try measure("fontSize") {
+                slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                    forDuration: 0.05,
+                    thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: run.isMultiple(of: 2) ? 0.85 : 0.25, dy: 0.5))
+                )
+            }
+        }
+    }
+
+    private func fontSizeSlider() -> XCUIElement {
+        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
         let slider = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Font size")).firstMatch
         for _ in 0..<10 where !(slider.exists && slider.isHittable) {
@@ -184,14 +238,7 @@ final class ReadingPerformanceTests: XCTestCase {
             )
         }
         XCTAssertTrue(slider.waitForHittable(timeout: 10))
-        for run in 0..<repetitions {
-            try measure("fontSize") {
-                slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
-                    forDuration: 0.05,
-                    thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: run.isMultiple(of: 2) ? 0.85 : 0.25, dy: 0.5))
-                )
-            }
-        }
+        return slider
     }
 
     func testBackgroundReturn() throws { try returnToReader(killWebContent: false) }
@@ -300,13 +347,15 @@ final class ReadingPerformanceTests: XCTestCase {
         app.launch()
     }
 
-    private func open(_ title: String, as operation: String) throws {
+    @discardableResult
+    private func open(_ title: String, as operation: String) throws -> Sample {
         let card = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@", title
         )).firstMatch
         XCTAssertTrue(card.waitForHittable(timeout: 30), title)
-        try measure(operation) { card.tap() }
+        let sample = try measure(operation) { card.tap() }
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
+        return sample
     }
 
     @discardableResult

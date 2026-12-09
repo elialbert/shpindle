@@ -38,7 +38,7 @@ enum ReaderLineFitMemory {
     ) -> Double? {
         let value = (defaults.object(forKey: key(book: book, signature: signature))
             ?? defaults.object(forKey: key(book: nil, signature: signature))) as? Double
-        guard let value, value.isFinite, value > 0, value < 100 else { return nil }
+        guard let value, value.isFinite, value >= 0, value < 100 else { return nil }
         return value
     }
 
