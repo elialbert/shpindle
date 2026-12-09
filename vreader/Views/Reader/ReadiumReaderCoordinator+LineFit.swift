@@ -237,10 +237,12 @@ extension ReadiumReaderCoordinator {
     /// that the open restore checks against a fresh measurement.
     func seedLineFit(on navigator: EPUBNavigatorViewController) {
         guard navigator.publication.metadata.layout != .fixed else { return }
-        let defaults = lineFitDefaults
-        let stored = (defaults.object(forKey: Self.lineFitKey(fingerprintKey))
-            ?? defaults.object(forKey: Self.lineFitKey(nil))) as? Double
-        guard let stored, stored.isFinite, stored > 0, stored < 100 else { return }
+        // Task 0081: this typography's fit. The unkeyed one (older builds, or a
+        // typography not seen yet) is only a guess the open then corrects.
+        let stored = ReaderLineFitMemory.recall(
+            book: fingerprintKey, signature: typographySignature, in: lineFitDefaults)
+            ?? ReaderLineFitMemory.recall(book: fingerprintKey, signature: nil, in: lineFitDefaults)
+        guard let stored else { return }
         lineFitExtra = CGFloat(stored)
         navigator.additionalSafeAreaInsets = lineFitInsets
     }
@@ -250,6 +252,9 @@ extension ReadiumReaderCoordinator {
     }
 
     private func rememberLineFit(_ extra: CGFloat) {
+        ReaderLineFitMemory.remember(
+            Double(extra), book: fingerprintKey, signature: typographySignature, in: lineFitDefaults)
+        // Older builds and unseen typography read the unkeyed entry.
         lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(fingerprintKey))
         lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(nil))
     }
@@ -289,6 +294,8 @@ extension ReadiumReaderCoordinator {
     /// Refits when a submitted preference changes layout.
     func preferencesChanged(_ preferences: EPUBPreferences) {
         defer { lastFitPreferences = preferences }
+        // Fits measured from here on belong to the new typography.
+        typographySignature = ReaderLineFitMemory.signature(of: preferences)
         guard let last = lastFitPreferences,
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
         refitLines(delay: 600_000_000, afterPreferences: true)

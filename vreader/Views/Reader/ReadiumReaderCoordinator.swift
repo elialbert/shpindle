@@ -82,6 +82,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// True while a delayed (rotation/prefs) refit is waiting to measure.
     var lineFitDelayPending = false
     var lastFitPreferences: EPUBPreferences?
+    /// Task 0081: the layout typography line fits are remembered under.
+    var typographySignature: String?
 
     /// Task 0047: the saved position still to be applied (see `+Restore`).
     var restoreTarget: ReadiumShared.Locator?

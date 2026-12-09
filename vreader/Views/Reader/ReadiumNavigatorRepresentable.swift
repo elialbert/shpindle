@@ -128,8 +128,10 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             snapshotModel?.capture = { [weak coordinator = context.coordinator] in
                 coordinator?.captureOpenSnapshot()
             }
-            context.coordinator.attach(navigator: navigator, restoring: initialLocation)
+            // Before attach: the open seeds its line fit for this typography.
             context.coordinator.lastFitPreferences = preferences
+            context.coordinator.typographySignature = ReaderLineFitMemory.signature(of: preferences)
+            context.coordinator.attach(navigator: navigator, restoring: initialLocation)
             if let inkLayer { context.coordinator.installInkLayer(inkLayer, on: navigator) }
             // WI-8: bind the highlight adapter to the same navigator + the
             // publication's spine hrefs so stored decorations render on the live
