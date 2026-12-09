@@ -38,4 +38,8 @@ enum ReaderMetricsReadout: String, Sendable, Equatable {
         if self == .time, let time { return time }
         return pages
     }
+
+    /// An empty label (the reader is still loading) shows nothing and must not
+    /// be a VoiceOver element or a tap target.
+    static func isShown(label: String) -> Bool { !label.isEmpty }
 }

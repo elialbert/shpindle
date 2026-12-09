@@ -115,26 +115,28 @@ struct ReaderBottomChrome: View {
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
                 // wraps; the leading label truncates instead.
-                Button {
-                    let next = metricsReadout.toggled(
-                        hasTimeReadout: timeTrailingLabel != nil)
-                    guard next != metricsReadout else { return }
-                    metricsReadout = next
-                    persistReadoutChoice(next)
-                } label: {
-                    Text(metricsReadout.displayLabel(
-                        pages: trailingLabel, time: timeTrailingLabel))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .accessibilityLabel(metricsReadout.displayLabel(
-                            pages: trailingAccessibilityLabel ?? trailingLabel, time: timeTrailingLabel))
+                if ReaderMetricsReadout.isShown(label: trailingLabel) {
+                    Button {
+                        let next = metricsReadout.toggled(
+                            hasTimeReadout: timeTrailingLabel != nil)
+                        guard next != metricsReadout else { return }
+                        metricsReadout = next
+                        persistReadoutChoice(next)
+                    } label: {
+                        Text(metricsReadout.displayLabel(
+                            pages: trailingLabel, time: timeTrailingLabel))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityLabel(metricsReadout.displayLabel(
+                                pages: trailingAccessibilityLabel ?? trailingLabel, time: timeTrailingLabel))
+                    }
+                    // Gate-4 r1 Medium: with no time readout the tap is inert —
+                    // suppress the pressed flash too, not just the cycle.
+                    .buttonStyle(MetricsReadoutButtonStyle(
+                        theme: theme, showsPressedFill: timeTrailingLabel != nil))
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("readerMetricsReadout")
                 }
-                // Gate-4 r1 Medium: with no time readout the tap is inert —
-                // suppress the pressed flash too, not just the cycle.
-                .buttonStyle(MetricsReadoutButtonStyle(
-                    theme: theme, showsPressedFill: timeTrailingLabel != nil))
-                .layoutPriority(1)
-                .accessibilityIdentifier("readerMetricsReadout")
             }
             .font(.system(size: 11))
             .monospacedDigit()
