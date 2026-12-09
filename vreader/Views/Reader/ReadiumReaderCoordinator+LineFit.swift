@@ -68,9 +68,9 @@ extension ReadiumReaderCoordinator {
         let generation = lineFitGeneration
         let extraAtStart = lineFitExtra
         let expectedHref = expectedLineFitHref
-        let beforePreferences = afterPreferences ? navigator.viewIfLoaded
-            .flatMap(Self.pageWebView(in:))
-            .flatMap { readerBridge.sample(in: $0)?.message } : nil
+        let before = delay > 0 ? visibleLineFitMessage(in: navigator) : nil
+        let beforePreferences = afterPreferences ? before : nil
+        let outgoingInstance = afterRotation ? before?.instance : nil
         let bridgeGeneration = delay > 0 ? bumpBridgeGeneration() : nil
         lineFitTask = Task { @MainActor [weak self, weak navigator] in
             guard let self, let navigator, !Task.isCancelled, self.lineFitGeneration == generation else { return }
@@ -80,14 +80,30 @@ extension ReadiumReaderCoordinator {
             // A settings change without a baseline uses the delayed pull.
             if self.bridgeAvailable(in: navigator), !afterPreferences || beforePreferences != nil {
                 trace?.mark("lineFitStart")
-                let sample = await self.nextBridgeSample(
-                    in: navigator, href: expectedHref, generation: bridgeGeneration ?? self.readerBridge.generation,
-                    timeout: afterRotation ? .seconds(6) : delay > 0 ? .seconds(2) : .milliseconds(250)
-                ) { sample in
-                    (!afterPreferences || sample.message.hasLayoutChange(since: beforePreferences))
+                let matches: @MainActor (ReaderBridgeRuntime.Sample) -> Bool = { sample in
+                    sample.message.instance != outgoingInstance
+                        && (!afterPreferences || sample.message.hasLayoutChange(since: beforePreferences))
                         && (sample.message.kind != .scrollEnd || !afterRotation)
                         && ReaderMarginInfo.resolvedPitch(
                             lineHeight: sample.message.lineHeight, fontSize: sample.message.fontSize) != nil
+                }
+                let bridgeGeneration = bridgeGeneration ?? self.readerBridge.generation
+                let timeout: Duration = if afterRotation {
+                    outgoingInstance == nil ? .seconds(6) : .milliseconds(1500)
+                } else {
+                    delay > 0 ? .seconds(2) : .milliseconds(250)
+                }
+                var sample = await self.nextBridgeSample(
+                    in: navigator, href: expectedHref, generation: bridgeGeneration,
+                    timeout: timeout, matching: matches)
+                // A width change can reuse the spread. If it is still visible
+                // after 1.5 seconds, reselect it for the bounded pull. A
+                // replacement that is loading still gets the longer deadline.
+                if sample == nil, let outgoingInstance,
+                   self.visibleLineFitMessage(in: navigator)?.instance != outgoingInstance {
+                    sample = await self.nextBridgeSample(
+                        in: navigator, href: expectedHref, generation: bridgeGeneration,
+                        timeout: .milliseconds(4500), matching: matches)
                 }
                 if let sample, let extra = self.lineFit(of: sample, in: navigator) {
                     fit = .measured(extra)
@@ -133,6 +149,10 @@ extension ReadiumReaderCoordinator {
             self.measureRenderedPagination(delay: 150_000_000)
             self.refreshLinkRects(after: .milliseconds(150))
         }
+    }
+
+    private func visibleLineFitMessage(in navigator: EPUBNavigatorViewController) -> ReaderBridgeMessage? {
+        navigator.viewIfLoaded.flatMap(Self.pageWebView(in:)).flatMap { readerBridge.sample(in: $0)?.message }
     }
 
     /// A pull only describes the spread and resource it was sent to.
