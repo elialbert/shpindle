@@ -1,7 +1,7 @@
 ---
 id: 0080
 title: Bottom progress label shows "Loading…" instead of 0% while the page loads
-owner: unassigned
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: []
 branch: task/0080-loading-label
 ---
