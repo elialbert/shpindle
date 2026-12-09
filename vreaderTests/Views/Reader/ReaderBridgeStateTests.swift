@@ -73,6 +73,8 @@ struct ReaderBridgeStateTests {
 
     @Test func setGenRepostsAfterAnEarlierReflowAndCannotRollBack() throws {
         let context = try makeDocument(seed: 2, randomByte: 11)
+        #expect(try flush(context).kind == .load)
+        context.evaluateScript("triggerResize()")
         let first = try flush(context)
         #expect(first.generation == 2)
         var state = ReaderBridgeState()
@@ -117,7 +119,10 @@ struct ReaderBridgeStateTests {
         };
         const getComputedStyle = () => ({ lineHeight: "normal", fontSize: "18px" });
         const requestAnimationFrame = callback => frames.push(callback);
-        class ResizeObserver { constructor(callback) { this.callback = callback; } observe() { this.callback(); } }
+        class ResizeObserver {
+            constructor(callback) { this.callback = callback; }
+            observe() { window.triggerResize = this.callback; this.callback(); }
+        }
         class MutationObserver { observe() {} }
         window.innerWidth = 400;
         window.innerHeight = 600;
