@@ -106,7 +106,8 @@ struct ReaderBottomChrome: View {
                 Text(leadingLabel)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .auditSafeLabel(leadingAccessibilityLabel ?? leadingLabel)
+                    .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
+                    .accessibilityIdentifier("readerProgressLabel")
                 Spacer(minLength: 8)
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
@@ -265,8 +266,13 @@ private struct MetricsReadoutButtonStyle: ButtonStyle {
                         : Color.clear
                 )
             )
-            .padding(.horizontal, -6)
+            // Widen the tap shape sideways and downward only (constant insets):
+            // growing upward would cover the progress scrubber's track/thumb.
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            .padding(.horizontal, -16)
+            .padding(.bottom, -8)
             .padding(.vertical, -1)
-            .minimumHitHeight()
     }
 }

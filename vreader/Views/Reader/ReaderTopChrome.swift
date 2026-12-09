@@ -149,7 +149,7 @@ struct ReaderTopChrome: View {
             .lineLimit(1)
             .truncationMode(.tail)
             .padding(.horizontal, 8)
-            .auditSafeLabel(title, traits: .isHeader)
+            .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(ReaderTopChromeSlot.title.accessibilityIdentifier)
     }
 
