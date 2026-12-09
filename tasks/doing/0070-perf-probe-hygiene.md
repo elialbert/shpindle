@@ -1,7 +1,7 @@
 ---
 id: 0070
 title: Release probe hygiene + perf/settings follow-ups
-owner: unclaimed
+owner: Claude Sonnet (coordinator t1b)
 depends-on: 0061, 0069
 branch: task/0070-perf-probe-hygiene
 ---
