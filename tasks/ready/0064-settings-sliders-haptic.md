@@ -1,0 +1,64 @@
+---
+id: 0064
+title: Haptic does nothing; slider reset-to-default; sliders steal vertical scroll
+owner: codex (coordinator t1b)
+depends-on: 0062
+branch: task/0064-settings-sliders-haptic
+---
+
+# 0064 Haptic fix + reader-settings slider UX
+
+Eli (2026-12-09, phone at d928cb7e): "i turned on haptic but its not working.
+some other settings page tweaks- an intuitive way to reset default for the
+sliders? and also if im scrolling up/down on that view and my thumb is near a
+slider, it moves the slider even tho im trying to scroll. bad ux"
+
+## 1. Haptic on page turn does nothing (bug, P1)
+
+With Settings → Haptic on page turn ON, Eli feels nothing on page turns (EPUB).
+Find out why and fix it. Suspects, check each and say which it was:
+- The toggle never reaches the live reader: `ReadiumNavigatorRepresentable`
+  sets `coordinator.pageTurnHaptic.isEnabled` only in make/update; does a
+  settings change made from the sheet while the book is open trigger
+  `updateUIViewController`, and is the value read from the right store?
+- `PageTurnDriver` / the Readium delegate path never calls `turnCompleted()`
+  for swipes (only for taps?), or calls it on a path the phone doesn't hit.
+- The tap is too faint to feel: `.soft` at low intensity on an iPhone is often
+  imperceptible. If so, use `.light` at ~0.6–0.7 or `UISelectionFeedbackGenerator`
+  (still subtle; Eli asked for "teensy" but it must be felt).
+- The generator is prepared/fired off the main actor or deallocated.
+Add a unit test that proves a settings toggle while a reader is open turns
+haptics on for the next completed turn (fake sink), and one per turn kind
+(swipe, tap, chapter boundary) that a completed turn reaches the sink.
+
+## 2. Reset a slider to its default
+
+Reader settings sliders (`SettingsSliderRow`: font size, line spacing; also the
+background-opacity `Slider` in `ReaderSettingsPanel`) need an intuitive reset.
+Do: **double-tap the slider row resets it to the default**, plus a small
+visible affordance: when the value differs from default, show a tappable
+"Reset" (or `arrow.counterclockwise` glyph) in the row's header/label line;
+hidden at default. Light haptic on reset. Defaults come from the existing
+model defaults (`TypographySettings` etc.), not new constants. VoiceOver: add
+an accessibility action "Reset to default". Owner-may-flip: the exact affordance.
+
+## 3. Sliders steal vertical scroll (bug)
+
+`SettingsSliderRow` uses `DragGesture(minimumDistance: 0)` (line ~281), so a
+vertical scroll that starts on a slider moves the slider. Fix so that:
+- A drag that is mainly vertical scrolls the sheet and never changes the value.
+- A drag that is mainly horizontal moves the slider (decide direction after a
+  small slop, ~8–10 pt; a tap on the track may still jump to that spot only if
+  it ends without vertical movement).
+- Same behaviour for every slider in the reader settings sheet (replace or
+  wrap the native `Slider` for background opacity if needed).
+Unit-test the direction decision as a pure function. A UI test that a vertical
+swipe starting on a slider leaves the value unchanged is welcome if reliable.
+
+## Out of scope
+Page-turn latency / chapter-boundary guard (separate task). No phone installs
+or TestFlight from the worker.
+
+## Done when
+Fast plan green on the Air, report says which haptic cause it was, and the
+three behaviours are covered by tests.
