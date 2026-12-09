@@ -106,7 +106,7 @@ struct ReaderBottomChrome: View {
                 Text(leadingLabel)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
+                    .auditSafeLabel(leadingAccessibilityLabel ?? leadingLabel)
                 Spacer(minLength: 8)
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
@@ -267,5 +267,6 @@ private struct MetricsReadoutButtonStyle: ButtonStyle {
             )
             .padding(.horizontal, -6)
             .padding(.vertical, -1)
+            .minimumHitHeight()
     }
 }

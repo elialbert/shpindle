@@ -72,7 +72,17 @@ func auditCurrentScreen(
                    isSystemKeyboardChrome(elementFrame, keyboardFrame: keyboardFrame) {
                     return true
                 }
-                return false
+                // Report each issue with its element so a failure names the
+                // offender (the thrown error alone says only the audit type).
+                let el = issue.element
+                XCTFail(
+                    "Audit issue [\(issue.auditType.rawValue)] \(issue.compactDescription) — "
+                        + "element id='\(el?.identifier ?? "?")' label='\(el?.label ?? "?")' "
+                        + "type=\(el?.elementType.rawValue ?? 0) frame=\(el?.frame ?? .zero)",
+                    file: file,
+                    line: line
+                )
+                return true
             }
         } catch {
             XCTFail(
