@@ -29,7 +29,7 @@ actor ShpindexKeychain: ShpindexTokenStoring {
     private func query(_ key: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.vreader.app.shpindex",
+            kSecAttrService as String: "com.elialbert.shpindle.shpindex",
             kSecAttrAccount as String: key
         ]
     }
@@ -158,7 +158,7 @@ struct ShpindexLoginResponse: Decodable {
 @MainActor
 struct ShpindexAccountAPI {
     let send: (ShpindexHTTPRequest, URL) async throws -> Data
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexAccount")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAccount")
 
     func logout(server: URL, token: String) async throws {
         _ = try await send(Self.request("POST", server, "/v1/auth/logout", token: token), server)

@@ -6,18 +6,18 @@
 ///   AppLogger.epub.error("JS eval failed: \(error)")
 ///
 /// Filter in terminal:
-///   xcrun simctl spawn booted log stream --predicate 'subsystem == "com.vreader.app"'
-///   xcrun simctl spawn booted log stream --predicate 'subsystem == "com.vreader.app" AND category == "reader"'
+///   xcrun simctl spawn booted log stream --predicate 'subsystem == "com.elialbert.shpindle"'
+///   xcrun simctl spawn booted log stream --predicate 'subsystem == "com.elialbert.shpindle" AND category == "reader"'
 
 import OSLog
 
 enum AppLogger {
-    static let reader = Logger(subsystem: "com.vreader.app", category: "reader")
-    static let epub = Logger(subsystem: "com.vreader.app", category: "epub")
-    static let pdf = Logger(subsystem: "com.vreader.app", category: "pdf")
-    static let search = Logger(subsystem: "com.vreader.app", category: "search")
-    static let importer = Logger(subsystem: "com.vreader.app", category: "importer")
-    static let persistence = Logger(subsystem: "com.vreader.app", category: "persistence")
-    static let tts = Logger(subsystem: "com.vreader.app", category: "tts")
-    static let general = Logger(subsystem: "com.vreader.app", category: "general")
+    static let reader = Logger(subsystem: "com.elialbert.shpindle", category: "reader")
+    static let epub = Logger(subsystem: "com.elialbert.shpindle", category: "epub")
+    static let pdf = Logger(subsystem: "com.elialbert.shpindle", category: "pdf")
+    static let search = Logger(subsystem: "com.elialbert.shpindle", category: "search")
+    static let importer = Logger(subsystem: "com.elialbert.shpindle", category: "importer")
+    static let persistence = Logger(subsystem: "com.elialbert.shpindle", category: "persistence")
+    static let tts = Logger(subsystem: "com.elialbert.shpindle", category: "tts")
+    static let general = Logger(subsystem: "com.elialbert.shpindle", category: "general")
 }

@@ -43,7 +43,7 @@ final class ReadiumEPUBReaderViewModel {
     private(set) var state: OpenState = .loading
 
     private let fileURL: URL
-    private let log = Logger(subsystem: "com.vreader.app", category: "ReadiumEPUB")
+    private let log = Logger(subsystem: "com.elialbert.shpindle", category: "ReadiumEPUB")
 
     /// High (Gate-4 round 2): set by `close()` to invalidate an in-flight
     /// `open()`. The host's `.onDisappear` calls `close()` while a suspended

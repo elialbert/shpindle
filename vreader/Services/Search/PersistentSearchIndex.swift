@@ -17,7 +17,7 @@ import OSLog
 
 enum PersistentSearchIndex {
 
-    private static let log = Logger(subsystem: "com.vreader.app", category: "PersistentSearchIndex")
+    private static let log = Logger(subsystem: "com.elialbert.shpindle", category: "PersistentSearchIndex")
 
     /// Application Support/SearchIndex — the canonical persistent-index directory.
     nonisolated static var directoryURL: URL {

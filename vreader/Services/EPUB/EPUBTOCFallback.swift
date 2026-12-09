@@ -8,7 +8,7 @@ enum EPUBTOCFallback {
         let href: String
     }
 
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "EPUBTOC")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "EPUBTOC")
 
     static let maximumDocumentBytes = 2 * 1024 * 1024
     static let maximumSpineDocuments = 128

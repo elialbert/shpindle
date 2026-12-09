@@ -38,7 +38,7 @@ any shell without a `.zshrc` change. To call bare `idb` directly, add
 ## Commands
 
 ```bash
-scripts/sim-tap.sh launch com.vreader.app   # open an app by bundle id (deterministic)
+scripts/sim-tap.sh launch com.elialbert.shpindle   # open an app by bundle id (deterministic)
 scripts/sim-tap.sh tree                      # dump on-screen elements: label  centerX  centerY
 scripts/sim-tap.sh label "Display"           # tap the element whose AXLabel == "Display"
 scripts/sim-tap.sh xy 340 434                # tap point (x, y) in POINTS
@@ -55,7 +55,7 @@ scripts/sim-tap.sh shot [/path/out.png]      # screenshot (default: /tmp/sim-sho
 you assert the result. A typical slice:
 
 ```bash
-scripts/sim-tap.sh launch com.vreader.app          # open
+scripts/sim-tap.sh launch com.elialbert.shpindle          # open
 scripts/sim-tap.sh tree | grep -i "back to library" # confirm we're in the reader
 scripts/sim-tap.sh label "Display"                  # act
 scripts/sim-tap.sh shot /tmp/after.png              # assert (read the PNG)

@@ -17,7 +17,7 @@
 #   pip3 install --user fb-idb        # installs the `idb` CLI to ~/Library/Python/3.9/bin
 #
 # Usage:
-#   scripts/sim-tap.sh launch com.vreader.app  # open an app by bundle id (deterministic)
+#   scripts/sim-tap.sh launch com.elialbert.shpindle  # open an app by bundle id (deterministic)
 #   scripts/sim-tap.sh label "Settings"        # tap the element whose AXLabel == "Settings"
 #   scripts/sim-tap.sh xy 340 434              # tap point (x, y) in POINTS
 #   scripts/sim-tap.sh swipe 200 700 200 200   # swipe (x1 y1 -> x2 y2) in POINTS

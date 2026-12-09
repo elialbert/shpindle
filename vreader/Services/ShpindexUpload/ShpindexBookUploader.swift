@@ -51,7 +51,7 @@ final class ShpindexBookUploader {
     @ObservationIgnored private var rerun = false
     @ObservationIgnored nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
 
-    static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
+    static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexUpload")
 
     init(
         sync: ShpindexSyncCoordinator,

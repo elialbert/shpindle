@@ -23,7 +23,7 @@ struct ShpindexKindleImport {
     /// Lets tests suspend an import just before the file is hashed.
     var willHash: @MainActor () async -> Void = {}
 
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexUpload")
 
     /// Uploads `url` and returns the message for the user. Throws `ImportError`
     /// (or `CancellationError`).

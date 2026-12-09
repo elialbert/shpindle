@@ -35,7 +35,7 @@ xcrun simctl openurl "$SIM_ID" "vreader-debug://theme?mode=dark&fontSize=22"
 # Compute the seeded book's fingerprint key from the imported file name.
 # Importer stores files as `<format>_<sha>_<bytes>.<ext>`; the bridge's
 # bookId format is `<format>:<sha>:<bytes>`.
-DATA=$(xcrun simctl get_app_container "$SIM_ID" com.vreader.app data)
+DATA=$(xcrun simctl get_app_container "$SIM_ID" com.elialbert.shpindle data)
 FILE=$(ls "$DATA/Library/Application Support/ImportedBooks/" | head -1)
 KEY=$(echo "$FILE" | sed -E 's/^([a-z0-9]+)_([0-9a-f]+)_([0-9]+)\..*/\1:\2:\3/')
 ENCODED=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
@@ -101,7 +101,7 @@ SIM_ID=$(xcrun simctl list devices booted | awk '/Booted/ {print $(NF-1); exit}'
 xcrun simctl openurl "$SIM_ID" "vreader-debug://page?dir=next"
 
 # Read assertion state back from the app container — also host-side.
-DATA=$(xcrun simctl get_app_container "$SIM_ID" com.vreader.app data)
+DATA=$(xcrun simctl get_app_container "$SIM_ID" com.elialbert.shpindle data)
 cat "$DATA/Library/Caches/DebugBridge/state.json"
 ```
 
@@ -142,7 +142,7 @@ This preserves the regression net that the XCUITest provides for any non-bridge-
 All output lives in the app container at `Library/Caches/DebugBridge/`. Read from the host via:
 
 ```bash
-DATA=$(xcrun simctl get_app_container <udid> com.vreader.app data)
+DATA=$(xcrun simctl get_app_container <udid> com.elialbert.shpindle data)
 cat "$DATA/Library/Caches/DebugBridge/<file>"
 ```
 
@@ -334,7 +334,7 @@ After approval, the grant is persisted in:
 with key:
 
 ```
-"com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug" = com.vreader.app
+"com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug" = com.elialbert.shpindle
 ```
 
 The key tells you the exact scope of the approval: source app `CoreSimulatorBridge` opening the `vreader-debug` scheme on this simulator. Other source apps (e.g. another iOS app calling `UIApplication.open`) would have their own approval entries. The grant survives reinstalls of the app bundle. It does *not* survive `simctl erase`.

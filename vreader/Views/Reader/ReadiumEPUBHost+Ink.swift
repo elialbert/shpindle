@@ -16,7 +16,7 @@ import OSLog
 
 extension ReadiumEPUBHost {
 
-    private static let inkHostLogger = Logger(subsystem: "com.vreader.app", category: "ReadiumInk")
+    private static let inkHostLogger = Logger(subsystem: "com.elialbert.shpindle", category: "ReadiumInk")
 
     /// Translucent ink overlay + floating draw toolbar layered inside `ReadiumEPUBHost`.
     @ViewBuilder

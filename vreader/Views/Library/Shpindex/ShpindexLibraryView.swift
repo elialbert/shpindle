@@ -247,7 +247,7 @@ private struct ShpindexCoverView: View {
     let book: ShpindexLibraryBook
     let client: ShpindexLibraryClient
     @State private var cover: UIImage?
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexCover")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexCover")
 
     var body: some View {
         Group {

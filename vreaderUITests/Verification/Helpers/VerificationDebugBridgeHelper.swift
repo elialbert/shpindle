@@ -305,10 +305,10 @@ struct VerificationDebugBridgeHelper {
     }
 
     /// Resolves this simulator's data container for the app via
-    /// `xcrun simctl get_app_container <udid> com.vreader.app data`.
+    /// `xcrun simctl get_app_container <udid> com.elialbert.shpindle data`.
     private func appDataContainerPath() -> URL? {
         guard let output = simctl(
-            ["get_app_container", simulatorID, "com.vreader.app", "data"],
+            ["get_app_container", simulatorID, "com.elialbert.shpindle", "data"],
             captureOutput: true
         ) else { return nil }
         let path = output.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -166,7 +166,7 @@ extension ReadiumEPUBHost {
             let target = await ReadiumBottomChromeSeek.target(fraction: request.fraction, in: publication)
             guard !Task.isCancelled else { return }
             guard let target else {
-                Logger(subsystem: "com.vreader.app", category: "ReadiumEPUB")
+                Logger(subsystem: "com.elialbert.shpindle", category: "ReadiumEPUB")
                     .warning("Could not resolve the reading progress seek")
                 return
             }

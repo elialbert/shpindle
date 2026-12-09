@@ -26,8 +26,8 @@ final class ReaderPerformance {
         let phasesMs: [String: Double]
     }
 
-    private static let signposter = OSSignposter(subsystem: "com.vreader.app", category: "ReaderPerformance")
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ReaderPerformance")
+    private static let signposter = OSSignposter(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
     private static let capacity = 200
     private static var samples: [Sample] = []
     private static var next = 0

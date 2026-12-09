@@ -2,7 +2,7 @@
 // Builds a state snapshot from the active reader (when present) plus
 // reader-settings/highlight-count and writes it as JSON to the app
 // container's Caches directory so the host-side harness can read it via
-// `xcrun simctl get_app_container <udid> com.vreader.app data`.
+// `xcrun simctl get_app_container <udid> com.elialbert.shpindle data`.
 // DEBUG-only.
 //
 // Split out of RealDebugBridgeContext.swift to keep that file under the
@@ -85,7 +85,7 @@ extension RealDebugBridgeContext {
     }
 
     /// Output directory in the app container — readable from the host via
-    /// `xcrun simctl get_app_container <udid> com.vreader.app data`.
+    /// `xcrun simctl get_app_container <udid> com.elialbert.shpindle data`.
     /// Created on first call; idempotent.
     static func snapshotsDirectory() throws -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]

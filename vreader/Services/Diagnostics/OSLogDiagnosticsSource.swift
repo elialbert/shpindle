@@ -10,7 +10,7 @@
 //   protocol method hops off the caller's actor). No entitlement is required for
 //   `.currentProcessIdentifier` on iOS (target 17.0).
 // - Retrieval contract: `OSLogStore(scope:)` → `position(date:)` → `getEntries(
-//   with:at:matching:)` with a `subsystem == "com.vreader.app"` predicate →
+//   with:at:matching:)` with a `subsystem == "com.elialbert.shpindle"` predicate →
 //   `compactMap { $0 as? OSLogEntryLog }` (the only entry type carrying level +
 //   category + composedMessage).
 //
@@ -23,7 +23,7 @@ import OSLog
 /// mocked behind `DiagnosticsLogSource` in tests; not unit-tested here.
 struct OSLogDiagnosticsSource: DiagnosticsLogSource {
     /// The subsystem every vreader `Logger` uses (rule 50 §7).
-    static let subsystem = "com.vreader.app"
+    static let subsystem = "com.elialbert.shpindle"
 
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {
         guard limit > 0 else { return [] }   // defensive — never `suffix(<0)` downstream

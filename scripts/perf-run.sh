@@ -21,7 +21,7 @@ watch_kill_requests() {
             request="$(cat "$out/kill-request")"
             if [[ "$request" != "$last" ]]; then
                 app_pid="$(xcrun simctl spawn "$TEST_UDID" launchctl list \
-                    | awk '$1 ~ /^[0-9]+$/ && $3 ~ /^UIKitApplication:com\.vreader\.app\[/ {print $1; exit}')"
+                    | awk '$1 ~ /^[0-9]+$/ && $3 ~ /^UIKitApplication:com\.elialbert\.shpindle\[/ {print $1; exit}')"
                 if [[ -n "$app_pid" ]]; then
                     parent="$(ps -p "$app_pid" -o ppid= | xargs)"
                     if [[ -n "$parent" && "$(ps -p "$parent" -o comm=)" == *launchd_sim ]]; then
