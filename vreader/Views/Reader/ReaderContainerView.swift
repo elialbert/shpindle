@@ -725,11 +725,13 @@ struct ReaderContainerView: View {
         VStack(spacing: 16) {
             Image(systemName: "doc.questionmark")
                 .font(.system(size: 48))
+                .foregroundStyle(.secondary)
             Text(ImportError.kindleNeedsShpindexMessage)
                 .font(.title3)
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            unsupportedFormatCloseButton
         }
-        .foregroundStyle(.secondary)
         .padding(32)
         .accessibilityIdentifier("unsupportedKindleView")
     }
@@ -745,9 +747,15 @@ struct ReaderContainerView: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            unsupportedFormatCloseButton
         }
         .padding()
         .accessibilityIdentifier("unsupportedFormatView")
+    }
+
+    private var unsupportedFormatCloseButton: some View {
+        Button("Close") { dismiss() }
+            .buttonStyle(.borderedProminent)
     }
 
     static let unsupportedFormatMessage = "This format is no longer supported"
