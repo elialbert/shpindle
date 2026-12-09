@@ -306,15 +306,15 @@ struct ReaderSettingsPanel: View {
                 leading: .symbol("sun.min"),
                 trailing: .symbol("sun.max"),
                 accessibilityLabel: "Text brightness adjustment",
-                theme: sheetTheme
+                theme: sheetTheme,
+                reset: .init(
+                    title: "Text Brightness",
+                    value: ReaderSettingsStore.defaultEPUBTextBrightnessOffset,
+                    buttonTitle: "Reset to Automatic"
+                )
             )
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
-            if store.epubTextBrightnessOffset != 0 {
-                Button("Reset to Automatic") { store.epubTextBrightnessOffset = 0 }
-            }
-        } header: {
-            sectionHeader("Text Brightness")
         } footer: {
             sectionFooter("Adjusts text relative to screen brightness.")
         }
@@ -433,16 +433,20 @@ struct ReaderSettingsPanel: View {
                 .accessibilityLabel("Custom background")
 
             if store.useCustomBackground {
-                HStack {
-                    Text("Opacity")
-                    Slider(value: $store.backgroundOpacity, in: 0.05...1, step: 0.05)
-                        .accessibilityLabel("Background opacity")
-                    Text("\(Int(store.backgroundOpacity * 100))%")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(secondaryLabelColor)
-                        .frame(width: 36)
-                }
+                SettingsSliderRow(
+                    value: Binding(
+                        get: { CGFloat(store.backgroundOpacity) },
+                        set: { store.backgroundOpacity = Double($0) }
+                    ),
+                    range: 0.05...1,
+                    step: 0.05,
+                    leading: .symbol("circle"),
+                    trailing: .symbol("circle.fill"),
+                    accessibilityLabel: "Background opacity",
+                    theme: sheetTheme,
+                    reset: .init(title: "Opacity", value: ReaderSettingsStore.defaultBackgroundOpacity),
+                    valueText: store.backgroundOpacity.formatted(.percent.precision(.fractionLength(0)))
+                )
 
                 PhotosPicker(selection: $backgroundPickerItem, matching: .images) {
                     Label("Choose Image", systemImage: "photo.on.rectangle")
@@ -555,12 +559,11 @@ struct ReaderSettingsPanel: View {
                 leading: .text("Aa", size: 12),
                 trailing: .text("Aa", size: 22),
                 accessibilityLabel: "Font size",
-                theme: sheetTheme
+                theme: sheetTheme,
+                reset: .init(title: "Font Size", value: TypographySettings.defaultFontSize)
             )
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
-        } header: {
-            sectionHeader("Font Size")
         }
     }
 
@@ -582,12 +585,11 @@ struct ReaderSettingsPanel: View {
                 leading: .symbol("text.justify"),
                 trailing: .symbol("line.3.horizontal"),
                 accessibilityLabel: "Line spacing",
-                theme: sheetTheme
+                theme: sheetTheme,
+                reset: .init(title: "Line Spacing", value: TypographySettings.defaultLineSpacing)
             )
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
-        } header: {
-            sectionHeader("Line Spacing")
         }
     }
 

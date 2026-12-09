@@ -98,9 +98,10 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
 
     var supportsEPUBTextDimming: Bool { self == .dark || self == .oled }
 
-    private static let nightTextAtFullBrightness: Double = 180
-    private static let nightTextAtMinimumBrightness: Double = 80
-    private static let nightTextOffsetScale: Double = 40
+    private static let nightTextAtFullBrightness: Double = 207
+    private static let nightTextAtMinimumBrightness: Double = 92
+    private static let nightTextBrighteningScale: Double = 40
+    private static let nightTextDimmingScale = nightTextAtMinimumBrightness - 40
 
     /// EPUB body ink is independent of the reader chrome palette.
     func epubTextColor(screenBrightness: Double, offset: Double) -> UIColor {
@@ -108,7 +109,9 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
         let brightness = screenBrightness.isFinite ? min(1, max(0, screenBrightness)) : 1
         let range = Self.nightTextAtFullBrightness - Self.nightTextAtMinimumBrightness
         let shade = Self.nightTextAtMinimumBrightness + range * brightness * (2 - brightness)
-        let adjusted = shade + Self.nightTextOffsetScale * Self.clampedEPUBTextBrightnessOffset(offset)
+        let offset = Self.clampedEPUBTextBrightnessOffset(offset)
+        let scale = offset < 0 ? Self.nightTextDimmingScale : Self.nightTextBrighteningScale
+        let adjusted = shade + scale * offset
         let channel = Int(min(255, max(0, adjusted)).rounded())
         return Self.hex(channel, channel, channel)
     }

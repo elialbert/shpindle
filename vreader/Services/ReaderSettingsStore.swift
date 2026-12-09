@@ -10,6 +10,8 @@ final class ReaderSettingsStore {
     static let epubTextBrightnessOffsetKey = "readerEPUBTextBrightnessOffset"
     static let typographyKey = "readerTypography"
     static let useCustomBackgroundKey = "readerUseCustomBackground"
+    static let defaultBackgroundOpacity = 0.15
+    static let defaultEPUBTextBrightnessOffset = 0.0
     static let backgroundOpacityKey = "readerBackgroundOpacity"
     static let epubLayoutKey = "readerEPUBLayout"
     static let chineseConversionKey = "readerChineseConversion"
@@ -52,7 +54,10 @@ final class ReaderSettingsStore {
     }
 
     private static func loadEPUBTextBrightnessOffset(_ defaults: UserDefaults) -> Double {
-        ReaderThemeV2.clampedEPUBTextBrightnessOffset(defaults.double(forKey: epubTextBrightnessOffsetKey))
+        guard defaults.object(forKey: epubTextBrightnessOffsetKey) != nil else {
+            return defaultEPUBTextBrightnessOffset
+        }
+        return ReaderThemeV2.clampedEPUBTextBrightnessOffset(defaults.double(forKey: epubTextBrightnessOffsetKey))
     }
 
     var epubLayout: EPUBLayoutPreference { didSet { guard !suppressPersistence else { return }; defaults.set(epubLayout.rawValue, forKey: Self.epubLayoutKey) } }
@@ -141,7 +146,7 @@ final class ReaderSettingsStore {
         ChineseConversionDirection(rawValue: defaults.string(forKey: chineseConversionKey) ?? "") ?? .none
     }
     private static func loadBackgroundOpacity(_ defaults: UserDefaults) -> Double {
-        min(max((defaults.object(forKey: backgroundOpacityKey) as? Double) ?? 0.15, 0.0), 1.0)
+        min(max((defaults.object(forKey: backgroundOpacityKey) as? Double) ?? defaultBackgroundOpacity, 0.0), 1.0)
     }
     /// Bug #147: re-reads every key from UserDefaults and mirrors the
     /// values into this store. Used by `ReaderSettingsPanel` after

@@ -242,6 +242,8 @@ enum TestSeeder {
         "library.viewMode",
         // Reader (settings + tap zones)
         "readerTheme",
+        "readerEPUBTextBrightnessOffset",
+        "readerHapticOnPageTurn",
         "readerTypography",
         "readerUseCustomBackground",
         "readerBackgroundOpacity",

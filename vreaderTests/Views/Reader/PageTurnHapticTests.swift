@@ -18,9 +18,10 @@ struct PageTurnHapticTests {
         func tap() { taps += 1 }
     }
 
-    /// Fake navigator: pages 0...10.
+    /// Fake navigator: two chapters across pages 0...10.
     private final class Book {
         var page = 5
+        var chapter: Int { page / 6 }
         func turn(_ forward: Bool) -> Bool {
             let next = page + (forward ? 1 : -1)
             guard (0...10).contains(next) else { return false }
@@ -32,14 +33,22 @@ struct PageTurnHapticTests {
     private let host = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
     private let book = Book()
     private let sink = Sink()
+    private let suiteName = "PageTurnHapticTests.\(UUID().uuidString)"
 
-    private func makeHaptic(enabled: Bool = true) -> PageTurnHaptic {
-        let haptic = PageTurnHaptic(sink: sink, schedule: { $0() })
-        haptic.isEnabled = enabled
-        return haptic
+    private let defaults: UserDefaults
+
+    init() throws {
+        defaults = try #require(UserDefaults(suiteName: suiteName))
     }
 
-    private func makeDriver(enabled: Bool = true) -> PageTurnDriver {
+    private func makeStore(enabled: Bool = true) -> ReaderSettingsStore {
+        let store = ReaderSettingsStore(defaults: defaults)
+        store.hapticOnPageTurn = enabled
+        defaults.removePersistentDomain(forName: suiteName)
+        return store
+    }
+
+    private func makeDriver(enabled: Bool = true, store: ReaderSettingsStore? = nil) -> PageTurnDriver {
         host.addSubview(UIView(frame: host.bounds))
         return PageTurnDriver(
             host: host,
@@ -50,7 +59,7 @@ struct PageTurnHapticTests {
             isRightToLeft: { false },
             reduceMotion: { false },
             awaitPaint: { await Task.yield() },
-            haptic: makeHaptic(enabled: enabled)
+            haptic: PageTurnHaptic(settingsStore: store ?? makeStore(enabled: enabled), sink: sink, schedule: { $0() })
         )
     }
 
@@ -63,6 +72,7 @@ struct PageTurnHapticTests {
 
     @Test(arguments: [PageTurnAnimator.Direction.forward, .backward])
     func tapTurnFiresOnce(direction: PageTurnAnimator.Direction) async {
+        book.page = 3
         let driver = makeDriver()
         driver.turn(direction)
         #expect(sink.prepares == 1)
@@ -70,6 +80,37 @@ struct PageTurnHapticTests {
         await settle(driver)
         driver.finishCurrent()
         #expect(sink.taps == 1)
+    }
+
+    @Test func chapterBoundaryFiresOnce() async {
+        let driver = makeDriver()
+        let chapter = book.chapter
+        driver.turn(.forward)
+        await settle(driver)
+        #expect(book.chapter == chapter + 1)
+        #expect(sink.taps == 1)
+    }
+
+    @Test func liveSettingAppliesToTheNextCompletedTurn() async {
+        let store = makeStore(enabled: false)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let driver = makeDriver(store: store)
+        driver.turn(.forward)
+        await settle(driver)
+        #expect(sink.taps == 0)
+
+        store.hapticOnPageTurn = true
+        driver.turn(.forward)
+        await settle(driver)
+        #expect(sink.taps == 1)
+        #expect(sink.prepares == 1)
+
+        store.hapticOnPageTurn = false
+        driver.turn(.forward)
+        await settle(driver)
+        #expect(sink.taps == 1)
+        #expect(sink.prepares == 1)
+        #expect(book.page == 8)
     }
 
     @Test func rapidTurnsFireOnceEach() async {
@@ -81,6 +122,7 @@ struct PageTurnHapticTests {
 
     @Test(arguments: [true, false])
     func committedDragFiresOnce(releasedBeforePageWasReady: Bool) async {
+        book.page = 2
         let driver = makeDriver()
         driver.beginDrag(.forward)
         if !releasedBeforePageWasReady {
@@ -89,6 +131,7 @@ struct PageTurnHapticTests {
         }
         driver.endDrag(commit: true)
         await settle(driver)
+        #expect(book.page == 3)
         #expect(sink.taps == 1)
     }
 
@@ -161,17 +204,16 @@ struct PageTurnHapticTests {
     func indexedTurnsFireOnlyWhenThePageChanges(enabled: Bool) {
         let navigator = PDFPageNavigator()
         navigator.totalPages = 2
-        let haptic = makeHaptic(enabled: enabled)
-        haptic.turn(navigator) { $0.previousPage() }  // already first
-        haptic.turn(navigator) { $0.nextPage() }
-        haptic.turn(navigator) { $0.nextPage() }  // already last
+        let haptic = PageTurnHaptic(sink: sink, schedule: { $0() })
+        haptic.turn(navigator, enabled: enabled) { $0.previousPage() }  // already first
+        haptic.turn(navigator, enabled: enabled) { $0.nextPage() }
+        haptic.turn(navigator, enabled: enabled) { $0.nextPage() }  // already last
         #expect(sink.taps == (enabled ? 1 : 0))
     }
 
     @Test func restoresAndJumpsOnAnIndexedReaderDoNotFire() {
         let navigator = PDFPageNavigator()
         navigator.totalPages = 10
-        _ = makeHaptic()
         navigator.syncCurrentPage(4)
         navigator.jumpToPage(7)
         #expect(sink.taps == 0)

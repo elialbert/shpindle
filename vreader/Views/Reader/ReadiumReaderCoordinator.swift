@@ -35,8 +35,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
-    /// Task 0062: enabled by the representable from the reader setting.
-    let pageTurnHaptic = PageTurnHaptic()
+    /// Reads the same live settings store as the Display sheet.
+    let pageTurnHaptic: PageTurnHaptic
     var pageTurnPan: UIPanGestureRecognizer?
     /// Slide direction of the drag in progress.
     var pageTurnPanSign: CGFloat = -1
@@ -153,7 +153,8 @@ final class ReadiumReaderCoordinator: NSObject {
         highlightAdapter: ReadiumDecorationHighlightAdapter,
         // WI-9a: the host-owned nav sink the coordinator binds its nav methods
         // into on `attach`. nil for non-nav construction.
-        navCommander: ReadiumNavCommander? = nil
+        navCommander: ReadiumNavCommander? = nil,
+        pageTurnHaptic: PageTurnHaptic = PageTurnHaptic()
     ) {
         self.fingerprintKey = fingerprintKey
         self.readerToken = readerToken
@@ -162,6 +163,7 @@ final class ReadiumReaderCoordinator: NSObject {
         self.onSelection = onSelection
         self.highlightAdapter = highlightAdapter
         self.navCommander = navCommander
+        self.pageTurnHaptic = pageTurnHaptic
         super.init()
     }
 

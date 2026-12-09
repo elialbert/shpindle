@@ -43,8 +43,8 @@ struct ReadiumEPUBPreferencesMappingTests {
     }
 
     @Test(arguments: [
-        (-0.1, 80), (0.0, 80), (0.1, 99), (0.25, 124), (0.5, 155),
-        (0.75, 174), (1.0, 180), (1.1, 180), (Double.nan, 180),
+        (-0.1, 92), (0.0, 92), (0.1, 114), (0.25, 142), (0.5, 178),
+        (0.75, 200), (1.0, 207), (1.1, 207), (Double.nan, 207),
     ])
     func nightTextFollowsScreenBrightness(_ brightness: Double, _ gray: Int) {
         let expected = Color(rawValue: gray * 0x010101)
@@ -53,8 +53,8 @@ struct ReadiumEPUBPreferencesMappingTests {
     }
 
     @Test(arguments: [
-        (-2.0, 115), (-0.5, 135), (0.0, 155), (0.5, 175),
-        (2.0, 195), (Double.infinity, 155),
+        (-2.0, 126), (-0.5, 152), (0.0, 178), (0.5, 198),
+        (2.0, 218), (Double.infinity, 178),
     ])
     func manualOffsetAdjustsAutomaticInk(_ offset: Double, _ gray: Int) {
         let expected = Color(rawValue: gray * 0x010101)
@@ -63,6 +63,12 @@ struct ReadiumEPUBPreferencesMappingTests {
         var automatic = prefs(theme: .dark, screenBrightness: 0.5)
         automatic.textColor = adjusted.textColor
         #expect(adjusted == automatic)
+    }
+
+    @Test(arguments: [ReaderThemeV2.dark, .oled])
+    func darkestManualValueStillReachesGray40(_ theme: ReaderThemeV2) {
+        let expected = Color(rawValue: 40 * 0x010101)
+        #expect(prefs(theme: theme, screenBrightness: 0, textBrightnessOffset: -1).textColor == expected)
     }
 
     @Test(arguments: [ReaderThemeV2.paper, .sepia, .photo])
@@ -152,7 +158,7 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(p.textColor != nil)
         #expect(p.backgroundColor == Color(uiColor: vTheme.backgroundColor))
         let ink = vTheme.supportsEPUBTextDimming
-            ? UIColor(white: 180.0 / 255, alpha: 1)
+            ? UIColor(white: 207.0 / 255, alpha: 1)
             : vTheme.inkColor
         #expect(p.textColor == Color(uiColor: ink))
     }

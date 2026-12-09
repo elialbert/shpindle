@@ -70,8 +70,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     /// Task 0023: when true, gates off Readium taps, page-turn pans, text selection,
     /// and link navigation so finger drags exclusively draw/erase translucent ink.
     var isDrawModeActive: Bool = false
-    /// Task 0062: one light tap on each completed page turn.
-    var hapticOnPageTurn: Bool = false
+    let settingsStore: ReaderSettingsStore
     /// Task 0026: ink drawn inside the navigator view so page turns slide it.
     var inkLayer: InkPageLayerModel?
 
@@ -83,7 +82,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             onRenderedPaginationChange: onRenderedPaginationChange,
             onSelection: onSelection,
             highlightAdapter: highlightAdapter,
-            navCommander: navCommander
+            navCommander: navCommander,
+            pageTurnHaptic: PageTurnHaptic(settingsStore: settingsStore)
         )
     }
 
@@ -98,7 +98,6 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         context.coordinator.selectionTextCSS = selectionTextCSS
         context.coordinator.isChromeVisible = isChromeVisible
         context.coordinator.setDrawModeActive(isDrawModeActive)
-        context.coordinator.pageTurnHaptic.isEnabled = hapticOnPageTurn
         // Bug #339: `editingActions` defaults to the FULL system set
         // (`EditingAction.defaultActions`), which surfaced the stock iOS edit
         // menu (Copy/Look Up/Translate) ALONGSIDE the designed selection card —
@@ -188,7 +187,6 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             context.coordinator.selectionTextCSS = selectionTextCSS
             context.coordinator.isChromeVisible = isChromeVisible
             context.coordinator.setDrawModeActive(isDrawModeActive)
-            context.coordinator.pageTurnHaptic.isEnabled = hapticOnPageTurn
             context.coordinator.syncSelectionStyle()
             if let tint = selectionTintColor, navigator.view.tintColor != tint {
                 navigator.view.tintColor = tint

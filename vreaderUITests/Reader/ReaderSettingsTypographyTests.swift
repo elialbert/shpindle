@@ -113,6 +113,72 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         )
     }
 
+    // MARK: - Slider gestures and sheet detents
+
+    func testVerticalDragOnSliderExpandsThenScrollsWithoutChangingValue() throws {
+        navigateToFirstBookAndOpenSettings()
+        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
+        XCTAssertLessThan(panel.frame.height, app.frame.height * 0.7, "Display opens at medium")
+        app.buttons["Dark theme"].tap()
+        let slider = findByLabel("Text brightness adjustment")
+        XCTAssertTrue(slider.waitForHittable(timeout: 5))
+        let automatic = try XCTUnwrap(slider.value as? String)
+        XCTAssertFalse(automatic.isEmpty, "The slider exposes its value")
+        let medium = slider.frame
+
+        dragSliderUp(slider, distance: 320)
+        XCTAssertGreaterThan(panel.frame.height, app.frame.height * 0.8, "An upward drag expands the sheet")
+        XCTAssertLessThan(slider.frame.minY, medium.minY - 80)
+        XCTAssertEqual(slider.value as? String, automatic)
+
+        let expanded = slider.frame
+        dragSliderUp(slider, distance: 80)
+        XCTAssertLessThan(slider.frame.minY, expanded.minY - 20, "The slider's row scrolls at the large detent")
+        XCTAssertEqual(slider.value as? String, automatic)
+    }
+
+    func testHorizontalDragAndBothBrightnessResetAffordances() throws {
+        navigateToFirstBookAndOpenSettings()
+        app.buttons["Dark theme"].tap()
+        let slider = findByLabel("Text brightness adjustment")
+        XCTAssertTrue(slider.waitForHittable(timeout: 5))
+        let automatic = try XCTUnwrap(slider.value as? String)
+        XCTAssertFalse(automatic.isEmpty, "The slider exposes its value")
+        let reset = app.buttons["Text Brightness: Reset to Automatic"]
+        XCTAssertFalse(reset.exists)
+
+        dragSliderRight(slider)
+        XCTAssertNotEqual(slider.value as? String, automatic)
+        XCTAssertTrue(reset.waitForHittable(timeout: 5))
+        reset.tap()
+        XCTAssertEqual(slider.value as? String, automatic)
+        XCTAssertFalse(reset.exists)
+
+        dragSliderRight(slider)
+        XCTAssertNotEqual(slider.value as? String, automatic)
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        XCTAssertEqual(slider.value as? String, automatic)
+        XCTAssertFalse(reset.exists)
+    }
+
+    private func dragSliderUp(_ slider: XCUIElement, distance: CGFloat) {
+        // Start well away from the automatic midpoint so a stolen touch
+        // would produce a visible value change even without X translation.
+        let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)),
+            withVelocity: .slow, thenHoldForDuration: 0.2
+        )
+    }
+
+    private func dragSliderRight(_ slider: XCUIElement) {
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 0.2
+        )
+    }
+
     // MARK: - Font Family Picker
 
     func testFontFamilyPickerExists() {
