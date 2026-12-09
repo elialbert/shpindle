@@ -273,30 +273,60 @@ struct SettingsSliderRow: View {
     var body: some View {
         VStack(spacing: 4) {
             if let reset {
-                HStack {
-                    HStack {
-                        Text(reset.title)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        if let valueText {
-                            Text(valueText).monospacedDigit()
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2, perform: resetValue)
-                    if canReset {
-                        Button(reset.buttonTitle, action: resetValue)
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(Color(theme.accentColor))
-                            .accessibilityLabel("\(reset.title): \(reset.buttonTitle)")
-                    }
-                }
-                .font(.subheadline)
-                .foregroundStyle(Color(theme.subColor))
-                .frame(minHeight: 30)
+                header(reset)
             }
             slider
         }
+    }
+
+    private func header(_ reset: Reset) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                headerLabel(reset, wraps: false)
+                if canReset {
+                    resetButton(reset)
+                        .fixedSize()
+                }
+            }
+
+            // Keep the action readable when the title and button cannot
+            // share a line at accessibility sizes.
+            VStack(alignment: .leading, spacing: 4) {
+                headerLabel(reset, wraps: true)
+                if canReset {
+                    resetButton(reset)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Color(theme.subColor))
+        // Zero-inset List rows can clip content at their rounded corners.
+        .padding(.horizontal, Self.horizontalPadding)
+        .frame(minHeight: 30)
+    }
+
+    private func headerLabel(_ reset: Reset, wraps: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(reset.title)
+                .fixedSize(horizontal: !wraps, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if let valueText {
+                Text(valueText)
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2, perform: resetValue)
+    }
+
+    private func resetButton(_ reset: Reset) -> some View {
+        Button(reset.buttonTitle, action: resetValue)
+            .buttonStyle(.borderless)
+            .foregroundStyle(Color(theme.accentColor))
+            .accessibilityLabel("\(reset.title): \(reset.buttonTitle)")
     }
 
     private var slider: some View {
