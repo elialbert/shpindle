@@ -725,7 +725,9 @@ struct ReaderSettingsPanel: View {
             Text(previewText)
                 .font(previewFont)
                 .tracking(store.cjkLetterSpacing)
-                .lineSpacing(store.lineSpacingPoints)
+                .lineSpacing(ReaderSettingsStore.spacingPoints(
+                    fontSize: fontSizeDraft.draft ?? store.typography.fontSize,
+                    lineSpacing: lineSpacingDraft.draft ?? store.typography.lineSpacing))
                 .foregroundStyle(previewInk)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)

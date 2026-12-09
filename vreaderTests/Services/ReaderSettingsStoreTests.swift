@@ -277,4 +277,10 @@ import UIKit
         #expect(Set(actual) == expected, "allPersistedDefaultsKeys drifted from the *Key constants")
         #expect(actual.count == expected.count, "allPersistedDefaultsKeys has duplicates")
     }
+
+    @Test func spacingPointsFollowsAnyDraftValue() {
+        // The preview feeds the in-drag value, not the stored one.
+        #expect(ReaderSettingsStore.spacingPoints(fontSize: 20, lineSpacing: 1.0) == 0)
+        #expect(ReaderSettingsStore.spacingPoints(fontSize: 20, lineSpacing: 1.5) == 10)
+    }
 }
