@@ -46,6 +46,35 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
+    /// Every four launches cover both fixtures in both arms. Alternating the
+    /// flag on each launch keeps neighbouring samples close in host load.
+    func testOpenDifferentInterleaved() throws {
+        try XCTSkipUnless(environment["VREADER_PERF_INTERLEAVED"] == "1", "interleaved benchmark not requested")
+        try start("interleaved-seed", position: "ink", large: true, seedSavedPosition: true)
+        let directory = output.deletingLastPathComponent()
+        let off = directory.appendingPathComponent("open-different-off.jsonl")
+        let on = directory.appendingPathComponent("open-different-on.jsonl")
+        for path in [off, on] where FileManager.default.fileExists(atPath: path.path) {
+            try FileManager.default.removeItem(at: path)
+        }
+        let runsPerArmAndFixture = max(10, Int(environment["VREADER_PERF_INTERLEAVED_RUNS"] ?? "") ?? 10)
+        for run in 0..<(runsPerArmAndFixture * 4) {
+            app.terminate()
+            let enabled = run.isMultiple(of: 2)
+            output = enabled ? on : off
+            app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+            app.launchEnvironment["VREADER_BRIDGE"] = enabled ? "1" : "0"
+            app.launchEnvironment["VREADER_PERF_LOG"] = output.path
+            app.launch()
+            let largeSecond = run % 4 == 0 || run % 4 == 3
+            let small = "Reader Render Fixture"
+            let large = "Large Performance Fixture"
+            try open(largeSecond ? small : large, as: "openCold")
+            closeReader()
+            try open(largeSecond ? large : small, as: "openDifferent")
+        }
+    }
+
     func testMultiChapterFixture() throws {
         try start("multi-chapter-opens", position: "plain", seed: "--seed-multi-chapter-epub")
         try open("Multi-Chapter EPUB Fixture", as: "openCold")
