@@ -42,6 +42,7 @@ func auditCurrentScreen(
     app: XCUIApplication,
     excluding: XCUIAccessibilityAuditType = [],
     ignoringKeyboardElements: Bool = false,
+    ignoringHitRegionFor hitRegionIDs: Set<String> = [],
     file: StaticString = #filePath,
     line: UInt = #line
 ) {
@@ -72,7 +73,21 @@ func auditCurrentScreen(
                    isSystemKeyboardChrome(elementFrame, keyboardFrame: keyboardFrame) {
                     return true
                 }
-                return false
+                // Report each issue with its element so a failure names the
+                // offender (the thrown error alone says only the audit type).
+                if issue.auditType == .hitRegion,
+                   let id = issue.element?.identifier, hitRegionIDs.contains(id) {
+                    return true
+                }
+                let el = issue.element
+                XCTFail(
+                    "Audit issue [\(auditTypeName(issue.auditType))] \(issue.compactDescription) — "
+                        + "element id='\(el?.identifier ?? "?")' label='\(el?.label ?? "?")' "
+                        + "type=\(el?.elementType.rawValue ?? 0) frame=\(el?.frame ?? .zero)",
+                    file: file,
+                    line: line
+                )
+                return true
             }
         } catch {
             XCTFail(
@@ -112,4 +127,18 @@ private func isSystemKeyboardChrome(_ elementFrame: CGRect, keyboardFrame: CGRec
         && elementFrame.maxX <= keyboardFrame.maxX
     let withinStripHeight = elementFrame.minY >= keyboardFrame.minY - predictiveBarMaxHeight
     return touchesKeyboardTop && withinKeyboardColumns && withinStripHeight
+}
+
+@available(iOS 17.0, *)
+private func auditTypeName(_ type: XCUIAccessibilityAuditType) -> String {
+    switch type {
+    case .hitRegion: return "hitRegion"
+    case .contrast: return "contrast"
+    case .textClipped: return "textClipped"
+    case .dynamicType: return "dynamicType"
+    case .elementDetection: return "elementDetection"
+    case .sufficientElementDescription: return "sufficientElementDescription"
+    case .trait: return "trait"
+    default: return "type(\(type.rawValue))"
+    }
 }
