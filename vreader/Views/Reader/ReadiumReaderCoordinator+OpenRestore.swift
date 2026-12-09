@@ -54,7 +54,7 @@ extension ReadiumReaderCoordinator {
             // Long enough to outlast Readium's settling.
             for _ in 0..<8 {
                 guard let self, let navigator, !Task.isCancelled else { return }
-                guard let fit = await self.measureLineFit(of: navigator),
+                guard case let .measured(fit) = await self.measureLineFit(of: navigator),
                       abs(fit - seeded) <= 0.001 else { break }
                 let metrics = await self.metricsHolding(target, in: navigator)
                 guard !Task.isCancelled else { return }

@@ -44,7 +44,7 @@ extension ReadiumReaderCoordinator {
     func probeWebFrame(
         in navigator: EPUBNavigatorViewController, trace: ReaderPerformance, opening: ReaderPerformance? = nil
     ) {
-        guard !webFrameProbeInFlight else {
+        guard webFrameProbeID == nil else {
             if foregroundPerformance !== trace { trace.finish(completed: false) }
             return
         }
@@ -55,7 +55,8 @@ extension ReadiumReaderCoordinator {
         }
         if foregroundPerformance === trace, webView.isLoading { return }
         let invoked = trace.elapsedMs
-        webFrameProbeInFlight = true
+        let probeID = UUID()
+        webFrameProbeID = probeID
         let watchdog = foregroundPerformance === trace ? nil : Task {
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
             trace.finish(completed: false)
@@ -80,11 +81,15 @@ extension ReadiumReaderCoordinator {
             arguments: [:], in: nil, in: .defaultClient
         ) { [weak self, weak navigator, weak webView] result in
             watchdog?.cancel()
-            self?.webFrameProbeInFlight = false
-            guard let self, let navigator, let webView,
+            guard let self, self.webFrameProbeID == probeID else {
+                trace.finish(completed: false)
+                return
+            }
+            self.webFrameProbeID = nil
+            guard let navigator, let webView,
                   Self.pageWebView(in: navigator.view) === webView, webView.url == url,
                   let numbers = (try? result.get()) as? [Double], numbers.count == 5 else {
-                if self?.foregroundPerformance !== trace { trace.finish(completed: false) }
+                if self.foregroundPerformance !== trace { trace.finish(completed: false) }
                 return
             }
             trace.metric("webFrameRoundTrip", ms: trace.elapsedMs - invoked)

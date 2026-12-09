@@ -28,18 +28,36 @@ extension ReadiumReaderCoordinator {
         lineFitInsets
     }
 
+    enum PulledLineFit: Equatable {
+        case measured(CGFloat)
+        case unusable
+        case stale
+
+        var replacementInset: CGFloat? {
+            switch self {
+            case let .measured(extra): extra
+            case .unusable: 0
+            case .stale: nil
+            }
+        }
+    }
+
+    private var expectedLineFitHref: String? {
+        restoreTarget.map { InkAnchorBuilder.normalizeHref($0.href.string) } ?? lastRenderedHref
+    }
+
     /// Paragraph, else body; line-height may be null ("normal") so font size
     /// is reported for the 1.2x fallback. Never throws.
     private static let lineFitScript = """
     (function(){try{var e=document.querySelector('p')||document.body;
-    if(!e){return null;}var cs=getComputedStyle(e);
+    if(!e){return [null,null,window.innerHeight,location.pathname];}var cs=getComputedStyle(e);
     var lh=parseFloat(cs.lineHeight),fs=parseFloat(cs.fontSize);
     return [isFinite(lh)?lh:null,isFinite(fs)?fs:null,window.innerHeight,location.pathname];}catch(x){return null;}})()
     """
 
     /// Measure the visible spread and, if the leftover changed, re-inset.
     /// `delay` waits for repagination (rotation, font change) first.
-    func refitLines(delay: UInt64 = 0, afterRotation: Bool = false) {
+    func refitLines(delay: UInt64 = 0, afterRotation: Bool = false, afterPreferences: Bool = false) {
         guard let navigator = boundNavigator else { return }
         // An immediate refit (locationDidChange) must not pre-empt a pending
         // delayed one (rotation/prefs): it would measure before repagination.
@@ -49,15 +67,15 @@ extension ReadiumReaderCoordinator {
         lineFitGeneration += 1
         let generation = lineFitGeneration
         let extraAtStart = lineFitExtra
-        let expectedHref = restoreTarget.map { InkAnchorBuilder.normalizeHref($0.href.string) } ?? lastRenderedHref
-        let outgoingInstance = afterRotation ? Self.pageWebView(in: navigator.view).flatMap {
-            readerBridge.sample(in: $0)?.message.instance
-        } : nil
+        let expectedHref = expectedLineFitHref
+        let beforePreferences = afterPreferences ? navigator.viewIfLoaded
+            .flatMap(Self.pageWebView(in:))
+            .flatMap { readerBridge.sample(in: $0)?.message } : nil
         let bridgeGeneration = delay > 0 ? bumpBridgeGeneration() : nil
         lineFitTask = Task { @MainActor [weak self, weak navigator] in
             guard let self, let navigator, !Task.isCancelled, self.lineFitGeneration == generation else { return }
             let trace = delay > 0 ? self.layoutPerformance : nil
-            var measured: CGFloat?
+            var fit: PulledLineFit = .stale
             var usedBridge = false
             if self.bridgeAvailable(in: navigator) {
                 trace?.mark("lineFitStart")
@@ -65,41 +83,42 @@ extension ReadiumReaderCoordinator {
                     in: navigator, href: expectedHref, generation: bridgeGeneration ?? self.readerBridge.generation,
                     timeout: afterRotation ? .seconds(6) : delay > 0 ? .seconds(2) : .milliseconds(250)
                 ) { sample in
-                    sample.message.instance != outgoingInstance
+                    (!afterPreferences || sample.message.hasLayoutChange(since: beforePreferences))
                         && (sample.message.kind != .scrollEnd || !afterRotation)
                         && ReaderMarginInfo.resolvedPitch(
                             lineHeight: sample.message.lineHeight, fontSize: sample.message.fontSize) != nil
                 }
-                if let sample {
-                    measured = self.lineFit(of: sample, in: navigator)
-                    usedBridge = measured != nil
+                if let sample, let extra = self.lineFit(of: sample, in: navigator) {
+                    fit = .measured(extra)
+                    usedBridge = true
                 }
             } else if delay > 0 {
                 try? await Task.sleep(nanoseconds: delay)
             }
             guard !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
-            if measured == nil {
+            if !usedBridge {
                 trace?.mark("lineFitStart")
-                measured = await self.measureLineFit(of: navigator)
+                fit = await self.measureLineFit(of: navigator)
             }
             guard !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
             self.lineFitDelayPending = false
-            if measured != nil { trace?.mark("lineFitValid") }
+            let isMeasured: Bool
+            if case .measured = fit { isMeasured = true } else { isMeasured = false }
+            if isMeasured { trace?.mark("lineFitValid") }
             if usedBridge { trace?.mark("lineFitPush") }
             trace?.mark("lineFitMeasured")
             defer {
-                if measured != nil { trace?.mark("lineFitApplied") }
+                if isMeasured { trace?.mark("lineFitApplied") }
                 if let trace, !self.isPageCovered, self.layoutPerformance === trace {
                     self.layoutPerformance = nil
                     self.probeWebFrame(in: navigator, trace: trace)
                 }
             }
-            guard let extra = measured else {
-                // Unusable: clear the previous fit, but remember nothing. A
-                // chapter too slow to answer says nothing about its fit.
-                if !self.isScriptUnanswered { self.applyLineFit(0, to: navigator) }
+            guard let extra = fit.replacementInset else { return }
+            if !isMeasured {
+                self.applyLineFit(extra, to: navigator)
                 return
             }
             self.rememberLineFit(extra)
@@ -115,19 +134,37 @@ extension ReadiumReaderCoordinator {
         }
     }
 
-    /// The fit the chapter on screen needs, or nil when it cannot be measured.
-    func measureLineFit(of navigator: EPUBNavigatorViewController) async -> CGFloat? {
-        guard let webView = Self.pageWebView(in: navigator.view), let url = webView.url else { return nil }
-        let expected = lastRenderedHref ?? restoreTarget.map { InkAnchorBuilder.normalizeHref($0.href.string) }
+    /// A pull only describes the spread and resource it was sent to.
+    func measureLineFit(of navigator: EPUBNavigatorViewController) async -> PulledLineFit {
+        guard let webView = Self.pageWebView(in: navigator.view), let url = webView.url else { return .stale }
+        let expectedHref = expectedLineFitHref
         let result = await evaluate(Self.lineFitScript, in: navigator)
-        guard boundNavigator === navigator, Self.pageWebView(in: navigator.view) === webView, webView.url == url,
-              case let .success(value) = result, let fields = value as? [Any], fields.count == 4,
+        guard boundNavigator === navigator, Self.pageWebView(in: navigator.view) === webView,
+              webView.url == url, expectedLineFitHref == expectedHref,
+              case let .success(value) = result else { return .stale }
+        return Self.decodePulledLineFit(
+            value, urlPath: url.path, expectedHref: expectedHref,
+            readingOrder: navigator.publication.readingOrder.map(\.href)
+        ) { pitch in
+            lineFit(pitch: pitch, in: navigator)
+        }
+    }
+
+    static func decodePulledLineFit(
+        _ value: Any?, urlPath: String, expectedHref: String?, readingOrder: [String],
+        fitForPitch: (CGFloat) -> CGFloat
+    ) -> PulledLineFit {
+        guard let fields = value as? [Any], fields.count == 4,
               let path = fields[3] as? String,
-              let href = InkDisplayedPage.matchHref(path: path, readingOrderHrefs: navigator.publication.readingOrder.map(\.href)),
-              expected == nil || href == expected,
-              InkDisplayedPage.matchHref(path: url.path, readingOrderHrefs: [href]) != nil,
-              let m = ReaderMarginInfo.decodeLineFitMeasurement(Array(fields.prefix(3))) else { return nil }
-        return lineFit(pitch: m.pitch, in: navigator)
+              let href = InkDisplayedPage.matchHref(path: path, readingOrderHrefs: readingOrder),
+              expectedHref == nil || href == expectedHref,
+              InkDisplayedPage.matchHref(path: urlPath, readingOrderHrefs: readingOrder) == href else {
+            return .stale
+        }
+        guard let metrics = ReaderMarginInfo.decodeLineFitMeasurement(Array(fields.prefix(3))) else {
+            return .unusable
+        }
+        return .measured(fitForPitch(metrics.pitch))
     }
 
     func lineFit(of sample: ReaderBridgeRuntime.Sample, in navigator: EPUBNavigatorViewController) -> CGFloat? {
@@ -233,7 +270,7 @@ extension ReadiumReaderCoordinator {
         defer { lastFitPreferences = preferences }
         guard let last = lastFitPreferences,
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
-        refitLines(delay: 600_000_000)
+        refitLines(delay: 600_000_000, afterPreferences: true)
         measureRenderedPagination(delay: 350_000_000)
         remeasureLinkRects()
     }
@@ -244,7 +281,9 @@ extension ReadiumReaderCoordinator {
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                if self?.layoutPerformance == nil { self?.refitLines(delay: 600_000_000) }
+                if self?.layoutPerformance?.operation != .rotation {
+                    self?.refitLines(delay: 600_000_000)
+                }
                 self?.measureRenderedPagination(delay: 350_000_000)
                 self?.remeasureLinkRects()
             }

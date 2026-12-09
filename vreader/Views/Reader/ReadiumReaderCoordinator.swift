@@ -32,7 +32,7 @@ final class ReadiumReaderCoordinator: NSObject {
     weak var boundNavigator: EPUBNavigatorViewController?
     var readerTapObserver: InputObservableToken?
     let readerBridge = ReaderBridgeRuntime()
-    var webFrameProbeInFlight = false
+    var webFrameProbeID: UUID?
     var linkTapGuard = ReaderLinkTapGuard()
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
@@ -175,6 +175,7 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
+        webFrameProbeID = nil
         self.boundNavigator = navigator
         readerBridge.coordinator = self
         restoreTarget = restoring
@@ -236,6 +237,7 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func detach() {
+        webFrameProbeID = nil
         #if DEBUG
         ReaderRenderRecorder.stop(self)
         #endif

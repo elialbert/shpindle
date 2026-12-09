@@ -9,7 +9,7 @@ struct ReaderBridgeStateTests {
     ) -> [String: Any] {
         [
             "v": 1, "kind": kind, "href": "/book/chapter.xhtml", "iid": instance,
-            "gen": generation, "seq": sequence, "vw": 400, "vh": 600,
+            "gen": generation, "seq": sequence, "m": 1, "vw": 400, "vh": 600,
             "sw": 1200, "scrollX": 400, "lineHeight": NSNull(), "fontSize": 18,
         ]
     }
@@ -62,7 +62,7 @@ struct ReaderBridgeStateTests {
 
     @Test func malformedFieldsAreIgnored() {
         for (key, value) in [
-            ("gen", true), ("seq", 1.5), ("iid", "not a UUID"), ("sw", Double.infinity),
+            ("gen", true), ("seq", 1.5), ("m", -1), ("m", 1.5), ("iid", "not a UUID"), ("sw", Double.infinity),
             ("lineHeight", "normal"), ("href", "/" + String(repeating: "x", count: 8192)),
         ] as [(String, Any)] {
             var invalid = body()
@@ -87,6 +87,42 @@ struct ReaderBridgeStateTests {
         #expect(second.sequence == first.sequence + 1)
         #expect(second.instance == first.instance)
         #expect(state.decide(second) == .accept)
+    }
+
+    @Test func settingsWaitsForMutationAfterGenerationRepost() throws {
+        let context = try makeDocument(seed: 1, randomByte: 44)
+        let before = try flush(context)
+        context.evaluateScript("__vrBridge.setGen(2)")
+        let repost = try flush(context)
+        #expect(repost.generation == 2)
+        #expect(repost.fontSize == before.fontSize)
+        #expect(!repost.hasLayoutChange(since: before))
+
+        context.evaluateScript("fontSize = '22px'; triggerMutation()")
+        let changed = try flush(context)
+        #expect(changed.generation == repost.generation)
+        #expect(changed.fontSize == 22)
+        #expect(changed.hasLayoutChange(since: before))
+    }
+
+    @Test func settingsAcceptsRepostedMutationAndResetsCounterForNewDocument() throws {
+        let context = try makeDocument(seed: 1, randomByte: 55)
+        _ = try flush(context)
+        context.evaluateScript("triggerResize(); triggerResize()")
+        let baseline = try flush(context)
+        context.evaluateScript("triggerMutation()")
+        let earlyMutation = try flush(context)
+        #expect(earlyMutation.generation == 1)
+
+        context.evaluateScript("__vrBridge.setGen(2)")
+        let repost = try flush(context)
+        #expect(repost.generation == 2)
+        #expect(repost.mutationCount == earlyMutation.mutationCount)
+        #expect(repost.hasLayoutChange(since: baseline))
+
+        let replacement = try flush(makeDocument(seed: 2, randomByte: 66))
+        #expect(replacement.mutationCount < baseline.mutationCount)
+        #expect(replacement.hasLayoutChange(since: baseline))
     }
 
     @Test func newDocumentUsesItsSeedAndStartsItsOwnSequence() throws {
@@ -117,13 +153,17 @@ struct ReaderBridgeStateTests {
             querySelector: () => ({}),
             fonts: { ready: { then: callback => callback() } }
         };
-        const getComputedStyle = () => ({ lineHeight: "normal", fontSize: "18px" });
+        let fontSize = "18px";
+        const getComputedStyle = () => ({ lineHeight: "normal", fontSize });
         const requestAnimationFrame = callback => frames.push(callback);
         class ResizeObserver {
             constructor(callback) { this.callback = callback; }
             observe() { window.triggerResize = this.callback; this.callback(); }
         }
-        class MutationObserver { observe() {} }
+        class MutationObserver {
+            constructor(callback) { window.triggerMutation = callback; }
+            observe() {}
+        }
         window.innerWidth = 400;
         window.innerHeight = 600;
         window.webkit = { messageHandlers: { vreaderBridge: { postMessage: message => messages.push(message) } } };

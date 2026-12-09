@@ -9,13 +9,14 @@ struct ReaderBridgeMessage: Sendable {
     let instance: String
     let generation: Int
     let sequence: Int
+    let mutationCount: Int
     let height: Double
     let lineHeight: Double?
     let fontSize: Double?
     let pagination: InkRenderedPageMetrics
 
     init?(body: Any) {
-        guard let fields = body as? [String: Any], fields.count == 12,
+        guard let fields = body as? [String: Any], fields.count == 13,
               Self.number(fields["v"]) == 1,
               let name = fields["kind"] as? String, let kind = Kind(rawValue: name),
               let href = fields["href"] as? String, href.hasPrefix("/"), href.utf8.count <= 8192,
@@ -24,6 +25,8 @@ struct ReaderBridgeMessage: Sendable {
               generation >= 0,
               let rawSequence = Self.number(fields["seq"]), let sequence = Int(exactly: rawSequence),
               sequence > 0,
+              let rawMutation = Self.number(fields["m"]), let mutationCount = Int(exactly: rawMutation),
+              mutationCount >= 0,
               let width = Self.number(fields["vw"]), width >= 1, width <= 100_000,
               let height = Self.number(fields["vh"]), height >= 1, height <= 100_000,
               let scrollWidth = Self.number(fields["sw"]), scrollWidth >= 1, scrollWidth <= 100_000_000,
@@ -36,12 +39,18 @@ struct ReaderBridgeMessage: Sendable {
         self.instance = instance
         self.generation = generation
         self.sequence = sequence
+        self.mutationCount = mutationCount
         self.height = height
         self.lineHeight = lineHeight
         self.fontSize = fontSize
         pagination = InkRenderedPageMetrics(
             pageCount: max(1, Int((scrollWidth / width).rounded())),
             scrollOffsetX: scrollX, viewportWidth: width, scrollWidth: scrollWidth)
+    }
+
+    /// A new document has its own counter. Its initial layout is observed at least once.
+    func hasLayoutChange(since previous: ReaderBridgeMessage?) -> Bool {
+        mutationCount > (previous?.instance == instance ? previous?.mutationCount ?? 0 : 0)
     }
 
     private static func number(_ value: Any?) -> Double? {
@@ -109,7 +118,7 @@ enum ReaderBridge {
         const iid = [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16),
                      hex.slice(16,20), hex.slice(20)].join("-");
         const priority = { reflow: 0, load: 1, scrollend: 2 };
-        let gen = window.__vrGenSeed || 0, seq = 0, pending = null;
+        let gen = window.__vrGenSeed || 0, seq = 0, mutations = 0, pending = null;
         function post(kind) {
             if (pending !== null) {
                 if (priority[kind] > priority[pending]) pending = kind;
@@ -126,7 +135,7 @@ enum ReaderBridge {
                 const fs = style ? parseFloat(style.fontSize) : NaN;
                 if (!(window.innerWidth > 0 && window.innerHeight > 0 && root.scrollWidth > 0)) return;
                 window.webkit.messageHandlers.vreaderBridge.postMessage({
-                    v: 1, kind: event, href: location.pathname, gen, seq: ++seq, iid,
+                    v: 1, kind: event, href: location.pathname, gen, seq: ++seq, iid, m: mutations,
                     vw: window.innerWidth, vh: window.innerHeight, sw: root.scrollWidth,
                     scrollX: Math.abs(window.scrollX || 0),
                     lineHeight: Number.isFinite(lh) ? lh : null,
@@ -139,8 +148,12 @@ enum ReaderBridge {
             gen = next;
             post("reflow");
         } };
-        new ResizeObserver(() => post("reflow")).observe(document.documentElement);
-        new MutationObserver(() => post("reflow")).observe(document.documentElement, { attributes: true });
+        function layoutChanged() {
+            mutations++;
+            post("reflow");
+        }
+        new ResizeObserver(layoutChanged).observe(document.documentElement);
+        new MutationObserver(layoutChanged).observe(document.documentElement, { attributes: true });
         window.addEventListener("resize", () => post("reflow"));
         window.addEventListener("scrollend", () => post("scrollend"), { passive: true });
         (document.fonts?.ready || Promise.resolve()).then(() => post("load"));
