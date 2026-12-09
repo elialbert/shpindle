@@ -1,7 +1,7 @@
 ---
 id: 0068
 title: Settings sheet rows ignore the reader theme (white cards in Dark) + a11y audits
-owner: —
+owner: claude (coordinator t1b)
 depends-on: —
 branch: task/0068-settings-sheet-theme-rows
 ---
