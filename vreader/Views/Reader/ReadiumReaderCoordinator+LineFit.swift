@@ -66,7 +66,6 @@ extension ReadiumReaderCoordinator {
         lineFitDelayPending = delay > 0
         lineFitGeneration += 1
         let generation = lineFitGeneration
-        let extraAtStart = lineFitExtra
         let expectedHref = expectedLineFitHref
         let before = delay > 0 ? visibleLineFitMessage(in: navigator) : nil
         let beforePreferences = afterPreferences ? before : nil
@@ -139,12 +138,7 @@ extension ReadiumReaderCoordinator {
                 return
             }
             self.rememberLineFit(extra)
-            // Exact compare (sub-pixel noise only): a stale nonzero inset when
-            // the new fit is zero would cost a line.
-            // The page height can change under an unchanged fit.
-            guard abs(extra - extraAtStart) > 0.001
-                    || abs(self.bottomInset(for: extra) - navigator.additionalSafeAreaInsets.bottom) > 0.001
-            else { return }
+            guard self.needsLineFitUpdate(extra, in: navigator) else { return }
             self.applyLineFit(extra, to: navigator)
             self.measureRenderedPagination(delay: 150_000_000)
             self.refreshLinkRects(after: .milliseconds(150))
@@ -156,7 +150,9 @@ extension ReadiumReaderCoordinator {
     }
 
     /// A pull only describes the spread and resource it was sent to.
-    func measureLineFit(of navigator: EPUBNavigatorViewController) async -> PulledLineFit {
+    func measureLineFit(
+        of navigator: EPUBNavigatorViewController, expectedHeight: CGFloat? = nil
+    ) async -> PulledLineFit {
         guard let webView = Self.pageWebView(in: navigator.view), let url = webView.url else { return .stale }
         let expectedHref = expectedLineFitHref
         let result = await evaluate(Self.lineFitScript, in: navigator)
@@ -165,7 +161,7 @@ extension ReadiumReaderCoordinator {
               case let .success(value) = result else { return .stale }
         return Self.decodePulledLineFit(
             value, urlPath: url.path, expectedHref: expectedHref,
-            readingOrder: navigator.publication.readingOrder.map(\.href)
+            readingOrder: navigator.publication.readingOrder.map(\.href), expectedHeight: expectedHeight
         ) { pitch in
             lineFit(pitch: pitch, in: navigator)
         }
@@ -173,7 +169,7 @@ extension ReadiumReaderCoordinator {
 
     static func decodePulledLineFit(
         _ value: Any?, urlPath: String, expectedHref: String?, readingOrder: [String],
-        fitForPitch: (CGFloat) -> CGFloat
+        expectedHeight: CGFloat? = nil, fitForPitch: (CGFloat) -> CGFloat
     ) -> PulledLineFit {
         guard let fields = value as? [Any], fields.count == 4,
               let path = fields[3] as? String,
@@ -185,6 +181,7 @@ extension ReadiumReaderCoordinator {
         guard let metrics = ReaderMarginInfo.decodeLineFitMeasurement(Array(fields.prefix(3))) else {
             return .unusable
         }
+        if let expectedHeight, abs(metrics.height - expectedHeight) > 0.5 { return .stale }
         return .measured(fitForPitch(metrics.pitch))
     }
 
@@ -259,7 +256,27 @@ extension ReadiumReaderCoordinator {
         lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(nil))
     }
 
-    private func applyLineFit(_ extra: CGFloat, to navigator: EPUBNavigatorViewController) {
+    func rememberOpenLineFit(_ extra: CGFloat) {
+        let key = ReaderLineFitMemory.key(book: fingerprintKey, signature: typographySignature)
+        guard lineFitDefaults.object(forKey: key) as? Double != Double(extra) else { return }
+        rememberLineFit(extra)
+    }
+
+    /// Refit even when only the inset rounding changes with the viewport.
+    func needsLineFitUpdate(_ extra: CGFloat, in navigator: EPUBNavigatorViewController) -> Bool {
+        Self.needsLineFitUpdate(
+            measured: extra, applied: lineFitExtra, expectedInset: bottomInset(for: extra),
+            appliedInset: navigator.additionalSafeAreaInsets.bottom
+        )
+    }
+
+    nonisolated static func needsLineFitUpdate(
+        measured: CGFloat, applied: CGFloat, expectedInset: CGFloat, appliedInset: CGFloat
+    ) -> Bool {
+        abs(measured - applied) > 0.001 || abs(expectedInset - appliedInset) > 0.001
+    }
+
+    func applyLineFit(_ extra: CGFloat, to navigator: EPUBNavigatorViewController) {
         guard extra != lineFitExtra
                 || bottomInset(for: extra) != navigator.additionalSafeAreaInsets.bottom else { return }
         lineFitGeneration += 1  // drop any measurement taken under the old inset

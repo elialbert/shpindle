@@ -391,7 +391,9 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // the same origin (the self-gating applier alone would honor the stale
         // value). Idempotent + cheap; the `+Transparency` extension owns it.
         syncTransparentState()
-        refitLines()
+        // The open probe owns the fit until it confirms the page or hands
+        // off to the slow restore.
+        if openProbeTask == nil { refitLines() }
         restoreAfterLineFit()
         refreshLinkRects()
         // Bug #340: assert the themed ::selection style into the freshly

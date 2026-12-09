@@ -178,6 +178,15 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     }
 
     func testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore() async throws {
+        try await assertStaleLineFitIsCorrected(scriptHangs: nil)
+    }
+
+    func testStaleLineFitOnFirstPageIsCorrectedWithPullProbes() async throws {
+        // Supplying the script hook disables the debug bridge, as in a release build.
+        try await assertStaleLineFitIsCorrected(scriptHangs: { false })
+    }
+
+    private func assertStaleLineFitIsCorrected(scriptHangs: (() -> Bool)?) async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
         let saved = locator(publication.readingOrder[0], progression: 0)
@@ -192,14 +201,18 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
 
         let start = ReaderOpenTrace.marks.count
         let reader = try await Reader(
-            defaults: defaults, publication: publication, size: size, initialLocation: saved)
+            defaults: defaults, publication: publication, size: size, initialLocation: saved,
+            settle: false, scriptHangs: scriptHangs)
         defer { reader.close() }
+        let page = try await reader.settledPage()
         XCTAssertEqual(reader.seededFit, fit + 23, accuracy: 0.001)
+        XCTAssertEqual(page.height, expected.height)
         XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [
             Frame.Page(index: expected.index, count: expected.count)
         ])
         XCTAssertEqual(defaults.double(forKey: key), fit, accuracy: 0.001)
-        XCTAssertTrue(ReaderOpenTrace.marks.dropFirst(start).contains { $0.name == "fastRefitMatch" })
+        let marks = ReaderOpenTrace.marks.dropFirst(start).map(\.name)
+        XCTAssertTrue(marks.contains("fastRefitMatch"), "open marks: \(marks)")
     }
 
     /// Task 0058: as when Readium replaces the page view a script waits on.
