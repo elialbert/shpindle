@@ -53,9 +53,9 @@ final class ReaderSettingsTypographyTests: XCTestCase {
 
     /// Drags until `element` is in the panel's lazily rendered list. A swipe
     /// flings past the middle sections, so each drag holds before lifting.
-    private func scrollSettings(to element: XCUIElement) {
+    private func scrollSettings(to element: XCUIElement, untilHittable: Bool = false) {
         let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
-        for _ in 0..<10 where !element.exists {
+        for _ in 0..<10 where !element.exists || (untilHittable && !element.isHittable) {
             panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(
                 forDuration: 0.05,
                 thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
@@ -159,6 +159,10 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         XCTAssertEqual(slider.value as? String, automatic)
         XCTAssertFalse(reset.exists)
+
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 5), "A single tap on the track moves the slider")
+        XCTAssertNotEqual(slider.value as? String, automatic)
     }
 
     func testLargestBrightnessHeaderFitsAndResets() throws {
@@ -171,6 +175,12 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         navigateToFirstBookAndOpenSettings()
         app.buttons["Dark theme"].tap()
         let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
+        // A truncated name is narrower than its text but still "exists", so
+        // compare against the width each name needs: "Sepia" is wider than a
+        // fifth of the row at this size.
+        let sepia = app.buttons["Sepia theme"]
+        XCTAssertTrue(sepia.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(sepia.frame.width, panel.frame.width / 5, "Theme names are not squeezed into one row")
         panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(
             forDuration: 0.05,
             thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
@@ -181,7 +191,7 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         let slider = findByLabel("Text brightness adjustment")
         XCTAssertTrue(slider.waitForHittable(timeout: 5))
         let title = app.staticTexts["Text Brightness"]
-        XCTAssertTrue(title.exists)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
         let automatic = try XCTUnwrap(slider.value as? String)
         let reset = app.buttons["Text Brightness: Reset to Automatic"]
         XCTAssertFalse(reset.exists)
@@ -194,8 +204,34 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         XCTAssertGreaterThan(reset.frame.midY, title.frame.maxY)
 
         reset.tap()
-        XCTAssertFalse(reset.exists)
+        XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
         XCTAssertEqual(slider.value as? String, automatic)
+
+        // The opacity row is the one with value text.
+        let custom = app.switches["Custom background"]
+        scrollSettings(to: custom, untilHittable: true)
+        XCTAssertTrue(custom.waitForHittable(timeout: 5))
+        custom.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let opacity = findByLabel("Background opacity")
+        scrollSettings(to: opacity, untilHittable: true)
+        XCTAssertTrue(opacity.waitForHittable(timeout: 5))
+        assertValueTextFits(of: opacity)
+        opacity.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Opacity: Reset"].waitForExistence(timeout: 5))
+        assertValueTextFits(of: opacity)
+    }
+
+    private func assertValueTextFits(of slider: XCUIElement, line: UInt = #line) {
+        guard let value = slider.value as? String else {
+            return XCTFail("The slider exposes its value", line: line)
+        }
+        let text = app.staticTexts[value]
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "Value text \(value) is shown", line: line)
+        let row = slider.frame
+        XCTAssertGreaterThanOrEqual(text.frame.minX - row.minX, 10, line: line)
+        XCTAssertGreaterThanOrEqual(row.maxX - text.frame.maxX, 10, line: line)
+        // One line of digits is wider than it is tall; squeezed text is not.
+        XCTAssertGreaterThan(text.frame.width, text.frame.height, line: line)
     }
 
     private func dragSliderUp(_ slider: XCUIElement, distance: CGFloat) {

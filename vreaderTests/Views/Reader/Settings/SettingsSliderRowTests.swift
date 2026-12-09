@@ -29,6 +29,23 @@ struct SettingsSliderRowTests {
         #expect(SettingsSliderRow.isHorizontalDrag(movement) == horizontal)
     }
 
+    @Test(arguments: [
+        (0.10, CGPoint(x: 100, y: 24), true),
+        (0.35, CGPoint(x: 130, y: 24), true),
+        (0.36, CGPoint(x: 100, y: 24), false),
+        (0.10, CGPoint(x: 145, y: 24), false),
+    ])
+    func secondTapMustBeSoonAndNear(_ delay: TimeInterval, _ location: CGPoint, _ pairs: Bool) {
+        let first = SettingsSliderRow.TrackTap(time: 0, location: CGPoint(x: 100, y: 24))
+        let second = SettingsSliderRow.TrackTap(time: delay, location: location)
+        #expect(SettingsSliderRow.isSecondTap(second, after: first) == pairs)
+    }
+
+    @Test func firstTapIsNotADoubleTap() {
+        let tap = SettingsSliderRow.TrackTap(time: 10, location: .zero)
+        #expect(!SettingsSliderRow.isSecondTap(tap, after: nil))
+    }
+
     // MARK: - progress(for:)
 
     /// `progress` maps a value in range onto a 0...1 track fraction.

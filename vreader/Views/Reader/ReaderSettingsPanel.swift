@@ -279,9 +279,19 @@ struct ReaderSettingsPanel: View {
     @ViewBuilder
     private var themeSection: some View {
         Section {
-            HStack(spacing: 10) {
-                ForEach(Self.themePickerThemes, id: \.self) { theme in
-                    themeSwatch(theme)
+            // One row while every name fits; two columns at the largest
+            // text sizes, where a fifth of the row cuts names to "P…".
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(Self.themePickerThemes, id: \.self) { theme in
+                        themeSwatch(theme)
+                    }
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 2), spacing: 16) {
+                    ForEach(Self.themePickerThemes, id: \.self) { theme in
+                        themeSwatch(theme, maxTileWidth: 72)
+                    }
                 }
             }
             .padding(.vertical, 8)
@@ -346,7 +356,7 @@ struct ReaderSettingsPanel: View {
     /// sheet's `sub` token — consistent across all swatches regardless
     /// of which theme each depicts.
     @ViewBuilder
-    private func themeSwatch(_ theme: ReaderThemeV2) -> some View {
+    private func themeSwatch(_ theme: ReaderThemeV2, maxTileWidth: CGFloat? = nil) -> some View {
         let isSelected = store.theme == theme
         Button {
             if bookFormat == .epub, !isSelected {
@@ -371,11 +381,15 @@ struct ReaderSettingsPanel: View {
                                 )
                         }
                     }
+                    .frame(maxWidth: maxTileWidth)
 
                 Text(Self.themeDisplayName(theme))
                     .font(.caption2)
                     .fontWeight(isSelected ? .semibold : .regular)
                     .foregroundStyle(Color(sheetTheme.subColor))
+                    // Full width is what `ViewThatFits` measures above.
+                    .fixedSize()
+                    .accessibilityIdentifier("themeName-\(theme.rawValue)")
             }
         }
         .buttonStyle(.plain)
