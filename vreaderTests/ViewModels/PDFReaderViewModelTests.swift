@@ -468,3 +468,90 @@ struct PDFReaderViewModelLocatorTests {
         #expect(locator.totalProgression == nil)
     }
 }
+
+// MARK: - Open Position Settling (task 0082)
+
+/// The page is shown before its saved position may have loaded. Until the
+/// position lands, or the reader moves, the opening page is a placeholder.
+@Suite("PDFReaderViewModel - Open position settling")
+@MainActor
+struct PDFReaderViewModelOpenSettlingTests {
+
+    private func seedPage(_ page: Int, in store: MockPositionStore) async {
+        guard let locator = LocatorFactory.pdf(
+            fingerprint: pdfFingerprint, page: page, totalProgression: 0.5
+        ) else {
+            Issue.record("Failed to create test locator")
+            return
+        }
+        await store.seed(bookFingerprintKey: pdfFingerprint.canonicalKey, locator: locator)
+    }
+
+    @Test("closing before the saved position lands keeps the saved position")
+    func closeBeforeRestoreKeepsSavedPosition() async {
+        let (vm, store) = makeViewModel()
+        await seedPage(5, in: store)
+        vm.documentDidLoad(totalPages: 10)
+        vm.pageDidChange(to: 0) // PDFKit reporting the opening page
+
+        await vm.close()
+
+        #expect(await store.saveCallCount == 0)
+        let saved = await store.position(forKey: pdfFingerprint.canonicalKey)
+        #expect(saved?.page == 5)
+    }
+
+    @Test("backgrounding before the saved position lands keeps the saved position")
+    func backgroundBeforeRestoreKeepsSavedPosition() async throws {
+        let (vm, store) = makeViewModel(positionSaveDebounceNs: 10_000_000)
+        await seedPage(5, in: store)
+        vm.documentDidLoad(totalPages: 10)
+        vm.pageDidChange(to: 0)
+
+        await vm.onBackground()
+        try await Task.sleep(for: .milliseconds(50))
+
+        let saved = await store.position(forKey: pdfFingerprint.canonicalKey)
+        #expect(saved?.page == 5)
+    }
+
+    @Test("a page the reader moved to before the restore is saved on close")
+    func readerMoveBeforeRestoreIsSaved() async {
+        let (vm, store) = makeViewModel()
+        await seedPage(5, in: store)
+        vm.documentDidLoad(totalPages: 10)
+        vm.pageDidChange(to: 2)
+
+        await vm.close()
+
+        let saved = await store.position(forKey: pdfFingerprint.canonicalKey)
+        #expect(saved?.page == 2)
+    }
+
+    @Test("a restore landing after the reader moved does not move them back")
+    func lateRestoreDoesNotJump() async {
+        let (vm, store) = makeViewModel()
+        await seedPage(5, in: store)
+        vm.documentDidLoad(totalPages: 10)
+        vm.pageDidChange(to: 2)
+
+        let restored = await vm.restorePosition()
+
+        #expect(restored == nil)
+        #expect(vm.currentPageIndex == 2)
+    }
+
+    @Test("once restored, closing saves the restored page")
+    func closeAfterRestoreSaves() async {
+        let (vm, store) = makeViewModel()
+        await seedPage(5, in: store)
+        vm.documentDidLoad(totalPages: 10)
+        _ = await vm.restorePosition()
+
+        await vm.close()
+
+        #expect(await store.saveCallCount == 1)
+        let saved = await store.position(forKey: pdfFingerprint.canonicalKey)
+        #expect(saved?.page == 5)
+    }
+}

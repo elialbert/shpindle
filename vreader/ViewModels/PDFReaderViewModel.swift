@@ -40,6 +40,11 @@ final class PDFReaderViewModel {
     /// Error message from the last failed operation.
     private(set) var errorMessage: String?
 
+    /// Whether the page on screen is the reader's own: the saved position has
+    /// been restored (or found absent), or the reader moved off the opening
+    /// page first. Until then the opening page is a placeholder and must not
+    /// be saved over the real position.
+    private(set) var isOpenPositionSettled = false
 
     // MARK: - Computed State
 
@@ -130,20 +135,18 @@ final class PDFReaderViewModel {
     }
 
     /// Restores saved position. Returns the page index to navigate to, or nil.
+    /// Returns nil when the reader already moved to another page while the
+    /// position was loading: the late saved page must not pull them back.
     func restorePosition() async -> Int? {
-        do {
-            let savedLocator = try await positionStore.loadPosition(
-                bookFingerprintKey: bookFingerprintKey
-            )
-            if let savedLocator, let savedPage = savedLocator.page {
-                let clamped = clampPage(savedPage)
-                currentPageIndex = clamped
-                return clamped
-            }
-        } catch {
-            // Position restore failed — start from page 0
-        }
-        return nil
+        let savedLocator = try? await positionStore.loadPosition(
+            bookFingerprintKey: bookFingerprintKey
+        )
+        // A failed or empty load leaves the opening page 0 as the position.
+        defer { isOpenPositionSettled = true }
+        guard !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
+        let clamped = clampPage(savedPage)
+        currentPageIndex = clamped
+        return clamped
     }
 
     /// Updates the lastOpenedAt timestamp for this book.
@@ -152,15 +155,15 @@ final class PDFReaderViewModel {
     }
 
     /// Closes the reader and flushes its position.
-    func close(savePosition: Bool = true) async {
-        let locator = isDocumentLoaded && savePosition ? makeCurrentLocator() : nil
+    func close() async {
+        let locator = isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil
         await lifecycle.close(locator: locator)
     }
 
     /// Called when the app moves to background while reader is open.
     /// Awaits the position save to guarantee it completes before iOS suspends.
-    func onBackground(savePosition: Bool = true) async {
-        let locator = isDocumentLoaded && savePosition ? makeCurrentLocator() : nil
+    func onBackground() async {
+        let locator = isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil
         await lifecycle.onBackground(locator: locator)
     }
 
@@ -170,6 +173,11 @@ final class PDFReaderViewModel {
     func pageDidChange(to pageIndex: Int) {
         guard isDocumentLoaded, totalPages > 0 else { return }
         let clamped = clampPage(pageIndex)
+        if !isOpenPositionSettled {
+            // PDFKit re-reporting the opening page is not the reader moving.
+            guard clamped != currentPageIndex else { return }
+            isOpenPositionSettled = true
+        }
         currentPageIndex = clamped
         lifecycle.schedulePositionSave(locator: makeCurrentLocator())
     }

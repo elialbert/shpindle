@@ -61,6 +61,7 @@ struct PDFReaderContainerView: View {
     @State var savedHighlightRecords: [HighlightRecord]?
     /// True once the open restore has started, so a re-run of the open task doesn't repeat it.
     @State var isRestoringOnOpen = false
+    @State var openRevealDeadlineTask: Task<Void, Never>?
     /// Pending highlight to create as a visible annotation after persist.
     @State var pendingHighlightPayload: PDFHighlightNotificationPayload?
     /// Incremented each time a new highlight is persisted, triggers updateUIView.
@@ -159,7 +160,7 @@ struct PDFReaderContainerView: View {
         .onDisappear {
             let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
             Task {
-                await viewModel.close(savePosition: savedHighlightRecords != nil)
+                await viewModel.close()
                 if bgTaskID != .invalid {
                     UIApplication.shared.endBackgroundTask(bgTaskID)
                 }
@@ -170,7 +171,7 @@ struct PDFReaderContainerView: View {
             case .background, .inactive:
                 let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
                 Task {
-                    await viewModel.onBackground(savePosition: savedHighlightRecords != nil)
+                    await viewModel.onBackground()
                     if bgTaskID != .invalid {
                         UIApplication.shared.endBackgroundTask(bgTaskID)
                     }
@@ -303,35 +304,43 @@ struct PDFReaderContainerView: View {
             )
         }
         // Unstructured tasks: a cancelled `.task` must not leave the page covered.
-        Task {
+        openRevealDeadlineTask = Task {
             try? await Task.sleep(for: Self.openRevealDeadline)
+            guard !Task.isCancelled else { return }
             revealOpenedPDF(page: nil, records: [])
         }
         Task {
+            // Nil if the reader turned the page while this was loading.
             async let savedPage = viewModel.restorePosition()
             let records = await (try? persistence?.fetchHighlights(
                 forBookWithKey: viewModel.bookFingerprintKey
             )) ?? []
+            openRevealDeadlineTask?.cancel()
+            openRevealDeadlineTask = nil
             revealOpenedPDF(page: await savedPage, records: records)
+            isRestoringOnOpen = false
             await viewModel.updateLastOpened()
         }
     }
 
     /// Shows the page at its restored position with its highlights. If the
-    /// deadline already showed it, applies what arrived late instead.
+    /// deadline already showed it, adds the highlights that arrived late.
     private func revealOpenedPDF(page: Int?, records: [HighlightRecord]) {
         pageNavigator.totalPages = viewModel.totalPages
         if let page {
             restoredPage = page
             pageNavigator.syncCurrentPage(page)
         }
-        guard savedHighlightRecords == nil else {
-            for record in records where highlightRenderer.annotationMap[record.highlightId] == nil {
-                highlightRenderer.apply(record: record)
-            }
+        guard let shown = savedHighlightRecords else {
+            savedHighlightRecords = records
             return
         }
-        savedHighlightRecords = records
+        let shownIDs = Set(shown.map(\.highlightId))
+        let late = records.filter {
+            !shownIDs.contains($0.highlightId) && highlightRenderer.annotationMap[$0.highlightId] == nil
+        }
+        late.forEach(highlightRenderer.apply(record:))
+        savedHighlightRecords = shown + late
     }
 
     /// A tap-zone page turn. Restores and jumps set the page directly.
