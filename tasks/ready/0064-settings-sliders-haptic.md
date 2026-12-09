@@ -76,6 +76,17 @@ Existing users' saved offsets keep working (no migration needed; the curve
 just shifts). Update the existing colour tests; add one for the unchanged
 minimum. "Reset to Automatic" keeps meaning offset 0.
 
+## 5. Display sheet expands upward
+
+Eli (2026-12-09): "if i pull up on the display menu, it should be able to
+expand up so i can see more". The reader settings sheet
+(`ReaderContainerView` `.sheet(isPresented: $showSettings)`, ~line 381) is
+pinned to `.presentationDetents([.medium])`. Make it `[.medium, .large]`, and
+use `.presentationContentInteraction(.resizes)` so pulling up on the content
+grows the sheet to large before the list scrolls. Check it still opens at
+medium, keeps the drag indicator, and works with the item-3 slider gestures
+(a vertical drag starting on a slider resizes/scrolls, never moves the value).
+
 ## Out of scope
 Page-turn latency / chapter-boundary guard (separate task). No phone installs
 or TestFlight from the worker.
