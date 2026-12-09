@@ -1,7 +1,7 @@
 ---
 id: 0088
 title: Look Up sheet dismisses itself the first time
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0088)
 depends-on: none
 branch: task/0088-lookup-dismiss
 ---
