@@ -55,6 +55,20 @@ vertical scroll that starts on a slider moves the slider. Fix so that:
 Unit-test the direction decision as a pure function. A UI test that a vertical
 swipe starting on a slider leaves the value unchanged is welcome if reliable.
 
+## 4. Default night text brightness ~15% brighter
+
+Eli (2026-12-09): "the brightness control. i like that it can go so dim but
+make the default slightly 15% brighter". This is the dark/OLED **Text
+Brightness** section (`ReaderSettingsPanel.textBrightnessSection`,
+`ReaderThemeV2.epubTextColor`): the automatic curve runs 80→180 grey with
+offset ±40. Make the automatic (offset 0) shade ~15% brighter at every
+screen brightness (e.g. endpoints 80→92, 180→207), and **keep the dimmest
+reachable value unchanged** (offset −1 at minimum screen brightness must still
+give 40), e.g. by making the negative offset scale larger than the positive.
+Existing users' saved offsets keep working (no migration needed; the curve
+just shifts). Update the existing colour tests; add one for the unchanged
+minimum. "Reset to Automatic" keeps meaning offset 0.
+
 ## Out of scope
 Page-turn latency / chapter-boundary guard (separate task). No phone installs
 or TestFlight from the worker.
