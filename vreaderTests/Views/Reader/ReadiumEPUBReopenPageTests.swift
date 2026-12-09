@@ -149,6 +149,48 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         }
     }
 
+    /// Task 0083: Readium applies a font size as CSS only, which keeps the
+    /// column the web view was on: the same page number, an earlier place in
+    /// the text. The reader must stay at the place it was reading.
+    func testFontSizeChangeKeepsThePlaceNotThePageNumber() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size,
+            initialLocation: nil)
+        defer { reader.close() }
+        await reader.turnForward(20)
+        let before = try await reader.settledPage()
+        let place = try XCTUnwrap(reader.locators.last?.locations.progression)
+        XCTAssertGreaterThan(place, 0.1)
+
+        // The reader opens at a calibrated 20 pt.
+        for fontSize: CGFloat in [28, 20] {
+            let mark = reader.locators.count
+            let frameMark = reader.frames.count
+            reader.changeFontSize(fontSize)
+            let after = try await reader.settledPage()
+            let expected = Int(place * Double(after.count) + 0.002)
+            XCTAssertLessThanOrEqual(
+                abs(after.index - expected), 1,
+                "font \(fontSize): page \(after.index + 1)/\(after.count), place \(place)")
+            if fontSize == 20 { XCTAssertEqual(after.count, before.count) } else {
+                XCTAssertGreaterThan(after.count, before.count, "font \(fontSize) never applied")
+            }
+            // Nothing earlier in the text may be saved on the way.
+            for saved in reader.locators.dropFirst(mark) {
+                let progression = try XCTUnwrap(saved.locations.progression)
+                XCTAssertGreaterThanOrEqual(
+                    progression, place - 1.5 / Double(after.count), "font \(fontSize): saved \(progression)")
+            }
+            // Every page put on screen meanwhile is at the place.
+            for shown in reader.frames.dropFirst(frameMark).compactMap(\.shown) where shown.count == after.count {
+                XCTAssertLessThanOrEqual(
+                    abs(shown.index - expected), 1, "font \(fontSize): showed \(shown.index + 1)/\(shown.count)")
+            }
+        }
+    }
+
     func testWrongRememberedLineFitStillShowsOnlyTheSavedPage() async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
@@ -561,6 +603,16 @@ private final class Reader {
     func restartCover(fallback: UInt64) {
         coordinator.revealFallbackDelay = fallback
         coordinator.coverPageUntilRestored(navigator)
+    }
+
+    /// A font size picked in the Display sheet, applied as the representable does.
+    func changeFontSize(_ fontSize: CGFloat) {
+        var typography = TypographySettings()
+        typography.fontSize = fontSize
+        let preferences = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: typography, calibratedFontSizePt: fontSize)
+        navigator.submitPreferences(preferences)
+        coordinator.preferencesChanged(preferences)
     }
 
     func resize(to size: CGSize) {
