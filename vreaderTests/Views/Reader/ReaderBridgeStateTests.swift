@@ -97,6 +97,7 @@ struct ReaderBridgeStateTests {
         #expect(repost.generation == 2)
         #expect(repost.fontSize == before.fontSize)
         #expect(!repost.hasLayoutChange(since: before))
+        #expect(!repost.hasLayoutChange(since: nil))
 
         context.evaluateScript("fontSize = '22px'; triggerMutation()")
         let changed = try flush(context)

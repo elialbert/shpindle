@@ -77,7 +77,8 @@ extension ReadiumReaderCoordinator {
             let trace = delay > 0 ? self.layoutPerformance : nil
             var fit: PulledLineFit = .stale
             var usedBridge = false
-            if self.bridgeAvailable(in: navigator) {
+            // A settings change without a baseline uses the delayed pull.
+            if self.bridgeAvailable(in: navigator), !afterPreferences || beforePreferences != nil {
                 trace?.mark("lineFitStart")
                 let sample = await self.nextBridgeSample(
                     in: navigator, href: expectedHref, generation: bridgeGeneration ?? self.readerBridge.generation,

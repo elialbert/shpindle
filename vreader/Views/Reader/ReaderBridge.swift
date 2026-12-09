@@ -50,7 +50,8 @@ struct ReaderBridgeMessage: Sendable {
 
     /// A new document has its own counter. Its initial layout is observed at least once.
     func hasLayoutChange(since previous: ReaderBridgeMessage?) -> Bool {
-        mutationCount > (previous?.instance == instance ? previous?.mutationCount ?? 0 : 0)
+        guard let previous else { return false }
+        return mutationCount > (previous.instance == instance ? previous.mutationCount : 0)
     }
 
     private static func number(_ value: Any?) -> Double? {
