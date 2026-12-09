@@ -1,7 +1,7 @@
 ---
 id: 0083
 title: Position loss on restore, rotation and font-size change
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0083)
 depends-on: none
 branch: task/0083-position-loss
 ---
