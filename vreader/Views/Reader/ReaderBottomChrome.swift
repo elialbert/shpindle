@@ -60,6 +60,12 @@ struct ReaderBottomChrome: View {
 
     var linkHistoryControls: ReaderLinkHistoryControls? = nil
 
+    /// Task 0078: when true the leading page label opens Go to page.
+    var goToPageEnabled: Bool = false
+    /// Task 0078: VoiceOver value for the scrubber ("Page X of Y") for readers
+    /// without a `seekPreview`.
+    var scrubberValueLabel: ((Double) -> String)? = nil
+
     /// Task 0023 (finding #9): whether the active reader engine supports ink drawing.
     /// Only the Readium EPUB engine passes `true`; all other engines omit the Draw button.
     var supportsInkDrawing: Bool = false
@@ -100,14 +106,11 @@ struct ReaderBottomChrome: View {
                 progress: $progress,
                 onSeek: onSeek,
                 discreteSteps: discreteSteps,
-                seekPreview: seekPreview
+                seekPreview: seekPreview,
+                valueLabel: scrubberValueLabel
             )
             HStack {
-                Text(leadingLabel)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
-                    .accessibilityIdentifier("readerProgressLabel")
+                leadingText
                 Spacer(minLength: 8)
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
@@ -141,6 +144,34 @@ struct ReaderBottomChrome: View {
             // different book (host swap under the same container) — re-resolve
             // the persisted choice when the book identity changes.
             .onChange(of: bookFingerprintKey) { resolvePersistedReadout() }
+        }
+    }
+
+    @ViewBuilder
+    private var leadingText: some View {
+        let label = Text(leadingLabel)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        if goToPageEnabled {
+            Button {
+                NotificationCenter.default.post(name: .readerOpenGoToPage, object: nil)
+            } label: {
+                label
+                    // Bigger hit area without changing layout height: pad,
+                    // set the tap shape, then cancel the padding (a layout
+                    // shift would make the chrome jump when the page map arrives).
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
+            .accessibilityHint("Opens Go to page")
+            .accessibilityIdentifier("readerProgressLabel")
+        } else {
+            label
+                .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
+                .accessibilityIdentifier("readerProgressLabel")
         }
     }
 

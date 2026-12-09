@@ -94,7 +94,14 @@ extension PDFReaderContainerView {
             // design's "N pages left in book" label.
             trailingLabel: pdfPagesLeftReadout,
             bookFingerprintKey: viewModel.bookFingerprintKey,
-            perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL
+            perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
+            goToPageEnabled: viewModel.totalPages > 0,
+            scrubberValueLabel: { fraction in
+                PDFProgressHelper.pageLabel(
+                    currentPageIndex: PDFProgressHelper.pageForSeekValue(
+                        seekValue: fraction, totalPages: viewModel.totalPages),
+                    totalPages: viewModel.totalPages)
+            }
         )
     }
 

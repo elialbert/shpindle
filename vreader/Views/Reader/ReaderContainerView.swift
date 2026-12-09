@@ -66,6 +66,8 @@ struct ReaderContainerView: View {
     /// More-menu router in `+Sheets.swift` can write it.
     @State var annotationsRoute: AnnotationsSheetRoute?
     @State var showSearch = false
+    /// Task 0078: the open book's page map, published by the format host.
+    @State var pageMap: ReaderPageMap?
     /// Feature #60 WI-6c: whether the reader More-menu popover is
     /// presented. The `⋯` button in `ReaderTopChrome` toggles it; the
     /// popover floats in the chrome overlay anchored to that button.
@@ -206,6 +208,7 @@ struct ReaderContainerView: View {
         // settings. Bundled
         // into one modifier so `body` stays inside the type-checker's
         // complexity budget.
+        .modifier(GoToPageObservers(pageMap: $pageMap, theme: settingsStore.theme))
         .readerToolbarActionObservers(
             onContents: {
                 // Feature #62: Contents opens `TOCSheet`; Notes opens

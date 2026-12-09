@@ -52,6 +52,11 @@ struct TOCSheet: View {
     let onNavigate: (Locator) -> Void
     let onNavigateContents: (Locator) -> Void
     let onDismiss: () -> Void
+    /// Task 0078: the book's page map and the jump it feeds. nil map (or an
+    /// empty one) hides the "Go to page…" row.
+    var pageMap: ReaderPageMap? = nil
+    var onGoToFraction: (Double) -> Void = { _ in }
+    @State var showGoToPage = false
 
     // `@State` kept `internal` (not `private`) so `TOCSheet+Support.swift`
     // — the helpers / badge counts / DEBUG hooks extension — can read it.
@@ -81,6 +86,8 @@ struct TOCSheet: View {
         spineHrefs: [String] = [],
         theme: ReaderThemeV2,
         initialTab: TOCSheetTab = .contents,
+        pageMap: ReaderPageMap? = nil,
+        onGoToFraction: @escaping (Double) -> Void = { _ in },
         onNavigate: @escaping (Locator) -> Void,
         onNavigateContents: ((Locator) -> Void)? = nil,
         onOpenSearch: @escaping () -> Void,
@@ -98,6 +105,8 @@ struct TOCSheet: View {
         self.onNavigateContents = onNavigateContents ?? onNavigate
         self.onOpenSearch = onOpenSearch
         self.onDismiss = onDismiss
+        self.pageMap = pageMap
+        self.onGoToFraction = onGoToFraction
         self._selectedTab = State(initialValue: initialTab)
     }
 
@@ -110,6 +119,8 @@ struct TOCSheet: View {
                     .padding(.horizontal, 18)
                     .padding(.top, 8)
 
+                goToPageRow
+
                 // Feature #94 Gate-2 H2 — the scroll is split BY TAB so the
                 // Contents filter field can be PINNED (placed outside the
                 // contents list's own scroll) while the Bookmarks tab keeps
@@ -119,6 +130,19 @@ struct TOCSheet: View {
                 case .contents:  contentsBody
                 case .bookmarks: ScrollView { bookmarksBody }
                 }
+            }
+        }
+        .sheet(isPresented: $showGoToPage) {
+            if let pageMap {
+                GoToPageSheet(
+                    theme: theme, pageMap: pageMap,
+                    onJump: { fraction in
+                        onGoToFraction(fraction)
+                        onDismiss()
+                    },
+                    onClose: { showGoToPage = false }
+                )
+                .presentationDetents([.height(280)])
             }
         }
         .task {
@@ -136,6 +160,33 @@ struct TOCSheet: View {
         // the sheet. Mirrors `HighlightsSheet`'s root identifier.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tocSheet")
+    }
+
+    // MARK: - Go to page (task 0078)
+
+    @ViewBuilder
+    private var goToPageRow: some View {
+        if let pageMap, pageMap.count > 0 {
+            Button { showGoToPage = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "number")
+                    Text("Go to page\u{2026}")
+                    Spacer()
+                    Text(pageMap.rangeHint)
+                        .foregroundStyle(Color(theme.subColor))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color(theme.subColor))
+                }
+                .font(.system(size: 14))
+                .foregroundStyle(Color(theme.inkColor))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tocGoToPageButton")
+        }
     }
 
     // MARK: - Segmented control

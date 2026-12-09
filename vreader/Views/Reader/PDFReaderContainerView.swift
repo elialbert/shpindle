@@ -241,6 +241,16 @@ struct PDFReaderContainerView: View {
                 searchHighlightText = textQuote
             }
         }
+        .onChange(of: viewModel.totalPages, initial: true) { _, total in
+            NotificationCenter.default.post(
+                name: .readerPageMapDidChange, object: ReaderPageMap.pdf(totalPages: total))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
+            guard viewModel.isDocumentLoaded, let fraction = note.object as? Double else { return }
+            let page = PDFProgressHelper.pageForSeekValue(seekValue: fraction, totalPages: viewModel.totalPages)
+            restoredPage = page
+            viewModel.pageDidChange(to: page)
+        }
         .onChange(of: viewModel.currentPageIndex) { _, newPage in
             readingProgress = PDFProgressHelper.progressForPage(
                 currentPageIndex: newPage,
