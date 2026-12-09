@@ -161,6 +161,43 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         XCTAssertFalse(reset.exists)
     }
 
+    func testLargestBrightnessHeaderFitsAndResets() throws {
+        app.terminate()
+        // The presented sheet gets its Dynamic Type trait from UIKit.
+        app = launchApp(
+            seed: .epubFixture, resetPreferences: true,
+            extraLaunchArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        )
+        navigateToFirstBookAndOpenSettings()
+        app.buttons["Dark theme"].tap()
+        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
+        panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(
+            forDuration: 0.05,
+            thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
+            withVelocity: .slow, thenHoldForDuration: 0.2
+        )
+        XCTAssertGreaterThan(panel.frame.height, app.frame.height * 0.8)
+
+        let slider = findByLabel("Text brightness adjustment")
+        XCTAssertTrue(slider.waitForHittable(timeout: 5))
+        let title = app.staticTexts["Text Brightness"]
+        XCTAssertTrue(title.exists)
+        let automatic = try XCTUnwrap(slider.value as? String)
+        let reset = app.buttons["Text Brightness: Reset to Automatic"]
+        XCTAssertFalse(reset.exists)
+
+        dragSliderRight(slider)
+        XCTAssertTrue(reset.waitForHittable(timeout: 5))
+        XCTAssertNotEqual(slider.value as? String, automatic)
+        XCTAssertGreaterThanOrEqual(title.frame.minX - slider.frame.minX, 10)
+        XCTAssertGreaterThanOrEqual(slider.frame.maxX - reset.frame.maxX, 10)
+        XCTAssertGreaterThan(reset.frame.midY, title.frame.maxY)
+
+        reset.tap()
+        XCTAssertFalse(reset.exists)
+        XCTAssertEqual(slider.value as? String, automatic)
+    }
+
     private func dragSliderUp(_ slider: XCUIElement, distance: CGFloat) {
         // Start well away from the automatic midpoint so a stolen touch
         // would produce a visible value change even without X translation.
