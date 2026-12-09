@@ -7,6 +7,33 @@ import Foundation
         ReaderSettingsStore(defaults: UserDefaults(suiteName: "RMI-\(UUID().uuidString)")!)
     }
 
+    @Test func stalePullPreservesExistingInset() {
+        let result = ReadiumReaderCoordinator.decodePulledLineFit(
+            [21, 18, 600, "/book/a.xhtml"], urlPath: "/book/a.xhtml",
+            expectedHref: "b.xhtml", readingOrder: ["a.xhtml", "b.xhtml"]
+        ) { _ in 7 }
+        #expect(result == .stale)
+        #expect(result.replacementInset == nil)
+    }
+
+    @Test func replacedWebResourcePreservesExistingInset() {
+        let result = ReadiumReaderCoordinator.decodePulledLineFit(
+            [21, 18, 600, "/book/a.xhtml"], urlPath: "/book/b.xhtml",
+            expectedHref: "a.xhtml", readingOrder: ["a.xhtml", "b.xhtml"]
+        ) { _ in 7 }
+        #expect(result == .stale)
+        #expect(result.replacementInset == nil)
+    }
+
+    @Test func unusableMetricsFromCurrentResourceClearInset() {
+        let result = ReadiumReaderCoordinator.decodePulledLineFit(
+            [NSNull(), NSNull(), 600, "/book/a.xhtml"], urlPath: "/book/a.xhtml",
+            expectedHref: "a.xhtml", readingOrder: ["a.xhtml"]
+        ) { _ in 7 }
+        #expect(result == .unusable)
+        #expect(result.replacementInset == 0)
+    }
+
     @Test func bothItemsDefaultOn() {
         let s = makeStore()
         #expect(s.showMarginPercent)

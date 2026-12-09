@@ -1,7 +1,7 @@
 ---
 id: 0066
 title: Swift-to-web-view bridge - research a push bridge on a Readium fork, then build it if it pays off
-owner: unassigned
+owner: claude (Phase 1 spike; outcome PARTIAL → Phase 2a is task 0069)
 depends-on: 0058 (instant book open, PR #62) and 0060 (tap and drag correctness, PR #63) should merge first; both touch the same probes
 branch:
 ---

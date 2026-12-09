@@ -31,6 +31,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// dispatch `goForward` / `goBackward` / `go(to:)` to the live navigator.
     weak var boundNavigator: EPUBNavigatorViewController?
     var readerTapObserver: InputObservableToken?
+    let readerBridge = ReaderBridgeRuntime()
+    var webFrameProbeID: UUID?
     var linkTapGuard = ReaderLinkTapGuard()
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
@@ -173,8 +175,11 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
+        webFrameProbeID = nil
         self.boundNavigator = navigator
+        readerBridge.coordinator = self
         restoreTarget = restoring
+        if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
         seedLineFit(on: navigator)
         if restoring != nil { coverPageUntilRestored(navigator) }
@@ -232,6 +237,7 @@ final class ReadiumReaderCoordinator: NSObject {
     }
 
     func detach() {
+        webFrameProbeID = nil
         #if DEBUG
         ReaderRenderRecorder.stop(self)
         #endif
@@ -278,6 +284,7 @@ final class ReadiumReaderCoordinator: NSObject {
         pageTurns = nil
         boundNavigator?.delegate = nil
         boundNavigator = nil
+        readerBridge.reset()
         onLocationChange = nil
         // WI-8 (new-highlight): drop the selection sink so a late
         // `shouldShowMenuForSelection` after teardown can't surface a popover.

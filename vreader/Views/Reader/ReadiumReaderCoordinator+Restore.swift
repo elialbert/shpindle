@@ -91,7 +91,7 @@ extension ReadiumReaderCoordinator {
         restoreTask?.cancel()
         restoreTask = nil
         coverPageUntilRestored(navigator)
-        refitLines(delay: 600_000_000)
+        refitLines(delay: 600_000_000, afterRotation: true)
         restoreAfterLineFit()
     }
 
@@ -110,13 +110,15 @@ extension ReadiumReaderCoordinator {
                 await self.lineFitTask?.value
             }
             ReaderOpenTrace.mark("lineFit")
-            if let navigator { await self?.waitForStableLayout(of: navigator) }
+            if let navigator { await self?.waitForStableLayout(of: navigator, target: target) }
+            guard !Task.isCancelled else { return }
             ReaderOpenTrace.mark("stable")
             self?.layoutPerformance?.mark("stable")
             if navigator?.publication.metadata.layout == .fixed {
                 await self?.restoreFixedLayout(to: target)
                 return
             }
+            if let navigator, await self?.restoreFromBridge(target, in: navigator) == true { return }
             // Several matches on one page in a row: while loading a chapter,
             // Readium scrolls it once more after it first appears.
             var page: Int?
@@ -149,6 +151,28 @@ extension ReadiumReaderCoordinator {
         }
     }
 
+    private func restoreFromBridge(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async -> Bool {
+        guard !Task.isCancelled, bridgeAvailable(in: navigator),
+              let progression = bridgeProgression(for: target, in: navigator) else { return false }
+        let href = InkAnchorBuilder.normalizeHref(target.href.string)
+        // A successful move can be a no-op; the previous settle event remains
+        // usable if a fresh sample confirms the pagination did not change.
+        guard await goForRestore(to: target, in: navigator), !Task.isCancelled,
+              let generation = bumpBridgeGeneration(),
+              let sample = await nextBridgeSample(
+                in: navigator, href: href, generation: generation, timeout: .milliseconds(650), settled: true,
+                matching: { ReadiumRestoreCheck.isReached(
+                    href: href, progression: progression, on: $0.page, viewWidth: $0.page.metrics.viewportWidth)
+                }),
+              restoreTarget == target else { return false }
+        ReaderOpenTrace.mark("matched")
+        layoutPerformance?.mark("matched")
+        endRestore(reached: target, measuredPage: sample.page)
+        return true
+    }
+
     private func restoreFixedLayout(to target: ReadiumShared.Locator) async {
         // Readium refuses while it is still loading or moving.
         for _ in 0..<300 {
@@ -170,6 +194,7 @@ extension ReadiumReaderCoordinator {
         let trace = ReaderOpenTrace.performance ?? layoutPerformance
         let started = trace?.elapsedMs
         trace?.mark("restoreGoStart")
+        bumpBridgeGeneration()
         let go = Task { @MainActor in
             await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
         }
@@ -231,20 +256,39 @@ extension ReadiumReaderCoordinator {
         endRestore(reached: nil)
     }
 
-    func endRestore(reached: ReadiumShared.Locator?) {
+    func endRestore(reached: ReadiumShared.Locator?, measuredPage: InkDisplayedPage? = nil) {
         guard restoreTarget != nil else { return }
         restoreTarget = nil
         cancelOpenProbe()
         restoreTask?.cancel()
         restoreTask = nil
-        // The target itself, not the page's start: rotations must not creep.
+        // A bridge confirmation can precede a location callback for the
+        // page's start. Preserve the original progression through that callback.
+        if let measuredPage {
+            openedPage = OpenedPage(
+                href: measuredPage.href,
+                page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: measuredPage.metrics),
+                pageCount: measuredPage.metrics.pageCount)
+        }
         if let reached { deliver(reached) }
-        revealPageWithItsInk()
+        revealPageWithItsInk(measuredPage: measuredPage)
     }
 
     /// Measures which page is up, then uncovers it, so ink appears with it.
-    private func revealPageWithItsInk() {
-        measureRenderedPagination()
+    private func revealPageWithItsInk(measuredPage: InkDisplayedPage?) {
+        if let measuredPage {
+            inkPaginationTask?.cancel()
+            inkPaginationTask = nil
+            inkPaginationGeneration += 1
+            addInkLayerViewIfNeeded()
+            if let mount = inkLayerMount {
+                show(measuredPage, in: mount)
+            } else {
+                onRenderedPaginationChange?(measuredPage.href, measuredPage.metrics)
+            }
+        } else {
+            measureRenderedPagination()
+        }
         Task { @MainActor [weak self] in
             // A newer measurement replaces the one in flight; wait for it.
             var generation: Int?
@@ -262,9 +306,9 @@ extension ReadiumReaderCoordinator {
     /// it, which can be after its scripts already place it at the target.
     /// Uncovering before then shows the ink over no page. Bounded: the cover's
     /// own fallback is not to be outwaited.
-    private func waitForSpreadShown() async {
+    func waitForSpreadShown(whileRestoring target: ReadiumShared.Locator? = nil) async {
         for _ in 0..<100 {
-            guard !Task.isCancelled, restoreTarget == nil, let navigator = boundNavigator,
+            guard !Task.isCancelled, restoreTarget == target, let navigator = boundNavigator,
                   let webView = Self.onScreenWebView(in: navigator.view),
                   webView.scrollView.alpha < 0.01 else { return }
             try? await Task.sleep(nanoseconds: 20_000_000)
@@ -272,7 +316,13 @@ extension ReadiumReaderCoordinator {
     }
 
     /// The web view repaginates some frames after an inset change.
-    private func waitForStableLayout(of navigator: EPUBNavigatorViewController) async {
+    private func waitForStableLayout(of navigator: EPUBNavigatorViewController, target: ReadiumShared.Locator) async {
+        if bridgeProgression(for: target, in: navigator) != nil,
+           await nextBridgeSample(
+               in: navigator, href: InkAnchorBuilder.normalizeHref(target.href.string),
+               generation: readerBridge.generation, timeout: .milliseconds(450), settled: true) != nil {
+            return
+        }
         var last = ""
         var unchanged = 0
         for _ in 0..<30 where unchanged < 3 && !Task.isCancelled {

@@ -109,6 +109,9 @@ extension ReadiumReaderCoordinator {
         setupUserScripts userContentController: WKUserContentController
     ) {
         ReaderOpenTrace.performance?.mark("webScriptsSetup")
+        if bridgeAvailable(in: navigator) {
+            readerBridge.install(in: userContentController, readingOrder: navigator.publication.readingOrder.map(\.href))
+        }
         userContentController.addUserScript(WKUserScript(
             source: Self.transparentStyleApplyJS,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false

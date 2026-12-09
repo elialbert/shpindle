@@ -107,6 +107,8 @@ extension ReadiumReaderCoordinator {
                 do { try await Task.sleep(nanoseconds: Self.inkProbeRetryNanoseconds) } catch { return }
             }
             results.append(await probeDisplayedPage())
+            guard !Task.isCancelled, inkLayerMount === mount else { return }
+            if isScriptUnanswered { break }
             if case let .turned(page) = InkTurnProbe.evaluate(results, previousKey: previous) {
                 log.debug("Ink layer: page after turn probed on attempt \(attempt + 1, privacy: .public)")
                 show(page, in: mount)
@@ -136,16 +138,17 @@ extension ReadiumReaderCoordinator {
         return true
     }
 
-    private func show(_ page: InkDisplayedPage, in mount: InkLayerMount) {
+    func show(_ page: InkDisplayedPage, in mount: InkLayerMount) {
         mount.shownPage = page
         mount.model.showDisplayedPage(page)
     }
 
     private func probeDisplayedPage() async -> InkDisplayedPage? {
         guard let navigator = boundNavigator else { return nil }
-        guard case let .success(value) = await navigator.evaluateJavaScript(InkDisplayedPage.probeScript) else {
+        guard case let .success(value) = await evaluate(InkDisplayedPage.probeScript, in: navigator) else {
             return nil
         }
+        guard !Task.isCancelled, boundNavigator === navigator else { return nil }
         return InkDisplayedPage.decode(from: value, readingOrderHrefs: readingOrderHrefs())
     }
 

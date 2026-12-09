@@ -49,7 +49,7 @@ final class ReaderPerformance {
     private var interval: OSSignpostIntervalState?
     private var signpostID: OSSignpostID?
     private var phases: [String: Double] = [:]
-    private var operation: Operation
+    private(set) var operation: Operation
     private var finished = false
 
     init(_ operation: Operation, includesBook: Bool = true) {

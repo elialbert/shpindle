@@ -52,6 +52,12 @@ enum PageTurnTrace {
     }
 
     #if DEBUG
+    static var collectsExtras: Bool { Log.collectsExtras }
+
+    static func addExtra(_ key: String, _ value: Double = 1) {
+        Log.addExtra(key, value)
+    }
+
     @MainActor
     private enum Log {
         static let url = ProcessInfo.processInfo.environment["VREADER_TURN_LOG"]
@@ -63,6 +69,13 @@ enum PageTurnTrace {
         private static var startCPU: UInt64 = 0
         private static var line: [String: Double] = [:]
         private static var flush: Task<Void, Never>?
+
+        static var collectsExtras: Bool { url != nil && start > 0 }
+
+        static func addExtra(_ key: String, _ value: Double) {
+            guard collectsExtras else { return }
+            line[key, default: 0] += value
+        }
 
         static func begin() {
             guard url != nil else { return }
