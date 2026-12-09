@@ -1,3 +1,11 @@
+---
+id: 0078
+title: Page numbers in the scrubber + Go to page
+owner: unassigned
+depends-on: none
+branch: task/0078-page-numbers
+---
+
 # 0078 — Page numbers in the scrubber + Go to page
 
 Owner: (claim)  ·  Repo: shpindle (vreader)  ·  Requested by Eli 2026-12-09
