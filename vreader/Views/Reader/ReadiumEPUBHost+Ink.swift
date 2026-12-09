@@ -144,9 +144,9 @@ extension ReadiumEPUBHost {
         navCommander.onRefreshInkPagination?()
     }
 
-    /// Loads caller + teammate ink annotations and seeds publication position metadata
-    /// (used only to attach position ranges onto actual rendered screen-page slices).
-    func loadInkForOpenPublication(_ publication: ReadiumShared.Publication) async {
+    /// Loads caller + teammate ink annotations from the store. Needs only the
+    /// fingerprint, so the open path runs it alongside the publication parse.
+    func loadInkAnnotationsForOpen() async {
         let persistence = sharedInkPersistence ?? PersistenceActor(modelContainer: modelContainer)
         let coordinator = shpindexSync
         let session = inkSession ?? InkDrawingSession(store: persistence) { [weak coordinator] in
@@ -154,7 +154,6 @@ extension ReadiumEPUBHost {
         }
         inkSession = session
         inkLayer.session = session
-        inkLayer.readingOrderHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
         do {
             // SwiftUI can cancel the host's open task while the reader stays
             // on screen. The open load has its own lifetime (task 0026).
@@ -166,7 +165,17 @@ extension ReadiumEPUBHost {
         } catch {
             Self.inkHostLogger.error("Failed to load ink annotations: \(error.localizedDescription, privacy: .public)")
         }
+    }
 
+    /// Spine hrefs the ink layer needs to place annotations on the first page.
+    func prepareInkLayer(for publication: ReadiumShared.Publication) {
+        inkLayer.readingOrderHrefs = publication.readingOrder.map { InkAnchorBuilder.normalizeHref($0.href) }
+    }
+
+    /// Seeds publication position metadata (used only to attach position ranges
+    /// onto rendered screen-page slices). Not needed for first paint, so it runs
+    /// after the navigator mounts.
+    func loadInkPositions(for publication: ReadiumShared.Publication) async {
         // Capture publication positions as metadata only (for §6 position disambiguation/fallback).
         // Actual page boundaries come from live rendered WebView metrics in `inkLayer`.
         let positionsByOrder = await publication.positionsByReadingOrder()
@@ -188,6 +197,7 @@ extension ReadiumEPUBHost {
             }
             inkLayer.publicationPositionsByHref = map
         }
+        navCommander.onRefreshInkPagination?()
     }
 
     func reloadInkAnnotations() async {

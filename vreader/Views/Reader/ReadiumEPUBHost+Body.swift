@@ -298,6 +298,11 @@ extension ReadiumEPUBHost {
         // Build the parser BEFORE `vm.open()` mounts the navigator so spine hrefs
         // are available to the first relocate.
         ReaderOpenTrace.mark("position")
+        // Saved highlights and ink load from the store while the book parses,
+        // so the first page shows them without delaying the navigator.
+        // The ink load has its own lifetime: SwiftUI can cancel this task while
+        // the reader stays on screen (task 0026).
+        let inkLoad = Task { await loadInkAnnotationsForOpen() }
         async let highlights: Void = coordinator.restoreAll()
         await openParser()
         ReaderOpenTrace.mark("parser")
@@ -305,7 +310,8 @@ extension ReadiumEPUBHost {
         await highlights
         ReaderOpenTrace.mark("highlights")
         await vm.open { publication in
-            await loadInkForOpenPublication(publication)
+            await inkLoad.value
+            prepareInkLayer(for: publication)
             ReaderOpenTrace.mark("inkLoaded")
         }
         // Codex round-2 Medium: if the open completed while the app was
@@ -314,6 +320,9 @@ extension ReadiumEPUBHost {
         // counts; the `.active` transition resumes it.
         if scenePhase != .active {
             await vm.onBackground()
+        }
+        if case .ready(let publication) = vm.state {
+            await loadInkPositions(for: publication)
         }
     }
 

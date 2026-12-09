@@ -260,11 +260,12 @@ final class ReadiumReaderCoordinator: NSObject {
         openedPage = nil
         widthObservation = nil
         lastDeliveredLocation = nil
-        hasRevealedPage = false
         ReaderOpenTrace.end(completed: false)
         layoutPerformance?.finish(completed: false)
         layoutPerformance = nil
         revealPage()
+        // After `revealPage()`, which sets it: a reattach waits for highlights again.
+        hasRevealedPage = false
         cancelImageLoad()
         if let readerTapObserver {
             boundNavigator?.removeObserver(readerTapObserver)
