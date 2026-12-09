@@ -1,9 +1,9 @@
 ---
 id: 0069
 title: Reader push bridge (0066 Phase 2a) - public-API JS push for line fit and open/restore settle
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: 0066 Phase 1 (spike reports, kept outside the repo; the coordinator copies them into the worktree as .phase1a-report.md and .phase1b-report.md)
-branch:
+branch: task/0069-reader-bridge-phase2a
 ---
 
 # 0069: reader push bridge, Phase 2a
