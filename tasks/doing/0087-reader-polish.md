@@ -1,7 +1,7 @@
 ---
 id: 0087
 title: Small reader polish leftovers
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0087-reader-polish
 ---
