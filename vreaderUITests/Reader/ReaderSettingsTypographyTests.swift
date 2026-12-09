@@ -104,12 +104,14 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         navigateToFirstBookAndOpenSettings()
 
         // Line spacing is below the fold in medium sheet detent — scroll down
-        let slider = findByLabel("Line spacing")
-        scrollSettings(to: slider)
+        // Like font size, the stepped slider is merged into its cell, so check
+        // the row's "Line Spacing" header instead.
+        let sectionHeader = findByLabel("Line Spacing")
+        scrollSettings(to: sectionHeader)
 
         XCTAssertTrue(
-            slider.waitForExistence(timeout: 3),
-            "Line spacing slider should exist in settings panel"
+            sectionHeader.waitForExistence(timeout: 3),
+            "Line Spacing section should exist in settings panel"
         )
     }
 
