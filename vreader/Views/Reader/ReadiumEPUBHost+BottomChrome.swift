@@ -114,22 +114,25 @@ extension ReadiumEPUBHost {
         let pageMap = pageMap
         let pageTitle = pageMap?.title(forFraction: preview ?? readingProgress)
         let leadingBase = pageTitle ?? labels.read
-        let leadingLabel = chapter.map { "\(leadingBase) · \($0)" } ?? leadingBase
-        let leadingAccessibility = chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
+        let loading = preview == nil && !hasReadingLocation
+        let leadingLabel = loading
+            ? ReaderMarginInfo.loadingText : chapter.map { "\(leadingBase) · \($0)" } ?? leadingBase
+        let leadingAccessibility = loading
+            ? ReaderMarginInfo.loadingAccessibilityText : chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
             ?? pageTitle ?? labels.readAccessibility
         return ReaderBottomChrome(
             theme: settingsStore.theme,
             progress: .constant(readingProgress),
             onSeek: { seekBottomChrome(toFraction: $0) },
             leadingLabel: leadingLabel,
-            trailingLabel: labels.remaining,
+            trailingLabel: loading ? "" : labels.remaining,
             seekPreview: ReaderScrubPreview(
                 progress: preview,
                 label: { pageMap?.title(forFraction: $0) ?? ReadiumBottomChromeSeek.labels($0).read },
                 onDrag: { _ = progressSeekState.handle(.dragged($0)) }
             ),
             leadingAccessibilityLabel: leadingAccessibility,
-            trailingAccessibilityLabel: labels.remainingAccessibility,
+            trailingAccessibilityLabel: loading ? "" : labels.remainingAccessibility,
             bookFingerprintKey: fingerprint.canonicalKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
             linkHistoryControls: ReaderLinkHistoryControls(
@@ -161,6 +164,7 @@ extension ReadiumEPUBHost {
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
+        hasReadingLocation = true
         progressSeekState.didRelocate(href: locator.href.string)
     }
 
