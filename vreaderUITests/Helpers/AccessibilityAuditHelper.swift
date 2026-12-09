@@ -43,6 +43,7 @@ func auditCurrentScreen(
     excluding: XCUIAccessibilityAuditType = [],
     ignoringKeyboardElements: Bool = false,
     ignoringHitRegionFor hitRegionIDs: Set<String> = [],
+    ignoringHitRegionLabels hitRegionLabels: Set<String> = [],
     file: StaticString = #filePath,
     line: UInt = #line
 ) {
@@ -77,6 +78,11 @@ func auditCurrentScreen(
                 // offender (the thrown error alone says only the audit type).
                 if issue.auditType == .hitRegion,
                    let id = issue.element?.identifier, hitRegionIDs.contains(id) {
+                    return true
+                }
+                // Controls with no identifier (a slider row) are named by label.
+                if issue.auditType == .hitRegion,
+                   let label = issue.element?.label, hitRegionLabels.contains(label) {
                     return true
                 }
                 let el = issue.element

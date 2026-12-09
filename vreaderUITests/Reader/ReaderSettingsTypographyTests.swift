@@ -55,7 +55,10 @@ final class ReaderSettingsTypographyTests: XCTestCase {
     /// flings past the middle sections, so each drag holds before lifting.
     private func scrollSettings(to element: XCUIElement, untilHittable: Bool = false) {
         let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
-        for _ in 0..<10 where !element.exists || (untilHittable && !element.isHittable) {
+        for _ in 0..<10 {
+            // Give the list a moment to settle before judging; an early miss
+            // made the drag scroll past the row.
+            if element.waitForExistence(timeout: 0.5), !untilHittable || element.isHittable { break }
             panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(
                 forDuration: 0.05,
                 thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
@@ -73,7 +76,7 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         // On iOS 26, SwiftUI List merges Slider + decorative Text children
         // into a single cell-level accessibility element. The Slider is not
         // exposed individually. Verify the "Font Size" section exists instead.
-        let sectionHeader = app.staticTexts["Font Size"]
+        let sectionHeader = findByLabel("Font Size")
         scrollSettings(to: sectionHeader)
         XCTAssertTrue(
             sectionHeader.waitForExistence(timeout: 3),
@@ -90,7 +93,7 @@ final class ReaderSettingsTypographyTests: XCTestCase {
 
         // On iOS 26, individual Slider elements are merged into their parent
         // cell and not queryable separately, so check the section header.
-        let sectionHeader = app.staticTexts["Font Size"]
+        let sectionHeader = findByLabel("Font Size")
         scrollSettings(to: sectionHeader)
         XCTAssertTrue(
             sectionHeader.waitForExistence(timeout: 3),
