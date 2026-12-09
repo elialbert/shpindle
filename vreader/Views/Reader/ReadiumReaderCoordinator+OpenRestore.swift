@@ -1,27 +1,9 @@
-// Purpose: Uncover the saved page on open as soon as it is provably right
-// (task 0058). The line fit of the last session is put in place before the
-// first layout (`+LineFit`), so Readium's `initialLocation` already lands in
-// the final layout. Two matching looks prove it: the fit and its inset are
-// unchanged and the screen holds the target. Anything else falls back to the
-// slow restore (`+Restore`).
-//
-// Key decisions:
-// - Starts at attach and waits on a script, not on location callbacks (how
-//   many arrive before the page shows varies). A script sent while the chapter
-//   is loading answers once Readium has moved it to `initialLocation`, but one
-//   sent after the load can answer during Readium's 0.5 s of settling, before
-//   that move. So one look is not proof.
-// - It is not `restoreTask`: until the slow restore starts, the cover's
-//   fallback still applies. Once the chapter reports a location it has 1.5 s.
-// - A location for the opened page can still arrive after the uncover. It is
-//   the page's start, not the saved spot, so it is not passed on (task 0056:
-//   positions must not creep).
-//
-// @coordinates-with: ReadiumReaderCoordinator+Restore.swift,
-//   ReadiumReaderCoordinator+LineFit.swift
-
+// The saved line fit lets Readium land in the final layout on open. Confirm
+// the current spread's fit and progression before uncovering it. A timeout
+// falls back to the two matching pulls used when the bridge is disabled.
 #if canImport(UIKit)
 import Foundation
+import WebKit
 import ReadiumNavigator
 import ReadiumShared
 
@@ -52,6 +34,10 @@ extension ReadiumReaderCoordinator {
         let seeded = lineFitExtra
         ReaderOpenTrace.performance?.mark("fastProbeStart")
         openProbeTask = Task { @MainActor [weak self, weak navigator] in
+            if let navigator, await self?.restoreOpenFromBridge(target, seeded: seeded, in: navigator) == true {
+                return
+            }
+            guard !Task.isCancelled else { return }
             // Readium makes its pages a moment after the view appears; until
             // then a script fails at once. One that is not answered is sent
             // again: its page view may have been replaced.
@@ -102,6 +88,43 @@ extension ReadiumReaderCoordinator {
             // No fit from last time, or it no longer applies.
             self?.restoreSlowly()
         }
+    }
+
+    private func restoreOpenFromBridge(
+        _ target: ReadiumShared.Locator, seeded: CGFloat, in navigator: EPUBNavigatorViewController
+    ) async -> Bool {
+        guard let progression = bridgeProgression(for: target, in: navigator) else { return false }
+        let href = InkAnchorBuilder.normalizeHref(target.href.string)
+        let generation = readerBridge.generation
+        guard let early = await nextBridgeSample(
+            in: navigator, href: href, generation: generation, timeout: .seconds(5), settled: true),
+              restoreTarget == target else { return false }
+        // A load can precede Readium's initial move. Check the settled
+        // pagination again once Readium has shown the spread.
+        await waitForSpreadShown(whileRestoring: target)
+        guard restoreTarget == target,
+              (Self.pageWebView(in: navigator.view)?.scrollView.alpha ?? 0) >= 0.01,
+              let sample = await nextBridgeSample(
+                in: navigator, href: href, generation: generation, timeout: .zero, settled: true,
+                matching: { $0.message.instance == early.message.instance })
+        else { return false }
+        guard lineFitExtra == seeded, let fit = lineFit(of: sample, in: navigator),
+              abs(fit - seeded) <= 0.001,
+              abs(navigator.additionalSafeAreaInsets.bottom - bottomInset(for: seeded)) <= 0.001,
+              ReadiumRestoreCheck.isReached(
+                href: href, progression: progression, on: sample.page, viewWidth: sample.page.metrics.viewportWidth)
+        else {
+            restoreSlowly()
+            return true
+        }
+        let metrics = sample.page.metrics
+        openedPage = OpenedPage(
+            href: href, page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: metrics),
+            pageCount: metrics.pageCount)
+        ReaderOpenTrace.performance?.mark("bridgeFastMatch")
+        ReaderOpenTrace.mark("matched")
+        endRestore(reached: target, measuredPage: sample.page)
+        return true
     }
 
     /// The chapter has reported a location: it is there to be checked.

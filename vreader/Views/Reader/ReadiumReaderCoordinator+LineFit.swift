@@ -9,6 +9,7 @@
 #if canImport(UIKit)
 import UIKit
 import ReadiumNavigator
+import WebKit
 
 extension ReadiumReaderCoordinator {
     /// The host owns the regular margins (`ReaderMarginInfo`). Put both shares of the line-fit
@@ -33,12 +34,12 @@ extension ReadiumReaderCoordinator {
     (function(){try{var e=document.querySelector('p')||document.body;
     if(!e){return null;}var cs=getComputedStyle(e);
     var lh=parseFloat(cs.lineHeight),fs=parseFloat(cs.fontSize);
-    return [isFinite(lh)?lh:null,isFinite(fs)?fs:null,window.innerHeight];}catch(x){return null;}})()
+    return [isFinite(lh)?lh:null,isFinite(fs)?fs:null,window.innerHeight,location.pathname];}catch(x){return null;}})()
     """
 
     /// Measure the visible spread and, if the leftover changed, re-inset.
     /// `delay` waits for repagination (rotation, font change) first.
-    func refitLines(delay: UInt64 = 0) {
+    func refitLines(delay: UInt64 = 0, afterRotation: Bool = false) {
         guard let navigator = boundNavigator else { return }
         // An immediate refit (locationDidChange) must not pre-empt a pending
         // delayed one (rotation/prefs): it would measure before repagination.
@@ -48,20 +49,50 @@ extension ReadiumReaderCoordinator {
         lineFitGeneration += 1
         let generation = lineFitGeneration
         let extraAtStart = lineFitExtra
+        let expectedHref = restoreTarget.map { InkAnchorBuilder.normalizeHref($0.href.string) } ?? lastRenderedHref
+        let outgoingInstance = afterRotation ? Self.pageWebView(in: navigator.view).flatMap {
+            readerBridge.sample(in: $0)?.message.instance
+        } : nil
+        let bridgeGeneration = delay > 0 ? bumpBridgeGeneration() : nil
         lineFitTask = Task { @MainActor [weak self, weak navigator] in
-            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
-            guard let navigator, !Task.isCancelled, self?.lineFitGeneration == generation else { return }
-            self?.lineFitDelayPending = false
-            let trace = delay > 0 ? self?.layoutPerformance : nil
-            trace?.mark("lineFitStart")
-            let measured = await self?.measureLineFit(of: navigator)
-            trace?.mark("lineFitMeasured")
-            guard let self, !Task.isCancelled, self.lineFitGeneration == generation,
+            guard let self, let navigator, !Task.isCancelled, self.lineFitGeneration == generation else { return }
+            let trace = delay > 0 ? self.layoutPerformance : nil
+            var measured: CGFloat?
+            var usedBridge = false
+            if self.bridgeAvailable(in: navigator) {
+                trace?.mark("lineFitStart")
+                let sample = await self.nextBridgeSample(
+                    in: navigator, href: expectedHref, generation: bridgeGeneration ?? self.readerBridge.generation,
+                    timeout: afterRotation ? .seconds(6) : delay > 0 ? .seconds(2) : .milliseconds(250)
+                ) { sample in
+                    sample.message.instance != outgoingInstance
+                        && (sample.message.kind != .scrollEnd || !afterRotation)
+                        && ReaderMarginInfo.resolvedPitch(
+                            lineHeight: sample.message.lineHeight, fontSize: sample.message.fontSize) != nil
+                }
+                if let sample {
+                    measured = self.lineFit(of: sample, in: navigator)
+                    usedBridge = measured != nil
+                }
+            } else if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
+            guard !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
+            if measured == nil {
+                trace?.mark("lineFitStart")
+                measured = await self.measureLineFit(of: navigator)
+            }
+            guard !Task.isCancelled, self.lineFitGeneration == generation,
+                  self.boundNavigator === navigator else { return }
+            self.lineFitDelayPending = false
+            if measured != nil { trace?.mark("lineFitValid") }
+            if usedBridge { trace?.mark("lineFitPush") }
+            trace?.mark("lineFitMeasured")
             defer {
+                if measured != nil { trace?.mark("lineFitApplied") }
                 if let trace, !self.isPageCovered, self.layoutPerformance === trace {
                     self.layoutPerformance = nil
-                    trace.mark("lineFitApplied")
                     self.probeWebFrame(in: navigator, trace: trace)
                 }
             }
@@ -86,14 +117,31 @@ extension ReadiumReaderCoordinator {
 
     /// The fit the chapter on screen needs, or nil when it cannot be measured.
     func measureLineFit(of navigator: EPUBNavigatorViewController) async -> CGFloat? {
+        guard let webView = Self.pageWebView(in: navigator.view), let url = webView.url else { return nil }
+        let expected = lastRenderedHref ?? restoreTarget.map { InkAnchorBuilder.normalizeHref($0.href.string) }
         let result = await evaluate(Self.lineFitScript, in: navigator)
-        guard case let .success(value) = result,
-              let m = ReaderMarginInfo.decodeLineFitMeasurement(value) else { return nil }
+        guard boundNavigator === navigator, Self.pageWebView(in: navigator.view) === webView, webView.url == url,
+              case let .success(value) = result, let fields = value as? [Any], fields.count == 4,
+              let path = fields[3] as? String,
+              let href = InkDisplayedPage.matchHref(path: path, readingOrderHrefs: navigator.publication.readingOrder.map(\.href)),
+              expected == nil || href == expected,
+              InkDisplayedPage.matchHref(path: url.path, readingOrderHrefs: [href]) != nil,
+              let m = ReaderMarginInfo.decodeLineFitMeasurement(Array(fields.prefix(3))) else { return nil }
+        return lineFit(pitch: m.pitch, in: navigator)
+    }
+
+    func lineFit(of sample: ReaderBridgeRuntime.Sample, in navigator: EPUBNavigatorViewController) -> CGFloat? {
+        guard let pitch = ReaderMarginInfo.resolvedPitch(
+            lineHeight: sample.message.lineHeight, fontSize: sample.message.fontSize) else { return nil }
+        return lineFit(pitch: pitch, in: navigator)
+    }
+
+    private func lineFit(pitch: CGFloat, in navigator: EPUBNavigatorViewController) -> CGFloat {
         // The unfitted page height. Not rebuilt from `innerHeight`: that is a
         // whole number, so adding the fractional inset back drifted and the
         // fit alternated on every turn, redrawing highlights (task 0053).
         return ReaderMarginInfo.lineFitExtra(
-            viewportHeight: navigator.view.bounds.height, pitch: m.pitch,
+            viewportHeight: navigator.view.bounds.height, pitch: pitch,
             scale: navigator.view.window?.screen.scale ?? UIScreen.main.scale)
     }
 
@@ -120,13 +168,10 @@ extension ReadiumReaderCoordinator {
             var probed: Any?
             if case let .success(value)? = result { probed = value }
             if self.showMeasuredDisplayedPage(fromProbeResult: probed) { return }
-            let resolvedHref = targetHref ?? self.lastRenderedHref
-            guard let href = resolvedHref, !href.isEmpty,
-                  case let .success(value)? = result,
-                  let metrics = InkRenderedPageMetrics.decode(from: value) else {
-                return
-            }
-            self.onRenderedPaginationChange?(href, metrics)
+            guard let page = InkDisplayedPage.decode(
+                from: probed, readingOrderHrefs: navigator.publication.readingOrder.map(\.href)),
+                  page.href == (targetHref ?? self.lastRenderedHref) else { return }
+            self.onRenderedPaginationChange?(page.href, page.metrics)
         }
     }
 
@@ -158,6 +203,7 @@ extension ReadiumReaderCoordinator {
         lineFitExtra = extra
         // Spread views re-read the delegate inset when their safe area changes.
         navigator.additionalSafeAreaInsets = lineFitInsets
+        bumpBridgeGeneration()
     }
 
     /// Teardown: cancel pending work and give the insets back.
@@ -198,7 +244,7 @@ extension ReadiumReaderCoordinator {
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.refitLines(delay: 600_000_000)
+                if self?.layoutPerformance == nil { self?.refitLines(delay: 600_000_000) }
                 self?.measureRenderedPagination(delay: 350_000_000)
                 self?.remeasureLinkRects()
             }

@@ -39,11 +39,15 @@ extension ReadiumReaderCoordinator {
     }
     #endif
 
-    /// A frame opportunity in the visible document. A rebuild can replace the
-    /// WebView before it answers, so a new location can issue a second probe.
+    /// A frame opportunity in the visible document. Foreground retries wait
+    /// for the current probe's completion or deadline.
     func probeWebFrame(
         in navigator: EPUBNavigatorViewController, trace: ReaderPerformance, opening: ReaderPerformance? = nil
     ) {
+        guard !webFrameProbeInFlight else {
+            if foregroundPerformance !== trace { trace.finish(completed: false) }
+            return
+        }
         guard let webView = Self.pageWebView(in: navigator.view),
               let url = webView.url, url.scheme != "about" else {
             if foregroundPerformance !== trace { trace.finish(completed: false) }
@@ -51,28 +55,30 @@ extension ReadiumReaderCoordinator {
         }
         if foregroundPerformance === trace, webView.isLoading { return }
         let invoked = trace.elapsedMs
-        let watchdog = foregroundPerformance === trace ? nil : Task {
-            do { try await Task.sleep(for: .seconds(12)) } catch { return }
-            trace.finish(completed: false)
-        }
-        Task { [weak self, weak navigator, weak webView] in
-            defer { watchdog?.cancel() }
-            let result = try? await webView?.callAsyncJavaScript(
-                """
-                return await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+        webFrameProbeInFlight = true
+        // Race the frame callback in JS so a suspended rAF does not occupy the
+        // probe slot after the document becomes responsive again.
+        webView.callAsyncJavaScript(
+            """
+            return await new Promise(resolve => {
+                const timeout = setTimeout(() => resolve(null), 1500);
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    clearTimeout(timeout);
                     if (document.readyState === "loading" || !document.body) { resolve(null); return; }
                     const nav = performance.getEntriesByType('navigation')[0];
                     const paint = performance.getEntriesByName('first-contentful-paint')[0];
                     resolve([Math.max(0, Date.now() - performance.timeOrigin),
                              nav?.responseEnd || 0, nav?.domContentLoadedEventEnd || 0,
                              nav?.loadEventEnd || 0, paint?.startTime || 0]);
-                })));
-                """,
-                arguments: [:], in: nil, contentWorld: .defaultClient
-            )
+                }));
+            });
+            """,
+            arguments: [:], in: nil, in: .defaultClient
+        ) { [weak self, weak navigator, weak webView] result in
+            self?.webFrameProbeInFlight = false
             guard let self, let navigator, let webView,
                   Self.pageWebView(in: navigator.view) === webView, webView.url == url,
-                  let numbers = result as? [Double], numbers.count == 5 else {
+                  let numbers = (try? result.get()) as? [Double], numbers.count == 5 else {
                 if self?.foregroundPerformance !== trace { trace.finish(completed: false) }
                 return
             }

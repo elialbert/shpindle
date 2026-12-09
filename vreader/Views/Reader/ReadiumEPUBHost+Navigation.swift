@@ -232,6 +232,7 @@ extension ReadiumReaderCoordinator {
             trace.mark("queueEnd")
             guard let history = navCommander?.linkHistory else {
                 trace.mark("readiumStart")
+                bumpBridgeGeneration()
                 let moved = await navigator.go(to: locator, options: options)
                 trace.mark("readiumEnd")
                 return moved
@@ -239,6 +240,7 @@ extension ReadiumReaderCoordinator {
             let target = navigator.publication.normalizeLocator(locator)
             return await history.jump(from: navigator.currentLocation, to: target, source: source) {
                 trace.mark("readiumStart")
+                bumpBridgeGeneration()
                 let moved = await navigator.go(to: target, options: options)
                 trace.mark("readiumEnd")
                 return moved
@@ -263,7 +265,8 @@ extension ReadiumReaderCoordinator {
                     guard let index = publication.readingOrder.firstIndexWithHREF(href) else { return false }
                     return publication.get(publication.readingOrder[index]) != nil
                 } navigate: { target in
-                    await navigator.go(to: target, options: NavigatorGoOptions(animated: true))
+                    self?.bumpBridgeGeneration()
+                    return await navigator.go(to: target, options: NavigatorGoOptions(animated: true))
                 }
             }
         }
