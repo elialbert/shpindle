@@ -85,6 +85,10 @@ struct ReaderSheetChrome<Body: View, Leading: View, Trailing: View>: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // Task 0068: system-derived colours inside the sheet (row/card
+        // fills, header text, separators) follow the reader theme, not the
+        // device appearance.
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
         .background(Color(theme.sheetSurfaceColor).ignoresSafeArea())
     }
 
