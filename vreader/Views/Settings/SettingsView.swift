@@ -11,8 +11,8 @@ struct SettingsView: View {
     @AppStorage(ReaderSettingsStore.showMarginPercentKey) private var showMarginPercent = true
     @AppStorage(ReaderSettingsStore.showMarginClockKey) private var showMarginClock = true
     @State private var isCopyingLogs = false
-    @State private var logsCopied = false
-    @State private var performanceLogCopied = false
+    @State private var logsCopy = LogCopyFeedback.idle
+    @State private var performanceLogCopy = LogCopyFeedback.idle
 
     private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
@@ -100,30 +100,34 @@ struct SettingsView: View {
                 Task {
                     let store = DiagnosticsLogStore()
                     await store.load()
-                    UIPasteboard.general.string = store.exportText()
+                    logsCopy = LogCopyFeedback.copy(
+                        store.exportText(), hasLines: !store.entries.isEmpty
+                    ) { UIPasteboard.general.string = $0 }
                     isCopyingLogs = false
-                    logsCopied = true
                 }
             } label: {
                 SettingsIconRow(
                     theme: theme,
                     icon: Image(systemName: "doc.on.doc"),
                     iconBackground: SettingsRowPalette.diagnostics.background.color,
-                    title: logsCopied ? "Logs Copied" : "Copy Logs",
+                    title: logsCopy.title(idle: "Copy Logs", copied: "Logs Copied"),
                     showsChevron: false
                 )
             }
             .disabled(isCopyingLogs)
             .accessibilityIdentifier("settingsCopyLogs")
             Button {
-                UIPasteboard.general.string = ReaderPerformance.exportText()
-                performanceLogCopied = true
+                let text = ReaderPerformance.exportText()
+                performanceLogCopy = LogCopyFeedback.copy(text, hasLines: !text.isEmpty) {
+                    UIPasteboard.general.string = $0
+                }
             } label: {
                 SettingsIconRow(
                     theme: theme,
                     icon: Image(systemName: "doc.on.doc"),
                     iconBackground: SettingsRowPalette.diagnostics.background.color,
-                    title: performanceLogCopied ? "Performance Log Copied" : "Copy performance log",
+                    title: performanceLogCopy.title(
+                        idle: "Copy performance log", copied: "Performance Log Copied"),
                     showsChevron: false
                 )
             }
