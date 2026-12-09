@@ -1,7 +1,7 @@
 ---
 id: 0054
 title: Build for a second signing team (Sara) + TestFlight upload
-owner: —
+owner: claude (coordinator t1b)
 depends-on: —
 branch: task/0054-second-team-testflight
 ---
