@@ -135,7 +135,7 @@ final class ReadiumReaderCoordinator: NSObject {
 
     /// WI-8: the highlight adapter bound to this navigator. Detached on teardown
     /// so no stale decoration apply fires after the host leaves the hierarchy.
-    private let highlightAdapter: ReadiumDecorationHighlightAdapter
+    let highlightAdapter: ReadiumDecorationHighlightAdapter
 
     #if DEBUG
     /// Test seam: when set, `evaluateJavaScriptValue` uses this instead of the

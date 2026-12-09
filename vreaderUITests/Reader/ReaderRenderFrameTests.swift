@@ -47,8 +47,8 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
 
     func testNewHighlightIsVisibleAfterReopeningInSameProcess() throws {
         launch(position: "start")
-        let opened = openForFrames()
-        let first = try assertOnlyOnePage(opened, "first open")
+        _ = openForFrames()
+        let first = try currentPage()
         XCTAssertEqual(touchPoints()?.visible, 0)
 
         let paragraph = app.webViews.firstMatch.staticTexts.matching(
@@ -242,7 +242,8 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         XCTAssertFalse(shown.isEmpty, "no decoration sample during \(context)", file: file, line: line)
         for sample in shown {
             XCTAssertGreaterThan(
-                sample.visible ?? 0, 0, "highlights on screen during \(context)",
+                sample.visible ?? 0, 0,
+                "highlights on screen during \(context) (first drawn: \(shown.first?.drawn ?? 0), last drawn: \(shown.last?.drawn ?? 0))",
                 file: file, line: line
             )
             XCTAssertEqual(

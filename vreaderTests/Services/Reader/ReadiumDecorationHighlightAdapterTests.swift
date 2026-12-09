@@ -267,9 +267,11 @@ struct ReadiumDecorationHighlightAdapterTests {
         let reopenedNavigator = FakeDecorableNavigator()
         adapter.attach(navigator: reopenedNavigator, spineHrefs: [])
         #expect(reopenedNavigator.lastDecorations.map(\.id) == [saved.highlightId.uuidString])
+        #expect(adapter.hasDecorations(in: "/ch1.xhtml"))
 
         adapter.remove(id: saved.highlightId)
         #expect(reopenedNavigator.lastDecorations.isEmpty)
+        #expect(!adapter.hasDecorations(in: "ch1.xhtml"))
     }
 
     @Test func apply_thenRemove_rebuildsGroup() {
