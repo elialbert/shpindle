@@ -299,3 +299,38 @@ struct TypographySettingsTests {
         #expect(decoded.cjkSpacing == false)
     }
 }
+
+// MARK: - Task 0075 line-spacing stops
+@Suite("TypographySettings line-spacing stops")
+struct TypographyLineSpacingStopsTests {
+    @Test func stops_areAscending_inRange_andIncludeDefault() {
+        let stops = TypographySettings.lineSpacingStops
+        #expect(stops.contains(TypographySettings.defaultLineSpacing))
+        #expect(stops.first == TypographySettings.lineSpacingRange.lowerBound)
+        #expect(stops.last == TypographySettings.lineSpacingRange.upperBound)
+        for i in 1..<stops.count { #expect(stops[i] > stops[i - 1]) }
+        for s in stops { #expect(TypographySettings.lineSpacingRange.contains(s)) }
+    }
+
+    @Test func nearestStop_snapsLegacyValues() {
+        #expect(TypographySettings.nearestLineSpacingStop(to: 1.43) == 1.4)
+        #expect(TypographySettings.nearestLineSpacingStop(to: 1.47) == 1.5)
+        #expect(TypographySettings.nearestLineSpacingStop(to: 1.5) == 1.5)
+        #expect(TypographySettings.nearestLineSpacingStop(to: 0.2) == 1.0)
+        #expect(TypographySettings.nearestLineSpacingStop(to: 9) == 2.0)
+        #expect(TypographySettings.nearestLineSpacingStop(to: .nan) == TypographySettings.defaultLineSpacing)
+    }
+
+    @Test func stopsRoundTripThroughSettingsExactly() {
+        for s in TypographySettings.lineSpacingStops {
+            var t = TypographySettings()
+            t.lineSpacing = s
+            #expect(t.lineSpacing == s)
+        }
+    }
+
+    @Test func accessibilityValue_readsMultiplier() {
+        #expect(TypographySettings.lineSpacingAccessibilityValue(1.5) == "1.5×")
+        #expect(TypographySettings.lineSpacingAccessibilityValue(2.0) == "2.0×")
+    }
+}
