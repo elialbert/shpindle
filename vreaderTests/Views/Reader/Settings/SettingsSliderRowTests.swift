@@ -24,6 +24,11 @@ struct SettingsSliderRowTests {
         (CGPoint(x: 10, y: 2), true), (CGPoint(x: -12, y: 4), true),
         (CGPoint(x: 1, y: -10), false), (CGPoint(x: 4, y: 12), false),
         (CGPoint(x: 8, y: 8), false), (CGPoint.zero, false),
+        // Below the slop the direction is undecided, so the list keeps the touch.
+        (CGPoint(x: 6, y: 1), false), (CGPoint(x: 7.9, y: 0), false),
+        (CGPoint(x: 8, y: 0), true), (CGPoint(x: -9, y: 8), true),
+        // Slow diagonal drifts that are mostly vertical stay with the list.
+        (CGPoint(x: 9, y: 14), false),
     ])
     func directionAfterPanSlop(_ movement: CGPoint, _ horizontal: Bool) {
         #expect(SettingsSliderRow.isHorizontalDrag(movement) == horizontal)
