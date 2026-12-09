@@ -1,7 +1,7 @@
 ---
 id: 0074
 title: Fix the two GlobalAccessibilityAuditTests failures on main
-owner: Claude Sonnet (coordinator t1b)
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: 0071
 branch: task/0074-global-a11y-audits
 ---
