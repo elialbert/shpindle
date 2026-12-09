@@ -20,3 +20,6 @@ reader bar (scrubber, progress labels, toolbar). This is probably older than 003
 ## Tests
 Before and after screenshots for each theme (the coordinator checks them through a subagent).
 Keep the chrome/a11y audits green.
+
+## Outcome (2026-12-09)
+Not reproduced on main: the bottom bar was already opaque (`chromeColor.withAlphaComponent(1)`, made opaque in #43). This branch adds the regression test `ReaderBottomChromeTests.backdropObscuresPage` across all themes. The per-theme screenshots were not taken. The test renders the bar on its own, so it cannot catch bleed-through from the live hierarchy (safe-area strip, parent opacity, blur material). Phone check: paper, sepia, dark, oled and photo. Reopen if text still shows through the bar.
