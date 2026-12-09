@@ -179,8 +179,12 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
             try await reader.waitUntil("font \(fontSize) restore to finish") {
                 reader.restoreFinished && !reader.isCovered && reader.locators.count > mark
             }
-            XCTAssertNotNil(
-                reader.frames.last?.shown, "font \(fontSize): the page is not visible")
+            // The recorder runs on the display link: wait for a frame recorded
+            // after the uncover, and require it to show the page.
+            let uncovered = reader.frames.count
+            try await reader.waitUntil("font \(fontSize) page to be shown") {
+                reader.frames.count > uncovered && reader.frames.last?.shown != nil
+            }
             let after = try await reader.settledPage()
             let expected = Int(place * Double(after.count) + 0.002)
             XCTAssertLessThanOrEqual(
