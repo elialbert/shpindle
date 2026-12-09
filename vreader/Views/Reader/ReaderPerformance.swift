@@ -65,8 +65,11 @@ final class ReaderPerformance {
     }
 
     func mark(_ phase: StaticString) {
+        markPhase(String(describing: phase))
+    }
+
+    private func markPhase(_ key: String) {
         guard !finished else { return }
-        let key = String(describing: phase)
         guard phases[key] == nil else { return }
         phases[key] = elapsedMs
         if let signpostID {
@@ -166,6 +169,17 @@ final class ReaderPerformance {
         .map { URL(fileURLWithPath: $0) }
 
     static var isBenchmarking: Bool { benchmarkURL != nil }
+
+    // The opt-in Readium checkout instrumentation posts synchronously on the
+    // main actor, where it observes positions and the initial spread.
+    static let readiumOpenObserver = NotificationCenter.default.addObserver(
+        forName: Notification.Name("ShpindleReadiumOpenPhase"), object: nil, queue: nil
+    ) { notification in
+        guard let phase = notification.object as? String else { return }
+        MainActor.assumeIsolated {
+            ReaderOpenTrace.performance?.markPhase(phase)
+        }
+    }
 
     private static func writeBenchmark(_ sample: Sample) {
         guard let url = benchmarkURL, let line = encode(sample) else { return }

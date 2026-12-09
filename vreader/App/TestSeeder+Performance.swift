@@ -24,6 +24,11 @@ extension TestSeeder {
                 addedAt: Date()
             ))
             try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: "chapter-1.xhtml")
+            if ProcessInfo.processInfo.arguments.contains("--perf-seed-saved-position") {
+                try await seedReadiumPosition(
+                    persistence: persistence, fingerprint: fingerprint, href: "chapter-1.xhtml", progression: 0.30
+                )
+            }
         } catch {
             AppLogger.general.warning("Could not seed the performance fixture: \(error, privacy: .private)")
         }

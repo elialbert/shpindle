@@ -1,0 +1,103 @@
+diff --git a/Sources/Navigator/EPUB/EPUBNavigatorViewController.swift b/Sources/Navigator/EPUB/EPUBNavigatorViewController.swift
+index 34be1ba0f..0a5e52db0 100644
+--- a/Sources/Navigator/EPUB/EPUBNavigatorViewController.swift
++++ b/Sources/Navigator/EPUB/EPUBNavigatorViewController.swift
+@@ -415,0 +416,6 @@ open class EPUBNavigatorViewController: InputObservableViewController,
++        #if DEBUG
++        OpenBenchmark.selected = false
++        OpenBenchmark.webView = nil
++        OpenBenchmark.documentURL = nil
++        OpenBenchmark.mark("positionsStart")
++        #endif
+@@ -421,0 +428,3 @@ open class EPUBNavigatorViewController: InputObservableViewController,
++        #if DEBUG
++        OpenBenchmark.mark("positionsEnd")
++        #endif
+diff --git a/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift b/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
+index abdde9284..af5ba9e43 100644
+--- a/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
++++ b/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
+@@ -86,0 +87,6 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
++        #if DEBUG
++        if OpenBenchmark.webView === webView {
++            OpenBenchmark.documentURL = url.url
++            OpenBenchmark.mark("webLoadCalled", for: webView)
++        }
++        #endif
+@@ -156,0 +163,3 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
++        #if DEBUG
++        OpenBenchmark.mark("layoutWaitStart", for: webView)
++        #endif
+@@ -157,0 +167,3 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
++        #if DEBUG
++        OpenBenchmark.mark("layoutWaitEnd", for: webView)
++        #endif
+@@ -164,0 +177,3 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
++        #if DEBUG
++        OpenBenchmark.mark("scrollWaitStart", for: webView)
++        #endif
+@@ -165,0 +181,3 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
++        #if DEBUG
++        OpenBenchmark.mark("scrollWaitEnd", for: webView)
++        #endif
+diff --git a/Sources/Navigator/EPUB/EPUBSpreadView.swift b/Sources/Navigator/EPUB/EPUBSpreadView.swift
+index fa809378e..dfd30f37e 100644
+--- a/Sources/Navigator/EPUB/EPUBSpreadView.swift
++++ b/Sources/Navigator/EPUB/EPUBSpreadView.swift
+@@ -44,0 +45,15 @@ protocol EPUBSpreadViewDelegate: AnyObject {
++#if DEBUG
++// Opt-in instrumentation for Shpindle's simulator benchmark.
++@MainActor enum OpenBenchmark {
++    static let enabled = ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil
++    static weak var webView: WKWebView?
++    static var selected = false
++    static var documentURL: URL?
++
++    static func mark(_ name: String, for view: WKWebView? = nil) {
++        guard enabled, view == nil || view === webView else { return }
++        NotificationCenter.default.post(name: Notification.Name("ShpindleReadiumOpenPhase"), object: name)
++    }
++}
++#endif
++
+@@ -83,0 +99,3 @@ class EPUBSpreadView: UIView, Loggable, PageView {
++        #if DEBUG
++        if !OpenBenchmark.selected { OpenBenchmark.mark("webViewAllocationStart") }
++        #endif
+@@ -85,0 +104,7 @@ class EPUBSpreadView: UIView, Loggable, PageView {
++        #if DEBUG
++        if OpenBenchmark.enabled, !OpenBenchmark.selected {
++            OpenBenchmark.selected = true
++            OpenBenchmark.webView = webView
++            OpenBenchmark.mark("webViewAllocated", for: webView)
++        }
++        #endif
+@@ -400,0 +426,3 @@ class EPUBSpreadView: UIView, Loggable, PageView {
++            #if DEBUG
++            OpenBenchmark.mark("spreadLoadedMessage", for: webView)
++            #endif
+@@ -436,0 +465,3 @@ class EPUBSpreadView: UIView, Loggable, PageView {
++        #if DEBUG
++        OpenBenchmark.mark("showSpread", for: webView)
++        #endif
+@@ -646,0 +678,6 @@ extension EPUBSpreadView: WKNavigationDelegate {
++    #if DEBUG
++    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
++        OpenBenchmark.mark("provisionalNavigation", for: webView)
++    }
++    #endif
++
+diff --git a/Sources/Navigator/EPUB/WebViewServer.swift b/Sources/Navigator/EPUB/WebViewServer.swift
+index a59cb4185..d275216d2 100644
+--- a/Sources/Navigator/EPUB/WebViewServer.swift
++++ b/Sources/Navigator/EPUB/WebViewServer.swift
+@@ -128,0 +129,5 @@ import WebKit
++            #if DEBUG
++            let isOpeningDocument = OpenBenchmark.webView === webView
++                && OpenBenchmark.documentURL == urlSchemeTask.request.url
++            if isOpeningDocument { OpenBenchmark.mark("documentRequest", for: webView) }
++            #endif
+@@ -129,0 +135,3 @@ import WebKit
++            #if DEBUG
++            if isOpeningDocument { OpenBenchmark.mark("documentServed", for: webView) }
++            #endif

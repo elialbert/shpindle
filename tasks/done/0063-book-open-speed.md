@@ -1,7 +1,7 @@
 ---
 id: 0063
 title: Faster book open (pre-document delay + Readium spread sleeps)
-owner:
+owner: codex (coordinator t1b)
 depends-on: 0058, 0061
 branch: task/0063-book-open-speed
 ---

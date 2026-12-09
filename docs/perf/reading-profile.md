@@ -186,6 +186,19 @@ xcrun simctl delete "$TEST_UDID"
 
 `perf-run.sh` can take individual XCTest method names. It prints a summary and keeps the raw JSONL, generated book and summary under `.derived/perf/run.*`. The WebContent case sends the app to Home and requests a kill. The script finds the app in the supplied simulator's service namespace, checks its `launchd_sim` parent, then kills matching WebContent children in that simulator. The driver checks for a fresh document after return. Use a dedicated simulator because it kills WebContent workers for that simulator.
 
+For the 0063 open split, build once to resolve the pinned Readium 3.9 checkout, then apply the opt-in DEBUG timing hooks and run the open matrix. Use the same checkout patch for both sides of an experiment.
+
+```sh
+scripts/run-tests.sh --build-only
+readium_checkout=.derived/SourcePackages/checkouts/swift-toolkit
+open_trace_patch="$PWD/scripts/perf-readium-open.patch"
+git -C "$readium_checkout" apply --unidiff-zero "$open_trace_patch"
+PERF_RUNS=3 scripts/perf-run.sh testOpens
+git -C "$readium_checkout" apply --reverse --unidiff-zero "$open_trace_patch"
+```
+
+These hooks mark Readium's positions lookup and the first reflowable spread's WebView allocation, load call, provisional navigation, main document request and handoff, spread-load waits and `showSpread()`. Load call to document request includes WebKit process scheduling, navigation and IPC. Main document handoff to the spread-load message also includes subresource delivery, document setup and WebKit layout. The hooks use the existing app-side performance clock and run only with the benchmark log enabled.
+
 In Instruments, record the app with the **os_signpost** instrument or Points of Interest. Filter to subsystem `com.vreader.app` and category `ReaderPerformance`. Expand each **Reader operation** interval to see the **Reader phase** events with the same signpost ID. Use Time Profiler or System Trace alongside the intervals to determine what occupied the main thread. The following command streams simulator rows and signposts.
 
 ```sh
