@@ -175,6 +175,12 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
             let mark = reader.locators.count
             let frameMark = reader.frames.count
             reader.changeFontSize(fontSize)
+            // The restore must finish, uncover the page and deliver a location.
+            try await reader.waitUntil("font \(fontSize) restore to finish") {
+                reader.restoreFinished && !reader.isCovered && reader.locators.count > mark
+            }
+            XCTAssertNotNil(
+                reader.frames.last?.shown, "font \(fontSize): the page is not visible")
             let after = try await reader.settledPage()
             let expected = Int(place * Double(after.count) + 0.002)
             XCTAssertLessThanOrEqual(
@@ -194,6 +200,14 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
                 XCTAssertLessThanOrEqual(
                     abs(shown.index - expected), 1, "font \(fontSize): showed \(shown.index + 1)/\(shown.count)")
             }
+            // Saving resumes: a page turn after the change is delivered.
+            let turnMark = reader.locators.count
+            await reader.turnForward(1)
+            try await reader.waitUntil("font \(fontSize) page turn to be saved") {
+                reader.locators.count > turnMark
+            }
+            let turned = try XCTUnwrap(reader.locators.last?.locations.progression)
+            XCTAssertGreaterThan(turned, place, "font \(fontSize): the turn was not saved")
         }
     }
 
@@ -604,6 +618,7 @@ private final class Reader {
     private(set) var seededFit = 0.0
 
     var isCovered: Bool { navigator.view.layer.mask != nil }
+    var restoreFinished: Bool { coordinator.restoreTask == nil && coordinator.restoreTarget == nil }
     var isRestoringSlowly: Bool { coordinator.restoreTask != nil }
 
     func restartCover(fallback: UInt64) {

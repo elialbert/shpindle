@@ -9,6 +9,7 @@
 #if canImport(UIKit)
 import UIKit
 import ReadiumNavigator
+import ReadiumShared
 import WebKit
 
 extension ReadiumReaderCoordinator {
@@ -309,6 +310,12 @@ extension ReadiumReaderCoordinator {
         return layout != current
     }
 
+    /// Only reflowable text repaginates under a preference change, so only it
+    /// needs the place restored. Fixed layout keeps its pages.
+    nonisolated static func restoresPlaceAfterPreferenceChange(layout: ReadiumShared.Layout?) -> Bool {
+        layout != .fixed
+    }
+
     /// Refits when a submitted preference changes layout.
     func preferencesChanged(_ preferences: EPUBPreferences) {
         defer { lastFitPreferences = preferences }
@@ -316,7 +323,9 @@ extension ReadiumReaderCoordinator {
         typographySignature = ReaderLineFitMemory.signature(of: preferences)
         guard let last = lastFitPreferences,
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
-        if boundNavigator != nil, restoreTarget ?? lastDeliveredLocation != nil {
+        if let navigator = boundNavigator,
+           Self.restoresPlaceAfterPreferenceChange(layout: navigator.publication.metadata.layout),
+           restoreTarget ?? lastDeliveredLocation != nil {
             // The restore's reveal measures the pagination again.
             restoreAfterReflow(afterRotation: false)
         } else {
