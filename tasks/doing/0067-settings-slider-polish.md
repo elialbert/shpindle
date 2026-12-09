@@ -1,7 +1,7 @@
 ---
 id: 0067
 title: Settings slider polish + tap-to-turn input lag
-owner: —
+owner: claude (coordinator t1b)
 depends-on: —
 branch: task/0067-settings-slider-polish
 ---
