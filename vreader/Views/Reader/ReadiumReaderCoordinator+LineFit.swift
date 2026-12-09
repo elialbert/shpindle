@@ -316,8 +316,13 @@ extension ReadiumReaderCoordinator {
         typographySignature = ReaderLineFitMemory.signature(of: preferences)
         guard let last = lastFitPreferences,
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
-        refitLines(delay: 600_000_000, afterPreferences: true)
-        measureRenderedPagination(delay: 350_000_000)
+        if boundNavigator != nil, restoreTarget ?? lastDeliveredLocation != nil {
+            // The restore's reveal measures the pagination again.
+            restoreAfterReflow(afterRotation: false)
+        } else {
+            refitLines(delay: 600_000_000, afterPreferences: true)
+            measureRenderedPagination(delay: 350_000_000)
+        }
         remeasureLinkRects()
     }
 

@@ -83,17 +83,30 @@ extension ReadiumReaderCoordinator {
     }
 
     private func restoreAfterRelayout() {
+        restoreAfterReflow(afterRotation: true)
+    }
+
+    /// Covers the page and goes back to the last position passed on once the
+    /// chapter has reflowed: for a new width, or for new typography (task
+    /// 0083). Readium applies typography as CSS only, which leaves the web
+    /// view on the same column, so the same page number but an earlier or
+    /// later place in the text, and reports that place as a new location.
+    /// Until the restore ends, locations are not passed on (or saved), and
+    /// repeated changes keep going back to the same place.
+    func restoreAfterReflow(afterRotation: Bool) {
         openedPage = nil
         cancelOpenProbe()
         guard let navigator = boundNavigator,
               let target = restoreTarget ?? lastDeliveredLocation else { return }
-        layoutPerformance?.finish(completed: false)
-        layoutPerformance = ReaderPerformance(.rotation)
+        if afterRotation {
+            layoutPerformance?.finish(completed: false)
+            layoutPerformance = ReaderPerformance(.rotation)
+        }
         restoreTarget = target
         restoreTask?.cancel()
         restoreTask = nil
         coverPageUntilRestored(navigator)
-        refitLines(delay: 600_000_000, afterRotation: true)
+        refitLines(delay: 600_000_000, afterRotation: afterRotation, afterPreferences: !afterRotation)
         restoreAfterLineFit()
     }
 
