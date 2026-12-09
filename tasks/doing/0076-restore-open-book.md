@@ -1,7 +1,7 @@
 ---
 id: 0076
 title: Relaunch restores the open book instead of the library
-owner: unassigned
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: 0072
 branch: task/0076-restore-open-book
 ---
