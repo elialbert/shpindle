@@ -147,4 +147,26 @@ struct OpenSnapshotStoreTests {
         #expect(model.leaving == nil)
         #expect(model.capture == nil)
     }
+
+    @Test func imageWithoutItsKeyIsNeverShown() throws {
+        // The state a reader can see mid-save: the old image is still there and
+        // the key is gone (or not yet written).
+        let store = makeStore()
+        let old = Self.key(progression: 0.2)
+        let new = Self.key(progression: 0.8)
+        #expect(store.save(image(), key: old))
+        let name = try #require(FileManager.default.contentsOfDirectory(atPath: store.directory.path)
+            .first { $0.hasSuffix(".json") })
+        try FileManager.default.removeItem(at: store.directory.appendingPathComponent(name))
+        #expect(store.load(new) == nil)
+        #expect(store.load(old) == nil)
+    }
+
+    @Test func savingReplacesTheOldPictureForGood() {
+        let store = makeStore()
+        #expect(store.save(image(), key: Self.key(progression: 0.2)))
+        #expect(store.save(image(), key: Self.key(progression: 0.8)))
+        #expect(store.load(Self.key(progression: 0.2)) == nil)
+        #expect(store.load(Self.key(progression: 0.8)) != nil)
+    }
 }

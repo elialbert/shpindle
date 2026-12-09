@@ -86,9 +86,12 @@ struct OpenSnapshotStore: Sendable {
               let keyData = try? JSONEncoder().encode(key) else { return false }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            // The key goes first: a picture without a matching key is never read.
-            try keyData.write(to: keyURL(key.book), options: .atomic)
+            // Old key out, then the image, then the new key: a reader that
+            // runs in between finds no key (no picture) and never a key beside
+            // an image that belongs to another page.
+            try? FileManager.default.removeItem(at: keyURL(key.book))
             try data.write(to: imageURL(key.book), options: .atomic)
+            try keyData.write(to: keyURL(key.book), options: .atomic)
             return true
         } catch {
             remove(book: key.book)
