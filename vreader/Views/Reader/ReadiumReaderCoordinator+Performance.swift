@@ -56,6 +56,10 @@ extension ReadiumReaderCoordinator {
         if foregroundPerformance === trace, webView.isLoading { return }
         let invoked = trace.elapsedMs
         webFrameProbeInFlight = true
+        let watchdog = foregroundPerformance === trace ? nil : Task {
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            trace.finish(completed: false)
+        }
         // Race the frame callback in JS so a suspended rAF does not occupy the
         // probe slot after the document becomes responsive again.
         webView.callAsyncJavaScript(
@@ -75,6 +79,7 @@ extension ReadiumReaderCoordinator {
             """,
             arguments: [:], in: nil, in: .defaultClient
         ) { [weak self, weak navigator, weak webView] result in
+            watchdog?.cancel()
             self?.webFrameProbeInFlight = false
             guard let self, let navigator, let webView,
                   Self.pageWebView(in: navigator.view) === webView, webView.url == url,

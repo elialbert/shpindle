@@ -262,7 +262,14 @@ extension ReadiumReaderCoordinator {
         cancelOpenProbe()
         restoreTask?.cancel()
         restoreTask = nil
-        // The target itself, not the page's start: rotations must not creep.
+        // A bridge confirmation can precede a location callback for the
+        // page's start. Preserve the original progression through that callback.
+        if let measuredPage {
+            openedPage = OpenedPage(
+                href: measuredPage.href,
+                page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: measuredPage.metrics),
+                pageCount: measuredPage.metrics.pageCount)
+        }
         if let reached { deliver(reached) }
         revealPageWithItsInk(measuredPage: measuredPage)
     }

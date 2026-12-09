@@ -107,7 +107,8 @@ extension ReadiumReaderCoordinator {
                 do { try await Task.sleep(nanoseconds: Self.inkProbeRetryNanoseconds) } catch { return }
             }
             results.append(await probeDisplayedPage())
-            if isScriptUnanswered || Task.isCancelled { break }
+            guard !Task.isCancelled, inkLayerMount === mount else { return }
+            if isScriptUnanswered { break }
             if case let .turned(page) = InkTurnProbe.evaluate(results, previousKey: previous) {
                 log.debug("Ink layer: page after turn probed on attempt \(attempt + 1, privacy: .public)")
                 show(page, in: mount)

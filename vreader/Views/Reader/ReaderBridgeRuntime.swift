@@ -42,8 +42,8 @@ final class ReaderBridgeRuntime {
 
     var generation: Int { state.generation }
 
-    func install(in controller: WKUserContentController, readingOrder: [String]) {
-        if self.readingOrder.isEmpty { self.readingOrder = readingOrder }
+    func install(in controller: WKUserContentController, readingOrder: @autoclosure () -> [String]) {
+        if self.readingOrder.isEmpty { self.readingOrder = readingOrder() }
         controller.add(ReaderScriptMessageProxy(runtime: self), contentWorld: Self.world,
                        name: ReaderBridge.handlerName)
         controller.addUserScript(WKUserScript(
@@ -137,6 +137,7 @@ final class ReaderBridgeRuntime {
     func next(timeout: Duration, matching: @escaping @MainActor () -> Sample?) async -> Sample? {
         guard !Task.isCancelled else { return nil }
         if let sample = matching() { return sample }
+        guard timeout > .zero else { return nil }
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in

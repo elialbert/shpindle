@@ -117,10 +117,6 @@ extension ReadiumReaderCoordinator {
             restoreSlowly()
             return true
         }
-        let metrics = sample.page.metrics
-        openedPage = OpenedPage(
-            href: href, page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: metrics),
-            pageCount: metrics.pageCount)
         ReaderOpenTrace.performance?.mark("bridgeFastMatch")
         ReaderOpenTrace.mark("matched")
         endRestore(reached: target, measuredPage: sample.page)

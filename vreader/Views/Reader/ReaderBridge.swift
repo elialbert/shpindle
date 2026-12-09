@@ -19,7 +19,7 @@ struct ReaderBridgeMessage: Sendable {
               Self.number(fields["v"]) == 1,
               let name = fields["kind"] as? String, let kind = Kind(rawValue: name),
               let href = fields["href"] as? String, href.hasPrefix("/"), href.utf8.count <= 8192,
-              let instance = fields["iid"] as? String, UUID(uuidString: instance) != nil,
+              let instance = fields["iid"] as? String, instance.utf8.count == 36, UUID(uuidString: instance) != nil,
               let rawGeneration = Self.number(fields["gen"]), let generation = Int(exactly: rawGeneration),
               generation >= 0,
               let rawSequence = Self.number(fields["seq"]), let sequence = Int(exactly: rawSequence),
