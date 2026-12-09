@@ -61,12 +61,20 @@ struct SettingsSliderRow: View {
     let trailing: Glyph
     /// VoiceOver label for the slider (e.g. "Font size").
     let accessibilityLabel: String
+    var reset: Reset?
+    var valueText: String?
+
+    struct Reset {
+        let title: String
+        let value: CGFloat
+        var buttonTitle = "Reset"
+    }
+
     /// The active reader theme — drives track / fill / glyph contrast.
     var theme: ReaderThemeV2 = .default
 
     #if canImport(UIKit)
     @State private var haptic = UIImpactFeedbackGenerator(style: .light)
-    @State private var isDragging = false
     #endif
 
     init(
@@ -76,7 +84,9 @@ struct SettingsSliderRow: View {
         leading: Glyph,
         trailing: Glyph,
         accessibilityLabel: String,
-        theme: ReaderThemeV2 = .default
+        theme: ReaderThemeV2 = .default,
+        reset: Reset? = nil,
+        valueText: String? = nil
     ) {
         self._value = value
         self.range = range
@@ -86,6 +96,8 @@ struct SettingsSliderRow: View {
         self.trailing = trailing
         self.accessibilityLabel = accessibilityLabel
         self.theme = theme
+        self.reset = reset
+        self.valueText = valueText
     }
 
     /// Stepped-slider initializer with explicit discrete stops, visible tick
@@ -96,7 +108,8 @@ struct SettingsSliderRow: View {
         leading: Glyph,
         trailing: Glyph,
         accessibilityLabel: String,
-        theme: ReaderThemeV2 = .default
+        theme: ReaderThemeV2 = .default,
+        reset: Reset? = nil
     ) {
         let sorted = stops.sorted()
         let lo = sorted.first ?? 0
@@ -109,6 +122,7 @@ struct SettingsSliderRow: View {
         self.trailing = trailing
         self.accessibilityLabel = accessibilityLabel
         self.theme = theme
+        self.reset = reset
     }
 
     // MARK: - Pure value math (testable)
@@ -257,6 +271,35 @@ struct SettingsSliderRow: View {
     static let rowHeight: CGFloat = 48
 
     var body: some View {
+        VStack(spacing: 4) {
+            if let reset {
+                HStack {
+                    HStack {
+                        Text(reset.title)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        if let valueText {
+                            Text(valueText).monospacedDigit()
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2, perform: resetValue)
+                    if canReset {
+                        Button(reset.buttonTitle, action: resetValue)
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Color(theme.accentColor))
+                            .accessibilityLabel("\(reset.title): \(reset.buttonTitle)")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color(theme.subColor))
+                .frame(minHeight: 30)
+            }
+            slider
+        }
+    }
+
+    private var slider: some View {
         GeometryReader { geo in
             let rowWidth = geo.size.width
             HStack(spacing: Self.columnSpacing) {
@@ -269,40 +312,43 @@ struct SettingsSliderRow: View {
             .padding(.horizontal, Self.horizontalPadding)
             .padding(.vertical, 12)
             .frame(width: rowWidth, height: geo.size.height)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(containerFill)
-            )
-            // The drag gesture spans the WHOLE row — `contentShape` makes
-            // the padded container (and the glyph columns) hittable, so
-            // the advertised 44 pt target is real, not just the track.
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        handleDragChanged(rowX: drag.location.x, rowWidth: rowWidth)
-                    }
-                    .onEnded { _ in
-                        #if canImport(UIKit)
-                        isDragging = false
-                        #endif
-                    }
-            )
+            .background(RoundedRectangle(cornerRadius: 14).fill(containerFill))
+            #if canImport(UIKit)
+            .overlay {
+                SliderTouchSurface(
+                    onDragBegan: { haptic.prepare() },
+                    onMove: { updateValue(at: $0, rowWidth: rowWidth) },
+                    onReset: resetValue
+                )
+            }
+            #endif
         }
         .frame(height: Self.rowHeight)
         .accessibilityRepresentation {
-            accessibleSlider
+            if canReset {
+                accessibleSlider.accessibilityAction(named: Text("Reset to default"), resetValue)
+            } else {
+                accessibleSlider
+            }
         }
     }
 
-    private func handleDragChanged(rowX: CGFloat, rowWidth: CGFloat) {
-        guard rowWidth > 0 else { return }
+    private var canReset: Bool {
+        // Quantized values can differ from their decimal defaults by rounding error.
+        guard let reset else { return false }
+        return abs(value - reset.value) > 0.000001
+    }
+
+    private func resetValue() {
+        guard let reset, canReset else { return }
+        value = reset.value
         #if canImport(UIKit)
-        if !isDragging {
-            isDragging = true
-            haptic.prepare()
-        }
+        haptic.impactOccurred()
         #endif
+    }
+
+    private func updateValue(at rowX: CGFloat, rowWidth: CGFloat) {
+        guard rowWidth > 0 else { return }
         let fraction = Self.trackFraction(forRowX: rowX, rowWidth: rowWidth)
         let newValue = resolvedValue(atFraction: fraction)
         if newValue != value {
@@ -314,6 +360,11 @@ struct SettingsSliderRow: View {
             }
             #endif
         }
+    }
+
+    /// Direction at the end of the pan recognizer's slop. Ties go to the list.
+    nonisolated static func isHorizontalDrag(_ movement: CGPoint) -> Bool {
+        abs(movement.x) > abs(movement.y)
     }
 
     @ViewBuilder
@@ -343,6 +394,7 @@ struct SettingsSliderRow: View {
                 step: step
             )
             .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(valueText ?? Double(value).formatted(.number.precision(.fractionLength(0...2))))
         }
     }
 
@@ -429,3 +481,60 @@ struct SettingsSliderRow: View {
         Color(theme.sliderTrack)
     }
 }
+
+#if canImport(UIKit)
+/// A pan can fail before it begins, leaving a vertical touch to the enclosing
+/// List and sheet. SwiftUI's DragGesture would already have claimed the touch.
+private struct SliderTouchSurface: UIViewRepresentable {
+    let onDragBegan: () -> Void
+    let onMove: (CGFloat) -> Void
+    let onReset: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(surface: self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.drag(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        let single = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tap(_:)))
+        let double = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.doubleTap))
+        double.numberOfTapsRequired = 2
+        single.require(toFail: double)
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(single)
+        view.addGestureRecognizer(double)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.surface = self
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var surface: SliderTouchSurface
+
+        init(surface: SliderTouchSurface) { self.surface = surface }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            return SettingsSliderRow.isHorizontalDrag(pan.velocity(in: pan.view))
+        }
+
+        @objc func drag(_ pan: UIPanGestureRecognizer) {
+            if pan.state == .began { surface.onDragBegan() }
+            if pan.state == .began || pan.state == .changed || pan.state == .ended {
+                surface.onMove(pan.location(in: pan.view).x)
+            }
+        }
+
+        @objc func tap(_ tap: UITapGestureRecognizer) {
+            surface.onMove(tap.location(in: tap.view).x)
+        }
+
+        @objc func doubleTap() { surface.onReset() }
+    }
+}
+#endif

@@ -20,6 +20,15 @@ import Foundation
 @Suite("SettingsSliderRow (Feature #66 WI-1)")
 struct SettingsSliderRowTests {
 
+    @Test(arguments: [
+        (CGPoint(x: 10, y: 2), true), (CGPoint(x: -12, y: 4), true),
+        (CGPoint(x: 1, y: -10), false), (CGPoint(x: 4, y: 12), false),
+        (CGPoint(x: 8, y: 8), false), (CGPoint.zero, false),
+    ])
+    func directionAfterPanSlop(_ movement: CGPoint, _ horizontal: Bool) {
+        #expect(SettingsSliderRow.isHorizontalDrag(movement) == horizontal)
+    }
+
     // MARK: - progress(for:)
 
     /// `progress` maps a value in range onto a 0...1 track fraction.

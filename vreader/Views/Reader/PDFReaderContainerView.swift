@@ -302,8 +302,7 @@ struct PDFReaderContainerView: View {
 
     /// A tap-zone page turn. Restores and jumps set the page directly.
     private func turnPage(_ move: (BasePageNavigator) -> Void) {
-        pageTurnHaptic.isEnabled = settingsStore?.hapticOnPageTurn ?? false
-        pageTurnHaptic.turn(pageNavigator, move)
+        pageTurnHaptic.turn(pageNavigator, enabled: settingsStore?.hapticOnPageTurn == true, move)
         let page = pageNavigator.currentPage
         restoredPage = page
         viewModel.pageDidChange(to: page)

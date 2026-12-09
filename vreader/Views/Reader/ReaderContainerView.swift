@@ -378,7 +378,8 @@ struct ReaderContainerView: View {
                 formatCapabilities: BookFormat(rawValue: book.format.lowercased())?.capabilities,
                 bookFormat: BookFormat(rawValue: book.format.lowercased())
             )
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
+                .presentationContentInteraction(.resizes)
                 .presentationDragIndicator(.visible)
         }
         // Feature #62: the annotations panel split — Contents/Bookmarks

@@ -38,6 +38,8 @@ struct TestSeederPreferencesTests {
         defaults.set("dark", forKey: "readerTheme")
         defaults.set("paged", forKey: "readerEPUBLayout")
         defaults.set(0.42, forKey: "readerBackgroundOpacity")
+        defaults.set(-0.5, forKey: "readerEPUBTextBrightnessOffset")
+        defaults.set(true, forKey: "readerHapticOnPageTurn")
         defaults.set(Data([0x01]), forKey: "readerTapZoneConfig")
 
         TestSeeder.clearKnownPreferences(in: defaults)
@@ -45,6 +47,8 @@ struct TestSeederPreferencesTests {
         #expect(defaults.string(forKey: "readerTheme") == nil)
         #expect(defaults.string(forKey: "readerEPUBLayout") == nil)
         #expect(defaults.object(forKey: "readerBackgroundOpacity") == nil)
+        #expect(defaults.object(forKey: "readerEPUBTextBrightnessOffset") == nil)
+        #expect(defaults.object(forKey: "readerHapticOnPageTurn") == nil)
         #expect(defaults.data(forKey: "readerTapZoneConfig") == nil)
     }
 
