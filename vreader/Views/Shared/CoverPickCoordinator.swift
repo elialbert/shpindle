@@ -18,7 +18,7 @@ import PhotosUI
 import UIKit
 import OSLog
 
-private let log = Logger(subsystem: "com.vreader.app", category: "CoverPickCoordinator")
+private let log = Logger(subsystem: "com.elialbert.shpindle", category: "CoverPickCoordinator")
 
 /// Owns the custom-cover PhotosPicker flow: which book is being
 /// re-covered, the picker presentation state, the picked item, and a

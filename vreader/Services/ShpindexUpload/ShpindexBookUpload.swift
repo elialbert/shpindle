@@ -268,7 +268,7 @@ private actor ChunkReader {
         do {
             try handle.close()
         } catch {
-            Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
+            Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexUpload")
                 .error("Closing upload file failed: \(error.localizedDescription, privacy: .private)")
         }
     }

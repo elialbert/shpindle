@@ -44,7 +44,7 @@ import OSLog
 extension ReadiumEPUBHost {
 
     private static let ttsFollowLog = Logger(
-        subsystem: "com.vreader.app", category: "ReadiumTTSFollow"
+        subsystem: "com.elialbert.shpindle", category: "ReadiumTTSFollow"
     )
 
     /// Intra-spine fraction drift past which an in-chapter spoken position is

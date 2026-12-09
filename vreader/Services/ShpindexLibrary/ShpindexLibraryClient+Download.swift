@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 extension ShpindexLibraryClient {
-    private static let downloadLog = Logger(subsystem: "com.vreader.app", category: "ShpindexDownload")
+    private static let downloadLog = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexDownload")
 
     /// Hands the verified EPUB to `use`, then removes it. If `use` throws, the file is kept for a retry.
     func withDownload<Result>(

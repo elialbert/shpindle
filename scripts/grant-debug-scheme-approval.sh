@@ -14,7 +14,7 @@
 # The approval is persisted at:
 #   <device-data>/Library/Preferences/com.apple.launchservices.schemeapproval.plist
 # with key:
-#   "com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug" = com.vreader.app
+#   "com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug" = com.elialbert.shpindle
 #
 # Scope: this approval is for `CoreSimulatorBridge` (i.e. `simctl openurl`)
 # opening `vreader-debug://` on the named simulator. Other source apps
@@ -32,7 +32,7 @@
 set -euo pipefail
 
 SCHEME="vreader-debug"
-TARGET_BUNDLE="com.vreader.app"
+TARGET_BUNDLE="com.elialbert.shpindle"
 APPROVAL_KEY="com.apple.CoreSimulator.CoreSimulatorBridge-->${SCHEME}"
 
 # UDID must be a 36-char canonical UUID (8-4-4-4-12 hex). This blocks

@@ -1,5 +1,5 @@
 // Purpose: Feature #96 WI-1 — value type for one captured diagnostics log entry,
-// read back from the app's own OSLog `Logger` output (subsystem com.vreader.app).
+// read back from the app's own OSLog `Logger` output (subsystem com.elialbert.shpindle).
 //
 // Key decisions:
 // - `DiagnosticsLevel` MIRRORS `OSLogEntryLog.Level` exactly (undefined/debug/info/

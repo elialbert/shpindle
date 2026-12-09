@@ -11,7 +11,7 @@ import OSLog
 
 extension PersistenceActor: InkPersisting {
 
-    private static let inkLogger = Logger(subsystem: "com.vreader.app", category: "InkPersistence")
+    private static let inkLogger = Logger(subsystem: "com.elialbert.shpindle", category: "InkPersistence")
 
     // MARK: - Caller Ink CRUD
 

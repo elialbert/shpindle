@@ -112,7 +112,7 @@ for UDID in $BOOTED_UDIDS; do
         continue
     fi
     APPROVED="$(/usr/libexec/PlistBuddy -c "Print :${APPROVAL_KEY}" "$PREF" 2>/dev/null || true)"
-    if [[ "$APPROVED" != "com.vreader.app" ]]; then
+    if [[ "$APPROVED" != "com.elialbert.shpindle" ]]; then
         echo "WARN: ${UDID:0:8}…: vreader-debug not granted in LaunchServices (bug #123)" >&2
         echo "      Run: scripts/grant-debug-scheme-approval.sh ${UDID}" >&2
         APPROVAL_FAIL=1

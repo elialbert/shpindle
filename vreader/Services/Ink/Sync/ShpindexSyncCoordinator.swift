@@ -16,7 +16,7 @@ final class ShpindexSyncCoordinator {
     private static let lastSyncKey = "shpindex.lastSync"
     private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
     nonisolated static let reLoginMessage = "Signed out. Please sign in again."
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexAccount")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAccount")
 
     private(set) var librarySession = UUID()
     var libraryAccount: ShpindexAccount? {

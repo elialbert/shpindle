@@ -61,7 +61,7 @@ struct ShpindexUploadQueueState: Codable, Equatable, Sendable {
 /// Reads and writes queue files under Application Support. Holds no tokens.
 struct ShpindexUploadQueueStore: Sendable {
     let directory: URL
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexUpload")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexUpload")
 
     static func defaultDirectory() throws -> URL {
         try FileManager.default.url(

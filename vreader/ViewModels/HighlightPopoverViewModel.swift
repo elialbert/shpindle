@@ -53,7 +53,7 @@ final class HighlightPopoverViewModel {
     /// modifier reads it to ignore an edit-request targeting a different book
     /// (a same-book multi-window guard; cross-book is already a lookup no-op).
     let bookFingerprintKey: String
-    private let log = Logger(subsystem: "com.vreader.app", category: "HighlightPopover")
+    private let log = Logger(subsystem: "com.elialbert.shpindle", category: "HighlightPopover")
 
     /// Monotonic tap token. Incremented on every `handleTap` and every
     /// `dismiss`. A `handleTap` publishes its result only if the token it

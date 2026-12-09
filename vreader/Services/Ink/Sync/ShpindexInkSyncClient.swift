@@ -50,7 +50,7 @@ actor ShpindexInkSyncClient {
     private let pageLimit: Int
     private let maxPushBatchSize: Int
     private let maxPushRequestBytes: Int
-    private let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexInkSync")
+    private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
         baseURL: URL,

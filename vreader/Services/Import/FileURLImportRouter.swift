@@ -26,7 +26,7 @@ final class FileURLImportRouter {
     private let bookImporter: any BookImporting
     private let importKindle: ((URL) async -> Void)?
     private let reportUnknownExtension: (String) -> Void
-    private let logger = Logger(subsystem: "com.vreader.app", category: "FileURLImportRouter")
+    private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "FileURLImportRouter")
 
     init(
         bookImporter: any BookImporting,

@@ -199,11 +199,11 @@ git -C "$readium_checkout" apply --reverse --unidiff-zero "$open_trace_patch"
 
 These hooks mark Readium's positions lookup and the first reflowable spread's WebView allocation, load call, provisional navigation, main document request and handoff, spread-load waits and `showSpread()`. Load call to document request includes WebKit process scheduling, navigation and IPC. Main document handoff to the spread-load message also includes subresource delivery, document setup and WebKit layout. The hooks use the existing app-side performance clock and run only with the benchmark log enabled.
 
-In Instruments, record the app with the **os_signpost** instrument or Points of Interest. Filter to subsystem `com.vreader.app` and category `ReaderPerformance`. Expand each **Reader operation** interval to see the **Reader phase** events with the same signpost ID. Use Time Profiler or System Trace alongside the intervals to determine what occupied the main thread. The following command streams simulator rows and signposts.
+In Instruments, record the app with the **os_signpost** instrument or Points of Interest. Filter to subsystem `com.elialbert.shpindle` and category `ReaderPerformance`. Expand each **Reader operation** interval to see the **Reader phase** events with the same signpost ID. Use Time Profiler or System Trace alongside the intervals to determine what occupied the main thread. The following command streams simulator rows and signposts.
 
 ```sh
 xcrun simctl spawn "$TEST_UDID" log stream --level debug --signpost \
-  --predicate 'subsystem == "com.vreader.app" AND category == "ReaderPerformance"'
+  --predicate 'subsystem == "com.elialbert.shpindle" AND category == "ReaderPerformance"'
 ```
 
 The DEBUG benchmark file and unified log export millisecond durations and phase marks. Subtract offsets from the same row to calculate a phase. Metrics such as `inputToHandler`, `scriptWall`, `settingsDebounce` and WebKit's Navigation Timing values already represent durations or offsets on a separate clock.

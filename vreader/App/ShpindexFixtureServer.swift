@@ -48,7 +48,7 @@ struct ShpindexFixtureServer: ShpindexHTTPTransport {
     /// the keychain or the app's real defaults.
     @MainActor
     static func coordinator(store: PersistenceActor) -> ShpindexSyncCoordinator {
-        let suite = "com.vreader.app.shpindex-fixture"
+        let suite = "com.elialbert.shpindle.shpindex-fixture"
         UserDefaults.standard.removePersistentDomain(forName: suite)
         let coordinator = ShpindexSyncCoordinator(
             store: store, defaults: UserDefaults(suiteName: suite) ?? .standard,

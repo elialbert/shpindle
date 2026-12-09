@@ -70,7 +70,7 @@ final class ShpindexLibraryModel: Identifiable {
     /// Only the most recently tapped book opens itself when its download finishes.
     private var openID: UUID?
     private var listRequest = UUID()
-    private static let logger = Logger(subsystem: "com.vreader.app", category: "ShpindexLibrary")
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexLibrary")
 
     init(
         client: ShpindexLibraryClient, store: PersistenceActor, importer: any BookImporting,

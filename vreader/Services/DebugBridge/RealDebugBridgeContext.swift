@@ -69,7 +69,7 @@ final class RealDebugBridgeContext: DebugBridgeContext {
     let keychain: KeychainService
     /// Internal so extension files (Settle/Snapshot/Eval) can log under the
     /// same category — keeps log lines indistinguishable from pre-split.
-    let log = Logger(subsystem: "com.vreader.app", category: "DebugBridge")
+    let log = Logger(subsystem: "com.elialbert.shpindle", category: "DebugBridge")
 
     init(
         persistence: PersistenceActor,

@@ -9,27 +9,23 @@ branch: task/0054-second-team-testflight
 # 0054: second signing team and TestFlight
 
 Eli wants to give the app to Sara. She has a paid individual developer
-account, and Eli is an Admin on her team. Eli's phone keeps its current
-personal-team build. Sara gets a separate app with its own bundle ID, signed
-by her team and shipped through TestFlight.
+account, and Eli is an Admin on her team. The app ships through TestFlight.
+
+**Decision (Eli, 2026-12-08):** task 0038 is folded in. There is one signing
+setup, not two variants, and the default bundle ID is renamed. Local data on
+Eli's phone is lost (new app ID); that is accepted. No migration code.
 
 ## Scope
-1. **Signing variants without forking the project.** Add a committed
-   xcconfig (or build settings driven by a variable) that selects
-   `DEVELOPMENT_TEAM` and the bundle ID per variant:
-   - default: the current team, `com.vreader.app` (unchanged, so Eli's
-     installs keep their data);
-   - `sara`: her team ID with a distinct bundle ID (proposed
-     `<her-prefix>.shpindle`; the coordinator fills in the real values).
-   Team IDs are not secrets, but put them in a git-ignored local xcconfig if
-   that keeps the repo clean. App group or keychain identifiers that embed the
-   bundle ID must follow the variant.
-2. **Display name.** Same name ("Shpindle") for both. Optional `DEBUG`-only
+1. **Signing.** In `project.yml`: `DEVELOPMENT_TEAM = W4Y247UA65`; bundle IDs
+   `com.elialbert.shpindle`, `.tests`, `.uitests` (were `com.vreader.*`).
+   Identifiers that embed the old bundle ID follow. `xcodebuild
+   DEVELOPMENT_TEAM=... PRODUCT_BUNDLE_IDENTIFIER=...` overrides keep working.
+2. **Display name.** "Shpindle". Optional `DEBUG`-only
    suffix.
 3. **Server URL.** The app must let a fresh install point at Eli's shpindex
    server through the existing setup flow (no hard-coded host). Verify this.
    Change nothing if it already works.
-4. **Release archive + upload script** (`scripts/testflight.sh <variant>`):
+4. **Release archive + upload script** (`scripts/testflight.sh`, no variant argument; uploads only with `--upload`):
    - `xcodebuild archive` + `-exportArchive` with an `ExportOptions.plist`
      (method `app-store-connect`, automatic signing,
      `-allowProvisioningUpdates`);
@@ -44,11 +40,10 @@ by her team and shipped through TestFlight.
    per-release command.
 
 ## Out of scope
-- Renaming the default bundle ID (separate, later; it would lose Eli's data).
 - App Store release.
 
 ## Done when
-- The default-variant build is unchanged, and the Fast plan is green.
-- `scripts/testflight.sh sara` produces a signed .ipa locally. The coordinator
+- The Fast plan is green; simulator tests need no signing setup.
+- `scripts/testflight.sh` produces a signed .ipa locally. The coordinator
   runs the actual upload after the App Store Connect app record exists.
 - The worker never installs to any phone and never uploads.
