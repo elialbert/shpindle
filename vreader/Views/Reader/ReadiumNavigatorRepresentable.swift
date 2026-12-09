@@ -73,6 +73,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     let settingsStore: ReaderSettingsStore
     /// Task 0026: ink drawn inside the navigator view so page turns slide it.
     var inkLayer: InkPageLayerModel?
+    /// Task 0077: dismissed when the page is uncovered; takes the next picture.
+    var snapshotModel: OpenSnapshotModel?
 
     func makeCoordinator() -> ReadiumReaderCoordinator {
         ReadiumReaderCoordinator(
@@ -122,6 +124,10 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
                 config: config
             )
             navigator.delegate = context.coordinator
+            context.coordinator.snapshotModel = snapshotModel
+            snapshotModel?.capture = { [weak coordinator = context.coordinator] in
+                coordinator?.captureOpenSnapshot()
+            }
             context.coordinator.attach(navigator: navigator, restoring: initialLocation)
             context.coordinator.lastFitPreferences = preferences
             if let inkLayer { context.coordinator.installInkLayer(inkLayer, on: navigator) }

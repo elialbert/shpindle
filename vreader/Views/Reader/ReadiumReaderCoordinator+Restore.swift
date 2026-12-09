@@ -57,6 +57,7 @@ extension ReadiumReaderCoordinator {
         revealFallbackTask = nil
         boundNavigator?.view.layer.mask = nil
         ReaderOpenTrace.mark("reveal")
+        snapshotModel?.dismiss()
         ReaderOpenTrace.end()
         if let trace = layoutPerformance {
             layoutPerformance = nil
@@ -236,7 +237,7 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Readium also keeps the neighbouring chapters' web views, off screen.
-    private static func onScreenWebView(in root: UIView) -> WKWebView? {
+    static func onScreenWebView(in root: UIView) -> WKWebView? {
         var pending = [root]
         while let view = pending.popLast() {
             if let webView = view as? WKWebView {
