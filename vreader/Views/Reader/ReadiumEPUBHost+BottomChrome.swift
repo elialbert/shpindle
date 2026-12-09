@@ -58,6 +58,7 @@ struct ReaderProgressSeekState {
     private var dragProgress: Double?
     private var pending: Request?
     private var navigating: Request?
+    private var navigatingHref: String?
 
     var previewProgress: Double? { dragProgress ?? pending?.fraction }
 
@@ -71,24 +72,28 @@ struct ReaderProgressSeekState {
             let request = Request(fraction: fraction)
             pending = request
             navigating = nil
+            navigatingHref = nil
             return request
         }
     }
 
-    mutating func beginNavigation(_ request: Request) {
-        if pending == request { navigating = request }
+    /// `targetHref` is the resolved target's resource, used to tell this
+    /// jump's relocation from a late one belonging to a superseded jump.
+    mutating func beginNavigation(_ request: Request, targetHref: String? = nil) {
+        if pending == request {
+            navigating = request
+            navigatingHref = targetHref
+        }
     }
 
-    /// How far a relocation may land from the target and still count as
-    /// arriving at it (a page is coarser than a percent).
-    static let landingTolerance = 0.02
-
-    /// A relocation ends the hold only if it lands near the target; a late
-    /// callback from a superseded jump lands elsewhere and is ignored (the
-    /// seek task's fallback still clears the hold). `nil` progress accepts.
-    mutating func didRelocate(progress: Double? = nil) {
+    /// A relocation ends the hold when it is in the target's resource (or
+    /// either href is unknown). The landing is snapped to a page, so progress
+    /// is deliberately not compared. A late relocation from a superseded jump
+    /// to another resource is ignored; the seek task's fallback still clears
+    /// the hold if no matching relocation ever arrives.
+    mutating func didRelocate(href: String? = nil) {
         guard let navigating else { return }
-        if let progress, abs(progress - navigating.fraction) > Self.landingTolerance { return }
+        if let href, let navigatingHref, href != navigatingHref { return }
         finish(navigating)
     }
 
@@ -96,6 +101,7 @@ struct ReaderProgressSeekState {
         guard pending == request else { return }
         pending = nil
         navigating = nil
+        navigatingHref = nil
     }
 }
 
@@ -151,7 +157,7 @@ extension ReadiumEPUBHost {
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
-        progressSeekState.didRelocate(progress: readingProgress)
+        progressSeekState.didRelocate(href: locator.href.string)
     }
 
     /// Hold the release target through lookup and navigation. Any rejection or
@@ -180,7 +186,7 @@ extension ReadiumEPUBHost {
                 return
             }
             trace.mark("lookupEnd")
-            progressSeekState.beginNavigation(request)
+            progressSeekState.beginNavigation(request, targetHref: target.href.string)
             guard await navCommander.seek(to: target, performance: trace), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the
             // same page. Allow the normal relocate to arrive before falling back.

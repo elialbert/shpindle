@@ -121,13 +121,32 @@ struct ReaderProgressSeekStateTests {
         var state = ReaderProgressSeekState()
         let firstRelease = state.handle(.released(0.20))
         let first = try #require(firstRelease)
-        state.beginNavigation(first)
+        state.beginNavigation(first, targetHref: "a.xhtml")
         let secondRelease = state.handle(.released(0.70))
         let second = try #require(secondRelease)
-        state.beginNavigation(second)
-        state.didRelocate(progress: 0.20)  // Late callback from the superseded jump.
+        state.beginNavigation(second, targetHref: "b.xhtml")
+        state.didRelocate(href: "a.xhtml")  // Late callback from the superseded jump.
         #expect(state.previewProgress == 0.70)
-        state.didRelocate(progress: 0.705)
+        state.didRelocate(href: "b.xhtml")
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func pageSnappedLandingFarFromFingerStillEndsHold() throws {
+        // A fixed-layout page can land well over 2% from the finger fraction.
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        state.beginNavigation(request, targetHref: "page15.xhtml")
+        state.didRelocate(href: "page15.xhtml")
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func unknownHrefEndsHoldAsBefore() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        state.beginNavigation(request)
+        state.didRelocate()
         #expect(state.previewProgress == nil)
     }
 }
