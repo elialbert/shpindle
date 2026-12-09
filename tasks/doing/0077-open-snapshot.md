@@ -1,7 +1,7 @@
 ---
 id: 0077
 title: Instant book open part 2 — last-page snapshot + Readium open sleeps
-owner: unassigned
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: 0058
 branch: task/0077-open-snapshot
 ---
