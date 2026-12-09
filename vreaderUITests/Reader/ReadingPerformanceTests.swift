@@ -262,6 +262,7 @@ final class ReadingPerformanceTests: XCTestCase {
             "--uitesting", seed, "--render-position=\(position)", "--reader-default-layout=paged"
         ]
         if seedSavedPosition { app.launchArguments += ["--perf-seed-saved-position"] }
+        app.launchEnvironment["VREADER_BRIDGE"] = environment["VREADER_BRIDGE"]
         app.launchEnvironment["VREADER_PERF_LOG"] = output.path
         if large {
             app.launchEnvironment["VREADER_PERF_FIXTURE"] = URL(fileURLWithPath: directory)

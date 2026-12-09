@@ -7,6 +7,7 @@
 //     scripts/run-tests.sh --only vreaderUITests/PageTurnBenchmarkTests
 //
 // Add TEST_RUNNER_VREADER_TURN_SWIPE=1 to turn by swiping instead of tapping.
+// Set TEST_RUNNER_VREADER_PERF_FIXTURE to a generated EPUB for preload measurement.
 //
 // @coordinates-with: PageTurnTrace.swift, scripts/summarize-turns.py
 
@@ -29,11 +30,15 @@ final class PageTurnBenchmarkTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--seed-reader-render", "--render-position=ink"]
         app.launchEnvironment["VREADER_TURN_LOG"] = log.path
+        app.launchEnvironment["VREADER_BRIDGE"] = environment["VREADER_BRIDGE"]
+        let fixture = environment["VREADER_PERF_FIXTURE"]
+        app.launchEnvironment["VREADER_PERF_FIXTURE"] = fixture
         app.launch()
         defer { app.terminate() }
 
         let card = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@",
+                        fixture == nil ? "Reader Render Fixture" : "Large Performance Fixture")
         ).firstMatch
         XCTAssertTrue(card.waitForHittable(timeout: 30), "book card")
         card.tap()
