@@ -159,10 +159,16 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
             defaults: defaults, publication: publication, size: size,
             initialLocation: nil)
         defer { reader.close() }
+        // Turns are ignored while the open restore covers the page.
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
         await reader.turnForward(20)
         let before = try await reader.settledPage()
+        XCTAssertGreaterThan(before.index, 10)
+        try await reader.waitUntil("the settled page to be reported") {
+            guard let progression = reader.locators.last?.locations.progression else { return false }
+            return Int(progression * Double(before.count) + 0.002) == before.index
+        }
         let place = try XCTUnwrap(reader.locators.last?.locations.progression)
-        XCTAssertGreaterThan(place, 0.1)
 
         // The reader opens at a calibrated 20 pt.
         for fontSize: CGFloat in [28, 20] {
