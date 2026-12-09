@@ -87,6 +87,11 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: larger))
     }
 
+    @Test func onlyReflowableLayoutRestoresThePlaceAfterPreferenceChange() {
+        #expect(ReadiumReaderCoordinator.restoresPlaceAfterPreferenceChange(layout: .reflowable))
+        #expect(!ReadiumReaderCoordinator.restoresPlaceAfterPreferenceChange(layout: .fixed))
+    }
+
     @Test func defaultProseUsesParagraphSpacingAndNormalTracking() {
         let p = prefs()
         #expect(p.paragraphSpacing == 0.5)

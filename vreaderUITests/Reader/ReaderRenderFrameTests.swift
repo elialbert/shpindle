@@ -74,7 +74,6 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
     }
 
     /// The three things that can disturb an open reader, in one launch.
-    /// Font size goes last: it does not keep the place yet.
     func testBackgroundRotationAndFontSizeKeepThePlace() throws {
         launch(position: "ink")
         openBook()
@@ -121,15 +120,10 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
 
         let resized = waitForRepagination(after: mark)
         XCTAssertGreaterThan(try currentPage().pages, beforeResize.pages, "a larger font needs more pages")
-        // Found by this harness (task 0051), not fixed here: the reader keeps
-        // the same page number in the new layout, which is an earlier place in
-        // the text. Remove once fixed.
-        let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        continueAfterFailure = true
-        try XCTExpectFailure("a font size change loses the place", options: options) {
-            try assertStaysAtPlace(resized, progression: 0.30, "changing the font size")
-        }
+        // Found by this harness (task 0051), fixed by task 0083: the reader
+        // kept the same page number in the new layout, an earlier place in
+        // the text.
+        try assertStaysAtPlace(resized, progression: 0.30, "changing the font size")
     }
 
     // MARK: - Opening
