@@ -157,8 +157,12 @@ struct ReaderBottomChrome: View {
                 NotificationCenter.default.post(name: .readerOpenGoToPage, object: nil)
             } label: {
                 label
+                    // Bigger hit area without changing layout height: pad,
+                    // set the tap shape, then cancel the padding (a layout
+                    // shift would make the chrome jump when the page map arrives).
                     .padding(.vertical, 6)
                     .contentShape(Rectangle())
+                    .padding(.vertical, -6)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(leadingAccessibilityLabel ?? leadingLabel)
