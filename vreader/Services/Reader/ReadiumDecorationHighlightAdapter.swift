@@ -59,6 +59,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// recomputed from this on every mutation because Readium's apply replaces
     /// the whole group declaratively.
     private var records: [UUID: HighlightRecord] = [:]
+    private var decoratedHrefs: Set<String> = []
 
     /// The publication's reading-order hrefs (full container-relative form, e.g.
     /// `OEBPS/chapter1.xhtml`). Set on `attach` from `publication.readingOrder`.
@@ -78,7 +79,9 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     func attach(navigator: any DecorableNavigator, spineHrefs: [String]) {
         self.navigator = navigator
         self.spineHrefs = spineHrefs
-        rebuildAndApply()
+        // A new navigator has no decorations to clear. Readium can queue a
+        // clear on a loading spread and run it after that spread draws its set.
+        rebuildAndApply(clearingEmptyGroup: false)
         // Bug #302: make the highlights group tappable. Readium's
         // `observeDecorationInteractions` calls `setActivable()` on the group
         // (for current + future spreads), so a tap on a stored highlight
@@ -130,6 +133,11 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// after the host leaves the hierarchy.
     func detach() {
         navigator = nil
+        decoratedHrefs.removeAll()
+    }
+
+    func hasDecorations(in href: String) -> Bool {
+        decoratedHrefs.contains(InkAnchorBuilder.normalizeHref(href))
     }
 
     /// Bug #316: the navigator's `UIView` — the host view a tapped highlight's
@@ -173,10 +181,12 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// Recomputes the full decoration array from the active set and submits it,
     /// replacing the entire `"highlights"` group. No-op when no navigator is
     /// attached (the set is still tracked, applied on the next `attach`).
-    private func rebuildAndApply() {
+    private func rebuildAndApply(clearingEmptyGroup: Bool = true) {
         guard let navigator else { return }
         let hrefs = spineHrefs
         let decorations = records.values.compactMap { Self.decoration(for: $0, spineHrefs: hrefs) }
+        decoratedHrefs = Set(decorations.map { InkAnchorBuilder.normalizeHref($0.locator.href.string) })
+        guard clearingEmptyGroup || !decorations.isEmpty else { return }
         navigator.apply(decorations: decorations, in: Self.group)
     }
 

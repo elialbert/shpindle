@@ -103,6 +103,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitDefaults = UserDefaults.standard
     /// Task 0056: where a width change returns to.
     var lastDeliveredLocation: ReadiumShared.Locator?
+    /// False until the first reveal: only the opening page waits for its highlights.
+    var hasRevealedPage = false
     var widthObservation: NSKeyValueObservation?
     var observedWidth: CGFloat = 0
     /// Task 0050: uncovers the page if a restore never gets going.
@@ -135,7 +137,7 @@ final class ReadiumReaderCoordinator: NSObject {
 
     /// WI-8: the highlight adapter bound to this navigator. Detached on teardown
     /// so no stale decoration apply fires after the host leaves the hierarchy.
-    private let highlightAdapter: ReadiumDecorationHighlightAdapter
+    let highlightAdapter: ReadiumDecorationHighlightAdapter
 
     #if DEBUG
     /// Test seam: when set, `evaluateJavaScriptValue` uses this instead of the
@@ -262,6 +264,8 @@ final class ReadiumReaderCoordinator: NSObject {
         layoutPerformance?.finish(completed: false)
         layoutPerformance = nil
         revealPage()
+        // After `revealPage()`, which sets it: a reattach waits for highlights again.
+        hasRevealedPage = false
         cancelImageLoad()
         if let readerTapObserver {
             boundNavigator?.removeObserver(readerTapObserver)

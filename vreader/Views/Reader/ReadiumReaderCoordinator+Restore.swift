@@ -53,6 +53,7 @@ extension ReadiumReaderCoordinator {
     var isPageCovered: Bool { boundNavigator?.view.layer.mask != nil }
 
     func revealPage() {
+        hasRevealedPage = true
         revealFallbackTask?.cancel()
         revealFallbackTask = nil
         boundNavigator?.view.layer.mask = nil
@@ -271,12 +272,13 @@ extension ReadiumReaderCoordinator {
                 page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: measuredPage.metrics),
                 pageCount: measuredPage.metrics.pageCount)
         }
+        let openingHref = hasRevealedPage ? nil : reached?.href.string
         if let reached { deliver(reached) }
-        revealPageWithItsInk(measuredPage: measuredPage)
+        revealPageWithAnnotations(measuredPage: measuredPage, openingHref: openingHref)
     }
 
-    /// Measures which page is up, then uncovers it, so ink appears with it.
-    private func revealPageWithItsInk(measuredPage: InkDisplayedPage?) {
+    /// Measures which page is up before uncovering it with its annotations.
+    private func revealPageWithAnnotations(measuredPage: InkDisplayedPage?, openingHref: String?) {
         if let measuredPage {
             inkPaginationTask?.cancel()
             inkPaginationTask = nil
@@ -298,8 +300,34 @@ extension ReadiumReaderCoordinator {
                 await self.inkPaginationTask?.value
             }
             await self?.waitForSpreadShown()
+            if let openingHref { await self?.waitForOpenHighlights(in: openingHref) }
             // Unless a rotation has covered it again meanwhile.
             if self?.restoreTarget == nil { self?.revealPage() }
+        }
+    }
+
+    /// Readium mounts its decoration group on animation frames after spread load.
+    /// A quote that no longer resolves must still let the page open.
+    private func waitForOpenHighlights(in href: String) async {
+        guard highlightAdapter.hasDecorations(in: href), let navigator = boundNavigator else { return }
+        let script = """
+            (() => {
+                const hasHighlights = doc =>
+                    !!doc?.querySelector('[data-group="highlights"] [data-style="highlight"]');
+                if (hasHighlights(document)) return true;
+                const frames = document.querySelectorAll('iframe');
+                return hasHighlights(frames[0]?.contentDocument) ||
+                    hasHighlights(frames[1]?.contentDocument);
+            })()
+            """
+        let deadline = ContinuousClock.now + .milliseconds(180)
+        while isPageCovered, restoreTarget == nil, !Task.isCancelled, ContinuousClock.now < deadline {
+            if case let .success(value) = await evaluate(script, in: navigator, limit: 50_000_000),
+               value as? Bool == true {
+                ReaderOpenTrace.mark("highlightsMounted")
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(16))
         }
     }
 

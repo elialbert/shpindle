@@ -263,11 +263,12 @@ extension ReadiumEPUBHost {
         // the shared highlight lifecycle (mirrors the legacy EPUB container). The
         // adapter binds to the navigator separately (in the representable) once
         // `state == .ready`.
-        highlightCoordinator = HighlightCoordinator(
+        let coordinator = HighlightCoordinator(
             renderer: highlightAdapter,
             persistence: persistence,
             bookFingerprintKey: fingerprint.canonicalKey
         )
+        highlightCoordinator = coordinator
         // WI-6: load the saved position BEFORE the navigator mounts (the
         // representable is only built once `state == .ready`) so the navigator
         // opens directly at the restored locator instead of the start. nil →
@@ -297,9 +298,22 @@ extension ReadiumEPUBHost {
         // Build the parser BEFORE `vm.open()` mounts the navigator so spine hrefs
         // are available to the first relocate.
         ReaderOpenTrace.mark("position")
+        // Saved highlights and ink load from the store while the book parses,
+        // so the first page shows them without delaying the navigator.
+        // The ink load has its own lifetime: SwiftUI can cancel this task while
+        // the reader stays on screen (task 0026).
+        let inkLoad = Task { await loadInkAnnotationsForOpen() }
+        async let highlights: Void = coordinator.restoreAll()
         await openParser()
         ReaderOpenTrace.mark("parser")
-        await vm.open()
+        // Submit the full saved set on the navigator's first spread load.
+        await highlights
+        ReaderOpenTrace.mark("highlights")
+        await vm.open { publication in
+            await inkLoad.value
+            prepareInkLayer(for: publication)
+            ReaderOpenTrace.mark("inkLoaded")
+        }
         // Codex round-2 Medium: if the open completed while the app was
         // already backgrounded (user opened a book and immediately switched
         // away), pause the just-begun session so background time never
@@ -307,17 +321,8 @@ extension ReadiumEPUBHost {
         if scenePhase != .active {
             await vm.onBackground()
         }
-        // WI-8: restore stored highlights once the publication is open. The
-        // adapter tracks the set even before the navigator attaches, so the
-        // decorations submit as soon as `attach(navigator:)` runs in the
-        // representable's `makeUIViewController`. `forHref: nil` — Readium
-        // decorations are book-wide; the navigator renders only those whose
-        // locators fall on visible spine items.
-        await highlightCoordinator?.restoreAll()
-        ReaderOpenTrace.mark("highlights")
         if case .ready(let publication) = vm.state {
-            await loadInkForOpenPublication(publication)
-            ReaderOpenTrace.mark("inkLoaded")
+            await loadInkPositions(for: publication)
         }
     }
 

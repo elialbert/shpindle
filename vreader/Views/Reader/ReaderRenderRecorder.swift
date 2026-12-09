@@ -116,7 +116,7 @@ final class ReaderRenderRecorder: NSObject {
             write(line)
             noteChange()
         }
-        if let webView, probesDecorations { probeDecorations(webView) }
+        if let webView, probesDecorations { probeDecorations(webView, covered: covered) }
 
         stableFrames += 1
         if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil,
@@ -170,7 +170,7 @@ final class ReaderRenderRecorder: NSObject {
         return true
     }
 
-    private func probeDecorations(_ webView: WKWebView) {
+    private func probeDecorations(_ webView: WKWebView, covered: Bool) {
         guard !probing else { return }
         probing = true
         webView.evaluateJavaScript(Self.decorationScript) { [weak self] value, _ in
@@ -179,6 +179,7 @@ final class ReaderRenderRecorder: NSObject {
             guard let numbers = value as? [Double], numbers.count == 13 else { return }
             var line: [String: Any] = [
                 "event": "decorations",
+                "covered": covered,
                 "href": webView.url?.lastPathComponent ?? "",
                 "drawn": Int(numbers[0]), "visible": Int(numbers[1]), "removed": Int(numbers[2]),
             ]

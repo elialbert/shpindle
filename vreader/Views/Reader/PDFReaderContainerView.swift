@@ -57,8 +57,11 @@ struct PDFReaderContainerView: View {
     @State var clearSelectionID = 0
     /// Top of the bottom bar in window space; the selection menu stays above it.
     @State private var bottomChromeTop: CGFloat?
-    /// Saved highlights to restore as visible annotations when the document loads.
+    /// Nil while the initial page and its saved annotations are being loaded.
     @State var savedHighlightRecords: [HighlightRecord]?
+    /// True once the open restore has started, so a re-run of the open task doesn't repeat it.
+    @State var isRestoringOnOpen = false
+    @State var openRevealDeadlineTask: Task<Void, Never>?
     /// Pending highlight to create as a visible annotation after persist.
     @State var pendingHighlightPayload: PDFHighlightNotificationPayload?
     /// Incremented each time a new highlight is persisted, triggers updateUIView.
@@ -124,7 +127,7 @@ struct PDFReaderContainerView: View {
                 passwordOverlay
             }
 
-            if viewModel.isLoading {
+            if viewModel.isLoading || (viewModel.isDocumentLoaded && savedHighlightRecords == nil) {
                 loadingOverlay
             }
 
@@ -180,32 +183,7 @@ struct PDFReaderContainerView: View {
             }
         }
         .task(id: viewModel.isDocumentLoaded) {
-            if viewModel.isDocumentLoaded {
-                // PERF: Restore position first (needed for display), defer the rest
-                restoredPage = await viewModel.restorePosition()
-                pageNavigator.totalPages = viewModel.totalPages
-                if let page = restoredPage {
-                    pageNavigator.syncCurrentPage(page)
-                }
-                // Defer: lastOpened and highlights — don't block content
-                Task {
-                    await viewModel.updateLastOpened()
-                    if let container = modelContainer {
-                        let persistence = PersistenceActor(modelContainer: container)
-                        highlightCoordinator = HighlightCoordinator(
-                            renderer: highlightRenderer,
-                            persistence: persistence,
-                            bookFingerprintKey: viewModel.bookFingerprintKey
-                        )
-                        let records = try? await persistence.fetchHighlights(
-                            forBookWithKey: viewModel.bookFingerprintKey
-                        )
-                        if let records, !records.isEmpty {
-                            savedHighlightRecords = records
-                        }
-                    }
-                }
-            }
+            await restoreOnOpen()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerBookmarkRequested)) { _ in
             guard let container = modelContainer, viewModel.isDocumentLoaded else { return }
@@ -308,6 +286,61 @@ struct PDFReaderContainerView: View {
 
     private var isBottomChromeShown: Bool {
         viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
+    }
+
+    /// The longest the page stays covered waiting for its saved page and highlights.
+    /// Both are store reads that normally take a few ms.
+    static let openRevealDeadline: Duration = .seconds(1)
+
+    private func restoreOnOpen() async {
+        guard viewModel.isDocumentLoaded, savedHighlightRecords == nil, !isRestoringOnOpen else { return }
+        isRestoringOnOpen = true
+        let persistence = modelContainer.map { PersistenceActor(modelContainer: $0) }
+        if let persistence {
+            highlightCoordinator = HighlightCoordinator(
+                renderer: highlightRenderer,
+                persistence: persistence,
+                bookFingerprintKey: viewModel.bookFingerprintKey
+            )
+        }
+        // Unstructured tasks: a cancelled `.task` must not leave the page covered.
+        openRevealDeadlineTask = Task {
+            try? await Task.sleep(for: Self.openRevealDeadline)
+            guard !Task.isCancelled else { return }
+            revealOpenedPDF(page: nil, records: [])
+        }
+        Task {
+            // Nil if the reader turned the page while this was loading.
+            async let savedPage = viewModel.restorePosition()
+            let records = await (try? persistence?.fetchHighlights(
+                forBookWithKey: viewModel.bookFingerprintKey
+            )) ?? []
+            openRevealDeadlineTask?.cancel()
+            openRevealDeadlineTask = nil
+            revealOpenedPDF(page: await savedPage, records: records)
+            isRestoringOnOpen = false
+            await viewModel.updateLastOpened()
+        }
+    }
+
+    /// Shows the page at its restored position with its highlights. If the
+    /// deadline already showed it, adds the highlights that arrived late.
+    private func revealOpenedPDF(page: Int?, records: [HighlightRecord]) {
+        pageNavigator.totalPages = viewModel.totalPages
+        if let page {
+            restoredPage = page
+            pageNavigator.syncCurrentPage(page)
+        }
+        guard let shown = savedHighlightRecords else {
+            savedHighlightRecords = records
+            return
+        }
+        let shownIDs = Set(shown.map(\.highlightId))
+        let late = records.filter {
+            !shownIDs.contains($0.highlightId) && highlightRenderer.annotationMap[$0.highlightId] == nil
+        }
+        late.forEach(highlightRenderer.apply(record:))
+        savedHighlightRecords = shown + late
     }
 
     /// A tap-zone page turn. Restores and jumps set the page directly.
