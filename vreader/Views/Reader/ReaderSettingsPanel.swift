@@ -129,6 +129,7 @@ struct ReaderSettingsPanel: View {
         ) {
             List {
                 displaySectionList
+                    .listRowBackground(rowCardBackground)
             }
             // Hide the grouped-List backdrop so the design's sheet
             // surface tint (`ReaderSheetChrome`) shows through.
@@ -257,6 +258,12 @@ struct ReaderSettingsPanel: View {
         if bookFingerprintKey != nil { perBookSection }
         previewSection
     }
+
+    /// Card fill for every Display section row (task 0068): the reader theme's
+    /// card surface, so rows never fall through to the system
+    /// `secondarySystemGroupedBackground` (white in system-light, which put
+    /// cream Dark-theme text on white).
+    private var rowCardBackground: Color { Color(sheetTheme.sheetCardSurfaceColor) }
 
     /// A Section header tinted with the theme's `sub` token (Bug #285 /
     /// GH #1265 — matches the design's `SectionLabel` = `t.sub`). Section
