@@ -1,7 +1,7 @@
 ---
 id: 0084
 title: Slow open after a typography change (stale line fit)
-owner: codex (coordinator t1b)
+owner: Codex (worker vreader-0084)
 depends-on: 0081
 branch: task/0084-linefit-recompute
 ---

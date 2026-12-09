@@ -177,6 +177,31 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         reader.close()
     }
 
+    func testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let saved = locator(publication.readingOrder[0], progression: 0)
+        let key = ReadiumReaderCoordinator.lineFitKey("task0047")
+        let first = try await Reader(
+            defaults: defaults, publication: publication, size: size, initialLocation: nil)
+        let expected = try await first.settledPage()
+        let fit = defaults.double(forKey: key)
+        first.close()
+        forgetLineFits()
+        defaults.set(fit + 23, forKey: key)
+
+        let start = ReaderOpenTrace.marks.count
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size, initialLocation: saved)
+        defer { reader.close() }
+        XCTAssertEqual(reader.seededFit, fit + 23, accuracy: 0.001)
+        XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [
+            Frame.Page(index: expected.index, count: expected.count)
+        ])
+        XCTAssertEqual(defaults.double(forKey: key), fit, accuracy: 0.001)
+        XCTAssertTrue(ReaderOpenTrace.marks.dropFirst(start).contains { $0.name == "fastRefitMatch" })
+    }
+
     /// Task 0058: as when Readium replaces the page view a script waits on.
     func testScriptThatNeverReturnsDoesNotStopTheRestore() async throws {
         let publication = try await openFixture()
