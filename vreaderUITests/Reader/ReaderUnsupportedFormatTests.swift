@@ -1,5 +1,4 @@
-// Retired formats (task 0032): a TXT or Markdown book already in the library
-// opens to the "no longer supported" message.
+// A retired-format book opens to an error that can be exited in either way.
 
 import XCTest
 
@@ -16,24 +15,32 @@ final class ReaderUnsupportedFormatTests: XCTestCase {
         app = nil
     }
 
-    func testTXTBookShowsUnsupportedMessage() {
+    func testBackSwipeReturnsFromUnsupportedTXTToLibrary() {
         let message = openUnsupported(title: "Test Plain Text")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5)).press(
             forDuration: 0.05,
             thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         )
-        XCTAssertTrue(message.waitForDisappearance(timeout: 5),
-                      "The back swipe should close the reader")
+        assertReturnedToLibrary(from: message)
     }
 
-    func testMarkdownBookShowsUnsupportedMessage() {
+    func testCloseReturnsFromUnsupportedMarkdownToLibrary() {
         let message = openUnsupported(title: "Test Markdown")
-        let back = app.navigationBars.buttons.firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable,
-                      "The screen should show a Back button")
-        back.tap()
-        XCTAssertTrue(message.waitForDisappearance(timeout: 5),
-                      "Back should return to the library")
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForHittable(timeout: 5),
+                      "The unsupported-format screen should show a Close button")
+        close.tap()
+        assertReturnedToLibrary(from: message)
+    }
+
+    private func assertReturnedToLibrary(
+        from message: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(message.waitForDisappearance(timeout: 5), file: file, line: line)
+        XCTAssertTrue(app.otherElements[AccessibilityID.libraryView].waitForExistence(timeout: 5),
+                      "The library should be visible after exiting the reader", file: file, line: line)
     }
 
     private func openUnsupported(title: String) -> XCUIElement {
