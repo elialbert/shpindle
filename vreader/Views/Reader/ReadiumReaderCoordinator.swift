@@ -103,6 +103,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitDefaults = UserDefaults.standard
     /// Task 0056: where a width change returns to.
     var lastDeliveredLocation: ReadiumShared.Locator?
+    /// False until the first reveal: only the opening page waits for its highlights.
+    var hasRevealedPage = false
     var widthObservation: NSKeyValueObservation?
     var observedWidth: CGFloat = 0
     /// Task 0050: uncovers the page if a restore never gets going.
@@ -258,6 +260,7 @@ final class ReadiumReaderCoordinator: NSObject {
         openedPage = nil
         widthObservation = nil
         lastDeliveredLocation = nil
+        hasRevealedPage = false
         ReaderOpenTrace.end(completed: false)
         layoutPerformance?.finish(completed: false)
         layoutPerformance = nil

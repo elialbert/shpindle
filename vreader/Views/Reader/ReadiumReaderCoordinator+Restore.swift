@@ -53,6 +53,7 @@ extension ReadiumReaderCoordinator {
     var isPageCovered: Bool { boundNavigator?.view.layer.mask != nil }
 
     func revealPage() {
+        hasRevealedPage = true
         revealFallbackTask?.cancel()
         revealFallbackTask = nil
         boundNavigator?.view.layer.mask = nil
@@ -271,7 +272,7 @@ extension ReadiumReaderCoordinator {
                 page: InkRenderedPagePagination.currentPageIndex(locatorProgression: nil, metrics: measuredPage.metrics),
                 pageCount: measuredPage.metrics.pageCount)
         }
-        let openingHref = lastDeliveredLocation == nil ? reached?.href.string : nil
+        let openingHref = hasRevealedPage ? nil : reached?.href.string
         if let reached { deliver(reached) }
         revealPageWithAnnotations(measuredPage: measuredPage, openingHref: openingHref)
     }
@@ -321,9 +322,8 @@ extension ReadiumReaderCoordinator {
             """
         let deadline = ContinuousClock.now + .milliseconds(180)
         while isPageCovered, restoreTarget == nil, !Task.isCancelled, ContinuousClock.now < deadline {
-            guard case let .success(value) = await evaluate(script, in: navigator, limit: 50_000_000),
-                  let mounted = value as? Bool else { return }
-            if mounted {
+            if case let .success(value) = await evaluate(script, in: navigator, limit: 50_000_000),
+               value as? Bool == true {
                 ReaderOpenTrace.mark("highlightsMounted")
                 return
             }
