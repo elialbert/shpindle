@@ -292,6 +292,15 @@ struct SettingsSliderRow: View {
             // Keep the action readable when the title and button cannot
             // share a line at accessibility sizes.
             VStack(alignment: .leading, spacing: 4) {
+                headerLabel(reset, wraps: false)
+                if canReset {
+                    resetButton(reset)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            // Last resort: the value gets its own line and both texts wrap.
+            VStack(alignment: .leading, spacing: 4) {
                 headerLabel(reset, wraps: true)
                 if canReset {
                     resetButton(reset)
@@ -307,17 +316,23 @@ struct SettingsSliderRow: View {
     }
 
     private func headerLabel(_ reset: Reset, wraps: Bool) -> some View {
-        HStack(spacing: 8) {
+        let layout = wraps
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             Text(reset.title)
                 .fixedSize(horizontal: !wraps, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+            if !wraps {
+                Spacer(minLength: 0)
+            }
             if let valueText {
                 Text(valueText)
                     .monospacedDigit()
-                    .fixedSize()
+                    .fixedSize(horizontal: !wraps, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture(count: 2, perform: resetValue)
     }
@@ -354,11 +369,13 @@ struct SettingsSliderRow: View {
             #endif
         }
         .frame(height: Self.rowHeight)
+        // The element keeps one structure at and away from the default, so
+        // VoiceOver focus survives an adjustment. Reset is a no-op at default.
         .accessibilityRepresentation {
-            if canReset {
-                accessibleSlider.accessibilityAction(named: Text("Reset to default"), resetValue)
-            } else {
-                accessibleSlider
+            accessibleSlider.accessibilityActions {
+                if reset != nil {
+                    Button("Reset to default", action: resetValue)
+                }
             }
         }
     }
@@ -392,9 +409,28 @@ struct SettingsSliderRow: View {
         }
     }
 
-    /// Direction at the end of the pan recognizer's slop. Ties go to the list.
-    nonisolated static func isHorizontalDrag(_ movement: CGPoint) -> Bool {
-        abs(movement.x) > abs(movement.y)
+    /// Direction of the travel from touch-down to the end of the pan
+    /// recognizer's slop. Ties go to the list.
+    nonisolated static func isHorizontalDrag(_ translation: CGPoint) -> Bool {
+        abs(translation.x) > abs(translation.y)
+    }
+
+    /// Longest gap between two touch-ups that still counts as a double tap.
+    nonisolated static let doubleTapWindow: TimeInterval = 0.35
+    /// Farthest the second tap may land from the first.
+    nonisolated static let doubleTapReach: CGFloat = 44
+
+    struct TrackTap: Equatable {
+        let time: TimeInterval
+        let location: CGPoint
+    }
+
+    /// Whether `tap` completes a double tap. The first tap has already moved
+    /// the slider, so nothing waits on this.
+    nonisolated static func isSecondTap(_ tap: TrackTap, after previous: TrackTap?) -> Bool {
+        guard let previous else { return false }
+        return tap.time - previous.time <= doubleTapWindow
+            && hypot(tap.location.x - previous.location.x, tap.location.y - previous.location.y) <= doubleTapReach
     }
 
     @ViewBuilder
@@ -528,13 +564,11 @@ private struct SliderTouchSurface: UIViewRepresentable {
         let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.drag(_:)))
         pan.maximumNumberOfTouches = 1
         pan.delegate = coordinator
-        let single = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tap(_:)))
-        let double = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.doubleTap))
-        double.numberOfTapsRequired = 2
-        single.require(toFail: double)
+        // One tap recognizer: waiting for a double tap to fail would delay
+        // every single tap, so the coordinator pairs taps itself.
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tap(_:)))
         view.addGestureRecognizer(pan)
-        view.addGestureRecognizer(single)
-        view.addGestureRecognizer(double)
+        view.addGestureRecognizer(tap)
         return view
     }
 
@@ -545,26 +579,51 @@ private struct SliderTouchSurface: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var surface: SliderTouchSurface
+        private var touchDown = CGPoint.zero
+        private var lastTap: SettingsSliderRow.TrackTap?
 
         init(surface: SliderTouchSurface) { self.surface = surface }
 
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer.numberOfTouches == 0 {
+                touchDown = touch.location(in: gestureRecognizer.view)
+            }
+            return true
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-            return SettingsSliderRow.isHorizontalDrag(pan.velocity(in: pan.view))
+            // Measured from touch-down: velocity is only the latest sample, and
+            // `translation(in:)` can omit the slop that decides the direction.
+            let location = pan.location(in: pan.view)
+            return SettingsSliderRow.isHorizontalDrag(
+                CGPoint(x: location.x - touchDown.x, y: location.y - touchDown.y)
+            )
         }
 
         @objc func drag(_ pan: UIPanGestureRecognizer) {
-            if pan.state == .began { surface.onDragBegan() }
+            if pan.state == .began {
+                lastTap = nil
+                surface.onDragBegan()
+            }
             if pan.state == .began || pan.state == .changed || pan.state == .ended {
                 surface.onMove(pan.location(in: pan.view).x)
             }
         }
 
-        @objc func tap(_ tap: UITapGestureRecognizer) {
-            surface.onMove(tap.location(in: tap.view).x)
+        @objc func tap(_ recognizer: UITapGestureRecognizer) {
+            let tap = SettingsSliderRow.TrackTap(
+                time: ProcessInfo.processInfo.systemUptime,
+                location: recognizer.location(in: recognizer.view)
+            )
+            if SettingsSliderRow.isSecondTap(tap, after: lastTap) {
+                lastTap = nil
+                surface.onReset()
+            } else {
+                lastTap = tap
+                surface.onMove(tap.location.x)
+            }
         }
-
-        @objc func doubleTap() { surface.onReset() }
     }
 }
 #endif
