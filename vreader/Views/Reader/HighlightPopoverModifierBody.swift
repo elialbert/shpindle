@@ -253,6 +253,11 @@ struct HighlightPopoverModifier: ViewModifier {
             ) { note in
                 guard let event = HighlightPopoverRequest.event(from: note) else { return }
                 pendingEditTask?.cancel(); pendingEditTask = nil; latestEditToken = nil
+                // Task 0079: a tap reaching the page means no popover is truly
+                // on screen. If state still says one is, a dismissal was missed;
+                // clear it so the same highlight's content changes (nil → value)
+                // and `routePresentation` runs again.
+                if router.isPresented { coordinator.dismissEverything() }
                 Task { await viewModel.handleTap(event, chapter: chapter) }
             }
             .onReceive(
