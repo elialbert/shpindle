@@ -1,7 +1,7 @@
 ---
 id: 0078
 title: Page numbers in the scrubber + Go to page
-owner: unassigned
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: none
 branch: task/0078-page-numbers
 ---
