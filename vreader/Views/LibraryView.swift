@@ -69,6 +69,7 @@ struct LibraryView: View {
             }
             .task {
                 await viewModel.loadBooks()
+                restoreOpenBookIfNeeded()
                 if let launch = ReaderPerformance.launchStarted {
                     ReaderPerformance.libraryReadyMs = (CACurrentMediaTime() - launch) * 1000
                     if let cpu = ReaderPerformance.launchCPU {
@@ -80,7 +81,10 @@ struct LibraryView: View {
             }
             .onChange(of: navigationPath) { _, newPath in
                 // Reset chrome visibility when returning from reader (bug #72)
-                if newPath.isEmpty { isPushingReader = false }
+                if newPath.isEmpty {
+                    isPushingReader = false
+                    OpenBookRestore().clear()
+                }
             }
             .onChange(of: viewModel.isEmpty) { _, isEmpty in
                 // When the last book is removed, the Search pill is
@@ -286,6 +290,22 @@ struct LibraryView: View {
 
 
     // MARK: - Navigation (bug #72)
+
+    /// Cold launch: reopen the book that was open when the app died.
+    /// Runs once per process; the library stays underneath so back works.
+    private func restoreOpenBookIfNeeded() {
+        guard !Self.didAttemptRestore else { return }
+        Self.didAttemptRestore = true
+        guard OpenBookRestore.isEnabled(arguments: ProcessInfo.processInfo.arguments) else { return }
+        let store = OpenBookRestore()
+        guard let book = store.restorableBook(in: viewModel.books) else { return }
+        // One-shot: the reader re-marks only after it survives loading, so a
+        // book that crashes on open can't trap every launch in a crash loop.
+        store.clear()
+        openBook(book)
+    }
+
+    @MainActor private static var didAttemptRestore = false
 
     /// Hides the library chrome before pushing to the reader. Only rows
     /// whose file is on this device open; others explain what to do.
