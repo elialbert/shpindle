@@ -215,17 +215,17 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         let opacity = findByLabel("Background opacity")
         scrollSettings(to: opacity, untilHittable: true)
         XCTAssertTrue(opacity.waitForHittable(timeout: 5))
-        assertValueTextFits(of: opacity)
+        assertValueTextFits(of: opacity, title: "Opacity")
         opacity.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Opacity: Reset"].waitForExistence(timeout: 5))
-        assertValueTextFits(of: opacity)
+        assertValueTextFits(of: opacity, title: "Opacity")
     }
 
-    private func assertValueTextFits(of slider: XCUIElement, line: UInt = #line) {
+    private func assertValueTextFits(of slider: XCUIElement, title titleLabel: String, line: UInt = #line) {
         guard let value = slider.value as? String else {
             return XCTFail("The slider exposes its value", line: line)
         }
-        let title = app.staticTexts["Opacity"]
+        let title = app.staticTexts[titleLabel]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "Row title is shown", line: line)
         let text = app.staticTexts[value]
         XCTAssertTrue(text.waitForExistence(timeout: 5), "Value text \(value) is shown", line: line)

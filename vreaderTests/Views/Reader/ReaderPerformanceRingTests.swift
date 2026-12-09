@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import vreader
 
 @MainActor
@@ -72,22 +73,55 @@ struct ReaderPerformanceRingTests {
     }
 }
 
+@MainActor
 struct WebFrameProbePolicyTests {
-    @Test func backsOffThenCaps() {
-        #expect(WebFrameProbePolicy.delay(afterMisses: 0) == .milliseconds(150))
-        #expect(WebFrameProbePolicy.delay(afterMisses: 1) == .milliseconds(300))
-        #expect(WebFrameProbePolicy.delay(afterMisses: 3) == .milliseconds(1200))
-        #expect(WebFrameProbePolicy.delay(afterMisses: 50) == .milliseconds(1200))
-        #expect(WebFrameProbePolicy.delay(afterMisses: -1) == .milliseconds(150))
+    @Test func pollDoesNotProbeWhenSceneInactive() async {
+        var probes = 0
+        await WebFrameProbePolicy.poll(
+            elapsedMs: { 0 }, isCurrent: { true }, isActive: { false },
+            interval: .milliseconds(1), probe: { probes += 1; return true }
+        )
+        #expect(probes == 0)
     }
 
-    @Test func nonPaintingWebViewPollsFarFewerThanFixedInterval() {
-        var t = 0.0, misses = 0
-        while t < WebFrameProbePolicy.deadlineMs {
-            let c = WebFrameProbePolicy.delay(afterMisses: misses).components
-            t += Double(c.seconds) * 1000 + Double(c.attoseconds) / 1e15
-            misses += 1
-        }
-        #expect(misses < 20)  // fixed 150 ms interval: 80
+    @Test func pollStopsWhenSceneResigns() async {
+        var probes = 0
+        var active = true
+        await WebFrameProbePolicy.poll(
+            elapsedMs: { 0 }, isCurrent: { true }, isActive: { active },
+            interval: .milliseconds(1),
+            probe: { probes += 1; if probes == 3 { active = false }; return true }
+        )
+        #expect(probes == 3)
+    }
+
+    @Test func pollStopsWhenSupersededOrTargetGone() async {
+        var probes = 0
+        await WebFrameProbePolicy.poll(
+            elapsedMs: { 0 }, isCurrent: { true }, isActive: { true },
+            interval: .milliseconds(1), probe: { probes += 1; return probes < 2 }
+        )
+        #expect(probes == 2)
+        var current = true
+        probes = 0
+        await WebFrameProbePolicy.poll(
+            elapsedMs: { 0 }, isCurrent: { current }, isActive: { true },
+            interval: .milliseconds(1), probe: { probes += 1; current = false; return true }
+        )
+        #expect(probes == 1)
+    }
+
+    @Test func pollStopsAtDeadline() async {
+        var probes = 0
+        await WebFrameProbePolicy.poll(
+            elapsedMs: { WebFrameProbePolicy.deadlineMs }, isCurrent: { true }, isActive: { true },
+            interval: .milliseconds(1), probe: { probes += 1; return true }
+        )
+        #expect(probes == 0)
+    }
+
+    @Test func defaultProviderReadsApplicationState() {
+        // The default must follow UIApplication, not a constant.
+        #expect(WebFrameProbePolicy.isSceneActive() == (UIApplication.shared.applicationState == .active))
     }
 }

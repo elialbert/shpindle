@@ -8,7 +8,7 @@ extension ReadiumReaderCoordinator {
     func traceReturnToReader() {
         guard ReaderOpenTrace.performance == nil, let navigator = boundNavigator else { return }
         endForegroundTrace(completed: false)
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard WebFrameProbePolicy.isSceneActive() else { return }
         let trace = ReaderPerformance(.foreground)
         foregroundPerformance = trace
         // Leaving the active state ends the trace: nothing paints in the
@@ -18,22 +18,23 @@ extension ReadiumReaderCoordinator {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.foregroundPerformance === trace else { return }
-                self.webFrameProbeID = nil
+                // An in-flight probe finishes on its own; its result lands on a finished trace.
                 self.endForegroundTrace(completed: false)
             }
         }
         foregroundWatchdog = Task { [weak self, weak navigator] in
-            var misses = 0
-            while trace.elapsedMs < WebFrameProbePolicy.deadlineMs {
-                guard let self, let navigator, foregroundPerformance === trace else { return }
-                guard UIApplication.shared.applicationState == .active else { break }
-                // Readium can reload to the same locator without announcing it.
-                // Observe the replacement document until it can provide a frame.
-                // Single-flight: a probe still in flight is left to finish.
-                probeWebFrame(in: navigator, trace: trace)
-                do { try await Task.sleep(for: WebFrameProbePolicy.delay(afterMisses: misses)) } catch { return }
-                misses += 1
-            }
+            await WebFrameProbePolicy.poll(
+                elapsedMs: { trace.elapsedMs },
+                isCurrent: { self?.foregroundPerformance === trace },
+                isActive: WebFrameProbePolicy.isSceneActive,
+                probe: {
+                    guard let self, let navigator else { return false }
+                    // Readium can reload to the same locator without announcing it.
+                    // Single-flight: a probe still in flight is left to finish.
+                    self.probeWebFrame(in: navigator, trace: trace)
+                    return true
+                }
+            )
             guard let self, foregroundPerformance === trace else { return }
             endForegroundTrace(completed: false)
         }
@@ -69,7 +70,7 @@ extension ReadiumReaderCoordinator {
         in navigator: EPUBNavigatorViewController, trace: ReaderPerformance, opening: ReaderPerformance? = nil
     ) {
         // Nothing paints while the scene is inactive; a probe would only wait out its timeout.
-        guard UIApplication.shared.applicationState == .active else {
+        guard WebFrameProbePolicy.isSceneActive() else {
             if foregroundPerformance !== trace { trace.finish(completed: false) }
             return
         }
@@ -147,15 +148,27 @@ extension ReadiumReaderCoordinator {
 }
 #endif
 
-/// Pacing for the foreground probe. A probe that finds nothing painted backs
-/// off instead of polling at a fixed 150 ms.
+/// Scene gating and the foreground poll loop, separated so tests can drive them.
+@MainActor
 enum WebFrameProbePolicy {
     static let deadlineMs: Double = 12_000
-    static let baseDelay: Duration = .milliseconds(150)
-    static let maxDelay: Duration = .milliseconds(1200)
+    static let interval: Duration = .milliseconds(150)
 
-    static func delay(afterMisses misses: Int) -> Duration {
-        let factor = 1 << min(max(misses, 0), 4)
-        return min(baseDelay * factor, maxDelay)
+    /// Overridable in tests.
+    static var isSceneActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+
+    /// Calls `probe` every `interval` until the deadline, the trace is superseded,
+    /// the scene leaves `.active`, or `probe` reports its target is gone (false).
+    static func poll(
+        elapsedMs: () -> Double,
+        isCurrent: () -> Bool,
+        isActive: () -> Bool,
+        interval: Duration = WebFrameProbePolicy.interval,
+        probe: () -> Bool
+    ) async {
+        while elapsedMs() < deadlineMs {
+            guard isCurrent(), isActive(), probe() else { return }
+            do { try await Task.sleep(for: interval) } catch { return }
+        }
     }
 }
