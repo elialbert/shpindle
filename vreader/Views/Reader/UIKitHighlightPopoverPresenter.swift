@@ -247,6 +247,17 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
         popoverDelegate = delegate
         phase = .presenting
         presenter.present(host, animated: true)
+        // Task 0079: UIKit drops a present while the presenter is busy with
+        // another modal. Nothing would then report a dismissal, so treat it as one.
+        if presenter.presentedViewController !== host, !host.isBeingPresented {
+            presentedHost = nil
+            presentedContentID = nil
+            liveCallbacks = nil
+            liveTheme = nil
+            popoverDelegate = nil
+            phase = .idle
+            request.onDismiss()
+        }
     }
 
     /// The anchored card's preferred content size. Width matches the design's
