@@ -29,7 +29,7 @@ struct PDFViewBridge: UIViewRepresentable {
     /// Incremented on each password submission to trigger re-unlock even with same password.
     var passwordAttemptId: Int = 0
     let viewModel: PDFReaderViewModel
-    /// Highlight records to restore as visible annotations. Processed once after document loads.
+    /// Initial highlights. A non-nil value also signals that the saved page is ready.
     var highlightRecords: [HighlightRecord]?
     /// Anchor + color for a newly created highlight. Processed once then cleared via the ID.
     var pendingHighlight: PDFHighlightNotificationPayload?
@@ -63,6 +63,7 @@ struct PDFViewBridge: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PDFView {
         let pdfView = SelectionMenuSuppressingPDFView()
+        pdfView.alpha = 0
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
@@ -204,6 +205,7 @@ struct PDFViewBridge: UIViewRepresentable {
             } else {
                 PDFAnnotationBridge.restoreHighlights(for: document, from: records)
             }
+            pdfView.alpha = 1
         }
 
         // Create visible annotation for a newly persisted highlight
@@ -389,7 +391,7 @@ struct PDFViewBridge: UIViewRepresentable {
         var pagedLayout: EPUBLayoutPreference?
 
         @objc func pageDidChange(_ notification: Notification) {
-            guard let pdfView,
+            guard didRestoreHighlights, let pdfView,
                   let currentPage = pdfView.currentPage,
                   let document = pdfView.document else {
                 return

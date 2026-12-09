@@ -152,15 +152,15 @@ final class PDFReaderViewModel {
     }
 
     /// Closes the reader and flushes its position.
-    func close() async {
-        let locator = isDocumentLoaded ? makeCurrentLocator() : nil
+    func close(savePosition: Bool = true) async {
+        let locator = isDocumentLoaded && savePosition ? makeCurrentLocator() : nil
         await lifecycle.close(locator: locator)
     }
 
     /// Called when the app moves to background while reader is open.
     /// Awaits the position save to guarantee it completes before iOS suspends.
-    func onBackground() async {
-        let locator = isDocumentLoaded ? makeCurrentLocator() : nil
+    func onBackground(savePosition: Bool = true) async {
+        let locator = isDocumentLoaded && savePosition ? makeCurrentLocator() : nil
         await lifecycle.onBackground(locator: locator)
     }
 
