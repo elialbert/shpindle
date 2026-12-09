@@ -1,18 +1,35 @@
-// Purpose: Feature #60 WI-6b — pins the bottom-chrome toolbar's
-// button → notification routing. `ReaderContainerView` observes these
-// four notifications and presents the matching sheet/panel; a swapped
-// mapping would silently open the wrong surface, so the contract is
-// pinned here before any SwiftUI render path runs.
+// Check that reader chrome covers the page underneath it and routes toolbar
+// actions to the notifications observed by ReaderContainerView.
 //
 // @coordinates-with: ReaderBottomChrome.swift, ReaderChromeButton.swift,
 //   ReaderNotifications.swift
 
 import Testing
 import Foundation
+import SwiftUI
 @testable import vreader
 
-@Suite("Feature #60 WI-6b — ReaderBottomChrome toolbar routing")
+@Suite("Reader bottom chrome")
 struct ReaderBottomChromeTests {
+
+    @MainActor
+    @Test("Bottom chrome obscures the page beneath it", arguments: ReaderThemeV2.allCases)
+    func backdropObscuresPage(theme: ReaderThemeV2) throws {
+        let chrome = ReaderBottomChrome(
+            theme: theme,
+            progress: .constant(0.4),
+            onSeek: { _ in },
+            leadingLabel: "Page 12",
+            trailingLabel: "18 pages left",
+            supportsInkDrawing: true
+        )
+        let overLightPage = ImageRenderer(content: chrome.frame(width: 390).background(.white))
+        let overDarkPage = ImageRenderer(content: chrome.frame(width: 390).background(.black))
+        let lightImage = try #require(overLightPage.uiImage?.pngData())
+        let darkImage = try #require(overDarkPage.uiImage?.pngData())
+
+        #expect(lightImage == darkImage, "Page color should have no effect on the rendered bar")
+    }
 
     @Test("Contents button posts .readerOpenContents")
     func contentsRoutesToOpenContents() {
