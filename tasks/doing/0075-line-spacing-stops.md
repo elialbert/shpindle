@@ -1,7 +1,7 @@
 ---
 id: 0075
 title: Line spacing slider gets tick stops like font size
-owner: unassigned
+owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
 depends-on: 0072
 branch: task/0075-line-spacing-stops
 ---
