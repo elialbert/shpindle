@@ -1,7 +1,7 @@
 ---
 id: 0071
 title: Fix the pre-existing accessibility-audit UI test failures
-owner: unclaimed
+owner: Claude Sonnet (coordinator t1b)
 depends-on: 0065, 0068
 branch: task/0071-a11y-audit-failures
 ---
