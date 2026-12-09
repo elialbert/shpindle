@@ -1,7 +1,7 @@
 ---
 id: 0085
 title: Unsupported-format reader screen has no exit
-owner: unassigned
+owner: codex (coordinator t1b)
 depends-on: none
 branch: task/0085-unsupported-exit
 ---
