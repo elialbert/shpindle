@@ -9,7 +9,7 @@ import UIKit
 import ReadiumNavigator
 
 extension ReadiumReaderCoordinator {
-    func captureOpenSnapshot() -> UIImage? {
+    func captureOpenSnapshot() -> (image: UIImage, size: CGSize)? {
         guard let navigator = boundNavigator, !isPageCovered, restoreTarget == nil,
               !transparentBackground, !isDrawModeActive,
               let window = navigator.view.window,
@@ -23,9 +23,10 @@ extension ReadiumReaderCoordinator {
         format.scale = min(window.screen.scale, 2)
         format.opaque = true
         let bounds = navigator.view.bounds
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
             navigator.view.drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
+        return (image, bounds.size)
     }
 }
 #endif

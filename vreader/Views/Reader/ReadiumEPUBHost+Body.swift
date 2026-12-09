@@ -75,6 +75,9 @@ extension ReadiumEPUBHost {
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
             screenBrightness = Double(UIScreen.main.brightness)
         }
+        .onChange(of: openFailed) { _, failed in
+            if failed { snapshotModel.dismiss() }
+        }
         .onDisappear { onHostDisappear() }
         // Bug #345 (Codex round-1 High): pause/resume the session with the
         // scene phase so backgrounded time never counts.
@@ -349,6 +352,8 @@ extension ReadiumEPUBHost {
     }
 
     func onHostDisappear() {
+        snapshotModel.dismiss()
+        snapshotModel.detach()
         ReaderOpenTrace.end(completed: false)
         navCommander.linkHistory.reset()
         progressSeekTask?.cancel()

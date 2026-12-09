@@ -26,10 +26,12 @@ final class OpenSnapshotModel {
     /// Builds the key for the saved position at a given size. Nil: no picture.
     @ObservationIgnored private var makeKey: ((CGSize) -> OpenSnapshotKey?)?
     /// Takes a picture of the page now; nil when it should not be kept.
-    @ObservationIgnored var capture: (() -> UIImage?)?
+    @ObservationIgnored var capture: (() -> (image: UIImage, size: CGSize)?)?
     /// Called as the reader is about to leave the screen.
     @ObservationIgnored var leaving: (() -> Void)?
     @ObservationIgnored private var finished = false
+    /// The key last written (or being written) this session.
+    @ObservationIgnored private(set) var lastSavedKey: OpenSnapshotKey?
     @ObservationIgnored let store: OpenSnapshotStore
 
     init(store: OpenSnapshotStore = .shared) {
@@ -69,10 +71,30 @@ final class OpenSnapshotModel {
         withAnimation(.easeOut(duration: 0.18)) { image = nil }
     }
 
-    /// Stores a picture of the page now, if one may be taken.
+    /// Stores a picture of the page now, if one may be taken. The picture is
+    /// drawn on the main thread; encoding and writing happen off it. A picture
+    /// whose size differs from the overlay's is never kept (it would be
+    /// stretched), and an unchanged page is not saved twice.
     func captureNow(key: OpenSnapshotKey) {
-        guard let picture = capture?() else { return }
-        store.save(picture, key: key)
+        guard key != lastSavedKey, let taken = capture?(),
+              Int(taken.size.width.rounded()) == key.width,
+              Int(taken.size.height.rounded()) == key.height else { return }
+        lastSavedKey = key
+        let store = store
+        let image = taken.image
+        let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        Task.detached(priority: .utility) {
+            store.save(image, key: key)
+            if task != .invalid {
+                await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
+            }
+        }
+    }
+
+    /// Drops the closures that point back at the host.
+    func detach() {
+        leaving = nil
+        capture = nil
     }
 }
 

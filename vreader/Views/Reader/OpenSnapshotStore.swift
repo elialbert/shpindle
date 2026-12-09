@@ -32,11 +32,13 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
     let scale: Int
     /// 0 unspecified, 1 compact, 2 regular.
     let sizeClass: Int
+    /// A custom background photo is on: the page is see-through then.
+    let customBackground: Bool
 
     init(
         book: String, href: String, progression: Double, theme: String, fontFamily: String,
         fontSize: Double, lineSpacing: Double, cjkSpacing: Bool,
-        size: CGSize, scale: CGFloat, sizeClass: Int
+        size: CGSize, scale: CGFloat, sizeClass: Int, customBackground: Bool = false
     ) {
         self.book = book
         self.href = href
@@ -50,6 +52,7 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
         self.height = Int(size.height.rounded())
         self.scale = Int(scale.rounded())
         self.sizeClass = sizeClass
+        self.customBackground = customBackground
     }
 }
 

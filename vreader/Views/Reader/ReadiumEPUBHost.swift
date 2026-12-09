@@ -230,8 +230,9 @@ struct ReadiumEPUBHost: View {
             // The navigator and ink capture share one margin, so the ink
             // content box matches the text box.
             backgroundComposited(coreBody)
-                .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
+                // Before the padding, so the picture has the navigator's frame.
                 .overlay { OpenSnapshotOverlay(model: snapshotModel) }
+                .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             inkOverlaySection
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             if isMarginInfoVisible {

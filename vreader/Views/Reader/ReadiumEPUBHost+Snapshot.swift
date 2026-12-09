@@ -22,7 +22,14 @@ extension ReadiumEPUBHost {
             cjkSpacing: typography.cjkSpacing,
             size: size,
             scale: UIScreen.main.scale,
-            sizeClass: horizontalSizeClass == .regular ? 2 : (horizontalSizeClass == .compact ? 1 : 0))
+            sizeClass: horizontalSizeClass == .regular ? 2 : (horizontalSizeClass == .compact ? 1 : 0),
+            customBackground: shouldRenderTransparentBackground)
+    }
+
+    /// The book could not be opened: no page will ever replace the picture.
+    var openFailed: Bool {
+        if case .failed = viewModel?.state { return true }
+        return false
     }
 
     /// Keeps a picture of the page being left, for the next open.

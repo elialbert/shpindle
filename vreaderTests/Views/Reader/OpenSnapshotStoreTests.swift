@@ -99,4 +99,52 @@ struct OpenSnapshotStoreTests {
         #expect(Self.key(progression: 1.5) == Self.key(progression: 1.0))
         #expect(Self.key(progression: -1) == Self.key(progression: 0))
     }
+
+    @Test func customBackgroundInvalidates() {
+        func k(_ bg: Bool) -> OpenSnapshotKey {
+            OpenSnapshotKey(
+                book: "b", href: "h", progression: 0.1, theme: "light", fontFamily: "f",
+                fontSize: 17, lineSpacing: 1.5, cjkSpacing: false,
+                size: CGSize(width: 10, height: 10), scale: 3, sizeClass: 1, customBackground: bg)
+        }
+        let store = makeStore()
+        #expect(store.save(image(), key: k(false)))
+        #expect(store.load(k(true)) == nil)
+        #expect(store.load(k(false)) != nil)
+    }
+
+    @MainActor
+    @Test func captureOfAnotherSizeIsNotKept() {
+        let store = makeStore()
+        let model = OpenSnapshotModel(store: store)
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        model.capture = { (self.image(200), CGSize(width: 200, height: 230)) }
+        model.captureNow(key: key)
+        #expect(model.lastSavedKey == nil)
+        #expect(store.load(key) == nil)
+    }
+
+    @MainActor
+    @Test func captureOfTheRightSizeIsKeptOnceAndOffMain() async throws {
+        let store = makeStore()
+        let model = OpenSnapshotModel(store: store)
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var calls = 0
+        model.capture = { calls += 1; return (self.image(200), CGSize(width: 200, height: 200)) }
+        model.captureNow(key: key)
+        model.captureNow(key: key)
+        #expect(calls == 1)
+        for _ in 0..<50 where store.load(key) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(store.load(key) != nil)
+    }
+
+    @MainActor
+    @Test func detachDropsTheHostClosures() {
+        let model = OpenSnapshotModel(store: makeStore())
+        model.leaving = {}
+        model.capture = { nil }
+        model.detach()
+        #expect(model.leaving == nil)
+        #expect(model.capture == nil)
+    }
 }
