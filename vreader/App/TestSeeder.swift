@@ -238,6 +238,7 @@ enum TestSeeder {
     /// here so empty-state tests stay deterministic.
     static let knownPreferenceKeys: [String] = [
         // Library
+        OpenBookRestore.defaultsKey,
         "library.sortOrder",
         "library.viewMode",
         // Reader (settings + tap zones)

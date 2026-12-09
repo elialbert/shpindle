@@ -442,7 +442,13 @@ struct ReaderContainerView: View {
         // ready before the Contents chrome button is reachable.
         // Bug #238 (DEBUG-only): kill the bridge-search task so a late result
         // tap can never post `.readerNavigateToLocator` after the reader closes.
-        .onAppear { OpenBookRestore().markOpen(book.fingerprintKey) }
+        // Mark only once the reader has survived loading (crash-loop guard);
+        // cancelled if the view goes away first.
+        .task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            OpenBookRestore().markOpen(book.fingerprintKey)
+        }
         .onDisappear {
             #if DEBUG
             debugBridgeSearchTask?.cancel()

@@ -5,9 +5,11 @@ import XCTest
 final class RestoreOpenBookTests: XCTestCase {
     func testRelaunchRestoresOpenBook() throws {
         continueAfterFailure = false
-        var app = launchApp(seed: .epubFixture, extraLaunchArguments: ["--restore-open-book"])
+        var app = launchApp(seed: .epubFixture, resetPreferences: true, extraLaunchArguments: ["--restore-open-book"])
         tapFirstBook(in: app)
         XCTAssertTrue(showReaderHUD(in: app), "Reader should open")
+        // The flag is written after the reader survives a short load window.
+        Thread.sleep(forTimeInterval: 4)
         app.terminate()
 
         app = XCUIApplication()

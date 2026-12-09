@@ -291,21 +291,25 @@ struct LibraryView: View {
 
     // MARK: - Navigation (bug #72)
 
-    /// Hides the library chrome before pushing to the reader. Only rows
-    /// whose file is on this device open; others explain what to do.
-    /// Not `private` — `LibraryView+Body.swift`'s grid/list buttons call it.
     /// Cold launch: reopen the book that was open when the app died.
     /// Runs once per process; the library stays underneath so back works.
     private func restoreOpenBookIfNeeded() {
         guard !Self.didAttemptRestore else { return }
         Self.didAttemptRestore = true
         guard OpenBookRestore.isEnabled(arguments: ProcessInfo.processInfo.arguments) else { return }
-        guard let book = OpenBookRestore().restorableBook(in: viewModel.books) else { return }
+        let store = OpenBookRestore()
+        guard let book = store.restorableBook(in: viewModel.books) else { return }
+        // One-shot: the reader re-marks only after it survives loading, so a
+        // book that crashes on open can't trap every launch in a crash loop.
+        store.clear()
         openBook(book)
     }
 
     @MainActor private static var didAttemptRestore = false
 
+    /// Hides the library chrome before pushing to the reader. Only rows
+    /// whose file is on this device open; others explain what to do.
+    /// Not `private` — `LibraryView+Body.swift`'s grid/list buttons call it.
     func openBook(_ book: LibraryBookItem) {
         guard book.isReadable else {
             viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
