@@ -28,7 +28,7 @@ final class ReaderPerformance {
 
     private static let signposter = OSSignposter(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
     private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
-    private static let capacity = 200
+    static let capacity = 200
     private static var samples: [Sample] = []
     private static var next = 0
     private static var appearanceInput: (operation: Operation, at: CFTimeInterval, commit: CFTimeInterval)?
@@ -95,6 +95,8 @@ final class ReaderPerformance {
     }
 
     #if DEBUG
+    static func resetSamples() { samples = []; next = 0 }
+
     func offset(for phase: String) -> Double? { phases[phase] }
     #endif
 

@@ -1,28 +1,53 @@
 #if canImport(UIKit)
 import Foundation
 import ReadiumNavigator
+import UIKit
 import WebKit
 
 extension ReadiumReaderCoordinator {
     func traceReturnToReader() {
         guard ReaderOpenTrace.performance == nil, let navigator = boundNavigator else { return }
-        foregroundWatchdog?.cancel()
-        foregroundPerformance?.finish(completed: false)
+        endForegroundTrace(completed: false)
+        guard WebFrameProbePolicy.isSceneActive() else { return }
         let trace = ReaderPerformance(.foreground)
         foregroundPerformance = trace
-        foregroundWatchdog = Task { [weak self, weak navigator] in
-            while trace.elapsedMs < 12_000 {
-                guard let self, let navigator, foregroundPerformance === trace else { return }
-                // Readium can reload to the same locator without announcing it.
-                // Observe the replacement document until it can provide a frame.
-                probeWebFrame(in: navigator, trace: trace)
-                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        // Leaving the active state ends the trace: nothing paints in the
+        // background, so polling there only queues JS calls.
+        foregroundResignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.foregroundPerformance === trace else { return }
+                // An in-flight probe finishes on its own; its result lands on a finished trace.
+                self.endForegroundTrace(completed: false)
             }
-            guard let self, foregroundPerformance === trace else { return }
-            trace.finish(completed: false)
-            foregroundPerformance = nil
-            foregroundWatchdog = nil
         }
+        foregroundWatchdog = Task { [weak self, weak navigator] in
+            await WebFrameProbePolicy.poll(
+                elapsedMs: { trace.elapsedMs },
+                isCurrent: { self?.foregroundPerformance === trace },
+                isActive: WebFrameProbePolicy.isSceneActive,
+                probe: {
+                    guard let self, let navigator else { return false }
+                    // Readium can reload to the same locator without announcing it.
+                    // Single-flight: a probe still in flight is left to finish.
+                    self.probeWebFrame(in: navigator, trace: trace)
+                    return true
+                }
+            )
+            guard let self, foregroundPerformance === trace else { return }
+            endForegroundTrace(completed: false)
+        }
+    }
+
+    /// Finishes the foreground trace (if any) and stops its polling.
+    func endForegroundTrace(completed: Bool) {
+        foregroundWatchdog?.cancel()
+        foregroundWatchdog = nil
+        if let observer = foregroundResignObserver { NotificationCenter.default.removeObserver(observer) }
+        foregroundResignObserver = nil
+        foregroundPerformance?.finish(completed: completed)
+        foregroundPerformance = nil
     }
 
     #if DEBUG
@@ -44,6 +69,11 @@ extension ReadiumReaderCoordinator {
     func probeWebFrame(
         in navigator: EPUBNavigatorViewController, trace: ReaderPerformance, opening: ReaderPerformance? = nil
     ) {
+        // Nothing paints while the scene is inactive; a probe would only wait out its timeout.
+        guard WebFrameProbePolicy.isSceneActive() else {
+            if foregroundPerformance !== trace { trace.finish(completed: false) }
+            return
+        }
         guard webFrameProbeID == nil else {
             if foregroundPerformance !== trace { trace.finish(completed: false) }
             return
@@ -57,6 +87,9 @@ extension ReadiumReaderCoordinator {
         let invoked = trace.elapsedMs
         let probeID = UUID()
         webFrameProbeID = probeID
+        #if DEBUG
+        Self.webFrameProbeCalls += 1
+        #endif
         let watchdog = foregroundPerformance === trace ? nil : Task {
             do { try await Task.sleep(for: .seconds(12)) } catch { return }
             trace.finish(completed: false)
@@ -109,12 +142,33 @@ extension ReadiumReaderCoordinator {
             trace.metric("webFirstContentfulPaint", ms: numbers[4] > 0 ? numbers[4] : nil)
             trace.mark("webFrame")
             trace.finish()
-            if foregroundPerformance === trace {
-                foregroundWatchdog?.cancel()
-                foregroundWatchdog = nil
-                foregroundPerformance = nil
-            }
+            if foregroundPerformance === trace { endForegroundTrace(completed: true) }
         }
     }
 }
 #endif
+
+/// Scene gating and the foreground poll loop, separated so tests can drive them.
+@MainActor
+enum WebFrameProbePolicy {
+    static let deadlineMs: Double = 12_000
+    static let interval: Duration = .milliseconds(150)
+
+    /// Overridable in tests.
+    static var isSceneActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+
+    /// Calls `probe` every `interval` until the deadline, the trace is superseded,
+    /// the scene leaves `.active`, or `probe` reports its target is gone (false).
+    static func poll(
+        elapsedMs: () -> Double,
+        isCurrent: () -> Bool,
+        isActive: () -> Bool,
+        interval: Duration = WebFrameProbePolicy.interval,
+        probe: () -> Bool
+    ) async {
+        while elapsedMs() < deadlineMs {
+            guard isCurrent(), isActive(), probe() else { return }
+            do { try await Task.sleep(for: interval) } catch { return }
+        }
+    }
+}

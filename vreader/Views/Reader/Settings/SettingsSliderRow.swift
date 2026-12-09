@@ -327,9 +327,10 @@ struct SettingsSliderRow: View {
                 Spacer(minLength: 0)
             }
             if let valueText {
+                // A short run of digits never wraps; keep it whole in every variant.
                 Text(valueText)
                     .monospacedDigit()
-                    .fixedSize(horizontal: !wraps, vertical: true)
+                    .fixedSize(horizontal: true, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
