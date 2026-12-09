@@ -1,7 +1,7 @@
 ---
 id: 0079
 title: Highlight menu can't be brought back after dismissing it
-owner: Claude Sonnet (coordinator t1b) (coordinator t1b)
+owner: Claude Sonnet (worker vreader-0079)
 depends-on: none
 branch: task/0079-highlight-menu-reopen
 ---
