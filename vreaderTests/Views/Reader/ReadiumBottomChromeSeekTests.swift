@@ -116,4 +116,27 @@ struct ReaderProgressSeekStateTests {
         state.finish(request)
         #expect(state.previewProgress == nil)
     }
+
+    @Test func staleRelocationCannotEndNewerHold() throws {
+        var state = ReaderProgressSeekState()
+        let firstRelease = state.handle(.released(0.20))
+        let first = try #require(firstRelease)
+        state.beginNavigation(first)
+        let secondRelease = state.handle(.released(0.70))
+        let second = try #require(secondRelease)
+        state.beginNavigation(second)
+        state.didRelocate(progress: 0.20)  // Late callback from the superseded jump.
+        #expect(state.previewProgress == 0.70)
+        state.didRelocate(progress: 0.705)
+        #expect(state.previewProgress == nil)
+    }
+}
+
+@Suite("Scrubber preview publishing")
+struct ReaderScrubPreviewPublishTests {
+    @Test func publishesOnlyWhenTheReadoutChanges() {
+        #expect(!ReaderScrubPreview.shouldPublish(0.304, previous: 0.301))
+        #expect(ReaderScrubPreview.shouldPublish(0.306, previous: 0.301))
+        #expect(ReaderScrubPreview.shouldPublish(0.5, previous: nil))
+    }
 }

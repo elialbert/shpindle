@@ -373,11 +373,8 @@ struct SettingsSliderRow: View {
         // The element keeps one structure at and away from the default, so
         // VoiceOver focus survives an adjustment. Reset is a no-op at default.
         .accessibilityRepresentation {
-            accessibleSlider.accessibilityActions {
-                if reset != nil {
-                    Button("Reset to default", action: resetValue)
-                }
-            }
+            accessibleSlider
+                .accessibilityAction(named: Text("Reset to default"), resetValue)
         }
     }
 
@@ -410,10 +407,13 @@ struct SettingsSliderRow: View {
         }
     }
 
-    /// Direction of the travel from touch-down to the end of the pan
-    /// recognizer's slop. Ties go to the list.
+    /// Travel from touch-down before the direction is decided.
+    nonisolated static let panSlop: CGFloat = 8
+
+    /// Direction of the accumulated travel from touch-down: horizontal only
+    /// once it passes the slop and dominates. Ties and short travel go to the list.
     nonisolated static func isHorizontalDrag(_ translation: CGPoint) -> Bool {
-        abs(translation.x) > abs(translation.y)
+        abs(translation.x) >= panSlop && abs(translation.x) > abs(translation.y)
     }
 
     /// Longest gap between two touch-ups that still counts as a double tap.

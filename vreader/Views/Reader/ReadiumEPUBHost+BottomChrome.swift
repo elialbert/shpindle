@@ -79,8 +79,17 @@ struct ReaderProgressSeekState {
         if pending == request { navigating = request }
     }
 
-    mutating func didRelocate() {
-        if let navigating { finish(navigating) }
+    /// How far a relocation may land from the target and still count as
+    /// arriving at it (a page is coarser than a percent).
+    static let landingTolerance = 0.02
+
+    /// A relocation ends the hold only if it lands near the target; a late
+    /// callback from a superseded jump lands elsewhere and is ignored (the
+    /// seek task's fallback still clears the hold). `nil` progress accepts.
+    mutating func didRelocate(progress: Double? = nil) {
+        guard let navigating else { return }
+        if let progress, abs(progress - navigating.fraction) > Self.landingTolerance { return }
+        finish(navigating)
     }
 
     mutating func finish(_ request: Request) {
@@ -142,7 +151,7 @@ extension ReadiumEPUBHost {
     @MainActor
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
-        progressSeekState.didRelocate()
+        progressSeekState.didRelocate(progress: readingProgress)
     }
 
     /// Hold the release target through lookup and navigation. Any rejection or

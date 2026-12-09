@@ -15,6 +15,13 @@ struct ReaderScrubPreview {
     let progress: Double?
     let label: (Double) -> String
     let onDrag: (Double?) -> Void
+
+    /// The host re-renders on every published value, so publish only when the
+    /// percent readout changes; the scrubber tracks the finger locally.
+    static func shouldPublish(_ new: Double, previous: Double?) -> Bool {
+        guard let previous else { return true }
+        return (new * 100).rounded() != (previous * 100).rounded()
+    }
 }
 
 /// The bottom-chrome progress scrubber (Feature #60 WI-6b). Internal so
@@ -26,9 +33,12 @@ struct ReaderScrubber: View {
     let discreteSteps: Int?
     let seekPreview: ReaderScrubPreview?
     @GestureState private var isDragging = false
+    /// Finger position during a preview drag; only this view re-renders per tick.
+    @State private var localDrag: Double?
+    @State private var lastPublished: Double?
 
     private var displayedProgress: Double {
-        ReadingProgressBar.clampedProgress(seekPreview?.progress ?? progress)
+        ReadingProgressBar.clampedProgress(localDrag ?? seekPreview?.progress ?? progress)
     }
 
     var body: some View {
@@ -59,7 +69,11 @@ struct ReaderScrubber: View {
                         guard width > 0 else { return }
                         let resolved = seekValue(at: value.location.x, width: width)
                         if let seekPreview {
-                            seekPreview.onDrag(resolved)
+                            localDrag = resolved
+                            if ReaderScrubPreview.shouldPublish(resolved, previous: lastPublished) {
+                                lastPublished = resolved
+                                seekPreview.onDrag(resolved)
+                            }
                         } else {
                             progress = resolved
                             onSeek(resolved)
@@ -67,6 +81,8 @@ struct ReaderScrubber: View {
                     }
                     .onEnded { value in
                         guard seekPreview != nil, width > 0 else { return }
+                        localDrag = nil
+                        lastPublished = nil
                         onSeek(seekValue(at: value.location.x, width: width))
                     }
             )
@@ -74,7 +90,11 @@ struct ReaderScrubber: View {
         .frame(height: 24)
         .onChange(of: isDragging) { _, dragging in
             // Gesture state also resets when the drag is interrupted.
-            if !dragging { seekPreview?.onDrag(nil) }
+            if !dragging {
+                localDrag = nil
+                lastPublished = nil
+                seekPreview?.onDrag(nil)
+            }
         }
         .accessibilityElement()
         .accessibilityLabel("Reading progress scrubber")
