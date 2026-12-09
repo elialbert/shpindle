@@ -255,6 +255,23 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(nav.observedGroups == ["highlights"])
     }
 
+    @Test func attach_doesNotClearTheNewNavigatorBeforeRestoringHighlights() {
+        let adapter = ReadiumDecorationHighlightAdapter()
+        let emptyNavigator = FakeDecorableNavigator()
+        adapter.attach(navigator: emptyNavigator, spineHrefs: [])
+        #expect(emptyNavigator.lastGroup == nil)
+        adapter.detach()
+
+        let saved = record(id: UUID(), locatorHref: "ch1.xhtml")
+        adapter.restore(records: [saved], forHref: nil, using: nil)
+        let reopenedNavigator = FakeDecorableNavigator()
+        adapter.attach(navigator: reopenedNavigator, spineHrefs: [])
+        #expect(reopenedNavigator.lastDecorations.map(\.id) == [saved.highlightId.uuidString])
+
+        adapter.remove(id: saved.highlightId)
+        #expect(reopenedNavigator.lastDecorations.isEmpty)
+    }
+
     @Test func apply_thenRemove_rebuildsGroup() {
         let nav = FakeDecorableNavigator()
         let adapter = ReadiumDecorationHighlightAdapter()

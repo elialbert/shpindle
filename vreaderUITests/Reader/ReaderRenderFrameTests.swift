@@ -45,6 +45,34 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         assertHighlightsStayDrawn(reopened, "reopen")
     }
 
+    func testNewHighlightIsVisibleAfterReopeningInSameProcess() throws {
+        launch(position: "start")
+        let opened = openForFrames()
+        let first = try assertOnlyOnePage(opened, "first open")
+        XCTAssertEqual(touchPoints()?.visible, 0)
+
+        let paragraph = app.webViews.firstMatch.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Para 003.")
+        ).firstMatch
+        XCTAssertTrue(paragraph.waitForHittable(timeout: 15))
+        let yellow = app.buttons["Yellow highlight"]
+        for x in [0.3, 0.5, 0.2] {
+            paragraph.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.25)).press(forDuration: 1.3)
+            if yellow.waitForExistence(timeout: 5) { break }
+        }
+        XCTAssertTrue(yellow.exists, "the selection color picker")
+        let mark = events().count
+        yellow.tap()
+        waitForEvents(after: mark, "the new highlight to be drawn") {
+            $0.contains { $0.event == "decorations" && $0.visible == 1 }
+        }
+
+        closeBook()
+        let reopened = openForFrames(inProcess: true)
+        XCTAssertEqual(try assertOnlyOnePage(reopened, "reopen"), first)
+        assertHighlightsStayDrawn(reopened, "reopen with a newly created highlight")
+    }
+
     /// The three things that can disturb an open reader, in one launch.
     /// Font size goes last: it does not keep the place yet.
     func testBackgroundRotationAndFontSizeKeepThePlace() throws {
@@ -203,20 +231,25 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         )
     }
 
-    /// Highlights reach the page and are not taken off and redrawn.
+    /// Highlights are already in place when the reader shows the page.
     private func assertHighlightsStayDrawn(
         _ session: [RenderEvent], _ context: String,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        let decorations = session.filter { $0.event == "decorations" && $0.href == Self.chapter }
-        XCTAssertEqual(
-            decorations.last?.removed, 0, "highlights removed and redrawn during \(context)",
-            file: file, line: line
-        )
-        XCTAssertGreaterThan(
-            decorations.last?.visible ?? 0, 0, "highlights on screen after \(context)",
-            file: file, line: line
-        )
+        let shown = session.filter {
+            $0.event == "decorations" && $0.href == Self.chapter && $0.covered == false
+        }
+        XCTAssertFalse(shown.isEmpty, "no decoration sample during \(context)", file: file, line: line)
+        for sample in shown {
+            XCTAssertGreaterThan(
+                sample.visible ?? 0, 0, "highlights on screen during \(context)",
+                file: file, line: line
+            )
+            XCTAssertEqual(
+                sample.removed, shown.first?.removed, "highlights removed during \(context)",
+                file: file, line: line
+            )
+        }
     }
 
     /// Waits for the chapter to be laid out with a different page count and to
