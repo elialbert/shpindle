@@ -71,7 +71,16 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
             return
         }
 
-        auditCurrentScreen(app: app)
+        // `.hitRegion` is ignored only for these static chrome ids (task 0071
+        // precedent, same list as ReaderNavigationTests):
+        //  - readerTitleLabel, readerProgressLabel: static text that cannot be
+        //    acted on, so a 44 pt hit area is a false positive.
+        //  - readerMetricsReadout: compact readout under the scrubber; growing
+        //    it to 44 pt would cover the scrubber.
+        auditCurrentScreen(
+            app: app,
+            ignoringHitRegionFor: ["readerTitleLabel", "readerProgressLabel", "readerMetricsReadout"]
+        )
     }
 
     /// Accessibility audit on reader settings sheet.
@@ -92,7 +101,11 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(settingsPanel.waitForExistence(timeout: 5),
                       "Settings panel should appear")
 
-        auditCurrentScreen(app: app)
+        // `.elementDetection` excluded (task 0068 precedent, same as
+        // ReaderSettingsPanelTests): XCUITest false positive reported with
+        // element == nil, likely the reader page text behind the sheet. All
+        // other audit types stay on.
+        auditCurrentScreen(app: app, excluding: .elementDetection)
     }
 
     /// Accessibility audit on the annotations sheets — feature #62 split
