@@ -1,7 +1,7 @@
 ---
 id: 0110
 title: Display settings in the app's main Settings
-owner: unclaimed
+owner: claude-sonnet (coordinator t1b)
 depends-on: none
 branch: task/0110-settings-display
 ---
