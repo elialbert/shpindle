@@ -1,7 +1,7 @@
 ---
 id: 0101
 title: Position offers — Go/Stay on conflict (spec §16.6, #101 P2-2)
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0101)
 depends-on: 0092
 branch: task/0101-position-offers
 ---
