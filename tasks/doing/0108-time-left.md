@@ -1,7 +1,7 @@
 ---
 id: 0108
 title: "Time left in book" readout (setting, off by default)
-owner: unclaimed
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0106
 branch: task/0108-time-left
 ---
