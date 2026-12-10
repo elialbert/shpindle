@@ -301,9 +301,13 @@ final class ShpindexSyncCoordinator {
         guard !isUpdatingAccount, pendingSignIn == nil, !requiresSignIn, let account else { return nil }
         if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
             if manual { lastError = ShpindexAccountError.serverRetryPending.userMessage }
+            Self.logger.notice("Sync skipped: server asked to retry later")
             return nil
         }
-        if !manual, let retryAfter, clock.now < retryAfter { return nil }
+        if !manual, let retryAfter, clock.now < retryAfter {
+            Self.logger.notice("Sync skipped: backing off after \(self.consecutiveFailures, privacy: .public) failures")
+            return nil
+        }
         if let cycle {
             pending = true
             pendingManual = pendingManual || manual
@@ -316,9 +320,23 @@ final class ShpindexSyncCoordinator {
 
     @discardableResult
     func localInkDidChange() -> Task<Void, Never>? {
-        guard account != nil, !requiresSignIn, !isUpdatingAccount else { return nil }
-        editTimer?.cancel()
-        positionTimer?.cancel()
+        guard let reason = skipReason else {
+            editTimer?.cancel()
+            return scheduleInkSync()
+        }
+        Self.logger.notice("Annotation sync skipped: \(reason, privacy: .public)")
+        return nil
+    }
+
+    /// Why a local change cannot be synced now, or nil when it can.
+    private var skipReason: String? {
+        if account == nil { return "signed out" }
+        if requiresSignIn { return "needs sign-in" }
+        if isUpdatingAccount { return "account change in progress" }
+        return nil
+    }
+
+    private func scheduleInkSync() -> Task<Void, Never>? {
         let task = Task { [weak self, delay] in
             do {
                 try await delay(.seconds(3))
@@ -338,7 +356,10 @@ final class ShpindexSyncCoordinator {
     /// `positionPushDebounce` of quiet (booksync §16.5).
     @discardableResult
     func localPositionDidChange() -> Task<Void, Never>? {
-        guard account != nil, !requiresSignIn, !isUpdatingAccount else { return nil }
+        if let reason = skipReason {
+            Self.logger.notice("Position sync skipped: \(reason, privacy: .public)")
+            return nil
+        }
         positionTimer?.cancel()
         let task = Task { [weak self, delay] in
             do {

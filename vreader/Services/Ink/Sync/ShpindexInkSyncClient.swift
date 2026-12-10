@@ -80,7 +80,7 @@ actor ShpindexInkSyncClient {
     @discardableResult
     func syncAll() async throws -> (pull: ShpindexPullSummary, push: ShpindexPushSummary, team: ShpindexTeamPullSummary) {
         let pull = try await pullChanges()
-        let push = try await pushOutbox()
+        let push = try await pushOutboxLogged()
         try await pushPositions()
         let team = try await pullTeamChanges()
         return (pull, push, team)
@@ -302,6 +302,35 @@ actor ShpindexInkSyncClient {
         }
     }
 
+    /// `pushOutbox()` with one Copy Logs line per attempt: what was sent and how the
+    /// server answered, why nothing was sent, or the error (task 92).
+    private func pushOutboxLogged() async throws -> ShpindexPushSummary {
+        let pending = try await store.fetchPendingInkOutboxOps().count
+        if let counter = store as? any ShpindexUnsyncedAnnotationCounting,
+           let counts = try? await counter.unsyncedAnnotationCounts(),
+           counts.highlights + counts.notes + counts.bookmarks > 0 {
+            logger.notice(
+                "Annotation push: this build sends ink only; local highlights \(counts.highlights, privacy: .public), notes \(counts.notes, privacy: .public), bookmarks \(counts.bookmarks, privacy: .public) are not synced"
+            )
+        }
+        guard pending > 0 else {
+            logger.notice("Annotation push: skipped, ink outbox empty")
+            return ShpindexPushSummary()
+        }
+        do {
+            let push = try await pushOutbox()
+            logger.notice(
+                "Annotation push: pending \(pending, privacy: .public), applied \(push.appliedCount, privacy: .public), merged \(push.mergedCount, privacy: .public), conflict \(push.conflictAdoptedCount, privacy: .public), gone \(push.goneDeletedCount, privacy: .public), rejected \(push.rejectedClearedCount, privacy: .public), retry \(push.retryKeptCount, privacy: .public), epoch recovery \(push.triggeredEpochRecovery, privacy: .public)"
+            )
+            return push
+        } catch {
+            logger.error(
+                "Annotation push failed: pending \(pending, privacy: .public), error \(String(describing: error), privacy: .public)"
+            )
+            throw error
+        }
+    }
+
     // MARK: - Position Push (task 92, §7.3, §8, §16.5)
 
     /// Pushes pending reading positions. Each op is marked sent before the request
@@ -317,7 +346,13 @@ actor ShpindexInkSyncClient {
             records.map { ($0.opId.uuidString.lowercased(), $0) }, uniquingKeysWith: { first, _ in first }
         )
         let ops = records.compactMap(ShpindexPositionPushOp.init)
-        guard !ops.isEmpty else { return summary }
+        if ops.count < records.count {
+            logger.error("Position push: \(records.count - ops.count, privacy: .public) ops could not be encoded")
+        }
+        guard !ops.isEmpty else {
+            logger.notice("Position push: skipped, nothing pending")
+            return summary
+        }
         summary.sent = ops.count
 
         let state = try await store.fetchInkSyncState()
