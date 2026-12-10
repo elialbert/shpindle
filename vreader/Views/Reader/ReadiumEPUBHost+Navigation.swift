@@ -150,10 +150,10 @@ extension ReadiumReaderCoordinator {
                 trace?.mark("readiumStart")
                 let options = NavigatorGoOptions(animated: false)
                 navCommander?.speedTracker.turnStarted()
-                defer { navCommander?.speedTracker.turnEnded() }
                 let turned = forward
                     ? await navigator.goForward(options: options)
                     : await navigator.goBackward(options: options)
+                navCommander?.speedTracker.turnEnded(turned: turned)
                 trace?.mark("readiumEnd")
                 PageTurnTrace.mark(.navigated)
                 // Task 0026: switch the in-navigator ink layer to the new page

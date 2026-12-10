@@ -202,3 +202,75 @@ struct TimeLeftFormatterTests {
         #expect(TimeLeftFormatter.spoken(seconds: 3_600) == "1 hour left in book")
     }
 }
+
+@MainActor
+@Suite("ReadingSpeedTracker")
+struct ReadingSpeedTrackerTests {
+    private let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    private func makeTracker() -> ReadingSpeedTracker {
+        let tracker = ReadingSpeedTracker()
+        let defaults = UserDefaults(suiteName: "RST-\(UUID().uuidString)")!
+        tracker.configure(bookKey: "book", store: ReadingSpeedStore(defaults: defaults))
+        tracker.setBookPositions(100)
+        tracker.setEnabled(true)
+        return tracker
+    }
+
+    /// Reads `pages` pages, 10 s apiece. The turn call returns at the moment of
+    /// the turn and Readium reports the landing `landingDelay` later (the real
+    /// device behaviour: the call has already returned by then).
+    private func read(
+        _ tracker: ReadingSpeedTracker, pages: Int, landingDelay: TimeInterval
+    ) -> TimeLeftReadout? {
+        var readout = tracker.relocated(progress: 0, now: t0)
+        for i in 1...pages {
+            let turnAt = t0.addingTimeInterval(Double(i) * 10)
+            tracker.turnStarted()
+            tracker.turnEnded(turned: true, now: turnAt)
+            readout = tracker.relocated(
+                progress: Double(i) / 100, now: turnAt.addingTimeInterval(landingDelay))
+        }
+        return readout
+    }
+
+    @Test func relocationArrivingAfterTurnEndedWithinTheWindowCounts() {
+        let tracker = makeTracker()
+        #expect(read(tracker, pages: 8, landingDelay: 0.3) != nil)
+    }
+
+    @Test func relocationAfterTheWindowIsAJumpAndNeverCounts() {
+        let tracker = makeTracker()
+        let late = ReadingSpeedTracker.turnLandingWindow + 0.5
+        #expect(read(tracker, pages: 8, landingDelay: late) == nil)
+    }
+
+    @Test func failedTurnDoesNotMarkTheNextRelocationAsATurn() {
+        let tracker = makeTracker()
+        _ = tracker.relocated(progress: 0, now: t0)
+        for i in 1...8 {
+            let at = t0.addingTimeInterval(Double(i) * 10)
+            tracker.turnStarted()
+            tracker.turnEnded(turned: false, now: at)
+            _ = tracker.relocated(progress: Double(i) / 100, now: at.addingTimeInterval(0.3))
+        }
+        #expect(tracker.readout(progress: 0.08) == nil)
+    }
+
+    @Test func aTurnMarkIsConsumedByTheFirstRelocation() {
+        let tracker = makeTracker()
+        _ = tracker.relocated(progress: 0, now: t0)
+        tracker.turnStarted()
+        tracker.turnEnded(turned: true, now: t0.addingTimeInterval(10))
+        _ = tracker.relocated(progress: 0.01, now: t0.addingTimeInterval(10.3))
+        // A later jump inside the window must not ride the old mark.
+        _ = tracker.relocated(progress: 0.5, now: t0.addingTimeInterval(10.8))
+        #expect(tracker.readout(progress: 0.5) == nil)
+    }
+
+    @Test func disabledTrackerIgnoresEverything() {
+        let tracker = makeTracker()
+        tracker.setEnabled(false)
+        #expect(read(tracker, pages: 8, landingDelay: 0.3) == nil)
+    }
+}

@@ -86,10 +86,10 @@ extension ReadiumEPUBHost {
             if newPhase != .active { navCommander.speedTracker.interrupt() }
             handleScenePhaseChange(newPhase)
         }
-        .onChange(of: settingsStore.showTimeLeft, initial: true) { _, on in
+        .onChange(of: timeLeftActive, initial: true) { _, on in
             configureTimeLeft(enabled: on)
         }
-        .task(id: TimeLeftSetup(ready: isPublicationReady, on: settingsStore.showTimeLeft)) {
+        .task(id: TimeLeftSetup(ready: isPublicationReady, on: timeLeftActive)) {
             await loadTimeLeftBookLength()
         }
     }

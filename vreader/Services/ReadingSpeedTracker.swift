@@ -17,12 +17,18 @@ struct TimeLeftReadout: Equatable, Sendable {
 final class ReadingSpeedTracker {
     /// Characters per Readium position (the engine's ~1024-char chunks).
     static let charsPerPosition = 1_024.0
+    /// How long after a successful turn a relocation still counts as its landing.
+    static let turnLandingWindow: TimeInterval = 1.5
 
     private(set) var isEnabled = false
     private var estimator = ReadingSpeedEstimator(seed: nil)
     private var store = ReadingSpeedStore()
     private var bookKey: String?
     private var bookChars = 0.0
+    /// When the last successful page turn returned. Readium reports the new
+    /// location asynchronously (~0.3 s later), after the turn call has
+    /// returned, so the mark must outlive the call for a short window.
+    private var pendingTurnAt: Date?
     private var turnInFlight = false
     private var seeded = false
 
@@ -36,7 +42,7 @@ final class ReadingSpeedTracker {
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
-        if !enabled { turnInFlight = false; estimator.interrupt() }
+        if !enabled { clearTurn(); estimator.interrupt() }
     }
 
     func setBookPositions(_ count: Int) {
@@ -45,18 +51,27 @@ final class ReadingSpeedTracker {
 
     /// A page turn is about to ask the navigator to move; the next relocation
     /// is its landing. Jumps never call this.
-    func turnStarted() { if isEnabled { turnInFlight = true } }
-    func turnEnded() { turnInFlight = false }
+    func turnStarted() { if isEnabled { turnInFlight = true; pendingTurnAt = nil } }
 
-    func interrupt() { if isEnabled { estimator.interrupt(); turnInFlight = false } }
+    /// The navigator call returned. A successful turn stays pending until its
+    /// (asynchronous) relocation arrives or the landing window passes.
+    func turnEnded(turned: Bool, now: Date = Date()) {
+        turnInFlight = false
+        pendingTurnAt = (isEnabled && turned) ? now : nil
+    }
+
+    func interrupt() { if isEnabled { estimator.interrupt(); clearTurn() } }
+
+    private func clearTurn() { turnInFlight = false; pendingTurnAt = nil }
 
     /// Feeds the page now shown and returns the readout to display, or nil
     /// (disabled, cold start, no book length yet).
     func relocated(progress: Double, now: Date = Date()) -> TimeLeftReadout? {
         guard isEnabled, let bookKey else { return nil }
         seedIfNeeded(bookKey)
-        let isTurn = turnInFlight
-        turnInFlight = false
+        var isTurn = turnInFlight
+        if let at = pendingTurnAt, now.timeIntervalSince(at) <= Self.turnLandingWindow { isTurn = true }
+        clearTurn()
         let sampled = estimator.observe(
             progress: progress, at: now, bookChars: bookChars, isPageTurn: isTurn)
         if sampled, let stored = estimator.stored { store.save(stored, forBook: bookKey) }
