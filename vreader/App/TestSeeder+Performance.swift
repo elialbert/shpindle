@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import UIKit
 
 extension TestSeeder {
     static func seedPerformanceFixture(path: String, persistence: PersistenceActor) async {
@@ -31,6 +32,42 @@ extension TestSeeder {
             }
         } catch {
             AppLogger.general.warning("Could not seed the performance fixture: \(error, privacy: .private)")
+        }
+    }
+
+    /// Task 0114: a generated text PDF ("Performance PDF Fixture") so the
+    /// perf run can drag the PDF scrubber. Seeded with `--perf-seed-pdf`.
+    static let performancePDFArgument = "--perf-seed-pdf"
+
+    static func seedPerformancePDF(persistence: PersistenceActor, pages: Int = 120) async {
+        do {
+            let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+            let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+                let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 14)]
+                let paragraph = String(repeating: "The keeper climbed the harbor stairs at dusk. ", count: 40)
+                for page in 1...pages {
+                    context.beginPage()
+                    ("Page \(page)\n\n" + paragraph as NSString)
+                        .draw(in: bounds.insetBy(dx: 54, dy: 54), withAttributes: attributes)
+                }
+            }
+            let fingerprint = DocumentFingerprint(
+                contentSHA256: String(repeating: "7", count: 64),
+                fileByteCount: Int64(data.count), format: .pdf
+            )
+            let key = fingerprint.canonicalKey
+            let destination = ImportedBookFileURL.resolve(fingerprintKey: key, format: "pdf")
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: destination, options: .atomic)
+            _ = try await persistence.insertBook(BookRecord(
+                fingerprintKey: key, title: "Performance PDF Fixture", author: "VReader Tests",
+                coverImagePath: nil, fingerprint: fingerprint,
+                provenance: ImportProvenance(source: .localCopy, importedAt: Date(), originalURLBookmarkData: nil),
+                addedAt: Date()
+            ))
+        } catch {
+            AppLogger.general.warning("Could not seed the performance PDF: \(error, privacy: .private)")
         }
     }
 

@@ -85,6 +85,9 @@ struct PDFReaderContainerView: View {
     @State private var pageTurnHaptic = PageTurnHaptic()
 
     var body: some View {
+        #if DEBUG
+        let _ = ReaderScrubDragTrace.hostBodyEvaluated()
+        #endif
         ZStack {
             // Bug #214 / GH #834: scope `pdfReaderContainer` to the PDF
             // content bridge ONLY. A container `.accessibilityIdentifier`

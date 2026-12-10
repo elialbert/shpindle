@@ -189,6 +189,9 @@ struct ReadiumEPUBHost: View {
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
         // Task 0042: the chrome and draw toolbar are drawn over the page.
+        #if DEBUG
+        let _ = ReaderScrubDragTrace.hostBodyEvaluated()
+        #endif
         withPageMap(readerContent).overlay(alignment: .bottom) {
             bottomChromeOverlay
                 .readerChromeVisible(isBottomChromeVisible)
