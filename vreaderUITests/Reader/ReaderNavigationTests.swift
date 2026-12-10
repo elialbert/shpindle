@@ -26,12 +26,12 @@ final class ReaderNavigationTests: XCTestCase {
     // MARK: - Navigation to Format Readers
 
     func testNavigateToEPUBReader() {
-        app = launchApp(seed: .books)
-        tapBook(titled: "Test EPUB Book", in: app)
-        let placeholder = app.staticTexts[AccessibilityID.epubReaderPlaceholder]
+        // The EPUB placeholder screen no longer exists; the EPUB fixture now
+        // opens the real Readium reader, which shows its chrome on a tap.
+        openReader()
         XCTAssertTrue(
-            placeholder.waitForExistence(timeout: 5),
-            "EPUB reader placeholder should appear after tapping an EPUB book"
+            app.buttons[AccessibilityID.readerBackButton].waitForExistence(timeout: 5),
+            "EPUB reader chrome should appear after tapping an EPUB book"
         )
     }
 
@@ -82,8 +82,8 @@ final class ReaderNavigationTests: XCTestCase {
         openReader()
 
         let searchButton = app.buttons["Search in book"]
-        let annotationsButton = app.buttons["Bookmarks and annotations"]
-        let settingsButton = app.buttons["Reading settings"]
+        let annotationsButton = app.buttons["Notes"]
+        let settingsButton = app.buttons["Display"]
 
         XCTAssertTrue(
             searchButton.waitForExistence(timeout: 5),
@@ -91,11 +91,11 @@ final class ReaderNavigationTests: XCTestCase {
         )
         XCTAssertTrue(
             annotationsButton.waitForExistence(timeout: 5),
-            "Annotations button should have label 'Bookmarks and annotations'"
+            "Annotations button should have label 'Notes'"
         )
         XCTAssertTrue(
             settingsButton.waitForExistence(timeout: 5),
-            "Settings button should have label 'Reading settings'"
+            "Settings button should have label 'Display'"
         )
     }
 

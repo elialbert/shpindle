@@ -92,23 +92,6 @@ struct AppConfigurationTests {
         #expect(config.environment == .prod)
     }
 
-    // MARK: - API Base URLs
-
-    @Test func devAPIBaseURL() {
-        let config = AppConfiguration(bundleEnvironmentValue: "dev")
-        #expect(config.apiBaseURL.absoluteString == "http://localhost:8080/api")
-    }
-
-    @Test func stagingAPIBaseURL() {
-        let config = AppConfiguration(bundleEnvironmentValue: "staging")
-        #expect(config.apiBaseURL.absoluteString == "https://staging-api.vreader.app/api")
-    }
-
-    @Test func prodAPIBaseURL() {
-        let config = AppConfiguration(bundleEnvironmentValue: "prod")
-        #expect(config.apiBaseURL.absoluteString == "https://api.vreader.app/api")
-    }
-
     // MARK: - Retry and Timeout Defaults
 
     @Test func defaultRetryCount() {

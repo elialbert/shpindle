@@ -451,7 +451,6 @@ vreaderUITests/Verification/
 ├── Helpers/
 │   ├── VerificationDebugBridgeHelper.swift    # Wraps vreader-debug:// commands
 │   └── VerificationSettingsHelper.swift       # Reader settings panel navigation
-├── Feature11EPUBHighlightVerificationTests.swift
 ├── Feature21PaginatedModeVerificationTests.swift
 ├── Feature23TXTTocVerificationTests.swift
 ├── Feature27ReplacementRulesVerificationTests.swift
