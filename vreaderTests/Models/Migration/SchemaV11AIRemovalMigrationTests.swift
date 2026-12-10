@@ -126,7 +126,7 @@ struct SchemaV11AIRemovalMigrationTests {
         #expect(v10 + 1 == v11)
         #expect(names.last == String(describing: SchemaV16.self))
         #expect(SchemaV11.versionIdentifier == Schema.Version(11, 0, 0))
-        #expect(VReaderMigrationPlan.stages.count == 5)
+        #expect(VReaderMigrationPlan.stages.count == 6)
     }
 
     @Test func legacyV10StillDescribesTheAIEntitiesAndBookChatSessions() throws {
