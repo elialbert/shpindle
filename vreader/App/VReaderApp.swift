@@ -137,6 +137,16 @@ struct VReaderApp: App {
                 // doesn't transition state under XCUITest (iOS 26.5).
                 // Done AFTER --reset-preferences so the layout override
                 // isn't immediately wiped.
+                // Task 0108: `--seed-reading-speed` gives the time-left
+                // estimator a warmed-up global speed so a UI test can see
+                // the readout without reading for real.
+                if ProcessInfo.processInfo.arguments.contains("--seed-reading-speed") {
+                    let seeded = StoredReadingSpeed(charsPerMinute: 1500, samples: 20)
+                    if let data = try? JSONEncoder().encode(seeded) {
+                        UserDefaults.standard.set(data, forKey: ReadingSpeedStore.globalKey)
+                    }
+                }
+
                 if let layout = config.defaultEPUBLayout {
                     UserDefaults.standard.set(
                         layout.rawValue,
