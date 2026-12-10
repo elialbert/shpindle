@@ -39,7 +39,8 @@ struct ShpindexLibraryBook: Decodable, Identifiable, Sendable {
     let title: String
     let authors: [Author]
     let coverURL: String?
-    let file: File
+    /// Nil for a book the server holds no EPUB for (`file: null`); it lists but cannot be fetched.
+    let file: File?
 
     private enum CodingKeys: String, CodingKey {
         case id, rev, title, authors, file
@@ -64,14 +65,16 @@ struct ShpindexLibraryBook: Decodable, Identifiable, Sendable {
             return Author(name: name)
         }
         coverURL = try container.decodeIfPresent(String.self, forKey: .coverURL)
-        file = try container.decode(File.self, forKey: .file)
+        file = try container.decodeIfPresent(File.self, forKey: .file)
     }
+
+    var hasFile: Bool { file != nil }
 
     var bookID: String { id.uuidString.lowercased() }
     var path: String { "/v1/books/\(bookID)" }
 
     func localCopy(in books: [LibraryBookItem]) -> LibraryBookItem? {
-        guard let key = file.validatedFingerprint?.canonicalKey else { return nil }
+        guard let key = file?.validatedFingerprint?.canonicalKey else { return nil }
         return books.first { $0.fingerprintKey == key && $0.isReadable }
     }
 }
@@ -211,7 +214,7 @@ final class ShpindexLibraryClient {
 
     func link(_ book: ShpindexLibraryBook, to local: LibraryBookItem, store: PersistenceActor) async throws {
         try checkSession()
-        guard let account, let fingerprint = book.file.validatedFingerprint,
+        guard let account, let fingerprint = book.file?.validatedFingerprint,
               fingerprint.canonicalKey == local.fingerprintKey else { throw ShpindexLibraryError.invalidBook }
         try await store.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: account.tokenKey)
         try checkSession()

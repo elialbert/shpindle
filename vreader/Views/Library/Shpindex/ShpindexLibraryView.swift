@@ -226,7 +226,11 @@ struct ShpindexLibraryView: View {
                         Text(book.authors.map(\.name).joined(separator: ", "))
                             .foregroundStyle(.secondary)
                     }
-                    if model.readableCopy(of: book) != nil {
+                    if !book.hasFile {
+                        Label("No file", systemImage: "exclamationmark.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if model.readableCopy(of: book) != nil {
                         Label("On this phone", systemImage: "checkmark.circle")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -237,7 +241,7 @@ struct ShpindexLibraryView: View {
                 }
             }
         }
-        .disabled(isSelecting ? !isSelectable : download != nil)
+        .disabled(!book.hasFile || (isSelecting ? !isSelectable : download != nil))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("shpindexBookRow-\(book.bookID)")
     }
