@@ -1,7 +1,7 @@
 ---
 id: 0089
 title: Slider/link jump races (superseded jump ends newer hold; link tap during jump dropped)
-owner: claude (coordinator t1b)
+owner: claude worker vreader-0089
 depends-on: none
 branch: task/0089-jump-races
 ---
