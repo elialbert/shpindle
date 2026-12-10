@@ -142,7 +142,8 @@ final class ReadiumLinkHistoryRouter {
     }
 
     /// Claims the active slot, waiting behind earlier operations in request
-    /// order. Nil if a reset dropped it while it waited.
+    /// order. Nil if a reset dropped it while it waited, including after the
+    /// slot was handed to it but before it resumed.
     private func begin() async -> UUID? {
         let operation = UUID()
         guard isNavigating || !waiters.isEmpty else {
@@ -150,7 +151,9 @@ final class ReadiumLinkHistoryRouter {
             return operation
         }
         let granted = await withCheckedContinuation { waiters.append((operation, $0)) }
-        return granted ? operation : nil
+        // `end` hands the slot over before this resumes; a reset in between
+        // revokes it, so ownership is checked again here.
+        return granted && activeOperation == operation ? operation : nil
     }
 
     private func end(_ operation: UUID) {

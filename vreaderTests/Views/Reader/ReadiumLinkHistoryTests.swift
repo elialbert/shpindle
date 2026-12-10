@@ -144,6 +144,38 @@ struct ReadiumLinkHistoryTests {
         _ = await first.value
     }
 
+    @Test func resetAfterTheSlotIsHandedOnStillDropsTheWaiter() async {
+        let router = ReadiumLinkHistoryRouter()
+        let start = locator("a.xhtml", progression: 0.1)
+        let note = locator("b.xhtml", progression: 0.2)
+        let gate = Gate()
+        var waitingRan = false
+        let first = Task {
+            let landed = await router.jump(from: start, to: note, source: .link) {
+                await gate.wait()
+                return true
+            }
+            // `end` has just handed the slot to the waiter, which has not
+            // resumed yet: the book closes in this same turn.
+            router.reset()
+            return landed
+        }
+        while !router.isNavigating { await Task.yield() }
+        let waiting = Task {
+            await router.jump(from: note, to: start, source: .link) {
+                waitingRan = true
+                return true
+            }
+        }
+        for _ in 0..<10 { await Task.yield() }
+        gate.open()
+        #expect(await first.value)
+        #expect(await waiting.value == false)
+        #expect(!waitingRan)
+        #expect(!router.isNavigating)
+        #expect(!router.canGoBack)
+    }
+
     @Test func moveSkipsEntriesAtTheCurrentPlaceWithoutPushingThem() async {
         let router = ReadiumLinkHistoryRouter()
         let earlier = locator("a.xhtml", progression: 0.1)
