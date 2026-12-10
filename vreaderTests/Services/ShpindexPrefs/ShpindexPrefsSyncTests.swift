@@ -589,3 +589,141 @@ struct ShpindexPrefsFirstUseTests {
         #expect(phone.engine.state.pendingChanges().count == 1)
     }
 }
+
+// MARK: - Review #119 fixes
+
+@Suite("Prefs sync — review #119")
+@MainActor
+struct ShpindexPrefsReviewFixTests {
+    @Test(.timeLimit(.minutes(1)))
+    func lossyListSkipsUndecodableRowsAndTerminates() throws {
+        let json = """
+        {"prefs": [
+          {"key": "reader.theme", "scope": "global", "rev": 1, "deleted": false, "value": 1e400},
+          {"key": "reader.show_clock", "scope": "global", "rev": "two", "deleted": false, "value": true},
+          7, "x", null,
+          {"key": "reader.show_clock", "scope": "global", "rev": 3, "deleted": false, "value": false}
+        ], "epoch": "e", "head_rev": 3}
+        """
+        // Either the document is refused outright or the bad rows are skipped;
+        // what must never happen is an endless loop.
+        if let decoded = try? JSONDecoder().decode(ShpindexPrefsGetResponse.self, from: Data(json.utf8)) {
+            #expect(decoded.prefs.items.contains { $0.key == "reader.show_clock" && $0.rev == 3 })
+            #expect(!decoded.prefs.items.contains { $0.rev == 1 || $0.value == .string("two") })
+        }
+        let mixed = """
+        {"prefs": [7, {"key": "reader.theme", "scope": "global", "rev": 4, "deleted": false, "value": "sepia"}, {"bad": []}]}
+        """
+        let decoded = try JSONDecoder().decode(ShpindexPrefsGetResponse.self, from: Data(mixed.utf8))
+        #expect(decoded.prefs.items.map(\.rev) == [4])
+    }
+
+    @Test func accountSwitchNeverUploadsAnotherAccountsValues() async throws {
+        let serverA = ShpindexPrefsFakeServer()
+        await serverA.serverSet("reader.theme", .string("sepia"))
+        await serverA.serverSet("library.sort", .string("addedAt"))
+        let phone = PrefsHarness(server: serverA, account: "acct-a")
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.theme") == .string("sepia"))
+
+        // Sign out of A, sign in to B whose server is empty.
+        phone.engine.setAccount(nil)
+        let serverB = ShpindexPrefsFakeServer()
+        let httpB = ShpindexPrefsHTTP(baseURL: URL(string: "https://b.test")!, token: "t",
+                                      transport: ShpindexPrefsFakeTransport(server: serverB, device: "phone-1"))
+        phone.engine.accountDidSignIn("acct-b")
+        try await phone.engine.syncBeforePull(httpB)
+        #expect(await serverB.patchCount == 0, "A's applied values must not seed B")
+        #expect(await serverB.value("reader.theme") == nil)
+
+        // A real edit while signed in to B still syncs.
+        phone.edit(setFontSize(28))
+        try await phone.engine.syncBeforePull(httpB)
+        #expect(await serverB.sentKeys == ["reader.font_size"])
+    }
+
+    @Test func sameAccountMayStillSeedItsOwnValues() async throws {
+        let server = ShpindexPrefsFakeServer()
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        // Sync off, a local change, sync back on: first use runs again for the
+        // same account, and its own value (never on the server) is uploaded.
+        phone.edit { $0.set(false, forKey: ShpindexPrefsSync.enabledKey) }
+        phone.edit(setTheme(.sepia))
+        phone.edit { $0.set(true, forKey: ShpindexPrefsSync.enabledKey) }
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == .string("sepia"))
+    }
+
+    @Test func unreadableServerValueIsNotOverwrittenOnSignIn() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", .string("neon-from-a-newer-app"))
+        let phone = PrefsHarness(server: server, account: nil)
+        setTheme(.paper)(phone.defaults)
+        phone.engine.accountDidSignIn("acct")
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == .string("neon-from-a-newer-app"))
+        #expect(!(await server.sentKeys).contains("reader.theme"))
+    }
+
+    @Test func snapshotRemovalResetsAtTheNextApply() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.show_clock", .bool(false))
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.show_clock") == .bool(false))
+        // A pruned resync snapshot no longer has the entry.
+        phone.engine.receiveSnapshot([], epoch: "e1", epochChanged: false)
+        #expect(phone.local("reader.show_clock") == .bool(false), "not applied before the boundary")
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.local("reader.show_clock") == .bool(true))
+    }
+
+    @Test func snapshotRemovalFallsBackToGlobal() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.font_size", scope: "global", .int(20))
+        await server.serverSet("reader.font_size", scope: "device_type:phone", .int(25))
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.font_size") == .int(25))
+        phone.engine.receiveSnapshot([
+            ShpindexPulledPref(key: "reader.font_size", scope: "global", rev: await server.rev("reader.font_size")!,
+                               deleted: false, value: .int(20)),
+        ], epoch: "e1", epochChanged: false)
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.font_size") == .int(20))
+    }
+
+    @Test func resetToDefaultSendsNull() async throws {
+        let server = ShpindexPrefsFakeServer()
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.edit(setFontSize(25))
+        try await phone.sync()
+        #expect(await server.value("reader.font_size", scope: "device_type:phone") == .int(25))
+        phone.edit(setFontSize(TypographySettings.defaultFontSize))   // the slider's reset
+        try await phone.sync()
+        let change = try #require((try await patchBody(server))["changes"] as? [[String: Any]]).first
+        #expect(change?["value"] is NSNull)
+        #expect(await server.value("reader.font_size", scope: "device_type:phone") == nil)
+        #expect(await server.rev("reader.font_size", scope: "device_type:phone") != nil, "a tombstone, not nothing")
+    }
+
+    @Test func globalKeyReadsOwnDeviceOverrideFirst() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", scope: "global", .string("sepia"))
+        await server.serverSet("reader.theme", scope: "device_type:phone", .string("paper"))
+        await server.serverSet("reader.theme", scope: "device_type:tablet", .string("photo"))
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.theme") == .string("paper"))
+        let tablet = PrefsHarness(server: server, device: "ipad-1", deviceType: .tablet)
+        try await tablet.sync()
+        tablet.engine.applyStaged(reason: .foreground)
+        #expect(tablet.local("reader.theme") == .string("photo"))
+    }
+}

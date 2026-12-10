@@ -191,15 +191,15 @@ struct ShpindexPrefsE2ETests {
         ipad.engine.applyStaged(reason: .foreground)
 
         phone.edit("reader.theme", .string("sepia"))   // pending, base = paper's rev
-        ipad.edit("reader.theme", .string("dark"))     // reaches the server first
+        ipad.edit("reader.theme", .string("photo"))    // reaches the server first
         try await ipad.sync()
-        try await phone.sync()                         // 409 → adopt dark
+        try await phone.sync()                         // 409 → adopt photo
 
         #expect(phone.engine.state.pendingChanges().isEmpty)
-        #expect(value(try await serverPrefs(phone.http), "reader.theme") == .string("dark"))
+        #expect(value(try await serverPrefs(phone.http), "reader.theme") == .string("photo"))
         #expect(phone.local("reader.theme") == .string("sepia"), "not applied mid-read")
         phone.engine.applyStaged(reason: .bookOpen)
-        #expect(phone.local("reader.theme") == .string("dark"))
+        #expect(phone.local("reader.theme") == .string("photo"))
         await tablet.revoke(server: server)
     }
 

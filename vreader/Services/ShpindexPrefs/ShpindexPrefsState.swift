@@ -116,8 +116,11 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// replace every synced entry; pending local edits stay.
     mutating func replaceAll(with rows: [ShpindexPulledPref], epoch: String?) {
         let incoming = Dictionary(rows.filter(Self.isAcceptable).map { ($0.id, $0) }, uniquingKeysWith: { $0.rev >= $1.rev ? $0 : $1 })
-        for (id, entry) in entries where !entry.pending && incoming[id] == nil {
-            entries[id] = nil
+        // A synced entry the server no longer has becomes a local tombstone, so the
+        // next apply falls back (other scope, then default) instead of leaving the
+        // old value in place (review #119 finding 4).
+        for (id, entry) in entries where !entry.pending && incoming[id] == nil && entry.value != nil {
+            entries[id] = ShpindexPrefEntry(rev: entry.rev, value: nil, editCount: entry.editCount)
             staged.insert(id.key)
         }
         for (id, row) in incoming {
@@ -219,12 +222,6 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
             if let value = entry.value, let valid = descriptor.validate(value) { return .value(valid) }
         }
         return sawEntry ? .defaultValue : .unset
-    }
-
-    /// Whether any scope this device reads holds a usable value for the key.
-    func hasUsableValue(_ descriptor: ShpindexPrefDescriptor, deviceType: ShpindexPrefDeviceType) -> Bool {
-        if case .value = resolve(descriptor, deviceType: deviceType) { return true }
-        return false
     }
 
     /// Bounds on untrusted rows: key grammar, scope shape, value size and depth.

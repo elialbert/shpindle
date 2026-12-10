@@ -62,9 +62,11 @@ struct ShpindexPrefDescriptor: Sendable {
         scopeKind == .global ? "global" : deviceType.scope
     }
 
-    /// Scopes read in order for this device (§23.3): own device type, then global.
+    /// Scopes read in order for this device (§23.3): own device type, then global,
+    /// for every key — another client may store a device-type override of a key
+    /// this app writes globally (review #119 finding 9).
     func lookupScopes(for deviceType: ShpindexPrefDeviceType) -> [String] {
-        scopeKind == .global ? ["global"] : [deviceType.scope, "global"]
+        [deviceType.scope, "global"]
     }
 }
 

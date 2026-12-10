@@ -47,18 +47,27 @@ extension ShpindexSyncChangeItem {
 }
 
 /// Lenient decode of a list: rows that fail to decode are skipped, not fatal.
+/// Every element is consumed through `LossyRow`, whose init never throws, so the
+/// container always advances (review #119: a row like `1e400` that no type can
+/// decode used to stall the loop). At most `maxItems` rows are kept.
 struct ShpindexLossyPrefList: Decodable, Sendable {
+    static let maxItems = 2_048
+
     let items: [ShpindexPulledPref]
+
+    private struct LossyRow: Decodable {
+        let row: ShpindexPulledPref?
+        init(from decoder: Decoder) { row = try? ShpindexPulledPref(from: decoder) }
+    }
 
     init(from decoder: Decoder) throws {
         var container = try decoder.unkeyedContainer()
         var items: [ShpindexPulledPref] = []
-        while !container.isAtEnd {
-            if let item = try? container.decode(ShpindexPulledPref.self) {
-                items.append(item)
-            } else {
-                _ = try? container.decode(ShpindexJSONValue.self)
-            }
+        while !container.isAtEnd, items.count < Self.maxItems {
+            let before = container.currentIndex
+            let element = try container.decode(LossyRow.self)
+            guard container.currentIndex > before else { break }
+            if let row = element.row { items.append(row) }
         }
         self.items = items
     }

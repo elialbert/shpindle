@@ -137,8 +137,11 @@ final class ShpindexPrefsSync {
         var recorded = 0
         for descriptor in descriptors {
             guard let value = current[descriptor.key], value != previous[descriptor.key] else { continue }
+            // Back to the built-in default is a reset (§23.8 rule 9): a tombstone,
+            // so other devices fall back to their own lookup chain.
             state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
-                              value: value)
+                              value: value == descriptor.defaultValue ? nil : value)
+            noteLocalOwner()
             recorded += 1
         }
         guard recorded > 0 else { return }
@@ -149,6 +152,29 @@ final class ShpindexPrefsSync {
 
     private func snapshot() -> [String: ShpindexJSONValue] {
         Dictionary(uniqueKeysWithValues: descriptors.map { ($0.key, $0.read(prefsDefaults)) })
+    }
+
+    // MARK: - Which account the local values came from
+
+    /// The account whose synced values the catalog keys in UserDefaults hold:
+    /// absent on a device that never synced, `mixedOwner` once values from more
+    /// than one account have been there.
+    static let localOwnerKey = "shpindex.prefs.localOwner"
+    static let mixedOwner = "*mixed*"
+
+    /// First-use seeding is allowed only on a pristine device or for the account
+    /// that already owns the local values.
+    var localValuesBelongToCurrentAccount: Bool {
+        guard let accountKey else { return false }
+        let owner = prefsDefaults.string(forKey: Self.localOwnerKey)
+        return owner == nil || owner == accountKey
+    }
+
+    private func noteLocalOwner() {
+        guard let accountKey else { return }
+        let owner = prefsDefaults.string(forKey: Self.localOwnerKey)
+        guard owner != accountKey, owner != Self.mixedOwner else { return }
+        prefsDefaults.set(owner == nil ? accountKey : Self.mixedOwner, forKey: Self.localOwnerKey)
     }
 
     // MARK: - Sync hooks (called by ShpindexInkSyncClient)
@@ -227,6 +253,7 @@ final class ShpindexPrefsSync {
             written.append(key)
         }
         state.staged.removeAll()
+        if !written.isEmpty { noteLocalOwner() }
         saveState()
         lastSeen = snapshot()
         Self.logger.notice("Prefs apply (\(reason.rawValue, privacy: .public)): \(written.joined(separator: ","), privacy: .public)")
@@ -257,18 +284,24 @@ final class ShpindexPrefsSync {
     private func initialLoad(_ http: ShpindexPrefsHTTP) async throws {
         let rows = try await fetchAll(http)
         state.replaceAll(with: rows.items, epoch: rows.epoch)
+        // Only this account's own local values may seed its server (review #119):
+        // values applied from another account stay local and are never uploaded.
+        let mayUpload = localValuesBelongToCurrentAccount
         var seeded = 0
-        for descriptor in descriptors {
+        for descriptor in descriptors where mayUpload {
             let local = descriptor.read(prefsDefaults)
+            // Any server entry, even one this version cannot read or a tombstone,
+            // is kept: never overwritten unless the user changes it (§23.3).
             guard local != descriptor.defaultValue,
-                  !state.hasUsableValue(descriptor, deviceType: deviceType) else { continue }
+                  state.resolve(descriptor, deviceType: deviceType) == .unset else { continue }
             state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
                               value: local)
             seeded += 1
         }
+        noteLocalOwner()
         state.initialLoadDone = true
         saveState()
-        Self.logger.notice("Prefs first use: \(rows.items.count, privacy: .public) from server, \(seeded, privacy: .public) local to upload")
+        Self.logger.notice("Prefs first use: \(rows.items.count, privacy: .public) from server, \(seeded, privacy: .public) local to upload, seeding \(mayUpload ? "allowed" : "skipped: local values from another account", privacy: .public)")
     }
 
     private func fetchAll(_ http: ShpindexPrefsHTTP) async throws -> (items: [ShpindexPulledPref], epoch: String?) {
@@ -328,8 +361,14 @@ final class ShpindexPrefsSync {
         }
     }
 
+    /// 512 entries of at most 4 KiB plus envelope; anything larger is refused unread.
+    static let maxResponseBytes = 4 * 1024 * 1024
+
     private static func checkCommon(_ response: ShpindexHTTPResponse) throws {
         if response.statusCode == 401 { throw ShpindexSyncError.unauthorized }
+        if response.body.count > maxResponseBytes {
+            throw ShpindexSyncError.decodingError("prefs response too large")
+        }
         if response.statusCode == 429 || response.statusCode == 503 {
             throw response.failure(message: "prefs HTTP \(response.statusCode)")
         }
