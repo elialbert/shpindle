@@ -1,7 +1,7 @@
 ---
 id: 0097
 title: Polish follow-ups from #100, #102 and #103 (theme defaults, keep-awake, OLED)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0097)
 depends-on: none
 branch: task/0097-polish-followups
 ---

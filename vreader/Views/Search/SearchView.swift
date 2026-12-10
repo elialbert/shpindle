@@ -21,7 +21,7 @@
 //   `SearchResultsGroupedList` as its footer slot).
 // - Error alert for search failures.
 // - `theme` is a presentation input (the feature #60 re-skin pattern,
-//   matching the reader sheets); defaulted to `.paper` so it is
+//   matching the reader sheets); defaulted to `ReaderThemeV2.default` so it is
 //   strictly additive — the three behavioral inputs are unchanged.
 //
 // @coordinates-with SearchViewModel.swift, SearchResultsGroupedList.swift,
@@ -34,10 +34,10 @@ import SwiftUI
 struct SearchView: View {
     @Bindable var viewModel: SearchViewModel
     /// Visual-identity-v2 theme tokens for the re-skinned chrome
-    /// (feature #63). Defaults to `.paper` so callers / previews that
+    /// (feature #63). Defaults to `.default` so callers / previews that
     /// omit it keep working — a strictly additive presentation input,
     /// not a behavioral change.
-    var theme: ReaderThemeV2 = .paper
+    var theme: ReaderThemeV2 = .default
     let onNavigate: (Locator) -> Void
     let onDismiss: () -> Void
 

@@ -170,7 +170,7 @@ struct SelectionPopoverView: View {
         // Design ships hardcoded #2a2724 (dark) and #fcf8f0 (light)
         // for the popover surface, distinct from the reader chrome
         // tint so the popover reads as a floating element. Map
-        // through V2's `isDark` predicate so all 5 themes pick the
+        // through V2's `isDark` predicate so all 4 themes pick the
         // appropriate surface.
         if theme.isDark {
             return Color(hexString: "#2a2724") ?? Color(theme.chromeColor)

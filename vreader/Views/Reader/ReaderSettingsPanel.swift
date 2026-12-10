@@ -14,8 +14,8 @@
 // - Presented as a sheet from the reader bottom chrome's Display button.
 // - All changes apply immediately (no "save" button needed).
 // - Preview text updates live as settings change.
-// - Theme picker (feature #60 WI-11) shows all 5 `ReaderThemeV2`
-//   themes (Paper / Sepia / Dark / OLED / Photo) as rounded-square
+// - Theme picker (feature #60 WI-11) shows all 4 `ReaderThemeV2`
+//   themes (Paper / Sepia / Dark / Photo) as rounded-square
 //   swatches per `vreader-panels.jsx`'s `ReaderSettingsSheet`.
 // - Compact layout suitable for half-sheet presentation.
 //

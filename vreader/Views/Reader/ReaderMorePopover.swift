@@ -8,7 +8,7 @@
 // `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
 // (`MorePopover`) and `design-notes/reader-search-and-more-menu.md`
 // §2 (width 268, radius 16, notch pointing to the trigger, per-theme
-// rendering for all 5 themes).
+// rendering for all 4 themes).
 //
 // Row identity, ordering, divider placement, labels, icons, sub-detail text, and notification routing all live in
 // `ReaderMoreMenuRow` so the design contract is unit-testable without
@@ -162,7 +162,7 @@ struct ReaderMorePopover: View {
     // MARK: - Theme-aware surface
 
     /// Popover surface fill. The design ships hardcoded `#2a2724`
-    /// (dark / OLED family) / `#fcf8f0` (Paper / Sepia family) for the
+    /// (dark family) / `#fcf8f0` (Paper / Sepia family) for the
     /// popover surface, distinct from the reader chrome tint so the
     /// popover reads as a floating element. The Photo theme uses a
     /// translucent dark fill (`rgba(20,16,12,0.92)`, design note §2)

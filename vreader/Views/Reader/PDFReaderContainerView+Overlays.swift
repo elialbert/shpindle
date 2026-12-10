@@ -76,7 +76,7 @@ extension PDFReaderContainerView {
         // identifier. The
         // former `pdfBottomOverlay` identifier had no test consumer.
         ReaderBottomChrome(
-            theme: settingsStore?.theme ?? .paper,
+            theme: settingsStore?.theme ?? .default,
             progress: $readingProgress,
             onSeek: { seekValue in
                 let targetPage = PDFProgressHelper.pageForSeekValue(

@@ -18,7 +18,7 @@
 // vreader's existing reader settings — `ReaderThemeV2` + `TypographySettings`
 // — into the preferences the Readium navigator applies live (always paged,
 // task 0001). Key decisions:
-// - Theme: vreader's 5 themes collapse onto Readium's 3 bases (`paper → .light`,
+// - Theme: vreader's 4 themes collapse onto Readium's 3 bases (`paper → .light`,
 //   `sepia → .sepia`, `dark`/`oled`/`photo → .dark`) AND each carries vreader's
 //   theme background and EPUB-specific body ink as explicit `Color` overrides.
 //   `EPUBSettings.effectiveBackgroundColor` is `backgroundColor ?? theme.bg`, so
@@ -189,7 +189,7 @@ extension ReadiumEPUBReaderViewModel {
         useCustomBackground && hasBackgroundImage
     }
 
-    /// Collapses vreader's 5 themes onto Readium's 3 base themes. The base seeds
+    /// Collapses vreader's 4 themes onto Readium's 3 base themes. The base seeds
     /// the CSS class; the explicit bg/ink colors (set alongside) carry the exact
     /// vreader shade and win via `effectiveBackgroundColor`.
     nonisolated static func readiumTheme(for theme: ReaderThemeV2) -> ReadiumNavigator.Theme {
