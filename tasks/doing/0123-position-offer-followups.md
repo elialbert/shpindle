@@ -1,9 +1,9 @@
 ---
 id: 0123
 title: Position offers + quotes P3s (#114 deferred) + reopen-page test flake
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0123-position-offer-followups
 ---
 
 # 0123 — Position-offer and quote follow-ups
