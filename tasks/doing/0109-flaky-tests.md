@@ -1,7 +1,7 @@
 ---
 id: 0109
 title: Fix the four tests that flake under load
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker w0109)
 depends-on: none
 branch: task/0109-flaky-tests
 ---
