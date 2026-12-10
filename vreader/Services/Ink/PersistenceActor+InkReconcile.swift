@@ -64,6 +64,8 @@ extension PersistenceActor {
             }
         }
 
+        try applyPulledPositions(batch.positions, snapshot: false, in: context)
+
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
         state.syncEpoch = batch.epoch
@@ -179,6 +181,8 @@ extension PersistenceActor {
                 context.delete(row)
             }
         }
+
+        try applyPulledPositions(batch.positions, snapshot: true, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -303,6 +307,9 @@ extension PersistenceActor {
                 seq += 1
             }
         }
+
+        try rebasePositionStatesForEpochChange(in: context)
+        try applyPulledPositions(batch.positions, snapshot: true, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -485,6 +492,10 @@ extension PersistenceActor {
                 }
             }
         }
+
+        try evictPositionStates(bookIds: evictedBookIds, in: context)
+        if rebuildOutboxForEpochChange { try rebasePositionStatesForEpochChange(in: context) }
+        try applyPulledPositions(batch.positions, snapshot: true, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor

@@ -68,7 +68,7 @@ struct SchemaV1Tests {
     }
 
     @Test func migrationPlanHasExplicitStages() {
-        // Explicit lightweight stages connect V10 through V13.
-        #expect(VReaderMigrationPlan.stages.count == 3)
+        // Explicit lightweight stages connect V10 through V14.
+        #expect(VReaderMigrationPlan.stages.count == 4)
     }
 }

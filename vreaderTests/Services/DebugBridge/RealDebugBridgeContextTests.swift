@@ -24,7 +24,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        let schema = Schema(SchemaV13.models)
+        let schema = Schema(SchemaV14.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         container = try ModelContainer(for: schema, configurations: [config])
         persistence = PersistenceActor(modelContainer: container)

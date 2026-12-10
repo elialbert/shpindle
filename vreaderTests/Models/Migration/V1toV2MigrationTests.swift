@@ -33,8 +33,8 @@ struct V1toV2MigrationTests {
     @Test func migrationPlanHasOnlyTheV10toV11Stage() {
         // V1→V2 is a lightweight additive migration (optional field).
         // SwiftData infers it automatically — no explicit stages needed.
-        // Explicit lightweight stages: task 0009's V10→V11 and task 0023's V11→V12.
-        #expect(VReaderMigrationPlan.stages.count == 3)
+        // Explicit lightweight stages run from V10→V11 through V13→V14 (task 92).
+        #expect(VReaderMigrationPlan.stages.count == 4)
     }
 
     // MARK: - Highlight with Anchor

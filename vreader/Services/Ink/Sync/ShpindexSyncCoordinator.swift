@@ -9,12 +9,24 @@ final class ShpindexSyncCoordinator {
     typealias Sync = @MainActor () async throws -> Void
     typealias PrepareAccount = (String, Bool) async throws -> Bool
     typealias Delay = @Sendable (Duration) async throws -> Void
+    /// Server book ids to download on a fresh device, or nil when the local library is not empty.
+    typealias RestoreCandidates = @MainActor () async throws -> [String]?
 
     private static let accountKey = "shpindex.account"
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
     private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
+    /// Set once new-device restore has been evaluated; it never runs again (task 92).
+    static let restoreEvaluatedKey = "shpindex.restoreEvaluated"
+    /// Restore recent unfinished books on a fresh device. Absent means on.
+    static let restoreEnabledKey = "shpindex.restoreRecentBooks"
+    /// Books chosen for restore whose downloads are not yet queued. Kept until the
+    /// library confirms with `restoreDidQueue()`, so a kill or a library that was not
+    /// ready yet does not lose the restore (task 92 review P2-3).
+    static let restorePendingIdsKey = "shpindex.restorePendingIds"
+    /// Idle time before a saved reading position is pushed (booksync §16.5: at least 5 s).
+    static let positionPushDebounce: Duration = .seconds(5)
     nonisolated static let reLoginMessage = "Signed out. Please sign in again."
     private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAccount")
 
@@ -31,6 +43,9 @@ final class ShpindexSyncCoordinator {
     private(set) var lastError: String?
     private(set) var isUpdatingAccount = false
     private(set) var inkRevision = 0
+    /// Server book ids the library should download for new-device restore. The
+    /// library takes them with `takeRestoreBookIds()`.
+    private(set) var pendingRestoreBookIds: [String] = []
     private var pendingSignIn: (account: ShpindexAccount, token: String)?
     /// Uploads phone-imported books (task 0029). Set by the production initializer.
     private(set) var uploads: ShpindexBookUploader?
@@ -50,11 +65,14 @@ final class ShpindexSyncCoordinator {
     private let delay: Delay
     private let jitter: () -> Double
     private let prepareAccount: PrepareAccount
+    private let restoreCandidates: RestoreCandidates
     private let clock = ContinuousClock()
     @ObservationIgnored private var sync: Sync?
     @ObservationIgnored private var tokenDeletion: Task<Void, Never>?
     private var cycle: Task<Void, Never>?
     @ObservationIgnored private var editTimer: Task<Void, Never>?
+    @ObservationIgnored private var positionTimer: Task<Void, Never>?
+    @ObservationIgnored private var positionObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var pending = false
     @ObservationIgnored private var retryAfter: ContinuousClock.Instant?
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
@@ -75,8 +93,15 @@ final class ShpindexSyncCoordinator {
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
             try await store.prepareInkSyncAccount(key, reset: reset)
+        }, restoreCandidates: {
+            try await store.positionRestoreBookIds(now: Date())
         })
         uploads = ShpindexBookUploader(sync: self, store: store)
+        positionObserver = NotificationCenter.default.addObserver(
+            forName: .shpindexPositionDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.localPositionDidChange() }
+        }
     }
 
     /// Test seam: attaches an uploader built with test doubles.
@@ -104,6 +129,7 @@ final class ShpindexSyncCoordinator {
         transport: any ShpindexHTTPTransport,
         makeSync: @escaping (URL, String) -> Sync,
         prepareAccount: @escaping PrepareAccount = { _, _ in true },
+        restoreCandidates: @escaping RestoreCandidates = { nil },
         delay: @escaping Delay = { try await Task.sleep(for: $0) },
         jitter: @escaping () -> Double = { Double.random(in: 0.5...1) }
     ) {
@@ -114,6 +140,7 @@ final class ShpindexSyncCoordinator {
         self.delay = delay
         self.jitter = jitter
         self.prepareAccount = prepareAccount
+        self.restoreCandidates = restoreCandidates
         requiresSignIn = defaults.bool(forKey: Self.reLoginKey)
         lastSync = defaults.object(forKey: Self.lastSyncKey) as? Date
 
@@ -231,6 +258,7 @@ final class ShpindexSyncCoordinator {
         sync = nil
         pending = false
         editTimer?.cancel()
+        positionTimer?.cancel()
         cycle?.cancel()
         // Before the first await: an import finishing its hash during one must not go on to send.
         let direct = Array(directUploads.values)
@@ -277,9 +305,13 @@ final class ShpindexSyncCoordinator {
         guard !isUpdatingAccount, pendingSignIn == nil, !requiresSignIn, let account else { return nil }
         if let deadline = serverRetryAfter[account.serverURL], clock.now < deadline {
             if manual { lastError = ShpindexAccountError.serverRetryPending.userMessage }
+            Self.logger.notice("Sync skipped: server asked to retry later")
             return nil
         }
-        if !manual, let retryAfter, clock.now < retryAfter { return nil }
+        if !manual, let retryAfter, clock.now < retryAfter {
+            Self.logger.notice("Sync skipped: backing off after \(self.consecutiveFailures, privacy: .public) failures")
+            return nil
+        }
         if let cycle {
             pending = true
             pendingManual = pendingManual || manual
@@ -292,12 +324,28 @@ final class ShpindexSyncCoordinator {
 
     @discardableResult
     func localInkDidChange() -> Task<Void, Never>? {
-        guard account != nil, !requiresSignIn, !isUpdatingAccount else { return nil }
-        editTimer?.cancel()
+        guard let reason = skipReason else {
+            editTimer?.cancel()
+            return scheduleInkSync()
+        }
+        Self.logger.notice("Annotation sync skipped: \(reason, privacy: .public)")
+        return nil
+    }
+
+    /// Why a local change cannot be synced now, or nil when it can.
+    private var skipReason: String? {
+        if account == nil { return "signed out" }
+        if requiresSignIn { return "needs sign-in" }
+        if isUpdatingAccount { return "account change in progress" }
+        return nil
+    }
+
+    private func scheduleInkSync() -> Task<Void, Never>? {
         let task = Task { [weak self, delay] in
             do {
                 try await delay(.seconds(3))
                 try Task.checkCancellation()
+                self?.editTimer = nil
                 await self?.requestSync()?.value
             } catch is CancellationError {
                 return
@@ -307,6 +355,103 @@ final class ShpindexSyncCoordinator {
         }
         editTimer = task
         return task
+    }
+
+    /// A linked book's reading position was saved. Pushes after
+    /// `positionPushDebounce` of quiet (booksync §16.5).
+    @discardableResult
+    func localPositionDidChange() -> Task<Void, Never>? {
+        if let reason = skipReason {
+            Self.logger.notice("Position sync skipped: \(reason, privacy: .public)")
+            return nil
+        }
+        positionTimer?.cancel()
+        let task = Task { [weak self, delay] in
+            do {
+                try await delay(Self.positionPushDebounce)
+                try Task.checkCancellation()
+                self?.positionTimer = nil
+                await self?.requestInkSync()?.value
+            } catch is CancellationError {
+                return
+            } catch {
+                Self.logger.error("Position sync debounce failed")
+            }
+        }
+        positionTimer = task
+        return task
+    }
+
+    /// Leaving the book or backgrounding the app (booksync §16.5): skips the rest of
+    /// the debounce and syncs now, so another device sees the latest position.
+    /// `force` syncs even with no debounce pending; the reader uses it right after
+    /// its final save, whose change notification may still be queued on main.
+    @discardableResult
+    func flushPendingPush(reason: String, force: Bool) -> Task<Void, Never>? {
+        let pending = positionTimer != nil || editTimer != nil
+        guard force || pending else { return nil }
+        if let skip = skipReason {
+            Self.logger.notice("Push flush (\(reason, privacy: .public)) skipped: \(skip, privacy: .public)")
+            return nil
+        }
+        positionTimer?.cancel()
+        positionTimer = nil
+        editTimer?.cancel()
+        editTimer = nil
+        Self.logger.notice("Push flush: \(reason, privacy: .public), debounce pending \(pending, privacy: .public)")
+        return requestInkSync()
+    }
+
+    /// Hands the restore list to the library; later calls return [] until the next
+    /// sync re-offers it. The ids stay persisted until `restoreDidQueue()`.
+    func takeRestoreBookIds() -> [String] {
+        let ids = pendingRestoreBookIds
+        pendingRestoreBookIds = []
+        return ids
+    }
+
+    /// The library queued the restore downloads: restore is done for this device.
+    func restoreDidQueue() {
+        defaults.removeObject(forKey: Self.restorePendingIdsKey)
+        defaults.set(true, forKey: Self.restoreEvaluatedKey)
+    }
+
+    /// After a successful sync, picks recent unfinished books to download when the
+    /// device has no local library. Runs once per device: the flag is set when
+    /// nothing is chosen, or once the library has queued the chosen downloads, so
+    /// deleting the books never re-triggers it. Until then the chosen ids are
+    /// persisted and re-offered after every successful sync, without re-selecting.
+    private func evaluateRestoreIfNeeded() async {
+        guard !defaults.bool(forKey: Self.restoreEvaluatedKey) else { return }
+        if let saved = defaults.stringArray(forKey: Self.restorePendingIdsKey), !saved.isEmpty {
+            if pendingRestoreBookIds.isEmpty {
+                Self.logger.notice("Restore: re-offering \(saved.count, privacy: .public) books not yet queued")
+                pendingRestoreBookIds = saved
+            }
+            return
+        }
+        let enabled = defaults.object(forKey: Self.restoreEnabledKey) as? Bool ?? true
+        guard enabled else {
+            defaults.set(true, forKey: Self.restoreEvaluatedKey)
+            Self.logger.notice("Restore: turned off")
+            return
+        }
+        do {
+            guard let ids = try await restoreCandidates() else {
+                defaults.set(true, forKey: Self.restoreEvaluatedKey)
+                Self.logger.notice("Restore: skipped, local library not empty")
+                return
+            }
+            Self.logger.notice("Restore: \(ids.count, privacy: .public) recent unfinished books to download")
+            guard !ids.isEmpty else {
+                defaults.set(true, forKey: Self.restoreEvaluatedKey)
+                return
+            }
+            defaults.set(ids, forKey: Self.restorePendingIdsKey)
+            pendingRestoreBookIds = ids
+        } catch {
+            Self.logger.error("Restore: selection failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private func runCycles(for account: ShpindexAccount) async {
@@ -359,6 +504,7 @@ final class ShpindexSyncCoordinator {
                 retryAfter = nil
                 consecutiveFailures = 0
                 inkRevision += 1
+                await evaluateRestoreIfNeeded()
             } catch {
                 // A cycle may have applied pull pages before a later request fails.
                 inkRevision += 1
@@ -385,6 +531,7 @@ final class ShpindexSyncCoordinator {
         sync = nil
         cycle?.cancel()
         editTimer?.cancel()
+        positionTimer?.cancel()
         uploads?.cancel()
         directUploads.values.forEach { $0.cancel() }
         requiresSignIn = true

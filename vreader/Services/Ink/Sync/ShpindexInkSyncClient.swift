@@ -31,6 +31,11 @@ struct ShpindexPullSummary: Equatable, Sendable {
     var recoveryReason: ShpindexCursorExpiredReason?
 }
 
+/// Summary of a reading-position push (task 92).
+struct ShpindexPositionPushSummary: Equatable, Sendable {
+    var sent = 0, applied = 0, conflict = 0, gone = 0, rejected = 0, retry = 0
+}
+
 /// Summary of a teammate feed pull execution.
 struct ShpindexTeamPullSummary: Equatable, Sendable {
     var pagesFetched: Int = 0
@@ -75,7 +80,8 @@ actor ShpindexInkSyncClient {
     @discardableResult
     func syncAll() async throws -> (pull: ShpindexPullSummary, push: ShpindexPushSummary, team: ShpindexTeamPullSummary) {
         let pull = try await pullChanges()
-        let push = try await pushOutbox()
+        let push = try await pushOutboxLogged()
+        try await pushPositions()
         let team = try await pullTeamChanges()
         return (pull, push, team)
     }
@@ -296,6 +302,119 @@ actor ShpindexInkSyncClient {
         }
     }
 
+    /// `pushOutbox()` with one Copy Logs line per attempt: what was sent and how the
+    /// server answered, why nothing was sent, or the error (task 92).
+    private func pushOutboxLogged() async throws -> ShpindexPushSummary {
+        let pending = try await store.fetchPendingInkOutboxOps().count
+        if let counter = store as? any ShpindexUnsyncedAnnotationCounting,
+           let counts = try? await counter.unsyncedAnnotationCounts(),
+           counts.highlights + counts.notes + counts.bookmarks > 0 {
+            logger.notice(
+                "Annotation push: this build sends ink only; local highlights \(counts.highlights, privacy: .public), notes \(counts.notes, privacy: .public), bookmarks \(counts.bookmarks, privacy: .public) are not synced"
+            )
+        }
+        guard pending > 0 else {
+            logger.notice("Annotation push: skipped, ink outbox empty")
+            return ShpindexPushSummary()
+        }
+        do {
+            let push = try await pushOutbox()
+            logger.notice(
+                "Annotation push: pending \(pending, privacy: .public), applied \(push.appliedCount, privacy: .public), merged \(push.mergedCount, privacy: .public), conflict \(push.conflictAdoptedCount, privacy: .public), gone \(push.goneDeletedCount, privacy: .public), rejected \(push.rejectedClearedCount, privacy: .public), retry \(push.retryKeptCount, privacy: .public), epoch recovery \(push.triggeredEpochRecovery, privacy: .public)"
+            )
+            return push
+        } catch {
+            logger.error(
+                "Annotation push failed: pending \(pending, privacy: .public), error \(String(describing: error), privacy: .public)"
+            )
+            throw error
+        }
+    }
+
+    // MARK: - Position Push (task 92, §7.3, §8, §16.5)
+
+    /// Pushes pending reading positions. Each op is marked sent before the request
+    /// (§16.2). Results: `applied` moves the baseline; `conflict` keeps the local
+    /// position and records the server one as an offer; `gone`/`rejected` drop the
+    /// op; `retry` re-queues it for the next sync.
+    @discardableResult
+    func pushPositions(allowRecovery: Bool = true) async throws -> ShpindexPositionPushSummary {
+        var summary = ShpindexPositionPushSummary()
+        guard let positions = store as? any ShpindexPositionPersisting else { return summary }
+        let records = try await positions.claimPositionOpsForPush()
+        let byOpId = Dictionary(
+            records.map { ($0.opId.uuidString.lowercased(), $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let ops = records.compactMap(ShpindexPositionPushOp.init)
+        if ops.count < records.count {
+            logger.error("Position push: \(records.count - ops.count, privacy: .public) ops could not be encoded")
+        }
+        guard !ops.isEmpty else {
+            logger.notice("Position push: skipped, nothing pending")
+            return summary
+        }
+        summary.sent = ops.count
+
+        let state = try await store.fetchInkSyncState()
+        let body = try compactEncoder().encode(ShpindexPositionPushRequest(epoch: state.syncEpoch, ops: ops))
+        let request = ShpindexHTTPRequest(
+            method: "POST", url: try buildURL(path: "/v1/sync/push"),
+            headers: authHeaders(contentType: "application/json"), body: body
+        )
+        let response: ShpindexHTTPResponse
+        do {
+            response = try await transport.send(request)
+            if response.statusCode == 410 {
+                guard allowRecovery else { throw ShpindexSyncError.recoveryLoopExceeded }
+                logger.notice("Position push: 410, rebuilding after epoch change")
+                _ = try await recoverFromEpochChanged(storedTenantId: state.tenantId)
+                return try await pushPositions(allowRecovery: false)
+            }
+            try validateOKResponse(response)
+        } catch {
+            logger.error("Position push failed: sent \(ops.count, privacy: .public), error \(String(describing: error), privacy: .public)")
+            throw error
+        }
+        let decoded: ShpindexPushResponse
+        do {
+            decoded = try JSONDecoder().decode(ShpindexPushResponse.self, from: response.body)
+        } catch {
+            logger.error("Position push: undecodable response")
+            throw ShpindexSyncError.decodingError(error.localizedDescription)
+        }
+
+        for result in decoded.results {
+            guard let key = result.opId?.lowercased(), let record = byOpId[key] else { continue }
+            switch result.status {
+            case "applied", "merged":
+                try await positions.applyPositionPushApplied(
+                    opId: record.opId, bookId: record.bookId, rev: result.rev ?? record.baseRev
+                )
+                summary.applied += 1
+            case "conflict":
+                try await positions.applyPositionPushConflict(
+                    opId: record.opId, bookId: record.bookId, server: result.entity?.toPositionRecord()
+                )
+                summary.conflict += 1
+            case "gone":
+                try await positions.dropPositionOp(opId: record.opId, bookId: record.bookId, gone: true)
+                summary.gone += 1
+            case "rejected":
+                let code = result.error?.errorCode ?? "unknown"
+                logger.error("Position push op \(key, privacy: .public) rejected: \(code, privacy: .public)")
+                try await positions.dropPositionOp(opId: record.opId, bookId: record.bookId, gone: false)
+                summary.rejected += 1
+            default:
+                // `retry` (e.g. book_not_found) or unknown: retry with the same op id next sync (§16.2).
+                summary.retry += 1
+            }
+        }
+        logger.notice(
+            "Position push: sent \(summary.sent, privacy: .public), applied \(summary.applied, privacy: .public), conflict \(summary.conflict, privacy: .public), gone \(summary.gone, privacy: .public), rejected \(summary.rejected, privacy: .public), retry \(summary.retry, privacy: .public)"
+        )
+        return summary
+    }
+
     // MARK: - Teammate Feed Pull & Snapshot Replacement (§7.4)
 
     @discardableResult
@@ -423,6 +542,7 @@ actor ShpindexInkSyncClient {
         var allBooks: [ShpindexBookRecord] = []
         var allInkById: [UUID: InkAnnotationRecord] = [:]
         var allTombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
+        var allPositions: [String: ShpindexPulledPosition] = [:]
         var finalCursor = ""
         var finalEpoch = ""
         var finalTenantId = ""
@@ -438,6 +558,9 @@ actor ShpindexInkSyncClient {
             for tomb in page.annotationTombstones {
                 allInkById.removeValue(forKey: tomb.id)
                 allTombstones.append(tomb)
+            }
+            for position in page.positions {
+                allPositions[position.bookId] = position
             }
             cursor = response.cursor
             finalCursor = response.cursor
@@ -456,7 +579,8 @@ actor ShpindexInkSyncClient {
             cursor: finalCursor,
             epoch: finalEpoch,
             tenantId: finalTenantId,
-            headRev: finalHeadRev
+            headRev: finalHeadRev,
+            positions: Array(allPositions.values)
         )
     }
 
@@ -506,8 +630,11 @@ actor ShpindexInkSyncClient {
         var books: [ShpindexBookRecord] = []
         var upserts: [InkAnnotationRecord] = []
         var tombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
+        var positions: [ShpindexPulledPosition] = []
         for change in response.changes {
-            if let book = change.toBookRecord() {
+            if change.type == "position" {
+                if let position = change.toPositionRecord() { positions.append(position) }
+            } else if let book = change.toBookRecord() {
                 books.append(book)
             } else if let tombstone = change.toAnnotationTombstone() {
                 tombstones.append(tombstone)
@@ -522,7 +649,8 @@ actor ShpindexInkSyncClient {
             cursor: response.cursor,
             epoch: response.epoch,
             tenantId: response.tenantId,
-            headRev: response.headRev
+            headRev: response.headRev,
+            positions: positions
         )
     }
 

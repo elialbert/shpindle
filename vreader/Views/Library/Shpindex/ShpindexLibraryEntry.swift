@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 /// Determines which screen the Shpindex nav-bar sheet renders.
@@ -16,6 +17,7 @@ enum ShpindexLibrarySheetRoute: Equatable {
 /// out) from the library nav bar. Owns `ShpindexLibraryModel` so queued downloads
 /// keep running after the sheet closes (including while reading).
 struct ShpindexLibrarySheetModifier: ViewModifier {
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexLibrary")
     @Environment(\.shpindexSync) private var sync
     @Environment(\.bookImporter) private var importer
     @Environment(\.persistenceActor) private var store
@@ -42,6 +44,45 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
                 model = nil
                 if isPresented { ensureModelIfSignedIn() }
             }
+            .onChange(of: sync?.pendingRestoreBookIds ?? [], initial: true) { _, ids in
+                if !ids.isEmpty { startRestore() }
+            }
+    }
+
+    /// New-device restore (task 92): downloads the coordinator's chosen books in the
+    /// background through the same queue as a select-mode download. Each opens at its
+    /// synced position because linking adopts the stored server position.
+    private func startRestore() {
+        guard let sync else { return }
+        ensureModelIfSignedIn()
+        let ids = sync.takeRestoreBookIds().compactMap(UUID.init(uuidString:))
+        guard !ids.isEmpty else { return }
+        guard let model, model.client.session == sync.librarySession else {
+            // The ids stay persisted in the coordinator and come back after the next sync.
+            Self.logger.notice("Restore: library not ready, \(ids.count, privacy: .public) downloads deferred to next sync")
+            return
+        }
+        Task {
+            var books: [ShpindexLibraryBook] = []
+            var failed = 0
+            for id in ids {
+                do {
+                    if let book = try await model.client.book(id: id) { books.append(book) }
+                } catch {
+                    failed += 1
+                }
+            }
+            let queued = await model.restore(books)
+            Self.logger.notice(
+                "Restore: queued \(queued, privacy: .public) of \(ids.count, privacy: .public) downloads, \(failed, privacy: .public) lookups failed"
+            )
+            // Every lookup failing (e.g. offline) keeps the restore pending for the next sync.
+            if failed < ids.count {
+                sync.restoreDidQueue()
+            } else {
+                Self.logger.notice("Restore: all lookups failed, retrying after next sync")
+            }
+        }
     }
 
     @ViewBuilder

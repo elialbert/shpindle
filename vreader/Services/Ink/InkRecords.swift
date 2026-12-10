@@ -167,6 +167,8 @@ struct InkPullChangeBatch: Sendable {
     let epoch: String
     let tenantId: String
     let headRev: Int64
+    /// Own-feed `position` rows (task 92).
+    var positions: [ShpindexPulledPosition] = []
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

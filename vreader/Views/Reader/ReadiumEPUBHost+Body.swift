@@ -340,14 +340,18 @@ extension ReadiumEPUBHost {
         switch newPhase {
         case .background, .inactive:
             captureOpenSnapshot()
-            let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+            let sync = shpindexSync
+            let backgroundTask = BackgroundTaskGuard(name: "reader background save")
             Task {
                 let trace = ReaderPerformance(.backgroundSave)
                 await viewModel.onBackground()
                 trace.finish()
-                if bgTaskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskID)
+                // Task 92 (booksync §16.5): push the just-saved position before
+                // iOS suspends the app, instead of waiting out the debounce.
+                if newPhase == .background {
+                    await sync?.flushPendingPush(reason: "app background", force: true)?.value
                 }
+                backgroundTask.end()
             }
         case .active:
             navCommander.onForeground?()
@@ -368,12 +372,13 @@ extension ReadiumEPUBHost {
         // AND cancel the delayed navigate so it can't fire against a
         // re-mounted host (Codex round-1/3 Medium).
         guard let viewModel else { return }
-        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        let sync = shpindexSync
+        let backgroundTask = BackgroundTaskGuard(name: "reader close save")
         Task {
             await viewModel.closeAndFlush()
-            if bgTaskID != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTaskID)
-            }
+            // Task 92 (booksync §16.5): leaving the book pushes its position now.
+            await sync?.flushPendingPush(reason: "book closed", force: true)?.value
+            backgroundTask.end()
         }
     }
 }
