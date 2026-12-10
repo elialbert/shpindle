@@ -189,7 +189,7 @@ struct TeammateAnnotationPollingTests {
 
     @Test func pollingNeverWritesTheUsersOwnStore() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV15.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let calls = AnnotationCalls()
         let model = model(calls, members: [Self.sara])
         await model.pollOnce()
@@ -204,7 +204,7 @@ struct TeammateAnnotationPollingTests {
     /// A pending own change sits in the queue while teammates are polled and rendered.
     @Test func pollAndRenderLeaveSyncStateAndPushQueueUntouched() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV15.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let context = ModelContext(container)
         let own = ShpindexAnnotationState(
             annotationId: UUID(), kind: "highlight", bookFingerprintKey: "k", fileSha256: nil)
