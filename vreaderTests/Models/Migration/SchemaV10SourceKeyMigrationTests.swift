@@ -7,7 +7,7 @@
 //
 // @coordinates-with: SchemaV10.swift, SchemaV1.swift (VReaderMigrationPlan),
 //   Book.swift, PersistenceActor.swift (BookRecord),
-//   dev-docs/plans/20260618-feature-108-kindle-source-bytes-identity.md
+//   (Kindle source-bytes identity key; plan removed in #112; see git history)
 
 import Testing
 import Foundation

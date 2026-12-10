@@ -3,7 +3,7 @@
 // rows; lightweight migration applies automatically because the field is additive.
 //
 // @coordinates-with: SchemaV4.swift, Book.swift,
-//   dev-docs/plans/20260503-feature-46-materializing-restore.md
+//   (originalExtension supported the removed backup restore; plan removed in #112; see git history)
 
 import Foundation
 import SwiftData

@@ -6,7 +6,8 @@
 // the explicit stages list stays empty.
 //
 // @coordinates-with: SchemaV7.swift, SchemaV8.swift, ReadingPosition.swift,
-//   VReaderLocator.swift, dev-docs/plans/20260528-feature-42-readium-libmobi-reader-engine.md (WI-2)
+//   VReaderLocator.swift,
+//   (Readium locator column for reading positions; plan removed in #112; see git history)
 
 import Testing
 import Foundation
