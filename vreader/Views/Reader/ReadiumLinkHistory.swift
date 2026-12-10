@@ -59,10 +59,28 @@ enum ReadiumJumpSource: Sendable {
     }
 }
 
+/// Follows an internal link: the origin is read before the link resolves, so a
+/// page turn that finishes during the lookup cannot become the Back entry.
+enum ReadiumLinkFollow {
+    @MainActor
+    static func follow(
+        currentLocation: () -> ReadiumShared.Locator?,
+        resolve: () async -> ReadiumShared.Locator?,
+        jump: (_ target: ReadiumShared.Locator, _ origin: ReadiumShared.Locator?) async -> Bool
+    ) async -> Bool {
+        let origin = currentLocation()
+        guard let target = await resolve() else { return false }
+        return await jump(target, origin)
+    }
+}
+
 @MainActor @Observable
 final class ReadiumLinkHistoryRouter {
     private var history = ReadiumLinkHistory()
     private var activeOperation: UUID?
+    /// Bumped by `reset`, so a jump still waiting for its turn is dropped.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
     var canGoBack: Bool { !history.back.isEmpty }
     var canGoForward: Bool { !history.forward.isEmpty }
@@ -71,16 +89,18 @@ final class ReadiumLinkHistoryRouter {
     func reset() {
         history = ReadiumLinkHistory()
         activeOperation = nil
+        generation += 1
+        resumeWaiters()
     }
 
+    /// A jump or move requested while another is in flight waits its turn
+    /// (in request order) instead of being dropped.
     func jump(
         from origin: ReadiumShared.Locator?, to target: ReadiumShared.Locator,
         source: ReadiumJumpSource, navigate: () async -> Bool
     ) async -> Bool {
-        guard !isNavigating else { return false }
-        let operation = UUID()
-        activeOperation = operation
-        defer { if activeOperation == operation { activeOperation = nil } }
+        guard let operation = await begin() else { return false }
+        defer { end(operation) }
 
         var next = history
         if let origin, source.tracks(from: origin, to: target) {
@@ -91,19 +111,19 @@ final class ReadiumLinkHistoryRouter {
         return true
     }
 
+    /// Entries at `origin` itself are skipped (going there would not move the
+    /// reader, and would push `origin` onto the other stack as a no-op entry).
     func move(
         _ direction: ReadiumHistoryDirection, from origin: ReadiumShared.Locator,
         resourceExists: (ReadiumShared.Locator) -> Bool,
         navigate: (ReadiumShared.Locator) async -> Bool
     ) async {
-        guard !isNavigating else { return }
-        let operation = UUID()
-        activeOperation = operation
-        defer { if activeOperation == operation { activeOperation = nil } }
+        guard let operation = await begin() else { return }
+        defer { end(operation) }
 
         var next = history
         while let target = next.pop(direction) {
-            if !resourceExists(target) {
+            if !resourceExists(target) || target.isSamePlace(as: origin) {
                 history = next
                 continue
             }
@@ -112,5 +132,38 @@ final class ReadiumLinkHistoryRouter {
             history = next
             return
         }
+    }
+
+    /// Waits until no operation is active, then claims it. Nil after a reset.
+    private func begin() async -> UUID? {
+        let started = generation
+        while isNavigating {
+            await withCheckedContinuation { idleWaiters.append($0) }
+            guard generation == started else { return nil }
+        }
+        let operation = UUID()
+        activeOperation = operation
+        return operation
+    }
+
+    private func end(_ operation: UUID) {
+        guard activeOperation == operation else { return }
+        activeOperation = nil
+        resumeWaiters()
+    }
+
+    private func resumeWaiters() {
+        let waiters = idleWaiters
+        idleWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+}
+
+extension ReadiumShared.Locator {
+    /// Same resource and position, ignoring text context and titles.
+    func isSamePlace(as other: ReadiumShared.Locator) -> Bool {
+        href.isEquivalentTo(other.href)
+            && locations.progression == other.locations.progression
+            && locations.position == other.locations.position
     }
 }

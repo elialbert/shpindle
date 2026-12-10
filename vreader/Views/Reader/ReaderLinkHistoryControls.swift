@@ -17,8 +17,8 @@ struct ReaderLinkHistoryControls: View {
                     pill("Forward", icon: "chevron.right", id: "readerLinkHistoryForward", direction: .forward)
                 }
             }
+            // Not disabled during a jump (it flickered): a move waits its turn.
             .fixedSize(horizontal: true, vertical: false)
-            .disabled(history.isNavigating)
         }
     }
 

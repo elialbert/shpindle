@@ -71,4 +71,158 @@ struct ReadiumLinkHistoryTests {
         router.reset()
         #expect(!router.canGoForward)
     }
+
+    private func backTargets(
+        _ router: ReadiumLinkHistoryRouter, from origin: ReadiumShared.Locator, count: Int
+    ) async -> [ReadiumShared.Locator] {
+        var targets: [ReadiumShared.Locator] = []
+        var here = origin
+        for _ in 0..<count {
+            await router.move(.back, from: here, resourceExists: { _ in true }) { target in
+                targets.append(target)
+                here = target
+                return true
+            }
+        }
+        return targets
+    }
+
+    @Test func jumpRequestedDuringAnotherIsQueuedNotDropped() async {
+        let router = ReadiumLinkHistoryRouter()
+        let start = locator("a.xhtml", progression: 0.1)
+        let note = locator("b.xhtml", progression: 0.2)
+        let end = locator("c.xhtml", progression: 0.3)
+        let gate = Gate()
+        var navigated: [String] = []
+        let first = Task {
+            await router.jump(from: start, to: note, source: .link) {
+                await gate.wait()
+                navigated.append("first")
+                return true
+            }
+        }
+        while !router.isNavigating { await Task.yield() }
+        let second = Task {
+            await router.jump(from: note, to: end, source: .link) {
+                navigated.append("second")
+                return true
+            }
+        }
+        for _ in 0..<10 { await Task.yield() }
+        #expect(navigated.isEmpty)
+        gate.open()
+        #expect(await first.value)
+        #expect(await second.value)
+        #expect(navigated == ["first", "second"])
+        #expect(await backTargets(router, from: end, count: 2) == [note, start])
+    }
+
+    @Test func resetDropsAJumpStillWaitingItsTurn() async {
+        let router = ReadiumLinkHistoryRouter()
+        let start = locator("a.xhtml", progression: 0.1)
+        let note = locator("b.xhtml", progression: 0.2)
+        let gate = Gate()
+        var waitingRan = false
+        let first = Task {
+            await router.jump(from: start, to: note, source: .link) {
+                await gate.wait()
+                return true
+            }
+        }
+        while !router.isNavigating { await Task.yield() }
+        let waiting = Task {
+            await router.jump(from: note, to: start, source: .link) {
+                waitingRan = true
+                return true
+            }
+        }
+        for _ in 0..<10 { await Task.yield() }
+        router.reset()  // The book closed or another opened.
+        #expect(await waiting.value == false)
+        #expect(!waitingRan)
+        gate.open()
+        _ = await first.value
+    }
+
+    @Test func moveSkipsEntriesAtTheCurrentPlaceWithoutPushingThem() async {
+        let router = ReadiumLinkHistoryRouter()
+        let earlier = locator("a.xhtml", progression: 0.1)
+        let here = locator("b.xhtml", progression: 0.5)
+        _ = await router.jump(from: earlier, to: here, source: .link) { true }
+        _ = await router.jump(from: here, to: earlier, source: .link) { true }
+        // The second jump failed to leave `here` (or the reader came back to it):
+        // its Back entry would be a no-op, so Back goes to `earlier`.
+        var targets: [ReadiumShared.Locator] = []
+        await router.move(.back, from: here, resourceExists: { _ in true }) { target in
+            targets.append(target)
+            return true
+        }
+        #expect(targets == [earlier])
+        #expect(!router.canGoBack)
+        var forward: [ReadiumShared.Locator] = []
+        await router.move(.forward, from: earlier, resourceExists: { _ in true }) { target in
+            forward.append(target)
+            return true
+        }
+        #expect(forward == [here])
+        #expect(!router.canGoForward)
+
+        let lone = ReadiumLinkHistoryRouter()
+        _ = await lone.jump(from: here, to: earlier, source: .link) { true }
+        await lone.move(.back, from: here, resourceExists: { _ in true }) { _ in
+            Issue.record("a no-op entry must not navigate")
+            return true
+        }
+        #expect(!lone.canGoBack)
+        #expect(!lone.canGoForward)
+    }
+
+    @Test func linkOriginIsCapturedBeforeTheTargetResolves() async {
+        let start = locator("a.xhtml", progression: 0.1)
+        let turned = locator("a.xhtml", progression: 0.2)
+        let target = locator("notes.xhtml", progression: 0)
+        var current = start
+        var jumped: (target: ReadiumShared.Locator, origin: ReadiumShared.Locator?)?
+        let ok = await ReadiumLinkFollow.follow {
+            current
+        } resolve: {
+            current = turned  // A page turn lands while the link resolves.
+            return target
+        } jump: { target, origin in
+            jumped = (target, origin)
+            return true
+        }
+        #expect(ok)
+        #expect(jumped?.target == target)
+        #expect(jumped?.origin == start)
+    }
+
+    @Test func unresolvedLinkDoesNotJump() async {
+        let ok = await ReadiumLinkFollow.follow {
+            locator("a.xhtml", progression: 0.1)
+        } resolve: {
+            nil
+        } jump: { _, _ in
+            Issue.record("must not jump")
+            return true
+        }
+        #expect(!ok)
+    }
+}
+
+@MainActor
+private final class Gate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        isOpen = true
+        continuation?.resume()
+        continuation = nil
+    }
 }
