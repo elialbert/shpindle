@@ -256,6 +256,7 @@ extension PersistenceActor: InkPersisting {
             for op in try context.fetch(FetchDescriptor<InkSyncOutboxEntry>()) { context.delete(op) }
             for book in books { context.delete(book) }
             for teammate in teammates { context.delete(teammate) }
+            try deleteAllPositionStates(in: context)
             let encoder = JSONEncoder()
             var sequence: Int64 = 0
             let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.bookId, $0) })

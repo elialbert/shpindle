@@ -36,7 +36,7 @@ struct SchemaV10SourceKeyMigrationTests {
 
     @Test func sourceCanonicalKeyRoundTripsThroughInsertAndFetch() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV13.models),
+            for: Schema(SchemaV14.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -62,7 +62,7 @@ struct SchemaV10SourceKeyMigrationTests {
 
     @Test func sourceCanonicalKeyDefaultsNilForNativeImport() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV13.models),
+            for: Schema(SchemaV14.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)
@@ -102,7 +102,7 @@ struct SchemaV10SourceKeyMigrationTests {
         }
 
         // Reopen under the current schema + the plan.
-        let v10 = try ModelContainer(for: Schema(SchemaV13.models), migrationPlan: VReaderMigrationPlan.self,
+        let v10 = try ModelContainer(for: Schema(SchemaV14.models), migrationPlan: VReaderMigrationPlan.self,
                                      configurations: [ModelConfiguration(url: storeURL)])
         let ctx = ModelContext(v10)
         let books = try ctx.fetch(FetchDescriptor<Book>())

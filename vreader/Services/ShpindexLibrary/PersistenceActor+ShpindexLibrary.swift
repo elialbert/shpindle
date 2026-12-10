@@ -33,6 +33,8 @@ extension PersistenceActor {
                 rev: book.rev, removed: false, purged: false
             ))
         }
+        // Task 92: open a downloaded book at its synced position.
+        try adoptStoredPosition(bookId: id, in: context)
         try context.save()
     }
 }

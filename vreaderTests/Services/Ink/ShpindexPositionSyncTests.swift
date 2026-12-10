@@ -174,4 +174,18 @@ struct ShpindexPositionSyncTests {
         // Adopting a pulled position never echoes it back to the server.
         #expect(await transport.pushBodyData().isEmpty)
     }
+
+    @Test("A pulled position does not overwrite a local position that is still pending")
+    func pendingLocalPositionWins() async throws {
+        let persistence = try await makeLinkedPersistence()
+        try await saveReadiumPosition(persistence)
+        let store = try #require(persistence as Any as? any ShpindexPositionPersisting)
+        let transport = RoutingShpindexTransport(ownChanges: [positionPage(href: "ch9.xhtml", total: 0.61)])
+        let client = ShpindexInkSyncClient(baseURL: baseURL, bearerToken: "tok", transport: transport, store: persistence)
+        _ = try await client.pullChanges()
+
+        let envelope = try #require(try await persistence.loadVReaderLocator(bookFingerprintKey: fingerprint.canonicalKey))
+        #expect(envelope.legacyLocator?.href == "ch5.xhtml")
+        #expect(try await store.pendingPositionOpCount() == 1)
+    }
 }

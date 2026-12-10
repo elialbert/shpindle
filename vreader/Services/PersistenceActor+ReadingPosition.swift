@@ -133,7 +133,14 @@ extension PersistenceActor: ReadingPositionPersisting {
             context.insert(position)
         }
 
+        // Task 92: queue a Shpindex position push for linked books (same save).
+        let queued = try enqueueShpindexPosition(
+            book: book, envelope: vreaderLocator, legacy: legacyLocator, in: context
+        )
         try context.save()
+        if queued {
+            NotificationCenter.default.post(name: .shpindexPositionDidChange, object: nil)
+        }
     }
 
     /// Loads the engine-agnostic `VReaderLocator` envelope for a book. Returns
