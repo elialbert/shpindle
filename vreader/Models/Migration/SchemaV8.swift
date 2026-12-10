@@ -6,7 +6,7 @@
 // required. The model SET is unchanged from V7 (no new @Model entity).
 //
 // @coordinates-with: SchemaV7.swift, ReadingPosition.swift, VReaderLocator.swift,
-//   dev-docs/plans/20260528-feature-42-readium-libmobi-reader-engine.md (WI-2)
+//   (Readium locator column for reading positions; plan removed in #112; see git history)
 
 import Foundation
 import SwiftData

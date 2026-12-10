@@ -43,6 +43,9 @@ struct ContinueReadingRail: View {
             railScroll
         }
         .padding(.bottom, 24)
+        // A container element, so the identifier names the whole rail frame
+        // (UI tests compare it with the sort header below).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("continueReadingRail")
     }
 
