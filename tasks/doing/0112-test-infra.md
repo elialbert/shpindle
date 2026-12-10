@@ -1,9 +1,9 @@
 ---
 id: 0112
 title: Test infra — local runs vs CI on the mini, copy-logs test, CI plan gap, stale task files
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0109
-branch:
+branch: task/0112-test-infra
 ---
 
 # 0112 — Test infra tidy (retro 2026-12-10 item 2 + leftovers)
