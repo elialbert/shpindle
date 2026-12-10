@@ -1,9 +1,9 @@
 ---
 id: 0118
 title: Global Display settings — remove the Scroll/Paged picker (EPUB scroll mode was removed in 0001)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0118-display-no-scroll
 ---
 
 # 0118 — No Scroll option in Settings › Display
