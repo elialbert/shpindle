@@ -17,7 +17,7 @@
 # Usage:
 #   scripts/run-tests.sh                              # unit tests (vreaderTests)
 #   scripts/run-tests.sh --build-only                 # build app for iOS Simulator
-#   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|All|Verification)
+#   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|CI|All|Verification|ReaderRender)
 #   scripts/run-tests.sh --only vreaderTests/DocumentFingerprintTests [--only ...]
 #   scripts/run-tests.sh vreaderTests/Foo             # positional == --only (back-compat)
 #   scripts/run-tests.sh --no-build --only X          # rerun WITHOUT rebuilding
