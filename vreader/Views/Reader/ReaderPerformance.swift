@@ -11,6 +11,7 @@ final class ReaderPerformance {
         case chapterTapForward, chapterTapBackward, chapterSwipeForward, chapterSwipeBackward
         case contents, search, annotation, scrubber, link, jump
         case fontSize, theme, preferences, rotation, foreground, backgroundSave, positionSave, inkSync
+        case selectionMenu
         #if DEBUG
         case webDocument, webDocumentOnOpen
         #endif
@@ -87,6 +88,12 @@ final class ReaderPerformance {
         let seconds = start - timestamp
         guard (0..<1).contains(seconds) else { return }
         metric("inputToHandler", ms: seconds * 1000)
+    }
+
+    /// Records named timings computed elsewhere (task 0090's selection menu).
+    func record(_ metrics: [String: Double]) {
+        guard !finished else { return }
+        for (name, ms) in metrics where ms.isFinite && ms >= 0 { phases[name] = ms }
     }
 
     func accumulate(_ name: StaticString, ms: Double) {

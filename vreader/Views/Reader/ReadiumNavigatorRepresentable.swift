@@ -190,12 +190,19 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             // Bug #340: forward a live theme change to the selection wash +
             // handles. `syncSelectionStyle` re-asserts the (possibly new)
             // colors into the visible spread; future spreads read the stored
-            // state via the persistent applier. Idempotent + cheap.
+            // state via the persistent applier.
+            // Task 0090: only when the colors changed. Every new selection
+            // re-renders the host, and re-running the JS then re-appended the
+            // `::selection` style (a style recalc) right before the menu showed;
+            // `locationDidChange` still asserts it into each new spread.
+            let selectionColorsChanged =
+                context.coordinator.selectionAccentCSS != selectionAccentCSS
+                || context.coordinator.selectionTextCSS != selectionTextCSS
             context.coordinator.selectionAccentCSS = selectionAccentCSS
             context.coordinator.selectionTextCSS = selectionTextCSS
             context.coordinator.isChromeVisible = isChromeVisible
             context.coordinator.setDrawModeActive(isDrawModeActive)
-            context.coordinator.syncSelectionStyle()
+            if selectionColorsChanged { context.coordinator.syncSelectionStyle() }
             if let tint = selectionTintColor, navigator.view.tintColor != tint {
                 navigator.view.tintColor = tint
             }

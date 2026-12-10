@@ -241,6 +241,41 @@ final class ReadingPerformanceTests: XCTestCase {
         return slider
     }
 
+    /// Task 0090: long-press a word, wait for the selection menu, close it.
+    func testSelectionMenuEPUB() throws {
+        try start("selection-menu-epub", position: "plain")
+        try open(fixtureTitle, as: "openCold")
+        XCTAssertTrue(app.webViews.staticTexts.element(boundBy: 1).waitForExistence(timeout: 45))
+        Thread.sleep(forTimeInterval: 2)
+        try selectWords(spots: [(0.2, 0.3), (0.35, 0.42), (0.25, 0.54)])
+    }
+
+    func testSelectionMenuPDF() throws {
+        try start("selection-menu-pdf", position: "plain", seed: "--seed-empty")
+        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 30))
+        card.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pdfReaderContainer"].firstMatch.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        try selectWords(spots: [(0.25, 0.5), (0.5, 0.5), (0.7, 0.5)])
+    }
+
+    private func selectWords(spots: [(x: CGFloat, y: CGFloat)]) throws {
+        let close = app.buttons["selectionPopoverClose"]
+        for run in 0..<(repetitions * 2) {
+            let sample = try measure("selectionMenu") {
+                let spot = spots[run % spots.count]
+                point(x: spot.x, y: spot.y).press(forDuration: 1.0)
+            }
+            print("SELECTION-MENU \(sample.phasesMs)")
+            XCTAssertTrue(close.waitForHittable(timeout: 5))
+            close.tap()
+            XCTAssertTrue(close.waitForDisappearance(timeout: 5))
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
     func testBackgroundReturn() throws { try returnToReader(killWebContent: false) }
     func testWebContentRecovery() throws { try returnToReader(killWebContent: true) }
 
