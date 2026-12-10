@@ -107,11 +107,42 @@ final class ShpindexPrefsSync {
         lastSeen = snapshot()
     }
 
-    /// A real sign-in (§23.8 rule 8): read the server's preferences again.
+    /// A real sign-in (§23.8 rule 8): read the server's preferences again. Local
+    /// settings that came from a different account are first reset to defaults,
+    /// so the new account never runs on (or uploads) another account's values.
     func accountDidSignIn(_ key: String) {
+        if let owner = prefsDefaults.string(forKey: Self.localOwnerKey), owner != key {
+            resetLocalToDefaults(reason: "sign-in to another account")
+        }
         setAccount(key)
         state.initialLoadDone = false
         saveState()
+    }
+
+    /// Sign-out: the account's synced settings leave the device with it. They are
+    /// reset to defaults (not recorded as edits) and come back from the server at
+    /// the next sign-in (review #119 round 2).
+    func accountDidSignOut() {
+        setAccount(nil)
+        if prefsDefaults.string(forKey: Self.localOwnerKey) != nil {
+            resetLocalToDefaults(reason: "sign-out")
+        }
+    }
+
+    /// Writes every catalog key back to its built-in default without recording
+    /// local edits, and marks the local values as owned by no account.
+    private func resetLocalToDefaults(reason: String) {
+        isApplying = true
+        var written: [String] = []
+        for descriptor in descriptors where descriptor.read(prefsDefaults) != descriptor.defaultValue {
+            descriptor.write(descriptor.defaultValue, prefsDefaults)
+            written.append(descriptor.key)
+        }
+        prefsDefaults.removeObject(forKey: Self.localOwnerKey)
+        isApplying = false
+        lastSeen = snapshot()
+        Self.logger.notice("Prefs reset to defaults (\(reason, privacy: .public)): \(written.joined(separator: ","), privacy: .public)")
+        if !written.isEmpty { NotificationCenter.default.post(name: Self.didApplyNotification, object: written) }
     }
 
     // MARK: - Local edits
@@ -139,8 +170,15 @@ final class ShpindexPrefsSync {
             guard let value = current[descriptor.key], value != previous[descriptor.key] else { continue }
             // Back to the built-in default is a reset (§23.8 rule 9): a tombstone,
             // so other devices fall back to their own lookup chain.
+            let isReset = value == descriptor.defaultValue
             state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
-                              value: value == descriptor.defaultValue ? nil : value)
+                              value: isReset ? nil : value)
+            // A reset falls back like it does on other devices (own device type,
+            // then global): if that gives another value, apply it at the next
+            // permitted boundary (review #119 round 2).
+            if isReset, case .value(let fallback) = state.resolve(descriptor, deviceType: deviceType), fallback != value {
+                state.staged.insert(descriptor.key)
+            }
             noteLocalOwner()
             recorded += 1
         }
@@ -252,6 +290,8 @@ final class ShpindexPrefsSync {
             descriptor.write(target, prefsDefaults)
             written.append(key)
         }
+        // The resets are in UserDefaults now: their tombstones are no longer needed.
+        state.pruneTombstones(for: state.staged)
         state.staged.removeAll()
         if !written.isEmpty { noteLocalOwner() }
         saveState()

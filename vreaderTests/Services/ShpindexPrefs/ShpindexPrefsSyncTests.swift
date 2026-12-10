@@ -627,8 +627,15 @@ struct ShpindexPrefsReviewFixTests {
         phone.engine.applyStaged(reason: .foreground)
         #expect(phone.local("reader.theme") == .string("sepia"))
 
-        // Sign out of A, sign in to B whose server is empty.
+        // Sign out of A: A's settings leave with it, and are not recorded as edits.
+        phone.engine.accountDidSignOut()
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+        #expect(phone.local("library.sort") == .string(LibrarySortOrder.title.rawValue))
+        phone.engine.setAccount("acct-a")
+        #expect(phone.engine.state.pendingChanges().isEmpty, "the reset is not an edit of A")
         phone.engine.setAccount(nil)
+
+        // Sign in to B, whose server is empty.
         let serverB = ShpindexPrefsFakeServer()
         let httpB = ShpindexPrefsHTTP(baseURL: URL(string: "https://b.test")!, token: "t",
                                       transport: ShpindexPrefsFakeTransport(server: serverB, device: "phone-1"))
@@ -725,5 +732,109 @@ struct ShpindexPrefsReviewFixTests {
         try await tablet.sync()
         tablet.engine.applyStaged(reason: .foreground)
         #expect(tablet.local("reader.theme") == .string("photo"))
+    }
+}
+
+// MARK: - Review #119 round 2
+
+@Suite("Prefs sync — review #119 round 2")
+@MainActor
+struct ShpindexPrefsReviewRound2Tests {
+    @Test func signInToAnotherAccountResetsThePreviousAccountsValues() async throws {
+        let serverA = ShpindexPrefsFakeServer()
+        await serverA.serverSet("reader.theme", .string("sepia"))
+        let phone = PrefsHarness(server: serverA, account: "acct-a")
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        phone.edit(setFontSize(28))
+        #expect(phone.local("reader.font_size") == .int(28))
+
+        // Rejected token, then a different account signs in (no sign-out step).
+        let serverB = ShpindexPrefsFakeServer()
+        await serverB.serverSet("library.view_mode", .string("list"))
+        let httpB = ShpindexPrefsHTTP(baseURL: URL(string: "https://b.test")!, token: "t",
+                                      transport: ShpindexPrefsFakeTransport(server: serverB, device: "phone-1"))
+        phone.engine.accountDidSignIn("acct-b")
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+        #expect(phone.local("reader.font_size") == .int(17))
+        try await phone.engine.syncBeforePull(httpB)
+        #expect(await serverB.patchCount == 0)
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("library.view_mode") == .string("list"), "B's own settings apply")
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+    }
+
+    @Test func signingInAgainToTheSameAccountKeepsItsValues() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", .string("sepia"))
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        phone.engine.accountDidSignIn("acct")
+        #expect(phone.local("reader.theme") == .string("sepia"))
+    }
+
+    @Test func resetOfADeviceOverrideAppliesTheGlobalFallbackLater() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.font_size", scope: "global", .int(20))
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.font_size") == .int(20))
+        phone.edit(setFontSize(25))
+        try await phone.sync()
+        phone.edit(setFontSize(TypographySettings.defaultFontSize))   // reset the phone override
+        try await phone.sync()
+        #expect(await server.value("reader.font_size", scope: "device_type:phone") == nil)
+        // Not mid-read: the slider shows the reset until the next boundary.
+        phone.bookOpen = true
+        #expect(!phone.engine.applyStaged(reason: .foreground))
+        #expect(phone.local("reader.font_size") == .int(17))
+        phone.bookOpen = false
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.local("reader.font_size") == .int(20), "matches what other phones resolve")
+        #expect(phone.engine.state.pendingChanges().isEmpty, "applying the fallback is not an edit")
+    }
+
+    @Test func tombstonesArePrunedOnceApplied() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.show_clock", .bool(false))
+        await server.serverSet("reader.show_time_left", .bool(true))
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+
+        // Removed by a snapshot: tombstone until applied, then gone.
+        phone.engine.receiveSnapshot([], epoch: "e1", epochChanged: false)
+        #expect(phone.engine.state.entries.count == 2)
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.show_clock") == .bool(true))
+        #expect(phone.engine.state.entries.isEmpty)
+
+        // A pulled tombstone is pruned after apply too (the feed cursor moves on).
+        var cursor = await server.headRev
+        await server.serverSet("reader.show_clock", .bool(false))
+        await phone.pullFeed(since: cursor)
+        phone.engine.applyStaged(reason: .foreground)
+        cursor = await server.headRev
+        await server.serverSet("reader.show_clock", nil)
+        await phone.pullFeed(since: cursor)
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.show_clock") == .bool(true))
+        #expect(phone.engine.state.entries.isEmpty)
+    }
+
+    @Test func manySnapshotRemovalsNeverAccumulate() {
+        var state = ShpindexPrefsState()
+        for round in 0..<5 {
+            let rows = (0..<300).map {
+                ShpindexPulledPref(key: "x.k\(round)_\($0)", scope: "global", rev: Int64(round * 1000 + $0 + 1),
+                                   deleted: false, value: .int(1))
+            }
+            state.replaceAll(with: rows, epoch: "e")
+            state.pruneTombstones(for: state.staged)
+            state.staged.removeAll()
+        }
+        #expect(state.entries.count == 300)
     }
 }

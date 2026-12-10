@@ -119,9 +119,14 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
         // A synced entry the server no longer has becomes a local tombstone, so the
         // next apply falls back (other scope, then default) instead of leaving the
         // old value in place (review #119 finding 4).
-        for (id, entry) in entries where !entry.pending && incoming[id] == nil && entry.value != nil {
-            entries[id] = ShpindexPrefEntry(rev: entry.rev, value: nil, editCount: entry.editCount)
-            staged.insert(id.key)
+        for (id, entry) in entries where !entry.pending && incoming[id] == nil {
+            if entry.value != nil {
+                entries[id] = ShpindexPrefEntry(rev: entry.rev, value: nil, editCount: entry.editCount)
+                staged.insert(id.key)
+            } else if !staged.contains(id.key) {
+                // An old tombstone, already applied: drop it so they never pile up.
+                entries[id] = nil
+            }
         }
         for (id, row) in incoming {
             if var entry = entries[id], entry.pending {
@@ -163,6 +168,13 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
             staged.insert(id.key)
         }
         if let epoch { self.epoch = epoch }
+    }
+
+    /// Drops settled (non-pending) tombstones of these keys once they are applied.
+    mutating func pruneTombstones(for keys: Set<String>) {
+        for (id, entry) in entries where keys.contains(id.key) && !entry.pending && entry.value == nil {
+            entries[id] = nil
+        }
     }
 
     // MARK: - PATCH answers (§23.8 rules 4, 5, 7)

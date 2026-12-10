@@ -311,7 +311,7 @@ final class ShpindexSyncCoordinator {
             try await tokens.delete(for: account.tokenKey)
             defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
-            prefs?.setAccount(nil)
+            prefs?.accountDidSignOut()
             requiresSignIn = false
             serverName = nil
             lastSync = nil
