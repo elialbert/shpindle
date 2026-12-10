@@ -46,9 +46,9 @@ struct SchemaV8MigrationTests {
         #expect(names.contains(String(describing: SchemaV8.self)))
     }
 
-    @Test func migrationPlanIncludesThreeExplicitStages() {
+    @Test func migrationPlanIncludesFourExplicitStages() {
         // V7→V8 is implicit lightweight; explicit stages start at V10.
-        #expect(VReaderMigrationPlan.stages.count == 3)
+        #expect(VReaderMigrationPlan.stages.count == 4)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil

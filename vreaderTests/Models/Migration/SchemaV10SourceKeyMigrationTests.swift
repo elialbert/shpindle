@@ -29,7 +29,7 @@ struct SchemaV10SourceKeyMigrationTests {
         let v11 = try! #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
         // V9→V10 is implicit lightweight; explicit stages start at V10.
-        #expect(VReaderMigrationPlan.stages.count == 3)
+        #expect(VReaderMigrationPlan.stages.count == 4)
     }
 
     // MARK: - Round-trip through PersistenceActor
