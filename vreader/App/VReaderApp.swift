@@ -267,10 +267,10 @@ struct VReaderApp: App {
     /// debounce goes out now, under a background task, before iOS suspends us.
     private func flushShpindexPushInBackground() {
         guard let task = shpindexSync?.flushPendingPush(reason: "app background", force: false) else { return }
-        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        let backgroundTask = BackgroundTaskGuard(name: "Shpindex push flush")
         Task {
             await task.value
-            if bgTaskID != .invalid { UIApplication.shared.endBackgroundTask(bgTaskID) }
+            backgroundTask.end()
         }
     }
 

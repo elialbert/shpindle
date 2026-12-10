@@ -341,7 +341,7 @@ extension ReadiumEPUBHost {
         case .background, .inactive:
             captureOpenSnapshot()
             let sync = shpindexSync
-            let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+            let backgroundTask = BackgroundTaskGuard(name: "reader background save")
             Task {
                 let trace = ReaderPerformance(.backgroundSave)
                 await viewModel.onBackground()
@@ -351,9 +351,7 @@ extension ReadiumEPUBHost {
                 if newPhase == .background {
                     await sync?.flushPendingPush(reason: "app background", force: true)?.value
                 }
-                if bgTaskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskID)
-                }
+                backgroundTask.end()
             }
         case .active:
             navCommander.onForeground?()
@@ -375,14 +373,12 @@ extension ReadiumEPUBHost {
         // re-mounted host (Codex round-1/3 Medium).
         guard let viewModel else { return }
         let sync = shpindexSync
-        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        let backgroundTask = BackgroundTaskGuard(name: "reader close save")
         Task {
             await viewModel.closeAndFlush()
             // Task 92 (booksync §16.5): leaving the book pushes its position now.
             await sync?.flushPendingPush(reason: "book closed", force: true)?.value
-            if bgTaskID != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTaskID)
-            }
+            backgroundTask.end()
         }
     }
 }
