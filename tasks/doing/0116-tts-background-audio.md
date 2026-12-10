@@ -1,9 +1,9 @@
 ---
 id: 0116
 title: Read aloud — background audio, lock-screen controls, bar not covering text
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0115
-branch:
+branch: task/0116-tts-background-audio
 ---
 
 # 0116 — Read aloud: keeps playing when locked
