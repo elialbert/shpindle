@@ -36,8 +36,10 @@ extension PersistenceActor: BookmarkPersisting {
         bookmark.book = book
         book.bookmarks.append(bookmark)
         context.insert(bookmark)
+        queueAnnotationChange(id: bookmark.bookmarkId, kind: .bookmark, book: book, fields: [], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
 
         return bookmarkToRecord(bookmark)
     }
@@ -53,9 +55,11 @@ extension PersistenceActor: BookmarkPersisting {
             return // Idempotent: already deleted
         }
 
+        queueAnnotationDelete(id: bookmarkId, in: context)
         context.delete(bookmark)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     func fetchBookmarks(forBookWithKey key: String) async throws -> [BookmarkRecord] {
@@ -100,8 +104,10 @@ extension PersistenceActor: BookmarkPersisting {
 
         bookmark.title = title
         bookmark.updatedAt = Date()
+        queueAnnotationChange(id: bookmarkId, kind: .bookmark, book: bookmark.book, fields: ["title"], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     // MARK: - Private

@@ -271,13 +271,3 @@ protocol ShpindexPositionPersisting: Sendable {
     /// Book ids to download on a fresh device, or nil when the local library is not empty.
     func positionRestoreBookIds(now: Date) async throws -> [String]?
 }
-
-/// Local highlights, notes and bookmarks. This build syncs only ink annotations,
-/// so Copy Logs reports these as not synced (task 92).
-struct ShpindexUnsyncedAnnotationCounts: Sendable, Equatable {
-    var highlights = 0, notes = 0, bookmarks = 0
-}
-
-protocol ShpindexUnsyncedAnnotationCounting: Sendable {
-    func unsyncedAnnotationCounts() async throws -> ShpindexUnsyncedAnnotationCounts
-}

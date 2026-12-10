@@ -39,8 +39,10 @@ extension PersistenceActor: AnnotationPersisting {
         annotation.book = book
         book.annotations.append(annotation)
         context.insert(annotation)
+        queueAnnotationChange(id: annotation.annotationId, kind: .note, book: book, fields: [], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
 
         return annotationToRecord(annotation)
     }
@@ -56,9 +58,11 @@ extension PersistenceActor: AnnotationPersisting {
             return
         }
 
+        queueAnnotationDelete(id: annotationId, in: context)
         context.delete(annotation)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     func updateAnnotation(annotationId: UUID, content: String) async throws {
@@ -79,8 +83,10 @@ extension PersistenceActor: AnnotationPersisting {
 
         annotation.content = trimmedContent
         annotation.updatedAt = Date()
+        queueAnnotationChange(id: annotationId, kind: .note, book: annotation.book, fields: ["note"], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     func fetchAnnotations(forBookWithKey key: String) async throws -> [AnnotationRecord] {
