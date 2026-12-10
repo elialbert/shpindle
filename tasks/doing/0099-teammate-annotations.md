@@ -1,7 +1,7 @@
 ---
 id: 0099
 title: Teammate annotations (read-only, 0016 scope 3)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet-5.5 (vreader-0099 worker, via coordinator t1b)
 depends-on: 0016, 0095
 branch: task/0099-teammate-annotations
 ---

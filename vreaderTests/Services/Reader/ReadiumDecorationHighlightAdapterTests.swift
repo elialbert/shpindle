@@ -252,7 +252,10 @@ struct ReadiumDecorationHighlightAdapterTests {
         let nav = FakeDecorableNavigator()
         let adapter = ReadiumDecorationHighlightAdapter()
         adapter.attach(navigator: nav, spineHrefs: [])
-        #expect(nav.observedGroups == ["highlights"])
+        // Task 0099: the read-only teammate group is observed alongside it, once.
+        #expect(nav.observedGroups.filter { $0 == "highlights" }.count == 1)
+        #expect(nav.observedGroups.filter { $0 == "teammate-highlights" }.count == 1)
+        #expect(nav.observedGroups.count == 2)
     }
 
     @Test func attach_doesNotClearTheNewNavigatorBeforeRestoringHighlights() {

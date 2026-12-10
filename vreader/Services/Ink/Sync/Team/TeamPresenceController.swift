@@ -76,9 +76,9 @@ final class TeamPresenceController {
     private static func source(
         sync: ShpindexSyncCoordinator, bookId: String, isPDF: Bool, cache: TeamAnnotationCache
     ) -> ShpindexTeamPresenceModel.Source {
-        @Sendable func get(_ path: String) async throws -> Data {
+        @Sendable func get(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
             let session = await sync.librarySession
-            let response = try await sync.readLibrary(session: session, path: path)
+            let response = try await sync.readLibrary(session: session, path: path, query: query)
             guard response.statusCode == 200, response.body.count <= 1_048_576 else {
                 throw ShpindexSyncError.httpError(statusCode: response.statusCode, message: "")
             }
@@ -104,11 +104,10 @@ final class TeamPresenceController {
                 for kind in ["highlight", "note"] {
                     var token: String?
                     for _ in 0..<ShpindexTeamWire.maxAnnotationPages {
-                        var path = "/v1/books/\(encodedId)/team/annotations?kind=\(kind)&limit=100"
-                        if let token, let escaped = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-                            path += "&page_token=\(escaped)"
-                        }
-                        guard let page = ShpindexTeamWire.annotations(from: try await get(path), fingerprintIsPDF: isPDF) else {
+                        let path = "/v1/books/\(encodedId)/team/annotations"
+                        var query = [URLQueryItem(name: "kind", value: kind), URLQueryItem(name: "limit", value: "100")]
+                        if let token { query.append(URLQueryItem(name: "page_token", value: token)) }
+                        guard let page = ShpindexTeamWire.annotations(from: try await get(path, query: query), fingerprintIsPDF: isPDF) else {
                             throw ShpindexSyncError.decodingError("team annotations")
                         }
                         all += page.items
