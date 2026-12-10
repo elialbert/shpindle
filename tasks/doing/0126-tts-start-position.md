@@ -1,7 +1,7 @@
 ---
 id: 0126
 title: Read aloud starts from page 1 instead of the current page or selection, and leaves no way back
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0126)
 depends-on:
 branch: task/0126-tts-start-position
 ---
