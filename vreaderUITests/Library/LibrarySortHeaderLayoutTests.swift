@@ -44,5 +44,22 @@ final class LibrarySortHeaderLayoutTests: XCTestCase {
             "Sort frame \(sort.frame) must start below the rail \(rail.frame)",
             file: file, line: line
         )
+
+        // Task 0106: the title sits near the top of the header (not ~10pt low)
+        // and shares a baseline with the sort label (bottoms line up).
+        let title = app.staticTexts["All books"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertLessThanOrEqual(
+            title.frame.minY - sort.frame.minY, 8,
+            "Title \(title.frame) sits too low in the header (sort frame \(sort.frame))",
+            file: file, line: line
+        )
+        let label = sort.staticTexts.firstMatch
+        XCTAssertTrue(label.exists, file: file, line: line)
+        XCTAssertLessThanOrEqual(
+            abs(title.frame.maxY - label.frame.maxY), 5,
+            "Title \(title.frame) and sort label \(label.frame) should share a baseline",
+            file: file, line: line
+        )
     }
 }
