@@ -5,8 +5,7 @@
 // implicit lightweight migration applies and no explicit MigrationStage is
 // required. The model SET is unchanged from V7 (no new @Model entity).
 //
-// @coordinates-with: SchemaV7.swift, ReadingPosition.swift, VReaderLocator.swift,
-//   (Readium locator column for reading positions; plan removed in #112; see git history)
+// @coordinates-with: SchemaV7.swift, ReadingPosition.swift, VReaderLocator.swift
 
 import Foundation
 import SwiftData

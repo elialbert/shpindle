@@ -6,8 +6,7 @@
 // the explicit stages list stays empty.
 //
 // @coordinates-with: SchemaV7.swift, SchemaV8.swift, ReadingPosition.swift,
-//   VReaderLocator.swift,
-//   (Readium locator column for reading positions; plan removed in #112; see git history)
+//   VReaderLocator.swift
 
 import Testing
 import Foundation
