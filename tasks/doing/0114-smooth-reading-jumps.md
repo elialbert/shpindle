@@ -1,9 +1,9 @@
 ---
 id: 0114
 title: Smooth reading — link-history races + scrubber stutter
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on:
-branch:
+branch: task/0114-smooth-reading-jumps
 ---
 
 # 0114 — Smooth reading: link history + scrubber follow-ups
