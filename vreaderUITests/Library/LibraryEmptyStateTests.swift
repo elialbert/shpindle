@@ -51,12 +51,13 @@ final class LibraryEmptyStateTests: XCTestCase {
         )
     }
 
-    /// Verifies the navigation title is "Library".
+    /// Verifies the title is "Library". Since the feature #60 re-skin the
+    /// system navigation bar is hidden and the title is a static text.
     func testNavigationTitleIsLibrary() {
-        let navTitle = app.navigationBars["Library"]
+        let title = app.staticTexts["Library"]
         XCTAssertTrue(
-            navTitle.waitForExistence(timeout: 5),
-            "Navigation title should be 'Library'"
+            title.waitForExistence(timeout: 5),
+            "Library title should be shown"
         )
     }
 
