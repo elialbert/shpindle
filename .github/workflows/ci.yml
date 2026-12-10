@@ -70,25 +70,20 @@ jobs:
       - name: Create CI simulator
         id: sim
         run: |
-          RUNTIME=$(xcrun simctl list runtimes available -j | python3 -c '
+          PAIR=$(xcrun simctl list runtimes available -j | python3 -c '
           import json, sys
-          rts = [r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"]
-          if not rts:
-              sys.exit("error: no available iOS runtime")
-          rts.sort(key=lambda r: [int(x) for x in r["version"].split(".") if x.isdigit()])
-          print(rts[-1]["identifier"])
+          rts = [r for r in json.load(sys.stdin)["runtimes"]
+                 if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"]
+          rts.sort(key=lambda r: [int(x) for x in r["version"].split(".") if x.isdigit()], reverse=True)
+          for want in ("iPhone 17 Pro", "iPhone 16 Pro", "iPhone"):
+              for r in rts:
+                  for d in r.get("supportedDeviceTypes", []):
+                      n = d["name"]
+                      if (n == want) if want != "iPhone" else n.startswith("iPhone"):
+                          print(d["identifier"], r["identifier"]); sys.exit()
+          sys.exit("error: no iOS runtime with an iPhone device type")
           ')
-          DEVTYPE=$(xcrun simctl list devicetypes -j | python3 -c '
-          import json, sys
-          names = {d["name"]: d["identifier"] for d in json.load(sys.stdin)["devicetypes"]}
-          for want in ("iPhone 17 Pro", "iPhone 16 Pro"):
-              if want in names:
-                  print(names[want]); sys.exit()
-          ph = sorted(n for n in names if n.startswith("iPhone"))
-          if not ph:
-              sys.exit("error: no iPhone device type")
-          print(names[ph[-1]])
-          ')
+          read -r DEVTYPE RUNTIME <<< "$PAIR"
           UDID=$(xcrun simctl create "ci-${{ github.run_id }}-${{ github.run_attempt }}" "$DEVTYPE" "$RUNTIME")
           echo "Created simulator $UDID ($DEVTYPE, $RUNTIME)"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
