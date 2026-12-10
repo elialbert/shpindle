@@ -14,7 +14,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="${RUN_TESTS_UNDER_TEST:-$HERE/../run-tests.sh}"
 fails=0
 TMP="$(mktemp -d)" || { echo "FATAL: mktemp failed"; exit 1; }
-trap 'rm -rf "$TMP"' EXIT
+# Only the suite's own shell may delete $TMP: a `&` subshell killed in its
+# fork window (the early-cancel sweep) inherits this trap and would otherwise
+# wipe the stubs out from under the rest of the suite.
+cleanup_tmp() { [ "$(sh -c 'echo $PPID')" = "$$" ] && rm -rf "$TMP"; }
+trap cleanup_tmp EXIT
 
 ok()   { echo "ok   — $1"; }
 fail() { echo "FAIL — $1"; fails=$((fails+1)); }
@@ -190,17 +194,50 @@ cancel_case() { # $1=label $2=sleep-secs marker; stubs already set
 stub_xcodebuild "echo ran"
 cat > "$BIN/xcrun" <<STUB
 #!/usr/bin/env bash
-case "\$*" in "simctl list devices booted") sleep 310 ;; esac
+case "\$*" in "simctl list devices booted") sleep 310.$$ ;; esac
 STUB
 chmod +x "$BIN/xcrun"
-cancel_case "during the first booted-sims query" 310
-stub_xcrun2 "sleep 311" "true"
-cancel_case "mid-boot" 311
-stub_xcrun2 "exit 1" "sleep 312"
-cancel_case "mid post-boot query" 312
+cancel_case "during the first booted-sims query" 310.$$
+stub_xcrun2 "sleep 311.$$" "true"
+cancel_case "mid-boot" 311.$$
+stub_xcrun2 "exit 1" "sleep 312.$$"
+cancel_case "mid post-boot query" 312.$$
 stub_xcrun2 "exit 0" "true"
-stub_xcodebuild "sleep 313"
-cancel_case "mid-run" 313
+stub_xcodebuild "sleep 313.$$"
+cancel_case "mid-run" 313.$$
+rm -f "$BIN/xcrun"
+
+# 9b. signal inside the spawn windows (job started, pgid not yet registered):
+# TERM at a sweep of tiny delays after launch must leave no sleep child (marker
+# is unique to this suite invocation) and no temp file, whichever boundary hit.
+early_case() { # $1=label $2=marker
+    local label="$1" marker="$2" priv="$TMP/early-$2" d bad=""
+    for d in 0 0.01 0.02 0.03 0.05 0.08 0.12 0.2 0.3 0.5; do
+        rm -rf "$priv"; mkdir -p "$priv"
+        unset TEST_UDID
+        env PATH="$BIN:$PATH" TMPDIR="$priv" TIMEOUT_SECS=60 BOOT_TIMEOUT_SECS=100 \
+            RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1 &
+        local rp=$!
+        [ "$d" != 0 ] && sleep "$d"
+        kill -TERM "$rp" 2>/dev/null
+        wait "$rp" 2>/dev/null
+        sleep 0.3
+        if pgrep -f "sleep $marker" >/dev/null 2>&1 || [ -n "$(find "$priv" -mindepth 1 -maxdepth 1 2>/dev/null)" ]; then bad="$bad $d"; fi
+        pkill -9 -f "sleep $marker" 2>/dev/null
+    done
+    if [ -z "$bad" ]; then ok "early cancel $label → nothing left at any delay"; else fail "early cancel $label left debris at delays:$bad"; fi
+    export TEST_UDID="FAKE-UDID-0000"
+}
+stub_xcodebuild "echo ran"
+cat > "$BIN/xcrun" <<STUB
+#!/usr/bin/env bash
+case "\$*" in "simctl list devices booted") sleep 314.$$ ;; esac
+STUB
+chmod +x "$BIN/xcrun"
+early_case "first query" 314.$$
+stub_xcrun2 "exit 0" "true"
+stub_xcodebuild "sleep 315.$$"
+early_case "main run spawn" 315.$$
 rm -f "$BIN/xcrun"
 
 # 10. several booted sims and no TEST_UDID: refuse rather than guess

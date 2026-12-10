@@ -123,7 +123,14 @@ cleanup_files() {
     [ "$KEEP_LOG" -eq 1 ] || rm -f "$LOG"
   fi
 }
-trap 'kill_groups; cleanup_files; exit 130' HUP INT TERM
+on_signal() { kill_groups; cleanup_files; exit 130; }
+# Spawn windows (job started, pgid not yet recorded) must not run on_signal
+# with an empty registry: defer_signals records the signal, release_signals
+# re-arms the trap and acts on a signal that arrived in the window.
+SIG_PENDING=0
+defer_signals() { SIG_PENDING=0; trap 'SIG_PENDING=1' HUP INT TERM; }
+release_signals() { trap on_signal HUP INT TERM; [ "$SIG_PENDING" -eq 0 ] || on_signal; }
+trap on_signal HUP INT TERM
 trap 'kill_groups; cleanup_files' EXIT
 
 # run_bounded SECS OUTFILE CMD... : run CMD in its own process group with a
@@ -132,6 +139,7 @@ trap 'kill_groups; cleanup_files' EXIT
 run_bounded() {
   local secs="$1" out="$2" bpid bwd rc
   shift 2
+  defer_signals
   set -m
   "$@" </dev/null >"$out" 2>&1 &
   bpid=$!
@@ -139,6 +147,7 @@ run_bounded() {
   bwd=$!
   set +m
   JOB_PGIDS+=("$bpid" "$bwd")
+  release_signals
   wait "$bpid" 2>/dev/null
   rc=$?
   kill -9 -- -"$bwd" 2>/dev/null   # the group, so its `sleep` goes too
@@ -210,6 +219,7 @@ RESULT_ARGS=()
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 # One backgrounded job (build then test) so the watchdog owns a single
 # process group. The sentinel check stops a new phase starting after a timeout.
+defer_signals
 set -m
 (
   if [ "$BUILD_ONLY" -eq 1 ]; then
@@ -261,6 +271,7 @@ pid=$!
 ) &
 wd=$!
 set +m
+release_signals
 
 wait "$pid"
 rc=$?
