@@ -368,6 +368,14 @@ final class ShpindexPrefsSync {
         let rows = try await fetchAll(http)
         let keys = Set(candidates.map(\.key))
         for row in rows.items where keys.contains(row.key) { state.applyPulled(row) }
+        // A row an older app cached without applying (it did not know the key) is
+        // rejected above as already seen: stage every settled cached value so the
+        // next apply writes it locally; only keys with no server value are seeded.
+        for descriptor in candidates {
+            let ids = descriptor.lookupScopes(for: deviceType).map { ShpindexPrefEntryID(scope: $0, key: descriptor.key) }
+            let cached = ids.compactMap { state.entries[$0] }
+            if !cached.isEmpty, !cached.contains(where: \.pending) { state.staged.insert(descriptor.key) }
+        }
         let seeded = localValuesBelongToCurrentAccount ? seedLocalValues(for: candidates) : 0
         state.seededKeys = Set(descriptors.map(\.key))
         noteLocalOwner()

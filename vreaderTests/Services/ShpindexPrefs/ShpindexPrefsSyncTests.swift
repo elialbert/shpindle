@@ -918,6 +918,23 @@ struct ShpindexPrefsTTSTests {
         #expect(await phone.server.value("tts.rate") == .double(0.3))
     }
 
+    @Test func upgradeAppliesAServerRowAnOlderAppCachedWithoutApplying() async throws {
+        let phone = PrefsHarness()
+        try await phone.sync()
+        await phone.server.serverSet("tts.rate", .double(0.3))
+        await phone.pullFeed()
+        phone.engine.applyStaged(reason: .bookOpen)
+        // Older app: row cached at its revision, local value never written.
+        phone.defaults.set(Float(0.7), forKey: TTSPreferences.rateKey)
+        try Self.forgetSeededKeys(phone)
+        phone.engine.setAccount(nil)
+        phone.engine.setAccount("acct")
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.defaults.float(forKey: TTSPreferences.rateKey) == 0.3)
+        #expect(await phone.server.value("tts.rate") == .double(0.3))
+    }
+
     @Test func oversizedLocalVoiceMapIsTrimmedForTheWireButKeptLocally() throws {
         let defaults = UserDefaults(suiteName: "tts.\(UUID().uuidString)")!
         let voices = try #require(ShpindexPrefCatalog.descriptor(for: "tts.voices"))
