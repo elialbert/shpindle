@@ -11,6 +11,9 @@ struct SettingsView: View {
     @AppStorage(ReaderSettingsStore.showMarginPercentKey) private var showMarginPercent = true
     @AppStorage(ReaderSettingsStore.showMarginClockKey) private var showMarginClock = true
     @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
+    /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
+    /// here are what the Display sheet and the next opened book read.
+    @State private var displayStore = ReaderSettingsStore()
     @State private var isCopyingLogs = false
     @State private var logsCopy = LogCopyFeedback.idle
     @State private var performanceLogCopy = LogCopyFeedback.idle
@@ -31,6 +34,7 @@ struct SettingsView: View {
             NavigationStack {
                 Form {
                     if shpindexSync != nil { accountSection }
+                    displaySection
                     readingSection
                     aboutSection
                 }
@@ -63,6 +67,28 @@ struct SettingsView: View {
             }
         } header: {
             SettingsSectionHeader(theme: theme, title: "Account")
+        }
+        .listRowBackground(Color(theme.sheetCardSurfaceColor))
+    }
+
+    private var displaySection: some View {
+        Section {
+            NavigationLink {
+                ReaderSettingsPanel(store: displayStore, embedded: true)
+            } label: {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: "textformat.size"),
+                    iconBackground: SettingsRowPalette.version.background.color,
+                    title: "Display",
+                    showsChevron: false
+                )
+            }
+            .accessibilityIdentifier("settingsDisplay")
+        } header: {
+            SettingsSectionHeader(theme: theme, title: "Appearance")
+        } footer: {
+            Text("Theme, font and spacing for all books.")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
     }

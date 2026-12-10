@@ -44,6 +44,10 @@ struct ReaderSettingsPanel: View {
     var formatCapabilities: FormatCapabilities? = nil
     /// The book's format identity. Gates the format-specific sections.
     var bookFormat: BookFormat? = nil
+    /// Task 0110: true when pushed inside the app Settings (global defaults,
+    /// no book open). Drops the sheet chrome, shows the EPUB-only sections, and
+    /// adds a footer saying per-book settings stay in force.
+    var embedded = false
     /// Whether per-book settings are currently enabled for this book.
     @State private var isPerBookEnabled = false
     @State private var fontSizeDraft = DebouncedSliderValue()
@@ -122,35 +126,43 @@ struct ReaderSettingsPanel: View {
         ReaderSheetKind.display.designTitle
     }
 
-    var body: some View {
-        ReaderSheetChrome(
-            theme: sheetTheme,
-            title: ReaderSheetKind.display.designTitle,
-            onClose: { dismiss() }
-        ) {
-            List {
-                displaySectionList
-                    .listRowBackground(rowCardBackground)
-            }
-            // Hide the grouped-List backdrop so the design's sheet
-            // surface tint (`ReaderSheetChrome`) shows through.
-            .scrollContentBackground(.hidden)
-            // Bug #285 / GH #1265: tint the native List chrome from the
-            // theme tokens (the design colours every label from
-            // `vreader-panels.jsx`). The list-wide `.foregroundStyle`
-            // sets primary row labels (Toggle / Picker / plain-Text) to
-            // the `ink` token; Section headers and footers carry an
-            // explicit `secondaryLabelColor` (`sub`) at their declaration
-            // sites. `.tint` carries the theme accent onto the control
-            // glyphs (Toggle knobs, selected segmented-Picker fill).
-            .foregroundStyle(primaryLabelColor)
-            .tint(Color(sheetTheme.accentColor))
-            // OFF toggle tracks (and the segmented troughs below) use the
-            // `controlTrack` token (Bug #298 / GH #1329): the accent `.tint`
-            // only colors the ON / selected state, so the OFF surface fell
-            // through to the near-invisible system `.systemFill`.
-            .toggleStyle(ControlTrackToggleStyle(theme: sheetTheme))
+    private var panelList: some View {
+        List {
+            displaySectionList
+                .listRowBackground(rowCardBackground)
         }
+        // Hide the grouped-List backdrop so the design's sheet
+        // surface tint (`ReaderSheetChrome`) shows through.
+        .scrollContentBackground(.hidden)
+        // Bug #285 / GH #1265: tint the native List chrome from the theme
+        // tokens; headers/footers carry explicit `secondaryLabelColor`.
+        .foregroundStyle(primaryLabelColor)
+        .tint(Color(sheetTheme.accentColor))
+        // OFF toggle tracks use the `controlTrack` token (Bug #298 / GH #1329).
+        .toggleStyle(ControlTrackToggleStyle(theme: sheetTheme))
+    }
+
+    private var layout: some View {
+        Group {
+            if embedded {
+                panelList
+                    .background(Color(sheetTheme.sheetSurfaceColor))
+                    .navigationTitle(ReaderSheetKind.display.designTitle ?? "Display")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.visible, for: .navigationBar)
+                    .toolbarColorScheme(sheetTheme.preferredColorScheme, for: .navigationBar)
+            } else {
+                ReaderSheetChrome(
+                    theme: sheetTheme,
+                    title: ReaderSheetKind.display.designTitle,
+                    onClose: { dismiss() }
+                ) { panelList }
+            }
+        }
+    }
+
+    var body: some View {
+        layout
         .onAppear { loadPerBookState() }
         // `onChange` may not fire during teardown, so save explicitly.
         .onDisappear {
@@ -251,17 +263,33 @@ struct ReaderSettingsPanel: View {
         }
         themeBackgroundSection
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
-        if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
+        if embedded || Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             pageTurnSection
             timeLeftSection
             marginInfoSection
         }
+        typographySections
+    }
+
+    /// Second half of the section list, split out so the builder stays within
+    /// the type-checker budget (see `displaySectionList`).
+    @ViewBuilder
+    private var typographySections: some View {
         fontSizeSection
         lineSpacingSection
         fontFamilySection
         cjkSection
         if bookFingerprintKey != nil { perBookSection }
         previewSection
+        if embedded { globalScopeFooter }
+    }
+
+    /// Task 0110: tells the Settings user these are the global defaults.
+    private var globalScopeFooter: some View {
+        Section {
+        } footer: {
+            sectionFooter("Applies to all books; books with their own settings keep them.")
+        }
     }
 
     /// Card fill for every Display section row (task 0068): the reader theme's
@@ -313,7 +341,7 @@ struct ReaderSettingsPanel: View {
     }
 
     private var showsEPUBTextBrightness: Bool {
-        bookFormat == .epub && store.theme.supportsEPUBTextDimming
+        (bookFormat == .epub || embedded) && store.theme.supportsEPUBTextDimming
     }
 
     private var textBrightnessSection: some View {
@@ -545,7 +573,7 @@ struct ReaderSettingsPanel: View {
 
     @ViewBuilder
     private var timeLeftSection: some View {
-        if bookFormat == .epub {
+        if bookFormat == .epub || embedded {
             Section {
                 Toggle("Show time left", isOn: $store.showTimeLeft)
                     .accessibilityIdentifier("showTimeLeftToggle")
@@ -561,7 +589,7 @@ struct ReaderSettingsPanel: View {
 
     @ViewBuilder
     private var marginInfoSection: some View {
-        if bookFormat == .epub {
+        if bookFormat == .epub || embedded {
             Section {
                 Toggle("Percent read", isOn: $store.showMarginPercent)
                     .accessibilityIdentifier("marginPercentToggle")
