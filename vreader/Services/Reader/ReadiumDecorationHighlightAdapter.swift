@@ -53,7 +53,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// representable's `dismantleUIViewController`), and the navigator itself is
     /// owned by the representable's controller lifecycle — so the adapter never
     /// outlives a torn-down navigator and there is no retain cycle past teardown.
-    private var navigator: (any DecorableNavigator)?
+    var navigator: (any DecorableNavigator)?
 
     /// The active highlight set, keyed by id. The full `"highlights"` group is
     /// recomputed from this on every mutation because Readium's apply replaces
@@ -69,7 +69,10 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// this list before a decoration's locator is built, else Readium can't
     /// route the decoration to a resource and it silently doesn't render
     /// (the migration href-mismatch — Risk 1 / the highlight-parity gate).
-    private var spineHrefs: [String] = []
+    var spineHrefs: [String] = []
+    /// Task 0099: teammates' read-only annotations, painted in their own group.
+    var teammateItems: [TeammateAnnotationDisplay] = []
+    var teammateApplied = false
 
     init() {}
 
@@ -81,6 +84,9 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         self.spineHrefs = spineHrefs
         // A new navigator has no decorations to clear. Readium can queue a
         // clear on a loading spread and run it after that spread draws its set.
+        // Teammates first so the user's own highlights paint on top of them.
+        applyTeammateDecorations()
+        observeTeammateInteractions(on: navigator)
         rebuildAndApply(clearingEmptyGroup: false)
         // Bug #302: make the highlights group tappable. Readium's
         // `observeDecorationInteractions` calls `setActivable()` on the group
@@ -98,6 +104,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             // highlight lookup runs, so any concurrent `didTapAt` cannot turn
             // the page or toggle chrome before the card mounts.
             ReaderTapZoneRouter.armDismissGrace()
+            OwnHighlightTapRecency.noteTap()
             NotificationCenter.default.post(
                 name: .readerHighlightTapped, object: tapEvent
             )
@@ -133,6 +140,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// after the host leaves the hierarchy.
     func detach() {
         navigator = nil
+        teammateApplied = false
         decoratedHrefs.removeAll()
     }
 

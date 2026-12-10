@@ -19,6 +19,8 @@ final class TeamPresenceController {
     }
 
     private(set) var model: ShpindexTeamPresenceModel?
+    /// Last-known teammate annotations, kept on disk per book.
+    @ObservationIgnored var cache: TeamAnnotationCache = .standard
     @ObservationIgnored private(set) var currentHref: String?
     @ObservationIgnored private var attachedKey: String?
 
@@ -34,7 +36,8 @@ final class TeamPresenceController {
         if attachedKey == key, model != nil { return }
         guard let bookId = await store.shpindexServerBookId(
             fingerprintKey: key, fileSha256: fingerprint.contentSHA256) else { detach(); return }
-        let source = Self.source(sync: sync, bookId: bookId)
+        let source = Self.source(
+            sync: sync, bookId: bookId, isPDF: fingerprint.format == .pdf, cache: cache)
         model?.stop()
         model = ShpindexTeamPresenceModel(source: source)
         attachedKey = key
@@ -63,7 +66,16 @@ final class TeamPresenceController {
                 currentTotalProgression: totalProgression, visible: visible))
     }
 
-    private static func source(sync: ShpindexSyncCoordinator, bookId: String) -> ShpindexTeamPresenceModel.Source {
+    /// Task 0099: what the reader paints as teammate annotations. Empty when the
+    /// setting is off, the user is solo or nothing is known.
+    func annotationDisplays(defaults: UserDefaults = .standard) -> [TeammateAnnotationDisplay] {
+        guard let model else { return [] }
+        return TeammateAnnotationPolicy.displays(for: model.snapshot, enabled: Self.isEnabled(defaults))
+    }
+
+    private static func source(
+        sync: ShpindexSyncCoordinator, bookId: String, isPDF: Bool, cache: TeamAnnotationCache
+    ) -> ShpindexTeamPresenceModel.Source {
         @Sendable func get(_ path: String) async throws -> Data {
             let session = await sync.librarySession
             let response = try await sync.readLibrary(session: session, path: path)
@@ -72,6 +84,7 @@ final class TeamPresenceController {
             }
             return response.body
         }
+        let encodedId = bookId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? bookId
         return .init(
             members: {
                 guard let list = ShpindexTeamWire.members(from: try await get("/v1/team")) else {
@@ -80,11 +93,32 @@ final class TeamPresenceController {
                 return list
             },
             positions: {
-                let path = "/v1/books/\(bookId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? bookId)/team/positions"
+                let path = "/v1/books/\(encodedId)/team/positions"
                 guard let list = ShpindexTeamWire.positions(from: try await get(path)) else {
                     throw ShpindexSyncError.decodingError("positions")
                 }
                 return list
-            })
+            },
+            annotations: {
+                var all: [TeammateAnnotation] = []
+                for kind in ["highlight", "note"] {
+                    var token: String?
+                    for _ in 0..<ShpindexTeamWire.maxAnnotationPages {
+                        var path = "/v1/books/\(encodedId)/team/annotations?kind=\(kind)&limit=100"
+                        if let token, let escaped = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                            path += "&page_token=\(escaped)"
+                        }
+                        guard let page = ShpindexTeamWire.annotations(from: try await get(path), fingerprintIsPDF: isPDF) else {
+                            throw ShpindexSyncError.decodingError("team annotations")
+                        }
+                        all += page.items
+                        guard let next = page.next else { break }
+                        token = next
+                    }
+                }
+                return all.sorted { ($0.totalProgression ?? 2, $0.id) < ($1.totalProgression ?? 2, $1.id) }
+            },
+            loadCache: { cache.load(bookId: bookId) },
+            saveCache: { cache.save($0, bookId: bookId) })
     }
 }

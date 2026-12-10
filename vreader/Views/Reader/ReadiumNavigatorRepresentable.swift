@@ -109,11 +109,12 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // every selector, so the designed card (which has its own Copy) is the
         // SOLE selection surface. The selection→popover callback is unaffected:
         // it fires from the navigator's selection didSet, independent of this list.
-        let config = EPUBNavigatorViewController.Configuration(
+        var config = EPUBNavigatorViewController.Configuration(
             preferences: preferences,
             editingActions: [],
             fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
+        config.decorationTemplates[ReadiumTeammateBadge.styleId] = ReadiumTeammateBadge.template
         do {
             ReaderPerformance.chapters = publication.readingOrder.count
             ReaderOpenTrace.performance?.chapterCount = publication.readingOrder.count

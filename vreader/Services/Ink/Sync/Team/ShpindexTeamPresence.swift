@@ -7,7 +7,7 @@
 import Foundation
 
 /// A teammate (never the caller) as shown in the reader.
-struct TeamMember: Sendable, Equatable, Identifiable {
+struct TeamMember: Sendable, Equatable, Identifiable, Codable {
     let id: String
     let initial: String
     let colorSlot: Int
@@ -26,6 +26,8 @@ struct TeammatePosition: Sendable, Equatable, Identifiable {
 struct TeamPresenceSnapshot: Sendable, Equatable {
     var members: [TeamMember] = []
     var positions: [TeammatePosition] = []
+    /// Task 0099: teammates' highlights and notes for this book.
+    var annotations: [TeammateAnnotation] = []
     static let empty = TeamPresenceSnapshot()
 
     /// Positions of known teammates only, ordered by user id for stable layout.

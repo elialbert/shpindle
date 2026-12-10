@@ -17,6 +17,11 @@ final class ShpindexTeamPresenceModel {
     struct Source: Sendable {
         var members: @Sendable () async throws -> [TeamMember]
         var positions: @Sendable () async throws -> [TeammatePosition]
+        /// Task 0099: teammates' annotations for the book. Nil when not wanted.
+        var annotations: (@Sendable () async throws -> [TeammateAnnotation])?
+        /// Last known members and annotations, shown until the first poll lands.
+        var loadCache: (@Sendable () -> TeamAnnotationCache.Entry?)?
+        var saveCache: (@Sendable (TeamAnnotationCache.Entry) -> Void)?
     }
 
     typealias Delay = @Sendable (Duration) async throws -> Void
@@ -44,6 +49,9 @@ final class ShpindexTeamPresenceModel {
         self.source = source
         self.delay = delay
         lastActivity = clock.now
+        if let cached = source.loadCache?(), !cached.members.isEmpty {
+            snapshot = TeamPresenceSnapshot(members: cached.members, positions: [], annotations: cached.annotations)
+        }
     }
 
     var isPolling: Bool { task != nil }
@@ -91,7 +99,14 @@ final class ShpindexTeamPresenceModel {
             }
             let positions = try await source.positions()
             guard !Task.isCancelled else { return }
-            snapshot = TeamPresenceSnapshot(members: members, positions: positions)
+            // A failed annotations fetch keeps the last known copy (no error UI).
+            var annotations = snapshot.annotations
+            if let fetch = source.annotations, let fresh = try? await fetch() {
+                annotations = fresh
+                source.saveCache?(.init(members: members, annotations: fresh))
+            }
+            guard !Task.isCancelled else { return }
+            snapshot = TeamPresenceSnapshot(members: members, positions: positions, annotations: annotations)
             // A teammate we have not heard of joined: reload membership next cycle.
             if positions.contains(where: { position in !members.contains { $0.id == position.userId } }) {
                 members = []
