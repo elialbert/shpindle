@@ -1,7 +1,7 @@
 ---
 id: 0108
 title: "Time left in book" readout (setting, off by default)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0108)
 depends-on: 0106
 branch: task/0108-time-left
 ---
