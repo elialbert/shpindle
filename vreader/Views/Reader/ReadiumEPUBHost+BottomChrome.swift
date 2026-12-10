@@ -36,14 +36,24 @@ enum ReadiumBottomChromeSeek {
         )
     }
 
-    /// A fixed-layout spread shows two reading-order pages and reports one of
-    /// them, so a jump to either must end the hold. Neighbours of the target
-    /// are accepted there; reflowable books accept the target only.
-    static func spreadHrefs(
-        for target: String, readingOrder: [String], isFixedLayout: Bool
-    ) -> [String] {
-        guard isFixedLayout, let index = readingOrder.firstIndex(of: target) else { return [] }
-        return [index - 1, index + 1].filter { readingOrder.indices.contains($0) }.map { readingOrder[$0] }
+    /// A fixed-layout spread shows a left and a right page and reports one of
+    /// them, so a jump to either must end the hold. The partner is the other
+    /// page of the same spread, read from each link's page position
+    /// ("left" / "right" / "center"); nothing else is accepted.
+    static func spreadPartner(
+        of target: String, in pages: [(href: String, page: String?)], isFixedLayout: Bool
+    ) -> String? {
+        guard isFixedLayout, let index = pages.firstIndex(where: { $0.href == target }) else { return nil }
+        switch pages[index].page {
+        case "right":
+            guard index > 0, pages[index - 1].page == "left" else { return nil }
+            return pages[index - 1].href
+        case "left":
+            guard index + 1 < pages.count, pages[index + 1].page == "right" else { return nil }
+            return pages[index + 1].href
+        default:
+            return nil
+        }
     }
 
     /// The shared chrome is visible only while the reader is ready and TTS is idle.
@@ -208,12 +218,12 @@ extension ReadiumEPUBHost {
                 return
             }
             trace.mark("lookupEnd")
-            let spread = ReadiumBottomChromeSeek.spreadHrefs(
-                for: target.href.string,
-                readingOrder: publication.readingOrder.map { $0.href },
+            let spread = ReadiumBottomChromeSeek.spreadPartner(
+                of: target.href.string,
+                in: publication.readingOrder.map { ($0.href, $0.properties.page?.rawValue) },
                 isFixedLayout: publication.metadata.layout == .fixed)
             progressSeekState.beginNavigation(
-                request, targetHref: target.href.string, alsoHrefs: spread)
+                request, targetHref: target.href.string, alsoHrefs: spread.map { [$0] } ?? [])
             guard await navCommander.seek(to: target, performance: trace), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the
             // same page. Allow the normal relocate to arrive before falling back.

@@ -278,9 +278,18 @@ import UIKit
         #expect(actual.count == expected.count, "allPersistedDefaultsKeys has duplicates")
     }
 
-    @Test func spacingPointsFollowsAnyDraftValue() {
-        // The preview feeds the in-drag value, not the stored one.
-        #expect(ReaderSettingsStore.spacingPoints(fontSize: 20, lineSpacing: 1.0) == 0)
-        #expect(ReaderSettingsStore.spacingPoints(fontSize: 20, lineSpacing: 1.5) == 10)
+    @Test func previewLeadingFollowsDragBeforeAnythingIsStored() {
+        let store = ReaderSettingsStore(defaults: UserDefaults(suiteName: "RSS-\(UUID().uuidString)")!)
+        let size = DebouncedSliderValue(wait: { try await Task.sleep(for: .seconds(60)) })
+        let spacing = DebouncedSliderValue(wait: { try await Task.sleep(for: .seconds(60)) })
+        let before = ReaderSettingsPanel.previewSpacingPoints(
+            store: store, fontSizeDraft: size, lineSpacingDraft: spacing)
+        let task = spacing.set(2.0) { [store] in store.typography.lineSpacing = $0 }
+        defer { task.cancel() }
+        let during = ReaderSettingsPanel.previewSpacingPoints(
+            store: store, fontSizeDraft: size, lineSpacingDraft: spacing)
+        #expect(during == store.typography.fontSize * 1.0)
+        #expect(during != before)
+        #expect(store.typography.lineSpacing != 2.0, "nothing is persisted until the debounce")
     }
 }

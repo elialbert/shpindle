@@ -141,26 +141,44 @@ struct ReaderProgressSeekStateTests {
         #expect(state.previewProgress == nil)
     }
 
+    private static let spreadBook: [(href: String, page: String?)] = [
+        ("cover.xhtml", "center"), ("p1.xhtml", "left"), ("p2.xhtml", "right"),
+        ("p3.xhtml", "left"), ("p4.xhtml", "right"),
+    ]
+
     @Test func spreadPartnerRelocationEndsHold() throws {
         // Jump to the right page of a spread; Readium reports the left page.
-        let order = ["p1.xhtml", "p2.xhtml", "p3.xhtml"]
-        let spread = ReadiumBottomChromeSeek.spreadHrefs(
-            for: "p2.xhtml", readingOrder: order, isFixedLayout: true)
-        #expect(Set(spread) == ["p1.xhtml", "p3.xhtml"])
+        let partner = ReadiumBottomChromeSeek.spreadPartner(
+            of: "p2.xhtml", in: Self.spreadBook, isFixedLayout: true)
+        #expect(partner == "p1.xhtml")
         var state = ReaderProgressSeekState()
         let release = state.handle(.released(0.50))
         let request = try #require(release)
-        state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: spread)
+        state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: partner.map { [$0] } ?? [])
         state.didRelocate(href: "p1.xhtml")
         #expect(state.previewProgress == nil)
     }
 
-    @Test func reflowableAcceptsOnlyTarget() {
-        let order = ["a.xhtml", "b.xhtml", "c.xhtml"]
-        #expect(ReadiumBottomChromeSeek.spreadHrefs(
-            for: "b.xhtml", readingOrder: order, isFixedLayout: false).isEmpty)
-        #expect(ReadiumBottomChromeSeek.spreadHrefs(
-            for: "zzz", readingOrder: order, isFixedLayout: true).isEmpty)
+    @Test func pagesOutsideTheSpreadDoNotEndHold() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        let partner = ReadiumBottomChromeSeek.spreadPartner(
+            of: "p2.xhtml", in: Self.spreadBook, isFixedLayout: true)
+        state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: partner.map { [$0] } ?? [])
+        state.didRelocate(href: "p3.xhtml")  // The next spread's left page.
+        #expect(state.previewProgress == 0.50)
+    }
+
+    @Test func partnerResolution() {
+        let r = { (h: String, fixed: Bool) in
+            ReadiumBottomChromeSeek.spreadPartner(of: h, in: Self.spreadBook, isFixedLayout: fixed)
+        }
+        #expect(r("p1.xhtml", true) == "p2.xhtml")
+        #expect(r("p3.xhtml", true) == "p4.xhtml")
+        #expect(r("cover.xhtml", true) == nil)
+        #expect(r("p2.xhtml", false) == nil)
+        #expect(r("zzz", true) == nil)
     }
 
     @Test func unknownHrefEndsHoldAsBefore() throws {

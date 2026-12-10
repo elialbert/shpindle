@@ -316,7 +316,7 @@ struct SettingsSliderRow: View {
         .foregroundStyle(Color(theme.subColor))
         // Zero-inset List rows can clip content at their rounded corners.
         .padding(.horizontal, Self.horizontalPadding)
-        .frame(minHeight: 30)
+        .frame(minHeight: 44)  // a double-tap reset target: 44 pt minimum
     }
 
     private func headerLabel(_ reset: Reset, wraps: Bool) -> some View {

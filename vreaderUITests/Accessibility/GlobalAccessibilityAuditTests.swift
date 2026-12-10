@@ -105,11 +105,7 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         // ReaderSettingsPanelTests): XCUITest false positive reported with
         // element == nil, likely the reader page text behind the sheet. All
         // other audit types stay on.
-        // The Text Brightness row's hit region flakes on the sheet's
-        // detent; it is named by label (no identifier).
-        auditCurrentScreen(
-            app: app, excluding: .elementDetection,
-            ignoringHitRegionLabels: ["Text Brightness"])
+        auditCurrentScreen(app: app, excluding: .elementDetection)
     }
 
     /// Accessibility audit on the annotations sheets — feature #62 split
