@@ -232,13 +232,15 @@ extension ReadiumReaderCoordinator {
         }
     }
 
-    /// `origin` is where a link was tapped; other jumps leave from wherever the
+    /// `origin` is where a link was tapped and `linkTap` numbers that tap (a
+    /// newer tap drops this jump if it has not started); other jumps leave from wherever the
     /// navigator is when the jump starts. `willGo` runs right before Readium is
     /// asked to move, so a caller can tell this jump's relocation from earlier ones.
     func performNavigation(
         to locator: ReadiumShared.Locator, source: ReadiumJumpSource,
         options: NavigatorGoOptions = NavigatorGoOptions(animated: true),
         origin: ReadiumShared.Locator? = nil,
+        linkTap: ReadiumLinkTap? = nil,
         performance: ReaderPerformance? = nil,
         willGo: (@MainActor () -> Void)? = nil
     ) async -> Bool {
@@ -265,7 +267,7 @@ extension ReadiumReaderCoordinator {
             }
             let target = navigator.publication.normalizeLocator(locator)
             return await history.jump(
-                from: origin ?? navigator.currentLocation, to: target, source: source
+                from: origin ?? navigator.currentLocation, to: target, source: source, tap: linkTap
             ) { [weak self] in
                 guard let self, boundNavigator === navigator, !Task.isCancelled else { return false }
                 trace.mark("readiumStart")

@@ -14,6 +14,8 @@ import UIKit
 import QuartzCore
 import WebKit
 import OSLog
+// Still needed (checked in task 0114): `Publication` is not Sendable, and the
+// link follow sends it into an async `locate(link)` call.
 @preconcurrency import ReadiumShared
 import ReadiumNavigator
 
@@ -371,13 +373,14 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // only for this jump, after the navigator accepts it.
         // The Back entry is the page the link was tapped on: read it now,
         // before the task and the async lookup, during which a page turn may finish.
-        ReadiumLinkFollow.start {
+        ReadiumLinkFollow.start(history: navCommander?.linkHistory) {
             navigator.currentLocation
         } resolve: { [weak navigator] in
             await navigator?.publication.locate(link)
-        } jump: { [weak self, weak navigator] target, origin in
+        } jump: { [weak self, weak navigator] target, origin, tap in
             guard let self, let navigator, self.boundNavigator === navigator else { return false }
-            return await self.performNavigation(to: target, source: .link, options: .init(), origin: origin)
+            return await self.performNavigation(
+                to: target, source: .link, options: .init(), origin: origin, linkTap: tap)
         }
         return false
     }
