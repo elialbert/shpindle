@@ -40,6 +40,10 @@ struct PDFReaderContainerView: View {
     /// means the bridge falls back to PDFKit's default gutter color.
     var settingsStore: ReaderSettingsStore?
 
+    /// Task 0099: teammates' read-only highlights, drawn in their own renderer.
+    @State var teamPresence = TeamPresenceController()
+    @State var teammateRenderer = PDFTeammateAnnotationRenderer()
+
     @State var password: String = ""
     @State var submittedPassword: String?
     @State var passwordAttemptId: Int = 0
@@ -107,6 +111,7 @@ struct PDFReaderContainerView: View {
                     isSelectionMenuActive: pdfSelectionToken != nil,
                     searchHighlightText: searchHighlightText,
                     highlightRenderer: highlightRenderer,
+                    teammateRenderer: teammateRenderer,
                     theme: settingsStore?.theme,
                     // Bug #239 — gate side-tap → page-turn dispatch in the
                     // bridge's tap recognizer on the current layout. PDF's
@@ -154,6 +159,14 @@ struct PDFReaderContainerView: View {
             mutating: highlightCoordinator,
             theme: settingsStore?.theme ?? .default
         )
+        .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: viewModel.bookFingerprint))
+        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [teammateRenderer] in
+            teammateRenderer.setDisplays($0)
+        })
+        // The document loads after the first poll can land; redraw against it.
+        .onChange(of: viewModel.isDocumentLoaded) { _, loaded in
+            if loaded { teammateRenderer.refresh() }
+        }
         .task {
             viewModel.beginLoading()
         }
