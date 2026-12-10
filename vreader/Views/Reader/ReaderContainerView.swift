@@ -97,7 +97,7 @@ struct ReaderContainerView: View {
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
-    @State var ttsLoadedText: String?
+    @State var ttsBookText: TTSBookText?
     /// Task 0116: measured height of the TTS bar; the page is inset by it while the bar is up.
     @State private var ttsBarHeight: CGFloat = 0
     /// Task 0101: the open Shpindex position offer for this book, if any.
@@ -277,7 +277,15 @@ struct ReaderContainerView: View {
         .modifier(ReaderLookupTranslateAttachment())
         .onAppear { attachTTSRemote() }
         .modifier(ReaderReadAloudObserver(
-            speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }
+            speakSelection: { info in
+                // Task 0126: EPUB reads the book on from the selection (the
+                // follow-along maps whole-book offsets); others speak the text.
+                if let anchor = info.ttsAnchor {
+                    startReadAloud(at: anchor)
+                } else {
+                    ttsService.startReading(text: info.selectedText, fromOffset: 0)
+                }
+            }
         ))
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
@@ -801,18 +809,17 @@ struct ReaderContainerView: View {
 /// Dedicated `ViewModifier` for the selection-popover "Read"
 /// (`.readerReadAloudRequested`) action. Factored out of
 /// `ReaderContainerView.body` so the body stays under SwiftUI's
-/// type-inference budget. "Read" speaks the selection via TTS (preempts the
-/// book session, no resume).
+/// type-inference budget. "Read" starts read aloud at the selection (preempts
+/// the current session).
 private struct ReaderReadAloudObserver: ViewModifier {
-    let speakSelection: (String) -> Void
+    let speakSelection: (TextSelectionInfo) -> Void
 
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .readerReadAloudRequested)) { notification in
                 guard let info = notification.object as? TextSelectionInfo else { return }
-                let text = info.selectedText
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                speakSelection(text)
+                guard !info.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                speakSelection(info)
             }
     }
 }

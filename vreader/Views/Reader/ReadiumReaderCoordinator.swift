@@ -244,6 +244,9 @@ final class ReadiumReaderCoordinator: NSObject {
                     uniquingKeysWith: { first, _ in first })
             }
         }
+        navCommander?.firstVisibleTextLocator = { [weak self] in
+            await self?.boundNavigator?.firstVisibleElementLocator()
+        }
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)

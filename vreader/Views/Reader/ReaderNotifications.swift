@@ -148,6 +148,9 @@ struct TextSelectionInfo: Equatable, Sendable {
     let selectedText: String
     let startUTF16: Int
     let endUTF16: Int
+    /// Task 0126: where Read on this selection starts in the book (EPUB). Nil
+    /// for formats that speak only the selected text.
+    var ttsAnchor: TTSStartAnchor? = nil
 }
 
 // MARK: - Highlight color resolution (Feature #60 WI-7c2)

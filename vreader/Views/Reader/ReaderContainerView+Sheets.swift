@@ -29,20 +29,7 @@ extension ReaderContainerView {
             return
         }
 
-        // Use already-loaded text content if available (any format).
-        if let text = ttsLoadedText, !text.isEmpty {
-            speakLoadedText()
-            return
-        }
-
-        Task {
-            let format = book.format.lowercased()
-            let text = await ReaderTTSTextLoader.loadText(fileURL: resolvedFileURL, format: format)
-            if let text, !text.isEmpty {
-                ttsLoadedText = text
-                speakLoadedText()
-            }
-        }
+        startReadAloud(at: nil)
     }
 
     /// Task 0116: lock-screen controls + now-playing for this book (idempotent).
@@ -56,16 +43,35 @@ extension ReaderContainerView {
         ttsService.attachRemote(TTSRemoteController(service: ttsService, metadata: metadata))
     }
 
-    /// Feature #57: speak `ttsLoadedText` from the current position.
-    /// Every text-ready path (cached, file-load) starts
-    /// speech through this one helper.
+    /// Task 0126: starts read aloud at `anchor` (a selection), or, when nil, at
+    /// the page on screen. EPUB positions carry no UTF-16 offset, so the start
+    /// is resolved against the spine spans of the text being read; it used to
+    /// fall back to 0, the start of the book.
     @MainActor
-    private func speakLoadedText() {
-        guard let text = ttsLoadedText, !text.isEmpty else { return }
-        let offset = currentLocator?.charOffsetUTF16 ?? 0
-        withAnimation(.easeInOut(duration: 0.2)) {
-            ttsService.startSpeaking(text: text, fromOffset: offset)
+    func startReadAloud(at anchor: TTSStartAnchor?) {
+        Task {
+            guard let bookText = await loadTTSBookText() else { return }
+            var start = anchor
+            if start == nil { start = await ttsService.startAnchorProvider?() }
+            if start == nil, let locator = currentLocator, let href = locator.epubResourceHref {
+                start = TTSStartAnchor(href: href, progression: locator.progression)
+            }
+            let offset = start.flatMap { TTSStartOffset.offset(for: $0, in: bookText) }
+                ?? currentLocator?.charOffsetUTF16 ?? 0
+            withAnimation(.easeInOut(duration: 0.2)) {
+                ttsService.startReading(text: bookText.text, fromOffset: offset)
+            }
         }
+    }
+
+    /// The book's read-aloud text, loaded once per reader.
+    @MainActor
+    private func loadTTSBookText() async -> TTSBookText? {
+        if let ttsBookText { return ttsBookText }
+        let loaded = await ReaderTTSTextLoader.loadBookText(
+            fileURL: resolvedFileURL, format: book.format.lowercased())
+        if ttsBookText == nil { ttsBookText = loaded }
+        return ttsBookText
     }
 
     // MARK: - Deferred Setup (bug #64)

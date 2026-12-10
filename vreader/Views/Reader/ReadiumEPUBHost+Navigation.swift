@@ -55,6 +55,9 @@ final class ReadiumNavCommander {
     /// The navigator's visible progression range per resource href (Readium's
     /// viewport, updated together with each reported location).
     var visibleProgressions: (@MainActor () -> [String: ClosedRange<Double>]?)?
+    /// Task 0126: the first block visible on the page, with its text (Readium's
+    /// `firstVisibleElementLocator`). Where read aloud starts.
+    var firstVisibleTextLocator: (@MainActor () async -> ReadiumShared.Locator?)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -102,6 +105,7 @@ final class ReadiumNavCommander {
         onRefreshInkPagination = nil
         isTwoPageLayout = nil
         visibleProgressions = nil
+        firstVisibleTextLocator = nil
         linkHistory.reset()
     }
 
