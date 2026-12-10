@@ -2,11 +2,45 @@ import XCTest
 
 @MainActor
 final class Task0022OverlayDismissTests: XCTestCase {
+    /// The app's ReaderRenderRecorder log (DEBUG): its `settled` line says the
+    /// page stopped changing, so waits are on that event, not on elapsed time.
+    private var renderLog: URL?
+
+    private func launchRecordingApp() -> XCUIApplication {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("task0022-\(UUID().uuidString).jsonl")
+        renderLog = url
+        return launchApp(
+            seed: .multiChapterEPUB, resetPreferences: true,
+            extraLaunchEnvironment: ["VREADER_RENDER_LOG": url.path]
+        )
+    }
+
+    override func tearDown() async throws {
+        if let renderLog { try? FileManager.default.removeItem(at: renderLog) }
+    }
+
+    /// Waits until the recorder's newest line is `settled`.
+    private func waitForReaderSettled(timeout: TimeInterval = 30) -> Bool {
+        guard let renderLog else { return false }
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let text = try? String(contentsOf: renderLog, encoding: .utf8),
+               let last = text.split(separator: "\n").last,
+               let event = try? JSONDecoder().decode(RenderEvent.self, from: Data(last.utf8)),
+               event.event == "settled" {
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        } while Date() < deadline
+        return false
+    }
+
     func testChromeOverlaysEPUBTextWithoutMovingIt() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
-        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
+        let app = launchRecordingApp()
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
@@ -18,7 +52,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(webView.staticTexts.firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(webView.waitForSettledReaderFrame())
+        XCTAssertTrue(waitForReaderSettled(), "the reader never settled")
         XCTAssertFalse(back.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(display.waitForHittable(timeout: 10))
@@ -48,7 +82,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         }
         wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 15)
         XCTAssertTrue(display.waitForHittable(timeout: 10))
-        XCTAssertTrue(webView.waitForSettledReaderFrame())
+        XCTAssertTrue(waitForReaderSettled(), "the reader never settled")
         assertChromeOverlaysFullHeightPage(app: app, webView: webView, portrait: false)
         assertChromeToggleKeepsTextStill(app: app, webView: webView, orientation: "landscape")
     }
@@ -79,7 +113,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let firstText = webView.staticTexts.firstMatch
         XCTAssertTrue(firstText.waitForExistence(timeout: 15))
-        XCTAssertTrue(webView.waitForSettledReaderFrame())
+        XCTAssertTrue(waitForReaderSettled(), "the reader never settled")
         let shownViewport = webView.frame
         let shownTextFrame = firstText.frame
         let shownText = firstText.label
@@ -113,7 +147,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
 
     func testBookOpensWithHUDHiddenOnFirstOpenAndReopen() {
         continueAfterFailure = false
-        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
+        let app = launchRecordingApp()
         let back = app.buttons[AccessibilityID.readerBackButton]
         let display = app.buttons[AccessibilityID.readerSettingsButton]
         for pass in ["first-open", "reopen"] {
@@ -152,7 +186,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
     func testDrawToolbarHidesWhileDrawingAndErasing() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchApp(seed: .multiChapterEPUB, resetPreferences: true)
+        let app = launchRecordingApp()
         openFirstBook(app)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let draw = app.buttons["readerDrawButton"]
@@ -167,7 +201,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
 
         let webView = app.webViews.firstMatch
         let text = webView.staticTexts.firstMatch
-        XCTAssertTrue(webView.waitForSettledReaderFrame())
+        XCTAssertTrue(waitForReaderSettled(), "the reader never settled")
         let viewport = webView.frame
         let textFrame = text.frame
         let doneFrame = done.frame
@@ -219,7 +253,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45))
         XCTAssertTrue(webView.staticTexts.firstMatch.waitForExistence(timeout: 45))
-        XCTAssertTrue(webView.waitForSettledReaderFrame())
+        XCTAssertTrue(waitForReaderSettled(), "the reader never settled")
     }
 
     private func assertDrawToolbarFitsScreen(_ app: XCUIApplication) {
