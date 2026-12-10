@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
+    /// Task 0111: sync reader and library settings with Shpindex. On by default.
+    @AppStorage(ShpindexPrefsSync.enabledKey) private var syncSettings = true
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
     /// here are what the Display sheet and the next opened book read.
     @State private var displayStore = ReaderSettingsStore()
@@ -61,6 +63,18 @@ struct SettingsView: View {
                     Label("Shpindex Account", systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("settingsShpindexAccount")
+                if shpindexSync.account != nil, !shpindexSync.requiresSignIn {
+                    SettingsToggleRow(
+                        theme: theme,
+                        icon: Image(systemName: "arrow.triangle.2.circlepath"),
+                        iconBackground: SettingsRowPalette.version.background.color,
+                        title: "Sync settings",
+                        detail: "Theme, fonts, layout and library view on all your devices. Keep screen awake and brightness stay on this one.",
+                        isOn: $syncSettings,
+                        toggleAccessibilityIdentifier: "settingsSyncSettingsToggle"
+                    )
+                    .accessibilityIdentifier("settingsSyncSettings")
+                }
             }
         } header: {
             SettingsSectionHeader(theme: theme, title: "Account")

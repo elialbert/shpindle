@@ -267,7 +267,12 @@ struct VReaderApp: App {
                 .environment(\.shpindexSync, shpindexSync)
                 .task { shpindexSync?.requestSync(reconcileLibrary: true) }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { shpindexSync?.requestSync(reconcileLibrary: true) }
+                    if phase == .active {
+                        // Task 0111 (§23.8 rule 2): pulled settings apply on foreground,
+                        // unless a book is on screen.
+                        shpindexSync?.prefs?.applyStaged(reason: .foreground)
+                        shpindexSync?.requestSync(reconcileLibrary: true)
+                    }
                     if phase == .background { flushShpindexPushInBackground() }
                 }
                 .background {
