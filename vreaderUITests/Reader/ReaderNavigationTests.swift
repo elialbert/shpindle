@@ -123,14 +123,12 @@ final class ReaderNavigationTests: XCTestCase {
         // `.hitRegion` is ignored only for these ids (same idea as the 0068
         // `.elementDetection` exclusion and TOCSheet's `.hitRegion` exclusion in
         // GlobalAccessibilityAuditTests, but scoped to elements):
-        //  - readerTitleLabel, readerProgressLabel: static text that cannot be
-        //    acted on, so a 44 pt hit area is a false positive.
-        //  - readerMetricsReadout: compact designed readout directly under the
-        //    scrubber; growing it upward would cover the scrubber. Its tap shape
-        //    is widened sideways/downward; VoiceOver activation is unaffected.
+        //  - readerTitleLabel: static text that cannot be acted on, so a 44 pt hit
+        //    area is a false positive. readerProgressLabel and readerMetricsReadout
+        //    are audited (task 0113).
         auditCurrentScreen(
             app: app,
-            ignoringHitRegionFor: ["readerTitleLabel", "readerProgressLabel", "readerMetricsReadout"]
+            ignoringHitRegionFor: ["readerTitleLabel"]
         )
     }
 }
