@@ -252,7 +252,7 @@ struct TeammateQuoteText: Sendable, Equatable {
     /// Original-quote ranges that any of `others` shares text with, sorted and
     /// merged: every occurrence of another inside this quote, the whole quote when
     /// another contains it, and an end of this quote that is the opposite end of
-    /// another (3+ scalars). Linear time per pair (KMP), so long quotes stay cheap.
+    /// another. Shared text shorter than `minimumOverlap` scalars is ignored. Linear time per pair (KMP), so long quotes stay cheap.
     func overlaps(with others: [TeammateQuoteText]) -> [Range<Int>] {
         let n = normalized.count
         guard n > 0 else { return [] }
@@ -260,20 +260,22 @@ struct TeammateQuoteText: Sendable, Equatable {
         for other in others {
             let m = other.normalized.count
             guard m > 0 else { continue }
-            if m >= n, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
+            if m >= n, n >= Self.minimumOverlap, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
                 return [0..<original.count]
             }
-            if m < n {
+            // Task 0123: a very short own quote (a letter, "the") matches inside
+            // almost any teammate quote, which would make all of it passive.
+            if m < n, m >= Self.minimumOverlap {
                 for start in Self.occurrences(of: other.normalized, in: normalized) {
                     found.append(originalRange(start..<(start + m)))
                 }
             }
             // This quote's start is the other's end.
             let head = Self.matchedPrefixAtEnd(of: other.normalized, pattern: normalized)
-            if head >= 3, head < n { found.append(originalRange(0..<head)) }
+            if head >= Self.minimumOverlap, head < n { found.append(originalRange(0..<head)) }
             // This quote's end is the other's start.
             let tail = Self.matchedPrefixAtEnd(of: normalized, pattern: other.normalized)
-            if tail >= 3, tail < m { found.append(originalRange((n - tail)..<n)) }
+            if tail >= Self.minimumOverlap, tail < m { found.append(originalRange((n - tail)..<n)) }
         }
         return Self.merged(found)
     }
@@ -312,6 +314,10 @@ struct TeammateQuoteText: Sendable, Equatable {
         }
         return result
     }
+
+    /// Shortest shared text that counts as an overlap (task 0123). Own quotes of 3
+    /// characters or fewer cannot be told from the teammate's text by content.
+    static let minimumOverlap = 4
 
     // MARK: - Private
 

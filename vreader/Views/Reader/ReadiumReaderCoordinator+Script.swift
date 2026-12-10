@@ -35,8 +35,12 @@ extension ReadiumReaderCoordinator {
     /// `evaluateJavaScript`, failing after `limit` and noting that it did.
     func evaluate(
         _ script: String, in navigator: EPUBNavigatorViewController,
-        limit: UInt64 = 1_500_000_000
+        limit requestedLimit: UInt64 = 1_500_000_000
     ) async -> Result<Any, Error> {
+        var limit = requestedLimit
+        #if DEBUG
+        if let override = scriptLimitForTests { limit = override }
+        #endif
         let trace = ReaderOpenTrace.performance ?? layoutPerformance
         let started = CACurrentMediaTime()
         defer { trace?.accumulate("scriptWall", ms: (CACurrentMediaTime() - started) * 1000) }
@@ -47,10 +51,12 @@ extension ReadiumReaderCoordinator {
         }
         #if DEBUG
         let hangs = scriptHangsForTests?() == true
+        let gate = scriptGateForTests
         #endif
         Task { @MainActor in
             #if DEBUG
             if hangs { try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
+            if let gate { await gate() }
             #endif
             let result = await navigator.evaluateJavaScript(script)
             timer.cancel()
