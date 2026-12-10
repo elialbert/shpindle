@@ -59,18 +59,23 @@ enum ReadiumJumpSource: Sendable {
     }
 }
 
-/// Follows an internal link: the origin is read before the link resolves, so a
-/// page turn that finishes during the lookup cannot become the Back entry.
+/// Follows an internal link. The origin is read synchronously, before the
+/// task is scheduled and before the link resolves, so a page turn that
+/// finishes in between cannot become the Back entry.
 enum ReadiumLinkFollow {
-    @MainActor
-    static func follow(
+    @MainActor @discardableResult
+    static func start(
         currentLocation: () -> ReadiumShared.Locator?,
-        resolve: () async -> ReadiumShared.Locator?,
-        jump: (_ target: ReadiumShared.Locator, _ origin: ReadiumShared.Locator?) async -> Bool
-    ) async -> Bool {
+        resolve: @escaping @MainActor @Sendable () async -> ReadiumShared.Locator?,
+        jump: @escaping @MainActor @Sendable (
+            _ target: ReadiumShared.Locator, _ origin: ReadiumShared.Locator?
+        ) async -> Bool
+    ) -> Task<Bool, Never> {
         let origin = currentLocation()
-        guard let target = await resolve() else { return false }
-        return await jump(target, origin)
+        return Task { @MainActor in
+            guard let target = await resolve() else { return false }
+            return await jump(target, origin)
+        }
     }
 }
 
@@ -78,9 +83,10 @@ enum ReadiumLinkFollow {
 final class ReadiumLinkHistoryRouter {
     private var history = ReadiumLinkHistory()
     private var activeOperation: UUID?
-    /// Bumped by `reset`, so a jump still waiting for its turn is dropped.
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Operations waiting their turn, oldest first. Each is handed the active
+    /// slot directly when the one before it ends, so a later caller cannot
+    /// overtake it; `reset` drops them all.
+    @ObservationIgnored private var waiters: [(operation: UUID, turn: CheckedContinuation<Bool, Never>)] = []
 
     var canGoBack: Bool { !history.back.isEmpty }
     var canGoForward: Bool { !history.forward.isEmpty }
@@ -89,8 +95,9 @@ final class ReadiumLinkHistoryRouter {
     func reset() {
         history = ReadiumLinkHistory()
         activeOperation = nil
-        generation += 1
-        resumeWaiters()
+        let dropped = waiters
+        waiters = []
+        dropped.forEach { $0.turn.resume(returning: false) }
     }
 
     /// A jump or move requested while another is in flight waits its turn
@@ -134,28 +141,27 @@ final class ReadiumLinkHistoryRouter {
         }
     }
 
-    /// Waits until no operation is active, then claims it. Nil after a reset.
+    /// Claims the active slot, waiting behind earlier operations in request
+    /// order. Nil if a reset dropped it while it waited.
     private func begin() async -> UUID? {
-        let started = generation
-        while isNavigating {
-            await withCheckedContinuation { idleWaiters.append($0) }
-            guard generation == started else { return nil }
-        }
         let operation = UUID()
-        activeOperation = operation
-        return operation
+        guard isNavigating || !waiters.isEmpty else {
+            activeOperation = operation
+            return operation
+        }
+        let granted = await withCheckedContinuation { waiters.append((operation, $0)) }
+        return granted ? operation : nil
     }
 
     private func end(_ operation: UUID) {
         guard activeOperation == operation else { return }
-        activeOperation = nil
-        resumeWaiters()
-    }
-
-    private func resumeWaiters() {
-        let waiters = idleWaiters
-        idleWaiters = []
-        waiters.forEach { $0.resume() }
+        guard !waiters.isEmpty else {
+            activeOperation = nil
+            return
+        }
+        let next = waiters.removeFirst()
+        activeOperation = next.operation
+        next.turn.resume(returning: true)
     }
 }
 

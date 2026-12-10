@@ -181,24 +181,41 @@ struct ReadiumLinkHistoryTests {
         let start = locator("a.xhtml", progression: 0.1)
         let turned = locator("a.xhtml", progression: 0.2)
         let target = locator("notes.xhtml", progression: 0)
-        var current = start
-        var jumped: (target: ReadiumShared.Locator, origin: ReadiumShared.Locator?)?
-        let ok = await ReadiumLinkFollow.follow {
-            current
+        let reader = FakeReader(current: start)
+        let follow = ReadiumLinkFollow.start {
+            reader.current
         } resolve: {
-            current = turned  // A page turn lands while the link resolves.
+            reader.current = turned  // A page turn lands while the link resolves.
             return target
         } jump: { target, origin in
-            jumped = (target, origin)
+            reader.jumped = (target, origin)
             return true
         }
-        #expect(ok)
-        #expect(jumped?.target == target)
-        #expect(jumped?.origin == start)
+        #expect(await follow.value)
+        #expect(reader.jumped?.target == target)
+        #expect(reader.jumped?.origin == start)
+    }
+
+    @Test func linkOriginIsCapturedBeforeTheTaskRuns() async {
+        let start = locator("a.xhtml", progression: 0.1)
+        let target = locator("notes.xhtml", progression: 0)
+        let reader = FakeReader(current: start)
+        let follow = ReadiumLinkFollow.start {
+            reader.current
+        } resolve: {
+            target
+        } jump: { target, origin in
+            reader.jumped = (target, origin)
+            return true
+        }
+        // A page turn completes after the tap but before the task is scheduled.
+        reader.current = locator("a.xhtml", progression: 0.2)
+        #expect(await follow.value)
+        #expect(reader.jumped?.origin == start)
     }
 
     @Test func unresolvedLinkDoesNotJump() async {
-        let ok = await ReadiumLinkFollow.follow {
+        let follow = ReadiumLinkFollow.start {
             locator("a.xhtml", progression: 0.1)
         } resolve: {
             nil
@@ -206,8 +223,59 @@ struct ReadiumLinkHistoryTests {
             Issue.record("must not jump")
             return true
         }
-        #expect(!ok)
+        #expect(await follow.value == false)
     }
+
+    @Test func queuedOperationsRunInRequestOrderAndCannotBeOvertaken() async {
+        let router = ReadiumLinkHistoryRouter()
+        let gate = Gate()
+        let log = FakeReader(current: nil)
+        func place(_ index: Int) -> ReadiumShared.Locator {
+            locator("c\(index).xhtml", progression: 0)
+        }
+        let first = Task {
+            await router.jump(from: place(0), to: place(1), source: .link) {
+                await gate.wait()
+                log.order.append(1)
+                // A new caller arriving as the first ends must queue behind
+                // the callers already waiting.
+                log.late = Task {
+                    await router.jump(from: place(4), to: place(5), source: .link) {
+                        log.order.append(4)
+                        return true
+                    }
+                }
+                return true
+            }
+        }
+        while !router.isNavigating { await Task.yield() }
+        var queued: [Task<Bool, Never>] = []
+        for index in 2...3 {
+            queued.append(Task {
+                await router.jump(from: place(index), to: place(index + 1), source: .link) {
+                    log.order.append(index)
+                    return true
+                }
+            })
+            for _ in 0..<5 { await Task.yield() }
+        }
+        #expect(log.order.isEmpty)
+        gate.open()
+        #expect(await first.value)
+        for task in queued { #expect(await task.value) }
+        #expect(await log.late?.value == true)
+        #expect(log.order == [1, 2, 3, 4])
+        #expect(!router.isNavigating)
+    }
+}
+
+@MainActor
+private final class FakeReader {
+    var current: ReadiumShared.Locator?
+    var jumped: (target: ReadiumShared.Locator, origin: ReadiumShared.Locator?)?
+    var order: [Int] = []
+    var late: Task<Bool, Never>?
+    init(current: ReadiumShared.Locator?) { self.current = current }
 }
 
 @MainActor

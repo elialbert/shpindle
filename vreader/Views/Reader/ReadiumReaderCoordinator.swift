@@ -364,17 +364,15 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         guard let navigator = boundNavigator, navCommander != nil else { return true }
         // Take ownership of Readium's internal-link go(to:) so history commits
         // only for this jump, after the navigator accepts it.
-        // The Back entry is the page the link was tapped on: read it before
-        // the async lookup, during which a page turn may finish.
-        Task { [weak self, weak navigator] in
-            _ = await ReadiumLinkFollow.follow {
-                navigator?.currentLocation
-            } resolve: {
-                await navigator?.publication.locate(link)
-            } jump: { target, origin in
-                guard let self, let navigator, self.boundNavigator === navigator else { return false }
-                return await self.performNavigation(to: target, source: .link, options: .init(), origin: origin)
-            }
+        // The Back entry is the page the link was tapped on: read it now,
+        // before the task and the async lookup, during which a page turn may finish.
+        ReadiumLinkFollow.start {
+            navigator.currentLocation
+        } resolve: { [weak navigator] in
+            await navigator?.publication.locate(link)
+        } jump: { [weak self, weak navigator] target, origin in
+            guard let self, let navigator, self.boundNavigator === navigator else { return false }
+            return await self.performNavigation(to: target, source: .link, options: .init(), origin: origin)
         }
         return false
     }
