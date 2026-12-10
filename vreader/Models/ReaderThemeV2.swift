@@ -1,5 +1,5 @@
 // Purpose: Feature #60 visual-identity v2 — extended theme token set
-// (Paper / Sepia / Dark / OLED / Photo) with a 10-accessor surface
+// (Paper / Sepia / Dark / Photo; Dark is true black on OLED devices) with a 10-accessor surface
 // (7 color tokens — bg / paper / ink / sub / rule / accent / chrome —
 // + 3 predicates — isDark / hasPaperPattern / usesBackgroundImage)
 // consumed by the WI-4+ reader-engine theme injection paths
@@ -43,23 +43,27 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     case paper
     case sepia
     case dark
-    case oled
     case photo
 
     /// Default for new users (nothing stored) / unknown legacy values.
     /// Task 0093: dark on a fresh install. Saved values are never rewritten.
     static var `default`: ReaderThemeV2 { .dark }
 
+    /// Task 0096: Dark resolves to the true-black palette on OLED devices.
+    static var oled: Bool { DisplayTechnology.isOLED }
+
     // MARK: - Color tokens (7 of the 10-accessor surface)
 
     /// Outer page-background tint. `body { background-color: ... }` in EPUB
     /// CSS injection; UIScrollView backgroundColor in TXT/MD.
-    var backgroundColor: UIColor {
+    var backgroundColor: UIColor { backgroundColor(onOLED: Self.oled) }
+
+    /// `backgroundColor` for an explicit display type (Dark only differs).
+    func backgroundColor(onOLED oled: Bool) -> UIColor {
         switch self {
         case .paper: return Self.hex(0xf4, 0xee, 0xe0)
         case .sepia: return Self.hex(0xe6, 0xd6, 0xb6)
-        case .dark:  return Self.hex(0x1a, 0x18, 0x15)
-        case .oled:  return Self.hex(0x00, 0x00, 0x00)
+        case .dark:  return oled ? Self.hex(0x00, 0x00, 0x00) : Self.hex(0x1a, 0x18, 0x15)
         case .photo: return Self.hex(0x2a, 0x25, 0x20)
         }
     }
@@ -67,12 +71,14 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     /// Text-container surface — drawn over `backgroundColor` to give the
     /// text-block its own subtle tint (paper-stack effect). Photo theme
     /// uses an alpha-blended overlay over the background image.
-    var paperColor: UIColor {
+    var paperColor: UIColor { paperColor(onOLED: Self.oled) }
+
+    /// `paperColor` for an explicit display type (Dark only differs).
+    func paperColor(onOLED oled: Bool) -> UIColor {
         switch self {
         case .paper: return Self.hex(0xfa, 0xf6, 0xea)
         case .sepia: return Self.hex(0xed, 0xdf, 0xc2)
-        case .dark:  return Self.hex(0x21, 0x20, 0x1c)
-        case .oled:  return Self.hex(0x05, 0x05, 0x05)
+        case .dark:  return oled ? Self.hex(0x05, 0x05, 0x05) : Self.hex(0x21, 0x20, 0x1c)
         case .photo: return Self.hex(0x14, 0x10, 0x0c, alpha: 0.55)
         }
     }
@@ -87,17 +93,19 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     /// - Dark:  #e4ded2 on #1a1815 (13.2:1, was #d8d2c5 = 11.8:1)
     /// - OLED:  #d0d0d0 on #000000 (13.6:1, was #b9b6b0 = 10.4:1)
     /// - Photo: #f2ebe0 on #2a2520 (12.8:1, was #e8e0d0 = 11.6:1)
-    var inkColor: UIColor {
+    var inkColor: UIColor { inkColor(onOLED: Self.oled) }
+
+    /// `inkColor` for an explicit display type (Dark only differs).
+    func inkColor(onOLED oled: Bool) -> UIColor {
         switch self {
         case .paper: return Self.hex(0x1d, 0x1a, 0x14)
         case .sepia: return Self.hex(0x22, 0x16, 0x08)
-        case .dark:  return Self.hex(0xe4, 0xde, 0xd2)
-        case .oled:  return Self.hex(0xd0, 0xd0, 0xd0)
+        case .dark:  return oled ? Self.hex(0xd0, 0xd0, 0xd0) : Self.hex(0xe4, 0xde, 0xd2)
         case .photo: return Self.hex(0xf2, 0xeb, 0xe0)
         }
     }
 
-    var supportsEPUBTextDimming: Bool { self == .dark || self == .oled }
+    var supportsEPUBTextDimming: Bool { self == .dark }
 
     private static let nightTextAtFullBrightness: Double = 207
     private static let nightTextAtMinimumBrightness: Double = 92
@@ -136,7 +144,6 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
         case .paper: return inkColor.withAlphaComponent(0.68)
         case .sepia: return inkColor.withAlphaComponent(0.68)
         case .dark:  return inkColor.withAlphaComponent(0.5)
-        case .oled:  return inkColor.withAlphaComponent(0.5)
         case .photo: return inkColor.withAlphaComponent(0.55)
         }
     }
@@ -147,7 +154,6 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
         case .paper: return inkColor.withAlphaComponent(0.12)
         case .sepia: return inkColor.withAlphaComponent(0.15)
         case .dark:  return inkColor.withAlphaComponent(0.12)
-        case .oled:  return inkColor.withAlphaComponent(0.12)
         case .photo: return inkColor.withAlphaComponent(0.18)
         }
     }
@@ -164,7 +170,6 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
         case .paper: return inkColor.withAlphaComponent(0.22)
         case .sepia: return inkColor.withAlphaComponent(0.22)
         case .dark:  return inkColor.withAlphaComponent(0.12)
-        case .oled:  return inkColor.withAlphaComponent(0.12)
         case .photo: return inkColor.withAlphaComponent(0.12)
         }
     }
@@ -184,7 +189,7 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     var controlTrack: UIColor {
         switch self {
         case .paper, .sepia:       return inkColor.withAlphaComponent(0.30)
-        case .dark, .oled, .photo: return UIColor(white: 1, alpha: 0.16)
+        case .dark, .photo: return UIColor(white: 1, alpha: 0.16)
         }
     }
 
@@ -198,7 +203,6 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
         case .paper: return Self.hex(0x8c, 0x2f, 0x2f)
         case .sepia: return Self.hex(0x7a, 0x3a, 0x1f)
         case .dark:  return Self.hex(0xd6, 0x88, 0x5a)
-        case .oled:  return Self.hex(0xd6, 0x88, 0x5a)
         case .photo: return Self.hex(0xe8, 0xb4, 0x65)
         }
     }
@@ -207,12 +211,14 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     /// because chrome floats above the page and needs its own elevation.
     /// Photo theme uses an alpha-blended dark overlay over the background
     /// image so the chrome stays legible without obscuring the photo.
-    var chromeColor: UIColor {
+    var chromeColor: UIColor { chromeColor(onOLED: Self.oled) }
+
+    /// `chromeColor` for an explicit display type (Dark only differs).
+    func chromeColor(onOLED oled: Bool) -> UIColor {
         switch self {
         case .paper: return Self.hex(0xf7, 0xf1, 0xe3)
         case .sepia: return Self.hex(0xe8, 0xd9, 0xbd)
-        case .dark:  return Self.hex(0x1d, 0x1b, 0x18)
-        case .oled:  return Self.hex(0x05, 0x05, 0x05)
+        case .dark:  return oled ? Self.hex(0x05, 0x05, 0x05) : Self.hex(0x1d, 0x1b, 0x18)
         case .photo: return Self.hex(0x14, 0x10, 0x0c, alpha: 0.7)
         }
     }
@@ -224,7 +230,7 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     var isDark: Bool {
         switch self {
         case .paper, .sepia: return false
-        case .dark, .oled, .photo: return true
+        case .dark, .photo: return true
         }
     }
 
@@ -234,7 +240,7 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     var hasPaperPattern: Bool {
         switch self {
         case .paper, .sepia: return true
-        case .dark, .oled, .photo: return false
+        case .dark, .photo: return false
         }
     }
 
@@ -245,7 +251,7 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     var usesBackgroundImage: Bool {
         switch self {
         case .photo: return true
-        case .paper, .sepia, .dark, .oled: return false
+        case .paper, .sepia, .dark: return false
         }
     }
 
@@ -282,7 +288,8 @@ extension ReaderThemeV2: Codable {
         case "paper": self = .paper
         case "sepia": self = .sepia
         case "dark":  self = .dark
-        case "oled":  self = .oled
+        // Task 0096: OLED is no longer a theme; the palette follows the device.
+        case "oled":  self = .dark
         case "photo": self = .photo
         // Legacy alias — preserves per-book ReaderTheme persistence.
         case "light": self = .paper

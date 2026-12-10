@@ -279,7 +279,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         // Bug #206: every ReaderThemeV2 case must be reachable through
         // the bridge — not just dark + light(=paper).
         let cases: [(DebugCommand.ThemeMode, ReaderThemeV2)] = [
-            (.paper, .paper), (.sepia, .sepia), (.oled, .oled), (.photo, .photo),
+            (.paper, .paper), (.sepia, .sepia), (.oled, .dark), (.photo, .photo),
         ]
         for (mode, expected) in cases {
             // Pre-set to dark (none of these targets is dark) so the

@@ -196,7 +196,7 @@ extension ReadiumEPUBReaderViewModel {
         switch theme {
         case .paper: return .light
         case .sepia: return .sepia
-        case .dark, .oled, .photo: return .dark
+        case .dark, .photo: return .dark
         }
     }
 

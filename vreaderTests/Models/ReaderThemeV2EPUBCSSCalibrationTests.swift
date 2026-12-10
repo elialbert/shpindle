@@ -138,7 +138,7 @@ struct ReaderThemeV2EPUBCSSCalibrationTests {
     @Test func calibratedFontSizeIsThemeIndependent() {
         let calibrated = calibrator.calibratedSize(forUnified: 30, target: .epub)
         let sizeString = "font-size: \(String(format: "%.1f", calibrated))px"
-        for theme in [ReaderThemeV2.paper, .sepia, .dark, .oled, .photo] {
+        for theme in [ReaderThemeV2.paper, .sepia, .dark, .photo] {
             #expect(theme.epubOverrideCSS(fontSize: calibrated).contains(sizeString))
         }
     }

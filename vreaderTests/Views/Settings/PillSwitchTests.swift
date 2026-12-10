@@ -52,7 +52,7 @@ struct PillSwitchTests {
 
     @Test func offTrackColorIsTranslucentWhiteOnDarkThemes() {
         // Design: off, dark theme → `rgba(255,255,255,0.12)`.
-        for theme in [ReaderThemeV2.dark, .oled, .photo] {
+        for theme in [ReaderThemeV2.dark, .photo] {
             let view = PillSwitch(isOn: .constant(false), theme: theme)
             assertColor(view.resolvedTrackColorForTesting,
                         rgb: (255, 255, 255), alpha: 0.12)

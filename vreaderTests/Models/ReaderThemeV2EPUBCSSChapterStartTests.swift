@@ -130,7 +130,6 @@ struct ReaderThemeV2EPUBCSSChapterStartTests {
             .paper: "rgb(140,47,47)",
             .sepia: "rgb(122,58,31)",
             .dark:  "rgb(214,136,90)",
-            .oled:  "rgb(214,136,90)",
             .photo: "rgb(232,180,101)",
         ]
         for theme in ReaderThemeV2.allCases {

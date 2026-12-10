@@ -70,7 +70,9 @@ extension ReaderThemeV2 {
     /// (`sepia` / `dark` are shared names).
     init?(recognized raw: String?) {
         guard let raw else { return nil }
-        if let v2 = ReaderThemeV2(rawValue: raw) {
+        if raw == "oled" {
+            self = .dark  // Task 0096: stored OLED maps to Dark (palette by device)
+        } else if let v2 = ReaderThemeV2(rawValue: raw) {
             self = v2
         } else if let legacy = ReaderTheme(rawValue: raw) {
             self = legacy.asV2

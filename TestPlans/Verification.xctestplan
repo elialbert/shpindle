@@ -9,6 +9,12 @@
     }
   ],
   "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "VREADER_FORCE_PALETTE",
+        "value" : "lcd"
+      }
+    ],
     "targetForVariableExpansion" : {
       "containerPath" : "container:vreader.xcodeproj",
       "identifier" : "EBA1124C87F46CD360E5071F",

@@ -171,7 +171,7 @@ struct ReaderSettingsPanelContrastTests {
     /// contrast) — the palette must still resolve their ink / sub tokens
     /// so the same routing applies uniformly without regressing them.
     @Test func darkFamilyPaletteStillResolvesTokens() {
-        for theme in [ReaderThemeV2.dark, .oled, .photo] {
+        for theme in [ReaderThemeV2.dark, .photo] {
             let palette = ReaderSettingsPanel.ChromeLabelPalette(theme: theme)
             #expect(palette.primary == theme.inkColor)
             #expect(palette.secondary == theme.subColor)
@@ -202,7 +202,6 @@ struct ReaderSettingsPanelContrastTests {
         #expect(ReaderThemeV2.paper.sliderTrack == ReaderThemeV2.paper.inkColor.withAlphaComponent(0.22))
         #expect(ReaderThemeV2.sepia.sliderTrack == ReaderThemeV2.sepia.inkColor.withAlphaComponent(0.22))
         #expect(ReaderThemeV2.dark.sliderTrack == ReaderThemeV2.dark.inkColor.withAlphaComponent(0.12))
-        #expect(ReaderThemeV2.oled.sliderTrack == ReaderThemeV2.oled.inkColor.withAlphaComponent(0.12))
     }
 
     // MARK: - Control-track token (Bug #298 / GH #1329)
@@ -216,7 +215,6 @@ struct ReaderSettingsPanelContrastTests {
         #expect(ReaderThemeV2.paper.controlTrack == ReaderThemeV2.paper.inkColor.withAlphaComponent(0.30))
         #expect(ReaderThemeV2.sepia.controlTrack == ReaderThemeV2.sepia.inkColor.withAlphaComponent(0.30))
         #expect(ReaderThemeV2.dark.controlTrack == UIColor(white: 1, alpha: 0.16))
-        #expect(ReaderThemeV2.oled.controlTrack == UIColor(white: 1, alpha: 0.16))
         #expect(ReaderThemeV2.photo.controlTrack == UIColor(white: 1, alpha: 0.16))
     }
 

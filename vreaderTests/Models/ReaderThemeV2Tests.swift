@@ -26,10 +26,10 @@ struct ReaderThemeV2Tests {
     // MARK: - Cases and default
 
     @Test
-    func allCases_containsExactlyFiveThemes() {
+    func allCases_containsExactlyFourThemes() {
         let cases = ReaderThemeV2.allCases
-        #expect(cases.count == 5)
-        #expect(Set(cases) == [.paper, .sepia, .dark, .oled, .photo])
+        #expect(cases.count == 4)
+        #expect(Set(cases) == [.paper, .sepia, .dark, .photo])
     }
 
     @Test
@@ -42,7 +42,6 @@ struct ReaderThemeV2Tests {
         #expect(ReaderThemeV2.paper.rawValue == "paper")
         #expect(ReaderThemeV2.sepia.rawValue == "sepia")
         #expect(ReaderThemeV2.dark.rawValue == "dark")
-        #expect(ReaderThemeV2.oled.rawValue == "oled")
         #expect(ReaderThemeV2.photo.rawValue == "photo")
     }
 
@@ -102,8 +101,8 @@ struct ReaderThemeV2Tests {
     }
 
     @Test
-    func oled_backgroundColor_isPureBlack() {
-        let (r, g, b, _) = rgba(ReaderThemeV2.oled.backgroundColor)
+    func dark_onOLED_backgroundColor_isPureBlack() {
+        let (r, g, b, _) = rgba(ReaderThemeV2.dark.backgroundColor(onOLED: true))
         #expect(approxEqual(r, 0.0))
         #expect(approxEqual(g, 0.0))
         #expect(approxEqual(b, 0.0))
@@ -156,7 +155,6 @@ struct ReaderThemeV2Tests {
         #expect(ReaderThemeV2.paper.isDark == false)
         #expect(ReaderThemeV2.sepia.isDark == false)
         #expect(ReaderThemeV2.dark.isDark == true)
-        #expect(ReaderThemeV2.oled.isDark == true)
         #expect(ReaderThemeV2.photo.isDark == true)
     }
 
@@ -169,7 +167,6 @@ struct ReaderThemeV2Tests {
         #expect(ReaderThemeV2.paper.hasPaperPattern == true)
         #expect(ReaderThemeV2.sepia.hasPaperPattern == true)
         #expect(ReaderThemeV2.dark.hasPaperPattern == false)
-        #expect(ReaderThemeV2.oled.hasPaperPattern == false)
         #expect(ReaderThemeV2.photo.hasPaperPattern == false)
     }
 
@@ -182,7 +179,6 @@ struct ReaderThemeV2Tests {
         #expect(ReaderThemeV2.paper.usesBackgroundImage == false)
         #expect(ReaderThemeV2.sepia.usesBackgroundImage == false)
         #expect(ReaderThemeV2.dark.usesBackgroundImage == false)
-        #expect(ReaderThemeV2.oled.usesBackgroundImage == false)
         #expect(ReaderThemeV2.photo.usesBackgroundImage == true)
     }
 
@@ -211,7 +207,7 @@ struct ReaderThemeV2Tests {
     /// specifies alpha (sub / rule / photo paper+chrome).
     @Test
     func tokenMatrix_everyThemeEveryToken_matchesDesignBundle() {
-        struct Row { let theme: ReaderThemeV2; let token: TokenName; let r, g, b: Int; let alpha: CGFloat }
+        struct Row { let theme: ReaderThemeV2; var oled = false; let token: TokenName; let r, g, b: Int; let alpha: CGFloat }
         let rows: [Row] = [
             // Paper
             Row(theme: .paper, token: .bg,     r: 0xf4, g: 0xee, b: 0xe0, alpha: 1.00),
@@ -238,13 +234,11 @@ struct ReaderThemeV2Tests {
             Row(theme: .dark, token: .accent,  r: 0xd6, g: 0x88, b: 0x5a, alpha: 1.00),
             Row(theme: .dark, token: .chrome,  r: 0x1d, g: 0x1b, b: 0x18, alpha: 1.00),
             // OLED (Task 0020: ink brightened to #d0d0d0 on pure black)
-            Row(theme: .oled, token: .bg,      r: 0x00, g: 0x00, b: 0x00, alpha: 1.00),
-            Row(theme: .oled, token: .paper,   r: 0x05, g: 0x05, b: 0x05, alpha: 1.00),
-            Row(theme: .oled, token: .ink,     r: 0xd0, g: 0xd0, b: 0xd0, alpha: 1.00),
-            Row(theme: .oled, token: .sub,     r: 0xd0, g: 0xd0, b: 0xd0, alpha: 0.50),
-            Row(theme: .oled, token: .rule,    r: 0xd0, g: 0xd0, b: 0xd0, alpha: 0.12),
-            Row(theme: .oled, token: .accent,  r: 0xd6, g: 0x88, b: 0x5a, alpha: 1.00),
-            Row(theme: .oled, token: .chrome,  r: 0x05, g: 0x05, b: 0x05, alpha: 1.00),
+            Row(theme: .dark, oled: true, token: .bg,      r: 0x00, g: 0x00, b: 0x00, alpha: 1.00),
+            Row(theme: .dark, oled: true, token: .paper,   r: 0x05, g: 0x05, b: 0x05, alpha: 1.00),
+            Row(theme: .dark, oled: true, token: .ink,     r: 0xd0, g: 0xd0, b: 0xd0, alpha: 1.00),
+            Row(theme: .dark, oled: true, token: .accent,  r: 0xd6, g: 0x88, b: 0x5a, alpha: 1.00),
+            Row(theme: .dark, oled: true, token: .chrome,  r: 0x05, g: 0x05, b: 0x05, alpha: 1.00),
             // Photo — alpha-bearing on paper + chrome (Task 0020: ink #f2ebe0 for >= 12:1)
             Row(theme: .photo, token: .bg,     r: 0x2a, g: 0x25, b: 0x20, alpha: 1.00),
             Row(theme: .photo, token: .paper,  r: 0x14, g: 0x10, b: 0x0c, alpha: 0.55),
@@ -254,11 +248,11 @@ struct ReaderThemeV2Tests {
             Row(theme: .photo, token: .accent, r: 0xe8, g: 0xb4, b: 0x65, alpha: 1.00),
             Row(theme: .photo, token: .chrome, r: 0x14, g: 0x10, b: 0x0c, alpha: 0.70),
         ]
-        // 5 themes × 7 color tokens = 35 rows; sanity-check the matrix
+        // 4 themes × 7 color tokens + 5 OLED-Dark rows = 33 rows; sanity-check the matrix
         // shape so a future cut-and-paste typo can't quietly drop a row.
-        #expect(rows.count == 35)
+        #expect(rows.count == 33)
         for row in rows {
-            let color = colorFor(theme: row.theme, token: row.token)
+            let color = colorFor(theme: row.theme, token: row.token, oled: row.oled)
             let (r, g, b, a) = rgba(color)
             let label = "\(row.theme.rawValue).\(row.token.rawValue)"
             #expect(approxEqual(r, CGFloat(row.r) / 255.0),
@@ -332,15 +326,15 @@ struct ReaderThemeV2Tests {
         case bg, paper, ink, sub, rule, accent, chrome
     }
 
-    private func colorFor(theme: ReaderThemeV2, token: TokenName) -> UIColor {
+    private func colorFor(theme: ReaderThemeV2, token: TokenName, oled: Bool = false) -> UIColor {
         switch token {
-        case .bg:     return theme.backgroundColor
-        case .paper:  return theme.paperColor
-        case .ink:    return theme.inkColor
+        case .bg:     return theme.backgroundColor(onOLED: oled)
+        case .paper:  return theme.paperColor(onOLED: oled)
+        case .ink:    return theme.inkColor(onOLED: oled)
         case .sub:    return theme.subColor
         case .rule:   return theme.ruleColor
         case .accent: return theme.accentColor
-        case .chrome: return theme.chromeColor
+        case .chrome: return theme.chromeColor(onOLED: oled)
         }
     }
 

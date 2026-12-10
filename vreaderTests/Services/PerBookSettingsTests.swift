@@ -328,7 +328,7 @@ struct PerBookSettingsTests {
         ]
         for c in cases {
             let store = makeGlobalStore()
-            store.theme = .oled  // start somewhere distinct
+            store.theme = .photo  // start somewhere distinct
             let resolved = ResolvedSettings(
                 fontSize: store.typography.fontSize,
                 fontName: store.typography.fontFamily.rawValue,
