@@ -10,26 +10,37 @@ import SwiftUI
 struct ReaderKeepAwakeModifier: ViewModifier {
     let settingsStore: ReaderSettingsStore
     let isSpeaking: Bool
+    /// Changes whenever the user does something in the reader chrome (sheet
+    /// presented/dismissed, chrome toggled). Any change counts as activity.
+    var activitySignal: AnyHashable = 0
     @Environment(\.scenePhase) private var scenePhase
     @State private var controller: KeepAwakeController?
 
     func body(content: Content) -> some View {
         content
             .onAppear {
-                let store = settingsStore
-                let c = KeepAwakeController(setting: { store.keepScreenAwake })
+                // Double onAppear: reuse the existing controller (one token).
+                let c = controller ?? KeepAwakeController(setting: { Self.currentSetting() })
                 controller = c
                 c.setAppActive(scenePhase == .active)
                 c.setSpeaking(isSpeaking)
                 c.readerAppeared()
             }
             .onDisappear {
-                controller?.readerDisappeared()
+                controller?.invalidate()
                 controller = nil
             }
             .onChange(of: scenePhase) { _, phase in controller?.setAppActive(phase == .active) }
             .onChange(of: isSpeaking) { _, speaking in controller?.setSpeaking(speaking) }
-            .onChange(of: settingsStore.keepScreenAwake) { _, _ in controller?.interaction() }
+            // The Settings screen writes the preference via @AppStorage, not through
+            // this reader's store instance, so observe the defaults themselves.
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+                controller?.refreshSetting()
+            }
+            .onChange(of: activitySignal) { _, _ in controller?.interaction() }
+            .onReceive(NotificationCenter.default.publisher(for: .readerTextSelected)) { _ in
+                controller?.interaction()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { _ in
                 controller?.interaction()
             }
@@ -42,5 +53,10 @@ struct ReaderKeepAwakeModifier: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .readerPreviousPage)) { _ in
                 controller?.interaction()
             }
+    }
+
+    /// Reads the live preference (shared with SettingsView's @AppStorage).
+    static func currentSetting(defaults: UserDefaults = .standard) -> KeepAwakeSetting {
+        KeepAwakeSetting(rawValue: defaults.string(forKey: ReaderSettingsStore.keepScreenAwakeKey) ?? "") ?? .default
     }
 }
