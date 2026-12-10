@@ -201,6 +201,8 @@ final class ShpindexDeviceLibraryPass {
                 return .failed(id, rev: rev, .ioError, present: sha)
             }
         }
+        // Disposable cache only (§21.1): the reader's open snapshot of this book.
+        OpenSnapshotStore.shared.remove(book: key)
         // The library list refreshes on this; the uploader ignores it without a key.
         NotificationCenter.default.post(name: .bookDidImport, object: nil)
         logger.notice("Device library: evicted \(id, privacy: .public)")
