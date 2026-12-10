@@ -66,6 +66,8 @@ final class ShpindexLibraryModel: Identifiable {
     private let store: PersistenceActor
     private let importer: any BookImporting
     private let onImported: @MainActor () async -> Void
+    /// A book was downloaded from this sheet (a manual pin, §21.2).
+    private let onDownloaded: @MainActor (UUID) -> Void
     private var workers: [UUID: (task: Task<Void, Never>, fingerprint: String?)] = [:]
     /// Only the most recently tapped book opens itself when its download finishes.
     private var openID: UUID?
@@ -74,12 +76,14 @@ final class ShpindexLibraryModel: Identifiable {
 
     init(
         client: ShpindexLibraryClient, store: PersistenceActor, importer: any BookImporting,
-        onImported: @escaping @MainActor () async -> Void = {}
+        onImported: @escaping @MainActor () async -> Void = {},
+        onDownloaded: @escaping @MainActor (UUID) -> Void = { _ in }
     ) {
         self.client = client
         self.store = store
         self.importer = importer
         self.onImported = onImported
+        self.onDownloaded = onDownloaded
     }
 
     func close() {
@@ -374,7 +378,8 @@ final class ShpindexLibraryModel: Identifiable {
             _ = try await importer.importFile(at: file, source: .shpindex, titleOverride: book.title)
             localBooks = try await store.fetchAllLibraryBooks()
             guard let local = book.localCopy(in: localBooks) else { throw ShpindexLibraryError.importFailed }
-            try await client.link(book, to: local, store: store)
+            try await client.linkImported(book, to: local, store: store)
+            onDownloaded(book.id)
             return local
         }
     }

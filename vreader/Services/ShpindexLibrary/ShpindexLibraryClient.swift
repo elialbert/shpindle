@@ -225,11 +225,27 @@ final class ShpindexLibraryClient {
         try sync.checkLibrarySession(session)
     }
 
-    func link(_ book: ShpindexLibraryBook, to local: LibraryBookItem, store: PersistenceActor) async throws {
+    /// Links a book that was just imported, with the sha256 of the file on disk (task 0122).
+    /// A file that does not hash to what the server record says is not linked. Returns the hash.
+    @discardableResult
+    func linkImported(_ book: ShpindexLibraryBook, to local: LibraryBookItem, store: PersistenceActor) async throws -> String {
+        try checkSession()
+        let hash = try await ContentHasher.hash(fileAt: local.resolvedFileURL)
+        guard let expected = book.file?.validatedFingerprint, hash.sha256Hex == expected.contentSHA256,
+              hash.byteCount == expected.fileByteCount else { throw ShpindexLibraryError.checksumMismatch }
+        try await link(book, to: local, store: store, fileSHA256: hash.sha256Hex)
+        return hash.sha256Hex
+    }
+
+    func link(
+        _ book: ShpindexLibraryBook, to local: LibraryBookItem, store: PersistenceActor, fileSHA256: String? = nil
+    ) async throws {
         try checkSession()
         guard let account, let fingerprint = book.file?.validatedFingerprint,
               fingerprint.canonicalKey == local.fingerprintKey else { throw ShpindexLibraryError.invalidBook }
-        try await store.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: account.tokenKey)
+        try await store.linkShpindexLibraryBook(
+            book, fingerprint: fingerprint, accountKey: account.tokenKey, fileSHA256: fileSHA256
+        )
         try checkSession()
     }
 

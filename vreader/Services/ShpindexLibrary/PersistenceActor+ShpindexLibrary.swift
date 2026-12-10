@@ -3,7 +3,8 @@ import SwiftData
 
 extension PersistenceActor {
     func linkShpindexLibraryBook(
-        _ book: ShpindexLibraryBook, fingerprint: DocumentFingerprint, accountKey: String
+        _ book: ShpindexLibraryBook, fingerprint: DocumentFingerprint, accountKey: String,
+        fileSHA256: String? = nil
     ) throws {
         try Task.checkCancellation()
         let context = ModelContext(modelContainer)
@@ -22,14 +23,14 @@ extension PersistenceActor {
             // A sync delta may already have applied a newer removal or tombstone.
             guard !existing.purged else { throw ShpindexLibraryError.invalidBook }
             existing.fingerprintKey = key
-            existing.fileSha256 = fingerprint.contentSHA256
+            existing.fileSha256 = fileSHA256 ?? fingerprint.contentSHA256
             if book.rev >= existing.rev {
                 existing.rev = book.rev
                 existing.removed = false
             }
         } else {
             context.insert(ShpindexSyncedBook(
-                bookId: id, fingerprintKey: key, fileSha256: fingerprint.contentSHA256,
+                bookId: id, fingerprintKey: key, fileSha256: fileSHA256 ?? fingerprint.contentSHA256,
                 rev: book.rev, removed: false, purged: false
             ))
         }
