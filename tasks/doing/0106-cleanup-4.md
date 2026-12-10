@@ -1,7 +1,7 @@
 ---
 id: 0106
 title: Cleanup epic 4 — small UI and settings leftovers
-owner: unclaimed
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0105
 branch: task/0106-cleanup-4
 ---
