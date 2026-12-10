@@ -30,6 +30,10 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     /// pagination. Drives the Book Details sheet's Pages row (feature #61).
     let totalPageCount: Int?
 
+    /// The device holds a verified copy of a Shpindex book, so "Remove download" can drop the file
+    /// and the server can serve it again (task 0125). False for local-only books.
+    let canRemoveDownload: Bool
+
     init(
         fingerprintKey: String,
         title: String,
@@ -44,7 +48,8 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
         fileState: BookFileState = .local,
         tags: [String] = [],
         progressFraction: Double? = nil,
-        totalPageCount: Int? = nil
+        totalPageCount: Int? = nil,
+        canRemoveDownload: Bool = false
     ) {
         self.fingerprintKey = fingerprintKey
         self.title = title
@@ -60,6 +65,7 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
         self.tags = tags
         self.progressFraction = progressFraction
         self.totalPageCount = totalPageCount
+        self.canRemoveDownload = canRemoveDownload
     }
 
     // MARK: - Reading-progress state (feature #60 WI-8)

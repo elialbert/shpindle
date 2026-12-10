@@ -119,6 +119,17 @@ extension LibraryView {
             }
             .tint(.red)
             .accessibilityIdentifier("bookRowDelete_\(book.fingerprintKey)")
+
+            if book.canRemoveDownload {
+                // Not destructive: the row stays, so no UIKit row removal (task 0121).
+                Button {
+                    Task { await viewModel.removeDownload(fingerprintKey: book.fingerprintKey) }
+                } label: {
+                    Label("Remove download", systemImage: "icloud.and.arrow.down")
+                }
+                .tint(.orange)
+                .accessibilityIdentifier("bookRowRemoveDownload_\(book.fingerprintKey)")
+            }
         }
         .accessibilityIdentifier("bookRow_\(book.fingerprintKey)")
         .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
@@ -216,6 +227,15 @@ extension LibraryView {
         }
 
         Divider()
+
+        if book.canRemoveDownload {
+            Button {
+                Task { await viewModel.removeDownload(fingerprintKey: book.fingerprintKey) }
+            } label: {
+                Label("Remove download", systemImage: "icloud.and.arrow.down")
+            }
+            .accessibilityIdentifier("bookRemoveDownload_\(book.fingerprintKey)")
+        }
 
         Button(role: .destructive) {
             bookToDelete = book

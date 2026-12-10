@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import MediaPlayer
+import ObjectiveC
 import UIKit
 @testable import vreader
 
@@ -32,10 +33,51 @@ import UIKit
         #expect(ok)
     }
 
-    @Test func commandHandlerCallableOffMainQueue() async {
-                let status = await withCheckedContinuation { (k: CheckedContinuation<MPRemoteCommandHandlerStatus, Never>) in
-            DispatchQueue.global().async { k.resume(returning: SystemRemoteCommandRegistrar.dispatch { .success }) }
+    /// Calls the closure `commandHandler` returns (what MediaPlayer invokes) off the
+    /// main thread, and waits for the handler's effect on the MainActor.
+    /// Nonisolated, so the global-queue closure is not main-actor isolated.
+    /// `MPRemoteCommandEvent.init()` raises; the handler ignores the event, so an allocated one will do.
+    nonisolated private static func event() -> MPRemoteCommandEvent {
+        class_createInstance(MPRemoteCommandEvent.self, 0) as! MPRemoteCommandEvent
+    }
+
+    nonisolated private static func callOffMain(
+        _ closure: @escaping @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus
+    ) async -> MPRemoteCommandHandlerStatus {
+        await withCheckedContinuation { (k: CheckedContinuation<MPRemoteCommandHandlerStatus, Never>) in
+            DispatchQueue.global().async {
+                precondition(!Thread.isMainThread)
+                k.resume(returning: closure(Self.event()))
+            }
         }
+    }
+
+    @MainActor @Test func commandHandlerRunsTheHandlerOnMainWhenCalledOffMainQueue() async {
+        let ran = HandlerRan()
+        let closure = SystemRemoteCommandRegistrar.commandHandler {
+            #expect(Thread.isMainThread)
+            ran.fire()
+            return .success
+        }
+        let status = await Self.callOffMain(closure)
         #expect(status == .success)
+        await ran.wait()
+        #expect(ran.count == 1)
+    }
+}
+
+/// Main-actor flag the handler sets; `wait` suspends until it has run.
+@MainActor
+private final class HandlerRan {
+    private(set) var count = 0
+    private var waiter: CheckedContinuation<Void, Never>?
+    func fire() {
+        count += 1
+        waiter?.resume()
+        waiter = nil
+    }
+    func wait() async {
+        if count > 0 { return }
+        await withCheckedContinuation { waiter = $0 }
     }
 }

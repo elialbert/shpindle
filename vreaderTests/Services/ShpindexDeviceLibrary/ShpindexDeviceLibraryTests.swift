@@ -317,8 +317,6 @@ struct ShpindexDeviceLibraryTests {
         let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
         #expect(book.fileState == .remoteOnly)
         #expect(!book.isReadable)
-        #expect(try await fixture.store.fetchHighlights(forBookWithKey: a.key).map(\.note) == ["kept"])
-        #expect(try await fixture.store.loadPosition(bookFingerprintKey: a.key) != nil)
         // Still linked, so it can be pinned again and the annotations follow it.
         #expect(try await fixture.store.shpindexDeviceLibraryHoldings()[a.bookID] != nil)
         #expect(!fixture.server.requests.contains { $0.method == "DELETE" })
@@ -331,6 +329,213 @@ struct ShpindexDeviceLibraryTests {
         fixture.server.reports = []
         await fixture.library.reconcile()
         #expect(try fixture.report(for: a)?["outcome"] as? String == "observed")
+    }
+
+    // MARK: - Remove download (task 0125)
+
+    @Test func removeDownloadKeepsReadingDataAndPostsEvicted() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(250)
+        try await fixture.holdLinked(a)
+        let fingerprint = try #require(a.fingerprint)
+        let locator = try #require(Locator.validated(
+            bookFingerprint: fingerprint, charOffsetUTF16: 5, charRangeStartUTF16: 5, charRangeEndUTF16: 9
+        ))
+        _ = try await fixture.store.addHighlight(locator: locator, selectedText: "book", color: "yellow", note: "kept", toBookWithKey: a.key)
+        try await fixture.store.savePosition(bookFingerprintKey: a.key, locator: locator, deviceId: "phone")
+        _ = try await fixture.store.addBookmark(locator: locator, title: "mark", toBookWithKey: a.key)
+        // The server has acknowledged them, so the removal is allowed (§21.6 safety check).
+        try fixture.acknowledgeLocalChanges()
+        let before = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(before.canRemoveDownload)
+
+        let removed = await fixture.library.removeDownload(fingerprintKey: a.key)
+        await fixture.library.requestReconcile()?.value
+
+        #expect(removed)
+        #expect(!FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .remoteOnly)
+        #expect(!book.canRemoveDownload)
+        func expectReadingDataKept() async throws {
+            #expect(try await fixture.store.fetchHighlights(forBookWithKey: a.key).map(\.note) == ["kept"])
+            #expect(try await fixture.store.loadPosition(bookFingerprintKey: a.key) != nil)
+            #expect(try await fixture.store.fetchBookmarks(forBookWithKey: a.key).count == 1)
+        }
+        try await expectReadingDataKept()
+        #expect(try await fixture.store.shpindexDeviceLibraryHoldings()[a.bookID] != nil)
+        let item = try #require((fixture.server.intentPosts.first?["items"] as? [[String: Any]])?.first)
+        #expect(item["book_id"] as? String == a.bookID)
+        #expect(item["desired_state"] as? String == "evicted")
+        #expect(!fixture.server.requests.contains { $0.method == "DELETE" })
+
+        // Downloading it again (the server pins it) brings the file back; the reading data is untouched.
+        fixture.server.shelves = [a]
+        fixture.server.intents = [a.bookID: .init(state: "pinned", rev: 9)]
+        fixture.server.head = 9
+        await fixture.library.reconcile()
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        try await expectReadingDataKept()
+    }
+
+    @Test func removeDownloadKeepsTheFileWhenReadingDataIsUnsynced() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(260)
+        try await fixture.holdLinked(a)
+        let fingerprint = try #require(a.fingerprint)
+        let locator = try #require(Locator.validated(
+            bookFingerprint: fingerprint, charOffsetUTF16: 1, charRangeStartUTF16: 1, charRangeEndUTF16: 3
+        ))
+        _ = try await fixture.store.addHighlight(locator: locator, selectedText: "oo", color: "yellow", note: "kept", toBookWithKey: a.key)
+
+        let removed = await fixture.library.removeDownload(fingerprintKey: a.key)
+
+        #expect(!removed)
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .local)
+        #expect(fixture.server.intentPosts.isEmpty)
+        #expect(try await fixture.store.fetchHighlights(forBookWithKey: a.key).map(\.note) == ["kept"])
+    }
+
+    @Test func removeDownloadKeepsTheFileWhenAPinIsQueuedMeanwhile() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(261)
+        try await fixture.holdLinked(a)
+        // The user taps download while the removal awaits its state write.
+        var pinned = false
+        fixture.library.manualActionTrigger = { [library = fixture.library!] in
+            guard !pinned else { return }
+            pinned = true
+            library.recordManualPin(bookID: a.id)
+        }
+        // First action (the evicted intent) triggers the pin; the pin is queued before the file goes.
+        let removed = await fixture.library.removeDownload(fingerprintKey: a.key)
+
+        #expect(!removed)
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .local)
+    }
+
+    @Test func aManualIntentQueuedWhileAFlushPostIsInFlightWaitsForASync() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        fixture.coordinator.attachDeviceLibrary(fixture.library)
+        fixture.library.manualActionTrigger = nil
+        let a = Shelf(262)
+        let b = Shelf(263)
+        try await fixture.holdLinked(a)
+        try await fixture.holdLinked(b)
+        fixture.library.recordManualPin(bookID: a.id)
+        await fixture.coordinator.requestSync(manual: true, reconcileLibrary: true)?.value
+        while fixture.library.isRunning { await Task.yield() }
+        fixture.syncResult = .failure(URLError(.notConnectedToInternet))
+        var queued = false
+        fixture.server.beforeDesired = { [library = fixture.library!] _ in
+            if !queued {
+                queued = true
+                library.recordManualPin(bookID: b.id)
+            }
+            return nil
+        }
+        fixture.library.recordManualPin(bookID: a.id)
+        await fixture.library.reconcile()
+
+        let sentB = fixture.server.intentPosts.contains {
+            (($0["items"] as? [[String: Any]]) ?? []).contains { $0["book_id"] as? String == b.bookID }
+        }
+        #expect(!sentB)
+    }
+
+    @Test func removeDownloadRefusesAnOpenBookAndALocalOnlyBook() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let open = Shelf(251)
+        let local = Shelf(252)
+        try await fixture.holdLinked(open)
+        try await fixture.holdLocalOnlyCopy(local)
+        fixture.openBooks = [open.key]
+
+        #expect(await fixture.library.removeDownload(fingerprintKey: open.key) == false)
+        #expect(await fixture.library.removeDownload(fingerprintKey: local.key) == false)
+
+        #expect(FileManager.default.fileExists(atPath: open.sandboxURL.path))
+        #expect(FileManager.default.fileExists(atPath: local.sandboxURL.path))
+        let items = try await fixture.store.fetchAllLibraryBooks()
+        #expect(items.first { $0.fingerprintKey == local.key }?.canRemoveDownload == false)
+        #expect(fixture.savedState().manualIntents.isEmpty)
+    }
+
+    @Test func removeDownloadKeepsTheFileWhenTheIntentCannotBeSaved() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(255)
+        try await fixture.holdLinked(a)
+        // A file where the state directory should be: the state store cannot open.
+        try FileManager.default.createDirectory(at: fixture.directory, withIntermediateDirectories: true)
+        try Data().write(to: fixture.directory.appending(path: "state"))
+
+        #expect(await fixture.library.removeDownload(fingerprintKey: a.key) == false)
+
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .local)
+        #expect(fixture.server.intentPosts.isEmpty)
+    }
+
+    @Test func deleteStillRemovesTheBookAndItsReadingData() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(253)
+        try await fixture.holdLinked(a)
+        let fingerprint = try #require(a.fingerprint)
+        let locator = try #require(Locator.validated(
+            bookFingerprint: fingerprint, charOffsetUTF16: 5, charRangeStartUTF16: 5, charRangeEndUTF16: 9
+        ))
+        _ = try await fixture.store.addHighlight(locator: locator, selectedText: "book", color: "yellow", note: nil, toBookWithKey: a.key)
+
+        try await fixture.store.deleteBook(fingerprintKey: a.key)
+
+        #expect(try await fixture.store.fetchAllLibraryBooks().isEmpty)
+        #expect(try await fixture.store.fetchHighlights(forBookWithKey: a.key).isEmpty)
+    }
+
+    // MARK: - Manual intents wait for sync (task 0125)
+
+    @Test func aManualIntentQueuedDuringAPassIsNotSentBeforeASyncSucceeds() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        fixture.coordinator.attachDeviceLibrary(fixture.library)
+        fixture.library.manualActionTrigger = nil   // route through the ordinary sync, as in the app
+        let a = Shelf(254)
+        try await fixture.holdLinked(a)
+        fixture.syncResult = .failure(URLError(.notConnectedToInternet))
+        var queued = false
+        fixture.server.beforeDesired = { [library = fixture.library!] _ in
+            if !queued {
+                queued = true
+                library.recordManualPin(bookID: a.id)   // the pass is active; its ordinary sync fails
+            }
+            return nil
+        }
+
+        await fixture.library.reconcile()
+
+        #expect(queued)
+        #expect(fixture.server.intentPosts.isEmpty)
+        #expect(fixture.savedState().manualIntents.count == 1)
+
+        // Once a sync succeeds, the next pass sends it.
+        fixture.server.beforeDesired = nil
+        fixture.syncResult = .success(())
+        await fixture.coordinator.requestSync(manual: true, reconcileLibrary: true)?.value
+        while fixture.library.isRunning { await Task.yield() }
+        #expect(fixture.server.intentPosts.count == 1)
+        #expect(fixture.savedState().manualIntents.isEmpty)
     }
 
     @Test func evictingAnOpenBookIsDeferred() async throws {

@@ -530,6 +530,12 @@ final class ShpindexDeviceLibraryPass {
         if state.manualIntents.count != before || droppedStale { try save() }
         var sentAny = false
         while !state.manualIntents.isEmpty {
+            // §21.6 step 1: a manual action made during this pass waits for the sync it triggered.
+            // Checked before every batch: one may be queued while a POST is in flight.
+            guard !library.manualIntentsAwaitSync else {
+                logger.notice("Device library: manual intents wait for the next successful sync")
+                break
+            }
             var bound = false
             for index in state.manualIntents.indices where state.manualIntents[index].context == nil {
                 state.manualIntents[index].context = current
