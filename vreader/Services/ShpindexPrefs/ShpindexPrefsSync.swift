@@ -1,0 +1,348 @@
+// Purpose: Task 0111 — client side of Shpindex preference sync (spec §23.8).
+// Watches the catalog's UserDefaults keys for local edits, sends them with
+// `PATCH /v1/prefs` before each feed pull, takes `pref` rows from the feed, runs
+// the first-use `GET /v1/prefs`, and applies pulled values only at the next book
+// open or app foreground.
+//
+// Key decisions:
+// - One engine per sync coordinator, state partitioned per account (§16.9) and
+//   persisted as JSON in the coordinator's defaults.
+// - Local edits are found by diffing the catalog's values against the last seen
+//   snapshot on every UserDefaults change: every writer (stores, @AppStorage,
+//   the library) is covered without touching them.
+// - Network errors here never fail the ink/annotation sync; only 401 and
+//   Retry-After are passed up so the coordinator handles them as usual.
+// - The "Sync settings" toggle (`enabledKey`, local, default on) stops
+//   recording, sending and applying; turning it back on reruns first use.
+//
+// @coordinates-with: ShpindexPrefCatalog.swift, ShpindexPrefsState.swift,
+//   ShpindexPrefsWire.swift, ShpindexInkSyncClient.swift, ShpindexSyncCoordinator.swift
+
+import Foundation
+import OSLog
+
+/// Authenticated access to the account's server, built by the sync client.
+struct ShpindexPrefsHTTP: Sendable {
+    let baseURL: URL
+    let token: String
+    let transport: any ShpindexHTTPTransport
+
+    func send(_ method: String, _ path: String, body: Data? = nil) async throws -> ShpindexHTTPResponse {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw ShpindexSyncError.invalidURL(baseURL.absoluteString)
+        }
+        let base = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = base + path
+        guard let url = components.url else { throw ShpindexSyncError.invalidURL(path) }
+        var headers = ["Authorization": "Bearer \(token)", "Accept": "application/json"]
+        if body != nil { headers["Content-Type"] = "application/json" }
+        return try await transport.send(ShpindexHTTPRequest(method: method, url: url, headers: headers, body: body))
+    }
+}
+
+@MainActor
+final class ShpindexPrefsSync {
+    /// Local per-device switch, shown as Settings › Sync settings. Absent means on.
+    static let enabledKey = "shpindex.syncSettings"
+    static let stateKeyPrefix = "shpindex.prefs."
+    /// Posted after staged values were written to UserDefaults.
+    static let didApplyNotification = Notification.Name("ShpindexPrefsDidApply")
+
+    enum ApplyReason: String, Sendable {
+        case foreground
+        case bookOpen
+    }
+
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPrefs")
+
+    private let prefsDefaults: UserDefaults
+    private let stateDefaults: UserDefaults
+    private let deviceType: ShpindexPrefDeviceType
+    private let descriptors: [ShpindexPrefDescriptor]
+    private let isBookOpen: @MainActor () -> Bool
+    private var observer: (any NSObjectProtocol)?
+    private var lastSeen: [String: ShpindexJSONValue] = [:]
+    private var isApplying = false
+    private var wasEnabled = true
+    private var supportedServers: [URL: Bool] = [:]
+    /// Called after a local edit is recorded; the coordinator debounces a sync.
+    var onLocalChange: (@MainActor () -> Void)?
+
+    private(set) var accountKey: String?
+    private(set) var state = ShpindexPrefsState()
+
+    var isEnabled: Bool { prefsDefaults.object(forKey: Self.enabledKey) as? Bool ?? true }
+
+    init(
+        prefsDefaults: UserDefaults = .standard,
+        stateDefaults: UserDefaults = .standard,
+        deviceType: ShpindexPrefDeviceType,
+        descriptors: [ShpindexPrefDescriptor] = ShpindexPrefCatalog.all,
+        isBookOpen: @escaping @MainActor () -> Bool = { ReaderOpenBooks.isAnyOpen },
+        observeDefaults: Bool = true
+    ) {
+        self.prefsDefaults = prefsDefaults
+        self.stateDefaults = stateDefaults
+        self.deviceType = deviceType
+        self.descriptors = descriptors.filter { !ShpindexPrefCatalog.isNeverSynced($0.key) }
+        self.isBookOpen = isBookOpen
+        lastSeen = snapshot()
+        wasEnabled = isEnabled
+        if observeDefaults {
+            observer = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.localDefaultsDidChange() }
+            }
+        }
+    }
+
+    // MARK: - Account
+
+    /// The signed-in account, or nil when signed out. Loads that account's state.
+    func setAccount(_ key: String?) {
+        guard key != accountKey else { return }
+        accountKey = key
+        state = key.flatMap(loadState) ?? ShpindexPrefsState()
+        lastSeen = snapshot()
+    }
+
+    /// A real sign-in (§23.8 rule 8): read the server's preferences again.
+    func accountDidSignIn(_ key: String) {
+        setAccount(key)
+        state.initialLoadDone = false
+        saveState()
+    }
+
+    // MARK: - Local edits
+
+    /// Diffs the catalog keys against the last snapshot and records each change.
+    func localDefaultsDidChange() {
+        let enabled = isEnabled
+        if enabled != wasEnabled {
+            // Set first: saving state below posts another change notification.
+            wasEnabled = enabled
+            if enabled, accountKey != nil {
+                // Turning sync back on is a fresh first use: the server's values win.
+                state.initialLoadDone = false
+                saveState()
+            }
+        }
+        guard !isApplying else { return }
+        let current = snapshot()
+        guard current != lastSeen else { return }
+        let previous = lastSeen
+        lastSeen = current
+        guard enabled, accountKey != nil else { return }
+        var recorded = 0
+        for descriptor in descriptors {
+            guard let value = current[descriptor.key], value != previous[descriptor.key] else { continue }
+            state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
+                              value: value)
+            recorded += 1
+        }
+        guard recorded > 0 else { return }
+        saveState()
+        Self.logger.notice("Prefs: \(recorded, privacy: .public) local change(s) pending")
+        onLocalChange?()
+    }
+
+    private func snapshot() -> [String: ShpindexJSONValue] {
+        Dictionary(uniqueKeysWithValues: descriptors.map { ($0.key, $0.read(prefsDefaults)) })
+    }
+
+    // MARK: - Sync hooks (called by ShpindexInkSyncClient)
+
+    /// Before the feed pull (§23.8 rule 4): first-use read, then send pending edits.
+    func syncBeforePull(_ http: ShpindexPrefsHTTP) async throws {
+        guard isEnabled, accountKey != nil else { return }
+        do {
+            guard try await serverSupportsPrefs(http) else {
+                Self.logger.notice("Prefs: server does not advertise prefs; \(self.state.pendingChanges().count, privacy: .public) kept pending")
+                return
+            }
+            if !state.initialLoadDone { try await initialLoad(http) }
+            try await pushPending(http)
+        } catch let error as ShpindexSyncError {
+            if case .retryAfter = error { throw error }
+            if error == .unauthorized { throw error }
+            Self.logger.error("Prefs sync failed: \(String(describing: error), privacy: .public)")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.logger.error("Prefs sync failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// `pref` rows from one feed page (§23.7).
+    func receiveFeed(_ rows: [ShpindexPulledPref], epoch: String) {
+        guard isEnabled, accountKey != nil else { return }
+        let applied = rows.reduce(0) { count, row in count + (state.applyPulled(row) ? 1 : 0) }
+        if state.epoch != epoch || applied > 0 {
+            state.epoch = epoch
+            saveState()
+        }
+        if applied > 0 { Self.logger.notice("Prefs pull: \(applied, privacy: .public) staged") }
+    }
+
+    /// The full feed snapshot of a §9 resync. After an epoch change local entries
+    /// are kept and resent; otherwise the snapshot replaces synced entries.
+    func receiveSnapshot(_ rows: [ShpindexPulledPref], epoch: String, epochChanged: Bool) {
+        guard isEnabled, accountKey != nil else { return }
+        if epochChanged {
+            state.rebaseAfterEpochChange(with: rows, epoch: epoch)
+        } else {
+            state.replaceAll(with: rows, epoch: epoch)
+        }
+        saveState()
+        Self.logger.notice("Prefs resync: \(rows.count, privacy: .public) rows, epoch changed \(epochChanged, privacy: .public)")
+    }
+
+    // MARK: - Apply (§23.8 rule 2)
+
+    var hasStagedChanges: Bool { !state.staged.isEmpty }
+
+    /// Writes staged values into UserDefaults. Never while a book is open: at
+    /// foreground with a book on screen the values wait for the next open.
+    @discardableResult
+    func applyStaged(reason: ApplyReason) -> Bool {
+        guard isEnabled, accountKey != nil, !state.staged.isEmpty else { return false }
+        if reason == .foreground, isBookOpen() {
+            Self.logger.notice("Prefs apply deferred: a book is open")
+            return false
+        }
+        isApplying = true
+        defer { isApplying = false }
+        var written: [String] = []
+        for key in state.staged.sorted() {
+            guard let descriptor = descriptors.first(where: { $0.key == key }) else { continue }
+            let target: ShpindexJSONValue
+            switch state.resolve(descriptor, deviceType: deviceType) {
+            case .value(let value): target = value
+            case .defaultValue: target = descriptor.defaultValue
+            case .unset: continue
+            }
+            guard descriptor.read(prefsDefaults) != target else { continue }
+            descriptor.write(target, prefsDefaults)
+            written.append(key)
+        }
+        state.staged.removeAll()
+        saveState()
+        lastSeen = snapshot()
+        Self.logger.notice("Prefs apply (\(reason.rawValue, privacy: .public)): \(written.joined(separator: ","), privacy: .public)")
+        if !written.isEmpty { NotificationCenter.default.post(name: Self.didApplyNotification, object: written) }
+        return !written.isEmpty
+    }
+
+    // MARK: - HTTP
+
+    private func serverSupportsPrefs(_ http: ShpindexPrefsHTTP) async throws -> Bool {
+        if let known = supportedServers[http.baseURL] { return known }
+        let response = try await http.send("GET", "/v1/server")
+        try Self.checkCommon(response)
+        guard (200..<300).contains(response.statusCode) else { return false }
+        let info = try? JSONDecoder().decode(ShpindexServerFeatures.self, from: response.body)
+        let supported = info?.features?.contains("prefs") ?? false
+        supportedServers[http.baseURL] = supported
+        return supported
+    }
+
+    /// §23.8 rule 8: adopt the server's entries (staged), then queue every local
+    /// value changed from its default that the server lacks, with base_rev 0.
+    private func initialLoad(_ http: ShpindexPrefsHTTP) async throws {
+        let rows = try await fetchAll(http)
+        state.replaceAll(with: rows.items, epoch: rows.epoch)
+        var seeded = 0
+        for descriptor in descriptors {
+            let local = descriptor.read(prefsDefaults)
+            guard local != descriptor.defaultValue,
+                  !state.hasUsableValue(descriptor, deviceType: deviceType) else { continue }
+            state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
+                              value: local)
+            seeded += 1
+        }
+        state.initialLoadDone = true
+        saveState()
+        Self.logger.notice("Prefs first use: \(rows.items.count, privacy: .public) from server, \(seeded, privacy: .public) local to upload")
+    }
+
+    private func fetchAll(_ http: ShpindexPrefsHTTP) async throws -> (items: [ShpindexPulledPref], epoch: String?) {
+        let response = try await http.send("GET", "/v1/prefs")
+        try Self.checkCommon(response)
+        guard (200..<300).contains(response.statusCode) else {
+            throw response.failure(message: "prefs read failed")
+        }
+        do {
+            let decoded = try JSONDecoder().decode(ShpindexPrefsGetResponse.self, from: response.body)
+            return (decoded.prefs.items, decoded.epoch)
+        } catch {
+            throw ShpindexSyncError.decodingError(error.localizedDescription)
+        }
+    }
+
+    /// Sends pending entries until none are left or a round makes no progress.
+    private func pushPending(_ http: ShpindexPrefsHTTP) async throws {
+        var recoveredEpoch = false
+        for _ in 0..<4 {
+            let sent = state.pendingChanges()
+            guard !sent.isEmpty else { return }
+            let body = try JSONEncoder().encode(ShpindexPrefsPatchRequest(epoch: state.epoch, changes: sent))
+            let response = try await http.send("PATCH", "/v1/prefs", body: body)
+            try Self.checkCommon(response)
+            let problem = try? JSONDecoder().decode(ShpindexPrefsProblem.self, from: response.body)
+            switch response.statusCode {
+            case 200..<300:
+                guard let decoded = try? JSONDecoder().decode(ShpindexPrefsPatchResponse.self, from: response.body) else {
+                    throw ShpindexSyncError.decodingError("prefs patch response")
+                }
+                state.applyPatchSuccess(sent: sent, results: decoded.prefs)
+                Self.logger.notice("Prefs push: sent \(sent.count, privacy: .public), applied")
+            case 409:
+                let rows = problem?.entity?.prefs?.items ?? []
+                state.adoptConflicts(rows, sent: sent)
+                Self.logger.notice("Prefs push: sent \(sent.count, privacy: .public), conflict \(rows.count, privacy: .public) adopted")
+                if rows.isEmpty {
+                    // Nothing to adopt: drop the named changes so the rest can go.
+                    state.dropPending(problem?.changeIndices.compactMap { sent.indices.contains($0) ? sent[$0].id : nil } ?? [])
+                }
+            case 410:
+                guard !recoveredEpoch else { return }
+                recoveredEpoch = true
+                let rows = try await fetchAll(http)
+                state.rebaseAfterEpochChange(with: rows.items, epoch: rows.epoch)
+                Self.logger.notice("Prefs push: 410, rebased on epoch change")
+            case 422:
+                let named = problem?.changeIndices.compactMap { sent.indices.contains($0) ? sent[$0].id : nil } ?? []
+                state.dropPending(named.isEmpty ? sent.map(\.id) : named)
+                Self.logger.error("Prefs push: 422 \(problem?.errorCode ?? "validation_failed", privacy: .public), dropped \(named.isEmpty ? sent.count : named.count, privacy: .public) (kept locally)")
+            default:
+                saveState()
+                throw response.failure(message: "prefs patch HTTP \(response.statusCode)")
+            }
+            saveState()
+        }
+    }
+
+    private static func checkCommon(_ response: ShpindexHTTPResponse) throws {
+        if response.statusCode == 401 { throw ShpindexSyncError.unauthorized }
+        if response.statusCode == 429 || response.statusCode == 503 {
+            throw response.failure(message: "prefs HTTP \(response.statusCode)")
+        }
+    }
+
+    // MARK: - Persistence
+
+    private func loadState(_ key: String) -> ShpindexPrefsState? {
+        guard let data = stateDefaults.data(forKey: Self.stateKeyPrefix + key), data.count < 1_000_000 else { return nil }
+        return try? JSONDecoder().decode(ShpindexPrefsState.self, from: data)
+    }
+
+    private func saveState() {
+        guard let accountKey, let data = try? JSONEncoder().encode(state) else { return }
+        stateDefaults.set(data, forKey: Self.stateKeyPrefix + accountKey)
+    }
+}
+
+private struct ShpindexServerFeatures: Decodable {
+    let features: [String]?
+}
