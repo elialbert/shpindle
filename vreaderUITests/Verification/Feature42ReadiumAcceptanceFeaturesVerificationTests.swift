@@ -12,10 +12,9 @@
 // Documented-partial criterion (recorded as partial, NOT forced into a brittle
 // pass):
 //   • Highlight CREATE — under Readium, a highlight is created from a finalized
-//     WKWebView text selection (`.readerHighlightRequested`); there is NO
-//     `vreader-debug://highlight?start=&end=` observer on the Readium host (it
-//     targets the legacy EPUB/TXT/MD containers only), and XCUITest cannot
-//     synthesize a WKWebView text-selection drag on iOS 26. The create→persist→
+//     WKWebView text selection (`.readerHighlightRequested`); the
+//     `vreader-debug://highlight` command and its observer were removed, and
+//     XCUITest cannot synthesize a WKWebView text-selection drag on iOS 26. The create→persist→
 //     decoration pipeline (incl. RESTORE) is unit-covered by
 //     `ReadiumSelectionHighlightBuilderTests` + `ReadiumDecorationHighlight
 //     AdapterTests`. This suite only asserts CU-free that the snapshot
@@ -179,8 +178,8 @@ final class Feature42ReadiumAcceptanceFeaturesVerificationTests: XCTestCase {
     /// Audit M4 fix: this is HONESTLY a snapshot-wiring check, NOT an end-to-end
     /// restore proof. Under the Readium engine a highlight is CREATED from a
     /// finalized WKWebView text selection (`.readerHighlightRequested`) — there
-    /// is no `vreader-debug://highlight?start=&end=` observer on the Readium
-    /// host (it targets the legacy EPUB/TXT/MD containers), and XCUITest cannot
+    /// is no debug-bridge highlight command (the `vreader-debug://highlight`
+    /// observer was removed), and XCUITest cannot
     /// synthesize a WKWebView selection drag on iOS 26 — so neither CREATE nor a
     /// seeded persisted EPUB highlight is reachable CU-free here. The
     /// create→persist→decoration→restore pipeline is unit-covered
