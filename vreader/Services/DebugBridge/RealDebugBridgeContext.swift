@@ -293,7 +293,7 @@ final class RealDebugBridgeContext: DebugBridgeContext {
         case .light: target = .paper
         case .paper: target = .paper
         case .sepia: target = .sepia
-        case .oled:  target = .oled
+        case .oled:  target = .dark  // Task 0096: alias; palette follows the device
         case .photo: target = .photo
         }
         if store.theme != target {

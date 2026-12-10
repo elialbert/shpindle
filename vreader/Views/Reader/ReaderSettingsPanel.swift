@@ -221,8 +221,8 @@ struct ReaderSettingsPanel: View {
 
     // MARK: - Theme
 
-    /// The themes the picker offers — Feature #60 WI-11: all 5
-    /// `ReaderThemeV2` cases (Paper / Sepia / Dark / OLED / Photo), in
+    /// The themes the picker offers — Feature #60 WI-11: all
+    /// `ReaderThemeV2` cases (Paper / Sepia / Dark / Photo), in
     /// the design bundle's `THEMES` declaration order. Exposed
     /// `static` for the WI-11 composition-contract test.
     static var themePickerThemes: [ReaderThemeV2] { ReaderThemeV2.allCases }
@@ -234,7 +234,6 @@ struct ReaderSettingsPanel: View {
         case .paper: return "Paper"
         case .sepia: return "Sepia"
         case .dark:  return "Dark"
-        case .oled:  return "OLED"
         case .photo: return "Photo"
         }
     }

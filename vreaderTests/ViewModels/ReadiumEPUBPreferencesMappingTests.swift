@@ -49,7 +49,6 @@ struct ReadiumEPUBPreferencesMappingTests {
     func nightTextFollowsScreenBrightness(_ brightness: Double, _ gray: Int) {
         let expected = Color(rawValue: gray * 0x010101)
         #expect(prefs(theme: .dark, screenBrightness: brightness).textColor == expected)
-        #expect(prefs(theme: .oled, screenBrightness: brightness).textColor == expected)
     }
 
     @Test(arguments: [
@@ -65,7 +64,7 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(adjusted == automatic)
     }
 
-    @Test(arguments: [ReaderThemeV2.dark, .oled])
+    @Test(arguments: [ReaderThemeV2.dark])
     func darkestManualValueStillReachesGray40(_ theme: ReaderThemeV2) {
         let expected = Color(rawValue: 40 * 0x010101)
         #expect(prefs(theme: theme, screenBrightness: 0, textBrightnessOffset: -1).textColor == expected)
@@ -108,7 +107,6 @@ struct ReadiumEPUBPreferencesMappingTests {
         (ReaderThemeV2.paper, "light"),
         (ReaderThemeV2.sepia, "sepia"),
         (ReaderThemeV2.dark,  "dark"),
-        (ReaderThemeV2.oled,  "dark"),
         (ReaderThemeV2.photo, "dark"),
     ])
     func theme_mapsToReadiumBase(_ vTheme: ReaderThemeV2, _ expectedRaw: String) {
@@ -153,7 +151,7 @@ struct ReadiumEPUBPreferencesMappingTests {
     }
 
     @Test(arguments: [
-        ReaderThemeV2.paper, .sepia, .dark, .oled, .photo,
+        ReaderThemeV2.paper, .sepia, .dark, .photo,
     ])
     func theme_setsExplicitBackgroundAndTextColor(_ vTheme: ReaderThemeV2) {
         let p = prefs(theme: vTheme)
@@ -171,9 +169,9 @@ struct ReadiumEPUBPreferencesMappingTests {
     /// OLED pure-black is the case Readium's `.dark` (#000000) happens to match,
     /// but paper's warm tint and photo's overlay do NOT — assert the explicit
     /// color is the vreader shade, not the Readium base default.
-    @Test func theme_oledBackgroundIsPureBlack() {
-        let p = prefs(theme: .oled)
-        #expect(p.backgroundColor == Color(uiColor: ReaderThemeV2.oled.backgroundColor))
+    @Test func theme_darkBackgroundMatchesResolvedPalette() {
+        let p = prefs(theme: .dark)
+        #expect(p.backgroundColor == Color(uiColor: ReaderThemeV2.dark.backgroundColor))
     }
 
     @Test func theme_paperBackgroundIsWarmTint_notReadiumWhite() {

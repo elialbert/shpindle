@@ -77,7 +77,7 @@ All commands are scheme `vreader-debug://`. Host names the command. Trailing `/`
 - `token`, `dest`, `bridge`: `[A-Za-z0-9._-]{1,64}` and not dot-only.
 - `fixture`: a name in `DebugFixtureCatalog`. For EPUB use `multi-chapter-epub`; for PDF, `multi-page-pdf`.
 - `position`: PDF takes a 1-based page. EPUB is rejected with `bridge.seekUnsupportedForFormat`.
-- `mode`: `dark`, `light` (alias for `paper`), `paper`, `sepia`, `oled` or `photo`.
+- `mode`: `dark`, `light` (alias for `paper`), `paper`, `sepia`, `oled` (alias for `dark`; the palette follows the device) or `photo`. Launch with `VREADER_FORCE_PALETTE=oled|lcd` (DEBUG) to force the Dark palette.
 - `fontSize`: integer.
 - `js`: standard base64 of UTF-8 source.
 - `index`, `highlight`: non-negative integer.

@@ -13,6 +13,10 @@
       {
         "key" : "VREADER_FAST_PLAN",
         "value" : "1"
+      },
+      {
+        "key" : "VREADER_FORCE_PALETTE",
+        "value" : "lcd"
       }
     ],
     "targetForVariableExpansion" : {

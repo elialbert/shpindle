@@ -35,11 +35,6 @@ struct StatusBarTintingTests {
         #expect(ReaderThemeV2.dark.preferredColorScheme == .dark)
     }
 
-    @Test("OLED theme resolves to the dark color scheme")
-    func oledResolvesToDark() {
-        #expect(ReaderThemeV2.oled.preferredColorScheme == .dark)
-    }
-
     @Test("Photo theme resolves to the dark color scheme")
     func photoResolvesToDark() {
         #expect(ReaderThemeV2.photo.preferredColorScheme == .dark)
@@ -60,12 +55,12 @@ struct StatusBarTintingTests {
         }
     }
 
-    @Test("Exactly three themes resolve to dark")
-    func threeThemesAreDark() {
+    @Test("Exactly two themes resolve to dark")
+    func twoThemesAreDark() {
         let darkCount = ReaderThemeV2.allCases.filter {
             $0.preferredColorScheme == .dark
         }.count
-        #expect(darkCount == 3)
+        #expect(darkCount == 2)
     }
 
     @Test("Exactly two themes resolve to light")

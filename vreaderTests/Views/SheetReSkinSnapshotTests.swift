@@ -88,7 +88,7 @@ struct SheetReSkinSnapshotTests {
     @Test("Sheet chrome surface is dark for dark-family themes")
     func sheetSurfaceDarkForDarkThemes() {
         // Design `Sheet`: `t.isDark ? '#222020' : '#fcf8f0'`.
-        for theme in [ReaderThemeV2.dark, .oled, .photo] {
+        for theme in [ReaderThemeV2.dark, .photo] {
             assertColor(theme.sheetSurfaceColor, rgb: (0x22, 0x20, 0x20))
         }
     }
@@ -120,7 +120,7 @@ struct SheetReSkinSnapshotTests {
 
     @Test("Sheet card surface is faint white-over-dark for dark-family themes")
     func sheetCardSurfaceDarkForDarkThemes() {
-        for theme in [ReaderThemeV2.dark, .oled, .photo] {
+        for theme in [ReaderThemeV2.dark, .photo] {
             assertColor(theme.sheetCardSurfaceColor, rgb: (0xff, 0xff, 0xff))
             var a: CGFloat = 0
             theme.sheetCardSurfaceColor.getRed(nil, green: nil, blue: nil, alpha: &a)

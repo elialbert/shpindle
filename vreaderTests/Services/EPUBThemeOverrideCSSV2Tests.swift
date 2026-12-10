@@ -85,15 +85,14 @@ struct EPUBThemeOverrideCSSV2Tests {
                 "Dark sub on a:visited")
     }
 
-    @Test func oledThemeMapsTokensToTheirSelectors() {
-        let css = normalize(ReaderThemeV2.oled.epubOverrideCSS(fontSize: 18))
-        #expect(css.contains("html { background-color: rgb(0,0,0)"),
-                "OLED outer bg on html — true black")
-        #expect(css.contains("body { background-color: rgb(5,5,5)"),
-                "OLED paper on body")
-        #expect(css.contains("color: rgb(208,208,208)"), "OLED ink")
-        #expect(css.contains("a:link { color: rgb(214,136,90)"),
-                "OLED accent on a:link (shared with dark)")
+    /// Task 0096: Dark's CSS follows whichever palette the device resolves to.
+    @Test func darkCSSUsesResolvedPaletteBackground() {
+        let css = normalize(ReaderThemeV2.dark.epubOverrideCSS(fontSize: 18))
+        let bg = ReaderThemeV2.dark.backgroundColor
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        bg.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let expected = "rgb(\(Int((r * 255).rounded())),\(Int((g * 255).rounded())),\(Int((b * 255).rounded()))"
+        #expect(css.contains("html { background-color: \(expected)"))
     }
 
     @Test func photoThemeMapsTokensToTheirSelectors() {
@@ -130,7 +129,7 @@ struct EPUBThemeOverrideCSSV2Tests {
 
     @Test func nonPhotoThemesIgnoreBackgroundImageURL() {
         let imgURL = URL(fileURLWithPath: "/tmp/should-be-ignored.jpg")
-        for theme in [ReaderThemeV2.paper, .sepia, .dark, .oled] {
+        for theme in [ReaderThemeV2.paper, .sepia, .dark] {
             let css = theme.epubOverrideCSS(
                 fontSize: 18, backgroundImageURL: imgURL
             )

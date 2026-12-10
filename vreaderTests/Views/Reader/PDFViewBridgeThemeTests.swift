@@ -54,13 +54,12 @@ struct PDFViewBridgeThemeTests {
     }
 
     @Test
-    func applyThemeBackground_oled_setsOLEDBackgroundColor() {
-        // OLED is one of the two themes WI-11 makes user-selectable —
-        // confirm the gutter honours it (pure black surround).
+    func applyThemeBackground_dark_followsResolvedDarkPalette() {
+        // Task 0096: Dark's gutter follows the device palette (true black on OLED).
         let pdfView = PDFView()
         pdfView.backgroundColor = .white
-        PDFViewBridge.applyThemeBackground(to: pdfView, theme: .oled)
-        #expect(pdfView.backgroundColor == ReaderThemeV2.oled.backgroundColor)
+        PDFViewBridge.applyThemeBackground(to: pdfView, theme: .dark)
+        #expect(pdfView.backgroundColor == ReaderThemeV2.dark.backgroundColor)
     }
 
     @Test
@@ -129,12 +128,12 @@ struct PDFViewBridgeThemeTests {
         #expect(pdfView.backgroundColor == ReaderThemeV2.dark.backgroundColor)
         #expect(lastApplied == .dark)
 
-        // Switch to OLED — a WI-11-unblocked theme — reapplies.
+        // Switch to Photo — reapplies.
         lastApplied = PDFViewBridge.applyThemeIfChanged(
-            pdfView: pdfView, theme: .oled, lastAppliedTheme: lastApplied
+            pdfView: pdfView, theme: .photo, lastAppliedTheme: lastApplied
         )
-        #expect(pdfView.backgroundColor == ReaderThemeV2.oled.backgroundColor)
-        #expect(lastApplied == .oled)
+        #expect(pdfView.backgroundColor == ReaderThemeV2.photo.backgroundColor)
+        #expect(lastApplied == .photo)
 
         // Switch back to Paper: reapplies (no sticky state across the cycle).
         lastApplied = PDFViewBridge.applyThemeIfChanged(
