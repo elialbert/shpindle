@@ -217,6 +217,46 @@ struct ReadingSpeedStoreTests {
         #expect(g > 1_000 && g < 2_000)
     }
 
+    private func global(_ store: ReadingSpeedStore) throws -> Double {
+        try #require(store.seed(forBook: "never-read")).charsPerMinute
+    }
+
+    /// Task 0114: a session blends into the global default once, however many
+    /// pages it counts, so one long session cannot swamp it.
+    @Test func oneSessionBlendsIntoTheGlobalOnce() throws {
+        let store = Self.makeStore()
+        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
+        let session = store.beginSession()
+        for _ in 0..<50 {
+            store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 40), forBook: "b", session: session)
+        }
+        #expect(abs(try global(store) - 1_100) < 0.001)  // 0.9 × 1 000 + 0.1 × 2 000
+        #expect(store.seed(forBook: "b")?.charsPerMinute == 2_000)  // the book keeps its own
+    }
+
+    /// Within a session the book's latest speed is what blends in.
+    @Test func sessionBlendsTheLatestBookSpeed() throws {
+        let store = Self.makeStore()
+        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
+        let session = store.beginSession()
+        store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 21), forBook: "b", session: session)
+        store.save(StoredReadingSpeed(charsPerMinute: 3_000, samples: 22), forBook: "b", session: session)
+        #expect(abs(try global(store) - 1_200) < 0.001)
+    }
+
+    /// Each session counts once: two sessions blend twice.
+    @Test func eachSessionBlendsOnce() throws {
+        let store = Self.makeStore()
+        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
+        for _ in 0..<2 {
+            let session = store.beginSession()
+            for _ in 0..<10 {
+                store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 30), forBook: "b", session: session)
+            }
+        }
+        #expect(abs(try global(store) - 1_190) < 0.001)  // 1 100, then 0.9 × 1 100 + 200
+    }
+
     @Test func corruptOrImplausibleValuesAreDropped() {
         let suite = "ReadingSpeedStoreTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -404,6 +444,34 @@ struct ReadingSpeedTrackerTests {
         tracker.setBookPositions(100)
         tracker.setEnabled(true)
         #expect(tracker.relocated(progress: 0, now: t0)?.isEstimating == false)
+    }
+
+    /// Task 0114: a long session in one book (fast reader, slow global)
+    /// moves the global default by one blend step, not toward the book.
+    @Test func longSessionMovesTheGlobalDefaultOnce() throws {
+        let defaults = UserDefaults(suiteName: "RST-\(UUID().uuidString)")!
+        let store = ReadingSpeedStore(defaults: defaults)
+        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "other")
+        func session(_ key: String) throws -> Double {
+            let tracker = ReadingSpeedTracker()
+            tracker.configure(bookKey: key, store: store)
+            tracker.setBookPositions(10_000)
+            tracker.setEnabled(true)
+            let page = 0.0001  // 1 024 chars per 10 s: 6 144 per minute
+            _ = tracker.relocated(progress: 0.1, now: t0)
+            for i in 1...40 {
+                _ = turn(tracker, to: 0.1 + Double(i) * page, at: t0.addingTimeInterval(Double(i) * 10))
+            }
+            return try #require(store.seed(forBook: key)).charsPerMinute
+        }
+        let book = try session("book")
+        #expect(book > 6_000)  // the book itself converged
+        let global = try #require(store.seed(forBook: "never-read")).charsPerMinute
+        #expect(abs(global - (0.9 * 1_000 + 0.1 * book)) < 0.001)
+        // A second session (reopening the book) blends once more.
+        let again = try session("book")
+        let second = try #require(store.seed(forBook: "never-read")).charsPerMinute
+        #expect(abs(second - (0.9 * global + 0.1 * again)) < 0.001)
     }
 
     /// The figure is recomputed after every second accepted sample, not on

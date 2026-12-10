@@ -48,6 +48,9 @@ final class ReadingSpeedTracker {
     private(set) var isEnabled = false
     private var estimator = ReadingSpeedEstimator(seed: nil)
     private var store = ReadingSpeedStore()
+    /// Task 0114: this book session's blend base for the global default,
+    /// taken at the first save so the session blends into it once.
+    private var session: ReadingSpeedStore.Session?
     private var bookKey: String?
     private var bookChars = 0.0
     /// When the last successful page turn returned. Readium reports the new
@@ -67,6 +70,7 @@ final class ReadingSpeedTracker {
         guard self.bookKey != bookKey else { return }
         self.bookKey = bookKey
         self.store = store
+        session = nil
         seeded = false
         shown = nil
         lastProgress = nil
@@ -129,7 +133,11 @@ final class ReadingSpeedTracker {
             progress: progress, at: now, bookChars: bookChars, isPageTurn: isTurn)
         var refreshed = false
         if outcome == .sampled {
-            if let stored = estimator.stored { store.save(stored, forBook: bookKey) }
+            if let stored = estimator.stored {
+                let session = session ?? store.beginSession()
+                self.session = session
+                store.save(stored, forBook: bookKey, session: session)
+            }
             samplesSinceRefresh += 1
             if shownSpeed == nil || samplesSinceRefresh >= Self.refreshEverySamples,
                let speed = estimator.trustedSpeed {
