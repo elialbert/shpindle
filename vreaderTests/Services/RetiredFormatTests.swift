@@ -32,7 +32,7 @@ struct RetiredFormatTests {
     @Test(arguments: [BookFormat.txt, .md])
     func existingEntryLoadsAsUnsupportedAndCanBeDeleted(format: BookFormat) async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV14.models),
+            for: Schema(SchemaV15.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let persistence = PersistenceActor(modelContainer: container)

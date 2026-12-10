@@ -25,7 +25,7 @@ struct HighlightsSheetDeleteTests {
     // MARK: - Fixtures
 
     private func inMemoryContainer() -> ModelContainer {
-        let schema = Schema(SchemaV14.models)
+        let schema = Schema(SchemaV15.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try! ModelContainer(for: schema, configurations: [config])
     }

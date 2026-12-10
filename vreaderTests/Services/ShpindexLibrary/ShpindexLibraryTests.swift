@@ -663,7 +663,7 @@ private final class Fixture {
 
     func store(holding fingerprint: DocumentFingerprint?) async throws -> PersistenceActor {
         let store = PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV14.models),
+            for: Schema(SchemaV15.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         ))
         let account = try #require(coordinator.account)
