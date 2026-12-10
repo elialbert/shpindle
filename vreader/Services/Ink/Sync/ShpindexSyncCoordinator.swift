@@ -9,12 +9,20 @@ final class ShpindexSyncCoordinator {
     typealias Sync = @MainActor () async throws -> Void
     typealias PrepareAccount = (String, Bool) async throws -> Bool
     typealias Delay = @Sendable (Duration) async throws -> Void
+    /// Server book ids to download on a fresh device, or nil when the local library is not empty.
+    typealias RestoreCandidates = @MainActor () async throws -> [String]?
 
     private static let accountKey = "shpindex.account"
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
     private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
+    /// Set once new-device restore has been evaluated; it never runs again (task 92).
+    static let restoreEvaluatedKey = "shpindex.restoreEvaluated"
+    /// Restore recent unfinished books on a fresh device. Absent means on.
+    static let restoreEnabledKey = "shpindex.restoreRecentBooks"
+    /// Idle time before a saved reading position is pushed (booksync §16.5: at least 5 s).
+    static let positionPushDebounce: Duration = .seconds(5)
     nonisolated static let reLoginMessage = "Signed out. Please sign in again."
     private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAccount")
 
@@ -31,6 +39,9 @@ final class ShpindexSyncCoordinator {
     private(set) var lastError: String?
     private(set) var isUpdatingAccount = false
     private(set) var inkRevision = 0
+    /// Server book ids the library should download for new-device restore. The
+    /// library takes them with `takeRestoreBookIds()`.
+    private(set) var pendingRestoreBookIds: [String] = []
     private var pendingSignIn: (account: ShpindexAccount, token: String)?
     /// Uploads phone-imported books (task 0029). Set by the production initializer.
     private(set) var uploads: ShpindexBookUploader?
@@ -50,11 +61,14 @@ final class ShpindexSyncCoordinator {
     private let delay: Delay
     private let jitter: () -> Double
     private let prepareAccount: PrepareAccount
+    private let restoreCandidates: RestoreCandidates
     private let clock = ContinuousClock()
     @ObservationIgnored private var sync: Sync?
     @ObservationIgnored private var tokenDeletion: Task<Void, Never>?
     private var cycle: Task<Void, Never>?
     @ObservationIgnored private var editTimer: Task<Void, Never>?
+    @ObservationIgnored private var positionTimer: Task<Void, Never>?
+    @ObservationIgnored private var positionObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var pending = false
     @ObservationIgnored private var retryAfter: ContinuousClock.Instant?
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
@@ -75,8 +89,15 @@ final class ShpindexSyncCoordinator {
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
             try await store.prepareInkSyncAccount(key, reset: reset)
+        }, restoreCandidates: {
+            try await store.positionRestoreBookIds(now: Date())
         })
         uploads = ShpindexBookUploader(sync: self, store: store)
+        positionObserver = NotificationCenter.default.addObserver(
+            forName: .shpindexPositionDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.localPositionDidChange() }
+        }
     }
 
     /// Test seam: attaches an uploader built with test doubles.
@@ -104,6 +125,7 @@ final class ShpindexSyncCoordinator {
         transport: any ShpindexHTTPTransport,
         makeSync: @escaping (URL, String) -> Sync,
         prepareAccount: @escaping PrepareAccount = { _, _ in true },
+        restoreCandidates: @escaping RestoreCandidates = { nil },
         delay: @escaping Delay = { try await Task.sleep(for: $0) },
         jitter: @escaping () -> Double = { Double.random(in: 0.5...1) }
     ) {
@@ -114,6 +136,7 @@ final class ShpindexSyncCoordinator {
         self.delay = delay
         self.jitter = jitter
         self.prepareAccount = prepareAccount
+        self.restoreCandidates = restoreCandidates
         requiresSignIn = defaults.bool(forKey: Self.reLoginKey)
         lastSync = defaults.object(forKey: Self.lastSyncKey) as? Date
 
@@ -231,6 +254,7 @@ final class ShpindexSyncCoordinator {
         sync = nil
         pending = false
         editTimer?.cancel()
+        positionTimer?.cancel()
         cycle?.cancel()
         // Before the first await: an import finishing its hash during one must not go on to send.
         let direct = Array(directUploads.values)
@@ -294,6 +318,7 @@ final class ShpindexSyncCoordinator {
     func localInkDidChange() -> Task<Void, Never>? {
         guard account != nil, !requiresSignIn, !isUpdatingAccount else { return nil }
         editTimer?.cancel()
+        positionTimer?.cancel()
         let task = Task { [weak self, delay] in
             do {
                 try await delay(.seconds(3))
@@ -307,6 +332,59 @@ final class ShpindexSyncCoordinator {
         }
         editTimer = task
         return task
+    }
+
+    /// A linked book's reading position was saved. Pushes after
+    /// `positionPushDebounce` of quiet (booksync §16.5).
+    @discardableResult
+    func localPositionDidChange() -> Task<Void, Never>? {
+        guard account != nil, !requiresSignIn, !isUpdatingAccount else { return nil }
+        positionTimer?.cancel()
+        let task = Task { [weak self, delay] in
+            do {
+                try await delay(Self.positionPushDebounce)
+                try Task.checkCancellation()
+                await self?.requestInkSync()?.value
+            } catch is CancellationError {
+                return
+            } catch {
+                Self.logger.error("Position sync debounce failed")
+            }
+        }
+        positionTimer = task
+        return task
+    }
+
+    /// Hands the restore list to the library once; later calls return [].
+    func takeRestoreBookIds() -> [String] {
+        let ids = pendingRestoreBookIds
+        pendingRestoreBookIds = []
+        return ids
+    }
+
+    /// After the first successful sync, picks recent unfinished books to download
+    /// when the device has no local library. Runs once per device: the flag is set
+    /// whether or not anything was chosen, so deleting the books never re-triggers it.
+    private func evaluateRestoreIfNeeded() async {
+        guard !defaults.bool(forKey: Self.restoreEvaluatedKey) else { return }
+        let enabled = defaults.object(forKey: Self.restoreEnabledKey) as? Bool ?? true
+        guard enabled else {
+            defaults.set(true, forKey: Self.restoreEvaluatedKey)
+            Self.logger.notice("Restore: turned off")
+            return
+        }
+        do {
+            let ids = try await restoreCandidates()
+            defaults.set(true, forKey: Self.restoreEvaluatedKey)
+            guard let ids else {
+                Self.logger.notice("Restore: skipped, local library not empty")
+                return
+            }
+            Self.logger.notice("Restore: \(ids.count, privacy: .public) recent unfinished books to download")
+            if !ids.isEmpty { pendingRestoreBookIds = ids }
+        } catch {
+            Self.logger.error("Restore: selection failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private func runCycles(for account: ShpindexAccount) async {
@@ -359,6 +437,7 @@ final class ShpindexSyncCoordinator {
                 retryAfter = nil
                 consecutiveFailures = 0
                 inkRevision += 1
+                await evaluateRestoreIfNeeded()
             } catch {
                 // A cycle may have applied pull pages before a later request fails.
                 inkRevision += 1
@@ -385,6 +464,7 @@ final class ShpindexSyncCoordinator {
         sync = nil
         cycle?.cancel()
         editTimer?.cancel()
+        positionTimer?.cancel()
         uploads?.cancel()
         directUploads.values.forEach { $0.cancel() }
         requiresSignIn = true

@@ -158,6 +158,19 @@ final class ShpindexLibraryClient {
         }
     }
 
+    /// One book from GET /v1/books/{id}; nil when the server no longer has it.
+    func book(id: UUID) async throws -> ShpindexLibraryBook? {
+        let response = try await sync.readLibrary(session: session, path: "/v1/books/\(id.uuidString.lowercased())", query: [])
+        if response.statusCode == 404 || response.statusCode == 410 { return nil }
+        guard response.statusCode == 200 else { throw response.failure(message: "") }
+        do {
+            return try JSONDecoder().decode(ShpindexLibraryBook.self, from: response.body)
+        } catch {
+            Self.logger.error("Could not decode a Shpindex library book")
+            throw ShpindexAccountError.invalidResponse
+        }
+    }
+
     func cachedCover(for book: ShpindexLibraryBook) -> Data? {
         readCover(for: book)?.data
     }

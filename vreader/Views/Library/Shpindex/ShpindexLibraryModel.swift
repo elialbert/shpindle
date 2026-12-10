@@ -181,6 +181,22 @@ final class ShpindexLibraryModel: Identifiable {
         startDownloads()
     }
 
+    /// New-device restore (task 92): queues these books like a select-mode download,
+    /// so they never open themselves. Books already here or on their way are skipped.
+    /// Returns how many were queued.
+    @discardableResult
+    func restore(_ chosen: [ShpindexLibraryBook]) async -> Int {
+        if let fetched = try? await store.fetchAllLibraryBooks() { localBooks = fetched }
+        var queued = 0
+        for book in chosen where book.hasFile && readableCopy(of: book) == nil && !isDownloading(book.id) {
+            downloads.removeAll { $0.id == book.id }
+            downloads.append(Download(book: book, isBatch: true))
+            queued += 1
+        }
+        if queued > 0 { startDownloads() }
+        return queued
+    }
+
     func readableCopy(of book: ShpindexLibraryBook) -> LibraryBookItem? {
         guard let local = book.localCopy(in: localBooks),
               FileManager.default.isReadableFile(atPath: local.resolvedFileURL.path) else { return nil }
