@@ -10,7 +10,7 @@
 // - Selection change notification via PDFViewSelectionChanged — posts ReaderSelectionEvent.
 // - Zoom level configurable; defaults to autoScale for fit-width.
 // - Non-editable: read-only display mode.
-// - restorePage applied once after document loads.
+// - restorePage (a PDFPageRequest) applied once per request.
 // - Tap gesture gated on currentSelection == nil to avoid clearing active selection.
 // - Highlight restoration and creation processed via updateUIView from container state.
 //
@@ -21,10 +21,18 @@
 import SwiftUI
 import PDFKit
 
+/// A request to show a page. Each request has its own identity, so asking
+/// again for the page last asked for (after the reader scrolled away)
+/// navigates again; re-rendering with the same request does not.
+struct PDFPageRequest: Equatable, Sendable {
+    let page: Int
+    let id = UUID()
+}
+
 /// SwiftUI wrapper for PDFKit's PDFView.
 struct PDFViewBridge: UIViewRepresentable {
     let url: URL
-    var restorePage: Int?
+    var restorePage: PDFPageRequest?
     var password: String?
     /// Incremented on each password submission to trigger re-unlock even with same password.
     var passwordAttemptId: Int = 0
@@ -161,7 +169,7 @@ struct PDFViewBridge: UIViewRepresentable {
                 let totalPages = document.pageCount
                 viewModel.passwordAccepted(totalPages: totalPages)
                 // Restore page after unlock
-                if let page = restorePage,
+                if let page = restorePage?.page,
                    page < document.pageCount,
                    let pdfPage = document.page(at: page) {
                     pdfView.go(to: pdfPage)
@@ -176,15 +184,10 @@ struct PDFViewBridge: UIViewRepresentable {
             pdfView.clearSelection()
         }
 
-        // Navigate to page if requested and not yet applied
-        if let page = restorePage,
-           context.coordinator.lastRestoredPage != page,
-           let document = pdfView.document,
-           !document.isLocked {
-            context.coordinator.lastRestoredPage = page
-            if page < document.pageCount, let pdfPage = document.page(at: page) {
-                pdfView.go(to: pdfPage)
-            }
+        // Navigate to the requested page once per request.
+        if let document = pdfView.document, !document.isLocked {
+            context.coordinator.lastRestoreRequest = Self.applyPageRequest(
+                restorePage, to: pdfView, last: context.coordinator.lastRestoreRequest)
         }
 
         // Bind the live, unlocked PDFDocument into the renderer as soon as it's
@@ -301,14 +304,31 @@ struct PDFViewBridge: UIViewRepresentable {
                     let totalPages = document.pageCount
                     viewModel.documentDidLoad(totalPages: totalPages)
 
-                    if let page = restorePage, page < totalPages,
-                       let pdfPage = document.page(at: page) {
-                        coordinator.lastRestoredPage = page
+                    if let restorePage, restorePage.page < totalPages,
+                       let pdfPage = document.page(at: restorePage.page) {
+                        coordinator.lastRestoreRequest = restorePage
                         pdfView.go(to: pdfPage)
                     }
                 }
             }
         }
+    }
+
+    // MARK: - Page requests
+
+    /// Goes to `request`'s page unless it is the request already applied
+    /// (`last`). Compared by identity, not page number: a new seek to the
+    /// page sought last time must navigate even though the number is the
+    /// same (PR #126 review). Returns the request now applied.
+    static func applyPageRequest(
+        _ request: PDFPageRequest?, to pdfView: PDFView, last: PDFPageRequest?
+    ) -> PDFPageRequest? {
+        guard let request, request != last else { return last }
+        if let document = pdfView.document, request.page >= 0, request.page < document.pageCount,
+           let page = document.page(at: request.page) {
+            pdfView.go(to: page)
+        }
+        return request
     }
 
     // MARK: - Theme application (bug #198)
@@ -349,8 +369,8 @@ struct PDFViewBridge: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var viewModel: PDFReaderViewModel?
         weak var pdfView: PDFView?
-        /// Tracks the last restored page to avoid re-applying on every updateUIView.
-        var lastRestoredPage: Int?
+        /// The page request last applied, so `updateUIView` applies each once.
+        var lastRestoreRequest: PDFPageRequest?
         /// Tracks the last password attempt ID to detect retries (including same password).
         var lastPasswordAttemptId: Int = 0
         /// Whether saved highlights have been restored on this document.

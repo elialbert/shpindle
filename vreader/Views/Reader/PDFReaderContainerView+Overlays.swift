@@ -87,7 +87,7 @@ extension PDFReaderContainerView {
                 let targetPage = PDFProgressHelper.pageForSeekValue(
                     seekValue: seekValue, totalPages: viewModel.totalPages
                 )
-                restoredPage = targetPage
+                restoredPage = PDFPageRequest(page: targetPage)
                 readingProgress = PDFProgressHelper.progressForPage(
                     currentPageIndex: targetPage, totalPages: viewModel.totalPages)
                 viewModel.pageDidChange(to: targetPage)
