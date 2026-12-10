@@ -157,7 +157,8 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
                 client: ShpindexLibraryClient(sync: sync),
                 store: store,
                 importer: importer,
-                onImported: onImported
+                onImported: onImported,
+                onDownloaded: { [weak sync] id in sync?.deviceLibrary?.recordManualPin(bookID: id) }
             )
         }
     }

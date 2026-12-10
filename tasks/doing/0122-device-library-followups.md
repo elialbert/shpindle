@@ -1,7 +1,7 @@
 ---
 id: 0122
 title: Device library — robustness P2/P3s and manual intents (#116 deferred)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0122)
 depends-on:
 branch: task/0122-device-library-followups
 ---

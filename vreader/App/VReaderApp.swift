@@ -224,7 +224,9 @@ struct VReaderApp: App {
             let shpindex = ShpindexSyncCoordinator(store: persistence)
             #endif
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
-            shpindex.attachDeviceLibrary(ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer))
+            let deviceLibrary = ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer)
+            shpindex.attachDeviceLibrary(deviceLibrary)
+            libraryViewModel.willDeleteBook = { await deviceLibrary.recordLocalDelete(fingerprintKey: $0) }
             self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
             _shpindexSync = State(initialValue: shpindex)

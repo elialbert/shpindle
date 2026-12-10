@@ -99,6 +99,9 @@ final class LibraryViewModel {
     /// don't queue up.
     private var hasPendingRefresh = false
 
+    /// Runs before a book is deleted, while its Shpindex link still exists (§21.2 manual evict).
+    var willDeleteBook: (@MainActor (String) async -> Void)?
+
     // MARK: - Init
 
     // Persistence keys for UserDefaults (bug #75)
@@ -204,6 +207,7 @@ final class LibraryViewModel {
 
     /// Deletes a book by fingerprint key.
     func deleteBook(fingerprintKey: String) async {
+        await willDeleteBook?(fingerprintKey)
         do {
             try await persistence.deleteBook(fingerprintKey: fingerprintKey)
             unsortedBooks.removeAll { $0.fingerprintKey == fingerprintKey }
