@@ -20,7 +20,17 @@ final class SettingsRootTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
 
+        // A fresh launch may have no OSLog lines yet (the row then says "No log
+        // lines yet" instead of "Logs Copied"). Which one depends on the sim, so
+        // the test checks that the row gives feedback; LogCopyFeedbackTests
+        // covers the copied/empty split.
         app.buttons["settingsCopyLogs"].tap()
-        XCTAssertTrue(app.staticTexts["Logs Copied"].waitForExistence(timeout: 5))
+        let copied = app.staticTexts["Logs Copied"]
+        let empty = app.staticTexts["No log lines yet"]
+        let deadline = Date().addingTimeInterval(5)
+        while !(copied.exists || empty.exists), Date() < deadline {
+            _ = copied.waitForExistence(timeout: 0.25)
+        }
+        XCTAssertTrue(copied.exists || empty.exists, "Copy Logs gave no feedback")
     }
 }
