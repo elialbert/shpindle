@@ -3,7 +3,7 @@ id: 0092
 title: Reading positions never reach Shpindex; restore recent unfinished books on a new device
 owner: claude-opus (coordinator t1b)
 depends-on: none
-branch: task/0092-position-sync-restore
+branch: task/92-position-sync-restore
 ---
 
 # 0092 Position sync end to end, then new-device restore
