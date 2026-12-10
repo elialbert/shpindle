@@ -25,25 +25,6 @@ struct AppConfiguration: Sendable {
     /// The resolved environment for this app instance.
     let environment: AppEnvironment
 
-    // Pre-validated URL constants — guaranteed valid at compile time.
-    // swiftlint:disable:next force_unwrapping
-    private static let devURL = URL(string: "http://localhost:8080/api")!
-    // swiftlint:disable:next force_unwrapping
-    private static let stagingURL = URL(string: "https://staging-api.vreader.app/api")!
-    // swiftlint:disable:next force_unwrapping
-    private static let prodURL = URL(string: "https://api.vreader.app/api")!
-
-    /// API base URL for the current environment.
-    /// Note: Dev uses HTTP for local development only. ATS exceptions are scoped
-    /// to localhost in Info.plist and excluded from release builds.
-    var apiBaseURL: URL {
-        switch environment {
-        case .dev: return Self.devURL
-        case .staging: return Self.stagingURL
-        case .prod: return Self.prodURL
-        }
-    }
-
     /// Number of retry attempts for network requests.
     var retryCount: Int {
         switch environment {
