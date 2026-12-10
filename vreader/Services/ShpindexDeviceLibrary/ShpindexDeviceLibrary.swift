@@ -66,6 +66,10 @@ final class ShpindexDeviceLibrary {
 
     /// The pass in progress; manual actions made meanwhile go into its state so its saves keep them.
     private var activePass: ShpindexDeviceLibraryPass?
+    /// A manual action reached the active pass before the ordinary sync it asked for has succeeded
+    /// (§21.6 step 1): that pass must not POST it. Cleared by the next reconcile request, which the
+    /// coordinator makes only after a successful sync, and when the pass ends.
+    private(set) var manualIntentsAwaitSync = false
     /// What starts work after a manual action; nil routes through the ordinary sync (tests override).
     var manualActionTrigger: (@MainActor () -> Void)?
     private var running: Task<Void, Never>?
@@ -98,6 +102,7 @@ final class ShpindexDeviceLibrary {
     /// Starts a pass, or queues one more after the pass in progress.
     @discardableResult
     func requestReconcile() -> Task<Void, Never>? {
+        manualIntentsAwaitSync = false
         if let running {
             rerun = true
             return running
@@ -123,6 +128,7 @@ final class ShpindexDeviceLibrary {
         running = nil
         runID = UUID()
         featureCache = nil
+        manualIntentsAwaitSync = false
     }
 
     /// One reconciliation pass. Errors end the pass; state stays for the next one.
@@ -146,7 +152,10 @@ final class ShpindexDeviceLibrary {
             return
         }
         activePass = pass
-        defer { activePass = nil }
+        defer {
+            activePass = nil
+            manualIntentsAwaitSync = false
+        }
         do {
             guard try await serverSupportsLibrary(sync: sync, session: pass.client.session) else { return }
             try await pass.run()
@@ -169,11 +178,46 @@ final class ShpindexDeviceLibrary {
         for id in ids { queueManualIntent(bookID: id, state: .evicted, keepQueuedEviction: true) }
     }
 
+    /// Manual "Remove download" (task 0125): drops the local file of a book the server holds and
+    /// records `evicted` so it is not downloaded again. The Book row and every position,
+    /// highlight, note and bookmark stay; the Shpindex sheet can download it again.
+    /// Returns false when nothing was removed (open book, not linked, copy differs from the server's).
+    @discardableResult
+    func removeDownload(fingerprintKey key: String) async -> Bool {
+        guard !isBookOpen(key) else { return false }
+        guard let holdings = try? await store.shpindexDeviceLibraryHoldings(),
+              let holding = holdings.values.first(where: { $0.fingerprintKey == key && $0.isPresent }) else { return false }
+        // The intent is saved before anything changes locally (§21.2).
+        await recordLocalDelete(fingerprintKey: key)
+        do {
+            try await store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
+            // A reader may have opened while the state was written: keep the file.
+            if isBookOpen(key) {
+                try await store.setBookFileState(fingerprintKey: key, newState: .local)
+                return false
+            }
+            do { try FileManager.default.removeItem(at: holding.fileURL) } catch {
+                if FileManager.default.fileExists(atPath: holding.fileURL.path) {
+                    try await store.setBookFileState(fingerprintKey: key, newState: .local)
+                    return false
+                }
+            }
+        } catch {
+            Self.logger.error("Device library: remove download failed")
+            return false
+        }
+        OpenSnapshotStore.shared.remove(book: key)
+        NotificationCenter.default.post(name: .bookDidImport, object: nil)
+        Self.logger.notice("Device library: removed download of \(holding.bookID, privacy: .public)")
+        return true
+    }
+
     private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, keepQueuedEviction: Bool) {
         do {
             if let activePass {
                 if keepQueuedEviction, activePass.state.hasQueuedEviction(bookID) { return }
                 try activePass.queueManualIntent(bookID: bookID, state: desired)
+                if manualActionTrigger == nil, sync?.libraryAccount != nil { manualIntentsAwaitSync = true }
             } else {
                 guard let sync, let account = sync.libraryAccount else { return }
                 let stateStore = try ShpindexDeviceLibraryStateStore(

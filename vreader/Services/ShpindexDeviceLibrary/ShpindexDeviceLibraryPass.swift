@@ -523,6 +523,11 @@ final class ShpindexDeviceLibraryPass {
     /// Sends queued manual pin/evict actions. Returns true when the server was told something.
     private func flushManualIntents() async throws -> Bool {
         guard let current = state.context else { return false }
+        // §21.6 step 1: a manual action made during this pass waits for the sync it triggered.
+        guard !library.manualIntentsAwaitSync else {
+            logger.notice("Device library: manual intents wait for the next successful sync")
+            return false
+        }
         // A manual action made in an older context is dropped, never replayed into this one.
         let before = state.manualIntents.count
         state.manualIntents.removeAll { $0.context != nil && $0.context != current }
