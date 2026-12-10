@@ -54,6 +54,39 @@ struct SelectionMenuStateTests {
     }
 }
 
+@Suite("Task 0090 — selection menu timing")
+struct SelectionMenuTimingTests {
+
+    @Test("A long press: the word is selected under the finger, the menu waits for the lift")
+    func longPress() {
+        var timing = SelectionMenuTiming(requestAt: 10.55, touchDownAt: 10.0)
+        timing.touchEnded(at: 11.0)
+        let metrics = timing.metrics(shownAt: 11.1)
+        #expect(abs((metrics["touchDownToRequest"] ?? -1) - 550) < 0.001)
+        #expect(abs((metrics["touchUpToShown"] ?? -1) - 100) < 0.001)
+        #expect(abs((metrics["requestToShown"] ?? -1) - 550) < 0.001)
+        #expect(metrics["touchUpToRequest"] == nil)
+        #expect(metrics["requests"] == 1)
+    }
+
+    @Test("A selection that arrives after the lift reports the bridge's delay")
+    func requestAfterLift() {
+        var timing = SelectionMenuTiming(requestAt: 5.06, touchDownAt: 4.0, touchUpAt: 5.0)
+        timing.requested()
+        let metrics = timing.metrics(shownAt: 5.2)
+        #expect(abs((metrics["touchUpToRequest"] ?? -1) - 60) < 0.001)
+        #expect(abs((metrics["touchUpToShown"] ?? -1) - 200) < 0.001)
+        #expect(abs((metrics["touchDownToRequest"] ?? -1) - 1060) < 0.001)
+        #expect(metrics["requests"] == 2)
+    }
+
+    @Test("Without touches only the request-to-shown time is reported")
+    func noTouches() {
+        let metrics = SelectionMenuTiming(requestAt: 1).metrics(shownAt: 1.3)
+        #expect(Set(metrics.keys) == ["requestToShown", "requests"])
+    }
+}
+
 @Suite("Task 0044 — selection menu placement")
 struct SelectionMenuPlacementTests {
 

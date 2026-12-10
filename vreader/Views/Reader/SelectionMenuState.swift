@@ -1,6 +1,8 @@
 // Purpose: Pure logic for the reader's selection menu (task 0044): when it is
 // shown, and where it goes relative to the selection.
 //
+// Task 0090: SelectionMenuTiming times the wait for the menu.
+//
 // @coordinates-with: SelectionPopoverPresenter.swift, SelectionTouchObserver.swift
 
 import CoreGraphics
@@ -96,5 +98,43 @@ enum SelectionMenuPlacement {
             y = min(max(bounds.maxY - fallbackBottomInset - cardSize.height, minY), maxY)
         }
         return CGRect(origin: CGPoint(x: x, y: y), size: cardSize)
+    }
+}
+
+/// Timestamps (seconds, one monotonic clock) of one selection's way to its
+/// menu. Pure, so the arithmetic is unit-testable; the presenter feeds it.
+struct SelectionMenuTiming: Equatable, Sendable {
+    /// When the latest touch went down.
+    let touchDownAt: Double?
+    /// The first menu request for this selection.
+    let requestAt: Double
+    /// When the latest finger lift happened.
+    private(set) var touchUpAt: Double?
+    private(set) var requests = 1
+
+    init(requestAt: Double, touchDownAt: Double? = nil, touchUpAt: Double? = nil) {
+        self.requestAt = requestAt
+        self.touchDownAt = touchDownAt
+        self.touchUpAt = touchUpAt
+    }
+
+    mutating func requested() { requests += 1 }
+
+    mutating func touchEnded(at time: Double) { touchUpAt = time }
+
+    /// Milliseconds for the performance log once the menu is shown at `shownAt`.
+    func metrics(shownAt: Double) -> [String: Double] {
+        var result: [String: Double] = ["requestToShown": (shownAt - requestAt) * 1000]
+        if let touchDownAt, touchDownAt <= requestAt {
+            result["touchDownToRequest"] = (requestAt - touchDownAt) * 1000
+        }
+        if let touchUpAt, touchUpAt <= shownAt {
+            result["touchUpToShown"] = (shownAt - touchUpAt) * 1000
+            if touchUpAt <= requestAt {
+                result["touchUpToRequest"] = (requestAt - touchUpAt) * 1000
+            }
+        }
+        result["requests"] = Double(requests)
+        return result
     }
 }

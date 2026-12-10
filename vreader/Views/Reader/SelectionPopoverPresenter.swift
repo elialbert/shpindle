@@ -31,6 +31,8 @@
 //   ReaderNotifications.swift (.readerSelectionPopoverRequested)
 
 #if canImport(UIKit)
+import OSLog
+import QuartzCore
 import SwiftUI
 
 // MARK: - Request payload (wire format — WI-7c5a)
@@ -180,6 +182,61 @@ enum SelectionPopoverOutsideTapPolicy {
     }
 }
 
+// MARK: - Selection menu timing (task 0090)
+
+/// Feeds `SelectionMenuTiming` from the presenter and writes one
+/// `selectionMenu` sample per shown menu (performance log + Copy Logs).
+/// A reference type so updating it never re-renders the presenter.
+@MainActor
+final class SelectionMenuTrace {
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "SelectionMenu")
+
+    private var timing: SelectionMenuTiming?
+    private var performance: ReaderPerformance?
+    private var touchDownAt: Double?
+    private var touchUpAt: Double?
+
+    func touchBegan(at time: Double = CACurrentMediaTime()) {
+        touchDownAt = time
+        touchUpAt = nil
+    }
+
+    func touchEnded(at time: Double = CACurrentMediaTime()) {
+        touchUpAt = time
+        timing?.touchEnded(at: time)
+    }
+
+    /// A menu request arrived for the reader's selection.
+    func requested(at time: Double = CACurrentMediaTime()) {
+        if timing != nil {
+            timing?.requested()
+            return
+        }
+        timing = SelectionMenuTiming(requestAt: time, touchDownAt: touchDownAt, touchUpAt: touchUpAt)
+        performance = ReaderPerformance(.selectionMenu, includesBook: false)
+    }
+
+    /// The menu became visible; finishes the sample.
+    func shown(at time: Double = CACurrentMediaTime()) {
+        guard let timing, let performance else { return }
+        let metrics = timing.metrics(shownAt: time)
+        performance.record(metrics)
+        performance.finish()
+        let line = metrics.sorted { $0.key < $1.key }
+            .map { "\($0.key)=\(Int($0.value.rounded()))" }.joined(separator: " ")
+        Self.logger.notice("selectionMenu \(line, privacy: .public)")
+        self.timing = nil
+        self.performance = nil
+    }
+
+    /// The selection went away before its menu showed.
+    func cancel() {
+        performance?.finish(completed: false)
+        timing = nil
+        performance = nil
+    }
+}
+
 // MARK: - SwiftUI presenter modifier
 
 /// Observes `.readerSelectionPopoverRequested` and floats
@@ -213,6 +270,8 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
     @State private var presentedAt: Date?
     /// Non-nil while the "Copied" confirmation is up.
     @State private var copyConfirmation: UUID?
+    /// Task 0090: times each selection's wait for its menu.
+    @State private var trace = SelectionMenuTrace()
 
     private var isCardShown: Bool {
         pending != nil && menu.isMenuVisible && cardSize != .zero && containerFrame != .zero
@@ -250,8 +309,8 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .background(
                 SelectionTouchObserver(
                     ignores: { isOnCard($0) },
-                    onTouchBegan: { menu.touchBegan() },
-                    onTouchEnded: { menu.touchEnded() },
+                    onTouchBegan: { trace.touchBegan(); menu.touchBegan() },
+                    onTouchEnded: { trace.touchEnded(); menu.touchEnded() },
                     onSafeFrame: { safeFrame = $0 }
                 )
             )
@@ -261,6 +320,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                 guard let payload = SelectionPopoverRequest.payload(from: note) else {
                     return
                 }
+                trace.requested()
                 pending = payload
                 menu.selectionChanged()
                 copyConfirmation = nil
@@ -297,6 +357,9 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                 if copyConfirmation != nil {
                     copiedToast
                 }
+            }
+            .onChange(of: isCardShown) { _, shown in
+                if shown { trace.shown() }
             }
             .animation(.easeOut(duration: 0.15), value: isCardShown)
             .animation(.easeOut(duration: 0.2), value: copyConfirmation)
@@ -392,6 +455,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
     }
 
     private func close(then notify: (() -> Void)?) {
+        trace.cancel()
         pending = nil
         presentedAt = nil
         releaseTapSuppression()
