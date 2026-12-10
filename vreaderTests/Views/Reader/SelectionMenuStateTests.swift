@@ -54,6 +54,50 @@ struct SelectionMenuStateTests {
     }
 }
 
+@Suite("Task 0090 — selection menu settle delays")
+struct SelectionMenuDelayTests {
+
+    @Test("After a finger lift the menu waits long enough for Readium's trailing selection message")
+    func liftDelayIsShort() {
+        var menu = SelectionMenuState()
+        menu.touchBegan()
+        menu.selectionChanged()
+        menu.touchEnded()
+        #expect(menu.settleDelay == SelectionMenuState.liftDelay)
+        #expect(SelectionMenuState.liftDelay >= .milliseconds(120))
+        #expect(SelectionMenuState.liftDelay <= .milliseconds(150))
+    }
+
+    @Test("A selection change with no finger down shows the menu quickly but still coalesces a burst")
+    func changeDelayCoalesces() {
+        var menu = SelectionMenuState()
+        menu.selectionChanged()
+        #expect(menu.settleDelay == SelectionMenuState.changeDelay)
+        #expect(SelectionMenuState.changeDelay < SelectionMenuState.liftDelay)
+        #expect(SelectionMenuState.changeDelay >= .milliseconds(50))
+    }
+
+    @Test("A trailing change after the lift restarts the wait with the change delay")
+    func trailingChangeAfterLift() {
+        var menu = SelectionMenuState()
+        menu.touchBegan()
+        menu.touchEnded()
+        let lift = menu.revision
+        menu.selectionChanged()
+        #expect(menu.settleDelay == SelectionMenuState.changeDelay)
+        menu.settle(revision: lift)
+        #expect(!menu.isMenuVisible)
+        menu.settle(revision: menu.revision)
+        #expect(menu.isMenuVisible)
+    }
+
+    @Test("Both delays are well under the old 300 ms")
+    func fasterThanBefore() {
+        #expect(SelectionMenuState.liftDelay < .milliseconds(300))
+        #expect(SelectionMenuState.changeDelay < .milliseconds(300))
+    }
+}
+
 @Suite("Task 0090 — selection menu timing")
 struct SelectionMenuTimingTests {
 

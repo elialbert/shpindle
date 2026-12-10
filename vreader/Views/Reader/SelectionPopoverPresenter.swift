@@ -337,7 +337,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             }
             .task(id: menu.revision) {
                 let revision = menu.revision
-                try? await Task.sleep(for: SelectionMenuState.settleDelay)
+                try? await Task.sleep(for: menu.settleDelay)
                 guard !Task.isCancelled else { return }
                 menu.settle(revision: revision)
             }

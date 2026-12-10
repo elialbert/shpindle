@@ -11,19 +11,30 @@ import Foundation
 /// The menu is out of the way while a finger is down (a selection handle drag)
 /// or the selection is still changing, and comes back once both are over.
 struct SelectionMenuState: Equatable, Sendable {
-    /// Quiet time after the last change or finger lift before the menu returns.
-    static let settleDelay: Duration = .milliseconds(300)
+    /// Quiet time after a finger lift before the menu returns (task 0090: was
+    /// 300 ms for every event, most of the wait people noticed). It covers
+    /// the trailing selection message an EPUB sends after the lift (Readium's
+    /// 50 ms JS debounce plus the bridge, ~110 ms in the simulator), so the
+    /// menu does not show and then hide again for it.
+    static let liftDelay: Duration = .milliseconds(150)
+    /// Quiet time after a selection change. Short, since with no finger down
+    /// the change is usually the final one, but long enough that a burst (a
+    /// PDF scroll re-posting the selection every frame) shows the menu once.
+    static let changeDelay: Duration = .milliseconds(80)
 
     private(set) var isTouching = false
     private(set) var isSettled = false
     /// Bumped by every event that restarts the quiet period.
     private(set) var revision = 0
+    /// How long the quiet period started at `revision` lasts.
+    private(set) var settleDelay: Duration = changeDelay
 
     var isMenuVisible: Bool { !isTouching && isSettled }
 
     mutating func selectionChanged() {
         isSettled = false
         revision += 1
+        settleDelay = Self.changeDelay
     }
 
     mutating func touchBegan() {
@@ -35,6 +46,7 @@ struct SelectionMenuState: Equatable, Sendable {
         isTouching = false
         isSettled = false
         revision += 1
+        settleDelay = Self.liftDelay
     }
 
     /// The quiet period started at `revision` ran out. Stale timers do nothing.
