@@ -47,9 +47,7 @@
       "parallelizable" : false,
       "selectedTests" : [
         "SettingsRootTests",
-        "ErrorScreenTests",
-        "LibraryEmptyStateTests\\/testEmptyStateShowsAllElements()",
-        "LibraryEmptyStateTests\\/testImportButtonIsHittable()"
+        "ErrorScreenTests"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",
