@@ -1,7 +1,7 @@
 ---
 id: 0091
 title: Tolerate a null `file` / `search_index` in the library page
-owner: claude-sonnet (coordinator t1b)
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0091-null-book-file
 ---
