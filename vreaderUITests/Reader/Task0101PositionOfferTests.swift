@@ -10,17 +10,35 @@ final class Task0101PositionOfferTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Screenshot attachment; also written to $TEAM_SHOTS_DIR (outside the repo) when set.
+    /// Reader theme for screenshot runs: $READER_THEME (paper, sepia, dark, photo) when set.
+    private var themeArguments: [String] {
+        ProcessInfo.processInfo.environment["READER_THEME"].map { ["-readerTheme", $0] } ?? []
+    }
+
+    private func shot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = ProcessInfo.processInfo.environment["TEAM_SHOTS_DIR"] {
+            try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
+    }
+
     private func openSeededBook(_ app: XCUIApplication) -> XCUIElement {
         tapBook(titled: "Multi-Chapter EPUB Fixture", in: app)
         return app.descendants(matching: .any)["positionOffer.banner"]
     }
 
     func testGoMovesToOfferedChapterAndIsNotAskedAgain() throws {
-        let app = launchApp(seed: .multiChapterEPUB, extraLaunchArguments: ["--seed-position-offer"])
+        let app = launchApp(seed: .multiChapterEPUB, extraLaunchArguments: ["--seed-position-offer"] + themeArguments)
         let banner = openSeededBook(app)
         XCTAssertTrue(banner.waitForExistence(timeout: 15), "offer prompt did not appear on open")
         let message = app.staticTexts["positionOffer.message"]
         XCTAssertTrue(message.label.contains("Your iPad is at Chapter Three (62%)"), message.label)
+        shot("offer-banner")
 
         app.buttons["positionOffer.go"].tap()
         XCTAssertTrue(banner.waitForNonExistence(timeout: 5))
