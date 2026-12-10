@@ -1,7 +1,7 @@
 ---
 id: 0096
 title: One Dark theme that uses true black on OLED phones
-owner: unclaimed
+owner: claude-sonnet (coordinator t1b)
 depends-on: none
 branch: task/0096-dark-oled-auto
 ---
