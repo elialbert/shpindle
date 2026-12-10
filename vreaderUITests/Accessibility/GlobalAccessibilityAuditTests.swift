@@ -267,7 +267,10 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
             XCTFail("Could not navigate to reader in dark mode")
             return
         }
-        auditCurrentScreen(app: app)
+        // readerTitleLabel is static text; a 44 pt hit area is a false positive
+        // (task 0071 precedent). readerProgressLabel / readerMetricsReadout are
+        // buttons (Go to page, readout cycle), so their hit regions stay checked.
+        auditCurrentScreen(app: app, ignoringHitRegionFor: ["readerTitleLabel"])
 
         // Navigate back and verify library
         navigateBackToLibrary()
@@ -308,6 +311,9 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(annotationsButton.waitForExistence(timeout: 3),
                       "Annotations button should exist at AX5")
 
-        auditCurrentScreen(app: app)
+        // readerTitleLabel is static text; a 44 pt hit area is a false positive
+        // (task 0071 precedent). readerProgressLabel / readerMetricsReadout are
+        // buttons (Go to page, readout cycle), so their hit regions stay checked.
+        auditCurrentScreen(app: app, ignoringHitRegionFor: ["readerTitleLabel"])
     }
 }

@@ -28,7 +28,9 @@ final class Task0022OverlayDismissTests: XCTestCase {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             if let text = try? String(contentsOf: renderLog, encoding: .utf8),
-               let last = text.split(separator: "\n").last,
+               // `mark` lines are timing breadcrumbs, not page changes, and the
+               // recorder writes some ("location") just after `settled`.
+               let last = text.split(separator: "\n").last(where: { !$0.contains("\"event\":\"mark\"") }),
                let event = try? JSONDecoder().decode(RenderEvent.self, from: Data(last.utf8)),
                event.event == "settled" {
                 return true
