@@ -6,6 +6,7 @@ struct ShpindexAccountView: View {
     @State private var server = ""
     @State private var username = ""
     @State private var password = ""
+    @AppStorage(TeamPresenceController.enabledKey) private var showTeammatePresence = true
 
     var body: some View {
         Form {
@@ -90,6 +91,7 @@ struct ShpindexAccountView: View {
                     Text("Never")
                 }
             }
+            Toggle("Show teammate presence", isOn: $showTeammatePresence)
             Button("Sync Now") { coordinator.requestSync(manual: true) }
             if coordinator.isSyncing { ProgressView("Syncing ink…") }
             if let uploads = coordinator.uploads { uploadStatus(uploads) }
