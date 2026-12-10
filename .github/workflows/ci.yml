@@ -12,71 +12,87 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  XCODE_VERSION: "26.6"
-
 jobs:
   ci:
-    runs-on: macos-26
+    runs-on: [self-hosted, saras-mac-mini]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select pinned Xcode (${{ env.XCODE_VERSION }})
+      # No passwordless sudo on the mini: select Xcode via DEVELOPER_DIR.
+      - name: Select Xcode
         run: |
-          if [ -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
-            XCODE="/Applications/Xcode_${XCODE_VERSION}.app"
-          elif [ -d "/Applications/Xcode_${XCODE_VERSION}.0.app" ]; then
-            XCODE="/Applications/Xcode_${XCODE_VERSION}.0.app"
+          if [ -d /Applications/Xcode.app ]; then
+            XCODE=/Applications/Xcode.app
           else
-            echo "error: pinned Xcode ${XCODE_VERSION} not found on runner" >&2
-            ls -d /Applications/Xcode*.app >&2 || true
+            XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | head -n1 || true)
+          fi
+          if [ -z "$XCODE" ]; then
+            echo "error: no Xcode found in /Applications" >&2
             exit 1
           fi
-          echo "Selecting $XCODE"
-          sudo xcode-select -s "$XCODE/Contents/Developer"
-          xcodebuild -version
+          echo "Using $XCODE"
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
+
+      # buildq is a shared 2-slot build queue on the mini. The LaunchAgent PATH
+      # may not include ~/.local/bin, so resolve it explicitly.
+      - name: Locate buildq
+        run: |
+          if command -v buildq >/dev/null 2>&1; then
+            BQ=$(command -v buildq)
+          elif [ -x "$HOME/.local/bin/buildq" ]; then
+            BQ="$HOME/.local/bin/buildq"
+          elif [ -x /Users/sara/.local/bin/buildq ]; then
+            BQ=/Users/sara/.local/bin/buildq
+          else
+            echo "error: buildq not found" >&2
+            exit 1
+          fi
+          echo "buildq at $BQ"
+          echo "$(dirname "$BQ")" >> "$GITHUB_PATH"
 
       - name: Record Xcode version for the cache key
         id: xcode
         run: echo "version=$(xcodebuild -version | tr -cs '[:alnum:].\n' '-' | paste -sd_ -)" >> "$GITHUB_OUTPUT"
 
       # Cache dependency sources only. Compiled products and the build
-      # database are never carried across commits: .derived starts empty, so a
-      # green check always comes from building the current checkout.
+      # database are never carried across commits: DerivedData starts empty, so
+      # a green check always comes from building the current checkout.
       - name: Cache SwiftPM dependencies
         uses: actions/cache@v4
         with:
           path: .spm
           key: spm-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('vreader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-      - name: Select iOS Simulator
+      # Per-job simulator, deleted by UDID at the end. Never touch other
+      # simulators: another person uses them on this machine.
+      - name: Create CI simulator
         id: sim
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          RUNTIME=$(xcrun simctl list runtimes available -j | python3 -c '
           import json, sys
-          data = json.load(sys.stdin)
-          preferred = []
-          fallback = []
-          for runtime, devices in data.get("devices", {}).items():
-              if "iOS" not in runtime:
-                  continue
-              for d in devices:
-                  if not d.get("isAvailable"):
-                      continue
-                  name = d.get("name", "")
-                  if "iPhone 17 Pro" in name or "iPhone 16 Pro" in name:
-                      preferred.append((runtime, name, d["udid"]))
-                  elif "iPhone" in name:
-                      fallback.append((runtime, name, d["udid"]))
-          choices = sorted(preferred, reverse=True) or sorted(fallback, reverse=True)
-          if not choices:
-              sys.exit("error: no available iPhone simulator found")
-          runtime, name, udid = choices[0]
-          print(f"Selected simulator: {name} ({udid}) [{runtime}]", file=sys.stderr)
-          print(udid)
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"]
+          if not rts:
+              sys.exit("error: no available iOS runtime")
+          rts.sort(key=lambda r: [int(x) for x in r["version"].split(".") if x.isdigit()])
+          print(rts[-1]["identifier"])
           ')
+          DEVTYPE=$(xcrun simctl list devicetypes -j | python3 -c '
+          import json, sys
+          names = {d["name"]: d["identifier"] for d in json.load(sys.stdin)["devicetypes"]}
+          for want in ("iPhone 17 Pro", "iPhone 16 Pro"):
+              if want in names:
+                  print(names[want]); sys.exit()
+          ph = sorted(n for n in names if n.startswith("iPhone"))
+          if not ph:
+              sys.exit("error: no iPhone device type")
+          print(names[ph[-1]])
+          ')
+          UDID=$(xcrun simctl create "ci-${{ github.run_id }}-${{ github.run_attempt }}" "$DEVTYPE" "$RUNTIME")
+          echo "Created simulator $UDID ($DEVTYPE, $RUNTIME)"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          echo "DERIVED=$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
 
       - name: Run Fast test plan
         run: |
@@ -84,12 +100,22 @@ jobs:
           # Use ad-hoc simulator signing (not CODE_SIGNING_ALLOWED=NO) so
           # iOS Simulator Keychain APIs get an application-identifier
           # entitlement instead of failing with errSecMissingEntitlement (-34018).
-          xcodebuild \
+          buildq xcodebuild \
             -project vreader.xcodeproj \
             -scheme vreader \
             -testPlan Fast \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath .derived \
+            -derivedDataPath "$DERIVED" \
             -clonedSourcePackagesDirPath .spm \
             CODE_SIGN_IDENTITY=- \
             test
+
+      - name: Clean up simulator and DerivedData
+        if: always()
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          if [ -n "$UDID" ]; then
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl delete "$UDID" || true
+          fi
+          [ -n "$DERIVED" ] && rm -rf "$DERIVED" || true
