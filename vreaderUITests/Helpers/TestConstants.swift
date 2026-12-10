@@ -60,7 +60,6 @@ enum AccessibilityID {
     static let sheetCloseButton = "sheetCloseButton"
 
     // MARK: - Reader Placeholders
-    static let epubReaderPlaceholder = "epubReaderPlaceholder"
     static let pdfReaderPlaceholder = "pdfReaderPlaceholder"
     static let unsupportedFormatView = "unsupportedFormatView"
 
