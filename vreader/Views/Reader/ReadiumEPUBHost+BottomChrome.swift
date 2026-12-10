@@ -193,6 +193,7 @@ struct ReadiumBottomChromeOverlay: View {
     let bookFingerprintKey: String
     let linkHistory: ReadiumLinkHistoryRouter
     let onHistoryMove: (ReadiumHistoryDirection) -> Void
+    var teammates = TeammateChromeState()
 
     var body: some View {
         let preview = seek.state.previewProgress
@@ -227,7 +228,8 @@ struct ReadiumBottomChromeOverlay: View {
                 theme: theme, history: linkHistory, onMove: onHistoryMove
             ),
             goToPageEnabled: (pageMap?.count ?? 0) > 0,
-            supportsInkDrawing: true
+            supportsInkDrawing: true,
+            teammates: teammates
         )
     }
 }
@@ -246,8 +248,13 @@ extension ReadiumEPUBHost {
             onSeek: { seekBottomChrome(toFraction: $0) },
             bookFingerprintKey: fingerprint.canonicalKey,
             linkHistory: navCommander.linkHistory,
-            onHistoryMove: { navCommander.onHistoryMove?($0) }
+            onHistoryMove: { navCommander.onHistoryMove?($0) },
+            teammates: teammateChromeState
         )
+    }
+
+    var teammateChromeState: TeammateChromeState {
+        teamPresence.chromeState(totalProgression: readingProgress, visible: navCommander.visibleProgressions?())
     }
 
     /// Whether the bottom chrome should be shown — ready + chrome-visible + TTS
@@ -271,6 +278,7 @@ extension ReadiumEPUBHost {
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         hasReadingLocation = true
+        teamPresence.noteLocation(href: locator.href.string)
         progressSeek.state.didRelocate(
             href: locator.href.string, visible: navCommander.visibleProgressions?())
     }

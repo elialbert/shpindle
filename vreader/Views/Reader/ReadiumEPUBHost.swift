@@ -176,6 +176,8 @@ struct ReadiumEPUBHost: View {
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     /// A finger is drawing or erasing; hides the draw toolbar (task 0045).
     @State var isInkTouchActive = false
+    /// Task 0016: teammate presence for this book.
+    @State var teamPresence = TeamPresenceController()
 
     var body: some View {
         // WI-7: compose the decorative background BEHIND the navigator, mirroring
@@ -207,6 +209,7 @@ struct ReadiumEPUBHost: View {
         // `coreBody` it sat beneath the chrome, which covered (and ate taps
         // on) the card's Note / Read row.
         .modifier(highlightObservers)
+        .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: fingerprint))
         .onChange(of: isDrawModeActive) { _, active in
             if active {
                 navCommander.clearSelection()

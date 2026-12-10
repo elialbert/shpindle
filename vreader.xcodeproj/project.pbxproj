@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		EC4803DF9C458DE3AE7DA105 /* ShpindexTeamPresenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAA2E7AF4AFAF9EEA356C58 /* ShpindexTeamPresenceTests.swift */; };
+		ECB4112727BCF7BB8234B5C6 /* TeamPresenceLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7494AEB47D14E50A5303992 /* TeamPresenceLifecycle.swift */; };
+		D16510427334B209B6CC82B5 /* TeammateMarkersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15E14DC7856BB32E6226C0C7 /* TeammateMarkersView.swift */; };
+		F7F0ED27AA71D18374DEC5C9 /* PersistenceActor+ShpindexTeam.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69E03F34C2F0E02463F51587 /* PersistenceActor+ShpindexTeam.swift */; };
+		AD6BEC45CB2C844A8B42B2D4 /* TeamPresenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D1351084F7F55C0E07430AF /* TeamPresenceController.swift */; };
+		A4C369323D49C9F3C769F687 /* ShpindexTeamPresenceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 685655403F0651D78BF6DF3A /* ShpindexTeamPresenceModel.swift */; };
+		89F8F56EF6B2EAE55C69C9BF /* ShpindexTeamPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8351F3FFD2C5C84C721A620 /* ShpindexTeamPresence.swift */; };
 		00074EAF27B3E74401E41076 /* TypefacePillToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D978E90148FFF976EA612EB4 /* TypefacePillToggle.swift */; };
 		00AA9871B88FE39518AC1320 /* utf16be_bom.txt in Resources */ = {isa = PBXBuildFile; fileRef = F2EFEE7A0EC5352A0BB1A994 /* utf16be_bom.txt */; };
 		010552D4E12A8F6FC2A333F5 /* ReadiumNavCommanderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03321A13C86F9E69BE338864 /* ReadiumNavCommanderTests.swift */; };
@@ -858,6 +865,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		EFAA2E7AF4AFAF9EEA356C58 /* ShpindexTeamPresenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShpindexTeamPresenceTests.swift; path = ShpindexTeamPresenceTests.swift; sourceTree = "<group>"; };
+		A7494AEB47D14E50A5303992 /* TeamPresenceLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TeamPresenceLifecycle.swift; path = Team/TeamPresenceLifecycle.swift; sourceTree = "<group>"; };
+		15E14DC7856BB32E6226C0C7 /* TeammateMarkersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TeammateMarkersView.swift; path = Team/TeammateMarkersView.swift; sourceTree = "<group>"; };
+		69E03F34C2F0E02463F51587 /* PersistenceActor+ShpindexTeam.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PersistenceActor+ShpindexTeam.swift"; path = "Team/PersistenceActor+ShpindexTeam.swift"; sourceTree = "<group>"; };
+		9D1351084F7F55C0E07430AF /* TeamPresenceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TeamPresenceController.swift; path = Team/TeamPresenceController.swift; sourceTree = "<group>"; };
+		685655403F0651D78BF6DF3A /* ShpindexTeamPresenceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShpindexTeamPresenceModel.swift; path = Team/ShpindexTeamPresenceModel.swift; sourceTree = "<group>"; };
+		B8351F3FFD2C5C84C721A620 /* ShpindexTeamPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShpindexTeamPresence.swift; path = Team/ShpindexTeamPresence.swift; sourceTree = "<group>"; };
 		003C8D1A2BD41B14B248D7E7 /* AnnotationsSheetRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationsSheetRoute.swift; sourceTree = "<group>"; };
 		0069CA3A00998B13DE06E424 /* LocatorIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocatorIntegrationTests.swift; sourceTree = "<group>"; };
 		00C2DE1F317689F354A6D3E7 /* LegacyWebDAVCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyWebDAVCleanup.swift; sourceTree = "<group>"; };
@@ -2209,6 +2223,7 @@
 				35078B26C4E56E2F915D8BF1 /* ShpindexPositionSyncTests.swift */,
 				08329464008E0206379D25CF /* ShpindexAnnotationFakeServer.swift */,
 				C97373248557E694CAECC92E /* ShpindexAnnotationSyncTests.swift */,
+				EFAA2E7AF4AFAF9EEA356C58 /* ShpindexTeamPresenceTests.swift */,
 				CA422FFBD6691E18D6898B48 /* ShpindexPositionRestoreTests.swift */,
 			);
 			path = Ink;
@@ -2461,6 +2476,8 @@
 				DDC88500940FCA638D86E8E4 /* PDFReaderContainerView+Overlays.swift */,
 				17E7FD8CD67F19A2213DB6F5 /* PDFViewBridge.swift */,
 				C76B2024F008B3A41C030585 /* ReaderBottomChrome.swift */,
+				A7494AEB47D14E50A5303992 /* TeamPresenceLifecycle.swift */,
+				15E14DC7856BB32E6226C0C7 /* TeammateMarkersView.swift */,
 				A983D06F916C51795A2223E7 /* ReaderBottomOverlay.swift */,
 				0A99358F016ABD9751B960BD /* ReaderBridge.swift */,
 				45C80CEB61CE236E5E367243 /* ReaderBridgeRuntime.swift */,
@@ -2858,6 +2875,10 @@
 				A063BFF6141E551D1BC68351 /* ShpindexPositionSync.swift */,
 				F6548B3B6639140C4A0AC531 /* ShpindexInkSyncClient+Annotations.swift */,
 				4B9C9A77D13FA8A9122CE1CA /* ShpindexAnnotationSync.swift */,
+				69E03F34C2F0E02463F51587 /* PersistenceActor+ShpindexTeam.swift */,
+				9D1351084F7F55C0E07430AF /* TeamPresenceController.swift */,
+				685655403F0651D78BF6DF3A /* ShpindexTeamPresenceModel.swift */,
+				B8351F3FFD2C5C84C721A620 /* ShpindexTeamPresence.swift */,
 				AB193657E60A8EA58052373B /* ShpindexSyncCoordinator.swift */,
 			);
 			path = Sync;
@@ -3693,6 +3714,7 @@
 				49035808FAA1AC60DA6D1DBF /* ShpindexPositionSyncTests.swift in Sources */,
 				1E9468B5BEFBC0EB99C6DE42 /* ShpindexAnnotationFakeServer.swift in Sources */,
 				382A67FC18EAD43A8CE914C2 /* ShpindexAnnotationSyncTests.swift in Sources */,
+				EC4803DF9C458DE3AE7DA105 /* ShpindexTeamPresenceTests.swift in Sources */,
 				589701175C27D266F8CD808B /* ShpindexPositionRestoreTests.swift in Sources */,
 				CD31ADD2B17FF79892E5D3F6 /* ShpindexKindleImportTests.swift in Sources */,
 				8918EBD8DFCCE1B3063E534D /* ShpindexLibraryTests.swift in Sources */,
@@ -3955,6 +3977,8 @@
 				39ED0E66F0AC131788A16FEB /* PreferenceStore.swift in Sources */,
 				B64CAC947A1951E5ED22009C /* QuoteRecovery.swift in Sources */,
 				50CB24522FC7CCD97EE58224 /* ReaderBottomChrome.swift in Sources */,
+				ECB4112727BCF7BB8234B5C6 /* TeamPresenceLifecycle.swift in Sources */,
+				D16510427334B209B6CC82B5 /* TeammateMarkersView.swift in Sources */,
 				252CB71020888B6952C2F69E /* ReaderBottomOverlay.swift in Sources */,
 				353622439D0E906DC2E28A2B /* ReaderBridge.swift in Sources */,
 				91DE9EF17A66BC150A1CCB05 /* ReaderBridgeRuntime.swift in Sources */,
@@ -4118,6 +4142,10 @@
 				69B5926F5D44923C53B96132 /* ShpindexPositionSync.swift in Sources */,
 				2B01FA5533CAA5A8F1C5DA8A /* ShpindexInkSyncClient+Annotations.swift in Sources */,
 				1978E481EB703592D53CB18B /* ShpindexAnnotationSync.swift in Sources */,
+				F7F0ED27AA71D18374DEC5C9 /* PersistenceActor+ShpindexTeam.swift in Sources */,
+				AD6BEC45CB2C844A8B42B2D4 /* TeamPresenceController.swift in Sources */,
+				A4C369323D49C9F3C769F687 /* ShpindexTeamPresenceModel.swift in Sources */,
+				89F8F56EF6B2EAE55C69C9BF /* ShpindexTeamPresence.swift in Sources */,
 				84C24699BC81E909EB1E9040 /* ShpindexKindleImport.swift in Sources */,
 				B023DD4405A513E7040A3A04 /* ShpindexLibraryClient+Download.swift in Sources */,
 				AC51862AB163E1D7590040AD /* ShpindexLibraryClient.swift in Sources */,

@@ -70,6 +70,9 @@ struct ReaderBottomChrome: View {
     /// Only the Readium EPUB engine passes `true`; all other engines omit the Draw button.
     var supportsInkDrawing: Bool = false
 
+    /// Task 0016: teammate chips; empty for a solo reader or when presence is off.
+    var teammates: TeammateChromeState = TeammateChromeState()
+
     /// Feature #101: the current readout. Seeded from the persisted
     /// per-book choice on appear; toggled by tapping the trailing label.
     @State private var metricsReadout: ReaderMetricsReadout = .pages
@@ -101,6 +104,7 @@ struct ReaderBottomChrome: View {
 
     private var scrubberSection: some View {
         VStack(spacing: 4) {
+            if !teammates.markers.isEmpty { TeammateTrackMarkers(markers: teammates.markers) }
             ReaderScrubber(
                 theme: theme,
                 progress: $progress,
@@ -111,6 +115,7 @@ struct ReaderBottomChrome: View {
             )
             HStack {
                 leadingText
+                if !teammates.onPage.isEmpty { TeammateOnPageChips(members: teammates.onPage) }
                 Spacer(minLength: 8)
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never

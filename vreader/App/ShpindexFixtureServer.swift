@@ -79,6 +79,20 @@ struct ShpindexFixtureServer: ShpindexHTTPTransport {
                 .map(\.json)
             return try Self.json(["items": items, "next_page_token": NSNull()])
         }
+        // Task 0016: a teammate ("sara") who is on the same spot as the start of the book.
+        if path == "/v1/team" {
+            return try Self.json(["members": [
+                ["id": "c809b3b2-637d-499b-aa53-fa9d61a11214", "username": "demo", "initial": "D", "color_slot": 1, "current": true],
+                ["id": "b4e8b4e8-0000-4000-8000-000000000001", "username": "sara", "initial": "S", "color_slot": 4, "current": false]
+            ]])
+        }
+        if path.hasSuffix("/team/positions") {
+            return try Self.json(["positions": [[
+                "user_id": "b4e8b4e8-0000-4000-8000-000000000001",
+                "locator": ["href": "chapter1.xhtml", "locations": ["progression": 0.0, "totalProgression": 0.6]],
+                "total_progression": 0.6, "updated_at": "2026-12-09T12:00:00Z"
+            ]]])
+        }
         if path.hasPrefix("/v1/books/") {
             guard let book = Self.books.first(where: { path.contains($0.id) }), book.resource != nil else {
                 return .init(statusCode: 404, body: Data(#"{"code":"not_found"}"#.utf8))
