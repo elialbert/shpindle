@@ -171,6 +171,9 @@ struct InkPullChangeBatch: Sendable {
     var positions: [ShpindexPulledPosition] = []
     /// Own-feed highlight, note and bookmark rows plus annotation tombstones (task 0095).
     var annotations: [ShpindexPulledAnnotation] = []
+    /// Ids of live annotation rows the server sent that failed to parse. A sweep must
+    /// treat them as seen, never as absent (task 0098).
+    var unparsedAnnotationIds: Set<UUID> = []
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

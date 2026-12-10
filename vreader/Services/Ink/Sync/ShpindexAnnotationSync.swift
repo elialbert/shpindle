@@ -33,13 +33,14 @@ enum ShpindexAnnotationLocator {
     static let maxLocatorBytes = 16 * 1024
     static let maxTextBytes = 4 * 1024
     static let maxClientDataBytes = 16 * 1024
+    static let maxNoteBytes = 64 * 1024
     /// The spec has no PDF locator form. PDF annotations use Readium's PDF
     /// convention with a fixed href: `locations.position` is the 1-based page.
     static let pdfHref = "publication.pdf"
 
     /// Encodes a local locator as Readium Locator JSON the server accepts, or nil
     /// when it cannot be expressed (no href for a reflowable book, unsafe href).
-    static func encode(_ locator: Locator, quote: String?) -> Data? {
+    static func encode(_ locator: Locator, quote: String?, opfDirectory: String? = nil) -> Data? {
         var object: [String: Any] = [:]
         var locations: [String: Any] = [:]
         if let total = unit(locator.totalProgression) { locations["totalProgression"] = total }
@@ -54,6 +55,7 @@ enum ShpindexAnnotationLocator {
         } else {
             guard var href = locator.href else { return nil }
             while href.hasPrefix("/") { href.removeFirst() }
+            href = containerRelativeHref(href, opfDirectory: opfDirectory)
             guard isSafeHref(href) else { return nil }
             object["href"] = href
             object["type"] = "application/xhtml+xml"
@@ -62,7 +64,10 @@ enum ShpindexAnnotationLocator {
         object["locations"] = locations
 
         var text: [String: String] = [:]
-        if let highlight = quote ?? locator.textQuote { text["highlight"] = truncated(highlight) }
+        // An empty quote is omitted, never sent as "".
+        if let highlight = [quote, locator.textQuote].lazy.compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+            text["highlight"] = truncated(highlight)
+        }
         if let before = locator.textContextBefore, !before.isEmpty { text["before"] = truncated(before) }
         if let after = locator.textContextAfter, !after.isEmpty { text["after"] = truncated(after) }
         if !text.isEmpty { object["text"] = text }
@@ -72,6 +77,42 @@ enum ShpindexAnnotationLocator {
         object["text"] = text["highlight"].map { ["highlight": $0] }
         guard let data = serialize(object), data.count <= maxLocatorBytes else { return nil }
         return data
+    }
+
+    /// Legacy EPUB hrefs are relative to the OPF; the wire form is relative to the
+    /// container root (§16.12). Hrefs already under the OPF directory, or with no known
+    /// OPF directory, are left alone. Pulled hrefs are already container-relative, which
+    /// is what the reader matches, so pull needs no inverse.
+    static func containerRelativeHref(_ href: String, opfDirectory: String?) -> String {
+        guard var dir = opfDirectory else { return href }
+        while dir.hasSuffix("/") { dir.removeLast() }
+        guard !dir.isEmpty, !href.hasPrefix(dir + "/") else { return href }
+        var parts: [Substring] = []
+        for part in (dir + "/" + href).split(separator: "/", omittingEmptySubsequences: true) {
+            if part == "." { continue }
+            if part == ".." {
+                guard !parts.isEmpty else { return href }
+                parts.removeLast()
+            } else {
+                parts.append(part)
+            }
+        }
+        return parts.joined(separator: "/")
+    }
+
+    /// The OPF's directory ("" at the root) from META-INF/container.xml.
+    static func opfDirectory(containerXML: Data) -> String? {
+        guard let path = try? EPUBParser.parseContainerXML(containerXML) else { return nil }
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
+    }
+
+    /// The text a highlight pushes: selected text, else the locator's quote, else nil.
+    /// Anchors carry no text, so nothing more can be derived from them.
+    static func highlightText(selectedText: String, locator: Locator, anchor: AnnotationAnchor?) -> String? {
+        if !selectedText.isEmpty { return selectedText }
+        if let quote = locator.textQuote, !quote.isEmpty { return quote }
+        return nil
     }
 
     /// Decodes a server locator into a local one for `fingerprint`'s book.
@@ -209,6 +250,8 @@ struct ShpindexAnnotationFields {
     var color: String?
     var note: String?
     var hasNote = false
+    /// Set when the server note exceeds the wire limit; `note` is then nil and unused.
+    var oversizedNoteBytes: Int?
     var title: String?
     var hasTitle = false
     var fileSha256: String?
@@ -225,7 +268,14 @@ struct ShpindexAnnotationFields {
         color = (object["color"] as? String).map { String($0.prefix(32)) }
         if object.keys.contains("note") {
             hasNote = true
-            note = (object["note"] as? String).map { String($0.prefix(128 * 1024)) }
+            if let raw = object["note"] as? String {
+                let bytes = raw.utf8.count
+                if bytes > ShpindexAnnotationLocator.maxNoteBytes {
+                    oversizedNoteBytes = bytes
+                } else {
+                    note = raw
+                }
+            }
         }
         if object.keys.contains("title") {
             hasTitle = true

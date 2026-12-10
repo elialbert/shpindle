@@ -626,11 +626,14 @@ extension PersistenceActor: InkPersisting {
     func applyAuthoritativeTombstone(
         _ tombstone: (id: UUID, bookId: String?, rev: Int64),
         tenantId: String? = nil,
+        existing prefetched: [InkAnnotation]? = nil,
         in context: ModelContext
     ) throws {
         let targetId = tombstone.id
         let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-        for existing in try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)) {
+        // `prefetched` comes from `inkRows(ids:in:)`, one fetch per batch (task 0098).
+        let rows = try prefetched ?? context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred))
+        for existing in rows {
             existing.tombstoned = true
             existing.rev = tombstone.rev
             existing.serverBaselineRev = tombstone.rev
@@ -642,6 +645,20 @@ extension PersistenceActor: InkPersisting {
             existing.strokesData = Data()
             existing.updatedAt = Date()
         }
+    }
+
+    /// Local ink rows for `ids`, grouped by annotation id, in ceil(n / 400) fetches
+    /// (a per-id fetch made a large tombstone batch O(n) round trips; task 0098).
+    func inkRows(ids: [UUID], in context: ModelContext) throws -> [UUID: [InkAnnotation]] {
+        var result: [UUID: [InkAnnotation]] = [:]
+        for start in stride(from: 0, to: ids.count, by: 400) {
+            let chunk = Array(ids[start..<min(start + 400, ids.count)])
+            let pred = #Predicate<InkAnnotation> { chunk.contains($0.annotationId) }
+            for row in try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)) {
+                result[row.annotationId, default: []].append(row)
+            }
+        }
+        return result
     }
 
     func resolveFingerprintKey(

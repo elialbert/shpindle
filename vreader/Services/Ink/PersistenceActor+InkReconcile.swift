@@ -40,10 +40,10 @@ extension PersistenceActor {
             try upsertServerInkAnnotation(ink, in: context, forceOverwrite: false, tenantId: batch.tenantId)
         }
 
+        let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
         for tombstone in batch.annotationTombstones {
             let targetId = tombstone.id
-            let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-            if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+            if let existing = tombstoneInk[targetId]?.first {
                 existing.hasSynced = true
                 if !batch.tenantId.isEmpty {
                     existing.syncedTenantId = batch.tenantId
@@ -158,11 +158,10 @@ extension PersistenceActor {
             try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId)
         }
 
+        let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
         for tombstone in batch.annotationTombstones {
             if pendingIds.contains(tombstone.id) {
-                let targetId = tombstone.id
-                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                if let existing = tombstoneInk[tombstone.id]?.first {
                     existing.serverBaselineRev = max(existing.serverBaselineRev, tombstone.rev)
                     existing.serverBaselineDeleted = true
                     existing.hasSynced = true
@@ -171,7 +170,9 @@ extension PersistenceActor {
                     }
                 }
             } else {
-                try applyAuthoritativeTombstone(tombstone, tenantId: batch.tenantId, in: context)
+                try applyAuthoritativeTombstone(
+                    tombstone, tenantId: batch.tenantId, existing: tombstoneInk[tombstone.id] ?? [], in: context
+                )
             }
         }
 
@@ -187,7 +188,7 @@ extension PersistenceActor {
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
         var annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: true, in: context)
         annotationsChanged = try sweepAnnotationsUnseen(
-            in: Set(batch.annotations.map(\.id)), in: context
+            in: Set(batch.annotations.map(\.id)), unparsed: batch.unparsedAnnotationIds, in: context
         ) || annotationsChanged
 
         let state = try fetchOrCreateSyncState(in: context)
@@ -238,8 +239,11 @@ extension PersistenceActor {
 
         // Apply authoritative snapshot tombstones so restored-snapshot deletions
         // stop displaying locally (finding #8).
+        let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
         for tombstone in batch.annotationTombstones {
-            try applyAuthoritativeTombstone(tombstone, tenantId: batch.tenantId, in: context)
+            try applyAuthoritativeTombstone(
+                tombstone, tenantId: batch.tenantId, existing: tombstoneInk[tombstone.id] ?? [], in: context
+            )
         }
 
         // Rebuild outbox with fresh op_ids and base_rev = 0 for local live rows
@@ -317,7 +321,7 @@ extension PersistenceActor {
 
         try rebasePositionStatesForEpochChange(in: context)
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
-        try rebaseAnnotationStatesForEpochChange(seen: Set(batch.annotations.map(\.id)), in: context)
+        try rebaseAnnotationStatesForEpochChange(seen: Set(batch.annotations.map(\.id)).union(batch.unparsedAnnotationIds), in: context)
         let annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: true, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
@@ -411,12 +415,9 @@ extension PersistenceActor {
             }
             try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId)
         }
+        let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
         for tombstone in batch.annotationTombstones {
-            let targetId = tombstone.id
-            let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-            for row in try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)) {
-                context.delete(row)
-            }
+            for row in tombstoneInk[tombstone.id] ?? [] { context.delete(row) }
         }
 
         // Evict old-tenant synced ink rows and any ink row targeting an evicted old-tenant book.
@@ -506,7 +507,7 @@ extension PersistenceActor {
         try evictPositionStates(bookIds: evictedBookIds, in: context)
         if rebuildOutboxForEpochChange { try rebasePositionStatesForEpochChange(in: context) }
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
-        let seenAnnotations = Set(batch.annotations.map(\.id))
+        let seenAnnotations = Set(batch.annotations.map(\.id)).union(batch.unparsedAnnotationIds)
         try evictAnnotationStates(bookIds: evictedBookIds, seen: seenAnnotations, in: context)
         if rebuildOutboxForEpochChange {
             try rebaseAnnotationStatesForEpochChange(seen: seenAnnotations, in: context)
