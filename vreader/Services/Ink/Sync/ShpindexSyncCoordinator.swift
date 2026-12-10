@@ -51,6 +51,8 @@ final class ShpindexSyncCoordinator {
     private(set) var uploads: ShpindexBookUploader?
     /// Honours device-library intents after launch and foreground syncs (task 0107).
     @ObservationIgnored private(set) var deviceLibrary: ShpindexDeviceLibrary?
+    /// Syncs reader and library settings (task 0111, spec §23).
+    @ObservationIgnored private(set) var prefs: ShpindexPrefsSync?
     /// A launch or foreground asked for a device-library pass after the next good sync.
     @ObservationIgnored private var libraryReconcileDue = false
     var needsInkResetConfirmation: Bool { pendingSignIn != nil && !isUpdatingAccount }
@@ -89,11 +91,15 @@ final class ShpindexSyncCoordinator {
         store: PersistenceActor,
         defaults: UserDefaults = .standard,
         tokens: any ShpindexTokenStoring = ShpindexKeychain(),
-        transport: any ShpindexHTTPTransport = URLSessionShpindexTransport()
+        transport: any ShpindexHTTPTransport = URLSessionShpindexTransport(),
+        prefsDefaults: UserDefaults = .standard
     ) {
+        // Task 0111: reader/library settings live in the app's defaults; the sync
+        // state for them is kept with the account in the coordinator's defaults.
+        let prefs = ShpindexPrefsSync(prefsDefaults: prefsDefaults, stateDefaults: defaults, deviceType: .current)
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
-                baseURL: url, bearerToken: token, transport: transport, store: store
+                baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
@@ -102,6 +108,7 @@ final class ShpindexSyncCoordinator {
             try await store.positionRestoreBookIds(now: Date())
         })
         uploads = ShpindexBookUploader(sync: self, store: store)
+        attachPrefs(prefs)
         positionObserver = NotificationCenter.default.addObserver(
             forName: .shpindexPositionDidChange, object: nil, queue: .main
         ) { [weak self] _ in
@@ -118,6 +125,13 @@ final class ShpindexSyncCoordinator {
     /// Test seam: attaches an uploader built with test doubles.
     func attachUploads(_ uploader: ShpindexBookUploader) {
         uploads = uploader
+    }
+
+    /// Task 0111: preference sync for the signed-in account. Test seam too.
+    func attachPrefs(_ engine: ShpindexPrefsSync) {
+        prefs = engine
+        engine.setAccount(requiresSignIn ? nil : account?.tokenKey)
+        engine.onLocalChange = { [weak self] in _ = self?.localInkDidChange() }
     }
 
     func attachDeviceLibrary(_ library: ShpindexDeviceLibrary) {
@@ -262,6 +276,7 @@ final class ShpindexSyncCoordinator {
         consecutiveFailures = 0
         sync = makeSync(saved.serverURL, token)
         uploads?.accountDidSignIn(saved)
+        prefs?.accountDidSignIn(saved.tokenKey)
     }
 
     func signOut() async {
@@ -295,6 +310,7 @@ final class ShpindexSyncCoordinator {
             try await tokens.delete(for: account.tokenKey)
             defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
+            prefs?.setAccount(nil)
             requiresSignIn = false
             serverName = nil
             lastSync = nil
