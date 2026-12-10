@@ -45,6 +45,17 @@ extension ReaderContainerView {
         }
     }
 
+    /// Task 0116: lock-screen controls + now-playing for this book (idempotent).
+    @MainActor
+    func attachTTSRemote() {
+        guard ttsService.remote == nil else { return }
+        let key = book.fingerprintKey
+        let metadata = TTSNowPlayingMetadata(
+            bookTitle: book.title, author: book.author,
+            cover: { CustomCoverStore.loadCover(for: key) })
+        ttsService.attachRemote(TTSRemoteController(service: ttsService, metadata: metadata))
+    }
+
     /// Feature #57: speak `ttsLoadedText` from the current position.
     /// Every text-ready path (cached, file-load) starts
     /// speech through this one helper.

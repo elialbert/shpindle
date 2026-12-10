@@ -80,6 +80,9 @@ targets:
       path: vreader/SupportingFiles/Info.plist
       properties:
         CFBundleDisplayName: Shpindle
+        # Task 0116: read-aloud keeps playing with the screen locked.
+        UIBackgroundModes:
+          - audio
         # Only standard HTTPS: skips TestFlight's export-compliance question.
         ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: $(MARKETING_VERSION)

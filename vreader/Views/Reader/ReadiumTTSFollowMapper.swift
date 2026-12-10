@@ -148,6 +148,13 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
         return (href: last.href, fraction: 1.0)
     }
 
+    /// 1-based position of the spine document holding `offset`, and the total count.
+    func sectionPosition(offset: Int) -> (index: Int, count: Int)? {
+        guard let target = locate(offset: offset),
+              let i = entries.firstIndex(where: { $0.href == target.href }) else { return nil }
+        return (i + 1, entries.count)
+    }
+
     // MARK: - Throttle
 
     /// Decides whether a newly-resolved spoken `current` target is worth driving

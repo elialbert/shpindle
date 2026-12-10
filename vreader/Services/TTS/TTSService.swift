@@ -29,8 +29,70 @@ final class TTSService: NSObject {
         case paused
     }
 
-    private(set) var state: State = .idle
-    private(set) var currentOffsetUTF16: Int = 0
+    private(set) var state: State = .idle {
+        didSet { if oldValue != state { remote?.stateChanged() } }
+    }
+    private(set) var currentOffsetUTF16: Int = 0 {
+        didSet { remote?.offsetChanged() }
+    }
+
+    // MARK: - Background audio (task 0116)
+
+    /// Lock-screen / Control Center integration; set by the reader.
+    @ObservationIgnored private(set) var remote: TTSRemoteController?
+    /// True while we are paused only because the system interrupted us.
+    private(set) var pausedByInterruption = false
+    @ObservationIgnored private var sessionObserver: TTSSessionObserver?
+
+    func attachRemote(_ controller: TTSRemoteController?) {
+        if remote !== controller { remote?.teardown() }
+        remote = controller
+        controller?.stateChanged()
+    }
+
+    /// Interruption / route policy. Interruption: pause, and resume afterwards only
+    /// if the system says to and nothing else paused us meanwhile. Headphones
+    /// unplugged: pause and stay paused.
+    func handleSessionEvent(_ event: TTSSessionEvent) {
+        switch event {
+        case .interruptionBegan:
+            guard state == .speaking else { return }
+            pause()
+            pausedByInterruption = true
+        case .interruptionEnded(let shouldResume):
+            let wasInterrupted = pausedByInterruption
+            pausedByInterruption = false
+            guard wasInterrupted, shouldResume, state == .paused else { return }
+            configurePlaybackSession()
+            resume()
+        case .oldDeviceUnavailable:
+            // Headphones out must never be auto-resumed, even if an interruption
+            // had already paused us.
+            pausedByInterruption = false
+            guard state == .speaking else { return }
+            pause()
+        case .ignored:
+            break
+        }
+    }
+
+    /// Moves to the next / previous sentence start and keeps speaking (or stays
+    /// paused). Returns false when there is nowhere to go.
+    @discardableResult
+    func skipSentence(forward: Bool) -> Bool {
+        guard state != .idle, let text = currentText else { return false }
+        let target: Int
+        if forward {
+            guard let next = TTSSentenceNavigator.nextSentenceStart(in: text, after: currentOffsetUTF16) else { return false }
+            target = next
+        } else {
+            target = TTSSentenceNavigator.previousSentenceStart(in: text, before: currentOffsetUTF16)
+        }
+        let wasPaused = state == .paused
+        startSpeaking(text: text, fromOffset: target)
+        if wasPaused { pause() }
+        return true
+    }
 
     /// Speech rate in AVSpeechUtterance range (0.0–1.0). Clamped on set.
     ///
@@ -62,6 +124,7 @@ final class TTSService: NSObject {
 
     private let preferences: TTSPreferences
     private let sessionDeactivator: () -> Void
+    private let audioSession: AudioSessionControlling
     private let voiceProvider: TTSVoiceProviding
     private let previewSynthesizer: SpeechSynthesizing
     private let previewDelegate = PreviewDelegate()
@@ -156,34 +219,27 @@ final class TTSService: NSObject {
     }
 
     private func configurePlaybackSession() {
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            // Non-fatal.
-        }
+        // Non-fatal: speech still plays in the foreground if this fails.
+        try? TTSAudioSession.activate(audioSession)
     }
 
     // MARK: - Private
 
     private let synthesizer: SpeechSynthesizing
     private var baseOffsetUTF16: Int = 0
+    /// UTF-16 offset where the chunk after the one being spoken begins.
+    private var nextChunkStart: Int = 0
+    /// The utterance currently being spoken; callbacks for any other
+    /// utterance are stale and ignored. Its base offset is `baseOffsetUTF16`,
+    /// which only changes together with this id.
+    private var activeUtterance: AVSpeechUtterance?
+    /// A chunk finished while paused: the next one starts on resume.
+    private var chunkPendingOnResume = false
     /// Generation counter to prevent stale didCancel callbacks from clearing state
     /// during a stop→restart sequence. Incremented on each startSpeaking() call.
     private(set) var currentGeneration: Int = 0
     /// Flag set during restart to prevent didCancel from clearing state.
     private var isRestarting: Bool = false
-    /// Count of `didCancel` callbacks expected from in-flight restarts that must
-    /// NOT clear state (the outgoing utterance's cancel when `startSpeaking`
-    /// stops a currently-active utterance before starting a new one). A
-    /// `didCancel` with no pending restart is a TERMINAL cancel — an external
-    /// stop or a synthesizer FAILURE (e.g. the synthesizer
-    /// surfacing a network error, feature #72 WI-5) — and must return the state
-    /// machine to idle. The previous `state == .speaking` heuristic could not
-    /// tell these apart, so a mid-speech cloud-TTS failure wedged the bar in
-    /// `.speaking` with no audio (feature #72 C5).
-    private var pendingRestartCancels: Int = 0
 
     // MARK: - Init
 
@@ -202,8 +258,11 @@ final class TTSService: NSObject {
         sessionDeactivator: @escaping () -> Void = {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         },
+        audioSession: AudioSessionControlling = AVAudioSession.sharedInstance(),
+        notificationCenter: NotificationCenter = .default,
         synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
     ) {
+        self.audioSession = audioSession
         self.sessionDeactivator = sessionDeactivator
         self.preferences = preferences
         self.voiceProvider = voiceProvider
@@ -224,6 +283,9 @@ final class TTSService: NSObject {
         // `XCUITestMockSpeechSynthesizer` were special-cased, so a new adapter
         // would silently receive no callbacks.
         synthesizer.delegateTarget = self
+        sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
+            self?.handleSessionEvent(event)
+        }
     }
 
     static func defaultSynthesizer() -> SpeechSynthesizing {
@@ -260,41 +322,23 @@ final class TTSService: NSObject {
 
         // Set restarting flag to prevent didCancel from clearing state
         isRestarting = true
-        // Stop any current speech. The Bool result reports whether an utterance
-        // was actually stopped — i.e. whether a didCancel for the OUTGOING
-        // utterance will follow. Arm `pendingRestartCancels` from THAT result,
-        // not from `state`: `state` lags the backend (didFinish/didCancel update
-        // it via a Task hop), so a restart issued just after natural completion
-        // would see `state == .speaking` yet stop nothing and emit no cancel,
-        // leaking the counter and swallowing the next terminal cancel
-        // (Gate-4 round-2 H1).
-        let didStopActiveUtterance = synthesizer.stopSpeaking()
+        // Stop any current speech.
+        activeUtterance = nil
+        chunkPendingOnResume = false
+        // The outgoing utterance's didCancel carries its own identity, which no
+        // longer matches `activeUtterance`, so it is ignored as stale.
+        synthesizer.stopSpeaking()
         isRestarting = false
-        if didStopActiveUtterance {
-            pendingRestartCancels += 1
-        }
 
-        // Safely convert UTF-16 offset to String.Index, aligning to character boundary.
-        // If the offset lands inside a surrogate pair, align forward to the next valid boundary.
-        let utf16View = text.utf16
+        // Align a landing inside a surrogate pair (low surrogate) forward.
         var safeOffset = clampedOffset
-        var startIndex = utf16View.index(utf16View.startIndex, offsetBy: safeOffset)
-
-        // Check if we landed inside a surrogate pair (low surrogate without preceding high)
-        // by attempting to create a valid String from this position onward.
-        // If String() returns nil, advance past the partial surrogate.
-        if String(utf16View[startIndex...]) == nil {
-            safeOffset = min(safeOffset + 1, utf16Count)
+        if UTF16.isTrailSurrogate((text as NSString).character(at: safeOffset)) {
+            safeOffset += 1
             if safeOffset >= utf16Count { return }
-            startIndex = utf16View.index(utf16View.startIndex, offsetBy: safeOffset)
         }
 
-        guard let substring = String(utf16View[startIndex...]), !substring.isEmpty else { return }
-
-        baseOffsetUTF16 = safeOffset
         currentOffsetUTF16 = safeOffset
 
-        // Create utterance
         currentText = text
         activeLanguage = Self.detectLanguage(of: text, fallback: activeLanguage)
         let resolution = TTSVoiceCatalog.resolve(
@@ -303,15 +347,49 @@ final class TTSService: NSObject {
         if resolution.savedVoiceMissing {
             log.info("Saved voice for \(self.activeLanguage, privacy: .public) is no longer installed; using best available")
         }
-        let utterance = AVSpeechUtterance(string: substring)
+        speakChunk(from: safeOffset)
+        state = .speaking
+    }
+
+    /// Speaks one bounded chunk of `currentText` starting at `start` (UTF-16).
+    /// Whole-book utterances crashed TextToSpeech.framework (task 0116).
+    private func speakChunk(from start: Int) {
+        guard let text = currentText else { return }
+        let ns = text as NSString
+        let end = TTSChunker.chunkEnd(in: ns, from: start)
+        baseOffsetUTF16 = start
+        nextChunkStart = end
+        speakUtterance(ns.substring(with: NSRange(location: start, length: end - start)))
+    }
+
+    private func speakUtterance(_ chunk: String) {
+        let resolution = TTSVoiceCatalog.resolve(
+            savedID: preferences.voiceID(forLanguage: activeLanguage),
+            language: activeLanguage, in: installedVoices)
+        let utterance = AVSpeechUtterance(string: chunk)
         utterance.rate = rate
         utterance.voiceIdentifier = resolution.voice?.id
+        activeUtterance = utterance
         synthesizer.speak(utterance)
-        state = .speaking
+    }
+
+    /// A chunk finished: speak the next one, or go idle at the end of the text.
+    func handleChunkFinished() {
+        let hasMore = currentText.map { nextChunkStart < $0.utf16.count } ?? false
+        if hasMore {
+            if state == .speaking { speakChunk(from: nextChunkStart); return }
+            if state == .paused { chunkPendingOnResume = true; return }
+        }
+        activeUtterance = nil
+        chunkPendingOnResume = false
+        state = .idle
+        releaseSessionIfUnused()
     }
 
     /// Pauses speech. No-op if not currently speaking.
     func pause() {
+        // A manual pause owns the paused state even if an interruption got there first.
+        pausedByInterruption = false
         guard state == .speaking else { return }
         synthesizer.pauseSpeaking()
         state = .paused
@@ -320,6 +398,13 @@ final class TTSService: NSObject {
     /// Resumes paused speech. No-op if not currently paused.
     func resume() {
         guard state == .paused else { return }
+        pausedByInterruption = false
+        if chunkPendingOnResume {
+            chunkPendingOnResume = false
+            state = .speaking
+            speakChunk(from: nextChunkStart)
+            return
+        }
         synthesizer.continueSpeaking()
         state = .speaking
     }
@@ -327,7 +412,10 @@ final class TTSService: NSObject {
     /// Stops speech and returns to idle. No-op if already idle.
     func stop() {
         guard state != .idle else { return }
+        pausedByInterruption = false
         synthesizer.stopSpeaking()
+        activeUtterance = nil
+        chunkPendingOnResume = false
         state = .idle
         currentOffsetUTF16 = 0
         baseOffsetUTF16 = 0
@@ -374,7 +462,11 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         let length = characterRange.length
         // Premium voices can report no/invalid ranges at utterance edges.
         guard location != NSNotFound, location >= 0 else { return }
+        // Retain the utterance across the hop: comparing by identity is only safe
+        // while the object is alive (a freed address could be reused).
+        nonisolated(unsafe) let id = utterance
         Task { @MainActor in
+            guard self.activeUtterance === id else { return }
             self.simulateWillSpeakRange(
                 location: location,
                 length: length,
@@ -387,8 +479,12 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         _ synthesizer: AVSpeechSynthesizer,
         didFinish utterance: AVSpeechUtterance
     ) {
+        // Retain the utterance across the hop: comparing by identity is only safe
+        // while the object is alive (a freed address could be reused).
+        nonisolated(unsafe) let id = utterance
         Task { @MainActor in
-            self.state = .idle
+            guard self.activeUtterance === id else { return }
+            self.handleChunkFinished()
         }
     }
 
@@ -396,19 +492,18 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         _ synthesizer: AVSpeechSynthesizer,
         didCancel utterance: AVSpeechUtterance
     ) {
+        // Retain the utterance across the hop: comparing by identity is only safe
+        // while the object is alive (a freed address could be reused).
+        nonisolated(unsafe) let id = utterance
         Task { @MainActor in
-            // A restart (startSpeaking → stopSpeaking → speak) emits a didCancel
-            // for the OUTGOING utterance that must NOT clear the new utterance's
-            // state. Those are counted in `pendingRestartCancels`; consume one
-            // and ignore. A didCancel with NO pending restart is terminal — an
-            // external stop (state already .idle, harmless) or a synthesizer
-            // FAILURE mid-speech (synthesizer surfacing an error,
-            // feature #72 WI-5) — so return the state machine to idle rather than
-            // leaving the control bar wedged in .speaking with no audio.
-            if self.pendingRestartCancels > 0 {
-                self.pendingRestartCancels -= 1
-                return
-            }
+            // A cancel for any utterance other than the active one is stale: the
+            // outgoing utterance of a restart/stop. A cancel of the ACTIVE
+            // utterance is terminal — an external stop or a synthesizer FAILURE
+            // mid-speech (feature #72 WI-5) — so return to idle rather than
+            // leaving the bar wedged in .speaking with no audio.
+            guard self.activeUtterance === id else { return }
+            self.activeUtterance = nil
+            self.chunkPendingOnResume = false
             self.state = .idle
         }
     }

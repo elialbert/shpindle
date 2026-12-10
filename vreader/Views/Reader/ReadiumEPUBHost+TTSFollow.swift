@@ -73,6 +73,12 @@ extension ReadiumEPUBHost {
         // have set the mapper already.
         guard ttsFollowMapper == nil else { return }
         ttsFollowMapper = ReadiumTTSFollowMapper(entries: entries)
+        if let mapper = ttsFollowMapper {
+            ttsService?.remote?.chapterLabel = { offset in
+                mapper.sectionPosition(offset: offset).map { "Section \($0.index) of \($0.count)" }
+            }
+            ttsService?.remote?.offsetChanged()
+        }
         Self.ttsFollowLog.info("built TTS follow map: \(entries.count, privacy: .public) non-empty spines")
     }
 
@@ -149,6 +155,14 @@ extension ReadiumEPUBHost {
                     resetTTSFollowCursor()
                 }
                 // `.paused` keeps the cursor — resume continues following.
+            }
+            // Task 0116: pages may not have followed while the app was backgrounded
+            // (web views throttle); catch up to the spoken position on return.
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, ttsService?.state == .speaking,
+                      let offset = ttsService?.currentOffsetUTF16 else { return }
+                resetTTSFollowCursor()
+                handleTTSOffsetChange(offset, spineHrefs: spineHrefs)
             }
             .onChange(of: ttsService?.currentOffsetUTF16) { _, newOffset in
                 if let newOffset {

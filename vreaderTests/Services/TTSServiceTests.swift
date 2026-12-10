@@ -373,13 +373,13 @@ struct TTSServiceEdgeCaseTests {
     /// in `.speaking` with no audio.
     @Test @MainActor
     func delegateDidCancel_whileSpeaking_withoutRestart_returnsToIdle() async {
-        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
+        let mock = MockSpeechSynthesizer()
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "Speaking text", fromOffset: 0)
         #expect(service.state == .speaking)
 
-        // No intervening startSpeaking, so no pending restart-cancel is armed.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "Speaking text"))
+        // Cancel of the ACTIVE utterance with no restart: terminal.
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[0])
         for _ in 0..<100 where service.state != .idle { await Task.yield() }
         #expect(service.state == .idle, "a non-restart didCancel (failure) returns to idle")
     }
@@ -390,25 +390,24 @@ struct TTSServiceEdgeCaseTests {
     /// that both looked identical (`state == .speaking`).
     @Test @MainActor
     func delegateDidCancel_restartThenTerminal_ignoresFirst_clearsOnSecond() async {
-        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
+        let mock = MockSpeechSynthesizer()
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "First", fromOffset: 0)
         #expect(service.state == .speaking)
 
-        // Restart arms exactly one pending restart-cancel (state was .speaking).
+        // Restart: the first utterance is no longer the active one.
         service.startSpeaking(text: "Second", fromOffset: 0)
         #expect(service.state == .speaking)
 
         // The outgoing utterance's late didCancel must be ignored.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "First"))
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[0])
         for _ in 0..<100 { await Task.yield() }
         #expect(service.state == .speaking, "restart-cancel of the outgoing utterance is ignored")
 
         // A genuine terminal cancel of the new utterance then returns to idle.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "Second"))
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[1])
         for _ in 0..<100 where service.state != .idle { await Task.yield() }
-        #expect(service.state == .idle, "after the restart-cancel is consumed, a real terminal cancel clears state")
+        #expect(service.state == .idle, "a real terminal cancel of the active utterance clears state")
     }
 
     /// Codex Gate-4 round-2 H1: a restart issued just after the backend finished
@@ -434,8 +433,7 @@ struct TTSServiceEdgeCaseTests {
 
         // A terminal cancel of "Second" must still clear state — it would be
         // swallowed if a phantom restart-cancel had leaked.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "Second"))
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[1])
         for _ in 0..<100 where service.state != .idle { await Task.yield() }
         #expect(service.state == .idle, "no leaked restart-cancel swallowed the terminal cancel")
     }
@@ -455,6 +453,8 @@ final class MockSpeechSynthesizer: SpeechSynthesizing {
     private(set) var lastUtteranceVoiceID: String?
     /// Every utterance spoken, in order (text, voice id).
     private(set) var spoken: [(text: String, voiceID: String?)] = []
+    /// The utterance objects, so tests can deliver delegate callbacks for them.
+    private(set) var spokenUtterances: [AVSpeechUtterance] = []
 
     var isSpeaking: Bool = false
     var isPaused: Bool = false
@@ -471,6 +471,7 @@ final class MockSpeechSynthesizer: SpeechSynthesizing {
         lastUtteranceText = utterance.speechString
         lastUtteranceVoiceID = utterance.voiceIdentifier
         spoken.append((utterance.speechString, utterance.voiceIdentifier))
+        if let u = utterance as? AVSpeechUtterance { spokenUtterances.append(u) }
     }
 
     func pauseSpeaking() -> Bool {
