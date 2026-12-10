@@ -489,6 +489,8 @@ extension PersistenceActor: InkPersisting {
                 existing.rev = forceRev ? book.rev : max(existing.rev, book.rev)
                 existing.removed = book.removed
                 existing.purged = book.purged
+                // Task 0105: a purged book's open position offer can never be answered.
+                if book.purged { try? closePositionOffer(bookId: book.bookId, in: context) }
             } else {
                 let model = ShpindexSyncedBook(
                     bookId: book.bookId,

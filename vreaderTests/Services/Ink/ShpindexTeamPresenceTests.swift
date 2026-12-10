@@ -16,7 +16,18 @@ struct ShpindexTeamPresenceTests {
     @Test func parsesTeamDroppingCurrentUser() throws {
         let json = #"{"members":[{"id":"a","username":"eli","initial":"E","color_slot":1,"current":true},{"id":"b","username":"sarah","initial":"S","color_slot":4,"current":false}]}"#
         let members = try #require(ShpindexTeamWire.members(from: Data(json.utf8)))
-        #expect(members == [TeamMember(id: "b", initial: "S", colorSlot: 4)])
+        #expect(members == [TeamMember(id: "b", initial: "S", colorSlot: 4, username: "sarah")])
+    }
+
+    /// Task 0105: the username is kept (bounded) for the card header; blank is nil.
+    @Test func usernameIsBoundedAndOptional() throws {
+        let long = String(repeating: "n", count: 300)
+        let json = #"{"members":[{"id":"b","username":"  \#(long) ","initial":"N","color_slot":2},{"id":"c","username":" ","initial":"C","color_slot":3},{"id":"d","initial":"D","color_slot":3}]}"#
+        let members = try #require(ShpindexTeamWire.members(from: Data(json.utf8)))
+        #expect(members.map(\.username) == [String(repeating: "n", count: TeamMember.maxUsernameLength), nil, nil])
+        // A team cache written before the field existed still decodes.
+        let old = try JSONDecoder().decode(TeamMember.self, from: Data(#"{"id":"b","initial":"S","colorSlot":4}"#.utf8))
+        #expect(old == TeamMember(id: "b", initial: "S", colorSlot: 4))
     }
 
     @Test func soloTeamIsEmpty() throws {

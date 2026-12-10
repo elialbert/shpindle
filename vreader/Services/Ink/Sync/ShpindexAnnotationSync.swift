@@ -7,6 +7,7 @@
 //   ShpindexInkSyncClient+Annotations.swift, ShpindexAnnotationState.swift
 
 import Foundation
+import os
 
 extension Notification.Name {
     /// Posted after a local highlight, note or bookmark change was queued for push.
@@ -246,11 +247,16 @@ struct ShpindexEPUBContainerInfo: Sendable, Equatable {
     static func bounded<S: Sequence>(_ paths: S) -> Set<String> where S.Element == String {
         var result: Set<String> = []
         for path in paths {
-            if result.count >= maxEntries { return [] }
+            if result.count >= maxEntries {
+                logger.warning("EPUB container has more than \(maxEntries, privacy: .public) entries; dropped all, hrefs convert from the OPF directory")
+                return []
+            }
             if path.utf8.count <= 2048 { result.insert(path) }
         }
         return result
     }
+
+    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
 }
 
 // MARK: - Pulled rows (§7.2)

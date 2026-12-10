@@ -371,12 +371,58 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(teammateStyles(nav).badge?.activable == true)
 
         let id = UUID()
-        adapter.apply(record: record(id: id, locatorHref: "chapter1.xhtml", selectedText: "ipsum dolor"))
+        adapter.apply(record: record(id: id, locatorHref: "chapter1.xhtml", selectedText: "Lorem ipsum dolor sit amet"))
         #expect(teammateStyles(nav).highlight?.activable == false)
         #expect(teammateStyles(nav).badge?.activable == false)
 
         adapter.remove(id: id)
         #expect(teammateStyles(nav).highlight?.activable == true)
+    }
+
+    /// Task 0105 (#108 P3): only the overlapped words lose the tap target; the rest of
+    /// the teammate quote stays tappable, anchored by its own text plus context.
+    @Test func teammate_partialOverlap_onlyOverlappedRangeIsPassive() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        adapter.setTeammateAnnotations([teammateItem(quote: "Lorem ipsum dolor sit amet")])
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "ipsum dolor"))
+
+        let decorations = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
+            .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
+        let parts = decorations.map {
+            ($0.locator.text.highlight ?? "", ($0.style.config as? ReadiumTeammateHighlight.Config)?.activable)
+        }
+        #expect(parts.map(\.0) == ["Lorem ", "ipsum dolor", " sit amet"])
+        #expect(parts.map(\.1) == [true, false, true])
+        #expect(decorations[1].locator.text.before == "Lorem ")
+        #expect(decorations[1].locator.text.after == " sit amet")
+        // Every part maps back to the one annotation for the card.
+        #expect(decorations.map(\.id).compactMap(ReadiumDecorationHighlightAdapter.teammateAnnotationId) == ["t1", "t1", "t1"])
+        #expect(Set(decorations.map(\.id)).count == 3)
+        // The badge sits on the (tappable) first part.
+        #expect(teammateStyles(nav).badge?.activable == true)
+    }
+
+    @Test func teammate_overlapAtStart_badgeIsPassive() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "Once upon a time, Lorem ipsum"))
+        adapter.setTeammateAnnotations([teammateItem(quote: "Lorem ipsum dolor sit amet")])
+        let decorations = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
+            .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
+        #expect(decorations.map { $0.locator.text.highlight ?? "" } == ["Lorem ipsum", " dolor sit amet"])
+        #expect(teammateStyles(nav).badge?.activable == false)
+    }
+
+    @Test func teammateAnnotationId_parsesPartsAndBadges() {
+        typealias A = ReadiumDecorationHighlightAdapter
+        #expect(A.teammateAnnotationId(fromDecorationId: "team:abc") == "abc")
+        #expect(A.teammateAnnotationId(fromDecorationId: "team:abc:badge") == "abc")
+        #expect(A.teammateAnnotationId(fromDecorationId: "team:abc:part2") == "abc")
+        #expect(A.teammateAnnotationId(fromDecorationId: "team:abc:partx") == "abc:partx")
+        #expect(A.teammateAnnotationId(fromDecorationId: "abc") == nil)
     }
 
     @Test func teammate_inAnotherChapterOrDisjointText_keepsItsTapTarget() {
@@ -412,6 +458,41 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(A.quotesOverlap("a  b\nc", "a b c"))
         #expect(!A.quotesOverlap("Lorem ipsum", "completely different"))
         #expect(!A.quotesOverlap("", "x"))
+    }
+
+    /// Task 0105 (#108 P3): typography differences between devices must not hide an overlap.
+    @Test func quotesOverlap_ignoresTypography() {
+        typealias A = ReadiumDecorationHighlightAdapter
+        #expect(A.quotesOverlap("\u{201C}It\u{2019}s late,\u{201D} she said", "\"It's late,\" she said"))
+        #expect(A.quotesOverlap("extra\u{00AD}ordinary", "an extraordinary day"))
+        #expect(A.quotesOverlap("Mr.\u{00A0}Holmes", "said Mr. Holmes"))
+        #expect(A.quotesOverlap("wait\u{2014}what\u{2026}", "wait-what... now"))
+        #expect(A.quotesOverlap("zero\u{200B}width join", "zerowidth"))
+        #expect(!A.quotesOverlap("\u{201C}Hello\u{201D}", "Goodbye"))
+    }
+
+    @Test func quoteText_overlapRangesMapBackToTheOriginal() {
+        let teammate = TeammateQuoteText("He said \u{201C}no\u{201D} twice")
+        let ranges = teammate.overlaps(with: [TeammateQuoteText("\"no\"")])
+        #expect(ranges.count == 1)
+        #expect(ranges.first.map(teammate.text) == "\u{201C}no\u{201D}")
+        // Edges: the other's end is this quote's start, and the reverse.
+        let edge = TeammateQuoteText("dolor sit amet")
+        #expect(edge.overlaps(with: [TeammateQuoteText("Lorem ipsum dolor")]).map(edge.text) == ["dolor"])
+        #expect(edge.overlaps(with: [TeammateQuoteText("amet, consectetur")]).map(edge.text) == ["amet"])
+        // Shorter than 3 at an edge is not an overlap.
+        #expect(edge.overlaps(with: [TeammateQuoteText("Lorem do")]).isEmpty)
+    }
+
+    /// Long quotes stay linear: two 20k-character quotes that share only their
+    /// edges are compared without the old quadratic suffix/prefix scan.
+    @Test func quoteText_longQuotesAreCheap() {
+        let a = TeammateQuoteText(String(repeating: "a", count: 20_000) + "xyz")
+        let b = TeammateQuoteText("xyz" + String(repeating: "b", count: 20_000))
+        let clock = ContinuousClock()
+        let elapsed = clock.measure { _ = b.overlaps(with: [a]) }
+        #expect(b.overlaps(with: [a]).map(b.text) == ["xyz"])
+        #expect(elapsed < .seconds(1))
     }
 }
 

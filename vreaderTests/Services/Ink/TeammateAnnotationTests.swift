@@ -106,7 +106,21 @@ struct TeammateAnnotationTests {
         #expect(content.quote == "a quoted line" && content.note == "my note" && content.initial == "S")
         // The content type carries no ids or actions: nothing to edit/delete/recolour with.
         let labels = Mirror(reflecting: content).children.compactMap(\.label).sorted()
-        #expect(labels == ["authorLabel", "colorSlot", "initial", "note", "quote"])
+        #expect(labels == ["authorLabel", "colorSlot", "initial", "note", "quote", "title"])
+    }
+
+    /// Task 0105 (#108 P3): the header names the teammate when the name is known.
+    @Test func cardTitleUsesAuthorNameWhenKnown() {
+        let named = TeamMember(id: "b", initial: "S", colorSlot: 4, username: "sarah")
+        let highlight = TeammateAnnotationCardContent(TeammateAnnotationDisplay(annotation: Self.annotation(), member: named))
+        #expect(highlight.title == "sarah's highlight")
+        #expect(highlight.authorLabel == "sarah")
+        let note = TeammateAnnotationCardContent(TeammateAnnotationDisplay(
+            annotation: Self.annotation(kind: .note, note: "n"), member: named))
+        #expect(note.title == "sarah's note")
+        let anonymous = TeammateAnnotationCardContent(TeammateAnnotationDisplay(annotation: Self.annotation(), member: Self.sara))
+        #expect(anonymous.title == "Teammate's highlight")
+        #expect(anonymous.authorLabel == "S (teammate)")
     }
 
     // MARK: cache

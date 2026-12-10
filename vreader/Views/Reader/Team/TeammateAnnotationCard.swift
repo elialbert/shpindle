@@ -10,13 +10,19 @@ struct TeammateAnnotationCardContent: Equatable {
     let initial: String
     let colorSlot: Int
     let authorLabel: String
+    /// "Sam's highlight" when the teammate's name is known, else "Teammate's highlight"
+    /// (task 0105); "note" for a note.
+    let title: String
     let quote: String
     let note: String?
 
     init(_ item: TeammateAnnotationDisplay) {
         initial = item.member.initial
         colorSlot = item.member.colorSlot
-        authorLabel = "\(item.member.initial) (teammate)"
+        let name = item.member.username
+        authorLabel = name ?? "\(item.member.initial) (teammate)"
+        let what = item.annotation.kind == .note ? "note" : "highlight"
+        title = "\(name ?? "Teammate")'s \(what)"
         quote = item.annotation.quote
         note = item.annotation.note
     }
@@ -29,7 +35,9 @@ struct TeammateAnnotationCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 TeammateChip(text: content.initial, colorSlot: content.colorSlot, size: 22)
-                Text("Teammate's highlight").font(.subheadline.weight(.semibold))
+                Text(content.title).font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("teammateAnnotationTitle")
                 Spacer(minLength: 0)
             }
             Text(content.quote)

@@ -97,7 +97,8 @@ extension ReadiumDecorationHighlightAdapter {
 
     func applyTeammateDecorations() {
         guard let navigator else { return }
-        let own = ownSpans
+        // Task 0105: each own quote is normalised once per pass, not once per pair.
+        let own = ownSpans.map { (href: $0.href, text: TeammateQuoteText($0.quote)) }
         let decorations = teammateItems.flatMap {
             Self.teammateDecorations(for: $0, spineHrefs: spineHrefs, own: own)
         }
@@ -122,58 +123,269 @@ extension ReadiumDecorationHighlightAdapter {
         }
     }
 
-    /// `team:<id>` or `team:<id>:badge` back to the annotation id. Nil for anything else.
+    /// `team:<id>`, `team:<id>:badge` or `team:<id>:part<N>` back to the annotation
+    /// id. Nil for anything else.
     nonisolated static func teammateAnnotationId(fromDecorationId id: String) -> String? {
         guard id.hasPrefix(TeammateAnnotationDisplay.decorationPrefix) else { return nil }
         var rest = String(id.dropFirst(TeammateAnnotationDisplay.decorationPrefix.count))
-        if rest.hasSuffix(ReadiumTeammateBadge.suffix) { rest.removeLast(ReadiumTeammateBadge.suffix.count) }
+        if rest.hasSuffix(ReadiumTeammateBadge.suffix) {
+            rest.removeLast(ReadiumTeammateBadge.suffix.count)
+        } else if let marker = rest.range(of: partSuffix, options: .backwards),
+                  !rest[marker.upperBound...].isEmpty, rest[marker.upperBound...].allSatisfy({ $0.isASCII && $0.isNumber }) {
+            rest = String(rest[..<marker.lowerBound])
+        }
         return rest.isEmpty ? nil : rest
     }
 
-    /// A tinted highlight plus a badge, or none when the annotation cannot be anchored.
+    nonisolated static var partSuffix: String { ":part" }
+
+    /// The tinted highlight (one decoration per segment) plus a badge, or none when
+    /// the annotation cannot be anchored.
+    ///
+    /// Task 0105: only the text an own highlight overlaps is passive. The quote is
+    /// split at the overlaps; each segment is its own decoration anchored by its
+    /// text with the rest of the quote as context, so the non-overlapped parts keep
+    /// their tap target. The first segment keeps the plain decoration id; the badge
+    /// (drawn at the quote's start) is tappable only when that segment is.
     nonisolated static func teammateDecorations(
         for item: TeammateAnnotationDisplay, spineHrefs: [String] = [],
-        own: [(href: String, quote: String)] = []
+        own: [(href: String, text: TeammateQuoteText)] = []
     ) -> [Decoration] {
         let annotation = item.annotation
-        let quote = annotation.quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !quote.isEmpty, let stored = annotation.href else { return [] }
+        guard !annotation.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let stored = annotation.href else { return [] }
         let href = resolveHref(stored, against: spineHrefs) ?? stored
         guard let relative = RelativeURL(path: href) else { return [] }
-        let locator = ReadiumShared.Locator(
-            href: relative, mediaType: .xhtml,
-            locations: .init(progression: annotation.progression),
-            text: .init(after: annotation.textAfter, before: annotation.textBefore, highlight: annotation.quote))
         let hex = TeammateColor.hex(forSlot: item.member.colorSlot)
-        // The user's own highlight stays on top and keeps its menu: no tap target here.
-        let activable = !own.contains { $0.href == href && quotesOverlap($0.quote, annotation.quote) }
-        return [
-            Decoration(id: item.decorationId, locator: locator, 
-                  style: .init(id: ReadiumTeammateHighlight.styleId,
-                               config: ReadiumTeammateHighlight.Config(hex: hex, activable: activable))),
+        let quote = TeammateQuoteText(annotation.quote)
+        let overlapping = own.filter { $0.href == href }.map(\.text)
+        let segments = TeammateQuoteText.segments(of: quote, passive: quote.overlaps(with: overlapping))
+
+        func locator(_ segment: TeammateQuoteText.Segment?) -> ReadiumShared.Locator {
+            let text: ReadiumShared.Locator.Text
+            if let segment, segments.count > 1 {
+                let before = (annotation.textBefore ?? "") + quote.text(0..<segment.range.lowerBound)
+                let after = quote.text(segment.range.upperBound..<quote.originalCount) + (annotation.textAfter ?? "")
+                text = .init(after: after.isEmpty ? nil : after, before: before.isEmpty ? nil : before,
+                             highlight: quote.text(segment.range))
+            } else {
+                text = .init(after: annotation.textAfter, before: annotation.textBefore, highlight: annotation.quote)
+            }
+            return ReadiumShared.Locator(
+                href: relative, mediaType: .xhtml, locations: .init(progression: annotation.progression), text: text)
+        }
+
+        var decorations = segments.enumerated().map { index, segment in
             Decoration(
-                id: item.decorationId + ReadiumTeammateBadge.suffix, locator: locator,
-                style: .init(id: ReadiumTeammateBadge.styleId, config: ReadiumTeammateBadge.Config(
-                    initial: item.member.initial, hex: hex, activable: activable)))
-        ]
+                id: index == 0 ? item.decorationId : item.decorationId + Self.partSuffix + String(index),
+                locator: locator(segment),
+                style: .init(id: ReadiumTeammateHighlight.styleId,
+                             config: ReadiumTeammateHighlight.Config(hex: hex, activable: segment.active)))
+        }
+        decorations.append(Decoration(
+            id: item.decorationId + ReadiumTeammateBadge.suffix, locator: locator(nil),
+            style: .init(id: ReadiumTeammateBadge.styleId, config: ReadiumTeammateBadge.Config(
+                initial: item.member.initial, hex: hex, activable: segments.first?.active ?? true))))
+        return decorations
     }
 
-    /// Whether two quotes from the same resource can share text: one contains the
-    /// other, or the end of one is the start of the other (3+ characters). Errs on the
-    /// side of "overlaps", which only means the teammate has no tap target there.
+    /// Whether two quotes from the same resource can share text (see
+    /// `TeammateQuoteText.overlaps(with:)`). Errs on the side of "overlaps".
     nonisolated static func quotesOverlap(_ first: String, _ second: String) -> Bool {
-        func normal(_ text: String) -> String {
-            text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        }
-        let a = normal(first), b = normal(second)
-        guard !a.isEmpty, !b.isEmpty else { return false }
-        if a.contains(b) || b.contains(a) { return true }
-        func edge(_ x: String, _ y: String) -> Bool {
-            let limit = min(x.count, y.count)
-            guard limit >= 3 else { return false }
-            return (3...limit).contains { x.suffix($0) == y.prefix($0) }
-        }
-        return edge(a, b) || edge(b, a)
+        !TeammateQuoteText(second).overlaps(with: [TeammateQuoteText(first)]).isEmpty
     }
 }
 #endif
+
+/// A highlight quote normalised once for teammate overlap checks (task 0105).
+/// Text from different devices and engines differs in typography: curly vs
+/// straight quotes, dashes, soft hyphens and zero-width characters, NBSP and
+/// whitespace runs. Normalising maps all of those to one form; `origins` maps each
+/// normalised scalar back to the original quote so overlaps can split it.
+struct TeammateQuoteText: Sendable, Equatable {
+    /// A run of the original quote, tappable or passive.
+    struct Segment: Equatable { let range: Range<Int>; let active: Bool }
+
+    let normalized: [Unicode.Scalar]
+    /// For each normalised scalar, its offset in `original`.
+    let origins: [Int]
+    private let original: [Unicode.Scalar]
+
+    var originalCount: Int { original.count }
+
+    init(_ text: String) {
+        let scalars = Array(text.unicodeScalars)
+        var out: [Unicode.Scalar] = []
+        var origins: [Int] = []
+        out.reserveCapacity(scalars.count)
+        origins.reserveCapacity(scalars.count)
+        var pendingSpace: Int?
+        for (offset, scalar) in scalars.enumerated() {
+            if Self.ignored.contains(scalar.value) { continue }
+            if scalar.properties.isWhitespace {
+                if !out.isEmpty, pendingSpace == nil { pendingSpace = offset }
+                continue
+            }
+            if let space = pendingSpace {
+                out.append(" ")
+                origins.append(space)
+                pendingSpace = nil
+            }
+            for mapped in Self.mapped(scalar) {
+                out.append(mapped)
+                origins.append(offset)
+            }
+        }
+        self.normalized = out
+        self.origins = origins
+        self.original = scalars
+    }
+
+    /// The original text of `range` (offsets into the original quote).
+    func text(_ range: Range<Int>) -> String {
+        let clamped = range.clamped(to: 0..<original.count)
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: original[clamped])
+        return String(view)
+    }
+
+    /// Original-quote ranges that any of `others` shares text with, sorted and
+    /// merged: every occurrence of another inside this quote, the whole quote when
+    /// another contains it, and an end of this quote that is the opposite end of
+    /// another (3+ scalars). Linear time per pair (KMP), so long quotes stay cheap.
+    func overlaps(with others: [TeammateQuoteText]) -> [Range<Int>] {
+        let n = normalized.count
+        guard n > 0 else { return [] }
+        var found: [Range<Int>] = []
+        for other in others {
+            let m = other.normalized.count
+            guard m > 0 else { continue }
+            if m >= n, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
+                return [0..<original.count]
+            }
+            if m < n {
+                for start in Self.occurrences(of: other.normalized, in: normalized) {
+                    found.append(originalRange(start..<(start + m)))
+                }
+            }
+            // This quote's start is the other's end.
+            let head = Self.matchedPrefixAtEnd(of: other.normalized, pattern: normalized)
+            if head >= 3, head < n { found.append(originalRange(0..<head)) }
+            // This quote's end is the other's start.
+            let tail = Self.matchedPrefixAtEnd(of: normalized, pattern: other.normalized)
+            if tail >= 3, tail < m { found.append(originalRange((n - tail)..<n)) }
+        }
+        return Self.merged(found)
+    }
+
+    /// Splits the quote into alternating active / passive segments. A gap between
+    /// passive ranges that holds only whitespace or punctuation joins them, so no
+    /// sliver of a tap target is left between two overlaps.
+    static func segments(of quote: TeammateQuoteText, passive: [Range<Int>]) -> [Segment] {
+        let count = quote.originalCount
+        guard count > 0 else { return [] }
+        guard !passive.isEmpty else { return [Segment(range: 0..<count, active: true)] }
+        var segments: [Segment] = []
+        var cursor = 0
+        for range in passive {
+            if range.lowerBound > cursor {
+                segments.append(Segment(range: cursor..<range.lowerBound, active: true))
+            }
+            segments.append(Segment(range: range, active: false))
+            cursor = range.upperBound
+        }
+        if cursor < count { segments.append(Segment(range: cursor..<count, active: true)) }
+        // Blank active slivers become passive, then neighbours of one kind merge.
+        var result: [Segment] = []
+        for segment in segments {
+            let blank = segment.active && quote.text(segment.range).unicodeScalars.allSatisfy {
+                $0.properties.isWhitespace || CharacterSet.punctuationCharacters.contains($0)
+                    || ignored.contains($0.value)
+            }
+            let current = Segment(range: segment.range, active: segment.active && !blank)
+            if let last = result.last, last.active == current.active {
+                result[result.count - 1] = Segment(range: last.range.lowerBound..<current.range.upperBound,
+                                                   active: last.active)
+            } else {
+                result.append(current)
+            }
+        }
+        return result
+    }
+
+    // MARK: - Private
+
+    /// Soft hyphen, zero-width space / non-joiner / joiner, word joiner, BOM.
+    private static let ignored: Set<UInt32> = [0x00AD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]
+
+    private static func mapped(_ scalar: Unicode.Scalar) -> [Unicode.Scalar] {
+        switch scalar.value {
+        case 0x2018, 0x2019, 0x201A, 0x201B, 0x2032: ["'"]
+        case 0x201C, 0x201D, 0x201E, 0x201F, 0x2033: ["\""]
+        case 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212: ["-"]
+        case 0x2026: [".", ".", "."]
+        default: [scalar]
+        }
+    }
+
+    private func originalRange(_ range: Range<Int>) -> Range<Int> {
+        let start = origins[range.lowerBound]
+        let end = range.upperBound < origins.count ? origins[range.upperBound] : original.count
+        return start..<max(start, end)
+    }
+
+    private static func merged(_ ranges: [Range<Int>]) -> [Range<Int>] {
+        var result: [Range<Int>] = []
+        for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) where !range.isEmpty {
+            if let last = result.last, range.lowerBound <= last.upperBound {
+                result[result.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+            } else {
+                result.append(range)
+            }
+        }
+        return result
+    }
+
+    /// KMP failure function.
+    private static func prefixFunction(_ pattern: [Unicode.Scalar]) -> [Int] {
+        var pi = [Int](repeating: 0, count: pattern.count)
+        var k = 0
+        for i in pattern.indices.dropFirst() {
+            while k > 0, pattern[i] != pattern[k] { k = pi[k - 1] }
+            if pattern[i] == pattern[k] { k += 1 }
+            pi[i] = k
+        }
+        return pi
+    }
+
+    /// Start offsets of every occurrence of `pattern` in `text`.
+    static func occurrences(of pattern: [Unicode.Scalar], in text: [Unicode.Scalar]) -> [Int] {
+        guard !pattern.isEmpty, pattern.count <= text.count else { return [] }
+        let pi = prefixFunction(pattern)
+        var starts: [Int] = []
+        var k = 0
+        for (i, scalar) in text.enumerated() {
+            while k > 0, scalar != pattern[k] { k = pi[k - 1] }
+            if scalar == pattern[k] { k += 1 }
+            if k == pattern.count {
+                starts.append(i - k + 1)
+                k = pi[k - 1]
+            }
+        }
+        return starts
+    }
+
+    /// Length of the longest prefix of `pattern` that ends `text` (a whole match
+    /// of `pattern` counts too).
+    static func matchedPrefixAtEnd(of text: [Unicode.Scalar], pattern: [Unicode.Scalar]) -> Int {
+        guard !pattern.isEmpty else { return 0 }
+        let pi = prefixFunction(pattern)
+        var k = 0
+        for scalar in text {
+            if k == pattern.count { k = pi[k - 1] }
+            while k > 0, scalar != pattern[k] { k = pi[k - 1] }
+            if scalar == pattern[k] { k += 1 }
+        }
+        return k
+    }
+}

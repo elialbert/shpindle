@@ -9,6 +9,11 @@ import XCTest
 
 @MainActor
 final class TeammateAnnotationsUITests: XCTestCase {
+    /// Reader theme for screenshot runs: $READER_THEME (paper, sepia, dark, photo) when set.
+    private var themeArguments: [String] {
+        ProcessInfo.processInfo.environment["READER_THEME"].map { ["-readerTheme", $0] } ?? []
+    }
+
     private func shot(_ name: String) {
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -22,7 +27,7 @@ final class TeammateAnnotationsUITests: XCTestCase {
 
     func testTeammateHighlightIsReadOnlyAndHonoursSetting() {
         continueAfterFailure = false
-        let app = launchApp(seed: .empty, extraLaunchArguments: ["--shpindex-fixture"])
+        let app = launchApp(seed: .empty, extraLaunchArguments: ["--shpindex-fixture"] + themeArguments)
         let library = app.buttons[AccessibilityID.shpindexLibraryButton]
         XCTAssertTrue(library.waitForHittable(timeout: 10))
         library.tap()
@@ -53,7 +58,9 @@ final class TeammateAnnotationsUITests: XCTestCase {
         sleep(1)
         shot("02-teammate-card")
         XCTAssertTrue(app.staticTexts["teammateAnnotationQuote"].waitForExistence(timeout: 5)
-                      || app.staticTexts["Teammate's highlight"].exists)
+                      || app.staticTexts["sara's highlight"].exists)
+        // Task 0105: the header names the teammate (fixture username "sara").
+        XCTAssertEqual(app.staticTexts["teammateAnnotationTitle"].label, "sara's highlight")
         XCTAssertFalse(app.buttons["Delete"].exists)
         XCTAssertFalse(app.buttons["Edit"].exists)
     }

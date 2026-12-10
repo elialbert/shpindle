@@ -53,4 +53,39 @@ struct ShpindexPositionOfferPromptTests {
         #expect(ShpindexPositionOfferPrompt.chapterTitle(for: locator(pdf, page: 11), entries: entries, spineHrefs: []) == "Methods")
         #expect(ShpindexPositionOfferPrompt.chapterTitle(for: locator(pdf, page: 4), entries: [], spineHrefs: []) == "page 5")
     }
+
+    // MARK: - Task 0105: answering vs. sync refresh
+
+    @Test func refreshStartedBeforeAnAnswerIsDiscarded() {
+        var gate = ShpindexPositionOfferGate()
+        let ticket = try! #require(gate.beginRefresh())
+        do { let began = gate.beginAnswer(); #expect(began) }
+        // The sync's read finishes while the answer is stored: it must not re-show the offer.
+        #expect(!gate.accepts(ticket))
+        gate.endAnswer()
+        // Nor after the answer is stored: the read predates it.
+        #expect(!gate.accepts(ticket))
+    }
+
+    @Test func noRefreshWhileAnsweringAndAFreshOneAfter() {
+        var gate = ShpindexPositionOfferGate()
+        do { let began = gate.beginAnswer(); #expect(began) }
+        #expect(gate.beginRefresh() == nil)
+        gate.endAnswer()
+        let ticket = try! #require(gate.beginRefresh())
+        #expect(gate.accepts(ticket))
+    }
+
+    @Test func secondAnswerWhileOneIsStoredIsIgnored() {
+        var gate = ShpindexPositionOfferGate()
+        do { let began = gate.beginAnswer(); #expect(began) }
+        do { let began = gate.beginAnswer(); #expect(!began) }
+        gate.endAnswer()
+        do { let began = gate.beginAnswer(); #expect(began) }
+    }
+
+    @Test func goAlwaysNavigatesStayNever() {
+        #expect(ShpindexPositionOfferGate.navigates(after: .go))
+        #expect(!ShpindexPositionOfferGate.navigates(after: .stay))
+    }
 }

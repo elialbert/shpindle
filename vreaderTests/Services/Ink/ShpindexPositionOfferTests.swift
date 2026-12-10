@@ -3,6 +3,7 @@
 // and Stay push on the offer's rev; an answered rev is never offered again; offers
 // survive relaunch; a newer offer replaces an older one; PDF pages work too.
 
+import CoreGraphics
 import Foundation
 import SwiftData
 import Testing
@@ -31,6 +32,10 @@ private actor OfferTransport: ShpindexHTTPTransport {
         case "/v1/sync/changes":
             let empty = #"{"changes":[],"cursor":"i:ep1:tenantA:5","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":5}"#
             let body = ownChanges.isEmpty ? empty : ownChanges.removeFirst()
+            // A queued "410:<json>" page answers 410 with that body (task 0105).
+            if body.hasPrefix("410:") {
+                return ShpindexHTTPResponse(statusCode: 410, body: Data(body.dropFirst(4).utf8))
+            }
             return ShpindexHTTPResponse(statusCode: 200, body: Data(body.utf8))
         case "/v1/team/changes":
             return ShpindexHTTPResponse(
@@ -85,7 +90,7 @@ struct ShpindexPositionOfferTests {
         #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
         let json = """
         {"id":"\(serverBookId)","rev":3,"title":"Offered","authors":[],
-         "file":{"sha256":"\(sha)","size":\(fingerprint.fileByteCount),"fingerprint":"\(fingerprint.canonicalKey)"}}
+         "file":{"sha256":"\(fingerprint.contentSHA256)","size":\(fingerprint.fileByteCount),"fingerprint":"\(fingerprint.canonicalKey)"}}
         """
         let book = try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8))
         try await persistence.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: "acct")
@@ -126,22 +131,24 @@ struct ShpindexPositionOfferTests {
         )
     }
 
-    private func positionJSON(rev: Int64, href: String = "ch9.xhtml", total: Double = 0.51, device: String = "iPad") -> String {
+    private func positionJSON(
+        rev: Int64, href: String = "ch9.xhtml", total: Double = 0.51, device: String = "iPad", fileSha: String? = nil
+    ) -> String {
         """
         {"type":"position","id":"\(serverBookId)","rev":\(rev),"deleted":false,
          "data":{"book_id":"\(serverBookId)",
                  "locator":{"href":"\(href)","type":"application/xhtml+xml","locations":{"progression":0.2,"totalProgression":\(total)}},
-                 "file_sha256":"\(sha)","device_id":"other","device_name":"\(device)",
+                 "file_sha256":"\(fileSha ?? sha)","device_id":"other","device_name":"\(device)",
                  "client_time":"2030-12-01T10:00:00Z","updated_at":"2030-12-01T10:00:01Z"}}
         """
     }
 
-    private func pdfPositionJSON(rev: Int64, page: Int) -> String {
+    private func pdfPositionJSON(rev: Int64, page: Int, fileSha: String? = nil) -> String {
         """
         {"type":"position","id":"\(serverBookId)","rev":\(rev),"deleted":false,
          "data":{"book_id":"\(serverBookId)",
                  "locator":{"href":"publication.pdf","type":"application/pdf","locations":{"position":\(page),"totalProgression":0.8}},
-                 "file_sha256":"\(sha)","device_id":"other","device_name":"Mac",
+                 "file_sha256":"\(fileSha ?? sha)","device_id":"other","device_name":"Mac",
                  "client_time":"2030-12-01T10:00:00Z","updated_at":"2030-12-01T10:00:01Z"}}
         """
     }
@@ -375,5 +382,155 @@ struct ShpindexPositionOfferTests {
         let fragmentOnly = Data(#"{"href":"publication.pdf","locations":{"fragments":["page=7"]}}"#.utf8)
         #expect(ShpindexPositionLocator.pdfPage(of: fragmentOnly) == 6)
         #expect(ShpindexPositionLocator.pdfLocator(page: -1, totalProgression: nil) == nil)
+    }
+
+    // MARK: - Task 0105 follow-ups
+
+    private func tombstoneJSON(rev: Int64) -> String {
+        #"{"type":"position","id":"\#(serverBookId)","rev":\#(rev),"deleted":true,"data":{"book_id":"\#(serverBookId)"}}"#
+    }
+
+    /// A new-epoch snapshot page (§9 epoch_changed) holding `rows`.
+    private func epochSnapshot(_ rows: String...) -> String {
+        #"{"changes":[\#(rows.joined(separator: ","))],"cursor":"i:ep2:tenantA:20","epoch":"ep2","tenant_id":"tenantA","has_more":false,"head_rev":20}"#
+    }
+
+    private var epochChanged: String { #"410:{"error":"cursor_expired","reason":"epoch_changed"}"# }
+
+    @Test("Go keeps the offer open when the local position cannot be written")
+    func goWriteFailureKeepsOffer() async throws {
+        let (persistence, _, _) = try await conflictedBook()
+        try await persistence.deleteBook(fingerprintKey: fingerprint.canonicalKey)
+
+        #expect(try await persistence.answerPositionOffer(bookId: serverBookId, rev: 9, answer: .go) == false)
+        let store = try #require(persistence as Any as? any ShpindexPositionPersisting)
+        #expect(try await store.pendingPositionOpCount() == 0)
+
+        // The book comes back: the offer is still there to answer.
+        let record = BookRecord(
+            fingerprintKey: fingerprint.canonicalKey, title: "Offered", author: nil, coverImagePath: nil,
+            fingerprint: fingerprint, provenance: PersistenceTestHelper.makeProvenance(), addedAt: Date()
+        )
+        _ = try await persistence.insertBook(record)
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey)?.rev == 9)
+    }
+
+    @Test("A deleted server position clears the open offer")
+    func tombstoneClearsOffer() async throws {
+        let persistence = try await makeLinked()
+        try await saveLocal(persistence)
+        let transport = OfferTransport(ownChanges: [page(positionJSON(rev: 7)), page(tombstoneJSON(rev: 8))])
+        let client = client(persistence, transport)
+        _ = try await client.pullChanges()
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey)?.rev == 7)
+
+        _ = try await client.pullChanges()
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey) == nil)
+        #expect(try await localHref(persistence) == "ch5.xhtml")
+    }
+
+    @Test("A gone push answer clears the open offer")
+    func goneClearsOffer() async throws {
+        let (persistence, _, _) = try await conflictedBook()
+        try await saveLocal(persistence, href: "ch6.xhtml")
+        let store = try #require(persistence as Any as? any ShpindexPositionPersisting)
+        let op = try #require(try await store.claimPositionOpsForPush().first)
+        try await store.dropPositionOp(opId: op.opId, bookId: serverBookId, gone: true)
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey) == nil)
+    }
+
+    @Test("A position for a different file (file_sha256) is never offered")
+    func differentFileIsNotOffered() async throws {
+        let persistence = try await makeLinked()
+        try await saveLocal(persistence)
+        let other = String(repeating: "a", count: 64)
+        let transport = OfferTransport(ownChanges: [page(positionJSON(rev: 7, fileSha: other))])
+        _ = try await client(persistence, transport).pullChanges()
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey) == nil)
+        #expect(try await localHref(persistence) == "ch5.xhtml")
+
+        // The same file in upper case is still the same file.
+        await transport.queue(page: page(positionJSON(rev: 8, fileSha: sha.uppercased())))
+        _ = try await client(persistence, transport).pullChanges()
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey)?.rev == 8)
+    }
+
+    @Test("A PDF offer past the last page of the local file is dropped", arguments: [(2, true), (3, false), (12, false)])
+    func pdfPageOutOfRangeDropped(offeredPage: Int, kept: Bool) async throws {
+        // Own hash, so the PDF file written here is seen by this test only.
+        let pdfSha = String(repeating: "0", count: 58) + String(format: "%06d", 105_000 + offeredPage)
+        let pdf = DocumentFingerprint(contentSHA256: pdfSha, fileByteCount: 4096, format: .pdf)
+        let url = ImportedBookFileURL.resolve(fingerprintKey: pdf.canonicalKey, format: "pdf")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Self.threePagePDF().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let persistence = try PersistenceTestHelper.makePersistence()
+        try await link(persistence, fingerprint: pdf)
+        let locator = vreader.Locator(
+            bookFingerprint: pdf, href: nil, progression: nil, totalProgression: 0.1,
+            cfi: nil, page: 0, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil
+        )
+        try await persistence.savePosition(bookFingerprintKey: pdf.canonicalKey, locator: locator, deviceId: "device-1")
+        // `position` is 1-based: page N+1 is the 0-based page N.
+        let transport = OfferTransport(replies: [.conflict(entity: pdfPositionJSON(rev: 9, page: offeredPage + 1, fileSha: pdfSha))])
+        _ = try await client(persistence, transport).pushPositions()
+
+        let offer = try await persistence.openPositionOffer(bookFingerprintKey: pdf.canonicalKey)
+        #expect((offer?.locator.page == offeredPage) == kept)
+        #expect((offer == nil) == !kept)
+    }
+
+    private static func threePagePDF() -> Data {
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 200, height: 200)
+        guard let consumer = CGDataConsumer(data: data as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return Data() }
+        for _ in 0..<3 {
+            context.beginPDFPage(nil)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        return data as Data
+    }
+
+    @Test("After an epoch reset an old answered rev does not suppress a lower new-epoch offer")
+    func epochResetDoesNotSuppressNewOffer() async throws {
+        let (persistence, transport, client) = try await conflictedBook()
+        #expect(try await persistence.answerPositionOffer(bookId: serverBookId, rev: 9, answer: .stay))
+        // Stay queued a push; before it is sent the server is restored and revs restart.
+        await transport.queue(page: epochChanged)
+        await transport.queue(page: epochSnapshot(positionJSON(rev: 3, href: "ch12.xhtml", device: "Mac")))
+        _ = try await client.pullChanges()
+
+        let offer = try #require(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey))
+        #expect(offer.rev == 3)
+        #expect(offer.locator.href == "ch12.xhtml")
+        #expect(try await localHref(persistence) == "ch5.xhtml")
+    }
+
+    @Test("After an epoch reset an answer to the old offer does not answer a new one with the same rev")
+    func epochResetStaleAnswerIgnored() async throws {
+        let (persistence, transport, client) = try await conflictedBook()
+        let shown = try #require(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey))
+        #expect(shown.rev == 9 && shown.locator.href == "ch9.xhtml")
+        try await saveLocal(persistence, href: "ch6.xhtml")
+        await transport.queue(page: epochChanged)
+        await transport.queue(page: epochSnapshot(positionJSON(rev: 9, href: "ch12.xhtml", device: "Mac")))
+        _ = try await client.pullChanges()
+
+        // The reader still shows the old ch9 offer; Go on it must not answer the ch12 one.
+        #expect(try await persistence.answerPositionOffer(
+            bookId: serverBookId, rev: 9, answer: .go, shown: shown.locatorData
+        ) == false)
+        let current = try #require(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey))
+        #expect(current.rev == 9 && current.locator.href == "ch12.xhtml")
+        #expect(try await localHref(persistence) == "ch6.xhtml")
+
+        #expect(try await persistence.answerPositionOffer(
+            bookId: serverBookId, rev: 9, answer: .go, shown: current.locatorData
+        ))
+        #expect(try await localHref(persistence) == "ch12.xhtml")
     }
 }
