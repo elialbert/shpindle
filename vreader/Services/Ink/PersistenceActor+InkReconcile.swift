@@ -65,6 +65,7 @@ extension PersistenceActor {
         }
 
         try applyPulledPositions(batch.positions, snapshot: false, in: context)
+        let annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: false, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -74,6 +75,7 @@ extension PersistenceActor {
 
         try context.save()
         postAnnotationsDidChange()
+        if annotationsChanged { postPulledAnnotationChanges() }
     }
 
     func applyIncrementalTeamPull(_ batch: TeamInkChangeBatch) async throws {
@@ -183,6 +185,10 @@ extension PersistenceActor {
         }
 
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
+        var annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: true, in: context)
+        annotationsChanged = try sweepAnnotationsUnseen(
+            in: Set(batch.annotations.map(\.id)), in: context
+        ) || annotationsChanged
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -192,6 +198,7 @@ extension PersistenceActor {
 
         try context.save()
         postAnnotationsDidChange()
+        if annotationsChanged { postPulledAnnotationChanges() }
     }
 
     func applyEpochChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {
@@ -310,6 +317,8 @@ extension PersistenceActor {
 
         try rebasePositionStatesForEpochChange(in: context)
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
+        try rebaseAnnotationStatesForEpochChange(seen: Set(batch.annotations.map(\.id)), in: context)
+        let annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: true, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -319,6 +328,7 @@ extension PersistenceActor {
 
         try context.save()
         postAnnotationsDidChange()
+        if annotationsChanged { postPulledAnnotationChanges() }
     }
 
     func applyTenantChangedSnapshotResync(_ batch: InkPullChangeBatch) async throws {
@@ -496,6 +506,12 @@ extension PersistenceActor {
         try evictPositionStates(bookIds: evictedBookIds, in: context)
         if rebuildOutboxForEpochChange { try rebasePositionStatesForEpochChange(in: context) }
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
+        let seenAnnotations = Set(batch.annotations.map(\.id))
+        try evictAnnotationStates(bookIds: evictedBookIds, seen: seenAnnotations, in: context)
+        if rebuildOutboxForEpochChange {
+            try rebaseAnnotationStatesForEpochChange(seen: seenAnnotations, in: context)
+        }
+        let annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: true, in: context)
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -505,6 +521,7 @@ extension PersistenceActor {
 
         try context.save()
         postAnnotationsDidChange()
+        if annotationsChanged { postPulledAnnotationChanges() }
     }
 
     private func upsertTeammateInkRow(

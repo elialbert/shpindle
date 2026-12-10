@@ -81,8 +81,10 @@ extension PersistenceActor: HighlightPersisting {
         highlight.book = book
         book.highlights.append(highlight)
         context.insert(highlight)
+        queueAnnotationChange(id: highlight.highlightId, kind: .highlight, book: book, fields: [], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
 
         return highlightToRecord(highlight)
     }
@@ -98,9 +100,11 @@ extension PersistenceActor: HighlightPersisting {
             return
         }
 
+        queueAnnotationDelete(id: highlightId, in: context)
         context.delete(highlight)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     func updateHighlightNote(highlightId: UUID, note: String?) async throws {
@@ -116,8 +120,10 @@ extension PersistenceActor: HighlightPersisting {
 
         highlight.note = note
         highlight.updatedAt = Date()
+        queueAnnotationChange(id: highlightId, kind: .highlight, book: highlight.book, fields: ["note"], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     func updateHighlightColor(highlightId: UUID, color: String) async throws {
@@ -133,8 +139,10 @@ extension PersistenceActor: HighlightPersisting {
 
         highlight.color = color
         highlight.updatedAt = Date()
+        queueAnnotationChange(id: highlightId, kind: .highlight, book: highlight.book, fields: ["color"], in: context)
         try context.save()
         postAnnotationsDidChange()
+        postShpindexAnnotationChange()
     }
 
     func fetchHighlights(forBookWithKey key: String) async throws -> [HighlightRecord] {

@@ -59,7 +59,7 @@ struct ReadiumEPUBLegacyPositionTests {
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let container = try ModelContainer(
-            for: Schema(SchemaV14.models),
+            for: Schema(SchemaV15.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let persistence = PersistenceActor(modelContainer: container)
         _ = try await persistence.insertBook(BookRecord(

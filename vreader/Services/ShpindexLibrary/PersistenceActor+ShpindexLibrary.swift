@@ -35,6 +35,9 @@ extension PersistenceActor {
         }
         // Task 92: open a downloaded book at its synced position.
         try adoptStoredPosition(bookId: id, in: context)
+        // Task 0095: create pulled highlights, notes and bookmarks for the downloaded book.
+        let annotationsChanged = try materializePendingAnnotations(in: context)
         try context.save()
+        if annotationsChanged { postPulledAnnotationChanges() }
     }
 }

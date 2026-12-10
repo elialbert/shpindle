@@ -169,6 +169,8 @@ struct InkPullChangeBatch: Sendable {
     let headRev: Int64
     /// Own-feed `position` rows (task 92).
     var positions: [ShpindexPulledPosition] = []
+    /// Own-feed highlight, note and bookmark rows plus annotation tombstones (task 0095).
+    var annotations: [ShpindexPulledAnnotation] = []
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

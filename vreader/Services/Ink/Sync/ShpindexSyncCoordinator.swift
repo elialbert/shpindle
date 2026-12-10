@@ -73,6 +73,7 @@ final class ShpindexSyncCoordinator {
     @ObservationIgnored private var editTimer: Task<Void, Never>?
     @ObservationIgnored private var positionTimer: Task<Void, Never>?
     @ObservationIgnored private var positionObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var annotationObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var pending = false
     @ObservationIgnored private var retryAfter: ContinuousClock.Instant?
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
@@ -101,6 +102,12 @@ final class ShpindexSyncCoordinator {
             forName: .shpindexPositionDidChange, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.localPositionDidChange() }
+        }
+        // Task 0095: a highlight, note or bookmark change syncs after the edit debounce (§16.5).
+        annotationObserver = NotificationCenter.default.addObserver(
+            forName: .shpindexAnnotationDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.localInkDidChange() }
         }
     }
 

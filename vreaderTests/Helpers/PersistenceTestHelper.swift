@@ -10,7 +10,7 @@ enum PersistenceTestHelper {
 
     /// Creates an in-memory ModelContainer with the latest schema for testing.
     static func makeContainer() throws -> ModelContainer {
-        let schema = Schema(SchemaV14.models)
+        let schema = Schema(SchemaV15.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }

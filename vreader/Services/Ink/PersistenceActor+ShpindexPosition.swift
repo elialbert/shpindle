@@ -305,14 +305,3 @@ extension PersistenceActor: ShpindexPositionPersisting {
         return true
     }
 }
-
-extension PersistenceActor: ShpindexUnsyncedAnnotationCounting {
-    func unsyncedAnnotationCounts() async throws -> ShpindexUnsyncedAnnotationCounts {
-        let context = ModelContext(modelContainer)
-        return ShpindexUnsyncedAnnotationCounts(
-            highlights: try context.fetchCount(FetchDescriptor<Highlight>()),
-            notes: try context.fetchCount(FetchDescriptor<AnnotationNote>()),
-            bookmarks: try context.fetchCount(FetchDescriptor<Bookmark>())
-        )
-    }
-}

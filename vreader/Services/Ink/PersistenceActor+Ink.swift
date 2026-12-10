@@ -257,6 +257,8 @@ extension PersistenceActor: InkPersisting {
             for book in books { context.delete(book) }
             for teammate in teammates { context.delete(teammate) }
             try deleteAllPositionStates(in: context)
+            // Task 0095: the new account backfills this device's annotations again.
+            try deleteAllAnnotationSyncState(in: context)
             let encoder = JSONEncoder()
             var sequence: Int64 = 0
             let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.bookId, $0) })

@@ -82,7 +82,7 @@ struct SchemaV11AIRemovalMigrationTests {
         let config = ModelConfiguration(url: url)
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: config.url))
         return try ModelContainerFactory.makeContainer(
-            schema: Schema(SchemaV14.models), configuration: config)
+            schema: Schema(SchemaV15.models), configuration: config)
     }
 
     private func expectLibrarySurvived(_ container: ModelContainer) async throws {
@@ -124,9 +124,9 @@ struct SchemaV11AIRemovalMigrationTests {
         let v10 = try #require(names.firstIndex(of: String(describing: SchemaV10.self)))
         let v11 = try #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
-        #expect(names.last == String(describing: SchemaV14.self))
+        #expect(names.last == String(describing: SchemaV15.self))
         #expect(SchemaV11.versionIdentifier == Schema.Version(11, 0, 0))
-        #expect(VReaderMigrationPlan.stages.count == 4)
+        #expect(VReaderMigrationPlan.stages.count == 5)
     }
 
     @Test func legacyV10StillDescribesTheAIEntitiesAndBookChatSessions() throws {

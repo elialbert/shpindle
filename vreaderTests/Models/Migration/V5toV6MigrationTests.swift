@@ -31,15 +31,15 @@ struct V5toV6MigrationTests {
     }
 
     @Test func migrationPlanLength() {
-        // V1…V14, including the schema cleanup.
-        #expect(VReaderMigrationPlan.schemas.count == 14)
+        // V1…V15, including the schema cleanup.
+        #expect(VReaderMigrationPlan.schemas.count == 15)
     }
 
     @Test func migrationPlanIncludesFourExplicitStages() {
         // V5→V6 is a lightweight additive migration (default String + optional String).
         // SwiftData infers V5→V6 automatically; explicit lightweight stages are
-        // V10→V11, V11→V12, V12→V13, and V13→V14.
-        #expect(VReaderMigrationPlan.stages.count == 4)
+        // V10→V11 through V14→V15.
+        #expect(VReaderMigrationPlan.stages.count == 5)
     }
 
     // MARK: - Book defaults under V6

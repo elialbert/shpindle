@@ -29,6 +29,8 @@ struct ShpindexPullSummary: Equatable, Sendable {
     var inkUpsertsApplied: Int = 0
     var tombstonesApplied: Int = 0
     var recoveryReason: ShpindexCursorExpiredReason?
+    /// Highlight, note and bookmark rows in the feed; `deleted` counts every annotation tombstone (task 0095).
+    var annotations = ShpindexAnnotationKindCounts()
 }
 
 /// Summary of a reading-position push (task 92).
@@ -43,19 +45,19 @@ struct ShpindexTeamPullSummary: Equatable, Sendable {
     var performedSnapshotReplacement: Bool = false
 }
 
-/// Shpindex v1 HTTP sync client for `kind: "ink"` and teammate ink annotations.
+/// Shpindex v1 HTTP sync client: ink, highlights, notes, bookmarks, positions and the teammate ink feed.
 actor ShpindexInkSyncClient {
     /// Maximum encoded JSON body size for `POST /v1/sync/push` per sync-protocol.md §7.3 (4 MiB).
     static let defaultMaxPushRequestBytes: Int = 4 * 1024 * 1024
 
     private let baseURL: URL
     private let bearerToken: String
-    private let transport: any ShpindexHTTPTransport
-    private let store: any InkPersisting
+    let transport: any ShpindexHTTPTransport
+    let store: any InkPersisting
     private let pageLimit: Int
-    private let maxPushBatchSize: Int
-    private let maxPushRequestBytes: Int
-    private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
+    let maxPushBatchSize: Int
+    let maxPushRequestBytes: Int
+    let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
         baseURL: URL,
@@ -81,6 +83,7 @@ actor ShpindexInkSyncClient {
     func syncAll() async throws -> (pull: ShpindexPullSummary, push: ShpindexPushSummary, team: ShpindexTeamPullSummary) {
         let pull = try await pullChanges()
         let push = try await pushOutboxLogged()
+        try await pushAnnotations()
         try await pushPositions()
         let team = try await pullTeamChanges()
         return (pull, push, team)
@@ -108,6 +111,7 @@ actor ShpindexInkSyncClient {
             let batch = try parseOwnFeedPage(response)
             summary.inkUpsertsApplied += batch.inkUpserts.count
             summary.tombstonesApplied += batch.annotationTombstones.count
+            for row in batch.annotations { summary.annotations.add(row.kind, deleted: row.deleted) }
             try await store.applyIncrementalSyncPull(batch)
 
             cursor = response.cursor
@@ -115,6 +119,9 @@ actor ShpindexInkSyncClient {
             if !response.hasMore {
                 break
             }
+        }
+        if summary.annotations.total > 0 {
+            logger.notice("Annotation pull: \(summary.annotations.logDescription, privacy: .public)")
         }
         return summary
     }
@@ -306,26 +313,19 @@ actor ShpindexInkSyncClient {
     /// server answered, why nothing was sent, or the error (task 92).
     private func pushOutboxLogged() async throws -> ShpindexPushSummary {
         let pending = try await store.fetchPendingInkOutboxOps().count
-        if let counter = store as? any ShpindexUnsyncedAnnotationCounting,
-           let counts = try? await counter.unsyncedAnnotationCounts(),
-           counts.highlights + counts.notes + counts.bookmarks > 0 {
-            logger.notice(
-                "Annotation push: this build sends ink only; local highlights \(counts.highlights, privacy: .public), notes \(counts.notes, privacy: .public), bookmarks \(counts.bookmarks, privacy: .public) are not synced"
-            )
-        }
         guard pending > 0 else {
-            logger.notice("Annotation push: skipped, ink outbox empty")
+            logger.notice("Ink push: skipped, ink outbox empty")
             return ShpindexPushSummary()
         }
         do {
             let push = try await pushOutbox()
             logger.notice(
-                "Annotation push: pending \(pending, privacy: .public), applied \(push.appliedCount, privacy: .public), merged \(push.mergedCount, privacy: .public), conflict \(push.conflictAdoptedCount, privacy: .public), gone \(push.goneDeletedCount, privacy: .public), rejected \(push.rejectedClearedCount, privacy: .public), retry \(push.retryKeptCount, privacy: .public), epoch recovery \(push.triggeredEpochRecovery, privacy: .public)"
+                "Ink push: pending \(pending, privacy: .public), applied \(push.appliedCount, privacy: .public), merged \(push.mergedCount, privacy: .public), conflict \(push.conflictAdoptedCount, privacy: .public), gone \(push.goneDeletedCount, privacy: .public), rejected \(push.rejectedClearedCount, privacy: .public), retry \(push.retryKeptCount, privacy: .public), epoch recovery \(push.triggeredEpochRecovery, privacy: .public)"
             )
             return push
         } catch {
             logger.error(
-                "Annotation push failed: pending \(pending, privacy: .public), error \(String(describing: error), privacy: .public)"
+                "Ink push failed: pending \(pending, privacy: .public), error \(String(describing: error), privacy: .public)"
             )
             throw error
         }
@@ -524,7 +524,7 @@ actor ShpindexInkSyncClient {
     }
 
     /// Returns `true` when combined `tenant_and_epoch_changed` recovery ran.
-    private func recoverFromEpochChanged(storedTenantId: String?) async throws -> Bool {
+    func recoverFromEpochChanged(storedTenantId: String?) async throws -> Bool {
         let snapshot = try await pullFullOwnSnapshot()
         // §7.2, §7.3, §9: if client had a stored tenant_id differing from snapshot.tenantId,
         // run combined tenant_and_epoch_changed recovery so old-tenant books/ink are never re-uploaded.
@@ -543,6 +543,7 @@ actor ShpindexInkSyncClient {
         var allInkById: [UUID: InkAnnotationRecord] = [:]
         var allTombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
         var allPositions: [String: ShpindexPulledPosition] = [:]
+        var allAnnotations: [UUID: ShpindexPulledAnnotation] = [:]
         var finalCursor = ""
         var finalEpoch = ""
         var finalTenantId = ""
@@ -562,6 +563,9 @@ actor ShpindexInkSyncClient {
             for position in page.positions {
                 allPositions[position.bookId] = position
             }
+            for annotation in page.annotations {
+                allAnnotations[annotation.id] = annotation
+            }
             cursor = response.cursor
             finalCursor = response.cursor
             finalEpoch = response.epoch
@@ -580,7 +584,8 @@ actor ShpindexInkSyncClient {
             epoch: finalEpoch,
             tenantId: finalTenantId,
             headRev: finalHeadRev,
-            positions: Array(allPositions.values)
+            positions: Array(allPositions.values),
+            annotations: allAnnotations.values.sorted { $0.rev < $1.rev }
         )
     }
 
@@ -631,7 +636,9 @@ actor ShpindexInkSyncClient {
         var upserts: [InkAnnotationRecord] = []
         var tombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
         var positions: [ShpindexPulledPosition] = []
+        var annotations: [ShpindexPulledAnnotation] = []
         for change in response.changes {
+            if let annotation = change.toPulledAnnotation() { annotations.append(annotation) }
             if change.type == "position" {
                 if let position = change.toPositionRecord() { positions.append(position) }
             } else if let book = change.toBookRecord() {
@@ -650,7 +657,8 @@ actor ShpindexInkSyncClient {
             epoch: response.epoch,
             tenantId: response.tenantId,
             headRev: response.headRev,
-            positions: positions
+            positions: positions,
+            annotations: annotations
         )
     }
 
@@ -662,7 +670,7 @@ actor ShpindexInkSyncClient {
         return ShpindexCursorExpiredReason(rawValue: reasonStr)
     }
 
-    private func validateOKResponse(_ response: ShpindexHTTPResponse) throws {
+    func validateOKResponse(_ response: ShpindexHTTPResponse) throws {
         if response.statusCode == 401 {
             throw ShpindexSyncError.unauthorized
         }
@@ -673,7 +681,7 @@ actor ShpindexInkSyncClient {
         }
     }
 
-    private func buildURL(path: String, queryItems: [URLQueryItem] = []) throws -> URL {
+    func buildURL(path: String, queryItems: [URLQueryItem] = []) throws -> URL {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw ShpindexSyncError.invalidURL(baseURL.absoluteString)
         }
@@ -688,7 +696,7 @@ actor ShpindexInkSyncClient {
         return url
     }
 
-    private func authHeaders(contentType: String? = nil) -> [String: String] {
+    func authHeaders(contentType: String? = nil) -> [String: String] {
         var headers = [
             "Authorization": "Bearer \(bearerToken)",
             "Accept": "application/json",
@@ -699,7 +707,7 @@ actor ShpindexInkSyncClient {
         return headers
     }
 
-    private func compactEncoder() -> JSONEncoder {
+    func compactEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = []
         return encoder
