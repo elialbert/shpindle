@@ -34,7 +34,7 @@ struct ReaderThemeV2Tests {
 
     @Test
     func defaultTheme_isPaper() {
-        #expect(ReaderThemeV2.default == .paper)
+        #expect(ReaderThemeV2.default == .dark)
     }
 
     @Test

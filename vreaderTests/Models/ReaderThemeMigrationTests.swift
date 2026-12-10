@@ -187,7 +187,7 @@ struct ReaderThemeMigrationTests {
     @Test
     func legacyOrNew_unknown_fallsBackToDefault() {
         #expect(ReaderThemeV2(legacyOrNew: "chartreuse") == .default)
-        #expect(ReaderThemeV2(legacyOrNew: "chartreuse") == .paper)
+        #expect(ReaderThemeV2(legacyOrNew: "chartreuse") == .dark)
     }
 
     /// An empty string falls back to `.default`.

@@ -46,8 +46,9 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     case oled
     case photo
 
-    /// Default for new users / unknown legacy values.
-    static var `default`: ReaderThemeV2 { .paper }
+    /// Default for new users (nothing stored) / unknown legacy values.
+    /// Task 0093: dark on a fresh install. Saved values are never rewritten.
+    static var `default`: ReaderThemeV2 { .dark }
 
     // MARK: - Color tokens (7 of the 10-accessor surface)
 

@@ -47,7 +47,7 @@ extension ReaderThemeV2 {
     ///  2. Legacy `ReaderTheme` rawValue (`light` → `.paper`; `sepia` /
     ///     `dark` already covered by step 1, so this only fires for
     ///     `light`).
-    ///  3. `nil` or unknown → `.default` (`.paper`).
+    ///  3. `nil` or unknown → `.default` (`.dark`).
     ///
     /// Non-throwing on purpose: every call site (UserDefaults load,
     /// per-book `themeName` apply) already owns a fallback policy, and

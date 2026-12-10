@@ -11,7 +11,24 @@ import UIKit
     // Feature #60 WI-11: `ReaderSettingsStore.theme` is `ReaderThemeV2`.
     // The default theme is `.paper` (was the legacy `ReaderTheme.light`,
     // which the migration alias maps to `.paper`).
-    @Test func defaultTheme() { #expect(makeStore().theme == .paper) }
+    @Test func defaultTheme() { #expect(makeStore().theme == .dark) }
+    @Test func freshInstallIsDarkAppAndReader() {
+        let theme = makeStore().theme
+        #expect(theme == .dark)
+        #expect(theme.preferredColorScheme == .dark)
+    }
+    @Test func storedLightThemeStaysLight() {
+        let n = "RSS-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: n)!
+        defer { d.removePersistentDomain(forName: n) }
+        d.set("paper", forKey: ReaderSettingsStore.themeKey)
+        let store = ReaderSettingsStore(defaults: d)
+        #expect(store.theme == .paper)
+        #expect(ReaderThemeV2.appColorScheme(persistedTheme: d.string(forKey: ReaderSettingsStore.themeKey)) == .light)
+        d.set("light", forKey: ReaderSettingsStore.themeKey)
+        #expect(ReaderSettingsStore(defaults: d).theme == .paper)
+        #expect(d.string(forKey: ReaderSettingsStore.themeKey) == "light")
+    }
     @Test func defaultTypography() {
         let s = makeStore()
         #expect(s.typography.fontSize == 17) // Task 0020
@@ -77,7 +94,7 @@ import UIKit
     @Test func invalidThemeRawValueFallsBackToDefault() {
         let n = "RSS-c-\(UUID().uuidString)"; let d = UserDefaults(suiteName: n)!
         d.set("neon", forKey: ReaderSettingsStore.themeKey)
-        #expect(ReaderSettingsStore(defaults: d).theme == .paper); d.removePersistentDomain(forName: n)
+        #expect(ReaderSettingsStore(defaults: d).theme == .dark); d.removePersistentDomain(forName: n)
     }
     // Feature #60 WI-11: existing users have `readerTheme` persisted as
     // a legacy `ReaderTheme` rawValue. The store must decode those.

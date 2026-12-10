@@ -83,8 +83,8 @@ struct StatusBarTintingTests {
         ("oled", .dark),
         ("photo", .dark),
         ("light", .light),
-        ("unknown", .light),
-        (nil, .light),
+        ("unknown", .dark),
+        (nil, .dark),
     ])
     func persistedThemeSetsAppColorScheme(_ name: String?, _ expected: ColorScheme) {
         #expect(ReaderThemeV2.appColorScheme(persistedTheme: name) == expected)
