@@ -29,8 +29,66 @@ final class TTSService: NSObject {
         case paused
     }
 
-    private(set) var state: State = .idle
-    private(set) var currentOffsetUTF16: Int = 0
+    private(set) var state: State = .idle {
+        didSet { if oldValue != state { remote?.stateChanged() } }
+    }
+    private(set) var currentOffsetUTF16: Int = 0 {
+        didSet { remote?.offsetChanged() }
+    }
+
+    // MARK: - Background audio (task 0116)
+
+    /// Lock-screen / Control Center integration; set by the reader.
+    @ObservationIgnored private(set) var remote: TTSRemoteController?
+    /// True while we are paused only because the system interrupted us.
+    private(set) var pausedByInterruption = false
+    @ObservationIgnored private var sessionObserver: TTSSessionObserver?
+
+    func attachRemote(_ controller: TTSRemoteController?) {
+        remote = controller
+        controller?.stateChanged()
+    }
+
+    /// Interruption / route policy. Interruption: pause, and resume afterwards only
+    /// if the system says to and nothing else paused us meanwhile. Headphones
+    /// unplugged: pause and stay paused.
+    func handleSessionEvent(_ event: TTSSessionEvent) {
+        switch event {
+        case .interruptionBegan:
+            guard state == .speaking else { return }
+            pause()
+            pausedByInterruption = true
+        case .interruptionEnded(let shouldResume):
+            let wasInterrupted = pausedByInterruption
+            pausedByInterruption = false
+            guard wasInterrupted, shouldResume, state == .paused else { return }
+            configurePlaybackSession()
+            resume()
+        case .oldDeviceUnavailable:
+            guard state == .speaking else { return }
+            pause()
+        case .ignored:
+            break
+        }
+    }
+
+    /// Moves to the next / previous sentence start and keeps speaking (or stays
+    /// paused). Returns false when there is nowhere to go.
+    @discardableResult
+    func skipSentence(forward: Bool) -> Bool {
+        guard state != .idle, let text = currentText else { return false }
+        let target: Int
+        if forward {
+            guard let next = TTSSentenceNavigator.nextSentenceStart(in: text, after: currentOffsetUTF16) else { return false }
+            target = next
+        } else {
+            target = TTSSentenceNavigator.previousSentenceStart(in: text, before: currentOffsetUTF16)
+        }
+        let wasPaused = state == .paused
+        startSpeaking(text: text, fromOffset: target)
+        if wasPaused { pause() }
+        return true
+    }
 
     /// Speech rate in AVSpeechUtterance range (0.0–1.0). Clamped on set.
     ///
@@ -62,6 +120,7 @@ final class TTSService: NSObject {
 
     private let preferences: TTSPreferences
     private let sessionDeactivator: () -> Void
+    private let audioSession: AudioSessionControlling
     private let voiceProvider: TTSVoiceProviding
     private let previewSynthesizer: SpeechSynthesizing
     private let previewDelegate = PreviewDelegate()
@@ -156,13 +215,8 @@ final class TTSService: NSObject {
     }
 
     private func configurePlaybackSession() {
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            // Non-fatal.
-        }
+        // Non-fatal: speech still plays in the foreground if this fails.
+        try? TTSAudioSession.activate(audioSession)
     }
 
     // MARK: - Private
@@ -204,8 +258,11 @@ final class TTSService: NSObject {
         sessionDeactivator: @escaping () -> Void = {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         },
+        audioSession: AudioSessionControlling = AVAudioSession.sharedInstance(),
+        notificationCenter: NotificationCenter = .default,
         synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
     ) {
+        self.audioSession = audioSession
         self.sessionDeactivator = sessionDeactivator
         self.preferences = preferences
         self.voiceProvider = voiceProvider
@@ -226,6 +283,9 @@ final class TTSService: NSObject {
         // `XCUITestMockSpeechSynthesizer` were special-cased, so a new adapter
         // would silently receive no callbacks.
         synthesizer.delegateTarget = self
+        sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
+            self?.handleSessionEvent(event)
+        }
     }
 
     static func defaultSynthesizer() -> SpeechSynthesizing {
@@ -331,6 +391,7 @@ final class TTSService: NSObject {
     /// Pauses speech. No-op if not currently speaking.
     func pause() {
         guard state == .speaking else { return }
+        pausedByInterruption = false
         synthesizer.pauseSpeaking()
         state = .paused
     }
@@ -338,6 +399,7 @@ final class TTSService: NSObject {
     /// Resumes paused speech. No-op if not currently paused.
     func resume() {
         guard state == .paused else { return }
+        pausedByInterruption = false
         synthesizer.continueSpeaking()
         state = .speaking
     }
@@ -345,6 +407,7 @@ final class TTSService: NSObject {
     /// Stops speech and returns to idle. No-op if already idle.
     func stop() {
         guard state != .idle else { return }
+        pausedByInterruption = false
         synthesizer.stopSpeaking()
         state = .idle
         currentOffsetUTF16 = 0

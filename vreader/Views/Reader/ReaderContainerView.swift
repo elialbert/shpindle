@@ -98,6 +98,8 @@ struct ReaderContainerView: View {
     @State var currentLocator: Locator?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
     @State var ttsLoadedText: String?
+    /// Task 0116: measured height of the TTS bar; the page is inset by it while the bar is up.
+    @State private var ttsBarHeight: CGFloat = 0
     /// Task 0101: the open Shpindex position offer for this book, if any.
     @State var positionOffer: ShpindexPositionOfferInfo?
     /// Task 0101: the offer rev the reader closed without answering (until next open).
@@ -158,6 +160,8 @@ struct ReaderContainerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, ReaderMarginInfo.pageTopInset(
                 safeTop: outerGeometry.safeAreaInsets.top))
+            .padding(.bottom, TTSBarClearance.contentBottomInset(
+                barVisible: ttsService.state != .idle, barHeight: ttsBarHeight))
 
             // Drawn over the page.
             readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
@@ -173,6 +177,7 @@ struct ReaderContainerView: View {
                         ttsService: ttsService,
                         settingsStore: settingsStore
                     )
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ttsBarHeight = $0 }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(2)
@@ -270,6 +275,7 @@ struct ReaderContainerView: View {
                 showMorePopover, isChromeVisible, annotationsRoute != nil,
             ])))
         .modifier(ReaderLookupTranslateAttachment())
+        .onAppear { attachTTSRemote() }
         .modifier(ReaderReadAloudObserver(
             speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }
         ))
