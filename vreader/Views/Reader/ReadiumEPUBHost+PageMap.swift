@@ -55,6 +55,25 @@ enum ReaderPageMapCache {
 }
 
 extension ReadiumEPUBHost {
+    struct TimeLeftSetup: Hashable { let ready: Bool; let on: Bool }
+
+    /// Task 0108: switches the estimator with the setting. Off clears the readout.
+    func configureTimeLeft(enabled: Bool) {
+        navCommander.speedTracker.configure(bookKey: fingerprint.canonicalKey)
+        navCommander.speedTracker.setEnabled(enabled)
+        timeLeft = enabled ? navCommander.speedTracker.readout(progress: readingProgress) : nil
+    }
+
+    /// Task 0108: book length in Readium positions (~1024 chars each), fetched
+    /// only while the setting is on.
+    @MainActor
+    func loadTimeLeftBookLength() async {
+        guard settingsStore.showTimeLeft, case .ready(let publication) = viewModel?.state else { return }
+        guard case .success(let positions) = await publication.positions(), !Task.isCancelled else { return }
+        navCommander.speedTracker.setBookPositions(positions.count)
+        timeLeft = navCommander.speedTracker.readout(progress: readingProgress)
+    }
+
     var isPublicationReady: Bool {
         if case .ready = viewModel?.state { return true }
         return false

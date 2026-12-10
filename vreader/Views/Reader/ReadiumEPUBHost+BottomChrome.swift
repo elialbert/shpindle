@@ -194,6 +194,7 @@ struct ReadiumBottomChromeOverlay: View {
     let linkHistory: ReadiumLinkHistoryRouter
     let onHistoryMove: (ReadiumHistoryDirection) -> Void
     var teammates = TeammateChromeState()
+    var timeLeft: TimeLeftReadout?
 
     var body: some View {
         let preview = seek.state.previewProgress
@@ -227,6 +228,8 @@ struct ReadiumBottomChromeOverlay: View {
             linkHistoryControls: ReaderLinkHistoryControls(
                 theme: theme, history: linkHistory, onMove: onHistoryMove
             ),
+            timeLeftLabel: preview == nil ? timeLeft?.compact : nil,
+            timeLeftAccessibilityLabel: timeLeft?.spoken,
             goToPageEnabled: (pageMap?.count ?? 0) > 0,
             supportsInkDrawing: true,
             teammates: teammates
@@ -249,7 +252,8 @@ extension ReadiumEPUBHost {
             bookFingerprintKey: fingerprint.canonicalKey,
             linkHistory: navCommander.linkHistory,
             onHistoryMove: { navCommander.onHistoryMove?($0) },
-            teammates: teammateChromeState
+            teammates: teammateChromeState,
+            timeLeft: timeLeft
         )
     }
 
@@ -278,6 +282,10 @@ extension ReadiumEPUBHost {
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         hasReadingLocation = true
+        // Task 0108: assign only on change, so a page turn within the same
+        // minute does not touch view state again.
+        let readout = navCommander.speedTracker.relocated(progress: readingProgress)
+        if readout != timeLeft { timeLeft = readout }
         teamPresence.noteLocation(href: locator.href.string)
         progressSeek.state.didRelocate(
             href: locator.href.string, visible: navCommander.visibleProgressions?())

@@ -156,6 +156,8 @@ struct ReadiumEPUBHost: View {
     @State var pageMap: ReaderPageMap?
     /// False until the first `locationDidChange`; the readouts say "Loading…" until then.
     @State var hasReadingLocation = false
+    /// Task 0108: "2h 10m left" readout; nil while off or still learning the speed.
+    @State var timeLeft: TimeLeftReadout?
     /// Keeps the target separate from the last navigator-reported position.
     /// A reference the host body never reads, so drag ticks skip the host.
     @State var progressSeek = ReaderProgressSeekModel()

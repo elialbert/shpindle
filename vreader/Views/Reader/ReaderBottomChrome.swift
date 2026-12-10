@@ -60,6 +60,11 @@ struct ReaderBottomChrome: View {
 
     var linkHistoryControls: ReaderLinkHistoryControls? = nil
 
+    /// Task 0108: "2h 10m left" between the position and trailing readouts.
+    /// nil = off or still learning; nothing renders.
+    var timeLeftLabel: String? = nil
+    var timeLeftAccessibilityLabel: String? = nil
+
     /// Task 0078: when true the leading page label opens Go to page.
     var goToPageEnabled: Bool = false
     /// Task 0078: VoiceOver value for the scrubber ("Page X of Y") for readers
@@ -117,6 +122,14 @@ struct ReaderBottomChrome: View {
                 leadingText
                 if !teammates.onPage.isEmpty { TeammateOnPageChips(members: teammates.onPage) }
                 Spacer(minLength: 8)
+                if let timeLeftLabel {
+                    Text(timeLeftLabel)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                        .accessibilityLabel(timeLeftAccessibilityLabel ?? timeLeftLabel)
+                        .accessibilityIdentifier("readerTimeLeft")
+                }
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
                 // wraps; the leading label truncates instead.

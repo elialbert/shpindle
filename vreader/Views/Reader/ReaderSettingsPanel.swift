@@ -253,6 +253,7 @@ struct ReaderSettingsPanel: View {
         if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
         if Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             pageTurnSection
+            timeLeftSection
             marginInfoSection
         }
         fontSizeSection
@@ -537,6 +538,22 @@ struct ReaderSettingsPanel: View {
                 .accessibilityIdentifier("pageTurnHapticToggle")
         } header: {
             sectionHeader("Page turns")
+        }
+    }
+
+    // MARK: - Time left (task 0108)
+
+    @ViewBuilder
+    private var timeLeftSection: some View {
+        if bookFormat == .epub {
+            Section {
+                Toggle("Show time left", isOn: $store.showTimeLeft)
+                    .accessibilityIdentifier("showTimeLeftToggle")
+            } header: {
+                sectionHeader("Progress")
+            } footer: {
+                sectionFooter("Estimates the time left in the book from how fast you read. Appears after a few page turns.")
+            }
         }
     }
 

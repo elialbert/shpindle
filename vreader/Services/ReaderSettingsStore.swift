@@ -19,6 +19,7 @@ final class ReaderSettingsStore {
     static let showMarginClockKey = "readerShowMarginClock"
     static let hapticOnPageTurnKey = "readerHapticOnPageTurn"
     static let keepScreenAwakeKey = "readerKeepScreenAwake"
+    static let showTimeLeftKey = "readerShowTimeLeft"
 
     /// Canonical list of every UserDefaults key this store persists. Single
     /// source of truth so consumers that need to clear/enumerate reader settings
@@ -33,6 +34,7 @@ final class ReaderSettingsStore {
         showMarginPercentKey, showMarginClockKey,
         hapticOnPageTurnKey,
         keepScreenAwakeKey,
+        showTimeLeftKey,
     ]
 
     /// The reader color theme. Feature #60 WI-11: migrated from the
@@ -77,6 +79,11 @@ final class ReaderSettingsStore {
     /// Task 0062: global, not per-book. Default OFF.
     var hapticOnPageTurn: Bool {
         didSet { guard !suppressPersistence else { return }; defaults.set(hapticOnPageTurn, forKey: Self.hapticOnPageTurnKey) }
+    }
+    /// Task 0108: global, device-local. "Time left in book" readout. Default OFF;
+    /// while off nothing is computed.
+    var showTimeLeft: Bool {
+        didSet { guard !suppressPersistence else { return }; defaults.set(showTimeLeft, forKey: Self.showTimeLeftKey) }
     }
     /// Task 0094: global. Default 30 min.
     var keepScreenAwake: KeepAwakeSetting {
@@ -124,6 +131,7 @@ final class ReaderSettingsStore {
         self.showMarginPercent = defaults.object(forKey: Self.showMarginPercentKey) as? Bool ?? true
         self.showMarginClock = defaults.object(forKey: Self.showMarginClockKey) as? Bool ?? true
         self.hapticOnPageTurn = defaults.bool(forKey: Self.hapticOnPageTurnKey)
+        self.showTimeLeft = defaults.bool(forKey: Self.showTimeLeftKey)
         self.keepScreenAwake = KeepAwakeSetting(rawValue: defaults.string(forKey: Self.keepScreenAwakeKey) ?? "") ?? .default
         self.useCustomBackground = defaults.bool(forKey: Self.useCustomBackgroundKey)
         self._backgroundOpacity = Self.loadBackgroundOpacity(defaults)

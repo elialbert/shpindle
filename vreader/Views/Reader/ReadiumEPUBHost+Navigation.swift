@@ -42,6 +42,8 @@ import ReadiumNavigator
 @MainActor
 final class ReadiumNavCommander {
     let linkHistory = ReadiumLinkHistoryRouter()
+    /// Task 0108: told about page turns (never jumps) so only they feed the speed estimate.
+    let speedTracker = ReadingSpeedTracker()
     var onHistoryMove: (@MainActor (ReadiumHistoryDirection) -> Void)?
     var onForeground: (@MainActor () -> Void)?
     /// Task 0023: triggers re-measurement of the active spine's rendered screen pages
@@ -147,6 +149,8 @@ extension ReadiumReaderCoordinator {
                 let originalURL = Self.pageWebView(in: navigator.view)?.url
                 trace?.mark("readiumStart")
                 let options = NavigatorGoOptions(animated: false)
+                navCommander?.speedTracker.turnStarted()
+                defer { navCommander?.speedTracker.turnEnded() }
                 let turned = forward
                     ? await navigator.goForward(options: options)
                     : await navigator.goBackward(options: options)
