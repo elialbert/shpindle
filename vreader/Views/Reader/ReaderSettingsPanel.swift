@@ -586,7 +586,7 @@ struct ReaderSettingsPanel: View {
             } header: {
                 sectionHeader("Progress")
             } footer: {
-                sectionFooter("Estimates the time left in the book from how fast you read. Appears after a few page turns.")
+                sectionFooter("Estimates the time left in the book from how fast you read. Appears after two page turns.")
             }
         }
     }

@@ -230,6 +230,7 @@ struct ReadiumBottomChromeOverlay: View {
             ),
             timeLeftLabel: preview == nil ? timeLeft?.compact : nil,
             timeLeftAccessibilityLabel: timeLeft?.spoken,
+            timeLeftIsEstimating: timeLeft?.isEstimating ?? false,
             goToPageEnabled: (pageMap?.count ?? 0) > 0,
             supportsInkDrawing: true,
             teammates: teammates
@@ -283,7 +284,8 @@ extension ReadiumEPUBHost {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         hasReadingLocation = true
         // Task 0108: assign only on change, so a page turn within the same
-        // minute does not touch view state again.
+        // minute does not touch view state again. Task 0120: the tracker also
+        // holds the figure between refreshes (every second sample).
         let readout = navCommander.speedTracker.relocated(progress: readingProgress)
         if readout != timeLeft { timeLeft = readout }
         teamPresence.noteLocation(href: locator.href.string)
