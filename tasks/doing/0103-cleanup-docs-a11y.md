@@ -1,7 +1,7 @@
 ---
 id: 0103
 title: Cleanup epic 2 — stale docs, #111 P3s, library sort-button hit region
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker 0103)
 depends-on: 0102
 branch: task/0103-cleanup-docs-a11y
 ---
