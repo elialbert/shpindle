@@ -89,7 +89,7 @@ jobs:
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           echo "DERIVED=$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
 
-      - name: Run Fast test plan
+      - name: Run CI test plan (Fast + a few UI classes)
         run: |
           set -o pipefail
           # Use ad-hoc simulator signing (not CODE_SIGNING_ALLOWED=NO) so
@@ -98,7 +98,7 @@ jobs:
           buildq xcodebuild \
             -project vreader.xcodeproj \
             -scheme vreader \
-            -testPlan Fast \
+            -testPlan CI \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$DERIVED" \
             -clonedSourcePackagesDirPath .spm \

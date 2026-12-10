@@ -11,10 +11,14 @@
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RUN="$HERE/../run-tests.sh"
+RUN="${RUN_TESTS_UNDER_TEST:-$HERE/../run-tests.sh}"
 fails=0
 TMP="$(mktemp -d)" || { echo "FATAL: mktemp failed"; exit 1; }
-trap 'rm -rf "$TMP"' EXIT
+# Only the suite's own shell may delete $TMP: a `&` subshell killed in its
+# fork window (the early-cancel sweep) inherits this trap and would otherwise
+# wipe the stubs out from under the rest of the suite.
+cleanup_tmp() { [ "$(sh -c 'echo $PPID')" = "$$" ] && rm -rf "$TMP"; }
+trap cleanup_tmp EXIT
 
 ok()   { echo "ok   — $1"; }
 fail() { echo "FAIL — $1"; fails=$((fails+1)); }
@@ -151,6 +155,135 @@ usage_case --only ""
 usage_case --only --no-build
 usage_case --only=
 usage_case --only=--no-build
+
+# 9. cancelling mid-boot / mid-query / mid-run leaves no `sleep` child and no
+#    temp file (task 0112). Each stub hangs via `hang TAG`, which records its
+#    pid so a leaked child is identified by exact pid; TMPDIR is private so a leaked file is too.
+stub_xcrun2() { # $1=boot body, $2=body of the Nth+1 `list booted` call (the 1st prints nothing)
+    cat > "$BIN/xcrun" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  "simctl list devices booted")
+    n=\$(cat "$TMP/booted.n" 2>/dev/null || echo 0); echo \$((n+1)) > "$TMP/booted.n"
+    [ "\$n" -ge 1 ] && { $2 ; } ;;
+  "simctl list devices available") echo "    iPhone 17 Pro ($FAKE) (Shutdown)" ;;
+  "simctl boot $FAKE") $1 ;;
+esac
+STUB
+    chmod +x "$BIN/xcrun"; rm -f "$TMP/booted.n"
+}
+# Stubs hang via `hang TAG`: it records its own pid (exec keeps it, so it IS
+# the sleeping process) in $PIDD/TAG. Tests sync on that file and later check /
+# kill exactly those pids: no pattern matching over the process table, so other
+# suites and workers cannot collide.
+PIDD="$TMP/pids"; mkdir -p "$PIDD"
+cat > "$BIN/hang" <<EOF
+#!/usr/bin/env bash
+echo \$\$ >> "$PIDD/\$1"
+exec sleep 300
+EOF
+chmod +x "$BIN/hang"
+alive_pids() { # $1=tag -> live pids recorded for it
+    local p out=""
+    for p in $(cat "$PIDD/$1" 2>/dev/null); do kill -0 "$p" 2>/dev/null && out="$out $p"; done
+    printf '%s' "$out"
+}
+reap_tag() { local p; for p in $(cat "$PIDD/$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; rm -f "$PIDD/$1"; }
+wait_tag() { local i=0; until [ -s "$PIDD/$1" ] || [ $i -ge 100 ]; do sleep 0.05; i=$((i+1)); done; }
+cancel_case() { # $1=label $2=hang tag; stubs already set
+    local label="$1" tag="$2" priv="$TMP/priv-$2"
+    mkdir -p "$priv"; rm -f "$PIDD/$tag"
+    unset TEST_UDID
+    env PATH="$BIN:$PATH" TMPDIR="$priv" TIMEOUT_SECS=60 BOOT_TIMEOUT_SECS=100 \
+        RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1 &
+    local rp=$!
+    wait_tag "$tag"
+    if [ ! -s "$PIDD/$tag" ]; then kill -TERM "$rp" 2>/dev/null; wait "$rp" 2>/dev/null; fail "cancel $label: stub never ran (nothing to cancel)"; return; fi
+    kill -TERM "$rp" 2>/dev/null
+    wait "$rp" 2>/dev/null
+    sleep 0.5
+    local left_sleep left_files
+    left_sleep="$(alive_pids "$tag")"
+    left_files="$(find "$priv" -mindepth 1 -maxdepth 1 | tr '\n' ' ')"
+    reap_tag "$tag"
+    if [ -z "$left_sleep" ] && [ -z "$left_files" ]; then ok "cancel $label → no sleep child, no temp file"; else fail "cancel $label left sleep=[$left_sleep] files=[$left_files]"; fi
+    export TEST_UDID="FAKE-UDID-0000"
+}
+stub_xcodebuild "echo ran"
+cat > "$BIN/xcrun" <<STUB
+#!/usr/bin/env bash
+case "\$*" in "simctl list devices booted") exec "$BIN/hang" q1 ;; esac
+STUB
+chmod +x "$BIN/xcrun"
+cancel_case "during the first booted-sims query" q1
+stub_xcrun2 "exec $BIN/hang boot" "true"
+cancel_case "mid-boot" boot
+stub_xcrun2 "exit 1" "exec $BIN/hang pq"
+cancel_case "mid post-boot query" pq
+stub_xcrun2 "exit 0" "true"
+stub_xcodebuild "exec $BIN/hang run"
+cancel_case "mid-run" run
+rm -f "$BIN/xcrun"
+
+# 9b. signal at the spawn boundary (job started, pgid maybe not yet registered).
+# Two ways, both against exact pids: (a) synced - TERM the instant the stub
+# records its pid, i.e. right after the spawn; (b) a sweep of tiny delays from
+# launch. $3=pin: keep TEST_UDID set so the case reaches the run spawn directly
+# instead of passing through simulator setup first.
+early_case() { # $1=label $2=hang tag $3=pin|nopin
+    local label="$1" tag="$2" priv="$TMP/early-$2" d n bad="" rp
+    for d in sync sync sync sync sync 0 0.01 0.02 0.03 0.05 0.08 0.12 0.2 0.3 0.5; do
+        rm -rf "$priv"; mkdir -p "$priv"; rm -f "$PIDD/$tag"
+        if [ "$3" = pin ]; then export TEST_UDID="FAKE-UDID-0000"; else unset TEST_UDID; fi
+        env PATH="$BIN:$PATH" TMPDIR="$priv" TIMEOUT_SECS=60 BOOT_TIMEOUT_SECS=100 \
+            RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1 &
+        rp=$!
+        if [ "$d" = sync ]; then wait_tag "$tag"; elif [ "$d" != 0 ]; then sleep "$d"; fi
+        kill -TERM "$rp" 2>/dev/null
+        wait "$rp" 2>/dev/null
+        sleep 0.3
+        n="$(alive_pids "$tag")"
+        if [ -n "$n" ] || [ -n "$(find "$priv" -mindepth 1 -maxdepth 1 2>/dev/null)" ]; then bad="$bad $d"; fi
+        reap_tag "$tag"
+    done
+    if [ -z "$bad" ]; then ok "early cancel $label → nothing left (synced + sweep)"; else fail "early cancel $label left debris at:$bad"; fi
+    export TEST_UDID="FAKE-UDID-0000"
+}
+stub_xcodebuild "echo ran"
+cat > "$BIN/xcrun" <<STUB
+#!/usr/bin/env bash
+case "\$*" in "simctl list devices booted") exec "$BIN/hang" e1 ;; esac
+STUB
+chmod +x "$BIN/xcrun"
+early_case "first query" e1 nopin
+rm -f "$BIN/xcrun"
+stub_xcodebuild "exec $BIN/hang e2"
+early_case "main run spawn" e2 pin
+
+# 10. several booted sims and no TEST_UDID: refuse rather than guess
+cat > "$BIN/xcrun" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  "simctl list devices booted")
+    echo "    a (11111111-1111-1111-1111-111111111111) (Booted)"
+    echo "    b (22222222-2222-2222-2222-222222222222) (Booted)" ;;
+esac
+STUB
+chmod +x "$BIN/xcrun"
+stub_xcodebuild "echo \"\$1\" >> '$XB_LOG'"
+: > "$XB_LOG"; unset TEST_UDID
+OUT="$(run vreaderTests/Fake)"; RC=$?
+if [ "$RC" -eq 2 ] && grep -q "RESULT: AMBIGUOUS_SIM" <<<"$OUT" && [ ! -s "$XB_LOG" ]; then ok "two booted sims, no TEST_UDID → AMBIGUOUS_SIM"; else fail "ambiguous (rc=$RC): $OUT"; fi
+rm -f "$BIN/xcrun"; export TEST_UDID="FAKE-UDID-0000"
+
+# 11. log file: removed after a clean run, kept after a failed one
+priv="$TMP/priv-log"; mkdir -p "$priv"
+stub_xcodebuild "exit 0"
+env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1
+if [ -z "$(find "$priv" -mindepth 1 -maxdepth 1)" ]; then ok "clean run leaves no temp file"; else fail "clean run left: $(ls "$priv")"; fi
+stub_xcodebuild "exit 65"
+env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1
+if [ "$(find "$priv" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" -eq 1 ]; then ok "failed run keeps its log"; else fail "failed run files: $(ls "$priv")"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILURE(S)"; exit 1; fi

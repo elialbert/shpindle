@@ -169,12 +169,14 @@ targets:
         - vreaderUITests
       # Named test plans:
       # - All (default): full unit + UI test suite.
-      # - Fast: unit tests minus DebugBridge and quarantined/flaky suites (CI).
+      # - Fast: unit tests minus DebugBridge and quarantined/flaky suites.
+      # - CI: Fast plus a few cheap, stable UI classes (what ci.yml runs).
       # - Verification: core UI flows for Shpindle.
       testPlans:
         - path: TestPlans/All.xctestplan
           defaultPlan: true
         - path: TestPlans/Fast.xctestplan
+        - path: TestPlans/CI.xctestplan
         - path: TestPlans/Verification.xctestplan
         - path: TestPlans/ReaderRender.xctestplan
 
