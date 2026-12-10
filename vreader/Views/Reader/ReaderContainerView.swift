@@ -102,6 +102,8 @@ struct ReaderContainerView: View {
     @State var positionOffer: ShpindexPositionOfferInfo?
     /// Task 0101: the offer rev the reader closed without answering (until next open).
     @State var closedPositionOfferRev: Int64?
+    /// Task 0105: orders offer answers against sync refreshes.
+    @State var positionOfferGate = ShpindexPositionOfferGate()
     @Environment(\.shpindexSync) var shpindexSync
 
     // MARK: - Coordinators

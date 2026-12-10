@@ -118,6 +118,8 @@ extension PersistenceActor: ShpindexPositionPersisting {
         let localLocator = lostOp ? state.pendingLocatorData : nil
         if let server, server.rev >= state.serverRev {
             recordBaseline(server, on: state)
+            // Task 0105: the server position is gone, so an open offer has nothing to offer.
+            if server.deleted { try closePositionOffer(bookId: bookId, in: context) }
             if !server.deleted {
                 try recordPositionOffer(
                     server, state: state, localBaseRev: localBaseRev, localLocator: localLocator, in: context
@@ -134,7 +136,10 @@ extension PersistenceActor: ShpindexPositionPersisting {
         let context = ModelContext(modelContainer)
         guard let state = try positionState(bookId: bookId, create: false, in: context) else { return }
         if state.pendingOpId == opId { clearPending(state) }
-        if gone { state.serverDeleted = true }
+        if gone {
+            state.serverDeleted = true
+            try closePositionOffer(bookId: bookId, in: context)
+        }
         try context.save()
     }
 
@@ -182,6 +187,8 @@ extension PersistenceActor: ShpindexPositionPersisting {
             if !snapshot, state.serverRev > 0, row.rev <= state.serverRev { continue }
             recordBaseline(row, on: state)
             if row.deleted {
+                // Task 0105: a deleted server position (tombstone, purge) clears the offer.
+                try closePositionOffer(bookId: row.bookId, in: context)
                 outcome.deleted += 1
                 continue
             }
@@ -211,6 +218,16 @@ extension PersistenceActor: ShpindexPositionPersisting {
 
     /// §9 epoch_changed: server revs restart, so rebase every baseline to 0 and
     /// re-issue pending ops with fresh op ids and `base_rev` 0.
+    ///
+    /// Offers (task 0105): every offer row is deleted, answered or open. Their revs
+    /// belong to the old epoch, and new-epoch revs restart low, so a kept
+    /// `answeredRev` would suppress real new offers and a kept open offer could
+    /// share its rev with an unrelated new one. After the reset the snapshot treats
+    /// each book afresh: a book with a pending local op gets a new-epoch offer; a
+    /// book without one adopts the server position only when it is newer by time
+    /// (as for any pull). An answer to a pre-reset offer still on screen finds no
+    /// offer, or one at another place (`answerPositionOffer(shown:)`), and changes
+    /// nothing; the reader re-reads the open offer after every answer.
     func rebasePositionStatesForEpochChange(in context: ModelContext) throws {
         for state in try context.fetch(FetchDescriptor<ShpindexPositionState>()) {
             state.serverRev = 0
@@ -221,7 +238,6 @@ extension PersistenceActor: ShpindexPositionPersisting {
                 state.pendingSent = false
             }
         }
-        // Offer revs belong to the old epoch; the snapshot re-offers what still differs.
         for offer in try context.fetch(FetchDescriptor<ShpindexPositionOffer>()) { context.delete(offer) }
     }
 
