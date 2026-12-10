@@ -8,7 +8,9 @@ branch:
 
 # 0127 — Off-by-one page on reopen after a long absence
 
-Eli, on the phone (2026-12-10, build around 2a559dfa): "hard to be sure but im getting the feeling that often when i open my book after a longer absence, the page is off by one".
+Eli, on the phone (2026-12-10, build around 2a559dfa): "hard to be sure but im getting the feeling that often when i open my book after a longer absence, the page is off by one". Follow-up: "i could swear ive had both one before and one after".
+
+**The page is off in both directions**, one before and one after. That argues against a consistent saved-from-the-wrong-edge bias. It points to rounding or snapping at a page boundary (progression → page, or column edge), or to two competing restores where whichever lands last wins (local vs synced position, fallback vs real restore). Prioritise suspects 1, 3, 5 and 6, and test both directions.
 
 "After a longer absence" points to a cold start: the app was killed, the WKWebView was torn down, or a sync pull happened in between. It doesn't seem to happen on a quick back-and-forth. This is a root-cause task. Confirm the cause with a test or a diagnostic trace before fixing anything.
 
