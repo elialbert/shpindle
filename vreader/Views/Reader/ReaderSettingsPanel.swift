@@ -262,7 +262,7 @@ struct ReaderSettingsPanel: View {
             textBrightnessSection
         }
         themeBackgroundSection
-        if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
+        if Self.showsLayoutPicker(for: bookFormat, embedded: embedded) { layoutSection }
         if embedded || Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             pageTurnSection
             timeLeftSection
@@ -530,10 +530,16 @@ struct ReaderSettingsPanel: View {
     // MARK: - Layout (TXT / MD / PDF / AZW3)
 
     /// Task 0001: EPUB is paged-only, so the shared Scroll/Paged picker is
-    /// hidden for EPUB books. Other formats keep their own scroll mode. A nil
-    /// format (previews/tests) keeps the picker.
-    static func showsLayoutPicker(for format: BookFormat?) -> Bool {
-        format != .epub
+    /// hidden for EPUB books. Other formats (PDF) keep their own scroll mode.
+    /// Task 0118: the embedded global Settings page has no book, so it never
+    /// shows the picker. A nil format outside Settings (previews/tests) keeps it.
+    static func showsLayoutPicker(for format: BookFormat?, embedded: Bool = false) -> Bool {
+        !embedded && format != .epub
+    }
+
+    /// Accessibility label for the layout picker.
+    static func layoutPickerLabel(for format: BookFormat?) -> String {
+        format == .pdf ? "PDF layout" : "Page layout"
     }
 
     /// Whether the reader renders paged for this format. EPUB always does
@@ -544,17 +550,17 @@ struct ReaderSettingsPanel: View {
     }
 
     @ViewBuilder
-    private var epubLayoutSection: some View {
+    private var layoutSection: some View {
         Section {
             ThemedSegmentedPicker(
                 options: [("Scroll", EPUBLayoutPreference.scroll),
                           ("Paged", EPUBLayoutPreference.paged)],
                 selection: $store.epubLayout,
                 theme: sheetTheme,
-                accessibilityLabel: "EPUB layout"
+                accessibilityLabel: Self.layoutPickerLabel(for: bookFormat)
             )
         } footer: {
-            sectionFooter("Scroll uses continuous vertical scrolling. Paged uses horizontal page turns.")
+            sectionFooter("Page layout: Scroll uses continuous vertical scrolling. Paged uses horizontal page turns.")
         }
     }
 
