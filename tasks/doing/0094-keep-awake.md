@@ -1,7 +1,7 @@
 ---
 id: 0094
 title: Keep the screen awake while reading (configurable)
-owner: unclaimed
+owner: claude-sonnet (coordinator t1b)
 depends-on: none
 branch: task/0094-keep-awake
 ---
