@@ -28,7 +28,7 @@ struct LibrarySectionHeader: View {
     @Binding var sortOrder: LibrarySortOrder
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center) {
             Text("All books")
                 .font(LibraryCardTokens.serifTitleFont(
                     size: LibraryCardTokens.sectionHeaderFontSize
@@ -38,14 +38,12 @@ struct LibrarySectionHeader: View {
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
-        }
-        // The sort menu is an overlay so its 44pt-tall hit frame does not grow
-        // the header; it shares the title's first-line baseline.
-        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .firstTextBaseline)) {
+
             sortMenu
         }
+        // The row is at least as tall as the sort menu's 44pt hit frame, so the
+        // frame never reaches into the Continue Reading rail above (task 0104).
         .padding(.horizontal, LibraryCardTokens.shellContentPadding)
-        .padding(.bottom, 14)
     }
 
     /// The sort dropdown — design `Recent ⌄` affordance, wired to the
@@ -67,7 +65,7 @@ struct LibrarySectionHeader: View {
             .foregroundStyle(LibraryCardTokens.subText)
             // Hit region: a real >= 44x44pt frame (accessibility audit
             // [hitRegion]); the audit uses the layout frame, so padding tricks
-            // that cancel out do not count. `body` overlays it so layout is unchanged.
+            // that cancel out do not count. The header row grows to fit it.
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
         }

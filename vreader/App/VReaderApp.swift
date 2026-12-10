@@ -174,6 +174,9 @@ struct VReaderApp: App {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {
                         await TestSeeder.seedBooks(persistence: persistence)
+                        if ProcessInfo.processInfo.arguments.contains(TestSeeder.inProgressArgument) {
+                            await TestSeeder.seedInProgress(persistence: persistence)
+                        }
                     }
                     semaphore.signal()
                 }
