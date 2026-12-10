@@ -67,7 +67,6 @@ All commands are scheme `vreader-debug://`. Host names the command. Trailing `/`
 | `page`      | `dir=next\|prev`                   | —                                   | Turn one page (a screenful in scroll layout). Moves relative to the current EPUB position. |
 | `locate`    | `highlight=<int≥0>`                | —                                   | Jump the active reader to its Nth saved highlight (0 = newest). No-op if there is no such highlight. |
 | `search`    | `query=<str>`                      | `index=<int>`                       | Open the in-reader search sheet and run `query`; `index` taps that result. **Known fault:** on a simulator the sheet opens with an empty query. |
-| `highlight` | `start=<int>`, `end=<int>`         | `color=yellow\|pink\|green\|blue`   | **Does nothing:** only the removed TXT/Markdown readers observed it (task 0032). The URL still parses. |
 | `tts`       | `action=start\|stop`               | —                                   | Start or stop read-aloud without tapping the button. |
 
 `page`, `locate`, `search` and `tts` do nothing when no reader is open.
@@ -81,7 +80,6 @@ All commands are scheme `vreader-debug://`. Host names the command. Trailing `/`
 - `fontSize`: integer.
 - `js`: standard base64 of UTF-8 source.
 - `index`, `highlight`: non-negative integer.
-- `start` / `end`: non-negative integers with `end > start`.
 - Duplicate query keys are rejected.
 
 ## Driving the bridge from a verification flow
@@ -116,7 +114,7 @@ NSPOSIXErrorDomain code 61 ("Connection refused")
 
 The XCUITest runner sandbox does not have a path to the host's `CoreSimulatorService` XPC endpoint, so the URL never reaches the simulator host and the app never sees it. This is **structural to the XCUITest sandbox** — it is not a vreader-specific bug and there is no flag to flip. The bridge URL handlers themselves work; they just cannot be reached from inside the runner.
 
-This bit the F#11 / F#64 verification XCUITest modernization (PR #1053, GH #1049) when the new `vreader-debug://highlight?...` command was assumed callable in-runner — see bug #240 / bug #242 in `docs/bugs.md`.
+This bit the F#11 / F#64 verification XCUITest modernization (PR #1053, GH #1049) when a new bridge command was assumed callable in-runner — see bug #240 / bug #242 in `docs/bugs.md`.
 
 ### `XCTSkipUnless(bridgeReachable())` — the in-runner workaround (PR #1053)
 
