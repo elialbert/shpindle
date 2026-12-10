@@ -7,12 +7,15 @@
 
 import Testing
 import Foundation
+import os
 @testable import vreader
 
-/// Thread-safe progress value collector for testing async progress callbacks.
-private actor ProgressCollector {
-    var values: [Double] = []
-    func append(_ value: Double) { values.append(value) }
+/// Records progress values synchronously, in the order the importer reports
+/// them. (A `Task` per value, as before, could land late or out of order.)
+private final class ProgressCollector: Sendable {
+    private let lock = OSAllocatedUnfairLock<[Double]>(initialState: [])
+    var values: [Double] { lock.withLock { $0 } }
+    func append(_ value: Double) { lock.withLock { $0.append(value) } }
 }
 
 @Suite("AnnotationImporter")
@@ -275,15 +278,10 @@ struct AnnotationImporterTests {
         _ = try await importer.importJSON(
             data: data,
             bookFingerprintKey: testFingerprintKey,
-            onProgress: { progress in
-                Task { await collector.append(progress) }
-            }
+            onProgress: { progress in collector.append(progress) }
         )
 
-        // Small delay to let Task-wrapped appends complete
-        try await Task.sleep(for: .milliseconds(50))
-
-        let progressValues = await collector.values
+        let progressValues = collector.values
         // Should report progress for each item
         #expect(progressValues.count == 5)
         // First progress should be 1/5 = 0.2
