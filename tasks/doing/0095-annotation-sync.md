@@ -1,7 +1,7 @@
 ---
 id: 0095
 title: Sync highlights, notes and bookmarks with Shpindex
-owner: unclaimed
+owner: claude-opus (coordinator t1b)
 depends-on: 0092
 branch: task/0095-annotation-sync
 ---
