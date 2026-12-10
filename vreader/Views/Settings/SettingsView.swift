@@ -13,6 +13,8 @@ struct SettingsView: View {
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
     /// here are what the Display sheet and the next opened book read.
     @State private var displayStore = ReaderSettingsStore()
+    /// Task 0115: standalone service, used only for voice choice + previews here.
+    @State private var ttsService = TTSService()
     @State private var isCopyingLogs = false
     @State private var logsCopy = LogCopyFeedback.idle
     @State private var performanceLogCopy = LogCopyFeedback.idle
@@ -109,6 +111,17 @@ struct SettingsView: View {
                 ForEach(KeepAwakeSetting.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .accessibilityIdentifier("keepScreenAwakePicker")
+            NavigationLink {
+                TTSVoicePickerView(ttsService: ttsService, language: TTSService.deviceLanguageCode)
+            } label: {
+                HStack {
+                    Text("Read aloud")
+                    Spacer()
+                    Text(ttsService.effectiveVoice(forLanguage: TTSService.deviceLanguageCode)?.name ?? "System")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("settingsReadAloud")
         } header: {
             SettingsSectionHeader(theme: theme, title: "Reading")
         }

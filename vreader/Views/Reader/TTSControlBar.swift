@@ -48,6 +48,16 @@ struct TTSControlBar: View {
             .accessibilityLabel("Stop reading")
             .accessibilityIdentifier("ttsStopButton")
 
+            // Voice picker (task 0115)
+            Button {
+                ttsService.isVoicePickerPresented = true
+            } label: {
+                Image(systemName: "person.wave.2")
+                    .font(.title3)
+            }
+            .accessibilityLabel("Voice")
+            .accessibilityIdentifier("ttsVoiceButton")
+
             Spacer()
 
             // Speed label
