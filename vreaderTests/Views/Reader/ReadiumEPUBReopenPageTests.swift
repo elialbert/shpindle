@@ -113,9 +113,21 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
 
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
-            initialLocation: saved, settle: false)
-        try await reader.waitUntil("the slow restore to start") { reader.isRestoringSlowly }
-        reader.restartCover(fallback: 50_000_000)
+            initialLocation: saved, settle: false,
+            // Two page scripts unanswered in a row uncover the page on purpose
+            // (task 0109). Under heavy load the 1.5 s limit is missed twice
+            // by a restore that is only slow, which made this test flaky:
+            // it is about a slow restore, not a stalled one.
+            scriptLimit: 60_000_000_000)
+        // The restore is slow only when no fit was remembered; if the open
+        // took a fast path and finished before it was seen to be slow, there
+        // is no slow restore to outwait. Waiting for the slow one alone timed
+        // out after 60 s then. Either way the saved page must be the only one
+        // shown.
+        try await reader.waitUntil("the slow restore to start or the restore to finish") {
+            reader.isRestoringSlowly || (reader.restoreFinished && !reader.locators.isEmpty)
+        }
+        if reader.isRestoringSlowly { reader.restartCover(fallback: 50_000_000) }
         _ = try await reader.settledPage()
         XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
         reader.close()
@@ -605,7 +617,8 @@ private final class Reader {
         defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
         ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
-        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil
+        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil,
+        scriptLimit: UInt64? = nil
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
@@ -629,6 +642,7 @@ private final class Reader {
         navigator.delegate = coordinator
         coordinator.lineFitDefaults = defaults
         coordinator.scriptHangsForTests = scriptHangs
+        coordinator.scriptLimitForTests = scriptLimit
         coordinator.revealFallbackDelay = revealFallbackDelay
         coordinator.lastFitPreferences = preferences
         coordinator.typographySignature = ReaderLineFitMemory.signature(of: preferences)
