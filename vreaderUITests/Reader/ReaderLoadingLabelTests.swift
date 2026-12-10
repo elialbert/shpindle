@@ -14,7 +14,10 @@ final class ReaderLoadingLabelTests: ReaderRenderTestCase {
         XCTAssertTrue(card.waitForHittable(timeout: 30), "book card")
         card.tap()
         let label = app.descendants(matching: .any)["readerProgressLabel"].firstMatch
-        let percent = NSPredicate(format: "label MATCHES %@", "^[0-9]+ percent read.*")
+        // Once a page map exists the label reads "Page N of M" instead of
+        // "N percent read" (Go to page, task 0087); either means "located".
+        let percent = NSPredicate(
+            format: "label MATCHES %@", "^([0-9]+ percent read|Page [0-9A-Za-z]+ of [0-9]+).*")
         let deadline = Date().addingTimeInterval(30)
         while Date() < deadline {
             if !label.exists { _ = showReaderHUD(in: app, at: CGVector(dx: 0.5, dy: 0.5), timeout: 2) }

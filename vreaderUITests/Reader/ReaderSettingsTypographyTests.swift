@@ -216,12 +216,19 @@ final class ReaderSettingsTypographyTests: XCTestCase {
         let custom = app.switches["Custom background"]
         scrollSettings(to: custom, untilHittable: true)
         XCTAssertTrue(custom.waitForHittable(timeout: 5))
-        custom.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        custom.tap()
+        XCTAssertEqual(custom.value as? String, "1", "Custom background switched on")
         let opacity = findByLabel("Background opacity")
         scrollSettings(to: opacity, untilHittable: true)
         XCTAssertTrue(opacity.waitForHittable(timeout: 5))
         assertValueTextFits(of: opacity, title: "Opacity")
-        opacity.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        // A tap on the track does not move a UISlider; drag the thumb, which
+        // rests near the left end at the 15% default.
+        opacity.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: opacity.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 0.2
+        )
         XCTAssertTrue(app.buttons["Opacity: Reset"].waitForExistence(timeout: 5))
         assertValueTextFits(of: opacity, title: "Opacity")
     }
