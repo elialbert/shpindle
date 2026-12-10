@@ -117,6 +117,11 @@ final class LibraryViewModel {
         self.throttleInterval = throttleInterval
 
         // Restore persisted preferences (bug #75)
+        reloadPersistedPreferences()
+    }
+
+    /// Reads sort order and view mode; again after synced settings were applied (task 0111).
+    func reloadPersistedPreferences() {
         if let store = preferenceStore {
             if let raw = store.string(forKey: Self.sortOrderKey),
                let order = LibrarySortOrder(rawValue: raw) {

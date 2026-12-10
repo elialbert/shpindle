@@ -37,6 +37,10 @@ struct LibraryViewObservers: ViewModifier {
             // import. The Share-Sheet / system-Open-in path does not
             // call `loadBooks()` directly, so this keeps the library in
             // sync without a cold launch.
+            // Task 0111: library sort and view mode pulled from another device.
+            .onReceive(NotificationCenter.default.publisher(for: ShpindexPrefsSync.didApplyNotification)) { _ in
+                viewModel.reloadPersistedPreferences()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .bookDidImport)) { _ in
                 Task { await viewModel.refresh(force: true) }
             }

@@ -41,6 +41,7 @@ struct LibraryView: View {
     @State private var navigationPath = NavigationPath()
     /// Set before appending to navigationPath so the chrome hides before the push animation starts (bug #72).
     @State private var isPushingReader = false
+    @Environment(\.shpindexSync) private var shpindexSync
 
     init(viewModel: LibraryViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -318,6 +319,9 @@ struct LibraryView: View {
         if book.format.lowercased() == "epub" {
             ReaderOpenTrace.begin(book: book)
         }
+        // Task 0111 (§23.8 rule 2): settings pulled from another device take
+        // effect as a book opens, before the reader reads them.
+        shpindexSync?.prefs?.applyStaged(reason: .bookOpen)
         isPushingReader = true
         navigationPath.append(book)
     }
