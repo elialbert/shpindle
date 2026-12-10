@@ -37,6 +37,8 @@ final class ShpindexTeamPresenceModel {
     @ObservationIgnored private var lastActivity: ContinuousClock.Instant
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var members: [TeamMember] = []
+    /// True only after a successful /v1/team call that returned no teammates.
+    @ObservationIgnored private var confirmedSolo = false
 
     init(source: Source, delay: @escaping Delay = { try await Task.sleep(for: $0) }) {
         self.source = source
@@ -71,7 +73,7 @@ final class ShpindexTeamPresenceModel {
     }
 
     func nextInterval() -> Duration {
-        if members.isEmpty { return Self.soloRecheckInterval }
+        if confirmedSolo { return Self.soloRecheckInterval }
         return clock.now - lastActivity > Self.idleAfter ? Self.idleInterval : Self.activeInterval
     }
 
@@ -79,7 +81,10 @@ final class ShpindexTeamPresenceModel {
     func pollOnce() async {
         pollCount += 1
         do {
-            if members.isEmpty { members = try await source.members() }
+            if members.isEmpty {
+                members = try await source.members()
+                confirmedSolo = members.isEmpty
+            }
             guard !members.isEmpty else {
                 snapshot = .empty
                 return

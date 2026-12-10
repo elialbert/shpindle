@@ -141,6 +141,22 @@ struct ShpindexTeamPresenceModelTests {
         #expect(model.snapshot.positions.count == 1)
     }
 
+    @Test func failedFirstTeamCallDoesNotBackOffAsSolo() async {
+        let m = ShpindexTeamPresenceModel(source: .init(
+            members: { throw ShpindexSyncError.invalidHTTPResponse },
+            positions: { [] }))
+        await m.pollOnce()
+        #expect(m.nextInterval() == ShpindexTeamPresenceModel.activeInterval)
+    }
+
+    @Test func newTeammateDetectionDoesNotBackOffAsSolo() async {
+        let m = ShpindexTeamPresenceModel(source: .init(
+            members: { [Self.sara] },
+            positions: { [TeammatePosition(userId: "z", href: nil, progression: nil, totalProgression: 0.2)] }))
+        await m.pollOnce()
+        #expect(m.nextInterval() == ShpindexTeamPresenceModel.activeInterval)
+    }
+
     @Test func loopPollsUntilStopped() async throws {
         let calls = PresenceCalls()
         let ticks = AsyncStream<Void>.makeStream()

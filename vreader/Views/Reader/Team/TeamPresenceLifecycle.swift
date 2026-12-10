@@ -18,6 +18,8 @@ struct TeamPresenceLifecycle: ViewModifier {
             .task(id: "\(phase == .active)-\(enabled)-\(sync?.libraryAccount?.tokenKey ?? "")") {
                 guard phase == .active, enabled else { controller.setActive(false); return }
                 await controller.attach(sync: sync, store: store, fingerprint: fingerprint)
+                // The task is cancelled when phase/setting/account changes mid-lookup.
+                guard !Task.isCancelled else { return }
                 controller.setActive(true)
             }
             .onDisappear { controller.detach() }
