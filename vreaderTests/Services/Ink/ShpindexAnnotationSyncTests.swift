@@ -208,6 +208,54 @@ struct ShpindexAnnotationSyncTests {
         #expect(try await pushedOps(server).count == 1)
     }
 
+    @Test("An edit made while the create is still in flight reaches the server")
+    func editDuringInflightCreateIsPushed() async throws {
+        let server = await makeServer()
+        let device = try await makeDevice()
+        let highlight = try await addHighlight(device)
+        let sync = client(device, server)
+        // The create is sent but the server answers retry: it stays in flight.
+        await server.forceNextStatus("retry")
+        _ = try await sync.pushAnnotations()
+        #expect(await server.row(highlight.highlightId) == nil)
+
+        try await device.updateHighlightColor(highlightId: highlight.highlightId, color: "green")
+        try await device.updateHighlightNote(highlightId: highlight.highlightId, note: "Added while sending")
+        _ = try await sync.pushAnnotations()
+
+        let stored = try #require(await server.row(highlight.highlightId))
+        #expect(stored.color == "green")
+        #expect(stored.note == "Added while sending")
+        // The resent create kept its op id and frozen body (§16.2); the edit went in a second op.
+        let ops = try await pushedOps(server)
+        #expect(ops.count == 3)
+        #expect(ops[0]["op_id"] as? String == ops[1]["op_id"] as? String)
+        let edit = try #require(ops[2]["fields"] as? [String: Any])
+        #expect(Set(edit.keys) == ["color", "note"])
+    }
+
+    @Test("A delete in flight keeps the annotation deleted when a pull arrives first")
+    func inflightDeleteSurvivesPull() async throws {
+        let server = await makeServer()
+        let device = try await makeDevice()
+        let highlight = try await addHighlight(device)
+        let sync = client(device, server)
+        _ = try await sync.syncAll()
+
+        try await device.removeHighlight(highlightId: highlight.highlightId)
+        await server.forceNextStatus("retry")
+        _ = try await sync.pushAnnotations() // The delete is sent; the server answers retry.
+        // Another device edits the highlight; this device pulls before the delete is decided.
+        await server.serverEdit(id: highlight.highlightId.uuidString.lowercased(), field: "color", value: "blue")
+        _ = try await sync.pullChanges()
+        #expect(try await device.fetchHighlights(forBookWithKey: bookKey).isEmpty)
+
+        _ = try await sync.pushAnnotations()
+        #expect(await server.row(highlight.highlightId)?.deleted == true)
+        _ = try await sync.syncAll()
+        #expect(try await device.fetchHighlights(forBookWithKey: bookKey).isEmpty)
+    }
+
     // MARK: - Pull
 
     private func pulledPage(rev: Int64 = 10, extra: String = "") -> String {
@@ -544,6 +592,16 @@ struct ShpindexAnnotationSyncTests {
         let decoded = try #require(ShpindexAnnotationLocator.decode(wire, fingerprint: pdf))
         #expect(decoded.page == 11)
         #expect(decoded.totalProgression == 0.25)
+    }
+
+    @Test("A pulled locator with an unsafe href is not decoded")
+    func unsafePulledHrefIsRefused() throws {
+        for href in ["../secret.xhtml", "OEBPS/../../x.xhtml", "https://evil.test/a", "a\\b.xhtml", ""] {
+            let data = try JSONSerialization.data(withJSONObject: ["href": href, "text": ["highlight": "x"]])
+            #expect(ShpindexAnnotationLocator.decode(data, fingerprint: fingerprint) == nil, "\(href)")
+        }
+        let ok = try JSONSerialization.data(withJSONObject: ["href": "/OEBPS/ch1.xhtml", "text": ["highlight": "x"]])
+        #expect(ShpindexAnnotationLocator.decode(ok, fingerprint: fingerprint)?.href == "OEBPS/ch1.xhtml")
     }
 
     @Test("Locator encoding strips a leading slash and bounds text fields to 4 KiB")

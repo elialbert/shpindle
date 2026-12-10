@@ -99,7 +99,9 @@ enum ShpindexAnnotationLocator {
                 textQuote: string("highlight")
             )
         }
-        guard let href = object["href"] as? String, !href.isEmpty, href.count <= 2048 else { return nil }
+        guard var href = object["href"] as? String else { return nil }
+        while href.hasPrefix("/") { href.removeFirst() }
+        guard isSafeHref(href) else { return nil }
         return Locator.validated(
             bookFingerprint: fingerprint, href: href, progression: unit(locations["progression"]),
             totalProgression: total, textQuote: string("highlight"),

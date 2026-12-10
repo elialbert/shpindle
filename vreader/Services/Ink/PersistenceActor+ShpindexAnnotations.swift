@@ -173,7 +173,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             return nil
         }
         let create = state.serverRev == 0
-        let names = create ? Set(kind.mutableFields) : Self.split(state.dirtyFields)
+        // A full create, or an edit made while the create was still in flight ("*"),
+        // sends every mutable field.
+        let dirty = Self.split(state.dirtyFields)
+        let names = create || dirty.contains(Self.fullCreate) ? Set(kind.mutableFields) : dirty
         var fields: [String: Any] = [:]
         for name in names where kind.mutableFields.contains(name) {
             switch name {
@@ -231,6 +234,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 if wasDelete {
                     state.serverDeleted = true
                     state.serverData = nil
+                    changedLocal = try deleteLocalRow(id: state.annotationId, in: context) || changedLocal
                 } else {
                     // Keep the server copy current, so a book removed from this device
                     // and downloaded again gets its annotations back.
@@ -282,6 +286,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
     func applyPulledAnnotations(
         _ rows: [ShpindexPulledAnnotation], snapshot: Bool, in context: ModelContext
     ) throws -> Bool {
+        guard !rows.isEmpty else { return false }
         var changed = false
         for row in rows {
             changed = try applyPulledRow(row, snapshot: snapshot, in: context) || changed
@@ -327,7 +332,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         state.serverData = row.payload
         state.serverBookId = row.bookId ?? state.serverBookId
         if state.fileSha256 == nil { state.fileSha256 = fields.fileSha256 }
-        if state.pendingDelete { return false } // §16.4: keep a pending delete deleted.
+        if Self.isDeleting(state) { return false } // §16.4: keep a pending delete deleted.
 
         let protected = Self.split(state.dirtyFields).union(Self.split(state.inflightFields))
         if protected.contains(Self.fullCreate) { return false }
@@ -339,12 +344,20 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
     /// removed and downloaded again).
     @discardableResult
     func materializePendingAnnotations(in context: ModelContext) throws -> Bool {
-        let candidates = try context.fetch(FetchDescriptor<ShpindexAnnotationState>())
-            .filter { !$0.serverDeleted && !$0.pendingDelete && $0.serverData != nil }
+        let live = FetchDescriptor<ShpindexAnnotationState>(
+            predicate: #Predicate { !$0.serverDeleted && !$0.pendingDelete }
+        )
+        let candidates = try context.fetch(live).filter { $0.serverData != nil && !Self.isDeleting($0) }
         guard !candidates.isEmpty else { return false }
-        var localIds = Set(try context.fetch(FetchDescriptor<Highlight>()).map(\.highlightId))
-        localIds.formUnion(try context.fetch(FetchDescriptor<AnnotationNote>()).map(\.annotationId))
-        localIds.formUnion(try context.fetch(FetchDescriptor<Bookmark>()).map(\.bookmarkId))
+        var highlightIds = FetchDescriptor<Highlight>()
+        highlightIds.propertiesToFetch = [\.highlightId]
+        var noteIds = FetchDescriptor<AnnotationNote>()
+        noteIds.propertiesToFetch = [\.annotationId]
+        var bookmarkIds = FetchDescriptor<Bookmark>()
+        bookmarkIds.propertiesToFetch = [\.bookmarkId]
+        var localIds = Set(try context.fetch(highlightIds).map(\.highlightId))
+        localIds.formUnion(try context.fetch(noteIds).map(\.annotationId))
+        localIds.formUnion(try context.fetch(bookmarkIds).map(\.bookmarkId))
         let missing = candidates.filter { !localIds.contains($0.annotationId) }
         guard !missing.isEmpty else { return false }
         let books = try context.fetch(FetchDescriptor<ShpindexSyncedBook>())
@@ -551,6 +564,11 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         if let row = try noteRow(id, in: context) { context.delete(row); return true }
         if let row = try bookmarkRow(id, in: context) { context.delete(row); return true }
         return false
+    }
+
+    /// A delete is queued or in flight: the row must stay deleted locally.
+    private static func isDeleting(_ state: ShpindexAnnotationState) -> Bool {
+        state.pendingDelete || state.inflightFields == deleteMarker
     }
 
     private func clearInflight(_ state: ShpindexAnnotationState) {
