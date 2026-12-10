@@ -4,13 +4,14 @@
 # lingers for hours).
 #
 # Guarantees:
-#  - Pins the destination by UDID (TEST_UDID env, else first booted sim).
+#  - Pins the destination by UDID (TEST_UDID env, else the single booted sim;
+#    several booted sims without TEST_UDID is an error, not a guess).
 #  - HARD wall-clock timeout: a wedged run is killed (process tree) after
 #    TIMEOUT_SECS (default 900s = 15min) instead of ghosting indefinitely.
 #  - Waits on the EXACT pid (identity, not likeness). One job, one owner, one
 #    completion channel. The watchdog is cancelled the instant the test
 #    finishes first, so it never outlives this invocation.
-#  - Emits one unambiguous final line: "RUN-TESTS RESULT: SUCCEEDED|FAILED|TIMEOUT|NO_BOOTED_SIM|BOOT_FAILED".
+#  - Emits one unambiguous final line: "RUN-TESTS RESULT: SUCCEEDED|FAILED|TIMEOUT|NO_BOOTED_SIM|AMBIGUOUS_SIM|BOOT_FAILED".
 #    SUCCEEDED requires xcodebuild to exit 0 and no watchdog timeout.
 #
 # Usage:
@@ -93,13 +94,59 @@ fi
 # group and `kill -- -PID` reaches everything it spawned, including a child
 # forked a moment earlier. Own groups do not receive the terminal's Ctrl-C,
 # so forward interrupts here.
+#
+# EVERY background job (test run, its watchdog, the boot and the post-boot
+# query and their watchdogs) must be registered in JOB_PGIDS and EVERY temp
+# file in TMPFILES, so a signal at any point (mid-boot included) leaves no
+# `sleep` child, simctl process or temp file behind (task 0112).
 pid=""
 wd=""
+JOB_PGIDS=()
+TMPFILES=()
+KEEP_LOG=0
+LOG=""
 kill_groups() {
+  local g
   [ -n "$pid" ] && kill -9 -- -"$pid" 2>/dev/null
   [ -n "$wd" ] && kill -9 -- -"$wd" 2>/dev/null
+  for g in ${JOB_PGIDS[@]+"${JOB_PGIDS[@]}"}; do kill -9 -- -"$g" 2>/dev/null; done
+  JOB_PGIDS=()
 }
-trap 'kill_groups; exit 130' HUP INT TERM
+cleanup_files() {
+  local f
+  for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done
+  TMPFILES=()
+  if [ -n "$LOG" ]; then
+    rm -f "$LOG.timedout"
+    # The log is the evidence for a failed/timed-out run; a clean or
+    # cancelled run leaves nothing behind.
+    [ "$KEEP_LOG" -eq 1 ] || rm -f "$LOG"
+  fi
+}
+trap 'kill_groups; cleanup_files; exit 130' HUP INT TERM
+trap 'kill_groups; cleanup_files' EXIT
+
+# run_bounded SECS OUTFILE CMD... : run CMD in its own process group with a
+# hard wall-clock limit. Both groups are registered before the first `wait`,
+# so the signal trap can reach them. Returns CMD's exit code (137 if killed).
+run_bounded() {
+  local secs="$1" out="$2" bpid bwd rc
+  shift 2
+  set -m
+  "$@" </dev/null >"$out" 2>&1 &
+  bpid=$!
+  ( sleep "$secs"; kill -9 -- -"$bpid" ) >/dev/null 2>&1 &
+  bwd=$!
+  set +m
+  JOB_PGIDS+=("$bpid" "$bwd")
+  wait "$bpid" 2>/dev/null
+  rc=$?
+  kill -9 -- -"$bwd" 2>/dev/null   # the group, so its `sleep` goes too
+  wait "$bwd" 2>/dev/null
+  kill -9 -- -"$bpid" 2>/dev/null  # any straggler the command forked
+  JOB_PGIDS=()
+  return "$rc"
+}
 
 DEST_ARG=""
 UDID="${TEST_UDID:-}"
@@ -107,40 +154,38 @@ if [ "$BUILD_ONLY" -eq 1 ] && [ -z "$UDID" ]; then
   DEST_ARG="generic/platform=iOS Simulator"
 else
   if [ -z "$UDID" ]; then
-    UDID="$(xcrun simctl list devices booted 2>/dev/null | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
+    # Several sims are normally booted at once on the shared mini (one per
+    # worker, plus CI's). Taking "the first" would run on someone else's
+    # simulator, so more than one booted sim needs an explicit TEST_UDID.
+    # Bounded and signal-safe: a plain $(...) would defer a trap until a hung
+    # simctl returned.
+    BOOTED_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-sims.XXXXXX")"; TMPFILES+=("$BOOTED_OUT")
+    run_bounded 15 "$BOOTED_OUT" xcrun simctl list devices booted
+    BOOTED="$(grep -Eo '[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}' "$BOOTED_OUT")"
+    if [ "$(printf '%s' "$BOOTED" | grep -c .)" -gt 1 ]; then
+      echo "RUN-TESTS RESULT: AMBIGUOUS_SIM ($(printf '%s' "$BOOTED" | grep -c .) booted simulators; set TEST_UDID to the one you created)"
+      exit 2
+    fi
+    UDID="$(printf '%s' "$BOOTED" | head -1)"
   fi
   if [ -z "$UDID" ]; then
     # Reuse an existing (shut down) iPhone 17 Pro rather than creating/erasing one.
-    UDID="$(xcrun simctl list devices available 2>/dev/null | grep 'iPhone 17 Pro (' | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
+    AVAIL_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-sims.XXXXXX")"; TMPFILES+=("$AVAIL_OUT")
+    run_bounded 15 "$AVAIL_OUT" xcrun simctl list devices available
+    UDID="$(grep 'iPhone 17 Pro (' "$AVAIL_OUT" | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
     if [ -n "$UDID" ]; then
       # Bounded: this runs before the test watchdog exists.
-      set -m
-      xcrun simctl boot "$UDID" </dev/null &
-      pid=$!
-      ( sleep "${BOOT_TIMEOUT_SECS:-120}"; kill -9 -- -"$pid" ) >/dev/null 2>&1 &
-      wd=$!
-      set +m
-      wait "$pid"
+      BOOT_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-boot.XXXXXX")"; TMPFILES+=("$BOOT_OUT")
+      run_bounded "${BOOT_TIMEOUT_SECS:-120}" "$BOOT_OUT" xcrun simctl boot "$UDID"
       boot_rc=$?
       booted_now=""
       if [ "$boot_rc" -ne 0 ]; then
         # A concurrent run may have booted it first; that is not a failure.
         # Bounded too (15 s): a hung simctl query must not hang the wrapper.
-        q="$(mktemp -t run-tests-boot.XXXXXX)"
-        xcrun simctl list devices booted >"$q" 2>/dev/null </dev/null &
-        qp=$!
-        ( sleep 15; kill -9 "$qp" ) >/dev/null 2>&1 &
-        qw=$!
-        wait "$qp" 2>/dev/null
-        kill "$qw" 2>/dev/null
-        wait "$qw" 2>/dev/null
-        grep -q "$UDID" "$q" && booted_now=1
-        rm -f "$q"
+        Q_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-boot.XXXXXX")"; TMPFILES+=("$Q_OUT")
+        run_bounded 15 "$Q_OUT" xcrun simctl list devices booted
+        grep -q "$UDID" "$Q_OUT" && booted_now=1
       fi
-      kill_groups
-      wait "$wd" 2>/dev/null
-      pid=""
-      wd=""
       if [ "$boot_rc" -ne 0 ] && [ -z "$booted_now" ]; then
         echo "RUN-TESTS RESULT: BOOT_FAILED (simctl boot $UDID exit $boot_rc)"
         exit 2
@@ -154,11 +199,9 @@ else
   DEST_ARG="platform=iOS Simulator,id=$UDID"
 fi
 
-LOG="$(mktemp -t run-tests.XXXXXX)"
-# The timeout sentinel must not outlive this run (Gate-4 Low: an abnormal
-# wrapper exit after the watchdog created it would leak it; a leaked sentinel
-# is harmless to LATER runs — the path is per-mktemp — but untidy).
-trap 'rm -f "$LOG.timedout"' EXIT
+LOG="$(mktemp "${TMPDIR:-/tmp}/run-tests.XXXXXX")"
+# The EXIT trap (cleanup_files) removes the timeout sentinel and, unless the
+# run failed or timed out, the log.
 echo "[run-tests] mode=$([ "$BUILD_ONLY" -eq 1 ] && echo build-only || echo test) plan=${PLAN_NAME:-none} targets=${ONLY_ARGS[*]:-(plan)} dest=$DEST_ARG timeout=${TIMEOUT_SECS}s log=$LOG"
 
 COMMON=(-project "$PROJECT" -scheme "$SCHEME" -destination "$DEST_ARG" -derivedDataPath "$DERIVED_DATA")
@@ -233,11 +276,15 @@ else
   kill -- -"$wd" 2>/dev/null   # the group, so its `sleep` goes too
   wait "$wd" 2>/dev/null
 fi
+# Both are reaped: the EXIT trap must not signal a recycled pid.
+pid=""
+wd=""
 
 echo "----- last log lines -----"
 tail -12 "$LOG"
 echo "--------------------------"
 
+if [ "$rc" -ne 0 ] || [ "$timed_out" -eq 1 ]; then KEEP_LOG=1; fi
 if [ "$timed_out" -eq 1 ]; then
   echo "RUN-TESTS RESULT: TIMEOUT (killed after ${TIMEOUT_SECS}s — sim likely contended; do not drive the sim during tests)"
   exit 3
