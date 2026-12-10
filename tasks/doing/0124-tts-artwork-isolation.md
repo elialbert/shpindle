@@ -1,7 +1,7 @@
 ---
 id: 0124
 title: HOTFIX read-aloud crash — lock-screen artwork closure traps on MediaPlayer queue
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker 0124)
 depends-on:
 branch: task/0124-tts-artwork-isolation
 ---
