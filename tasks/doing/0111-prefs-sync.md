@@ -1,7 +1,7 @@
 ---
 id: 0111
 title: Sync user preferences with shpindex (app side)
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0111)
 depends-on: shpindex #43 (spec §23, deployed)
 branch: task/0111-prefs-sync
 ---
