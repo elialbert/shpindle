@@ -26,6 +26,9 @@ Tests:
 
 Regression test: block ordinary sync, then assert that no manual-intent POST is sent.
 
+## 3. Tighten the TTS remote-command test (#130 P2)
+`TTSArtworkIsolationTests.swift:35` calls `dispatch` directly and only checks its unconditional `.success`. Instead, call the closure that `commandHandler` returns, off the main thread, and await an effect you can observe on the MainActor (the handler ran).
+
 ## Gates
 - Fast plan green.
 - Every xcodebuild via `guirun buildq`.
