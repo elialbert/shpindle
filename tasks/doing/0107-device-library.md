@@ -1,7 +1,7 @@
 ---
 id: 0107
 title: Honour device-library intents from Shpindex (push/evict books)
-owner: claude-opus (coordinator t1b)
+owner: claude-opus-5-5 (worker vreader-0107)
 depends-on: 0105
 branch: task/0107-device-library
 ---
