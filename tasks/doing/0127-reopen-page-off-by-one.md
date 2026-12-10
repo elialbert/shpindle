@@ -1,7 +1,7 @@
 ---
 id: 0127
 title: Reopening a book after a long absence sometimes lands one page off
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0127)
 depends-on:
 branch: task/0127-reopen-page-off-by-one
 ---
