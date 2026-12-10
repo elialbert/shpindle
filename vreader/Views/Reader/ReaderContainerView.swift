@@ -241,13 +241,17 @@ struct ReaderContainerView: View {
         .statusBarHidden(!isChromeVisible && !showsSystemNavigationBar)
         // Feature #60 WI-10: tint the status bar to match the reader
         // theme. `preferredColorScheme` resolves to `.dark` for the
-        // dark-family themes (Dark / OLED / Photo) so the status-bar
+        // dark-family themes (Dark / Photo) so the status-bar
         // text stays light-on-dark, and `.light` for Paper / Sepia so
         // it stays dark-on-light. WI-11 migrated `theme` to
         // `ReaderThemeV2`, so the token is read directly.
         .preferredColorScheme(settingsStore.theme.preferredColorScheme)
         .modifier(ReaderKeepAwakeModifier(
-            settingsStore: settingsStore, isSpeaking: ttsService.state == .speaking))
+            settingsStore: settingsStore, isSpeaking: ttsService.state == .speaking,
+            activitySignal: AnyHashable([
+                showSettings, showBookDetails, showSearch, showShareSheet,
+                showMorePopover, isChromeVisible, annotationsRoute != nil,
+            ])))
         .modifier(ReaderLookupTranslateAttachment())
         .modifier(ReaderReadAloudObserver(
             speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }

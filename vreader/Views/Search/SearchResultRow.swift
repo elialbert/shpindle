@@ -32,9 +32,9 @@ struct SearchResultRow: View {
     let result: SearchResult
     /// The current search query, used to bold matching terms.
     var query: String = ""
-    /// Visual-identity-v2 theme tokens. Defaults to `.paper` so
+    /// Visual-identity-v2 theme tokens. Defaults to `.default` so
     /// previews / callers that omit it keep working.
-    var theme: ReaderThemeV2 = .paper
+    var theme: ReaderThemeV2 = .default
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {

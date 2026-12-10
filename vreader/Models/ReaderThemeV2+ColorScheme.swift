@@ -26,7 +26,7 @@ extension ReaderThemeV2 {
 
     /// The SwiftUI color scheme this theme should drive via
     /// `preferredColorScheme(_:)`. Resolves to `.dark` for the
-    /// dark-family themes (Dark / OLED / Photo) and `.light` for the
+    /// dark-family themes (Dark / Photo) and `.light` for the
     /// light-family themes (Paper / Sepia) — strictly tracking the
     /// existing `isDark` predicate so the status bar stays legible.
     var preferredColorScheme: ColorScheme {

@@ -310,7 +310,7 @@ struct PDFViewBridge: UIViewRepresentable {
 
     /// Sets `pdfView.backgroundColor` from the supplied `ReaderThemeV2`'s
     /// `backgroundColor` token so the gutter area surrounding the rendered
-    /// PDF page reflects the reader theme (Paper / Sepia / Dark / OLED /
+    /// PDF page reflects the reader theme (Paper / Sepia / Dark /
     /// Photo) instead of staying on PDFKit's default light gray. Pure
     /// helper — testable without a real UIViewRepresentable construction.
     /// Does NOT invert the rendered page pixels; PDFKit continues to draw

@@ -37,7 +37,7 @@ final class ReaderSettingsStore {
 
     /// The reader color theme. Feature #60 WI-11: migrated from the
     /// legacy 3-case `ReaderTheme` to the 5-case `ReaderThemeV2`
-    /// (Paper / Sepia / Dark / OLED / Photo) so all 5 themes are
+    /// (Paper / Sepia / Dark / Photo) so all 4 themes are
     /// user-selectable. Persisted as the V2 rawValue; legacy values
     /// (`light` / `sepia` / `dark`) still decode via
     /// `ReaderThemeV2(legacyOrNew:)`.

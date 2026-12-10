@@ -7,7 +7,7 @@
 //   (default 0.35), with rounded line caps and joins, so a single stroke never
 //   opaquely darkens where it crosses itself.
 // - Light/sepia themes use `.multiply` blend mode so underlying black text
-//   stays crisp; dark/OLED themes use `.normal` so bright highlighter hues
+//   stays crisp; dark-family themes use `.normal` so bright highlighter hues
 //   remain visible over dark backgrounds.
 // - All stored strokes map through the exact §6 `InkReflowTransform`.
 // - When `isDrawModeActive` is false, the overlay is non-interactive

@@ -35,7 +35,7 @@ struct PDFReaderContainerView: View {
     var ttsService: TTSService?
     /// Bug #198: settings store threaded so the PDFView gutter background can
     /// flip to match the current reader theme (Feature #60 WI-11: the
-    /// 5-theme `ReaderThemeV2` — Paper / Sepia / Dark / OLED / Photo).
+    /// 4-theme `ReaderThemeV2` — Paper / Sepia / Dark / Photo).
     /// Optional to preserve source-compatibility for existing callers; nil
     /// means the bridge falls back to PDFKit's default gutter color.
     var settingsStore: ReaderSettingsStore?
@@ -152,7 +152,7 @@ struct PDFReaderContainerView: View {
             modelContainer: modelContainer,
             bookFingerprintKey: viewModel.bookFingerprintKey,
             mutating: highlightCoordinator,
-            theme: settingsStore?.theme ?? .paper
+            theme: settingsStore?.theme ?? .default
         )
         .task {
             viewModel.beginLoading()
@@ -271,7 +271,7 @@ struct PDFReaderContainerView: View {
             savedHighlightRecords?.removeAll { $0.highlightId == highlightId }
         }
         .selectionPopoverPresenter(
-            theme: settingsStore?.theme ?? .paper,
+            theme: settingsStore?.theme ?? .default,
             actions: SelectionPopoverActionRow.menu(readAloud: false),
             bottomObstructionTop: isBottomChromeShown ? bottomChromeTop : nil,
             onDismiss: { endSelection() },

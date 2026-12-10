@@ -71,13 +71,12 @@ struct DisplayTechnologyTests {
 
     // MARK: - Override + migration
 
-    @Test func overrideWinsAndIsRestorable() {
-        // Single test touching the global, restored before returning.
-        let original = DisplayTechnology.isOLED
-        DisplayTechnology.setOverride(!original)
-        #expect(DisplayTechnology.isOLED == !original)
-        DisplayTechnology.setOverride(nil)
-        #expect(DisplayTechnology.isOLED == original)
+    @Test(arguments: [true, false])
+    func overrideWinsOverDetection(detected: Bool) {
+        // Pure precedence check: never touches the process-wide override, so
+        // it cannot race other suites that read `DisplayTechnology.isOLED`.
+        #expect(DisplayTechnology.resolve(forced: !detected, detected: detected) == !detected)
+        #expect(DisplayTechnology.resolve(forced: nil, detected: detected) == detected)
     }
 
     @Test func storedOLEDMapsToDark() throws {
