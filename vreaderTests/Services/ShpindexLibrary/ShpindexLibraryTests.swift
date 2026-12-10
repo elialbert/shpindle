@@ -79,6 +79,38 @@ struct ShpindexLibraryTests {
         #expect(book.title == "Untitled")
     }
 
+    private static let nullFilePage = """
+    {"items": [
+      {"id": "8c1da291-1e35-4ddf-870b-fcfae5b38f22", "rev": 1, "title": "Has File", "authors": [],
+       "file": {"sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "size": 3,
+                "fingerprint": "epub:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad:3"},
+       "search_index": "ready"},
+      {"id": "11111111-1e35-4ddf-870b-fcfae5b38f22", "rev": 2, "title": "No File", "authors": [],
+       "file": null, "search_index": null, "cover_url": null}
+    ], "next_page_token": null}
+    """
+
+    @Test func decodesPageWithNullFileBook() throws {
+        let page = try JSONDecoder().decode(ShpindexLibraryPage.self, from: Data(Self.nullFilePage.utf8))
+        #expect(page.items.map(\.title) == ["Has File", "No File"])
+        #expect(page.items[0].hasFile)
+        #expect(page.items[0].file?.validatedFingerprint != nil)
+        #expect(!page.items[1].hasFile)
+    }
+
+    @Test func nullFileBookIsUnselectableAndTapDoesNothing() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let page = try JSONDecoder().decode(ShpindexLibraryPage.self, from: Data(Self.nullFilePage.utf8))
+        let store = try await fixture.store(holding: nil)
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+        #expect(model.isSelectable(page.items[0]))
+        #expect(!model.isSelectable(page.items[1]))
+        await model.select(page.items[1])
+        #expect(model.downloads.isEmpty)
+        #expect(model.bookToOpen == nil)
+    }
+
     @Test func signedOutAndUnauthorized() async throws {
         let fixture = Fixture()
         await #expect(throws: ShpindexLibraryError.notSignedIn) {
@@ -138,7 +170,7 @@ struct ShpindexLibraryTests {
         let fixture = Fixture()
         await fixture.signIn()
         let book = try Self.book()
-        let etag = "\"sha256:\(book.file.sha256)\""
+        let etag = "\"sha256:\(book.file?.sha256 ?? "")\""
         fixture.transport.stream = { request, receive in
             #expect(request.headers["Range"] == nil)
             try await receive(.response(.init(statusCode: 200, headers: ["ETag": etag])))
@@ -180,7 +212,7 @@ struct ShpindexLibraryTests {
         var attempts = 0
         fixture.transport.stream = { _, receive in
             attempts += 1
-            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file.sha256)\""])))
+            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
             try await receive(.bytes(Data("zzz".utf8)))
         }
         var imported = false
@@ -195,7 +227,7 @@ struct ShpindexLibraryTests {
         let fixture = Fixture()
         await fixture.signIn()
         let book = try Self.book()
-        let fingerprint = try #require(book.file.validatedFingerprint)
+        let fingerprint = try #require(book.file?.validatedFingerprint)
         let store = try await fixture.store(holding: fingerprint)
         let sandbox = ImportedBookFileURL.resolve(fingerprintKey: fingerprint.canonicalKey, format: "epub")
         try FileManager.default.createDirectory(at: sandbox.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -223,7 +255,7 @@ struct ShpindexLibraryTests {
         let fixture = Fixture()
         await fixture.signIn()
         let page1Book = try Self.book()
-        let page1Fingerprint = try #require(page1Book.file.validatedFingerprint)
+        let page1Fingerprint = try #require(page1Book.file?.validatedFingerprint)
         let page2SHA = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         let page2Fingerprint = try #require(DocumentFingerprint.validated(
             contentSHA256: page2SHA, fileByteCount: 5, format: .epub
@@ -369,10 +401,10 @@ struct ShpindexLibraryTests {
         await fixture.signIn()
         let book = try Self.book()
         let store = try await fixture.store(holding: nil)
-        let sandbox = ImportedBookFileURL.resolve(fingerprintKey: book.file.fingerprint, format: "epub")
+        let sandbox = ImportedBookFileURL.resolve(fingerprintKey: try #require(book.file?.fingerprint), format: "epub")
         defer { try? FileManager.default.removeItem(at: sandbox) }
         fixture.transport.stream = { _, receive in
-            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file.sha256)\""])))
+            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
             try await receive(.bytes(Data("abc".utf8)))
         }
         var refreshes = 0
@@ -387,14 +419,14 @@ struct ShpindexLibraryTests {
 
         #expect(model.downloads.isEmpty)
         #expect(refreshes == 1)
-        #expect(model.bookToOpen?.fingerprintKey == book.file.fingerprint)
+        #expect(model.bookToOpen?.fingerprintKey == book.file?.fingerprint)
         #expect(try await store.fetchSyncedBooks().map(\.bookId) == [book.bookID])
     }
 
     @Test func dedupesByRenditionIdentity() throws {
         let book = try Self.book()
         let unrelated = localItem(key: "epub:other:3")
-        let local = localItem(key: book.file.fingerprint)
+        let local = localItem(key: try #require(book.file?.fingerprint))
         #expect(book.localCopy(in: [unrelated, local]) == local)
         #expect(book.localCopy(in: [unrelated]) == nil)
     }
@@ -403,7 +435,7 @@ struct ShpindexLibraryTests {
         let fixture = Fixture()
         await fixture.signIn()
         let book = try Self.book()
-        let fingerprint = try #require(book.file.validatedFingerprint)
+        let fingerprint = try #require(book.file?.validatedFingerprint)
         let store = try await fixture.store(holding: fingerprint)
         let now = Date()
 
@@ -413,7 +445,7 @@ struct ShpindexLibraryTests {
         let links = try await store.fetchSyncedBooks()
         #expect(links.count == 1)
         #expect(links.first?.bookId == book.bookID)
-        #expect(links.first?.fileSha256 == book.file.sha256)
+        #expect(links.first?.fileSha256 == book.file?.sha256)
         #expect(try await store.fetchAllLibraryBooks().count == 1)
         #expect(!fixture.transport.paths.contains { $0.hasSuffix("/file") })
 

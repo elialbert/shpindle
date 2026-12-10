@@ -200,7 +200,7 @@ struct ShpindexBookUpload {
     }
 
     private func verified(_ book: ShpindexLibraryBook, _ fingerprint: DocumentFingerprint) throws -> ShpindexLibraryBook {
-        guard let answered = book.file.validatedFingerprint,
+        guard let answered = book.file?.validatedFingerprint,
               serverConverts || answered.canonicalKey == fingerprint.canonicalKey else {
             throw ShpindexUploadError.invalidResponse
         }

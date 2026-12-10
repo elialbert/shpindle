@@ -32,7 +32,7 @@ extension ShpindexLibraryClient {
 
     private func downloadOnce(_ book: ShpindexLibraryBook, progress: @escaping (Double) -> Void) async throws -> URL {
         try checkSession()
-        guard let fingerprint = book.file.validatedFingerprint else { throw ShpindexLibraryError.invalidBook }
+        guard let fingerprint = book.file?.validatedFingerprint else { throw ShpindexLibraryError.invalidBook }
 
         let url = try directory(named: "Downloads")
             .appending(path: "\(book.bookID)-\(fingerprint.contentSHA256).epub")

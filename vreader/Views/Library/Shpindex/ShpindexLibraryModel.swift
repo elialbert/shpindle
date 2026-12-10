@@ -66,7 +66,7 @@ final class ShpindexLibraryModel: Identifiable {
     private let store: PersistenceActor
     private let importer: any BookImporting
     private let onImported: @MainActor () async -> Void
-    private var workers: [UUID: (task: Task<Void, Never>, fingerprint: String)] = [:]
+    private var workers: [UUID: (task: Task<Void, Never>, fingerprint: String?)] = [:]
     /// Only the most recently tapped book opens itself when its download finishes.
     private var openID: UUID?
     private var listRequest = UUID()
@@ -103,7 +103,7 @@ final class ShpindexLibraryModel: Identifiable {
 
     /// False for books already on the phone and books already on their way.
     func isSelectable(_ book: ShpindexLibraryBook) -> Bool {
-        readableCopy(of: book) == nil && !isDownloading(book.id)
+        book.hasFile && readableCopy(of: book) == nil && !isDownloading(book.id)
     }
 
     func isDownloading(_ id: UUID) -> Bool {
@@ -256,6 +256,7 @@ final class ShpindexLibraryModel: Identifiable {
 
     /// A tap on a server book: opens the phone's copy at once, otherwise queues a download.
     func select(_ book: ShpindexLibraryBook) async {
+        guard book.hasFile else { return }
         if let local = readableCopy(of: book) {
             openID = nil
             await link(book, to: local)
@@ -313,7 +314,7 @@ final class ShpindexLibraryModel: Identifiable {
             // A cancelled transfer of this book may still be unwinding, and two server
             // entries for one file must not import it at the same time.
             return workers[download.id] == nil
-                && !workers.values.contains { $0.fingerprint == download.book.file.fingerprint }
+                && !workers.values.contains { $0.fingerprint == download.book.file?.fingerprint }
         }) {
             start(next)
         }
@@ -337,7 +338,7 @@ final class ShpindexLibraryModel: Identifiable {
                 update(next.id, state: .failed(ShpindexLibraryError.message(for: error)))
             }
         }
-        workers[next.id] = (task, next.book.file.fingerprint)
+        workers[next.id] = (task, next.book.file?.fingerprint)
     }
 
     private func obtainLocalCopy(_ book: ShpindexLibraryBook) async throws -> LibraryBookItem {
