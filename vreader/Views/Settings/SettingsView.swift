@@ -7,9 +7,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
-    @AppStorage(ReaderSettingsStore.epubLayoutKey) private var epubLayout = EPUBLayoutPreference.scroll
-    @AppStorage(ReaderSettingsStore.showMarginPercentKey) private var showMarginPercent = true
-    @AppStorage(ReaderSettingsStore.showMarginClockKey) private var showMarginClock = true
     @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
     /// here are what the Display sheet and the next opened book read.
@@ -95,12 +92,6 @@ struct SettingsView: View {
 
     private var readingSection: some View {
         Section {
-            Picker("EPUB layout", selection: $epubLayout) {
-                Text("Scrolling").tag(EPUBLayoutPreference.scroll)
-                Text("Paged").tag(EPUBLayoutPreference.paged)
-            }
-            Toggle("Show EPUB progress", isOn: $showMarginPercent)
-            Toggle("Show EPUB clock", isOn: $showMarginClock)
             Picker("Keep screen awake", selection: $keepScreenAwake) {
                 ForEach(KeepAwakeSetting.allCases, id: \.self) { Text($0.title).tag($0) }
             }
