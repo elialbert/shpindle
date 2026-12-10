@@ -199,6 +199,7 @@ final class ShpindexSyncCoordinator {
             let info: ShpindexServerInfo = try await api.decode(ShpindexAccountAPI.request("GET", url, "/v1/server"), server: url)
             serverName = info.name
             guard info.supportsSyncProtocol(1) else { throw ShpindexAccountError.incompatibleProtocol }
+            prefs?.noteServerFeatures(url, features: info.features)
 
             var devices = defaults.dictionary(forKey: Self.devicesKey) as? [String: String] ?? [:]
             if let account { devices[account.tokenKey] = account.deviceID }

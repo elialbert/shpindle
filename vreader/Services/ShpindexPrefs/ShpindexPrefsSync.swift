@@ -234,6 +234,11 @@ final class ShpindexPrefsSync {
         return !written.isEmpty
     }
 
+    /// The coordinator read `GET /v1/server` at sign-in: no need to ask again.
+    func noteServerFeatures(_ server: URL, features: [String]) {
+        supportedServers[server] = features.contains("prefs")
+    }
+
     // MARK: - HTTP
 
     private func serverSupportsPrefs(_ http: ShpindexPrefsHTTP) async throws -> Bool {
