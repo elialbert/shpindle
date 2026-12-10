@@ -451,6 +451,119 @@ struct ShpindexDeviceLibraryTests {
         #expect(json["reason"] is NSNull)
     }
 
+    // MARK: - Review fixes (PR #116)
+
+    @Test func evictingALocalOnlyCopyReportsItsRealPresence() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(219)
+        try await fixture.holdLocalOnlyCopy(a)
+        fixture.server.intents = [a.bookID: .init(state: "evicted", rev: 5)]
+        fixture.server.head = 5
+        await fixture.library.reconcile()
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let report = try #require(try fixture.report(for: a))
+        #expect(report["outcome"] as? String == "skipped")
+        #expect(report["reason"] as? String == "local_only")
+        // Not the server's EPUB, so not `present` (§21.5), and never a fake eviction.
+        #expect(report["present"] as? Bool == false)
+        #expect(report["file_sha256"] is NSNull)
+    }
+
+    @Test func batchesNameEachBookOnce() {
+        let context = ShpindexLibraryContext(epoch: "ep1", tenantID: LibraryServer.tenant)
+        func entry(_ book: String, _ seq: Int64) -> ShpindexDeviceLibraryState.PendingReport {
+            .init(context: context, item: .init(
+                opID: UUID(), bookID: book, observationSeq: seq, present: false, fileSHA256: nil,
+                desiredRev: 0, outcome: .observed, reason: nil
+            ))
+        }
+        let outbox = [entry("a", 1), entry("b", 2), entry("a", 3)]
+        let batch = ShpindexDeviceLibraryPass.nextBatch(outbox, context: context)
+        #expect(batch.map(\.item.observationSeq) == [1, 2])
+    }
+
+    @Test func outboxWithTwoReportsForOneBookIsSentWithoutDuplicates() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(220)
+        try await fixture.holdLinked(a)
+        let context = ShpindexLibraryContext(epoch: "ep1", tenantID: LibraryServer.tenant)
+        var state = ShpindexDeviceLibraryState()
+        state.lastObservationSeq = 2
+        for seq: Int64 in [1, 2] {
+            state.outbox.append(.init(context: context, item: .init(
+                opID: UUID(), bookID: a.bookID, observationSeq: seq, present: true, fileSHA256: a.sha,
+                desiredRev: 0, outcome: .observed, reason: nil
+            )))
+        }
+        try fixture.saveState(state)
+        await fixture.library.reconcile()
+        for report in fixture.server.reports {
+            let books = (report["items"] as? [[String: Any]] ?? []).compactMap { $0["book_id"] as? String }
+            #expect(Set(books).count == books.count)
+        }
+        // Both old ops were delivered in order, then the fresh baseline.
+        let seqs = fixture.server.reportItems(for: a).compactMap { $0["observation_seq"] as? Int64 }
+        #expect(Array(seqs.prefix(2)) == [1, 2])
+        #expect(seqs.count == 3)
+        #expect(fixture.savedState().outbox.isEmpty)
+    }
+
+    @Test func aRevokedDeviceKeepsItsReportsInsteadOfDroppingThem() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(221)
+        try await fixture.holdLinked(a)
+        fixture.server.reportResponder = { items in
+            items.isEmpty ? nil : .init(statusCode: 410, body: Data(#"{"code":"gone","status":410}"#.utf8))
+        }
+        await fixture.library.reconcile()
+        // `410 gone` is not an epoch change: the observation stays queued, not dropped.
+        #expect(fixture.savedState().outbox.count == 1)
+        #expect(fixture.savedState().context?.epoch == "ep1")
+    }
+
+    @Test func goneOnTheDesiredReadIsNotAnEpochChange() {
+        let gone = ShpindexHTTPResponse(statusCode: 410, body: Data(#"{"code":"gone"}"#.utf8))
+        let epoch = ShpindexHTTPResponse(statusCode: 410, body: Data(#"{"code":"cursor_expired","reason":"epoch_changed"}"#.utf8))
+        let tenant = ShpindexHTTPResponse(statusCode: 410, body: Data(#"{"code":"cursor_expired","reason":"tenant_changed"}"#.utf8))
+        let pruned = ShpindexHTTPResponse(statusCode: 410, body: Data(#"{"code":"cursor_expired","reason":"pruned"}"#.utf8))
+        #expect(ShpindexDeviceLibraryPass.goneError(gone) == .deviceGone)
+        #expect(ShpindexDeviceLibraryPass.goneError(epoch) == .contextExpired)
+        #expect(ShpindexDeviceLibraryPass.goneError(tenant) == .contextExpired)
+        #expect(ShpindexDeviceLibraryPass.goneError(pruned) == .deviceGone)
+        #expect(ShpindexDeviceLibraryPass.goneError(.init(statusCode: 410)) == .deviceGone)
+    }
+
+    @Test func unreadableFreeSpaceFailsClosed() async throws {
+        let fixture = try await LibraryFixture(space: nil)
+        defer { fixture.cleanUp() }
+        let a = Shelf(222)
+        fixture.server.shelves = [a]
+        fixture.server.intents = [a.bookID: .init(state: "pinned", rev: 2)]
+        fixture.server.head = 2
+        await fixture.library.reconcile()
+        #expect(fixture.fileRequests(a) == 0)
+        #expect(try fixture.report(for: a)?["reason"] as? String == "storage_full")
+    }
+
+    @Test func anOversizedContentLengthIsRefused() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(223)
+        fixture.server.shelves = [a]
+        fixture.server.contentLength = String(a.body.count + 1)
+        fixture.server.intents = [a.bookID: .init(state: "pinned", rev: 2)]
+        fixture.server.head = 2
+        await fixture.library.reconcile()
+        let books = try await fixture.store.fetchAllLibraryBooks()
+        #expect(!books.contains { $0.fingerprintKey == a.key })
+        let report = try #require(try fixture.report(for: a))
+        #expect(report["outcome"] as? String == "failed")
+        #expect(report["present"] as? Bool == false)
+    }
+
     // MARK: - Capability and scheduling
 
     @Test func serverWithoutTheFeatureIsLeftAlone() async throws {
@@ -506,7 +619,7 @@ private final class LibraryFixture {
     private var container: ModelContainer!
     private var shelves: [Shelf] = []
 
-    init(space: Int64 = .max) async throws {
+    init(space: Int64? = .max) async throws {
         coordinator = ShpindexSyncCoordinator(
             defaults: UserDefaults(suiteName: "ShpindexDeviceLibraryTests.\(UUID())")!,
             tokens: tokens, transport: server,
@@ -554,6 +667,30 @@ private final class LibraryFixture {
         ))
         let account = try #require(coordinator.account)
         try await store.linkShpindexLibraryBook(try shelf.book(), fingerprint: fingerprint, accountKey: account.tokenKey)
+    }
+
+    /// Links `shelf`'s server id to a local file whose bytes differ from the server EPUB.
+    func holdLocalOnlyCopy(_ shelf: Shelf) async throws {
+        shelves.append(shelf)
+        let fingerprint = try #require(shelf.fingerprint)
+        try shelf.writeToSandbox()
+        _ = try await store.insertBook(.init(
+            fingerprintKey: shelf.key, title: "Edited \(shelf.number)", author: nil, coverImagePath: nil,
+            fingerprint: fingerprint,
+            provenance: .init(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil), addedAt: Date()
+        ))
+        let context = ModelContext(container)
+        context.insert(ShpindexSyncedBook(
+            bookId: shelf.bookID, fingerprintKey: shelf.key, fileSha256: String(repeating: "ab", count: 32), rev: 1
+        ))
+        try context.save()
+    }
+
+    func saveState(_ state: ShpindexDeviceLibraryState) throws {
+        let account = try #require(coordinator.account)
+        try ShpindexDeviceLibraryStateStore(
+            accountKey: account.tokenKey, deviceID: account.deviceID, root: directory.appending(path: "state")
+        ).save(state)
     }
 
     /// Marks every queued highlight, note, bookmark and position as acknowledged by the server.
@@ -614,6 +751,8 @@ private final class LibraryServer: ShpindexHTTPTransport {
     var shelves: [Shelf] = []
     var corruptFiles = false
     var fileFailure: (any Error)?
+    var contentLength: String?
+    var rejectDuplicateBooks = true
 
     func reportItems(for shelf: Shelf) -> [[String: Any]] {
         reports.flatMap { ($0["items"] as? [[String: Any]]) ?? [] }.filter { $0["book_id"] as? String == shelf.bookID }
@@ -651,7 +790,9 @@ private final class LibraryServer: ShpindexHTTPTransport {
         }
         requests.append(request)
         if let fileFailure { throw fileFailure }
-        try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(shelf.sha)\""])))
+        var headers = ["ETag": "\"sha256:\(shelf.sha)\""]
+        if let contentLength { headers["Content-Length"] = contentLength }
+        try await receive(.response(.init(statusCode: 200, headers: headers)))
         var body = shelf.body
         if corruptFiles { body[0] ^= 0xFF }
         try await receive(.bytes(body))
@@ -683,6 +824,11 @@ private final class LibraryServer: ShpindexHTTPTransport {
         reports.append(body)
         if let epoch = body["epoch"] as? String, staleEpochs.contains(epoch) {
             return .init(statusCode: 410, body: Data(#"{"code":"cursor_expired","reason":"epoch_changed"}"#.utf8))
+        }
+        // §21.4: a book may appear once per batch, else the whole request is rejected.
+        let books = items.compactMap { $0["book_id"] as? String }
+        if rejectDuplicateBooks, Set(books).count != books.count {
+            return .init(statusCode: 422, body: Data(#"{"code":"validation_failed"}"#.utf8))
         }
         if let custom = reportResponder?(items) { return custom }
         guard reportStatus == 200 else { return .init(statusCode: reportStatus) }

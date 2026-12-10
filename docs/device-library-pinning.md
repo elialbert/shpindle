@@ -11,6 +11,11 @@ no in-app UI for this yet.
   its file and can be downloaded again from the Shpindex library sheet (or pinned).
 - `null`: stop managing the book. Nothing is downloaded or removed.
 
+**A pin wins over deleting the book on the phone.** Deleting a pinned book in the
+app's library does not change the server intent (the app does not send manual
+intents yet), so the next launch or foreground downloads it again. To keep it off
+the phone, set the intent to `evicted` (or `null`, then delete it) first.
+
 An open book is never evicted: the phone reports `skipped/book_in_use` and tries
 again on the next foreground. A book with highlights, notes or a position that
 have not reached the server yet is skipped as `skipped/unsynced_data`.

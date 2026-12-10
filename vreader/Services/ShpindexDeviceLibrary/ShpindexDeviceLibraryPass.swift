@@ -148,7 +148,14 @@ final class ShpindexDeviceLibraryPass {
                 }
                 // In backoff: the last failure report stands until the retry.
             case .evicted:
-                if let held { evictions.append(held) } else { observations.append(.observed(id, rev: rev, present: nil)) }
+                if let held {
+                    evictions.append(held)
+                } else if let local = holdings[id], local.hasLocalFile {
+                    // A local file that is not the server's EPUB: removing it could lose the only copy.
+                    observations.append(.skipped(id, rev: rev, .localOnly, present: nil))
+                } else {
+                    observations.append(.observed(id, rev: rev, present: nil))
+                }
             case nil:
                 if held != nil || state.reportedPresent.contains(id) {
                     observations.append(.observed(id, rev: rev, present: sha))
@@ -174,13 +181,18 @@ final class ShpindexDeviceLibraryPass {
 
     private func evict(_ holding: ShpindexDeviceLibraryHolding, rev: Int64) async throws -> Observation {
         let id = holding.bookID
-        let sha = holding.serverSHA256?.lowercased()
         let key = holding.fingerprintKey
+        // Every report says what the phone actually holds now (§21.5: actual presence).
+        let sha = holding.isPresent ? holding.serverSHA256?.lowercased() : nil
+        if sha == nil {
+            return holding.hasLocalFile
+                ? .skipped(id, rev: rev, .localOnly, present: nil)
+                : .observed(id, rev: rev, present: nil)
+        }
         if library.isBookOpen(key) {
             logger.notice("Device library: evict \(id, privacy: .public) deferred, book is open")
             return .skipped(id, rev: rev, .bookInUse, present: sha)
         }
-        guard holding.matchesServer else { return .skipped(id, rev: rev, .localOnly, present: nil) }
         if try await library.store.shpindexBookHasUnsyncedData(bookID: id, fingerprintKey: key) {
             logger.notice("Device library: evict \(id, privacy: .public) skipped, unsynced changes")
             return .skipped(id, rev: rev, .unsyncedData, present: sha)
@@ -250,7 +262,11 @@ final class ShpindexDeviceLibraryPass {
                   let file = book.file, file.validatedFingerprint != nil else {
                 return .failure(fail(id, rev: rev, .fileUnavailable))
             }
-            if let space = library.availableSpace(), space < file.size + ShpindexDeviceLibrary.spaceMargin {
+            guard file.size <= ShpindexDeviceLibrary.maxDownloadBytes else {
+                return .failure(fail(id, rev: rev, .fileUnavailable))
+            }
+            // Fail closed: unknown free space counts as too little.
+            guard let space = library.availableSpace(), space >= file.size + ShpindexDeviceLibrary.spaceMargin else {
                 return .failure(fail(id, rev: rev, .storageFull))
             }
             let url = try await client.download(book) { _ in }
@@ -364,7 +380,7 @@ final class ShpindexDeviceLibraryPass {
             switch response.statusCode {
             case 200: break
             case 409: throw ShpindexDeviceLibraryError.libraryChanged
-            case 410: throw ShpindexDeviceLibraryError.contextExpired
+            case 410: throw Self.goneError(response)
             default: throw response.failure(message: "")
             }
             guard let page = try? JSONDecoder().decode(ShpindexDesiredPage.self, from: response.body),
@@ -400,6 +416,9 @@ final class ShpindexDeviceLibraryPass {
                 present: observation.present, fileSHA256: observation.present ? observation.sha256 : nil,
                 desiredRev: observation.desiredRev, outcome: observation.outcome, reason: observation.reason
             )
+            // A newer observation supersedes an unsent one for the same book; a batch
+            // may name a book once (§21.4), and the older one need never land.
+            state.outbox.removeAll { $0.item.bookID == observation.bookID }
             state.outbox.append(.init(context: context, item: item))
             if observation.present {
                 state.reportedPresent.insert(observation.bookID)
@@ -416,12 +435,25 @@ final class ShpindexDeviceLibraryPass {
         try save()
     }
 
+    /// The oldest run of same-context items, at most one per book and at most a batch.
+    static func nextBatch(
+        _ outbox: [ShpindexDeviceLibraryState.PendingReport], context: ShpindexLibraryContext
+    ) -> [ShpindexDeviceLibraryState.PendingReport] {
+        var books = Set<String>()
+        var batch: [ShpindexDeviceLibraryState.PendingReport] = []
+        for entry in outbox {
+            guard entry.context == context, batch.count < ShpindexDeviceLibrary.reportBatchSize else { break }
+            if books.insert(entry.item.bookID).inserted { batch.append(entry) }
+        }
+        return batch
+    }
+
     /// Sends the outbox in batches, oldest first, each with its original op id and context.
     /// `dropExpired`: an epoch or tenant change drops those ops and goes on, instead of
     /// ending the pass (used before the pass reads a fresh snapshot).
     private func flushOutbox(dropExpired: Bool = false) async throws {
         while let context = state.outbox.first?.context {
-            let batch = Array(state.outbox.prefix { $0.context == context }.prefix(ShpindexDeviceLibrary.reportBatchSize))
+            let batch = Self.nextBatch(state.outbox, context: context)
             let sent = Set(batch.map(\.item.opID))
             do {
                 try await post(batch.map(\.item), context: context)
@@ -452,7 +484,7 @@ final class ShpindexDeviceLibraryPass {
         )
         switch response.statusCode {
         case 200: break
-        case 410: throw ShpindexDeviceLibraryError.contextExpired
+        case 410: throw Self.goneError(response)
         case 403, 404:
             logger.error("Device library: server refused reports from this device (\(response.statusCode, privacy: .public))")
             throw ShpindexDeviceLibraryError.reportingRefused
@@ -478,6 +510,17 @@ final class ShpindexDeviceLibraryPass {
         tally.reported += items.count
         let summary = counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         logger.notice("Device library: reported \(items.count, privacy: .public) (\(summary, privacy: .public))")
+    }
+
+    static let contextReasons: Set<String> = ["epoch_changed", "tenant_changed", "tenant_and_epoch_changed"]
+
+    /// §21.8: `410 cursor_expired` with an epoch/tenant reason is a context change; any
+    /// other 410 (`gone`: this device was revoked) ends the pass and keeps the outbox.
+    static func goneError(_ response: ShpindexHTTPResponse) -> ShpindexDeviceLibraryError {
+        let problem = try? JSONDecoder().decode(ShpindexProblemBody.self, from: response.body)
+        guard problem?.errorCode == "cursor_expired", let reason = problem?.reason,
+              contextReasons.contains(reason) else { return .deviceGone }
+        return .contextExpired
     }
 
     private func save() throws {

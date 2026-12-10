@@ -31,6 +31,8 @@ enum ShpindexDeviceLibraryError: Error, Equatable {
     case libraryChanged
     /// This device cannot report (`403`/`404` on the report route).
     case reportingRefused
+    /// `410 gone`: the server revoked this device.
+    case deviceGone
     case invalidResponse
 }
 
@@ -45,6 +47,8 @@ final class ShpindexDeviceLibrary {
     static let fileBatchSize = 5
     /// Free space kept beyond a download's size.
     static let spaceMargin: Int64 = 50 * 1024 * 1024
+    /// Largest EPUB a pin downloads; also bounds the bytes accepted for one file.
+    static let maxDownloadBytes: Int64 = 1024 * 1024 * 1024
     static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "DeviceLibrary")
 
     private weak var sync: ShpindexSyncCoordinator?

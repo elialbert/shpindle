@@ -29,6 +29,9 @@ struct ShpindexDeviceLibraryHolding: Sendable, Equatable {
 
     var fileURL: URL { ImportedBookFileURL.resolve(fingerprintKey: fingerprintKey, format: format) }
 
+    /// Some file for this book is on the device, verified or not.
+    var hasLocalFile: Bool { fileIsLocal && FileManager.default.fileExists(atPath: fileURL.path) }
+
     /// A complete, verified EPUB of the server book is on this device (§21.5 `present`).
     var isPresent: Bool {
         matchesServer && fileIsLocal && FileManager.default.fileExists(atPath: fileURL.path)

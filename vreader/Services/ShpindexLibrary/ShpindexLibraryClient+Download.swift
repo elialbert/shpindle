@@ -81,6 +81,12 @@ extension ShpindexLibraryClient {
                     try file.reset()
                     throw ShpindexLibraryError.invalidBook
                 }
+                // Untrusted size: never accept a body longer than the verified file.
+                let expected = response.statusCode == 206 ? file.size - offset : file.size
+                if let length = response.header("Content-Length").flatMap({ Int64($0.trimmingCharacters(in: .whitespaces)) }),
+                   length < 0 || length > expected {
+                    throw ShpindexSyncError.invalidHTTPResponse
+                }
                 if response.statusCode == 206 {
                     guard offset > 0, response.header("Content-Range") == "bytes \(offset)-\(file.size - 1)/\(file.size)" else {
                         throw ShpindexSyncError.invalidHTTPResponse
