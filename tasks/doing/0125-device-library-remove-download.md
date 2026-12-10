@@ -1,9 +1,9 @@
 ---
 id: 0125
 title: Device library — non-destructive "Remove download" + gate manual intents on sync
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0125-device-library-remove-download
 ---
 
 # 0125 — #128 (0122) deferred follow-ups
