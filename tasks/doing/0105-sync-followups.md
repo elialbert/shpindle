@@ -1,7 +1,7 @@
 ---
 id: 0105
 title: Sync follow-ups — position offers, annotation push/pull, teammate highlights (#108/#109/#110 P3s)
-owner: claude-opus (coordinator t1b)
+owner: claude-opus-5.5 (worker vreader-0105)
 depends-on: 0104
 branch: task/0105-sync-followups
 ---
