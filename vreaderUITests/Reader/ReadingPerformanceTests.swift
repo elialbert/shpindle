@@ -173,7 +173,10 @@ final class ReadingPerformanceTests: XCTestCase {
         try scrubberDrags()
     }
 
+    /// Asserts after every drag ran, so a regression still logs a full set.
     private func scrubberDrags() throws {
+        var jumps: [Double] = []
+        defer { XCTAssertEqual(jumps, Array(repeating: 1, count: repetitions), "jumps per drag") }
         for run in 0..<repetitions {
             showHUD()
             let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
@@ -183,7 +186,7 @@ final class ReadingPerformanceTests: XCTestCase {
                 let end = scrubber.coordinate(withNormalizedOffset: CGVector(dx: run.isMultiple(of: 2) ? 0.7 : 0.1, dy: 0.5))
                 start.press(forDuration: 0.1, thenDragTo: end, withVelocity: 150, thenHoldForDuration: 0.1)
             }
-            XCTAssertEqual(sample.phasesMs["jumps"], 1, "ticks: \(sample.phasesMs["ticks"] ?? 0)")
+            jumps.append(sample.phasesMs["jumps"] ?? -1)
         }
     }
 

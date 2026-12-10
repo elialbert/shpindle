@@ -49,6 +49,9 @@ struct PDFReaderContainerView: View {
     @State var passwordAttemptId: Int = 0
     @State var restoredPage: Int?
     @State var readingProgress: Double = 0
+    /// Task 0114: the scrubber's drag preview. Read only by the chrome, so a
+    /// drag tick does not re-render this view or the PDF bridge.
+    @State var scrubPreview = ReaderScrubPreviewModel()
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// Mirrors ReaderContainerView's chrome toggle so the bottom overlay hides with the nav bar.
