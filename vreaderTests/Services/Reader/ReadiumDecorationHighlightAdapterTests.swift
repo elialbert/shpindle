@@ -416,6 +416,55 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(teammateStyles(nav).badge?.activable == false)
     }
 
+    /// Task 0123: a 3-character own quote ("the") occurs inside almost any teammate
+    /// quote; it must not turn all of those occurrences passive.
+    @Test func teammate_shortOwnQuote_doesNotMakeTheTeammateQuotePassive() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        adapter.setTeammateAnnotations([teammateItem(quote: "the cat and the other hat")])
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "the"))
+        #expect(teammateStyles(nav).highlight?.activable == true)
+        #expect(teammateStyles(nav).badge?.activable == true)
+        let decorations = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
+            .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
+        #expect(decorations.count == 1)
+        // The minimum itself still overlaps.
+        let four = TeammateQuoteText("the cat and then")
+        #expect(four.overlaps(with: [TeammateQuoteText("then")]).map(four.text) == ["then"])
+        #expect(four.overlaps(with: [TeammateQuoteText("the")]).isEmpty)
+    }
+
+    /// Task 0123: a teammate quote can span inline elements (`<em>`, links), so its
+    /// text has whitespace runs and typography where the elements meet. Each part is
+    /// anchored by its own text with everything else as context: the parts and their
+    /// contexts always spell the one quote, so Readium finds each one across elements.
+    @Test func teammate_quoteSpanningInlineElements_partsAnchorWithTheRestAsContext() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        let quote = "She said \u{201C}never\u{201D}\n  and then left"
+        adapter.setTeammateAnnotations([.init(
+            annotation: .init(
+                id: "t1", userId: "u", kind: .highlight, quote: quote, note: nil, href: "chapter1.xhtml",
+                progression: 0.4, totalProgression: nil, page: nil, textBefore: "Before. ", textAfter: " After."),
+            member: TeamMember(id: "u", initial: "S", colorSlot: 4))])
+        // The own highlight is typed with straight quotes and one space: same text, other typography.
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "\"never\" and"))
+
+        let parts = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
+            .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
+        #expect(parts.count == 3)
+        #expect(parts.map(\.locator.text.highlight).map { $0 ?? "" }.joined() == quote)
+        #expect(parts.map { ($0.style.config as? ReadiumTeammateHighlight.Config)?.activable } == [true, false, true])
+        for part in parts {
+            let text = part.locator.text
+            #expect((text.before ?? "") + (text.highlight ?? "") + (text.after ?? "") == "Before. " + quote + " After.")
+        }
+        // The overlapped part is exactly the span across the quote marks and line break.
+        #expect(parts[1].locator.text.highlight == "\u{201C}never\u{201D}\n  and")
+    }
+
     @Test func teammateAnnotationId_parsesPartsAndBadges() {
         typealias A = ReadiumDecorationHighlightAdapter
         #expect(A.teammateAnnotationId(fromDecorationId: "team:abc") == "abc")

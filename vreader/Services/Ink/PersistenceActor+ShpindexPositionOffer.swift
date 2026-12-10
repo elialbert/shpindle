@@ -33,8 +33,24 @@ extension PersistenceActor {
 
     // MARK: - Reader API
 
-    /// The unanswered offer for a local book, or nil.
+    /// What a read of a book's offer found (task 0123: reading never writes).
+    enum PositionOfferRead: Sendable, Equatable {
+        case none
+        case offer(ShpindexPositionOfferInfo)
+        /// An open offer the local file cannot show (PDF page past the end). The
+        /// caller closes it with `closeUnfittingPositionOffer`.
+        case unfitting(bookId: String, rev: Int64)
+    }
+
+    /// The unanswered offer for a local book, or nil. Read-only.
     func openPositionOffer(bookFingerprintKey: String) async throws -> ShpindexPositionOfferInfo? {
+        if case .offer(let info) = try readPositionOffer(bookFingerprintKey: bookFingerprintKey) { return info }
+        return nil
+    }
+
+    /// Reads the open offer; an offer the local file cannot show is reported as
+    /// `.unfitting`, not dropped here (task 0123: no save on the read path).
+    func readPositionOffer(bookFingerprintKey: String) throws -> PositionOfferRead {
         let context = ModelContext(modelContainer)
         let key = bookFingerprintKey
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.fingerprintKey == key })
@@ -43,21 +59,28 @@ extension PersistenceActor {
               let linked = try linkedSyncedBook(for: book, in: context),
               let offer = try positionOffer(bookId: linked.bookId, create: false, in: context),
               offer.isOpen, let data = offer.locatorData
-        else { return nil }
-        // Task 0105: an offer the local file cannot show (PDF page past the end) is
-        // dropped, not shown: Go would have nowhere to go.
+        else { return .none }
+        // Task 0105: an offer the local file cannot show is not shown: Go would
+        // have nowhere to go.
         guard Self.offerFits(data, book: book),
               let locator = Self.localLocator(from: data, fingerprint: book.fingerprint) else {
-            offerLogger.warning("Position offer rev \(offer.rev, privacy: .public): not valid for the local file; dropped")
-            offer.answeredRev = offer.rev
-            try context.save()
-            return nil
+            offerLogger.warning("Position offer rev \(offer.rev, privacy: .public): not valid for the local file")
+            return .unfitting(bookId: offer.bookId, rev: offer.rev)
         }
-        return ShpindexPositionOfferInfo(
+        return .offer(ShpindexPositionOfferInfo(
             bookId: offer.bookId, rev: offer.rev, deviceName: offer.deviceName,
             totalProgression: offer.totalProgression ?? locator.totalProgression, locator: locator,
             locatorData: data
-        )
+        ))
+    }
+
+    /// Closes offer `rev` of `bookId` when it is still the open one (task 0123).
+    func closeUnfittingPositionOffer(bookId: String, rev: Int64) async throws {
+        let context = ModelContext(modelContainer)
+        guard let offer = try positionOffer(bookId: bookId, create: false, in: context),
+              offer.isOpen, offer.rev == rev else { return }
+        offer.answeredRev = offer.rev
+        try context.save()
     }
 
     /// Answers the offer `rev` for `bookId`. Returns false when that offer is no
@@ -78,11 +101,20 @@ extension PersistenceActor {
         let locator: Data?
         switch answer {
         case .go:
+            // No local book. When the server book is unlinked or purged it will never
+            // have one: the answer closes the offer, with nothing to push (task 0123).
+            // A linked book that is only missing for now keeps the offer, so it is
+            // there to answer when the book comes back.
+            guard let book else {
+                guard try !isLinkedToServerBook(bookId: bookId, in: context) else { return false }
+                locator = nil
+                break
+            }
             locator = offer.locatorData
             // Mark it answered only once the local position is written; a failed
             // write keeps the offer so it is asked again.
             var written = false
-            if let book, let data = offer.locatorData {
+            if let data = offer.locatorData {
                 do {
                     written = try writeLocalPosition(
                         book: book, locatorData: data, updatedAt: Date(),
@@ -227,19 +259,33 @@ extension PersistenceActor {
         return page < count
     }
 
-    /// Page count of the imported PDF, or nil when it cannot be read.
+    /// Page count of the imported PDF, or nil when it cannot be read. Cached per
+    /// book (task 0123): a file's key is its content hash, so the count never
+    /// changes and a refresh does not reopen the PDF.
     static func pdfPageCount(fingerprintKey: String) -> Int? {
-        let url = ImportedBookFileURL.resolveExisting(fingerprintKey: fingerprintKey, format: "pdf")
-        guard FileManager.default.fileExists(atPath: url.path),
-              let document = PDFDocument(url: url) else { return nil }
-        return document.pageCount
+        pdfPageCounts.count(for: fingerprintKey) {
+            let url = ImportedBookFileURL.resolveExisting(fingerprintKey: fingerprintKey, format: "pdf")
+            guard FileManager.default.fileExists(atPath: url.path),
+                  let document = PDFDocument(url: url) else { return nil }
+            return document.pageCount
+        }
     }
+
+    static let pdfPageCounts = PDFPageCountCache()
 
     private var offerLogger: Logger {
         Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")
     }
 
     // MARK: - Local position helpers (EPUB and PDF)
+
+    /// Whether `bookId` is linked to a (not purged) library book of this device.
+    func isLinkedToServerBook(bookId: String, in context: ModelContext) throws -> Bool {
+        let id = bookId
+        let linked = try context.fetch(FetchDescriptor<ShpindexSyncedBook>(predicate: #Predicate { $0.bookId == id })).first
+        guard let linked, !linked.purged else { return false }
+        return linked.fingerprintKey != nil
+    }
 
     /// The local book linked to a server `book_id`, or nil.
     func localBook(bookId: String, in context: ModelContext) throws -> Book? {
@@ -321,5 +367,24 @@ extension PersistenceActor {
             context.insert(position)
         }
         return true
+    }
+}
+
+/// Remembers PDF page counts by book key (task 0123), so reading an open offer
+/// does not open the PDF each time. Only counts that were read are kept; an
+/// unreadable file is tried again.
+final class PDFPageCountCache: Sendable {
+    private let counts = OSAllocatedUnfairLock<[String: Int]>(initialState: [:])
+
+    /// Forgets `key` (a file replaced under the same key; tests).
+    func forget(_ key: String) {
+        counts.withLock { _ = $0.removeValue(forKey: key) }
+    }
+
+    func count(for key: String, load: () -> Int?) -> Int? {
+        if let cached = counts.withLock({ $0[key] }) { return cached }
+        guard let loaded = load() else { return nil }
+        counts.withLock { $0[key] = loaded }
+        return loaded
     }
 }

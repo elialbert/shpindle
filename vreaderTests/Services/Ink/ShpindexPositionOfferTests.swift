@@ -415,6 +415,78 @@ struct ShpindexPositionOfferTests {
         #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey)?.rev == 9)
     }
 
+    @Test("Go on a book that is no longer linked closes the offer and pushes nothing (task 0123)")
+    func goOnUnlinkedBookClosesOffer() async throws {
+        let container = try PersistenceTestHelper.makeContainer()
+        let persistence = PersistenceActor(modelContainer: container)
+        try await link(persistence, fingerprint: fingerprint)
+        try await saveLocal(persistence)
+        let transport = OfferTransport(replies: [.conflict(entity: positionJSON(rev: 9))])
+        _ = try await client(persistence, transport).pushPositions()
+        try await persistence.deleteBook(fingerprintKey: fingerprint.canonicalKey)
+        // The link goes away without the purge that would close the offer.
+        let context = ModelContext(container)
+        let linked = try #require(try context.fetch(FetchDescriptor<ShpindexSyncedBook>()).first)
+        linked.purged = true
+        try context.save()
+
+        #expect(try await persistence.answerPositionOffer(bookId: serverBookId, rev: 9, answer: .go))
+        let store = try #require(persistence as Any as? any ShpindexPositionPersisting)
+        #expect(try await store.pendingPositionOpCount() == 0)
+        // Answered: a second answer finds nothing open.
+        #expect(try await persistence.answerPositionOffer(bookId: serverBookId, rev: 9, answer: .go) == false)
+    }
+
+    @Test("Reading an offer the file cannot show does not write; closing it is a separate step (task 0123)")
+    func readingAnUnfittingOfferDoesNotSave() async throws {
+        let pdfSha = String(repeating: "0", count: 58) + "123456"
+        let pdf = DocumentFingerprint(contentSHA256: pdfSha, fileByteCount: 4096, format: .pdf)
+        let url = ImportedBookFileURL.resolve(fingerprintKey: pdf.canonicalKey, format: "pdf")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Self.threePagePDF().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let persistence = try PersistenceTestHelper.makePersistence()
+        try await link(persistence, fingerprint: pdf)
+        // Offer a page the file has, then shrink the file under it.
+        let transport = OfferTransport(replies: [.conflict(entity: pdfPositionJSON(rev: 9, page: 3, fileSha: pdfSha))])
+        let localPage = vreader.Locator(
+            bookFingerprint: pdf, href: nil, progression: nil, totalProgression: 0.1,
+            cfi: nil, page: 0, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil
+        )
+        try await persistence.savePosition(bookFingerprintKey: pdf.canonicalKey, locator: localPage, deviceId: "device-1")
+        _ = try await client(persistence, transport).pushPositions()
+        let offer = try #require(try await persistence.openPositionOffer(bookFingerprintKey: pdf.canonicalKey))
+        PersistenceActor.pdfPageCounts.forget(pdf.canonicalKey)
+        // A one page file: the offered page 2 is now past the end.
+        try FileManager.default.removeItem(at: url)
+        try Self.threePagePDF(pages: 1).write(to: url)
+
+        for _ in 0..<2 {
+            guard case .unfitting(let bookId, let rev) = try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey)
+            else { Issue.record("expected an unfitting offer"); return }
+            #expect(bookId == offer.bookId && rev == offer.rev)
+        }
+        try await persistence.closeUnfittingPositionOffer(bookId: offer.bookId, rev: offer.rev)
+        #expect(try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey) == .none)
+    }
+
+    @Test("A PDF's page count is read once per book (task 0123)")
+    func pdfPageCountIsCached() {
+        let cache = PDFPageCountCache()
+        var loads = 0
+        let load: () -> Int? = { loads += 1; return 7 }
+        #expect(cache.count(for: "k", load: load) == 7)
+        #expect(cache.count(for: "k", load: load) == 7)
+        #expect(loads == 1)
+        // An unreadable file is not remembered.
+        var failures = 0
+        #expect(cache.count(for: "bad", load: { failures += 1; return nil }) == nil)
+        #expect(cache.count(for: "bad", load: { failures += 1; return nil }) == nil)
+        #expect(failures == 2)
+    }
+
     @Test("A deleted server position clears the open offer")
     func tombstoneClearsOffer() async throws {
         let persistence = try await makeLinked()
@@ -482,12 +554,12 @@ struct ShpindexPositionOfferTests {
         #expect((offer == nil) == !kept)
     }
 
-    private static func threePagePDF() -> Data {
+    private static func threePagePDF(pages: Int = 3) -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 200, height: 200)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return Data() }
-        for _ in 0..<3 {
+        for _ in 0..<pages {
             context.beginPDFPage(nil)
             context.endPDFPage()
         }

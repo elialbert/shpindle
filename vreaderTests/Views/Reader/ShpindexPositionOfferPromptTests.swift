@@ -88,4 +88,19 @@ struct ShpindexPositionOfferPromptTests {
         #expect(ShpindexPositionOfferGate.navigates(after: .go))
         #expect(!ShpindexPositionOfferGate.navigates(after: .stay))
     }
+
+    // MARK: - Task 0123: an offer for the place the user just went to
+
+    @Test func offerForThePlaceJustGoneToIsSuppressed() {
+        func data(_ href: String, _ progression: Double) -> Data {
+            Data(#"{"href":"\#(href)","type":"application/xhtml+xml","locations":{"progression":\#(progression),"totalProgression":0.5}}"#.utf8)
+        }
+        var gate = ShpindexPositionOfferGate()
+        #expect(!gate.suppresses(data("ch9.xhtml", 0.2)))
+        gate.noteNavigated(to: data("ch9.xhtml", 0.2))
+        // The same offer again (failed store), or a replacement at the same place.
+        #expect(gate.suppresses(data("ch9.xhtml", 0.2)))
+        // A different place is still offered.
+        #expect(!gate.suppresses(data("ch11.xhtml", 0.2)))
+    }
 }
