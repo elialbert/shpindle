@@ -310,13 +310,45 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
             initialLocation: saved, settle: false,
             revealFallbackDelay: 4_000_000_000, scriptHangs: { true })
         try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
-        try await Task.sleep(nanoseconds: 6_000_000_000)
-        // The slow restore may cover it once more, for no longer than before.
-        try await reader.waitUntil("the page to stay uncovered") { !reader.isCovered }
+        // The slow restore may start later and cover it once more, for no
+        // longer than before. Once it runs (or has ended) nothing covers it
+        // again, so wait for that rather than for a fixed time.
+        try await reader.waitUntil("the slow restore to start and the page to stay uncovered") {
+            !reader.isCovered && (reader.isRestoringSlowly || reader.restoreFinished)
+        }
         XCTAssertEqual(reader.locators.count, 0)
         // And a turn is not blocked.
         await reader.swipeForward()
         try await reader.waitUntil("the turn to be reported") { !reader.locators.isEmpty }
+        reader.close()
+    }
+
+    /// Task 0109: on a busy device the cover's fallback can fall due while the
+    /// slow restore has fewer than two scripts in a row unanswered, say just
+    /// after one late answer. When the next two go unanswered too, the page
+    /// is uncovered then, not after the 180 s last resort.
+    func testCoverLiftsWhenARestoreStopsGettingAnswersAfterTheFallbackIsDue() async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        let (_, saved) = try await leave(publication, size: size)
+
+        final class OneAnswer { var due = false }
+        let oneAnswer = OneAnswer()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size,
+            initialLocation: saved, settle: false,
+            scriptHangs: {
+                if oneAnswer.due { oneAnswer.due = false; return false }
+                return true
+            })
+        try await reader.waitUntil("the slow restore to start") { reader.isRestoringSlowly }
+        oneAnswer.due = true
+        try await reader.waitUntil("one late answer") { !oneAnswer.due && !reader.isScriptUnanswered }
+        XCTAssertTrue(reader.isRestoringSlowly)
+        // The fallback falls due now, with no script unanswered.
+        reader.restartCover(fallback: 0)
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        XCTAssertEqual(reader.locators.count, 0)
         reader.close()
     }
 
@@ -624,6 +656,8 @@ private final class Reader {
     var isCovered: Bool { navigator.view.layer.mask != nil }
     var restoreFinished: Bool { coordinator.restoreTask == nil && coordinator.restoreTarget == nil }
     var isRestoringSlowly: Bool { coordinator.restoreTask != nil }
+    /// The last page script ran out of time.
+    var isScriptUnanswered: Bool { coordinator.isScriptUnanswered }
 
     func restartCover(fallback: UInt64) {
         coordinator.revealFallbackDelay = fallback

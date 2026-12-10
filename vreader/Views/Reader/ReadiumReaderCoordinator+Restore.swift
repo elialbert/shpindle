@@ -31,6 +31,7 @@ extension ReadiumReaderCoordinator {
     func coverPageUntilRestored(_ navigator: EPUBNavigatorViewController) {
         navigator.view.layer.mask = CALayer()
         revealFallbackTask?.cancel()
+        revealFallbackAwaitsStall = false
         revealFallbackTask = Task { @MainActor [weak self, delay = revealFallbackDelay] in
             // A chapter that never loads must not stay blank.
             try? await Task.sleep(nanoseconds: delay)
@@ -40,14 +41,22 @@ extension ReadiumReaderCoordinator {
             // whose scripts go unanswered, twice running, is not getting
             // anywhere; a single late answer is only a busy device.
             if self?.restoreTask != nil, (self?.unansweredScripts ?? 0) < 2 {
+                // Task 0109: not judged once, now. On a busy device the
+                // restore may have only just started; its second unanswered
+                // script ends this wait (`unansweredScripts`).
+                self?.revealFallbackAwaitsStall = true
                 // Last resort: a move that never returns.
                 try? await Task.sleep(nanoseconds: 180_000_000_000)
                 guard !Task.isCancelled else { return }
             }
-            ReaderOpenTrace.mark("restoreFallback")
-            self?.layoutPerformance?.mark("restoreFallback")
-            self?.revealPage()
+            self?.revealFromFallback()
         }
+    }
+
+    func revealFromFallback() {
+        ReaderOpenTrace.mark("restoreFallback")
+        layoutPerformance?.mark("restoreFallback")
+        revealPage()
     }
 
     var isPageCovered: Bool { boundNavigator?.view.layer.mask != nil }
@@ -56,6 +65,7 @@ extension ReadiumReaderCoordinator {
         hasRevealedPage = true
         revealFallbackTask?.cancel()
         revealFallbackTask = nil
+        revealFallbackAwaitsStall = false
         boundNavigator?.view.layer.mask = nil
         ReaderOpenTrace.mark("reveal")
         snapshotModel?.dismiss()
