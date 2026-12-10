@@ -218,6 +218,10 @@ final class ReadiumReaderCoordinator: NSObject {
             guard let self else { return trace.finish(completed: false) }
             navigate(to: locator, source: source, performance: trace)
         }
+        navCommander?.isTwoPageLayout = { [weak self] in
+            let size = self?.boundNavigator?.view.bounds.size ?? .zero
+            return size.width > size.height
+        }
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)

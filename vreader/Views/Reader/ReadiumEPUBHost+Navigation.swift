@@ -47,6 +47,9 @@ final class ReadiumNavCommander {
     /// Task 0023: triggers re-measurement of the active spine's rendered screen pages
     /// after viewport resize, rotation, or typography changes.
     var onRefreshInkPagination: (@MainActor () -> Void)?
+    /// Whether the navigator is presenting two pages side by side. The app keeps
+    /// Readium's default spread preference (auto), which means landscape only.
+    var isTwoPageLayout: (@MainActor () -> Bool)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -89,6 +92,7 @@ final class ReadiumNavCommander {
         onHistoryMove = nil
         onForeground = nil
         onRefreshInkPagination = nil
+        isTwoPageLayout = nil
         linkHistory.reset()
     }
 

@@ -36,24 +36,36 @@ enum ReadiumBottomChromeSeek {
         )
     }
 
-    /// A fixed-layout spread shows a left and a right page and reports one of
-    /// them, so a jump to either must end the hold. The partner is the other
-    /// page of the same spread, read from each link's page position
-    /// ("left" / "right" / "center"); nothing else is accepted.
+    /// A fixed-layout spread shows two pages and reports one of them, so a jump
+    /// to either must end the hold. This mirrors Readium's own pairing
+    /// (`EPUBSpread.makeTwoPagesSpreads`): pages are walked in order, an
+    /// unmarked first page of a fixed book is centered (alone), and two
+    /// consecutive pages pair only when their position hints are
+    /// left-then-right (LTR) or right-then-left (RTL); a missing hint defaults
+    /// to the leading side. Returns nil when the target is alone, or when
+    /// two-page presentation is not active (portrait / single page).
     static func spreadPartner(
-        of target: String, in pages: [(href: String, page: String?)], isFixedLayout: Bool
+        of target: String, in pages: [(href: String, page: String?)],
+        isFixedLayout: Bool, isTwoPageLayout: Bool, isRTL: Bool
     ) -> String? {
-        guard isFixedLayout, let index = pages.firstIndex(where: { $0.href == target }) else { return nil }
-        switch pages[index].page {
-        case "right":
-            guard index > 0, pages[index - 1].page == "left" else { return nil }
-            return pages[index - 1].href
-        case "left":
-            guard index + 1 < pages.count, pages[index + 1].page == "right" else { return nil }
-            return pages[index + 1].href
-        default:
-            return nil
+        guard isFixedLayout, isTwoPageLayout else { return nil }
+        let leading = isRTL ? "right" : "left"
+        let trailing = isRTL ? "left" : "right"
+        var index = 0
+        while index < pages.count {
+            var first = pages[index].page
+            if index == 0, first == nil { first = "center" }
+            if index + 1 < pages.count,
+               (first ?? leading) == leading, (pages[index + 1].page ?? trailing) == trailing {
+                if pages[index].href == target { return pages[index + 1].href }
+                if pages[index + 1].href == target { return pages[index].href }
+                index += 2
+            } else {
+                if pages[index].href == target { return nil }
+                index += 1
+            }
         }
+        return nil
     }
 
     /// The shared chrome is visible only while the reader is ready and TTS is idle.
@@ -221,7 +233,9 @@ extension ReadiumEPUBHost {
             let spread = ReadiumBottomChromeSeek.spreadPartner(
                 of: target.href.string,
                 in: publication.readingOrder.map { ($0.href, $0.properties.page?.rawValue) },
-                isFixedLayout: publication.metadata.layout == .fixed)
+                isFixedLayout: publication.metadata.layout == .fixed,
+                isTwoPageLayout: navCommander.isTwoPageLayout?() ?? false,
+                isRTL: [.rtl, .btt].contains(publication.metadata.readingProgression))
             progressSeekState.beginNavigation(
                 request, targetHref: target.href.string, alsoHrefs: spread.map { [$0] } ?? [])
             guard await navCommander.seek(to: target, performance: trace), !Task.isCancelled else { return }
