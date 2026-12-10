@@ -102,6 +102,9 @@ final class LibraryViewModel {
     /// Runs before a book is deleted, while its Shpindex link still exists (§21.2 manual evict).
     var willDeleteBook: (@MainActor (String) async -> Void)?
 
+    /// Drops a downloaded book's file and keeps its data (task 0125); false when it could not.
+    var removeDownloadHandler: (@MainActor (String) async -> Bool)?
+
     // MARK: - Init
 
     // Persistence keys for UserDefaults (bug #75)
@@ -215,6 +218,17 @@ final class LibraryViewModel {
             errorMessage = nil
         } catch {
             errorMessage = ErrorMessageAuditor.sanitize(error)
+        }
+    }
+
+    /// "Remove download": the file goes, the Book row and reading data stay.
+    func removeDownload(fingerprintKey: String) async {
+        guard let removeDownloadHandler else { return }
+        if await removeDownloadHandler(fingerprintKey) {
+            errorMessage = nil
+            await refresh(force: true)
+        } else {
+            errorMessage = "Couldn't remove the download. Close the book and try again."
         }
     }
 
