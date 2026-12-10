@@ -126,3 +126,23 @@ private final class TeardownRegistrar: RemoteCommandRegistering {
     func register(_ h: TTSRemoteHandlers) { registered = true }
     func unregister() { registered = false }
 }
+
+@MainActor
+@Suite("TTS utterance identity without retained utterances")
+struct TTSUtteranceIdentityTests {
+    /// Stale callbacks must be rejected even when the test (like the system) keeps
+    /// no reference to old utterances, so addresses can be reused.
+    @Test func staleCallbacksRejectedWhenOldUtterancesAreNotRetained() async {
+        let mock = MockSpeechSynthesizer()
+        let s = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
+        let text = String(repeating: "A fairly ordinary sentence for reading aloud. ", count: 400)
+        for i in 0..<200 {
+            s.startSpeaking(text: text, fromOffset: i)
+            // Deliver a callback for a throwaway utterance that is freed right away.
+            s.speechSynthesizer(AVSpeechSynthesizer(), didFinish: AVSpeechUtterance(string: "x"))
+        }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(s.state == .speaking)
+        #expect(mock.spokenUtterances.count == 200)   // no stale finish advanced a chunk
+    }
+}

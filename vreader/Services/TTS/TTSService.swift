@@ -229,10 +229,10 @@ final class TTSService: NSObject {
     private var baseOffsetUTF16: Int = 0
     /// UTF-16 offset where the chunk after the one being spoken begins.
     private var nextChunkStart: Int = 0
-    /// Identity of the utterance currently being spoken; callbacks for any other
+    /// The utterance currently being spoken; callbacks for any other
     /// utterance are stale and ignored. Its base offset is `baseOffsetUTF16`,
     /// which only changes together with this id.
-    private var activeUtteranceID: ObjectIdentifier?
+    private var activeUtterance: AVSpeechUtterance?
     /// A chunk finished while paused: the next one starts on resume.
     private var chunkPendingOnResume = false
     /// Generation counter to prevent stale didCancel callbacks from clearing state
@@ -323,10 +323,10 @@ final class TTSService: NSObject {
         // Set restarting flag to prevent didCancel from clearing state
         isRestarting = true
         // Stop any current speech.
-        activeUtteranceID = nil
+        activeUtterance = nil
         chunkPendingOnResume = false
         // The outgoing utterance's didCancel carries its own identity, which no
-        // longer matches `activeUtteranceID`, so it is ignored as stale.
+        // longer matches `activeUtterance`, so it is ignored as stale.
         synthesizer.stopSpeaking()
         isRestarting = false
 
@@ -369,7 +369,7 @@ final class TTSService: NSObject {
         let utterance = AVSpeechUtterance(string: chunk)
         utterance.rate = rate
         utterance.voiceIdentifier = resolution.voice?.id
-        activeUtteranceID = ObjectIdentifier(utterance)
+        activeUtterance = utterance
         synthesizer.speak(utterance)
     }
 
@@ -380,7 +380,7 @@ final class TTSService: NSObject {
             if state == .speaking { speakChunk(from: nextChunkStart); return }
             if state == .paused { chunkPendingOnResume = true; return }
         }
-        activeUtteranceID = nil
+        activeUtterance = nil
         chunkPendingOnResume = false
         state = .idle
         releaseSessionIfUnused()
@@ -414,7 +414,7 @@ final class TTSService: NSObject {
         guard state != .idle else { return }
         pausedByInterruption = false
         synthesizer.stopSpeaking()
-        activeUtteranceID = nil
+        activeUtterance = nil
         chunkPendingOnResume = false
         state = .idle
         currentOffsetUTF16 = 0
@@ -462,9 +462,11 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         let length = characterRange.length
         // Premium voices can report no/invalid ranges at utterance edges.
         guard location != NSNotFound, location >= 0 else { return }
-        let id = ObjectIdentifier(utterance)
+        // Retain the utterance across the hop: comparing by identity is only safe
+        // while the object is alive (a freed address could be reused).
+        nonisolated(unsafe) let id = utterance
         Task { @MainActor in
-            guard self.activeUtteranceID == id else { return }
+            guard self.activeUtterance === id else { return }
             self.simulateWillSpeakRange(
                 location: location,
                 length: length,
@@ -477,9 +479,11 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         _ synthesizer: AVSpeechSynthesizer,
         didFinish utterance: AVSpeechUtterance
     ) {
-        let id = ObjectIdentifier(utterance)
+        // Retain the utterance across the hop: comparing by identity is only safe
+        // while the object is alive (a freed address could be reused).
+        nonisolated(unsafe) let id = utterance
         Task { @MainActor in
-            guard self.activeUtteranceID == id else { return }
+            guard self.activeUtterance === id else { return }
             self.handleChunkFinished()
         }
     }
@@ -488,15 +492,17 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         _ synthesizer: AVSpeechSynthesizer,
         didCancel utterance: AVSpeechUtterance
     ) {
-        let id = ObjectIdentifier(utterance)
+        // Retain the utterance across the hop: comparing by identity is only safe
+        // while the object is alive (a freed address could be reused).
+        nonisolated(unsafe) let id = utterance
         Task { @MainActor in
             // A cancel for any utterance other than the active one is stale: the
             // outgoing utterance of a restart/stop. A cancel of the ACTIVE
             // utterance is terminal — an external stop or a synthesizer FAILURE
             // mid-speech (feature #72 WI-5) — so return to idle rather than
             // leaving the bar wedged in .speaking with no audio.
-            guard self.activeUtteranceID == id else { return }
-            self.activeUtteranceID = nil
+            guard self.activeUtterance === id else { return }
+            self.activeUtterance = nil
             self.chunkPendingOnResume = false
             self.state = .idle
         }
