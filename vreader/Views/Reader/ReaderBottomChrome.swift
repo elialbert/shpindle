@@ -61,9 +61,12 @@ struct ReaderBottomChrome: View {
     var linkHistoryControls: ReaderLinkHistoryControls? = nil
 
     /// Task 0108: "2h 10m left" between the position and trailing readouts.
-    /// nil = off or still learning; nothing renders.
+    /// nil = off; nothing renders.
     var timeLeftLabel: String? = nil
     var timeLeftAccessibilityLabel: String? = nil
+    /// Task 0120: the label is "Estimating pace…" (no figure yet). Same styling;
+    /// only the accessibility identifier differs.
+    var timeLeftIsEstimating: Bool = false
 
     /// Task 0078: when true the leading page label opens Go to page.
     var goToPageEnabled: Bool = false
@@ -128,7 +131,8 @@ struct ReaderBottomChrome: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(1)
                         .accessibilityLabel(timeLeftAccessibilityLabel ?? timeLeftLabel)
-                        .accessibilityIdentifier("readerTimeLeft")
+                        .accessibilityIdentifier(
+                            timeLeftIsEstimating ? "readerTimeLeftEstimating" : "readerTimeLeft")
                 }
                 // Feature #101: the trailing label is a tap target cycling
                 // page ↔ time readouts (design RTMetricsLine). It never
