@@ -18,6 +18,7 @@ struct TTSControlBar: View {
 
     @Bindable var ttsService: TTSService
     let settingsStore: ReaderSettingsStore?
+    @State private var showVoicePicker = false
 
     var body: some View {
         HStack(spacing: 16) {
@@ -48,6 +49,16 @@ struct TTSControlBar: View {
             .accessibilityLabel("Stop reading")
             .accessibilityIdentifier("ttsStopButton")
 
+            // Voice picker (task 0115)
+            Button {
+                showVoicePicker = true
+            } label: {
+                Image(systemName: "person.wave.2")
+                    .font(.title3)
+            }
+            .accessibilityLabel("Voice")
+            .accessibilityIdentifier("ttsVoiceButton")
+
             Spacer()
 
             // Speed label
@@ -67,6 +78,7 @@ struct TTSControlBar: View {
         .padding(.vertical, 10)
         .background(backgroundColor)
         .accessibilityIdentifier("ttsControlBar")
+        .sheet(isPresented: $showVoicePicker) { TTSVoicePickerSheet(ttsService: ttsService) }
     }
 
     // MARK: - Theme Colors

@@ -16,6 +16,10 @@ protocol SpeechUtteranceProtocol {
     var rate: Float { get set }
     var pitchMultiplier: Float { get set }
     var volume: Float { get set }
+    /// Task 0115: identifier of the `AVSpeechSynthesisVoice` to speak with
+    /// (nil = system default). An id rather than the voice object so mocks can
+    /// record it without installed voices.
+    var voiceIdentifier: String? { get set }
 }
 
 /// Protocol abstracting AVSpeechSynthesizer for dependency injection.
@@ -40,8 +44,19 @@ protocol SpeechSynthesizing: AnyObject {
 // MARK: - AVFoundation Conformances
 
 /// AVSpeechUtterance already has speechString, rate, pitchMultiplier, volume.
-/// This extension just declares conformance — no new implementations needed.
-extension AVSpeechUtterance: SpeechUtteranceProtocol {}
+/// `voiceIdentifier` remembers the requested id (associated object) even when the
+/// voice isn't installed, so it stays observable in tests and logs.
+private nonisolated(unsafe) var requestedVoiceIDKey: UInt8 = 0
+
+extension AVSpeechUtterance: SpeechUtteranceProtocol {
+    var voiceIdentifier: String? {
+        get { objc_getAssociatedObject(self, &requestedVoiceIDKey) as? String }
+        set {
+            objc_setAssociatedObject(self, &requestedVoiceIDKey, newValue, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+            voice = newValue.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+        }
+    }
+}
 
 // MARK: - XCUITest override flag
 

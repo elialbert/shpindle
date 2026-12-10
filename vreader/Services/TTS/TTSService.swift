@@ -15,6 +15,8 @@
 
 import AVFoundation
 import Foundation
+import NaturalLanguage
+import os
 
 @MainActor @Observable
 final class TTSService: NSObject {
@@ -42,9 +44,113 @@ final class TTSService: NSObject {
     /// and the Bug #222 fix for `ReaderSettingsStore.autoPageTurnInterval`.
     var rate: Float {
         get { _rate }
-        set { _rate = min(max(newValue, 0.0), 1.0) }
+        set {
+            _rate = min(max(newValue, 0.0), 1.0)
+            preferences.rate = _rate
+        }
     }
     private var _rate: Float = 0.5
+
+    // MARK: - Voices (task 0115)
+
+    /// Bumped whenever the voice choice changes so SwiftUI pickers refresh.
+    private(set) var voiceRevision: Int = 0
+    /// Language code of the text being (or last) read; drives default voice + picker order.
+    private(set) var activeLanguage: String = TTSService.deviceLanguageCode
+    /// Voice id currently being previewed, if any.
+    private(set) var previewingVoiceID: String?
+
+    private let preferences: TTSPreferences
+    private let voiceProvider: TTSVoiceProviding
+    private let previewSynthesizer: SpeechSynthesizing
+    private let previewDelegate = PreviewDelegate()
+    private var currentText: String?
+    private let log = Logger(subsystem: "com.elialbert.shpindle", category: "TTS")
+
+    static var deviceLanguageCode: String {
+        TTSVoiceCatalog.languageCode(Locale.current.language.languageCode?.identifier ?? "en")
+    }
+
+    var installedVoices: [TTSVoice] { voiceProvider.installedVoices() }
+
+    /// Saved voice id for a language (nil = automatic).
+    func savedVoiceID(forLanguage language: String) -> String? {
+        _ = voiceRevision
+        return preferences.voiceID(forLanguage: language)
+    }
+
+    /// The voice that will actually be used for a language.
+    func effectiveVoice(forLanguage language: String) -> TTSVoice? {
+        _ = voiceRevision
+        return TTSVoiceCatalog.resolve(
+            savedID: preferences.voiceID(forLanguage: language), language: language, in: installedVoices
+        ).voice
+    }
+
+    /// Chooses a voice (nil = automatic) for a language. If that language is being
+    /// read right now, restarts from the current word with the new voice.
+    func selectVoice(_ voice: TTSVoice?, forLanguage language: String) {
+        preferences.setVoiceID(voice?.id, forLanguage: language)
+        voiceRevision += 1
+        guard state != .idle, let text = currentText,
+              TTSVoiceCatalog.languageCode(language) == TTSVoiceCatalog.languageCode(activeLanguage)
+        else { return }
+        let wasPaused = state == .paused
+        startSpeaking(text: text, fromOffset: currentOffsetUTF16)
+        if wasPaused { pause() }
+    }
+
+    /// Speaks a short sample in `voice`. Stops read-aloud first; touches no reading state.
+    func preview(_ voice: TTSVoice) {
+        if previewingVoiceID == voice.id { stopPreview(); return }
+        stop()
+        previewSynthesizer.stopSpeaking()
+        configurePlaybackSession()
+        let utterance = AVSpeechUtterance(string: Self.sampleSentence(forLanguage: voice.languageCode))
+        utterance.rate = rate
+        utterance.voiceIdentifier = voice.id
+        previewingVoiceID = voice.id
+        previewSynthesizer.speak(utterance)
+    }
+
+    func stopPreview() {
+        previewingVoiceID = nil
+        previewSynthesizer.stopSpeaking()
+    }
+
+    static func sampleSentence(forLanguage code: String) -> String {
+        switch code {
+        case "fr": "Voici un court exemple de cette voix."
+        case "de": "Dies ist ein kurzes Beispiel für diese Stimme."
+        case "es": "Este es un breve ejemplo de esta voz."
+        case "it": "Questo è un breve esempio di questa voce."
+        case "pt": "Este é um breve exemplo desta voz."
+        case "nl": "Dit is een kort voorbeeld van deze stem."
+        case "ru": "Это короткий пример этого голоса."
+        case "ja": "これはこの声の短いサンプルです。"
+        case "zh": "这是这个声音的简短示例。"
+        case "ko": "이것은 이 음성의 짧은 샘플입니다."
+        default: "This is a short sample of how this voice sounds."
+        }
+    }
+
+    /// Dominant language of the text's opening, falling back to `fallback`.
+    static func detectLanguage(of text: String, fallback: String) -> String {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(String(text.prefix(2000)))
+        guard let lang = recognizer.dominantLanguage, lang != .undetermined else { return fallback }
+        return TTSVoiceCatalog.languageCode(lang.rawValue)
+    }
+
+    private func configurePlaybackSession() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, options: [.duckOthers])
+            try session.setActive(true)
+        } catch {
+            // Non-fatal.
+        }
+    }
 
     // MARK: - Private
 
@@ -76,9 +182,20 @@ final class TTSService: NSObject {
     /// returns `XCUITestMockSpeechSynthesizer()` when DEBUG-only
     /// `TTSTestOverride.useMockSynthesizer` is true (feature #45 WI-4e),
     /// otherwise the real `SystemSpeechSynthesizer`.
-    init(synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }) {
+    init(
+        preferences: TTSPreferences = TTSPreferences(),
+        voiceProvider: TTSVoiceProviding = SystemTTSVoiceProvider(),
+        previewSynthesizerFactory: (() -> SpeechSynthesizing)? = nil,
+        synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
+    ) {
+        self.preferences = preferences
+        self.voiceProvider = voiceProvider
         self.synthesizer = synthesizerFactory()
+        self.previewSynthesizer = previewSynthesizerFactory?() ?? TTSService.defaultSynthesizer()
         super.init()
+        if let saved = preferences.rate { _rate = min(max(saved, 0.0), 1.0) }
+        previewDelegate.onDone = { [weak self] in self?.previewingVoiceID = nil }
+        previewSynthesizer.delegateTarget = previewDelegate
 
         // Feature #72 WI-0: wire the delegate generically via the protocol's
         // `delegateTarget` — works for ANY `SpeechSynthesizing` (on-device,
@@ -110,15 +227,7 @@ final class TTSService: NSObject {
         guard !trimmed.isEmpty else { return }
 
         // Configure audio session for TTS playback (bug #96)
-        #if canImport(AVFoundation)
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            // Non-fatal: TTS may still work on some devices without explicit session
-        }
-        #endif
+        configurePlaybackSession()
 
         let clampedOffset = max(fromOffset, 0)
 
@@ -166,8 +275,17 @@ final class TTSService: NSObject {
         currentOffsetUTF16 = safeOffset
 
         // Create utterance
+        currentText = text
+        activeLanguage = Self.detectLanguage(of: text, fallback: activeLanguage)
+        let resolution = TTSVoiceCatalog.resolve(
+            savedID: preferences.voiceID(forLanguage: activeLanguage),
+            language: activeLanguage, in: installedVoices)
+        if resolution.savedVoiceMissing {
+            log.info("Saved voice for \(self.activeLanguage, privacy: .public) is no longer installed; using best available")
+        }
         let utterance = AVSpeechUtterance(string: substring)
         utterance.rate = rate
+        utterance.voiceIdentifier = resolution.voice?.id
         synthesizer.speak(utterance)
         state = .speaking
     }
@@ -193,6 +311,7 @@ final class TTSService: NSObject {
         state = .idle
         currentOffsetUTF16 = 0
         baseOffsetUTF16 = 0
+        currentText = nil
 
         // Release audio session so other audio resumes (bug #96 audit)
         #if canImport(AVFoundation)
@@ -231,6 +350,8 @@ extension TTSService: AVSpeechSynthesizerDelegate {
     ) {
         let location = characterRange.location
         let length = characterRange.length
+        // Premium voices can report no/invalid ranges at utterance edges.
+        guard location != NSNotFound, location >= 0 else { return }
         Task { @MainActor in
             self.simulateWillSpeakRange(
                 location: location,
@@ -268,5 +389,17 @@ extension TTSService: AVSpeechSynthesizerDelegate {
             }
             self.state = .idle
         }
+    }
+}
+
+
+/// Receives preview-synthesizer completion without touching read-aloud state.
+/// Only `didFinish` is handled: a cancel is always caused by our own stop/restart,
+/// which manages `previewingVoiceID` itself.
+@MainActor
+private final class PreviewDelegate: NSObject, AVSpeechSynthesizerDelegate {
+    var onDone: (() -> Void)?
+    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        Task { @MainActor in self.onDone?() }
     }
 }
