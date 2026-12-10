@@ -270,6 +270,11 @@ enum TestSeeder {
         for key in knownPreferenceKeys {
             defaults.removeObject(forKey: key)
         }
+        // Task 0120: per-book reading speeds, so a fresh start really estimates.
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix(ReadingSpeedStore.bookKeyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     // MARK: - Fixture Data
