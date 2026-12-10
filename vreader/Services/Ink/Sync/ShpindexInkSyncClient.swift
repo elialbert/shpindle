@@ -544,6 +544,7 @@ actor ShpindexInkSyncClient {
         var allTombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
         var allPositions: [String: ShpindexPulledPosition] = [:]
         var allAnnotations: [UUID: ShpindexPulledAnnotation] = [:]
+        var allUnparsed: Set<UUID> = []
         var finalCursor = ""
         var finalEpoch = ""
         var finalTenantId = ""
@@ -566,6 +567,7 @@ actor ShpindexInkSyncClient {
             for annotation in page.annotations {
                 allAnnotations[annotation.id] = annotation
             }
+            allUnparsed.formUnion(page.unparsedAnnotationIds)
             cursor = response.cursor
             finalCursor = response.cursor
             finalEpoch = response.epoch
@@ -585,7 +587,8 @@ actor ShpindexInkSyncClient {
             tenantId: finalTenantId,
             headRev: finalHeadRev,
             positions: Array(allPositions.values),
-            annotations: allAnnotations.values.sorted { $0.rev < $1.rev }
+            annotations: allAnnotations.values.sorted { $0.rev < $1.rev },
+            unparsedAnnotationIds: allUnparsed.subtracting(allAnnotations.keys)
         )
     }
 
@@ -637,8 +640,13 @@ actor ShpindexInkSyncClient {
         var tombstones: [(id: UUID, bookId: String?, rev: Int64)] = []
         var positions: [ShpindexPulledPosition] = []
         var annotations: [ShpindexPulledAnnotation] = []
+        var unparsed: Set<UUID> = []
         for change in response.changes {
-            if let annotation = change.toPulledAnnotation() { annotations.append(annotation) }
+            if let annotation = change.toPulledAnnotation() {
+                annotations.append(annotation)
+            } else if change.type == "annotation", !change.deleted, let id = UUID(uuidString: change.id) {
+                unparsed.insert(id)
+            }
             if change.type == "position" {
                 if let position = change.toPositionRecord() { positions.append(position) }
             } else if let book = change.toBookRecord() {
@@ -658,7 +666,8 @@ actor ShpindexInkSyncClient {
             tenantId: response.tenantId,
             headRev: response.headRev,
             positions: positions,
-            annotations: annotations
+            annotations: annotations,
+            unparsedAnnotationIds: unparsed
         )
     }
 
