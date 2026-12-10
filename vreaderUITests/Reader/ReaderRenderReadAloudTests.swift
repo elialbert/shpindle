@@ -41,10 +41,27 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         for spoken in started where spoken.event == "tts" && spoken.name == "spoken" {
             XCTAssertGreaterThanOrEqual(try XCTUnwrap(spoken.offset), offset)
         }
+        // The control bar coming up re-paginates the chapter (e.g. 18 → 20 pages
+        // on an iPhone 17 Pro). For a frame the old page index shows, then the
+        // reader re-places the same text. So a page passes if it keeps the index
+        // it opened on or shows the saved position; page 1 passes neither.
         for page in started.compactMap(\.shownPage) where page.href == Self.chapter {
-            XCTAssertGreaterThanOrEqual(page.page, shown.page, "read aloud moved the reader back to \(page)")
+            XCTAssertTrue(
+                page.page >= shown.page || reachesSavedPosition(page),
+                "read aloud moved the reader back to \(page)")
         }
-        XCTAssertEqual(try currentPage(), shown, "starting read aloud moved the reader")
+        let settled = waitForEvents(after: mark, "the page to settle on the saved position") {
+            $0.compactMap(\.shownPage).last.map(reachesSavedPosition) == true
+        }
+        let now = try XCTUnwrap(settled.compactMap(\.shownPage).last)
+        XCTAssertEqual(now.href, shown.href, "starting read aloud moved the reader to \(now)")
+    }
+
+    /// Whether `page` shows text at or after the saved position (its end is past
+    /// it, less a rounding margin). Page 1 of the chapter fails this by far.
+    private func reachesSavedPosition(_ page: RenderPage) -> Bool {
+        page.href == Self.chapter
+            && Double(page.page + 1) / Double(page.pages) > Self.savedProgression - 0.02
     }
 
     /// More (⋯) → Read aloud. The row is queried by label: the popover's own
