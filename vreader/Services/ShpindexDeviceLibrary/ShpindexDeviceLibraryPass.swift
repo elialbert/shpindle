@@ -123,7 +123,7 @@ final class ShpindexDeviceLibraryPass {
 
     /// Queues a manual action (§21.2), saved before the caller changes anything locally.
     func queueManualIntent(bookID: String, state desired: ShpindexDesiredState) throws {
-        state.queueManualIntent(bookID: bookID, state: desired)
+        state.queueManualIntent(bookID: bookID, state: desired, now: library.now())
         try save()
     }
 
@@ -194,6 +194,8 @@ final class ShpindexDeviceLibraryPass {
         try await refresh()
         for holding in holdings {
             guard let intent = state.intents[holding.bookID], intent.state == .evicted else { continue }
+            // The user pinned it again while this pass ran (§21.6): the file stays.
+            guard !state.hasQueuedPin(holding.bookID) else { continue }
             let observation = try await evict(holding, rev: intent.rev)
             try enqueue([observation])
         }
@@ -218,8 +220,15 @@ final class ShpindexDeviceLibraryPass {
             logger.notice("Device library: evict \(id, privacy: .public) skipped, unsynced changes")
             return .skipped(id, rev: rev, .unsyncedData, present: sha)
         }
+        // The unsynced-data check suspended: a pin queued meanwhile must stop the removal.
+        if state.hasQueuedPin(id) { return .observed(id, rev: rev, present: sha) }
         try client.checkSession()
         try await library.store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
+        // Same again after the file-state write, before anything is removed.
+        if state.hasQueuedPin(id) {
+            try await library.store.setBookFileState(fingerprintKey: key, newState: .local)
+            return .observed(id, rev: rev, present: sha)
+        }
         // No suspension between this check and the removal: a reader cannot open in between.
         if library.isBookOpen(key) {
             try await library.store.setBookFileState(fingerprintKey: key, newState: .local)
@@ -517,12 +526,17 @@ final class ShpindexDeviceLibraryPass {
         // A manual action made in an older context is dropped, never replayed into this one.
         let before = state.manualIntents.count
         state.manualIntents.removeAll { $0.context != nil && $0.context != current }
-        if state.manualIntents.count != before { try save() }
+        let droppedStale = state.dropStaleManualIntents(now: library.now())
+        if state.manualIntents.count != before || droppedStale { try save() }
         var sentAny = false
         while !state.manualIntents.isEmpty {
+            var bound = false
             for index in state.manualIntents.indices where state.manualIntents[index].context == nil {
                 state.manualIntents[index].context = current
+                bound = true
             }
+            // The binding is durable before the POST, so a crash mid-send resends into the same context.
+            if bound { try save() }
             let batch = Array(state.manualIntents.prefix(ShpindexDeviceLibrary.reportBatchSize))
             let sent = Set(batch.map(\.opID))
             let items = batch.map { entry in

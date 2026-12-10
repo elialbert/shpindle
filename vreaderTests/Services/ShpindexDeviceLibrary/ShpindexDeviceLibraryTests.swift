@@ -694,16 +694,86 @@ struct ShpindexDeviceLibraryTests {
         #expect(try await fixture.store.fetchAllLibraryBooks().isEmpty)
     }
 
-    @Test func deletingABookNobodyPinnedPostsNothing() async throws {
+    @Test func deletingALinkedBookPostsEvictedEvenWithoutAKnownPin() async throws {
         let fixture = try await LibraryFixture()
         defer { fixture.cleanUp() }
         let a = Shelf(238)
         try await fixture.holdLinked(a)
         fixture.server.head = 1
-        await fixture.library.reconcile()
+        await fixture.library.reconcile()   // the phone never saw a pin for it
         await fixture.library.recordLocalDelete(fingerprintKey: a.key)
         await fixture.library.requestReconcile()?.value
+        let item = try #require((fixture.server.intentPosts.first?["items"] as? [[String: Any]])?.first)
+        #expect(item["desired_state"] as? String == "evicted")
+    }
+
+    @Test func deletingABookWithAnUnsentPinReplacesThePin() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(240)
+        try await fixture.holdLinked(a)
+        fixture.library.manualActionTrigger = {}
+        fixture.library.recordManualPin(bookID: a.id)
+        await fixture.library.recordLocalDelete(fingerprintKey: a.key)
+        let queued = fixture.savedState().manualIntents
+        #expect(queued.map(\.state) == [.evicted])
+    }
+
+    @Test func aPinQueuedWhileAnEvictionIsInFlightKeepsTheFile() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(241)
+        try await fixture.holdLinked(a)
+        fixture.server.intents = [a.bookID: .init(state: "evicted", rev: 5)]
+        fixture.server.head = 5
+        fixture.library.manualActionTrigger = {}
+        fixture.onOpenCheck = { [unowned fixture] in
+            fixture.onOpenCheck = nil
+            fixture.library.recordManualPin(bookID: a.id)
+        }
+
+        await fixture.library.reconcile()
+
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .local)
+        #expect(fixture.savedState().manualIntents.map(\.state) == [.pinned])
+    }
+
+    @Test func theContextBindingIsSavedBeforeTheFirstSend() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(242)
+        try await fixture.holdLinked(a)
+        fixture.server.head = 1
+        fixture.library.manualActionTrigger = {}
+        await fixture.library.reconcile()   // establishes the library context
+        var state = fixture.savedState()
+        state.queueManualIntent(bookID: a.bookID, state: .pinned, now: fixture.clock.now)
+        state.manualIntents[0].context = nil   // queued before any read: unbound
+        try fixture.saveState(state)
+        fixture.server.failIntentPosts = true
+        await fixture.library.reconcile()
+        let kept = fixture.savedState().manualIntents
+        #expect(kept.count == 1)
+        #expect(kept.first?.context != nil)
+    }
+
+    @Test func anIntentOlderThanTheDedupeWindowIsDroppedNotResent() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(243)
+        try await fixture.holdLinked(a)
+        fixture.server.head = 1
+        fixture.library.manualActionTrigger = {}
+        await fixture.library.reconcile()
+        var state = fixture.savedState()
+        state.queueManualIntent(bookID: a.bookID, state: .pinned, now: fixture.clock.now)
+        try fixture.saveState(state)
+        fixture.clock.advance(by: ShpindexDeviceLibraryState.manualIntentLifetime + 1)
+        await fixture.library.reconcile()
         #expect(fixture.server.intentPosts.isEmpty)
+        #expect(fixture.savedState().manualIntents.isEmpty)
     }
 
     @Test func aManualIntentFromAnOlderEpochIsNeverReplayed() async throws {
@@ -802,6 +872,8 @@ private final class LibraryFixture {
     var openBooks: Set<String> = []
     /// When set, `isBookOpen` reports closed this many times, then open (a reader opens mid-eviction).
     var opensAfterChecks: Int?
+    /// Runs on every `isBookOpen` check (a manual action arriving mid-pass).
+    var onOpenCheck: (@MainActor () -> Void)?
     var syncResult: Result<Void, any Error> = .success(())
     private(set) var coordinator: ShpindexSyncCoordinator!
     private(set) var library: ShpindexDeviceLibrary!
@@ -829,6 +901,7 @@ private final class LibraryFixture {
             stateRoot: directory.appending(path: "state"), cacheRoot: directory.appending(path: "cache"),
             isBookOpen: { [weak self] key in
                 guard let self else { return false }
+                onOpenCheck?()
                 if var left = opensAfterChecks {
                     if left > 0 { left -= 1; opensAfterChecks = left; return false }
                     return true
@@ -838,6 +911,7 @@ private final class LibraryFixture {
             now: { clock.now },
             availableSpace: { space }
         )
+        library.manualActionTrigger = { [weak library] in library?.requestReconcile() }
     }
 
     func cleanUp() {
@@ -951,6 +1025,7 @@ private final class LibraryServer: ShpindexHTTPTransport {
     var contentLength: String?
     var rejectDuplicateBooks = true
     var bookJSON: ((Shelf) -> String)?
+    var failIntentPosts = false
     var intentPosts: [[String: Any]] = []
     /// Order of report-empty (registration) and intent posts.
     var events: [String] = []
@@ -1047,6 +1122,7 @@ private final class LibraryServer: ShpindexHTTPTransport {
     /// §21.4 `POST …/library/desired`: needs a prior self-report; the newest accepted intent wins.
     private func postIntents(_ request: ShpindexHTTPRequest) -> ShpindexHTTPResponse {
         let body = (request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        if failIntentPosts { return .init(statusCode: 503, body: Data()) }
         guard supportsLibrary else {
             return .init(statusCode: 409, body: Data(#"{"code":"device_library_unsupported"}"#.utf8))
         }

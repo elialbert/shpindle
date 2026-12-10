@@ -66,6 +66,8 @@ final class ShpindexDeviceLibrary {
 
     /// The pass in progress; manual actions made meanwhile go into its state so its saves keep them.
     private var activePass: ShpindexDeviceLibraryPass?
+    /// What starts work after a manual action; nil routes through the ordinary sync (tests override).
+    var manualActionTrigger: (@MainActor () -> Void)?
     private var running: Task<Void, Never>?
     private var runID = UUID()
     private var rerun = false
@@ -157,20 +159,20 @@ final class ShpindexDeviceLibrary {
 
     /// A manual download records `pinned`; sent on the next pass (started here).
     func recordManualPin(bookID: UUID) {
-        queueManualIntent(bookID: bookID.uuidString.lowercased(), state: .pinned, onlyIfPinned: false)
+        queueManualIntent(bookID: bookID.uuidString.lowercased(), state: .pinned, skipIfAlreadyEvicted: false)
     }
 
     /// The user deleted this local book: if the server pins it, record `evicted` so it is not
     /// downloaded again. Call before the local rows are removed.
     func recordLocalDelete(fingerprintKey: String) async {
         guard let ids = try? await store.shpindexBookIDs(fingerprintKey: fingerprintKey) else { return }
-        for id in ids { queueManualIntent(bookID: id, state: .evicted, onlyIfPinned: true) }
+        for id in ids { queueManualIntent(bookID: id, state: .evicted, skipIfAlreadyEvicted: true) }
     }
 
-    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, onlyIfPinned: Bool) {
+    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, skipIfAlreadyEvicted: Bool) {
         do {
             if let activePass {
-                if onlyIfPinned, activePass.state.intents[bookID]?.state != .pinned { return }
+                if skipIfAlreadyEvicted, Self.alreadyEvicted(activePass.state, bookID) { return }
                 try activePass.queueManualIntent(bookID: bookID, state: desired)
             } else {
                 guard let sync, let account = sync.libraryAccount else { return }
@@ -178,14 +180,26 @@ final class ShpindexDeviceLibrary {
                     accountKey: account.tokenKey, deviceID: account.deviceID, root: stateRoot
                 )
                 var state = stateStore.load()
-                if onlyIfPinned, state.intents[bookID]?.state != .pinned { return }
-                state.queueManualIntent(bookID: bookID, state: desired)
+                if skipIfAlreadyEvicted, Self.alreadyEvicted(state, bookID) { return }
+                state.queueManualIntent(bookID: bookID, state: desired, now: now())
                 try stateStore.save(state)
             }
-            requestReconcile()
+            if let manualActionTrigger {
+                manualActionTrigger()
+            } else if let sync, sync.libraryAccount != nil {
+                // §21.6 step 1: the ordinary sync runs first, then the pass.
+                sync.requestSync(reconcileLibrary: true)
+            } else {
+                requestReconcile()
+            }
         } catch {
             Self.logger.error("Device library: could not save a manual intent")
         }
+    }
+
+    /// Nothing to tell the server when it already holds `evicted` and no newer pin is waiting.
+    private static func alreadyEvicted(_ state: ShpindexDeviceLibraryState, _ bookID: String) -> Bool {
+        state.intents[bookID]?.state == .evicted && !state.hasQueuedPin(bookID)
     }
 
     private func serverSupportsLibrary(sync: ShpindexSyncCoordinator, session: UUID) async throws -> Bool {

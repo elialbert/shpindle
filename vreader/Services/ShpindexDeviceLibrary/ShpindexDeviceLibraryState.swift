@@ -41,7 +41,12 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
         let bookID: String
         let state: ShpindexDesiredState
         var context: ShpindexLibraryContext?
+        /// When it was made; nil in a file that predates the field (treated as fresh).
+        var queuedAt: Date?
     }
+
+    /// An op_id is only safe to resend for this long (§21.4 dedupe window).
+    static let manualIntentLifetime: TimeInterval = 30 * 24 * 3600
 
     /// Passes stop until `retryAt` after the server answered `410 gone` (this device was revoked).
     struct GoneBackoff: Codable, Sendable, Equatable {
@@ -89,9 +94,24 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
     }
 
     /// Queues a manual action; a newer one for the same book supersedes an unsent older one.
-    mutating func queueManualIntent(bookID: String, state: ShpindexDesiredState) {
+    mutating func queueManualIntent(bookID: String, state: ShpindexDesiredState, now: Date = Date()) {
         manualIntents.removeAll { $0.bookID == bookID }
-        manualIntents.append(.init(opID: UUID(), bookID: bookID, state: state, context: context))
+        manualIntents.append(.init(opID: UUID(), bookID: bookID, state: state, context: context, queuedAt: now))
+    }
+
+    /// Drops actions older than the dedupe window; the user's next action gets a fresh op_id.
+    /// Returns true when something was dropped.
+    mutating func dropStaleManualIntents(now: Date) -> Bool {
+        let before = manualIntents.count
+        manualIntents.removeAll { entry in
+            guard let at = entry.queuedAt else { return false }
+            return now.timeIntervalSince(at) > Self.manualIntentLifetime
+        }
+        return manualIntents.count != before
+    }
+
+    func hasQueuedPin(_ bookID: String) -> Bool {
+        manualIntents.contains { $0.bookID == bookID && $0.state == .pinned }
     }
 
     func hasQueuedEviction(_ bookID: String) -> Bool {

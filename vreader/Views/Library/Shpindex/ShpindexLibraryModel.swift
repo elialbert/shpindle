@@ -36,6 +36,8 @@ final class ShpindexLibraryModel: Identifiable {
         var state = State.queued
         /// Queued from select mode: it never opens itself, not even on retry.
         var isBatch = false
+        /// The user asked for this download (tap or select mode); restore is automatic.
+        var isManual = true
 
         enum State {
             case queued
@@ -194,7 +196,7 @@ final class ShpindexLibraryModel: Identifiable {
         var queued = 0
         for book in chosen where book.hasFile && readableCopy(of: book) == nil && !isDownloading(book.id) {
             downloads.removeAll { $0.id == book.id }
-            downloads.append(Download(book: book, isBatch: true))
+            downloads.append(Download(book: book, isBatch: true, isManual: false))
             queued += 1
         }
         if queued > 0 { startDownloads() }
@@ -284,7 +286,10 @@ final class ShpindexLibraryModel: Identifiable {
             return
         }
         openID = book.id
-        guard !downloads.contains(where: { $0.id == book.id }) else { return }
+        if let index = downloads.firstIndex(where: { $0.id == book.id }) {
+            downloads[index].isManual = true   // the user asked now, even if restore queued it
+            return
+        }
         downloads.append(Download(book: book))
         startDownloads()
     }
@@ -348,7 +353,7 @@ final class ShpindexLibraryModel: Identifiable {
                 startDownloads()
             }
             do {
-                let local = try await obtainLocalCopy(next.book)
+                let local = try await obtainLocalCopy(next.book, manual: next.isManual)
                 try client.checkSession()
                 downloads.removeAll { $0.id == next.id }
                 await onImported()
@@ -361,7 +366,7 @@ final class ShpindexLibraryModel: Identifiable {
         workers[next.id] = (task, next.book.file?.fingerprint)
     }
 
-    private func obtainLocalCopy(_ book: ShpindexLibraryBook) async throws -> LibraryBookItem {
+    private func obtainLocalCopy(_ book: ShpindexLibraryBook, manual: Bool) async throws -> LibraryBookItem {
         try client.checkSession()
         localBooks = try await store.fetchAllLibraryBooks()
         if let local = readableCopy(of: book) {
@@ -375,11 +380,12 @@ final class ShpindexLibraryModel: Identifiable {
         }
         return try await client.withDownload(book, progress: progress) { file in
             try client.checkSession()
+            // §21.2: the user's choice is durable before the copy is imported and linked.
+            if manual { onDownloaded(book.id) }
             _ = try await importer.importFile(at: file, source: .shpindex, titleOverride: book.title)
             localBooks = try await store.fetchAllLibraryBooks()
             guard let local = book.localCopy(in: localBooks) else { throw ShpindexLibraryError.importFailed }
             try await client.linkImported(book, to: local, store: store)
-            onDownloaded(book.id)
             return local
         }
     }
