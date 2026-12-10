@@ -1,7 +1,7 @@
 ---
 id: 0120
 title: Time left never appears — find why; show after 2 pages, refresh every ~2 pages, "Estimating pace…" before
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0120)
 depends-on:
 branch: task/0120-time-left-missing
 ---
