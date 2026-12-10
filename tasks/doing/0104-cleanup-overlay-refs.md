@@ -1,7 +1,7 @@
 ---
 id: 0104
 title: Cleanup epic 3 — sort overlay tap overlap, dangling doc refs
-owner: unclaimed
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0103
 branch: task/0104-cleanup-overlay-refs
 ---
