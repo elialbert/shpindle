@@ -430,6 +430,23 @@ struct ReadingSpeedTrackerTests {
         #expect(fifth == fourth)
     }
 
+    /// PR124 review: Readium can report the page again with no turn mark. The
+    /// held figure must survive it until the next refresh is due.
+    @Test func duplicateRelocationKeepsTheHeldFigure() throws {
+        let tracker = makeTracker()  // 102 400 chars; a page here is 1 024 chars
+        _ = tracker.relocated(progress: 0, now: t0)
+        // One page a minute: each page is one minute of the figure.
+        _ = turn(tracker, to: 0.01, at: t0.addingTimeInterval(60))
+        let held = try #require(turn(tracker, to: 0.02, at: t0.addingTimeInterval(120)))
+        #expect(!held.isEstimating)
+        #expect(turn(tracker, to: 0.03, at: t0.addingTimeInterval(180)) == held)
+        // Same page reported again, no turn in flight.
+        #expect(tracker.relocated(progress: 0.03, now: t0.addingTimeInterval(200)) == held)
+        // The second sample since the refresh moves it.
+        let next = try #require(turn(tracker, to: 0.04, at: t0.addingTimeInterval(240)))
+        #expect(next != held)
+    }
+
     @Test func aJumpUpdatesTheFigureAtOnce() throws {
         let tracker = makeTracker()
         _ = tracker.relocated(progress: 0, now: t0)

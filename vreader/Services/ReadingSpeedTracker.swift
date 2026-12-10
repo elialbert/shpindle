@@ -60,6 +60,8 @@ final class ReadingSpeedTracker {
     private var shownSpeed: Double?
     private var samplesSinceRefresh = 0
     private var shown: TimeLeftReadout?
+    /// The progress of the last relocation, to tell a re-report from a move.
+    private var lastProgress: Double?
 
     func configure(bookKey: String, store: ReadingSpeedStore = ReadingSpeedStore()) {
         guard self.bookKey != bookKey else { return }
@@ -67,13 +69,14 @@ final class ReadingSpeedTracker {
         self.store = store
         seeded = false
         shown = nil
+        lastProgress = nil
     }
 
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
         Self.log("enabled=\(enabled)")
-        if !enabled { clearTurn(); estimator.interrupt(); shown = nil }
+        if !enabled { clearTurn(); estimator.interrupt(); shown = nil; lastProgress = nil }
     }
 
     func setBookPositions(_ count: Int) {
@@ -120,6 +123,8 @@ final class ReadingSpeedTracker {
             if delay <= Self.turnLandingWindow { isTurn = true }
         }
         clearTurn()
+        let samePlace = lastProgress.map { isSamePlace($0, progress) } ?? false
+        lastProgress = progress
         let outcome = estimator.observe(
             progress: progress, at: now, bookChars: bookChars, isPageTurn: isTurn)
         var refreshed = false
@@ -139,9 +144,16 @@ final class ReadingSpeedTracker {
             samples=\(estimator.samples) refreshed=\(refreshed)
             """)
         // A page turn keeps the figure until it is due a refresh, so it does
-        // not jitter; anything else (a jump, the opening page) moved progress.
-        if isTurn, !refreshed, let shown, !shown.isEstimating { return shown }
+        // not jitter, and so does a re-report of the same page (no turn mark).
+        // Anything else (a jump, the opening page) moved progress.
+        if !refreshed, isTurn || samePlace, let shown, !shown.isEstimating { return shown }
         return readout(progress: progress)
+    }
+
+    /// Less than one character apart (or exactly equal while the length is unknown).
+    private func isSamePlace(_ a: Double, _ b: Double) -> Bool {
+        let delta = abs(a - b)
+        return bookChars > 0 ? delta * bookChars < 1 : delta < 1e-9
     }
 
     private func seedIfNeeded(_ bookKey: String) {
