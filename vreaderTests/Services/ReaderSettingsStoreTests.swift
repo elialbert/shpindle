@@ -290,10 +290,19 @@ import UIKit
             ReaderSettingsStore.epubTextBrightnessOffsetKey,
             ReaderSettingsStore.hapticOnPageTurnKey,
             ReaderSettingsStore.keepScreenAwakeKey,
+            ReaderSettingsStore.showTimeLeftKey,
         ]
         let actual = ReaderSettingsStore.allPersistedDefaultsKeys
         #expect(Set(actual) == expected, "allPersistedDefaultsKeys drifted from the *Key constants")
         #expect(actual.count == expected.count, "allPersistedDefaultsKeys has duplicates")
+    }
+
+    @Test func showTimeLeftIsOffByDefaultAndPersists() {
+        let defaults = UserDefaults(suiteName: "RSS-\(UUID().uuidString)")!
+        let store = ReaderSettingsStore(defaults: defaults)
+        #expect(store.showTimeLeft == false)
+        store.showTimeLeft = true
+        #expect(ReaderSettingsStore(defaults: defaults).showTimeLeft == true)
     }
 
     @Test func previewLeadingFollowsDragBeforeAnythingIsStored() {
