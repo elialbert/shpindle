@@ -1,7 +1,7 @@
 ---
 id: 0016
 title: Teammate presence - progress marker, page indicator, shaded highlights
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet-5-5 (worker vreader-0016)
 depends-on: booksync 0014 and 0015 (teams, teammate read endpoints); vreader client-side sync (not built yet); 0014 (highlights/notes UI must be settled)
 spec: https://github.com/elialbert/booksync/blob/main/docs/specs/sync-protocol.md (team sections added by booksync task 0014)
 branch: task/0016-teammate-presence
