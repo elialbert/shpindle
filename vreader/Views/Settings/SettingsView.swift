@@ -73,7 +73,6 @@ struct SettingsView: View {
                         isOn: $syncSettings,
                         toggleAccessibilityIdentifier: "settingsSyncSettingsToggle"
                     )
-                    .accessibilityIdentifier("settingsSyncSettings")
                 }
             }
         } header: {

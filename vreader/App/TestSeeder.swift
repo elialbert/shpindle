@@ -253,6 +253,8 @@ enum TestSeeder {
         "readerTapZoneConfig",
         "readerShowTimeLeft",
         "readerSpeed.global",
+        // Task 0111: Settings › Sync settings
+        "shpindex.syncSettings",
     ]
 
     /// Removes every key in `knownPreferenceKeys` from the supplied
