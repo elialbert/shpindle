@@ -263,6 +263,34 @@ struct ShpindexAnnotationPushReentrancyTests {
         #expect(overMerged.note == nil && overMerged.oversizedNoteBytes == 128 * 1024 + 1)
     }
 
+    /// Task 0105 (#109 P3): sync-protocol §5 caps a note the client sends at 64 KiB
+    /// and §8 lets a server-merged note reach 128 KiB. The client limits match: a
+    /// merged note over 64 KiB is applied whole, and a later local edit pushes the
+    /// first 64 KiB (the server would reject more), while the local copy stays whole.
+    @Test("Client note limits match the spec: push 64 KiB (§5), merged 128 KiB (§8)")
+    func noteLimitsMatchSpec() async throws {
+        #expect(ShpindexAnnotationLocator.maxNoteBytes == 65_536)
+        #expect(ShpindexAnnotationLocator.maxMergedNoteBytes == 2 * ShpindexAnnotationLocator.maxNoteBytes)
+
+        let device = try await makeDevice()
+        let id = UUID()
+        let merged = String(repeating: "m", count: 100 * Self.kib)
+        let sync = ShpindexInkSyncClient(
+            baseURL: baseURL, bearerToken: "tok",
+            transport: ScriptedPullTransport(pages: [highlightPage(id: id, rev: 10, note: merged)]), store: device
+        )
+        _ = try await sync.pullChanges()
+        try await device.updateHighlightNote(highlightId: id, note: merged + " edited")
+
+        let op = try #require(try await claim(device).first { $0.annotationId == id })
+        let body = try #require(try JSONSerialization.jsonObject(with: op.body) as? [String: Any])
+        let pushed = try #require((body["fields"] as? [String: Any])?["note"] as? String)
+        #expect(pushed.utf8.count == ShpindexAnnotationLocator.maxNoteBytes)
+        #expect(merged.hasPrefix(pushed))
+        let local = try #require(try await device.fetchHighlights(forBookWithKey: bookKey).first).note
+        #expect(local == merged + " edited")
+    }
+
     // MARK: - Scope 3: P3s
 
     @Test("A delete answered merged with a server tombstone is not queued again")

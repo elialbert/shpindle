@@ -156,6 +156,9 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         containers: [String: ShpindexEPUBContainerInfo?], skipUnread: Bool
     ) throws -> ClaimPass {
         let context = ModelContext(modelContainer)
+        // A pass sent back for container reads is discarded unsaved; it must never
+        // autosave its half-built claim (task 0105).
+        context.autosaveEnabled = false
         // Only states with something to push: each of the (up to 8) push rounds of a
         // sync must not re-read every synced state (task 0098).
         let states = try context.fetch(Self.pendingStatesDescriptor(sorted: true))
