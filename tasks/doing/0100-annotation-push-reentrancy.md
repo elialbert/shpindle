@@ -1,7 +1,7 @@
 ---
 id: 0100
 title: Annotation push reentrancy + merged-note size (#107 P2s)
-owner: unclaimed
+owner: claude-opus (coordinator t1b)
 depends-on: 0098
 branch: task/0100-annotation-push-reentrancy
 ---
