@@ -218,7 +218,11 @@ final class ReaderSettingsStore {
     /// Leading (point) for the *unified* font size — the anchor / preview
     /// metric. `ReaderSettingsPanel`'s live-preview `Text` reads this
     /// unchanged (feature #70 keeps the public signature stable).
-    var lineSpacingPoints: CGFloat { typography.fontSize * (typography.lineSpacing - 1.0) }
+    var lineSpacingPoints: CGFloat { Self.spacingPoints(fontSize: typography.fontSize, lineSpacing: typography.lineSpacing) }
+    /// Extra leading in points for a size and line-spacing multiple.
+    static func spacingPoints(fontSize: CGFloat, lineSpacing: CGFloat) -> CGFloat {
+        fontSize * (lineSpacing - 1.0)
+    }
     /// CJK inter-character spacing for the *unified* font size — the anchor /
     /// preview metric, read unchanged by `ReaderSettingsPanel`.
     var cjkLetterSpacing: CGFloat { typography.cjkSpacing ? typography.fontSize * 0.05 : 0 }

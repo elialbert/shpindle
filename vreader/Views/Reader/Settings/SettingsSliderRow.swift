@@ -316,7 +316,6 @@ struct SettingsSliderRow: View {
         .foregroundStyle(Color(theme.subColor))
         // Zero-inset List rows can clip content at their rounded corners.
         .padding(.horizontal, Self.horizontalPadding)
-        .frame(minHeight: 30)
     }
 
     private func headerLabel(_ reset: Reset, wraps: Bool) -> some View {
@@ -337,7 +336,9 @@ struct SettingsSliderRow: View {
                     .fixedSize(horizontal: true, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The double-tap reset target: 44 pt minimum, set on the view that owns
+        // the gesture so the extra height is part of its hit region.
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture(count: 2, perform: resetValue)
     }

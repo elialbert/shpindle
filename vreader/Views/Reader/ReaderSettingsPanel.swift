@@ -719,13 +719,24 @@ struct ReaderSettingsPanel: View {
 
     // MARK: - Preview
 
+    /// The preview's leading: in-drag values win over the stored ones, so it
+    /// is live while the book waits out the debounce.
+    static func previewSpacingPoints(
+        store: ReaderSettingsStore, fontSizeDraft: DebouncedSliderValue, lineSpacingDraft: DebouncedSliderValue
+    ) -> CGFloat {
+        ReaderSettingsStore.spacingPoints(
+            fontSize: fontSizeDraft.draft ?? store.typography.fontSize,
+            lineSpacing: lineSpacingDraft.draft ?? store.typography.lineSpacing)
+    }
+
     @ViewBuilder
     private var previewSection: some View {
         Section {
             Text(previewText)
                 .font(previewFont)
                 .tracking(store.cjkLetterSpacing)
-                .lineSpacing(store.lineSpacingPoints)
+                .lineSpacing(Self.previewSpacingPoints(
+                    store: store, fontSizeDraft: fontSizeDraft, lineSpacingDraft: lineSpacingDraft))
                 .foregroundStyle(previewInk)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)

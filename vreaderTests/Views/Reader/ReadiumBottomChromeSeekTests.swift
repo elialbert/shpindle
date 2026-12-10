@@ -141,6 +141,78 @@ struct ReaderProgressSeekStateTests {
         #expect(state.previewProgress == nil)
     }
 
+    private static let spreadBook: [(href: String, page: String?)] = [
+        ("cover.xhtml", "center"), ("p1.xhtml", "left"), ("p2.xhtml", "right"),
+        ("p3.xhtml", "left"), ("p4.xhtml", "right"),
+    ]
+
+    @Test func spreadPartnerRelocationEndsHold() throws {
+        // Jump to the right page of a spread; Readium reports the left page.
+        let partner = ReadiumBottomChromeSeek.spreadPartner(
+            of: "p2.xhtml", in: Self.spreadBook, isFixedLayout: true, isTwoPageLayout: true, isRTL: false)
+        #expect(partner == "p1.xhtml")
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: partner.map { [$0] } ?? [])
+        state.didRelocate(href: "p1.xhtml")
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func pagesOutsideTheSpreadDoNotEndHold() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        let partner = ReadiumBottomChromeSeek.spreadPartner(
+            of: "p2.xhtml", in: Self.spreadBook, isFixedLayout: true, isTwoPageLayout: true, isRTL: false)
+        state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: partner.map { [$0] } ?? [])
+        state.didRelocate(href: "p3.xhtml")  // The next spread's left page.
+        #expect(state.previewProgress == 0.50)
+    }
+
+    private static func partner(
+        _ href: String, _ pages: [(href: String, page: String?)], fixed: Bool = true,
+        twoPage: Bool = true, rtl: Bool = false
+    ) -> String? {
+        ReadiumBottomChromeSeek.spreadPartner(
+            of: href, in: pages, isFixedLayout: fixed, isTwoPageLayout: twoPage, isRTL: rtl)
+    }
+
+    @Test func partnerResolution() {
+        #expect(Self.partner("p1.xhtml", Self.spreadBook) == "p2.xhtml")
+        #expect(Self.partner("p2.xhtml", Self.spreadBook) == "p1.xhtml")
+        #expect(Self.partner("p3.xhtml", Self.spreadBook) == "p4.xhtml")
+        #expect(Self.partner("cover.xhtml", Self.spreadBook) == nil)
+        #expect(Self.partner("p2.xhtml", Self.spreadBook, fixed: false) == nil)
+        #expect(Self.partner("zzz", Self.spreadBook) == nil)
+    }
+
+    @Test func singlePagePresentationHasNoPartner() {
+        #expect(Self.partner("p1.xhtml", Self.spreadBook, twoPage: false) == nil)
+        #expect(Self.partner("p2.xhtml", Self.spreadBook, twoPage: false) == nil)
+    }
+
+    @Test func rtlPairsTheOtherWay() {
+        let book: [(href: String, page: String?)] = [
+            ("r1", "right"), ("l2", "left"), ("r3", "right"), ("l4", "left"),
+        ]
+        #expect(Self.partner("l2", book, rtl: true) == "r1")
+        #expect(Self.partner("r1", book, rtl: true) == "l2")
+        // The next spread's right page must not be accepted.
+        #expect(Self.partner("l2", book, rtl: true) != "r3")
+        #expect(Self.partner("r3", book, rtl: true) == "l4")
+    }
+
+    @Test func missingHintsUseReadiumDefaults() {
+        // No hints at all: the first page is centered, the rest pair left/right.
+        let ltr: [(href: String, page: String?)] = [("a", nil), ("b", nil), ("c", nil), ("d", nil)]
+        #expect(Self.partner("a", ltr) == nil)
+        #expect(Self.partner("b", ltr) == "c")
+        #expect(Self.partner("d", ltr) == nil)
+        #expect(Self.partner("b", ltr, rtl: true) == "c")
+        #expect(Self.partner("c", ltr, rtl: true) == "b")
+    }
+
     @Test func unknownHrefEndsHoldAsBefore() throws {
         var state = ReaderProgressSeekState()
         let release = state.handle(.released(0.50))

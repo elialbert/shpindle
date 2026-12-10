@@ -64,4 +64,9 @@ struct ReaderMetricsReadoutTests {
             pages: "Chapter 8 of 54", time: nil)
         #expect(label == "Chapter 8 of 54")
     }
+
+    @Test func emptyLabelIsNotShown() {
+        #expect(!ReaderMetricsReadout.isShown(label: ""))
+        #expect(ReaderMetricsReadout.isShown(label: "72% left"))
+    }
 }
