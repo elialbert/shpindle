@@ -155,6 +155,41 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
+    /// Task 0114: one `scrubberDrag` sample per slow drag, EPUB then PDF. A
+    /// drag moves only the preview: it must ask for one jump, on release.
+    /// `hostBodies` (reader host body evaluations during the drag) is logged
+    /// for the before/after table; the unit tests gate it.
+    func testScrubberDrags() throws {
+        try start("scrubber-drags", position: "plain", extraArguments: ["--perf-seed-pdf"])
+        try open(fixtureTitle, as: "openCold")
+        try scrubberDrags()
+        closeReader()
+        let card = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@", "Performance PDF Fixture"
+        )).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 30))
+        card.tap()
+        XCTAssertTrue(app.otherElements[AccessibilityID.pdfReaderContainer].waitForExistence(timeout: 20))
+        try scrubberDrags()
+    }
+
+    /// Asserts after every drag ran, so a regression still logs a full set.
+    private func scrubberDrags() throws {
+        var jumps: [Double] = []
+        defer { XCTAssertEqual(jumps, Array(repeating: 1, count: repetitions), "jumps per drag") }
+        for run in 0..<repetitions {
+            showHUD()
+            let scrubber = app.descendants(matching: .any)["readingProgressScrubber"]
+            XCTAssertTrue(scrubber.waitForHittable(timeout: 10))
+            let sample = try measure("scrubberDrag") {
+                let start = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+                let end = scrubber.coordinate(withNormalizedOffset: CGVector(dx: run.isMultiple(of: 2) ? 0.7 : 0.1, dy: 0.5))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: 150, thenHoldForDuration: 0.1)
+            }
+            jumps.append(sample.phasesMs["jumps"] ?? -1)
+        }
+    }
+
     func testReopenAfterFontSizeRoundTrip() throws {
         try start("font-size-reopen", position: "plain")
         try open(fixtureTitle, as: "openCold")
@@ -363,7 +398,7 @@ final class ReadingPerformanceTests: XCTestCase {
 
     private func start(
         _ group: String, position: String, large: Bool = false, seed: String = "--seed-reader-render",
-        seedSavedPosition: Bool = false
+        seedSavedPosition: Bool = false, extraArguments: [String] = []
     ) throws {
         let directory = try XCTUnwrap(environment["VREADER_PERF_DIR"])
         let name = useLargeFixture ? "large-" + group : group
@@ -373,6 +408,7 @@ final class ReadingPerformanceTests: XCTestCase {
             "--uitesting", seed, "--render-position=\(position)", "--reader-default-layout=paged"
         ]
         if seedSavedPosition { app.launchArguments += ["--perf-seed-saved-position"] }
+        app.launchArguments += extraArguments
         app.launchEnvironment["VREADER_BRIDGE"] = environment["VREADER_BRIDGE"]
         app.launchEnvironment["VREADER_PERF_LOG"] = output.path
         if large {

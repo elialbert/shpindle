@@ -1,6 +1,7 @@
 // Purpose: Task 0108 — device-local persistence of the reading speed: one
 // value per book plus a global default that seeds books never read before.
 // UserDefaults, not SwiftData and not synced (preference sync comes later).
+// Task 0114: a book session blends into the global default once.
 //
 // @coordinates-with: ReadingSpeedEstimator.swift, ReadingSpeedTracker.swift
 
@@ -40,12 +41,32 @@ struct ReadingSpeedStore {
         load(bookKey(book)) ?? load(Self.globalKey)
     }
 
-    /// Saves the book's speed and folds it into the global default.
+    /// Task 0114: the global default as a reading session found it. Every
+    /// save in the session blends from this same base, so one session moves
+    /// the global by one `globalAlpha` step (toward the book's latest speed)
+    /// however many page turns it counts. Before, each turn blended again and
+    /// one long session pulled the global all the way to that book.
+    struct Session: Sendable {
+        fileprivate let globalAtStart: StoredReadingSpeed?
+    }
+
+    func beginSession() -> Session {
+        Session(globalAtStart: load(Self.globalKey))
+    }
+
+    /// Saves the book's speed and folds it into the global default, as a
+    /// session of its own.
     func save(_ value: StoredReadingSpeed, forBook book: String) {
+        save(value, forBook: book, session: beginSession())
+    }
+
+    /// Saves the book's speed and sets the global default to the session's
+    /// starting value blended once with it.
+    func save(_ value: StoredReadingSpeed, forBook book: String, session: Session) {
         guard value.charsPerMinute.isFinite,
               ReadingSpeedEstimator.speedRange.contains(value.charsPerMinute) else { return }
         write(value, key: bookKey(book))
-        if let global = load(Self.globalKey) {
+        if let global = session.globalAtStart {
             let blended = global.charsPerMinute * (1 - Self.globalAlpha)
                 + value.charsPerMinute * Self.globalAlpha
             write(StoredReadingSpeed(

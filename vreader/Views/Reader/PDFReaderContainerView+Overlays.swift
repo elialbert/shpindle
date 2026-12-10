@@ -75,41 +75,76 @@ extension PDFReaderContainerView {
         // cannot resolve them. EPUB/PDF mount the chrome with no wrapping
         // identifier. The
         // former `pdfBottomOverlay` identifier had no test consumer.
-        ReaderBottomChrome(
+        PDFBottomChromeOverlay(
             theme: settingsStore?.theme ?? .default,
-            progress: $readingProgress,
+            readingProgress: readingProgress,
+            currentPageIndex: viewModel.currentPageIndex,
+            totalPages: viewModel.totalPages,
+            preview: scrubPreview,
             onSeek: { seekValue in
+                // Task 0114: one jump, on release; the drag itself only
+                // moved the preview.
                 let targetPage = PDFProgressHelper.pageForSeekValue(
                     seekValue: seekValue, totalPages: viewModel.totalPages
                 )
-                restoredPage = targetPage
+                restoredPage = PDFPageRequest(page: targetPage)
+                readingProgress = PDFProgressHelper.progressForPage(
+                    currentPageIndex: targetPage, totalPages: viewModel.totalPages)
                 viewModel.pageDidChange(to: targetPage)
             },
-            discreteSteps: PDFProgressHelper.discreteSteps(totalPages: viewModel.totalPages),
-            leadingLabel: PDFProgressHelper.pageLabel(
-                currentPageIndex: viewModel.currentPageIndex,
-                totalPages: viewModel.totalPages
-            ),
+            bookFingerprintKey: viewModel.bookFingerprintKey
+        )
+    }
+}
+
+/// The PDF bottom chrome. It reads the drag preview itself, so a drag tick
+/// re-renders only this view: the page label and thumb follow the finger and
+/// the PDF jumps once, on release (task 0114).
+struct PDFBottomChromeOverlay: View {
+    let theme: ReaderThemeV2
+    let readingProgress: Double
+    let currentPageIndex: Int
+    let totalPages: Int
+    let preview: ReaderScrubPreviewModel
+    let onSeek: (Double) -> Void
+    let bookFingerprintKey: String
+
+    var body: some View {
+        let totalPages = totalPages
+        let page = preview.progress.map {
+            PDFProgressHelper.pageForSeekValue(seekValue: $0, totalPages: totalPages)
+        } ?? currentPageIndex
+        let preview = preview
+        ReaderBottomChrome(
+            theme: theme,
+            progress: .constant(readingProgress),
+            onSeek: onSeek,
+            discreteSteps: PDFProgressHelper.discreteSteps(totalPages: totalPages),
+            leadingLabel: PDFProgressHelper.pageLabel(currentPageIndex: page, totalPages: totalPages),
             // Feature #101: the trailing slot is the pages readout — the
             // design's "N pages left in book" label.
-            trailingLabel: pdfPagesLeftReadout,
-            bookFingerprintKey: viewModel.bookFingerprintKey,
+            trailingLabel: Self.pagesLeftReadout(currentPageIndex: page, totalPages: totalPages),
+            seekPreview: ReaderScrubPreview(
+                progress: preview.progress,
+                label: { fraction in
+                    PDFProgressHelper.pageLabel(
+                        currentPageIndex: PDFProgressHelper.pageForSeekValue(
+                            seekValue: fraction, totalPages: totalPages),
+                        totalPages: totalPages)
+                },
+                onDrag: { preview.progress = $0 }
+            ),
+            bookFingerprintKey: bookFingerprintKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
-            goToPageEnabled: viewModel.totalPages > 0,
-            scrubberValueLabel: { fraction in
-                PDFProgressHelper.pageLabel(
-                    currentPageIndex: PDFProgressHelper.pageForSeekValue(
-                        seekValue: fraction, totalPages: viewModel.totalPages),
-                    totalPages: viewModel.totalPages)
-            }
+            goToPageEnabled: totalPages > 0
         )
     }
 
     /// Feature #101: "N pages left in book" — the design's canonical pages
     /// readout. The string form stays uniform for every count (Gate-4 r1
     /// Medium: no "Last page" substitution); only singular grammar varies.
-    private var pdfPagesLeftReadout: String {
-        let left = max(0, viewModel.totalPages - viewModel.currentPageIndex - 1)
+    static func pagesLeftReadout(currentPageIndex: Int, totalPages: Int) -> String {
+        let left = max(0, totalPages - currentPageIndex - 1)
         return left == 1 ? "1 page left in book" : "\(left) pages left in book"
     }
 }

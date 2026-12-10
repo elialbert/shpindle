@@ -180,6 +180,9 @@ struct VReaderApp: App {
                         if let path = ProcessInfo.processInfo.environment["VREADER_PERF_FIXTURE"] {
                             await TestSeeder.seedPerformanceFixture(path: path, persistence: persistence)
                         }
+                        if ProcessInfo.processInfo.arguments.contains(TestSeeder.performancePDFArgument) {
+                            await TestSeeder.seedPerformancePDF(persistence: persistence)
+                        }
                     } else if seedConfig.seedTwoBooks {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {

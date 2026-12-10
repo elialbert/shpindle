@@ -47,8 +47,12 @@ struct PDFReaderContainerView: View {
     @State var password: String = ""
     @State var submittedPassword: String?
     @State var passwordAttemptId: Int = 0
-    @State var restoredPage: Int?
+    /// The page to show; a new request (even for the same page) navigates.
+    @State var restoredPage: PDFPageRequest?
     @State var readingProgress: Double = 0
+    /// Task 0114: the scrubber's drag preview. Read only by the chrome, so a
+    /// drag tick does not re-render this view or the PDF bridge.
+    @State var scrubPreview = ReaderScrubPreviewModel()
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// Mirrors ReaderContainerView's chrome toggle so the bottom overlay hides with the nav bar.
@@ -85,6 +89,9 @@ struct PDFReaderContainerView: View {
     @State private var pageTurnHaptic = PageTurnHaptic()
 
     var body: some View {
+        #if DEBUG
+        let _ = ReaderScrubDragTrace.hostBodyEvaluated()
+        #endif
         ZStack {
             // Bug #214 / GH #834: scope `pdfReaderContainer` to the PDF
             // content bridge ONLY. A container `.accessibilityIdentifier`
@@ -230,7 +237,7 @@ struct PDFReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
             guard let locator = notification.object as? Locator,
                   let page = locator.page else { return }
-            restoredPage = page
+            restoredPage = PDFPageRequest(page: page)
             viewModel.pageDidChange(to: page)
             // Show search highlight at the match location (bug #43)
             if let textQuote = locator.textQuote,
@@ -245,7 +252,7 @@ struct PDFReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
             guard viewModel.isDocumentLoaded, let fraction = note.object as? Double else { return }
             let page = PDFProgressHelper.pageForSeekValue(seekValue: fraction, totalPages: viewModel.totalPages)
-            restoredPage = page
+            restoredPage = PDFPageRequest(page: page)
             viewModel.pageDidChange(to: page)
         }
         .onChange(of: viewModel.currentPageIndex) { _, newPage in
@@ -347,7 +354,7 @@ struct PDFReaderContainerView: View {
     private func revealOpenedPDF(page: Int?, records: [HighlightRecord]) {
         pageNavigator.totalPages = viewModel.totalPages
         if let page {
-            restoredPage = page
+            restoredPage = PDFPageRequest(page: page)
             pageNavigator.syncCurrentPage(page)
         }
         guard let shown = savedHighlightRecords else {
@@ -366,7 +373,7 @@ struct PDFReaderContainerView: View {
     private func turnPage(_ move: (BasePageNavigator) -> Void) {
         pageTurnHaptic.turn(pageNavigator, enabled: settingsStore?.hapticOnPageTurn == true, move)
         let page = pageNavigator.currentPage
-        restoredPage = page
+        restoredPage = PDFPageRequest(page: page)
         viewModel.pageDidChange(to: page)
     }
 }

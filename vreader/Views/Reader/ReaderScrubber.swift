@@ -16,11 +16,66 @@ struct ReaderScrubPreview {
     let label: (Double) -> String
     let onDrag: (Double?) -> Void
 
-    /// The host re-renders on every published value, so publish only when the
-    /// percent readout changes; the scrubber tracks the finger locally.
-    static func shouldPublish(_ new: Double, previous: Double?) -> Bool {
+    /// The chrome re-renders on every published value, so publish only when
+    /// the readout changes; the scrubber tracks the finger locally. A
+    /// stepped scrubber (PDF pages) publishes each new step: its readout is
+    /// the page, which can change within one percent.
+    static func shouldPublish(_ new: Double, previous: Double?, stepped: Bool = false) -> Bool {
         guard let previous else { return true }
+        if stepped { return new != previous }
         return (new * 100).rounded() != (previous * 100).rounded()
+    }
+}
+
+/// Task 0114: the drag preview, held outside the reader host's own state.
+/// Only the chrome view that reads `progress` re-renders on a drag tick.
+@MainActor @Observable
+final class ReaderScrubPreviewModel {
+    var progress: Double?
+}
+
+/// Task 0114: one perf-log sample (`scrubberDrag`) per scrubber drag, from the
+/// first tick to release. It records the drag ticks, the jumps the scrubber
+/// asked for (`onSeek` calls) and, in DEBUG builds, how many times a reader
+/// host's body was evaluated meanwhile. Counts, not milliseconds, despite
+/// living in `phasesMs`.
+@MainActor
+enum ReaderScrubDragTrace {
+    private static var trace: ReaderPerformance?
+    private static var ticks = 0
+    private static var jumps = 0
+    private static var hostBodies = 0
+
+    static func tick() {
+        if trace == nil {
+            trace = ReaderPerformance(.scrubberDrag)
+            ticks = 0
+            jumps = 0
+            hostBodies = 0
+        }
+        ticks += 1
+    }
+
+    static func seekRequested() {
+        if trace != nil { jumps += 1 }
+    }
+
+    #if DEBUG
+    /// Called from reader host bodies (`let _ = …`).
+    static func hostBodyEvaluated() {
+        if trace != nil { hostBodies += 1 }
+    }
+    #endif
+
+    static func end() {
+        guard let trace else { return }
+        self.trace = nil
+        var counts = ["ticks": Double(ticks), "jumps": Double(jumps)]
+        #if DEBUG
+        counts["hostBodies"] = Double(hostBodies)
+        #endif
+        trace.record(counts)
+        trace.finish()
     }
 }
 
@@ -69,22 +124,28 @@ struct ReaderScrubber: View {
                     }
                     .onChanged { value in
                         guard width > 0 else { return }
+                        ReaderScrubDragTrace.tick()
                         let resolved = seekValue(at: value.location.x, width: width)
                         if let seekPreview {
                             localDrag = resolved
-                            if ReaderScrubPreview.shouldPublish(resolved, previous: lastPublished) {
+                            if ReaderScrubPreview.shouldPublish(
+                                resolved, previous: lastPublished, stepped: discreteSteps != nil
+                            ) {
                                 lastPublished = resolved
                                 seekPreview.onDrag(resolved)
                             }
                         } else {
                             progress = resolved
+                            ReaderScrubDragTrace.seekRequested()
                             onSeek(resolved)
                         }
                     }
                     .onEnded { value in
+                        defer { ReaderScrubDragTrace.end() }
                         guard seekPreview != nil, width > 0 else { return }
                         localDrag = nil
                         lastPublished = nil
+                        ReaderScrubDragTrace.seekRequested()
                         onSeek(seekValue(at: value.location.x, width: width))
                     }
             )
@@ -93,6 +154,7 @@ struct ReaderScrubber: View {
         .onChange(of: isDragging) { _, dragging in
             // Gesture state also resets when the drag is interrupted.
             if !dragging {
+                ReaderScrubDragTrace.end()
                 localDrag = nil
                 lastPublished = nil
                 seekPreview?.onDrag(nil)

@@ -26,11 +26,11 @@ struct ReadiumLinkHistoryTests {
 
     @Test func evictsOnlyOldestEntries() {
         let old = locator("old.xhtml", progression: 0)
-        let recent = locator("recent.xhtml", progression: 0.5)
         var history = ReadiumLinkHistory()
         history.recordJump(from: old)
-        for _ in 0..<50 { history.recordJump(from: recent) }
-        for _ in 0..<50 { #expect(history.pop(.back) == recent) }
+        let recent = (0..<50).map { locator("recent.xhtml", progression: Double($0) / 100) }
+        recent.forEach { history.recordJump(from: $0) }
+        for expected in recent.reversed() { #expect(history.pop(.back) == expected) }
         #expect(history.pop(.back) == nil)
     }
 
@@ -219,7 +219,7 @@ struct ReadiumLinkHistoryTests {
         } resolve: {
             reader.current = turned  // A page turn lands while the link resolves.
             return target
-        } jump: { target, origin in
+        } jump: { target, origin, _ in
             reader.jumped = (target, origin)
             return true
         }
@@ -236,7 +236,7 @@ struct ReadiumLinkHistoryTests {
             reader.current
         } resolve: {
             target
-        } jump: { target, origin in
+        } jump: { target, origin, _ in
             reader.jumped = (target, origin)
             return true
         }
@@ -251,7 +251,7 @@ struct ReadiumLinkHistoryTests {
             locator("a.xhtml", progression: 0.1)
         } resolve: {
             nil
-        } jump: { _, _ in
+        } jump: { _, _, _ in
             Issue.record("must not jump")
             return true
         }
@@ -299,6 +299,107 @@ struct ReadiumLinkHistoryTests {
         #expect(log.order == [1, 2, 3, 4])
         #expect(!router.isNavigating)
     }
+
+    // MARK: - Task 0114
+
+    @Test func repeatedOriginRecordsOneBackEntry() {
+        let page = locator("a.xhtml", progression: 0.3)
+        let samePlace = ReadiumShared.Locator(
+            href: AnyURL(string: "a.xhtml")!, mediaType: .xhtml, title: "Chapter A",
+            locations: .init(progression: 0.3))
+        var history = ReadiumLinkHistory()
+        history.recordJump(from: page)
+        history.recordJump(from: samePlace)  // Two links tapped on one page.
+        #expect(history.pop(.back) == page)
+        #expect(history.pop(.back) == nil)
+    }
+
+    /// Taps A, B, C on one page while A is in flight: A has already started,
+    /// B is superseded by C, and Back from C returns to the page once.
+    @Test func overlappingLinkJumpsLastTapWins() async {
+        let router = ReadiumLinkHistoryRouter()
+        let page = locator("page.xhtml", progression: 0.2)
+        let gate = Gate()
+        let log = FakeReader(current: page)
+        let tapA = router.linkTapped()
+        router.linkResolved(tapA)
+        let first = Task {
+            await router.jump(from: page, to: locator("a.xhtml", progression: 0), source: .link, tap: tapA) {
+                await gate.wait()
+                log.order.append(1)
+                return true
+            }
+        }
+        while !router.isNavigating { await Task.yield() }
+        var later: [Task<Bool, Never>] = []
+        for index in 2...3 {
+            let tap = router.linkTapped()
+            router.linkResolved(tap)
+            later.append(Task {
+                await router.jump(
+                    from: page, to: locator("n\(index).xhtml", progression: 0), source: .link, tap: tap
+                ) {
+                    log.order.append(index)
+                    return true
+                }
+            })
+            for _ in 0..<5 { await Task.yield() }
+        }
+        gate.open()
+        #expect(await first.value)
+        #expect(await later[0].value == false)
+        #expect(await later[1].value)
+        #expect(log.order == [1, 3])
+        #expect(await backTargets(router, from: locator("n3.xhtml", progression: 0), count: 2) == [page])
+        #expect(!router.canGoBack)
+    }
+
+    /// A later tap whose link never resolves does not cancel an earlier one.
+    @Test func unresolvedLaterTapDoesNotSupersede() async {
+        let router = ReadiumLinkHistoryRouter()
+        let page = locator("page.xhtml", progression: 0.2)
+        let resolved = router.linkTapped()
+        _ = router.linkTapped()  // Never resolves.
+        router.linkResolved(resolved)
+        #expect(await router.jump(
+            from: page, to: locator("a.xhtml", progression: 0), source: .link, tap: resolved) { true })
+        #expect(router.canGoBack)
+    }
+
+    /// End to end through `ReadiumLinkFollow`: taps land while the first jump
+    /// is in flight and the router queue holds the rest; only the last runs.
+    @Test func followedLinksDuringAJumpLastTapWins() async {
+        let router = ReadiumLinkHistoryRouter()
+        let page = locator("page.xhtml", progression: 0.2)
+        let reader = FakeReader(current: page)
+        let gate = Gate()
+        func follow(_ name: String, holds: Bool) -> Task<Bool, Never> {
+            ReadiumLinkFollow.start(history: router) {
+                reader.current
+            } resolve: {
+                locator(name, progression: 0)
+            } jump: { target, origin, tap in
+                await router.jump(from: origin, to: target, source: .link, tap: tap) {
+                    if holds { await gate.wait() }
+                    reader.current = target
+                    reader.landed.append(name)
+                    return true
+                }
+            }
+        }
+        let first = follow("a.xhtml", holds: true)
+        while !router.isNavigating { await Task.yield() }
+        let second = follow("b.xhtml", holds: false)
+        let third = follow("c.xhtml", holds: false)
+        for _ in 0..<10 { await Task.yield() }
+        gate.open()
+        #expect(await first.value)
+        #expect(await second.value == false)
+        #expect(await third.value)
+        #expect(reader.landed == ["a.xhtml", "c.xhtml"])
+        // Both taps were on `page`: one Back entry, no no-op step.
+        #expect(await backTargets(router, from: locator("c.xhtml", progression: 0), count: 2) == [page])
+    }
 }
 
 @MainActor
@@ -307,6 +408,7 @@ private final class FakeReader {
     var jumped: (target: ReadiumShared.Locator, origin: ReadiumShared.Locator?)?
     var order: [Int] = []
     var late: Task<Bool, Never>?
+    var landed: [String] = []
     init(current: ReadiumShared.Locator?) { self.current = current }
 }
 
