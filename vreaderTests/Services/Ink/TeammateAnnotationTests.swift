@@ -109,15 +109,6 @@ struct TeammateAnnotationTests {
         #expect(labels == ["authorLabel", "colorSlot", "initial", "note", "quote"])
     }
 
-    @MainActor @Test func ownTapRecencyWindow() {
-        OwnHighlightTapRecency.reset()
-        #expect(!OwnHighlightTapRecency.tappedRecently())
-        OwnHighlightTapRecency.noteTap()
-        #expect(OwnHighlightTapRecency.tappedRecently())
-        OwnHighlightTapRecency.reset()
-        #expect(!OwnHighlightTapRecency.tappedRecently())
-    }
-
     // MARK: cache
 
     @Test func cacheRoundTripsAndRejectsGarbage() throws {
@@ -208,6 +199,91 @@ struct TeammateAnnotationPollingTests {
         #expect(try context.fetchCount(FetchDescriptor<AnnotationNote>()) == 0)
         #expect(try context.fetchCount(FetchDescriptor<Bookmark>()) == 0)
     }
+
+    /// The gate: teammates' annotations never reach the sync rows or the push queue.
+    /// A pending own change sits in the queue while teammates are polled and rendered.
+    @Test func pollAndRenderLeaveSyncStateAndPushQueueUntouched() async throws {
+        let container = try ModelContainer(
+            for: Schema(SchemaV15.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let own = ShpindexAnnotationState(
+            annotationId: UUID(), kind: "highlight", bookFingerprintKey: "k", fileSha256: nil)
+        own.dirtyFields = "*"
+        context.insert(own)
+        try context.save()
+
+        let calls = AnnotationCalls()
+        let model = model(calls, members: [Self.sara])
+        await model.pollOnce()
+        let displays = model.snapshot.visibleAnnotations
+        #expect(!displays.isEmpty)
+        // Render through both renderers.
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: FakeDecorableNavigator(), spineHrefs: ["c5.xhtml"])
+        adapter.setTeammateAnnotations(displays)
+        PDFTeammateAnnotationRenderer().setDisplays(displays)
+
+        let verify = ModelContext(container)
+        let states = try verify.fetch(FetchDescriptor<ShpindexAnnotationState>())
+        #expect(states.count == 1 && states.first?.annotationId == own.annotationId)
+        #expect(states.first?.dirtyFields == "*" && states.first?.pendingDelete == false)
+        #expect(try verify.fetchCount(PersistenceActor.pendingStatesDescriptor()) == 1)
+        #expect(try verify.fetchCount(FetchDescriptor<ShpindexAnnotationBackfill>()) == 0)
+    }
+
+    @Test func confirmedSoloClearsTheCache() async {
+        let cleared = ClearCounter()
+        let model = ShpindexTeamPresenceModel(source: .init(
+            members: { [] }, positions: { [] }, annotations: { [] },
+            clearCache: { cleared.hit() }))
+        await model.pollOnce()
+        #expect(cleared.count == 1)
+    }
+
+    @Test func cacheIsWrittenOnlyWhenSomethingChanged() async {
+        let calls = AnnotationCalls()
+        let model = model(calls, members: [Self.sara])
+        await model.pollOnce()
+        await model.pollOnce()
+        await model.pollOnce()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await calls.saved.count == 1)
+    }
+
+    @Test func seededFromCacheDoesNotRewriteTheSameCopy() async {
+        let calls = AnnotationCalls()
+        let cached = TeamAnnotationCache.Entry(members: [Self.sara], annotations: [TeammateAnnotationTests.annotation()])
+        let model = model(calls, members: [Self.sara], cached: cached)
+        await model.pollOnce()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await calls.saved.isEmpty)
+    }
+
+    @Test func totalIsCappedAcrossKindsAndPagesAndPagingStops() async throws {
+        let requests = PageRequests()
+        let hl = (0..<300).map { TeammateAnnotationTests.annotation("h\($0)") }
+        let nt = (0..<300).map { TeammateAnnotationTests.annotation("n\($0)") }
+        let all = try await ShpindexTeamWire.collectAnnotations { kind, token in
+            await requests.record(kind, token)
+            return (kind == "highlight" ? hl : nt, "more")
+        }
+        #expect(all.count == ShpindexTeamWire.maxAnnotations)
+        // 300 + 300 reaches the cap on the second page of the first kind: no third page, no notes.
+        #expect(await requests.log.count == 2)
+        #expect(await requests.log.allSatisfy { $0.0 == "highlight" })
+    }
+}
+
+actor PageRequests {
+    var log: [(String, String?)] = []
+    func record(_ kind: String, _ token: String?) { log.append((kind, token)) }
+}
+
+final class ClearCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func hit() { lock.lock(); value += 1; lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return value }
 }
 
 enum TeamAnnotationTestSupport {

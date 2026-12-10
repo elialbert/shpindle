@@ -100,24 +100,18 @@ final class TeamPresenceController {
                 return list
             },
             annotations: {
-                var all: [TeammateAnnotation] = []
-                for kind in ["highlight", "note"] {
-                    var token: String?
-                    for _ in 0..<ShpindexTeamWire.maxAnnotationPages {
-                        let path = "/v1/books/\(encodedId)/team/annotations"
-                        var query = [URLQueryItem(name: "kind", value: kind), URLQueryItem(name: "limit", value: "100")]
-                        if let token { query.append(URLQueryItem(name: "page_token", value: token)) }
-                        guard let page = ShpindexTeamWire.annotations(from: try await get(path, query: query), fingerprintIsPDF: isPDF) else {
-                            throw ShpindexSyncError.decodingError("team annotations")
-                        }
-                        all += page.items
-                        guard let next = page.next else { break }
-                        token = next
+                try await ShpindexTeamWire.collectAnnotations { kind, token in
+                    let path = "/v1/books/\(encodedId)/team/annotations"
+                    var query = [URLQueryItem(name: "kind", value: kind), URLQueryItem(name: "limit", value: "100")]
+                    if let token { query.append(URLQueryItem(name: "page_token", value: token)) }
+                    guard let page = ShpindexTeamWire.annotations(from: try await get(path, query: query), fingerprintIsPDF: isPDF) else {
+                        throw ShpindexSyncError.decodingError("team annotations")
                     }
+                    return page
                 }
-                return all.sorted { ($0.totalProgression ?? 2, $0.id) < ($1.totalProgression ?? 2, $1.id) }
             },
             loadCache: { cache.load(bookId: bookId) },
-            saveCache: { cache.save($0, bookId: bookId) })
+            saveCache: { cache.save($0, bookId: bookId) },
+            clearCache: { cache.clear(bookId: bookId) })
     }
 }

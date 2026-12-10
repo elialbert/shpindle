@@ -160,12 +160,18 @@ struct PDFReaderContainerView: View {
             theme: settingsStore?.theme ?? .default
         )
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: viewModel.bookFingerprint))
-        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [teammateRenderer] in
+        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [teammateRenderer, highlightRenderer] in
+            teammateRenderer.ownAnnotations = { highlightRenderer.annotationMap.values.flatMap { $0 } }
             teammateRenderer.setDisplays($0)
         })
         // The document loads after the first poll can land; redraw against it.
         .onChange(of: viewModel.isDocumentLoaded) { _, loaded in
-            if loaded { teammateRenderer.refresh() }
+            if loaded {
+                teammateRenderer.ownAnnotations = { [highlightRenderer] in
+                    highlightRenderer.annotationMap.values.flatMap { $0 }
+                }
+                teammateRenderer.refresh()
+            }
         }
         .task {
             viewModel.beginLoading()

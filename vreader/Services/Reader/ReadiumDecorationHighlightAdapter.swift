@@ -73,6 +73,8 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// Task 0099: teammates' read-only annotations, painted in their own group.
     var teammateItems: [TeammateAnnotationDisplay] = []
     var teammateApplied = false
+    /// The teammate decorations last submitted; an unchanged set is not resubmitted.
+    var teammateSubmitted: [Decoration] = []
 
     init() {}
 
@@ -104,7 +106,6 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             // highlight lookup runs, so any concurrent `didTapAt` cannot turn
             // the page or toggle chrome before the card mounts.
             ReaderTapZoneRouter.armDismissGrace()
-            OwnHighlightTapRecency.noteTap()
             NotificationCenter.default.post(
                 name: .readerHighlightTapped, object: tapEvent
             )
@@ -141,6 +142,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     func detach() {
         navigator = nil
         teammateApplied = false
+        teammateSubmitted = []
         decoratedHrefs.removeAll()
     }
 
@@ -196,6 +198,16 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         decoratedHrefs = Set(decorations.map { InkAnchorBuilder.normalizeHref($0.locator.href.string) })
         guard clearingEmptyGroup || !decorations.isEmpty else { return }
         navigator.apply(decorations: decorations, in: Self.group)
+        // Which teammate annotations are tappable depends on the own set.
+        applyTeammateDecorations()
+    }
+
+    /// Resolved href and quote of each own highlight, for teammate overlap checks.
+    var ownSpans: [(href: String, quote: String)] {
+        records.values.compactMap { record in
+            guard let stored = Self.spineHref(for: record) else { return nil }
+            return (Self.resolveHref(stored, against: spineHrefs) ?? stored, record.selectedText)
+        }
     }
 
     // MARK: - Pure mapping (unit-testable without a navigator)

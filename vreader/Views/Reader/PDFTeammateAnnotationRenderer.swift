@@ -16,6 +16,13 @@ final class PDFTeammateAnnotationRenderer {
     private(set) var annotationMap: [String: [PDFAnnotation]] = [:]
     private var displays: [TeammateAnnotationDisplay] = []
     weak var pdfView: PDFView?
+    /// The user's own highlight annotations. After every redraw they are re-added so
+    /// they keep drawing on top of the teammate ones (PDFKit paints in add order).
+    var ownAnnotations: () -> [PDFAnnotation] = { [] }
+
+    /// Located line rects per annotation id, so a redraw never searches again.
+    private struct Located { let quote: String; let page: Int; let document: ObjectIdentifier; let rects: [CGRect] }
+    private var located: [String: Located] = [:]
 
     /// Hit-test slop in page points, so a thin line is still tappable.
     static let tapSlop: CGFloat = 4
@@ -30,12 +37,31 @@ final class PDFTeammateAnnotationRenderer {
     /// Redraws against the document that is loaded now (call again once it loads).
     func refresh() {
         clear()
-        guard let document = pdfView?.document, !displays.isEmpty else { return }
+        guard let document = pdfView?.document, !displays.isEmpty else { located = [:]; return }
+        let documentId = ObjectIdentifier(document)
+        let liveIds = Set(displays.map(\.id))
+        located = located.filter { liveIds.contains($0.key) && $0.value.document == documentId }
+        var pageText: [Int: NSString] = [:]
         for item in displays {
             guard let pageIndex = item.annotation.page, pageIndex >= 0, pageIndex < document.pageCount,
                   let page = document.page(at: pageIndex) else { continue }
-            let drawn = draw(item, on: page, in: document)
+            let quote = item.annotation.quote
+            if located[item.id]?.quote != quote || located[item.id]?.page != pageIndex {
+                if pageText[pageIndex] == nil { pageText[pageIndex] = (page.string ?? "") as NSString }
+                let rects = lineRects(for: quote, on: page, text: pageText[pageIndex] ?? "")
+                located[item.id] = Located(quote: quote, page: pageIndex, document: documentId, rects: rects)
+            }
+            let drawn = draw(item, rects: located[item.id]?.rects ?? [], on: page)
             if !drawn.isEmpty { annotationMap[item.id] = drawn }
+        }
+        raiseOwnAnnotations()
+    }
+
+    private func raiseOwnAnnotations() {
+        for annotation in ownAnnotations() {
+            guard let page = annotation.page else { continue }
+            page.removeAnnotation(annotation)
+            page.addAnnotation(annotation)
         }
     }
 
@@ -46,7 +72,7 @@ final class PDFTeammateAnnotationRenderer {
         annotationMap = [:]
     }
 
-    /// The teammate annotation under a page point, nearest first, if any.
+    /// The teammate annotation under a page point, if any (the first match in no set order).
     func annotationId(atPagePoint point: CGPoint, onPage page: PDFPage) -> (id: String, rect: CGRect)? {
         for (id, annotations) in annotationMap {
             for annotation in annotations where annotation.page === page && annotation.type != "FreeText" {
@@ -60,8 +86,7 @@ final class PDFTeammateAnnotationRenderer {
 
     // MARK: Drawing
 
-    private func draw(_ item: TeammateAnnotationDisplay, on page: PDFPage, in document: PDFDocument) -> [PDFAnnotation] {
-        let rects = lineRects(for: item.annotation.quote, on: page, in: document)
+    private func draw(_ item: TeammateAnnotationDisplay, rects: [CGRect], on page: PDFPage) -> [PDFAnnotation] {
         guard !rects.isEmpty else { return [] }
         let base = UIColor(hex: TeammateColor.hex(forSlot: item.member.colorSlot))
         var drawn: [PDFAnnotation] = []
@@ -88,12 +113,13 @@ final class PDFTeammateAnnotationRenderer {
         return drawn
     }
 
-    /// Per-line rects of the quote on `page`. Long quotes search on a leading slice.
-    private func lineRects(for quote: String, on page: PDFPage, in document: PDFDocument) -> [CGRect] {
+    /// Per-line rects of the quote on `page`, searching only that page's text. Long
+    /// quotes search on a leading slice.
+    private func lineRects(for quote: String, on page: PDFPage, text: NSString) -> [CGRect] {
         let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
         guard !needle.isEmpty else { return [] }
-        let matches = document.findString(needle, withOptions: [.caseInsensitive])
-        guard let match = matches.first(where: { $0.pages.contains(where: { $0 === page }) }) else { return [] }
+        let range = text.range(of: needle, options: [.caseInsensitive])
+        guard range.location != NSNotFound, let match = page.selection(for: range) else { return [] }
         return match.selectionsByLine().compactMap { line -> CGRect? in
             guard line.pages.contains(where: { $0 === page }) else { return nil }
             let rect = line.bounds(for: page)

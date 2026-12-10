@@ -22,6 +22,8 @@ final class ShpindexTeamPresenceModel {
         /// Last known members and annotations, shown until the first poll lands.
         var loadCache: (@Sendable () -> TeamAnnotationCache.Entry?)?
         var saveCache: (@Sendable (TeamAnnotationCache.Entry) -> Void)?
+        /// Drops the cached copy once the user is confirmed to have no teammates.
+        var clearCache: (@Sendable () -> Void)?
     }
 
     typealias Delay = @Sendable (Duration) async throws -> Void
@@ -95,6 +97,7 @@ final class ShpindexTeamPresenceModel {
             }
             guard !members.isEmpty else {
                 snapshot = .empty
+                source.clearCache?()
                 return
             }
             let positions = try await source.positions()
@@ -102,8 +105,11 @@ final class ShpindexTeamPresenceModel {
             // A failed annotations fetch keeps the last known copy (no error UI).
             var annotations = snapshot.annotations
             if let fetch = source.annotations, let fresh = try? await fetch() {
+                // Encoding and writing up to 4 MB is main-actor work: only when it changed.
+                if fresh != snapshot.annotations || members != snapshot.members {
+                    source.saveCache?(.init(members: members, annotations: fresh))
+                }
                 annotations = fresh
-                source.saveCache?(.init(members: members, annotations: fresh))
             }
             guard !Task.isCancelled else { return }
             snapshot = TeamPresenceSnapshot(members: members, positions: positions, annotations: annotations)

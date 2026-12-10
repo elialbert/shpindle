@@ -48,6 +48,19 @@ struct PDFTeammateAnnotationRendererTests {
         #expect(renderer.annotationId(atPagePoint: CGPoint(x: -500, y: -500), onPage: page) == nil)
     }
 
+    @Test func usersOwnAnnotationsStayOnTopOfTeammates() throws {
+        let (view, renderer) = try fixture()
+        let page = try #require(view.document?.page(at: 0))
+        let own = PDFAnnotation(bounds: CGRect(x: 10, y: 10, width: 50, height: 10), forType: .highlight, withProperties: nil)
+        page.addAnnotation(own)
+        renderer.ownAnnotations = { [own] }
+        renderer.setDisplays([Self.item(page: 0, quote: "quick brown fox")])
+        #expect(renderer.annotationMap["p1"]?.isEmpty == false)
+        #expect(page.annotations.last === own)
+        renderer.setDisplays([])
+        #expect(page.annotations.contains { $0 === own })
+    }
+
     @Test func missingQuoteOrWrongPageDrawsNothing() throws {
         let (view, renderer) = try fixture()
         renderer.setDisplays([Self.item(page: 0, quote: "text that is nowhere"), Self.item(page: 99, quote: "quick brown fox")])

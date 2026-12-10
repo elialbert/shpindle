@@ -1,6 +1,6 @@
-// Purpose: Tap plumbing for teammate annotations (task 0099): the event, its
-// notification, and a "the user's own highlight was just tapped" clock so an
-// overlapped tap opens the user's own menu and not the teammate card.
+// Purpose: Tap plumbing for teammate annotations (task 0099): the event and its
+// notification. Own-vs-teammate arbitration happens in the decoration styles
+// (see ReadiumDecorationHighlightAdapter+Teammates.swift), not here.
 
 import Foundation
 import CoreGraphics
@@ -13,21 +13,6 @@ extension Notification.Name {
 struct TeammateAnnotationTapEvent: Sendable, Equatable {
     let annotationId: String
     let sourceRect: CGRect
-}
-
-@MainActor
-enum OwnHighlightTapRecency {
-    private static var lastTap: Date?
-    static let window: TimeInterval = 0.6
-
-    static func noteTap(now: Date = Date()) { lastTap = now }
-
-    static func tappedRecently(now: Date = Date()) -> Bool {
-        guard let lastTap else { return false }
-        return now.timeIntervalSince(lastTap) < window
-    }
-
-    static func reset() { lastTap = nil }
 }
 
 import SwiftUI

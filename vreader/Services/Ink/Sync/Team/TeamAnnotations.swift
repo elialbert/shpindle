@@ -62,6 +62,7 @@ enum TeammateAnnotationPolicy {
 // MARK: - Wire parsing (untrusted server JSON: bounded, no force unwraps)
 
 extension ShpindexTeamWire {
+    /// Cap on annotations kept per book, across kinds and pages (and per response page).
     static let maxAnnotations = 500
     static let maxQuoteBytes = 4 * 1024
     static let maxNoteBytes = 16 * 1024
@@ -76,6 +77,25 @@ extension ShpindexTeamWire {
         let items = rows.prefix(maxAnnotations).compactMap { annotation(from: $0, isPDF: fingerprintIsPDF) }
         let next = (root["next_page_token"] as? String).flatMap { $0.isEmpty || $0.utf8.count > 1024 ? nil : $0 }
         return (items, next)
+    }
+
+    /// Pages through every kind, stopping at `maxAnnotationPages` pages per kind and at
+    /// `maxAnnotations` in total across kinds and pages. Sorted by position in the book.
+    static func collectAnnotations(
+        page: @Sendable (_ kind: String, _ token: String?) async throws -> (items: [TeammateAnnotation], next: String?)
+    ) async throws -> [TeammateAnnotation] {
+        var all: [TeammateAnnotation] = []
+        for kind in ["highlight", "note"] {
+            var token: String?
+            for _ in 0..<maxAnnotationPages {
+                guard all.count < maxAnnotations else { break }
+                let result = try await page(kind, token)
+                all += result.items.prefix(maxAnnotations - all.count)
+                guard let next = result.next else { break }
+                token = next
+            }
+        }
+        return all.sorted { ($0.totalProgression ?? 2, $0.id) < ($1.totalProgression ?? 2, $1.id) }
     }
 
     private static func annotation(from row: [String: Any], isPDF: Bool) -> TeammateAnnotation? {
@@ -152,6 +172,10 @@ struct TeamAnnotationCache: Sendable {
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= Self.maxFileBytes,
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Entry.self, from: data)
+    }
+
+    func clear(bookId: String) {
+        try? FileManager.default.removeItem(at: file(for: bookId))
     }
 
     func save(_ entry: Entry, bookId: String) {

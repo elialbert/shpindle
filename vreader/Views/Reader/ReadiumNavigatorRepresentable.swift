@@ -115,6 +115,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
         config.decorationTemplates[ReadiumTeammateBadge.styleId] = ReadiumTeammateBadge.template
+        config.decorationTemplates[ReadiumTeammateHighlight.styleId] = ReadiumTeammateHighlight.template
         do {
             ReaderPerformance.chapters = publication.readingOrder.count
             ReaderOpenTrace.performance?.chapterCount = publication.readingOrder.count
