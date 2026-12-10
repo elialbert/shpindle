@@ -211,6 +211,7 @@ struct VReaderApp: App {
             let shpindex = ShpindexSyncCoordinator(store: persistence)
             #endif
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
+            shpindex.attachDeviceLibrary(ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer))
             self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
             _shpindexSync = State(initialValue: shpindex)
@@ -254,9 +255,9 @@ struct VReaderApp: App {
         WindowGroup {
             appContent
                 .environment(\.shpindexSync, shpindexSync)
-                .task { shpindexSync?.requestSync() }
+                .task { shpindexSync?.requestSync(reconcileLibrary: true) }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { shpindexSync?.requestSync() }
+                    if phase == .active { shpindexSync?.requestSync(reconcileLibrary: true) }
                     if phase == .background { flushShpindexPushInBackground() }
                 }
                 .background {

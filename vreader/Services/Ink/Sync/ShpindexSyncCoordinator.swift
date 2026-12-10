@@ -49,6 +49,10 @@ final class ShpindexSyncCoordinator {
     private var pendingSignIn: (account: ShpindexAccount, token: String)?
     /// Uploads phone-imported books (task 0029). Set by the production initializer.
     private(set) var uploads: ShpindexBookUploader?
+    /// Honours device-library intents after launch and foreground syncs (task 0107).
+    @ObservationIgnored private(set) var deviceLibrary: ShpindexDeviceLibrary?
+    /// A launch or foreground asked for a device-library pass after the next good sync.
+    @ObservationIgnored private var libraryReconcileDue = false
     var needsInkResetConfirmation: Bool { pendingSignIn != nil && !isUpdatingAccount }
     var inkResetMessage: String {
         guard let pendingSignIn else { return "" }
@@ -114,6 +118,10 @@ final class ShpindexSyncCoordinator {
     /// Test seam: attaches an uploader built with test doubles.
     func attachUploads(_ uploader: ShpindexBookUploader) {
         uploads = uploader
+    }
+
+    func attachDeviceLibrary(_ library: ShpindexDeviceLibrary) {
+        deviceLibrary = library
     }
 
     /// Runs an upload that `uploads` does not queue (a Kindle file), so that
@@ -267,6 +275,8 @@ final class ShpindexSyncCoordinator {
         editTimer?.cancel()
         positionTimer?.cancel()
         cycle?.cancel()
+        libraryReconcileDue = false
+        deviceLibrary?.cancel()
         // Before the first await: an import finishing its hash during one must not go on to send.
         let direct = Array(directUploads.values)
         direct.forEach { $0.cancel() }
@@ -298,8 +308,11 @@ final class ShpindexSyncCoordinator {
         }
     }
 
+    /// `reconcileLibrary`: launch and foreground (§21.6 D8) also run a device-library
+    /// pass once the sync cycle succeeds.
     @discardableResult
-    func requestSync(manual: Bool = false) -> Task<Void, Never>? {
+    func requestSync(manual: Bool = false, reconcileLibrary: Bool = false) -> Task<Void, Never>? {
+        if reconcileLibrary, deviceLibrary != nil { libraryReconcileDue = true }
         // Book uploads ride the same triggers: launch, foreground, sign-in, manual sync.
         uploads?.resume()
         return requestInkSync(manual: manual)
@@ -512,6 +525,10 @@ final class ShpindexSyncCoordinator {
                 consecutiveFailures = 0
                 inkRevision += 1
                 await evaluateRestoreIfNeeded()
+                if libraryReconcileDue, !pending {
+                    libraryReconcileDue = false
+                    deviceLibrary?.requestReconcile()
+                }
             } catch {
                 // A cycle may have applied pull pages before a later request fails.
                 inkRevision += 1
@@ -541,6 +558,8 @@ final class ShpindexSyncCoordinator {
         positionTimer?.cancel()
         uploads?.cancel()
         directUploads.values.forEach { $0.cancel() }
+        libraryReconcileDue = false
+        deviceLibrary?.cancel()
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
         lastError = message
