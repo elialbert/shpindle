@@ -174,8 +174,15 @@ final class ShpindexDeviceLibrary {
     /// The user deleted this local book: if the server pins it, record `evicted` so it is not
     /// downloaded again. Call before the local rows are removed.
     func recordLocalDelete(fingerprintKey: String) async {
-        guard let ids = try? await store.shpindexBookIDs(fingerprintKey: fingerprintKey) else { return }
-        for id in ids { queueManualIntent(bookID: id, state: .evicted, keepQueuedEviction: true) }
+        _ = await queueEvictions(fingerprintKey: fingerprintKey)
+    }
+
+    /// True only when every `evicted` intent for this book is durably queued (or already was).
+    private func queueEvictions(fingerprintKey: String) async -> Bool {
+        guard let ids = try? await store.shpindexBookIDs(fingerprintKey: fingerprintKey) else { return false }
+        var allQueued = true
+        for id in ids where !queueManualIntent(bookID: id, state: .evicted, keepQueuedEviction: true) { allQueued = false }
+        return allQueued
     }
 
     /// Manual "Remove download" (task 0125): drops the local file of a book the server holds and
@@ -188,7 +195,10 @@ final class ShpindexDeviceLibrary {
         guard let holdings = try? await store.shpindexDeviceLibraryHoldings(),
               let holding = holdings.values.first(where: { $0.fingerprintKey == key && $0.isPresent }) else { return false }
         // The intent is saved before anything changes locally (§21.2).
-        await recordLocalDelete(fingerprintKey: key)
+        guard await queueEvictions(fingerprintKey: key) else {
+            Self.logger.error("Device library: remove download aborted, intent not saved")
+            return false
+        }
         do {
             try await store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
             // A reader may have opened while the state was written: keep the file.
@@ -212,19 +222,20 @@ final class ShpindexDeviceLibrary {
         return true
     }
 
-    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, keepQueuedEviction: Bool) {
+    @discardableResult
+    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, keepQueuedEviction: Bool) -> Bool {
         do {
             if let activePass {
-                if keepQueuedEviction, activePass.state.hasQueuedEviction(bookID) { return }
+                if keepQueuedEviction, activePass.state.hasQueuedEviction(bookID) { return true }
                 try activePass.queueManualIntent(bookID: bookID, state: desired)
                 if manualActionTrigger == nil, sync?.libraryAccount != nil { manualIntentsAwaitSync = true }
             } else {
-                guard let sync, let account = sync.libraryAccount else { return }
+                guard let sync, let account = sync.libraryAccount else { return false }
                 let stateStore = try ShpindexDeviceLibraryStateStore(
                     accountKey: account.tokenKey, deviceID: account.deviceID, root: stateRoot
                 )
                 var state = stateStore.load()
-                if keepQueuedEviction, state.hasQueuedEviction(bookID) { return }
+                if keepQueuedEviction, state.hasQueuedEviction(bookID) { return true }
                 state.queueManualIntent(bookID: bookID, state: desired, now: now())
                 try stateStore.save(state)
             }
@@ -236,8 +247,10 @@ final class ShpindexDeviceLibrary {
             } else {
                 requestReconcile()
             }
+            return true
         } catch {
             Self.logger.error("Device library: could not save a manual intent")
+            return false
         }
     }
 

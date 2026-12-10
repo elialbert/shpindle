@@ -387,6 +387,23 @@ struct ShpindexDeviceLibraryTests {
         #expect(fixture.savedState().manualIntents.isEmpty)
     }
 
+    @Test func removeDownloadKeepsTheFileWhenTheIntentCannotBeSaved() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(255)
+        try await fixture.holdLinked(a)
+        // A file where the state directory should be: the state store cannot open.
+        try FileManager.default.createDirectory(at: fixture.directory, withIntermediateDirectories: true)
+        try Data().write(to: fixture.directory.appending(path: "state"))
+
+        #expect(await fixture.library.removeDownload(fingerprintKey: a.key) == false)
+
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .local)
+        #expect(fixture.server.intentPosts.isEmpty)
+    }
+
     @Test func deleteStillRemovesTheBookAndItsReadingData() async throws {
         let fixture = try await LibraryFixture()
         defer { fixture.cleanUp() }
