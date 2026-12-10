@@ -1,9 +1,9 @@
 ---
 id: 0119
 title: Sync read-aloud voice + rate prefs (register in ShpindexPrefCatalog)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0111 (#119), 0115 (#120)
-branch:
+branch: task/0119-tts-prefs-sync
 ---
 
 # 0119 — Sync the read-aloud voice and rate across devices
