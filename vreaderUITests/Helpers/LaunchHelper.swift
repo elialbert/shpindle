@@ -137,7 +137,7 @@ enum LaunchHelper {
         colorScheme: TestColorScheme = .system,
         dynamicType: TestDynamicType = .default,
         reduceMotion: Bool = false,
-        resetPreferences: Bool = false,
+        resetPreferences: Bool = true,
         extraLaunchArguments: [String] = [],
         extraLaunchEnvironment: [String: String] = [:]
     ) -> XCUIApplication {
@@ -175,7 +175,7 @@ func vreaderUITests_launchApp(
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
     reduceMotion: Bool = false,
-    resetPreferences: Bool = false,
+    resetPreferences: Bool = true,
     extraLaunchArguments: [String] = [],
     extraLaunchEnvironment: [String: String] = [:]
 ) -> XCUIApplication {
@@ -217,7 +217,7 @@ func launchApp(
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
     reduceMotion: Bool = false,
-    resetPreferences: Bool = false,
+    resetPreferences: Bool = true,
     extraLaunchArguments: [String] = [],
     extraLaunchEnvironment: [String: String] = [:]
 ) -> XCUIApplication {
