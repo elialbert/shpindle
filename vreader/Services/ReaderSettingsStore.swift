@@ -128,7 +128,7 @@ final class ReaderSettingsStore {
     /// `ReaderThemeV2(legacyOrNew:)` so a `readerTheme` value written by
     /// a pre-WI-11 build (legacy `ReaderTheme` rawValue) still resolves
     /// — `light` → `.paper`, `sepia` / `dark` unchanged. A missing or
-    /// unknown value falls back to `.default` (`.paper`).
+    /// unknown value falls back to `.default` (`.dark`).
     private static func loadTheme(_ defaults: UserDefaults) -> ReaderThemeV2 {
         ReaderThemeV2(legacyOrNew: defaults.string(forKey: themeKey))
     }
