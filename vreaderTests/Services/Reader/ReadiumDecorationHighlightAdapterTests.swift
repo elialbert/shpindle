@@ -448,10 +448,12 @@ struct ReadiumDecorationHighlightAdapterTests {
     }
 
     /// Task 0123: a teammate quote can span inline elements (`<em>`, links), so its
-    /// text has whitespace runs and typography where the elements meet. Each part is
-    /// anchored by its own text with everything else as context: the parts and their
-    /// contexts always spell the one quote, so Readium finds each one across elements.
-    @Test func teammate_quoteSpanningInlineElements_partsAnchorWithTheRestAsContext() {
+    /// text has whitespace runs and typography where the elements meet. This checks
+    /// the text the adapter hands Readium, on a fake navigator: each part's highlight
+    /// with its before/after context spells the whole quote. It does not check that
+    /// Readium's own JavaScript anchors the parts in real HTML across elements; that
+    /// needs a rendered fixture (not covered, see the task report).
+    @Test func teammate_quoteWithTypographyAndLineBreaks_partsSpellTheQuoteWithContext() {
         let nav = FakeDecorableNavigator()
         let adapter = ReadiumDecorationHighlightAdapter()
         adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
