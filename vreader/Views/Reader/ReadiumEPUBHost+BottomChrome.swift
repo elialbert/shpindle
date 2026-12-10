@@ -91,6 +91,11 @@ struct ReaderProgressSeekState {
     private var pending: Request?
     private var navigating: Request?
     private var navigatingHrefs: Set<String> = []
+    /// True once `navigating` has asked Readium to move. Readium reports
+    /// locations from a timer, so one from a superseded jump can arrive after
+    /// the newer jump's lookup has finished; only reports after this jump
+    /// started can be its own.
+    private var jumpStarted = false
 
     var previewProgress: Double? { dragProgress ?? pending?.fraction }
 
@@ -105,6 +110,7 @@ struct ReaderProgressSeekState {
             pending = request
             navigating = nil
             navigatingHrefs = []
+            jumpStarted = false
             return request
         }
     }
@@ -119,16 +125,23 @@ struct ReaderProgressSeekState {
         if pending == request {
             navigating = request
             navigatingHrefs = Set(([targetHref].compactMap { $0 }) + alsoHrefs)
+            jumpStarted = false
         }
     }
 
-    /// A relocation ends the hold when it is in the target's resource (or
-    /// either href is unknown). The landing is snapped to a page, so progress
-    /// is deliberately not compared. A late relocation from a superseded jump
-    /// to another resource is ignored; the seek task's fallback still clears
+    /// Called right before Readium is asked to move for `request`; from here
+    /// on a matching relocation may end its hold.
+    mutating func didStartJump(_ request: Request) {
+        if navigating == request { jumpStarted = true }
+    }
+
+    /// A relocation ends the hold when this jump has started and it is in the
+    /// target's resource (or either href is unknown). The landing is snapped
+    /// to a page, so progress is deliberately not compared. A late relocation
+    /// from a superseded jump is ignored; the seek task's fallback still clears
     /// the hold if no matching relocation ever arrives.
     mutating func didRelocate(href: String? = nil) {
-        guard let navigating else { return }
+        guard let navigating, jumpStarted else { return }
         if let href, !navigatingHrefs.isEmpty, !navigatingHrefs.contains(href) { return }
         finish(navigating)
     }
@@ -138,15 +151,35 @@ struct ReaderProgressSeekState {
         pending = nil
         navigating = nil
         navigatingHrefs = []
+        jumpStarted = false
     }
 }
 
-extension ReadiumEPUBHost {
-    /// Shows read and remaining progress for the current page or the active seek preview.
-    var bottomChromeOverlay: some View {
-        let preview = progressSeekState.previewProgress
+/// Holds the seek state outside the host's own state, so a drag tick
+/// re-renders only `ReadiumBottomChromeOverlay` (which reads it), not the
+/// host body and the navigator under it.
+@MainActor @Observable
+final class ReaderProgressSeekModel {
+    var state = ReaderProgressSeekState()
+}
+
+/// The paged EPUB bottom chrome: labels follow the seek preview while dragging.
+struct ReadiumBottomChromeOverlay: View {
+    let theme: ReaderThemeV2
+    let readingProgress: Double
+    let hasReadingLocation: Bool
+    let chapterTitle: String?
+    let pageMap: ReaderPageMap?
+    let seek: ReaderProgressSeekModel
+    let onSeek: (Double) -> Void
+    let bookFingerprintKey: String
+    let linkHistory: ReadiumLinkHistoryRouter
+    let onHistoryMove: (ReadiumHistoryDirection) -> Void
+
+    var body: some View {
+        let preview = seek.state.previewProgress
         let labels = ReadiumBottomChromeSeek.labels(preview ?? readingProgress)
-        let chapter = preview == nil ? progressChapterTitle : nil
+        let chapter = preview == nil ? chapterTitle : nil
         let pageMap = pageMap
         let pageTitle = pageMap?.title(forFraction: preview ?? readingProgress)
         let leadingBase = pageTitle ?? labels.read
@@ -156,27 +189,46 @@ extension ReadiumEPUBHost {
         let leadingAccessibility = loading
             ? ReaderMarginInfo.loadingAccessibilityText : chapter.map { "\(pageTitle ?? labels.readAccessibility), \($0)" }
             ?? pageTitle ?? labels.readAccessibility
-        return ReaderBottomChrome(
-            theme: settingsStore.theme,
+        let seek = seek
+        ReaderBottomChrome(
+            theme: theme,
             progress: .constant(readingProgress),
-            onSeek: { seekBottomChrome(toFraction: $0) },
+            onSeek: onSeek,
             leadingLabel: leadingLabel,
             trailingLabel: loading ? "" : labels.remaining,
             seekPreview: ReaderScrubPreview(
                 progress: preview,
                 label: { pageMap?.title(forFraction: $0) ?? ReadiumBottomChromeSeek.labels($0).read },
-                onDrag: { _ = progressSeekState.handle(.dragged($0)) }
+                onDrag: { _ = seek.state.handle(.dragged($0)) }
             ),
             leadingAccessibilityLabel: leadingAccessibility,
             trailingAccessibilityLabel: loading ? "" : labels.remainingAccessibility,
-            bookFingerprintKey: fingerprint.canonicalKey,
+            bookFingerprintKey: bookFingerprintKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
             linkHistoryControls: ReaderLinkHistoryControls(
-                theme: settingsStore.theme, history: navCommander.linkHistory,
-                onMove: { navCommander.onHistoryMove?($0) }
+                theme: theme, history: linkHistory, onMove: onHistoryMove
             ),
             goToPageEnabled: (pageMap?.count ?? 0) > 0,
             supportsInkDrawing: true
+        )
+    }
+}
+
+extension ReadiumEPUBHost {
+    /// Shows read and remaining progress for the current page or the active
+    /// seek preview. The preview is read inside the overlay, not here.
+    var bottomChromeOverlay: some View {
+        ReadiumBottomChromeOverlay(
+            theme: settingsStore.theme,
+            readingProgress: readingProgress,
+            hasReadingLocation: hasReadingLocation,
+            chapterTitle: progressChapterTitle,
+            pageMap: pageMap,
+            seek: progressSeek,
+            onSeek: { seekBottomChrome(toFraction: $0) },
+            bookFingerprintKey: fingerprint.canonicalKey,
+            linkHistory: navCommander.linkHistory,
+            onHistoryMove: { navCommander.onHistoryMove?($0) }
         )
     }
 
@@ -201,21 +253,21 @@ extension ReadiumEPUBHost {
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         hasReadingLocation = true
-        progressSeekState.didRelocate(href: locator.href.string)
+        progressSeek.state.didRelocate(href: locator.href.string)
     }
 
     /// Hold the release target through lookup and navigation. Any rejection or
     /// cancellation drops only its own request and restores the actual position.
     @MainActor
     func seekBottomChrome(toFraction fraction: Double) {
-        guard let request = progressSeekState.handle(.released(fraction)) else { return }
+        guard let request = progressSeek.state.handle(.released(fraction)) else { return }
         let trace = ReaderPerformance(.scrubber)
         let previousTask = progressSeekTask
         previousTask?.cancel()
         progressSeekTask = Task {
             defer {
                 trace.finish(completed: false)
-                progressSeekState.finish(request)
+                progressSeek.state.finish(request)
             }
             // Readium accepts one jump at a time. A superseded jump may still
             // be finishing even after its task is cancelled.
@@ -236,9 +288,12 @@ extension ReadiumEPUBHost {
                 isFixedLayout: publication.metadata.layout == .fixed,
                 isTwoPageLayout: navCommander.isTwoPageLayout?() ?? false,
                 isRTL: [.rtl, .btt].contains(publication.metadata.readingProgression))
-            progressSeekState.beginNavigation(
+            progressSeek.state.beginNavigation(
                 request, targetHref: target.href.string, alsoHrefs: spread.map { [$0] } ?? [])
-            guard await navCommander.seek(to: target, performance: trace), !Task.isCancelled else { return }
+            let seek = progressSeek
+            guard await navCommander.seek(to: target, performance: trace, willGo: {
+                seek.state.didStartJump(request)
+            }), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the
             // same page. Allow the normal relocate to arrive before falling back.
             do {

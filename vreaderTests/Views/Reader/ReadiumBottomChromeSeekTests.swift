@@ -1,5 +1,7 @@
 import ReadiumShared
+import SwiftUI
 import Testing
+import UIKit
 @testable import vreader
 
 @Suite("Readium bottom-chrome progress")
@@ -99,6 +101,7 @@ struct ReaderProgressSeekStateTests {
         #expect(state.previewProgress == 0.73)
 
         state.beginNavigation(second)
+        state.didStartJump(second)
         state.didRelocate()
         #expect(state.previewProgress == nil)
     }
@@ -125,6 +128,7 @@ struct ReaderProgressSeekStateTests {
         let secondRelease = state.handle(.released(0.70))
         let second = try #require(secondRelease)
         state.beginNavigation(second, targetHref: "b.xhtml")
+        state.didStartJump(second)
         state.didRelocate(href: "a.xhtml")  // Late callback from the superseded jump.
         #expect(state.previewProgress == 0.70)
         state.didRelocate(href: "b.xhtml")
@@ -137,6 +141,7 @@ struct ReaderProgressSeekStateTests {
         let release = state.handle(.released(0.50))
         let request = try #require(release)
         state.beginNavigation(request, targetHref: "page15.xhtml")
+        state.didStartJump(request)
         state.didRelocate(href: "page15.xhtml")
         #expect(state.previewProgress == nil)
     }
@@ -155,6 +160,7 @@ struct ReaderProgressSeekStateTests {
         let release = state.handle(.released(0.50))
         let request = try #require(release)
         state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: partner.map { [$0] } ?? [])
+        state.didStartJump(request)
         state.didRelocate(href: "p1.xhtml")
         #expect(state.previewProgress == nil)
     }
@@ -166,6 +172,7 @@ struct ReaderProgressSeekStateTests {
         let partner = ReadiumBottomChromeSeek.spreadPartner(
             of: "p2.xhtml", in: Self.spreadBook, isFixedLayout: true, isTwoPageLayout: true, isRTL: false)
         state.beginNavigation(request, targetHref: "p2.xhtml", alsoHrefs: partner.map { [$0] } ?? [])
+        state.didStartJump(request)
         state.didRelocate(href: "p3.xhtml")  // The next spread's left page.
         #expect(state.previewProgress == 0.50)
     }
@@ -218,7 +225,39 @@ struct ReaderProgressSeekStateTests {
         let release = state.handle(.released(0.50))
         let request = try #require(release)
         state.beginNavigation(request)
+        state.didStartJump(request)
         state.didRelocate()
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func supersededJumpsLateReportInSameChapterCannotEndNewerHold() throws {
+        // Both jumps land in the same resource, so the href cannot tell them
+        // apart: the newer hold only ends once its own jump has started.
+        var state = ReaderProgressSeekState()
+        let firstRelease = state.handle(.released(0.40))
+        let first = try #require(firstRelease)
+        state.beginNavigation(first, targetHref: "ch.xhtml")
+        state.didStartJump(first)
+        let secondRelease = state.handle(.released(0.45))
+        let second = try #require(secondRelease)
+        state.beginNavigation(second, targetHref: "ch.xhtml")
+        state.didStartJump(first)  // The superseded jump cannot arm the newer one.
+        state.didRelocate(href: "ch.xhtml")  // Late report from the first jump.
+        state.finish(first)  // ...and its late completion.
+        #expect(state.previewProgress == 0.45)
+        state.didStartJump(second)
+        state.didRelocate(href: "ch.xhtml")
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func relocationBeforeTheJumpStartsKeepsTheHold() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        state.beginNavigation(request)
+        state.didRelocate()
+        #expect(state.previewProgress == 0.50)
+        state.finish(request)  // The seek task's fallback still clears it.
         #expect(state.previewProgress == nil)
     }
 }
@@ -229,5 +268,63 @@ struct ReaderScrubPreviewPublishTests {
         #expect(!ReaderScrubPreview.shouldPublish(0.304, previous: 0.301))
         #expect(ReaderScrubPreview.shouldPublish(0.306, previous: 0.301))
         #expect(ReaderScrubPreview.shouldPublish(0.5, previous: nil))
+    }
+}
+
+/// A slider drag writes the preview on every 1% step; only the bottom chrome
+/// may re-render for it, not the view that hosts the reader.
+@MainActor
+struct ReaderProgressSeekModelIsolationTests {
+    @Observable final class Counter { @ObservationIgnored var bodies = 0 }
+
+    private struct Host: View {
+        let seek: ReaderProgressSeekModel
+        let counter: Counter
+        let readsPreview: Bool
+
+        var body: some View {
+            counter.bodies += 1
+            if readsPreview { _ = seek.state.previewProgress }
+            return ReadiumBottomChromeOverlay(
+                theme: .paper, readingProgress: 0.2, hasReadingLocation: true,
+                chapterTitle: "One", pageMap: nil, seek: seek, onSeek: { _ in },
+                bookFingerprintKey: "isolation-test", linkHistory: ReadiumLinkHistoryRouter(),
+                onHistoryMove: { _ in })
+        }
+    }
+
+    private func hostBodiesDuringDrag(readsPreview: Bool) async throws -> Int {
+        let seek = ReaderProgressSeekModel()
+        let counter = Counter()
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 300)
+        window.rootViewController = UIHostingController(
+            rootView: Host(seek: seek, counter: counter, readsPreview: readsPreview))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let before = counter.bodies
+        #expect(before > 0)
+        for fraction in [0.3, 0.31, 0.32, 0.33, 0.34] {
+            _ = seek.state.handle(.dragged(fraction))
+            try await Task.sleep(nanoseconds: 50_000_000)
+            window.layoutIfNeeded()
+        }
+        return counter.bodies - before
+    }
+
+    @Test func dragTicksDoNotReRenderTheHost() async throws {
+        #expect(try await hostBodiesDuringDrag(readsPreview: false) == 0)
+    }
+
+    /// Control: a host that reads the preview does re-render per tick, so the
+    /// counter above would have caught a regression.
+    @Test func hostReadingThePreviewWouldReRender() async throws {
+        #expect(try await hostBodiesDuringDrag(readsPreview: true) > 0)
     }
 }
