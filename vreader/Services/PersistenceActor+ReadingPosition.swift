@@ -73,7 +73,20 @@ extension PersistenceActor: ReadingPositionPersisting {
             context.insert(position)
         }
 
+        // Task 0101: PDF pages sync like Readium positions (same save).
+        let queued: Bool
+        do {
+            queued = try enqueueShpindexPDFPosition(book: book, legacy: locator, in: context)
+        } catch {
+            queued = false
+            Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync").error(
+                "Position push: could not queue PDF page, local save kept: \(String(describing: error), privacy: .public)"
+            )
+        }
         try context.save()
+        if queued {
+            NotificationCenter.default.post(name: .shpindexPositionDidChange, object: nil)
+        }
     }
 
     // MARK: - Engine-agnostic envelope (Feature #42 WI-6)

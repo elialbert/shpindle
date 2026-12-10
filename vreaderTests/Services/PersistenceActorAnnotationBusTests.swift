@@ -14,7 +14,7 @@ final class PersistenceActorAnnotationBusTests: XCTestCase {
     private var fp: DocumentFingerprint!
 
     override func setUp() async throws {
-        let schema = Schema(SchemaV15.models)
+        let schema = Schema(SchemaV16.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         container = try ModelContainer(for: schema, configurations: [config])
         persistence = PersistenceActor(modelContainer: container)

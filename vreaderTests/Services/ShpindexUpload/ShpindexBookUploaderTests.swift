@@ -369,7 +369,7 @@ private final class UploaderFixture {
     init() async throws {
         transport = UploadTransport(server: server)
         let store = PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV15.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         ))
         self.store = store
         coordinator = ShpindexSyncCoordinator(
