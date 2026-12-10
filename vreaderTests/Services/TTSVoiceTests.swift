@@ -3,6 +3,7 @@
 
 import Testing
 import Foundation
+import AVFoundation
 @testable import vreader
 
 private let enPremium = TTSVoice(id: "en.prem", name: "Zoe", language: "en-US", quality: .premium)
@@ -19,14 +20,17 @@ private struct StubVoices: TTSVoiceProviding {
 
 private let english = "The quick brown fox jumps over the lazy dog and keeps running through the quiet field."
 
+private final class Counter { var n = 0 }
+
 @MainActor
 private func makeService(
-    _ voices: [TTSVoice], prefs: TTSPreferences = .ephemeral()
+    _ voices: [TTSVoice], prefs: TTSPreferences = .ephemeral(), deactivations: Counter = Counter()
 ) -> (TTSService, MockSpeechSynthesizer) {
     let mock = MockSpeechSynthesizer()
     let service = TTSService(
         preferences: prefs, voiceProvider: StubVoices(voices: voices),
-        previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
+        previewSynthesizerFactory: { MockSpeechSynthesizer() },
+        sessionDeactivator: { deactivations.n += 1 }, synthesizerFactory: { mock })
     return (service, mock)
 }
 
@@ -150,5 +154,58 @@ struct TTSServiceVoiceTests {
         #expect(service.previewingVoiceID == "en.prem")
         service.stopPreview()
         #expect(service.previewingVoiceID == nil)
+    }
+
+    @Test @MainActor func previewDoesNotDismissVoicePicker() {
+        let (service, _) = makeService([enDefault, enPremium])
+        service.startSpeaking(text: english)
+        service.isVoicePickerPresented = true
+        service.preview(enPremium)
+        #expect(service.state == .idle)
+        #expect(service.isVoicePickerPresented, "picker lives on the service, not the bar that preview removes")
+        #expect(service.previewingVoiceID == "en.prem")
+    }
+
+    @Test @MainActor func stoppingPreviewReleasesAudioSession() {
+        let count = Counter()
+        let (service, _) = makeService([enDefault, enPremium], deactivations: count)
+        service.preview(enPremium)
+        #expect(count.n == 0)
+        service.stopPreview()
+        #expect(count.n == 1)
+    }
+
+    @Test @MainActor func switchingPreviewKeepsSessionUntilStopped() {
+        let count = Counter()
+        let (service, _) = makeService([enDefault, enPremium], deactivations: count)
+        service.preview(enDefault)
+        service.preview(enPremium)
+        #expect(count.n == 0)
+        service.preview(enPremium)  // toggle off
+        #expect(count.n == 1)
+    }
+
+    @Test @MainActor func stoppingPreviewKeepsSessionWhileReadAloudActive() {
+        let count = Counter()
+        let (service, _) = makeService([enDefault, enPremium], deactivations: count)
+        service.startSpeaking(text: english)
+        service.stopPreview()  // e.g. picker dismissed mid-read
+        #expect(count.n == 0)
+    }
+
+    @Test @MainActor func previewCompletionReleasesAudioSession() async {
+        let count = Counter()
+        let mock = MockSpeechSynthesizer()
+        let previewMock = MockSpeechSynthesizer()
+        let service = TTSService(
+            preferences: .ephemeral(), voiceProvider: StubVoices(voices: [enPremium]),
+            previewSynthesizerFactory: { previewMock },
+            sessionDeactivator: { count.n += 1 }, synthesizerFactory: { mock })
+        service.preview(enPremium)
+        let delegate = previewMock.delegateTarget
+        delegate?.speechSynthesizer?(AVSpeechSynthesizer(), didFinish: AVSpeechUtterance(string: "x"))
+        for _ in 0..<50 where service.previewingVoiceID != nil { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(service.previewingVoiceID == nil)
+        #expect(count.n == 1)
     }
 }

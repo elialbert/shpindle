@@ -61,6 +61,7 @@ final class TTSService: NSObject {
     private(set) var previewingVoiceID: String?
 
     private let preferences: TTSPreferences
+    private let sessionDeactivator: () -> Void
     private let voiceProvider: TTSVoiceProviding
     private let previewSynthesizer: SpeechSynthesizing
     private let previewDelegate = PreviewDelegate()
@@ -113,10 +114,22 @@ final class TTSService: NSObject {
         previewSynthesizer.speak(utterance)
     }
 
+    /// Stops any preview and releases the ducking session unless read-aloud is active.
     func stopPreview() {
         previewingVoiceID = nil
         previewSynthesizer.stopSpeaking()
+        releaseSessionIfUnused()
     }
+
+    /// Deactivates the audio session once neither read-aloud nor a preview needs it.
+    private func releaseSessionIfUnused() {
+        guard state == .idle, previewingVoiceID == nil else { return }
+        deactivateSession()
+    }
+
+    /// Whether the voice picker sheet is up. Lives here (not in the bar) so that
+    /// previewing — which stops read-aloud and hides the bar — can't dismiss it.
+    var isVoicePickerPresented = false
 
     static func sampleSentence(forLanguage code: String) -> String {
         switch code {
@@ -186,15 +199,22 @@ final class TTSService: NSObject {
         preferences: TTSPreferences = TTSPreferences(),
         voiceProvider: TTSVoiceProviding = SystemTTSVoiceProvider(),
         previewSynthesizerFactory: (() -> SpeechSynthesizing)? = nil,
+        sessionDeactivator: @escaping () -> Void = {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        },
         synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
     ) {
+        self.sessionDeactivator = sessionDeactivator
         self.preferences = preferences
         self.voiceProvider = voiceProvider
         self.synthesizer = synthesizerFactory()
         self.previewSynthesizer = previewSynthesizerFactory?() ?? TTSService.defaultSynthesizer()
         super.init()
         if let saved = preferences.rate { _rate = min(max(saved, 0.0), 1.0) }
-        previewDelegate.onDone = { [weak self] in self?.previewingVoiceID = nil }
+        previewDelegate.onDone = { [weak self] in
+            self?.previewingVoiceID = nil
+            self?.releaseSessionIfUnused()
+        }
         previewSynthesizer.delegateTarget = previewDelegate
 
         // Feature #72 WI-0: wire the delegate generically via the protocol's
@@ -314,9 +334,11 @@ final class TTSService: NSObject {
         currentText = nil
 
         // Release audio session so other audio resumes (bug #96 audit)
-        #if canImport(AVFoundation)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        #endif
+        deactivateSession()
+    }
+
+    private func deactivateSession() {
+        sessionDeactivator()
     }
 
     // MARK: - Position Tracking

@@ -396,6 +396,11 @@ struct ReaderContainerView: View {
                 await searchCoordinator.prepareEagerly(fingerprint: fp)
             }
         }
+        // Task 0115: hosted here, not in the TTS bar, so previewing a voice
+        // (which stops read-aloud and removes the bar) can't dismiss it.
+        .sheet(isPresented: $ttsService.isVoicePickerPresented) {
+            TTSVoicePickerSheet(ttsService: ttsService)
+        }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsPanel(
                 store: settingsStore,
