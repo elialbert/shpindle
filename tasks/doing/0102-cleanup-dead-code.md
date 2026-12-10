@@ -1,7 +1,7 @@
 ---
 id: 0102
 title: Cleanup epic 1 — dead code, stale tests, task-file hygiene (no behaviour change)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0102)
 depends-on: 0101
 branch: task/0102-cleanup-dead-code
 ---
