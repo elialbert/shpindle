@@ -1,8 +1,10 @@
 // Purpose: Tests for BackgroundIndexingCoordinator — enqueue, cancel,
 // status tracking, serial execution, edge cases.
 //
-// Every coordinator here runs at `.medium`: the system can starve the app's
-// `.background` default for minutes, even while a test awaits it.
+// Coordinators run at the app's `.background` default: `waitUntilIdle()`
+// drains the queue itself when the scheduled drain has not started, so a
+// starved low-priority task cannot hold a test up (task 0109). Only the
+// bug #187 test, which drops the coordinator, waits on the scheduled drain.
 
 import Testing
 import Foundation
@@ -83,7 +85,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueIndexingSetsStatusToIndexing() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
         await coordinator.enqueueIndexing(
@@ -100,7 +102,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueCallsSearchService() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
         await coordinator.enqueueIndexing(
@@ -119,7 +121,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func cancelChangesStatusToNotIndexed() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         // Cancel before enqueue — should be no-op
         await coordinator.cancelIndexing(fingerprint: Self.fp1)
@@ -131,7 +133,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func statusNotIndexedByDefault() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .notIndexed)
@@ -139,7 +141,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func statusIndexedAfterSuccess() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Test")]
         await coordinator.enqueueIndexing(
@@ -157,7 +159,7 @@ struct BackgroundIndexingCoordinatorTests {
     @Test func statusFailedAfterError() async {
         let mock = MockSearchService()
         await mock.setThrow(true)
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Test")]
         await coordinator.enqueueIndexing(
@@ -180,7 +182,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func multipleBooksSerialized() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units1 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Book one")]
         let units2 = [TextUnit(sourceUnitId: "pdf:page:0", text: "Book two")]
@@ -240,7 +242,7 @@ struct BackgroundIndexingCoordinatorTests {
     @Test func enqueueDeduplicatesSameFingerprint() async {
         let mock = MockSearchService()
         await mock.hold()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         let units1 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Version 1")]
         let units2 = [TextUnit(sourceUnitId: "txt:segment:0", text: "Version 2")]
@@ -263,7 +265,7 @@ struct BackgroundIndexingCoordinatorTests {
 
     @Test func enqueueEmptyTextUnits() async {
         let mock = MockSearchService()
-        let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock)
 
         await coordinator.enqueueIndexing(
             fingerprint: Self.fp1,
@@ -275,6 +277,48 @@ struct BackgroundIndexingCoordinatorTests {
 
         let status = await coordinator.indexingStatus(fingerprint: Self.fp1)
         #expect(status == .indexed) // Empty units should still succeed
+    }
+
+    // MARK: - Task 0109: a drain that is never scheduled
+
+    /// A scheduled drain that never starts, as a starved `.background` task.
+    private static let neverRuns: BackgroundIndexingCoordinator.DrainScheduler = { _, _ in }
+
+    @Test func waitUntilIdleDrainsWhenTheScheduledDrainNeverStarts() async {
+        let mock = MockSearchService()
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, scheduleDrain: Self.neverRuns)
+
+        await coordinator.enqueueIndexing(
+            fingerprint: Self.fp1, textUnits: [TextUnit(sourceUnitId: "txt:segment:0", text: "A")],
+            segmentBaseOffsets: nil)
+        await coordinator.enqueueIndexing(
+            fingerprint: Self.fp2, textUnits: [TextUnit(sourceUnitId: "pdf:page:0", text: "B")],
+            segmentBaseOffsets: nil)
+        await coordinator.waitUntilIdle()
+
+        #expect(await mock.indexedKeys == [Self.fp1.canonicalKey, Self.fp2.canonicalKey])
+        #expect(await coordinator.indexingStatus(fingerprint: Self.fp2) == .indexed)
+    }
+
+    /// The scheduled drain and a waiter never both run the queue.
+    @Test func scheduledDrainAndWaiterDrainOnce() async {
+        let mock = MockSearchService()
+        await mock.hold()
+        let started = AsyncStream<Void>.makeStream()
+        let coordinator = BackgroundIndexingCoordinator(searchService: mock, scheduleDrain: { _, drain in
+            Task { started.continuation.yield(); await drain() }
+        })
+
+        await coordinator.enqueueIndexing(
+            fingerprint: Self.fp1, textUnits: [TextUnit(sourceUnitId: "txt:segment:0", text: "A")],
+            segmentBaseOffsets: nil)
+        var events = started.stream.makeAsyncIterator()
+        _ = await events.next()
+        async let idle: Void = coordinator.waitUntilIdle()
+        await mock.release()
+        await idle
+
+        #expect(await mock.indexCallCount == 1)
     }
 
     // MARK: - Bug #187 (GH #653) — actor retention through detached task
@@ -303,6 +347,7 @@ struct BackgroundIndexingCoordinatorTests {
         // Inner scope: create coordinator, enqueue, then exit scope so
         // the local strong reference goes out of scope.
         do {
+            // The only wait here is on the scheduled drain itself.
             let coordinator = BackgroundIndexingCoordinator(searchService: mock, priority: .medium)
             weakCoordinator = coordinator
             let units = [TextUnit(sourceUnitId: "txt:segment:0", text: "Hello")]
