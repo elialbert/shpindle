@@ -2,8 +2,9 @@
 // language, and the speech rate (previously memory-only).
 //
 // Key decisions:
-// - Local only for now; PR #119 (prefs sync) had not merged. When it does, the
-//   voice map is device_type-scoped and the rate global in ShpindexPrefCatalog.
+// - Synced via ShpindexPrefCatalog (task 0119): `tts.voices` (device_type, the
+//   voice map) and `tts.rate` (global). A synced voice id that is not installed
+//   falls back silently to the best voice (TTSVoiceCatalog.resolve).
 //
 // @coordinates-with: TTSService.swift
 

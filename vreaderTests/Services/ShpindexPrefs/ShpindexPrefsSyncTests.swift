@@ -103,7 +103,44 @@ struct ShpindexPrefsMappingTests {
         "library.view_mode": .string("list"),
         "library.auto_download": .bool(false),
         "team.show_teammates": .bool(false),
+        "tts.rate": .double(0.7),
+        "tts.voices": .object(["en": .string("com.apple.voice.premium.en-US.Zoe"), "fr": .string("fr.voice")]),
     ]
+
+    @Test func ttsRateIsGlobalAndVoicesAreDeviceType() throws {
+        #expect(ShpindexPrefCatalog.descriptor(for: "tts.rate")?.scopeKind == .global)
+        #expect(ShpindexPrefCatalog.descriptor(for: "tts.voices")?.scopeKind == .deviceType)
+    }
+
+    @Test func ttsRateWritesALocalFloatTheServiceReads() throws {
+        let defaults = UserDefaults(suiteName: "mapping.\(UUID().uuidString)")!
+        let rate = try #require(ShpindexPrefCatalog.descriptor(for: "tts.rate"))
+        rate.write(.double(0.7), defaults)
+        #expect(TTSPreferences(defaults: defaults).rate == 0.7)
+        #expect(rate.validate(.double(1.5)) == nil)
+        #expect(rate.validate(.string("fast")) == nil)
+    }
+
+    @Test func ttsVoicesRejectsMalformedValues() throws {
+        let voices = try #require(ShpindexPrefCatalog.descriptor(for: "tts.voices"))
+        #expect(voices.validate(.string("x")) == nil)
+        #expect(voices.validate(.object(["en": .int(3)])) == nil)
+        #expect(voices.validate(.object([:])) == .object([:]))
+    }
+
+    @Test func syncedVoiceMissingOnThisDeviceFallsBackSilently() throws {
+        let defaults = UserDefaults(suiteName: "mapping.\(UUID().uuidString)")!
+        let voices = try #require(ShpindexPrefCatalog.descriptor(for: "tts.voices"))
+        voices.write(.object(["en": .string("gone.voice")]), defaults)
+        let prefs = TTSPreferences(defaults: defaults)
+        #expect(prefs.voiceID(forLanguage: "en") == "gone.voice")
+        let installed = [
+            TTSVoice(id: "en.def", name: "Samantha", language: "en-US", quality: .default),
+            TTSVoice(id: "en.enh", name: "Evan", language: "en-US", quality: .enhanced),
+        ]
+        let resolved = TTSVoiceCatalog.resolve(savedID: prefs.voiceID(forLanguage: "en"), language: "en", in: installed)
+        #expect(resolved.voice?.id == "en.enh")
+    }
 
     @Test func everyKeyRoundTripsThroughUserDefaults() throws {
         let defaults = UserDefaults(suiteName: "mapping.\(UUID().uuidString)")!
@@ -173,7 +210,7 @@ struct ShpindexPrefsScopingTests {
 
     @Test func sizeAndLayoutKeysAreScopedPerDeviceTypeOthersGlobal() {
         let scoped = Set(ShpindexPrefCatalog.all.filter { $0.scopeKind == .deviceType }.map(\.key))
-        #expect(scoped == ["reader.font_size", "reader.line_spacing", "reader.page_layout"])
+        #expect(scoped == ["reader.font_size", "reader.line_spacing", "reader.page_layout", "tts.voices"])
     }
 
     @Test func localEditsUseOwnDeviceScope() async throws {

@@ -166,6 +166,10 @@ enum ShpindexPrefCatalog {
         ),
         bool("library.auto_download", defaultsKey: ShpindexSyncCoordinator.restoreEnabledKey, default: true),
         bool("team.show_teammates", defaultsKey: TeamPresenceController.enabledKey, default: true),
+
+        // MARK: read aloud (task 0119)
+        ttsRate(),
+        ttsVoices(),
     ]
 
     static func descriptor(for key: String) -> ShpindexPrefDescriptor? {
@@ -197,6 +201,65 @@ enum ShpindexPrefCatalog {
                 guard case .string(let raw) = value else { return }
                 let layout: EPUBLayoutPreference = raw == "paged" ? .paged : .scroll
                 defaults.set(layout.rawValue, forKey: defaultsKey)
+            }
+        )
+    }
+
+    /// Read-aloud speech rate, global, 0...1 rounded to two decimals on the wire so
+    /// a Float round-trips identically on every device.
+    private static func ttsRate() -> ShpindexPrefDescriptor {
+        let key = TTSPreferences.rateKey
+        let def = 0.5
+        return ShpindexPrefDescriptor(
+            key: "tts.rate", scopeKind: .global, defaultValue: number(def), defaultsKeys: [key],
+            read: { defaults in
+                guard defaults.object(forKey: key) != nil else { return number(def) }
+                return number((Double(defaults.float(forKey: key)) * 100).rounded() / 100)
+            },
+            validate: { value in
+                guard let rate = value.doubleValue, rate.isFinite, (0.0...1.0).contains(rate) else { return nil }
+                return number((rate * 100).rounded() / 100)
+            },
+            write: { value, defaults in
+                guard let rate = value.doubleValue, rate.isFinite, (0.0...1.0).contains(rate) else { return }
+                defaults.set(Float(rate), forKey: key)
+            }
+        )
+    }
+
+    nonisolated private static let ttsMaxVoices = 64
+
+    nonisolated private static func cleanVoices(_ value: ShpindexJSONValue) -> [String: String]? {
+        guard case .object(let fields) = value, fields.count <= ttsMaxVoices else { return nil }
+        var map: [String: String] = [:]
+        for (language, entry) in fields {
+            guard case .string(let id) = entry, !language.isEmpty, language.count <= 16,
+                  !id.isEmpty, id.count <= 256 else { return nil }
+            map[language] = id
+        }
+        return map
+    }
+
+    nonisolated private static func voicesWire(_ map: [String: String]) -> ShpindexJSONValue {
+        .object(map.mapValues { .string($0) })
+    }
+
+    /// Chosen read-aloud voice per language: an object `{ "en": "<voice id>" }`.
+    /// Device-type scoped because installed voices differ per device. A voice id
+    /// that is not installed here is handled at use time (TTSVoiceCatalog.resolve
+    /// falls back silently to the best installed voice).
+    private static func ttsVoices() -> ShpindexPrefDescriptor {
+        let key = TTSPreferences.voicesKey
+        return ShpindexPrefDescriptor(
+            key: "tts.voices", scopeKind: .deviceType, defaultValue: .object([:]), defaultsKeys: [key],
+            read: { defaults in
+                let stored = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+                return voicesWire(cleanVoices(voicesWire(stored)) ?? [:])
+            },
+            validate: { value in cleanVoices(value).map(voicesWire) },
+            write: { value, defaults in
+                guard let map = cleanVoices(value) else { return }
+                if map.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(map, forKey: key) }
             }
         )
     }
