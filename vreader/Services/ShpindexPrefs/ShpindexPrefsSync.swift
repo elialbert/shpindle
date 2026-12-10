@@ -225,7 +225,7 @@ final class ShpindexPrefsSync {
                 Self.logger.notice("Prefs: server does not advertise prefs; \(self.state.pendingChanges().count, privacy: .public) kept pending")
                 return
             }
-            if !state.initialLoadDone { try await initialLoad(http) }
+            if !state.initialLoadDone { try await initialLoad(http) } else { try await seedNewKeys(http) }
             try await pushPending(http)
         } catch let error as ShpindexSyncError {
             if case .retryAfter = error { throw error }
@@ -327,21 +327,60 @@ final class ShpindexPrefsSync {
         // Only this account's own local values may seed its server (review #119):
         // values applied from another account stay local and are never uploaded.
         let mayUpload = localValuesBelongToCurrentAccount
+        let seeded = mayUpload ? seedLocalValues(for: descriptors) : 0
+        state.seededKeys = Set(descriptors.map(\.key))
+        noteLocalOwner()
+        state.initialLoadDone = true
+        saveState()
+        Self.logger.notice("Prefs first use: \(rows.items.count, privacy: .public) from server, \(seeded, privacy: .public) local to upload, seeding \(mayUpload ? "allowed" : "skipped: local values from another account", privacy: .public)")
+    }
+
+    /// Offers local values to the server for every key `descriptors` holds.
+    /// Any server entry, even one this version cannot read or a tombstone, is kept:
+    /// never overwritten unless the user changes it (§23.3). Returns the count.
+    private func seedLocalValues(for keys: [ShpindexPrefDescriptor]) -> Int {
         var seeded = 0
-        for descriptor in descriptors where mayUpload {
+        for descriptor in keys {
             let local = descriptor.read(prefsDefaults)
-            // Any server entry, even one this version cannot read or a tombstone,
-            // is kept: never overwritten unless the user changes it (§23.3).
             guard local != descriptor.defaultValue,
                   state.resolve(descriptor, deviceType: deviceType) == .unset else { continue }
             state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
                               value: local)
             seeded += 1
         }
+        return seeded
+    }
+
+    /// Upgrade path: keys added to the catalog after this account's first use
+    /// (e.g. `tts.*`) already hold local values that `lastSeen` treats as
+    /// unchanged, so they would never upload. Read the server once; adopt what it
+    /// has for those keys, and seed local values for the rest.
+    private func seedNewKeys(_ http: ShpindexPrefsHTTP) async throws {
+        let known = state.seededKeys
+        let fresh = descriptors.filter { !(known?.contains($0.key) ?? false) }
+        // State saved before seededKeys existed: only the keys of the last release
+        // (before 0119) were seeded, so treat the tts keys as new.
+        let candidates = known == nil ? fresh.filter { $0.key.hasPrefix("tts.") } : fresh
+        guard !candidates.isEmpty else {
+            if known == nil { state.seededKeys = Set(descriptors.map(\.key)); saveState() }
+            return
+        }
+        let rows = try await fetchAll(http)
+        let keys = Set(candidates.map(\.key))
+        for row in rows.items where keys.contains(row.key) { state.applyPulled(row) }
+        // A row an older app cached without applying (it did not know the key) is
+        // rejected above as already seen: stage every settled cached value so the
+        // next apply writes it locally; only keys with no server value are seeded.
+        for descriptor in candidates {
+            let ids = descriptor.lookupScopes(for: deviceType).map { ShpindexPrefEntryID(scope: $0, key: descriptor.key) }
+            let cached = ids.compactMap { state.entries[$0] }
+            if !cached.isEmpty, !cached.contains(where: \.pending) { state.staged.insert(descriptor.key) }
+        }
+        let seeded = localValuesBelongToCurrentAccount ? seedLocalValues(for: candidates) : 0
+        state.seededKeys = Set(descriptors.map(\.key))
         noteLocalOwner()
-        state.initialLoadDone = true
         saveState()
-        Self.logger.notice("Prefs first use: \(rows.items.count, privacy: .public) from server, \(seeded, privacy: .public) local to upload, seeding \(mayUpload ? "allowed" : "skipped: local values from another account", privacy: .public)")
+        Self.logger.notice("Prefs: \(keys.count, privacy: .public) new key(s), \(seeded, privacy: .public) local to upload")
     }
 
     private func fetchAll(_ http: ShpindexPrefsHTTP) async throws -> (items: [ShpindexPulledPref], epoch: String?) {
