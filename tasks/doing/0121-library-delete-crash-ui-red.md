@@ -1,7 +1,7 @@
 ---
 id: 0121
 title: Deleting a book crashes the library (UICollectionView item count) + 9 UI tests red on main
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0121)
 depends-on:
 branch: task/0121-library-delete-crash-ui-red
 ---

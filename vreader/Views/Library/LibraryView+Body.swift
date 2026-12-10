@@ -107,11 +107,17 @@ extension LibraryView {
             bookContextMenu(for: book)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) {
+            // NOT `role: .destructive`: UIKit removes a destructive swipe
+            // row from the collection view the moment it is tapped, but
+            // the book is only deleted after the confirmation alert. The
+            // two row counts then disagree and UICollectionView aborts
+            // ("Invalid number of items in section", task 0121).
+            Button {
                 bookToDelete = book
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+            .tint(.red)
             .accessibilityIdentifier("bookRowDelete_\(book.fingerprintKey)")
         }
         .accessibilityIdentifier("bookRow_\(book.fingerprintKey)")
