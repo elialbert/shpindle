@@ -25,7 +25,8 @@ struct BookCardViewVisualTests {
         title: String = "Pride and Prejudice",
         author: String? = "Jane Austen",
         format: String = "epub",
-        progressFraction: Double? = nil
+        progressFraction: Double? = nil,
+        fileState: BookFileState = .local
     ) -> LibraryBookItem {
         LibraryBookItem(
             fingerprintKey: "epub:\(String(repeating: "a", count: 64)):1024",
@@ -37,8 +38,23 @@ struct BookCardViewVisualTests {
             addedAt: Date(timeIntervalSince1970: 0),
             lastOpenedAt: nil,
             isFavorite: false,
+            fileState: fileState,
             progressFraction: progressFraction
         )
+    }
+
+    // MARK: - Missing badge (task 0106)
+
+    nonisolated private static let nonLocalStates = BookFileState.allCases.filter { $0 != .local }
+
+    @Test("A book without a local file is badged Missing in the grid", arguments: nonLocalStates)
+    func nonLocalStateShowsMissingBadge(_ state: BookFileState) {
+        #expect(BookCardView(book: makeBook(fileState: state)).missingBadgeTextForTesting == "Missing")
+    }
+
+    @Test("A local book has no Missing badge in the grid")
+    func localBookHasNoMissingBadge() {
+        #expect(BookCardView(book: makeBook()).missingBadgeTextForTesting == nil)
     }
 
     // MARK: - Cover sizing per design
