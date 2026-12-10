@@ -475,6 +475,8 @@ struct ReaderContainerView: View {
             guard !Task.isCancelled else { return }
             OpenBookRestore().markOpen(book.fingerprintKey)
         }
+        // Task 0107: the device library defers evicting a book while it is open.
+        .marksBookOpen(book.fingerprintKey)
         .onDisappear {
             #if DEBUG
             debugBridgeSearchTask?.cancel()
