@@ -102,7 +102,8 @@ struct BookCardView: View {
         AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format
+            format: book.format,
+            isFileMissing: !book.fileState.isReadable
         )
     }
 

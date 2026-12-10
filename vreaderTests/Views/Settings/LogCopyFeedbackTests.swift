@@ -36,3 +36,19 @@ struct LogCopyFeedbackTests {
         #expect(LogCopyFeedback.idle.title(idle: "Copy Logs", copied: "Logs Copied") == "Copy Logs")
     }
 }
+
+@MainActor
+@Suite("CopyResetTimer — task 0113")
+struct CopyResetTimerTests {
+    @Test func secondRestartCancelsFirst_andGetsItsOwnFullDelay() async throws {
+        let timer = CopyResetTimer(delay: .milliseconds(300))
+        var fired = 0
+        timer.restart { fired += 1 }
+        try await Task.sleep(for: .milliseconds(150))
+        let restarted = ContinuousClock.now
+        timer.restart { fired += 1 }
+        await timer.settled()
+        #expect(fired == 1)
+        #expect(ContinuousClock.now - restarted >= .milliseconds(290))
+    }
+}

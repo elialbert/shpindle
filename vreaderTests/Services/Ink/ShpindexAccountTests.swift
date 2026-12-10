@@ -113,6 +113,21 @@ struct ShpindexAccountTests {
         #expect(transport.requests.last?.headers["Authorization"] == "Bearer secret-token")
     }
 
+    @Test func settingsRowAsksForSignInUntilSignedIn() async throws {
+        let container = try ModelContainer(
+            for: Schema(SchemaV16.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+        )
+        let coordinator = ShpindexSyncCoordinator(
+            store: PersistenceActor(modelContainer: container),
+            defaults: UserDefaults(suiteName: "ShpindexAccountTests.\(UUID())")!,
+            tokens: MemoryTokens(), transport: AccountTransport()
+        )
+        #expect(coordinator.settingsRowTitle == "Sign in to Shpindex")
+        await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
+        #expect(coordinator.settingsRowTitle == "Shpindex Account")
+    }
+
     @Test func firstSignInAdoptsUnsyncedInk() async throws {
         let container = try ModelContainer(
             for: Schema(SchemaV16.models),

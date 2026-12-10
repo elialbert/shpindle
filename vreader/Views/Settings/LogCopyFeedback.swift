@@ -29,3 +29,27 @@ enum LogCopyFeedback: Equatable {
         }
     }
 }
+
+/// The "back to idle" timer behind a copy row. Restarting it cancels the
+/// pending reset, so a second tap within the delay is not reset early by the
+/// first one (task 0113).
+@MainActor
+final class CopyResetTimer {
+    private var task: Task<Void, Never>?
+    private let delay: Duration
+
+    init(delay: Duration = .seconds(2)) { self.delay = delay }
+
+    func restart(_ action: @escaping @MainActor () -> Void) {
+        task?.cancel()
+        let delay = delay
+        task = Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+
+    /// Resolves once the pending reset (if any) has finished or been cancelled.
+    func settled() async { await task?.value }
+}

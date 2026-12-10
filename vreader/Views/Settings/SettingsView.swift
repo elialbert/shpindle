@@ -18,6 +18,8 @@ struct SettingsView: View {
     @State private var isCopyingLogs = false
     @State private var logsCopy = LogCopyFeedback.idle
     @State private var performanceLogCopy = LogCopyFeedback.idle
+    @State private var logsReset = CopyResetTimer()
+    @State private var performanceReset = CopyResetTimer()
 
     private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
 
@@ -49,11 +51,11 @@ struct SettingsView: View {
     }
 
     /// Returns a copy-log row to its idle title after a couple of seconds.
-    private func scheduleCopyReset(_ state: Binding<LogCopyFeedback>) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            state.wrappedValue = .idle
-        }
+    /// A second tap restarts the row's timer, so it gets its own full 2 s.
+    private func scheduleCopyReset(
+        _ state: Binding<LogCopyFeedback>, timer: CopyResetTimer
+    ) {
+        timer.restart { state.wrappedValue = .idle }
     }
 
     private var accountSection: some View {
@@ -62,7 +64,7 @@ struct SettingsView: View {
                 NavigationLink {
                     ShpindexAccountView(coordinator: shpindexSync)
                 } label: {
-                    Label("Shpindex Account", systemImage: "person.crop.circle")
+                    Label(shpindexSync.settingsRowTitle, systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("settingsShpindexAccount")
                 if shpindexSync.account != nil, !shpindexSync.requiresSignIn {
@@ -160,7 +162,7 @@ struct SettingsView: View {
                         store.exportText(), hasLines: !store.entries.isEmpty
                     ) { UIPasteboard.general.string = $0 }
                     isCopyingLogs = false
-                    scheduleCopyReset($logsCopy)
+                    scheduleCopyReset($logsCopy, timer: logsReset)
                 }
             } label: {
                 SettingsIconRow(
@@ -178,7 +180,7 @@ struct SettingsView: View {
                 performanceLogCopy = LogCopyFeedback.copy(text, hasLines: !text.isEmpty) {
                     UIPasteboard.general.string = $0
                 }
-                scheduleCopyReset($performanceLogCopy)
+                scheduleCopyReset($performanceLogCopy, timer: performanceReset)
             } label: {
                 SettingsIconRow(
                     theme: theme,

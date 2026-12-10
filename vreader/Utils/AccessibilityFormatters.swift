@@ -20,7 +20,8 @@ enum AccessibilityFormatters {
     static func accessibleBookDescription(
         title: String,
         author: String?,
-        format: String
+        format: String,
+        isFileMissing: Bool = false
     ) -> String {
         var parts: [String] = [title]
 
@@ -29,6 +30,10 @@ enum AccessibilityFormatters {
         }
 
         parts.append(accessibleFormatBadge(format: format))
+
+        // The visual "Missing" chip is hidden from VoiceOver with the rest of
+        // the cell's children, so the state has to live in the label (0113).
+        if isFileMissing { parts.append("file missing") }
 
         return parts.joined(separator: ", ")
     }
