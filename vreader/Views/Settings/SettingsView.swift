@@ -30,7 +30,7 @@ struct SettingsView: View {
         ) {
             NavigationStack {
                 Form {
-                    accountSection
+                    if shpindexSync != nil { accountSection }
                     readingSection
                     aboutSection
                 }
@@ -41,6 +41,14 @@ struct SettingsView: View {
             }
         }
         .accessibilityIdentifier("settingsView")
+    }
+
+    /// Returns a copy-log row to its idle title after a couple of seconds.
+    private func scheduleCopyReset(_ state: Binding<LogCopyFeedback>) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            state.wrappedValue = .idle
+        }
     }
 
     private var accountSection: some View {
@@ -109,6 +117,7 @@ struct SettingsView: View {
                         store.exportText(), hasLines: !store.entries.isEmpty
                     ) { UIPasteboard.general.string = $0 }
                     isCopyingLogs = false
+                    scheduleCopyReset($logsCopy)
                 }
             } label: {
                 SettingsIconRow(
@@ -126,6 +135,7 @@ struct SettingsView: View {
                 performanceLogCopy = LogCopyFeedback.copy(text, hasLines: !text.isEmpty) {
                     UIPasteboard.general.string = $0
                 }
+                scheduleCopyReset($performanceLogCopy)
             } label: {
                 SettingsIconRow(
                     theme: theme,

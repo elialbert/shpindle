@@ -39,6 +39,7 @@ struct BookCardView: View {
             // the in-cover strip while reading, the checkmark when done.
             .overlay { progressStrip }
             .overlay(alignment: .topTrailing) { finishedBadge }
+            .overlay(alignment: .topLeading) { missingBadge }
 
             // Title — Source Serif 4, 2-line clamp
             Text(book.title)
@@ -74,6 +75,10 @@ struct BookCardView: View {
     /// contract without inspecting opaque SwiftUI modifier state.
     var accessibilityLabelForTesting: String { accessibilityLabel }
     var accessibilityHintForTesting: String { accessibilityHint }
+
+    /// "Missing" when the book's file isn't on this device (matches the list
+    /// row's badge); nil for a local book.
+    var missingBadgeTextForTesting: String? { missingBadgeText }
 
     /// Exposed so the WI-8 contract tests can assert which progress
     /// state the card derives — the strip / checkmark are otherwise
@@ -133,6 +138,27 @@ struct BookCardView: View {
                         - LibraryCardTokens.coverProgressStripBottomInset
                 )
             }
+        }
+    }
+
+    private var missingBadgeText: String? {
+        book.fileState.isReadable ? nil : "Missing"
+    }
+
+    /// "Missing" chip over the cover's top-leading corner, like the list row's.
+    @ViewBuilder
+    private var missingBadge: some View {
+        if let text = missingBadgeText {
+            Label(text, systemImage: "exclamationmark.triangle")
+                .font(.system(size: LibraryCardTokens.rowChipFontSize))
+                .fontWeight(.semibold)
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.black.opacity(0.65)))
+                .padding(LibraryCardTokens.finishedBadgeInset)
+                .accessibilityHidden(true)
         }
     }
 

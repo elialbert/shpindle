@@ -95,7 +95,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+          # Shpindex is https-only (ShpindexAccount rejects other schemes) and
+          # nothing else fetches over the network. Only loopback is allowed
+          # (DebugBridge / local fixtures); arbitrary loads are off.
+          NSAllowsLocalNetworking: true
         # Feature #60 WI-1b + Task 0004: register the bundled body
         # typefaces so iOS makes them available to UIFont(name:) and WebKit.
         # Filenames only — xcodegen flattens resources to the bundle root, so

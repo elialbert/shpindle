@@ -28,7 +28,7 @@ struct LibrarySectionHeader: View {
     @Binding var sortOrder: LibrarySortOrder
 
     var body: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .firstTextBaseline) {
             Text("All books")
                 .font(LibraryCardTokens.serifTitleFont(
                     size: LibraryCardTokens.sectionHeaderFontSize
@@ -43,6 +43,9 @@ struct LibrarySectionHeader: View {
         }
         // The row is at least as tall as the sort menu's 44pt hit frame, so the
         // frame never reaches into the Continue Reading rail above (task 0104).
+        // The title and the sort label share a first-line baseline, and the
+        // label sits at the top of its hit frame, so the title keeps a small
+        // top inset instead of the ~10pt that centering it gave (task 0106).
         .padding(.horizontal, LibraryCardTokens.shellContentPadding)
     }
 
@@ -66,7 +69,7 @@ struct LibrarySectionHeader: View {
             // Hit region: a real >= 44x44pt frame (accessibility audit
             // [hitRegion]); the audit uses the layout frame, so padding tricks
             // that cancel out do not count. The header row grows to fit it.
-            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .frame(minWidth: 44, minHeight: 44, alignment: .topTrailing)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Sort books")

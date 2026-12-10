@@ -138,7 +138,8 @@ enum LaunchHelper {
         dynamicType: TestDynamicType = .default,
         reduceMotion: Bool = false,
         resetPreferences: Bool = false,
-        extraLaunchArguments: [String] = []
+        extraLaunchArguments: [String] = [],
+        extraLaunchEnvironment: [String: String] = [:]
     ) -> XCUIApplication {
         vreaderUITests_launchApp(
             seed: seed,
@@ -146,7 +147,8 @@ enum LaunchHelper {
             dynamicType: dynamicType,
             reduceMotion: reduceMotion,
             resetPreferences: resetPreferences,
-            extraLaunchArguments: extraLaunchArguments
+            extraLaunchArguments: extraLaunchArguments,
+            extraLaunchEnvironment: extraLaunchEnvironment
         )
     }
 }
@@ -174,7 +176,8 @@ func vreaderUITests_launchApp(
     dynamicType: TestDynamicType = .default,
     reduceMotion: Bool = false,
     resetPreferences: Bool = false,
-    extraLaunchArguments: [String] = []
+    extraLaunchArguments: [String] = [],
+    extraLaunchEnvironment: [String: String] = [:]
 ) -> XCUIApplication {
     let app = XCUIApplication()
 
@@ -201,6 +204,7 @@ func vreaderUITests_launchApp(
 
 
     app.launchArguments = args
+    app.launchEnvironment.merge(extraLaunchEnvironment) { _, new in new }
     app.launch()
 
     return app
@@ -214,7 +218,8 @@ func launchApp(
     dynamicType: TestDynamicType = .default,
     reduceMotion: Bool = false,
     resetPreferences: Bool = false,
-    extraLaunchArguments: [String] = []
+    extraLaunchArguments: [String] = [],
+    extraLaunchEnvironment: [String: String] = [:]
 ) -> XCUIApplication {
     vreaderUITests_launchApp(
         seed: seed,
@@ -222,7 +227,8 @@ func launchApp(
         dynamicType: dynamicType,
         reduceMotion: reduceMotion,
         resetPreferences: resetPreferences,
-        extraLaunchArguments: extraLaunchArguments
+        extraLaunchArguments: extraLaunchArguments,
+        extraLaunchEnvironment: extraLaunchEnvironment
     )
 }
 
