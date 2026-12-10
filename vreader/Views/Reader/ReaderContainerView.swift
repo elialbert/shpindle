@@ -98,6 +98,11 @@ struct ReaderContainerView: View {
     @State var currentLocator: Locator?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
     @State var ttsLoadedText: String?
+    /// Task 0101: the open Shpindex position offer for this book, if any.
+    @State var positionOffer: ShpindexPositionOfferInfo?
+    /// Task 0101: the offer rev the reader closed without answering (until next open).
+    @State var closedPositionOfferRev: Int64?
+    @Environment(\.shpindexSync) var shpindexSync
 
     // MARK: - Coordinators
 
@@ -180,11 +185,21 @@ struct ReaderContainerView: View {
                     .transition(.opacity)
                     .zIndex(3)
             }
+
+            // Task 0101: "Your iPad is at … Go there?" — never blocks page turns.
+            positionOfferOverlay(
+                bottomSafeArea: outerGeometry.safeAreaInsets.bottom,
+                hidden: isDrawModeActive || showMorePopover
+            )
+            .zIndex(2.5)
         }
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
+        }
+        .task(id: shpindexSync?.inkRevision) {
+            await refreshPositionOffer()
         }
 
         .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
