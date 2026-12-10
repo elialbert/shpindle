@@ -1,3 +1,11 @@
+---
+id: 0093
+title: Dark mode by default on a fresh install
+owner: claude-sonnet (vreader-0093 worker)
+depends-on: none
+branch: task/0093-dark-default
+---
+
 # 0093 — Dark mode by default on a fresh install
 
 Requested by Eli (2026-12-09): "default for new install should be dark mode".
