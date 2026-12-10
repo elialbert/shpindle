@@ -131,10 +131,51 @@ struct ShpindexPositionRestoreTests {
         #expect(calls == 1)
         #expect(coordinator.takeRestoreBookIds() == ["book-a", "book-b"])
         #expect(coordinator.takeRestoreBookIds().isEmpty)
+        coordinator.restoreDidQueue()
+        #expect(defaults.bool(forKey: ShpindexSyncCoordinator.restoreEvaluatedKey))
 
         await coordinator.requestSync()?.value
         #expect(calls == 1)
         #expect(coordinator.pendingRestoreBookIds.isEmpty)
+    }
+
+    @Test("Restore ids taken but never queued (app killed, library not ready) come back next sync")
+    @MainActor
+    func unqueuedRestoreIsHandedOutAgain() async {
+        let suite = "ShpindexPositionRestoreTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        let tokens = MemoryTokens()  // the keychain survives a relaunch
+        var calls = 0
+        let candidates: ShpindexSyncCoordinator.RestoreCandidates = {
+            calls += 1
+            return ["book-a"]
+        }
+        let first = ShpindexSyncCoordinator(
+            defaults: defaults, tokens: tokens, transport: AccountTransport(),
+            makeSync: { _, _ in {} }, restoreCandidates: candidates
+        )
+        await first.signIn(server: "https://example.test", username: "reader", password: "password")
+        await first.requestSync()?.value
+        #expect(first.takeRestoreBookIds() == ["book-a"])
+        #expect(!defaults.bool(forKey: ShpindexSyncCoordinator.restoreEvaluatedKey))
+
+        // Same process: the next sync hands the ids out again.
+        await first.requestSync()?.value
+        #expect(first.pendingRestoreBookIds == ["book-a"])
+
+        // Relaunch (new coordinator, same defaults and keychain, already signed in):
+        // still pending, no re-selection.
+        let second = ShpindexSyncCoordinator(
+            defaults: defaults, tokens: tokens, transport: AccountTransport(),
+            makeSync: { _, _ in {} }, restoreCandidates: candidates
+        )
+        await second.requestSync()?.value
+        #expect(calls == 1)
+        #expect(second.takeRestoreBookIds() == ["book-a"])
+        second.restoreDidQueue()
+        await second.requestSync()?.value
+        #expect(second.pendingRestoreBookIds.isEmpty)
+        defaults.removePersistentDomain(forName: suite)
     }
 
     @Test("A non-empty local library marks restore evaluated without queuing anything")
@@ -185,5 +226,34 @@ struct ShpindexPositionRestoreTests {
         await coordinator.localPositionDidChange()?.value
         #expect(waits.contains(ShpindexSyncCoordinator.positionPushDebounce))
         #expect(syncs == before + 1)
+    }
+
+    @Test("Leaving the book or backgrounding pushes now instead of waiting out the debounce")
+    @MainActor
+    func flushSkipsTheDebounce() async {
+        var syncs = 0
+        let coordinator = ShpindexSyncCoordinator(
+            defaults: UserDefaults(suiteName: "ShpindexPositionRestoreTests.\(UUID())")!,
+            tokens: MemoryTokens(), transport: AccountTransport(),
+            makeSync: { _, _ in { syncs += 1 } },
+            // A debounce that never ends on its own: only a flush can push.
+            delay: { _ in try await Task.sleep(for: .seconds(3600)) }
+        )
+        await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
+        await coordinator.requestSync()?.value
+        let before = syncs
+
+        // Nothing pending and not forced: no sync.
+        #expect(coordinator.flushPendingPush(reason: "test", force: false) == nil)
+
+        let debounce = coordinator.localPositionDidChange()
+        await coordinator.flushPendingPush(reason: "test", force: false)?.value
+        #expect(syncs == before + 1)
+        await debounce?.value  // cancelled by the flush, so it returns without syncing
+        #expect(syncs == before + 1)
+
+        // The reader forces a flush after its final save even with no debounce seen yet.
+        await coordinator.flushPendingPush(reason: "book closed", force: true)?.value
+        #expect(syncs == before + 2)
     }
 }

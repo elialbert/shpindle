@@ -251,6 +251,7 @@ struct VReaderApp: App {
                 .task { shpindexSync?.requestSync() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { shpindexSync?.requestSync() }
+                    if phase == .background { flushShpindexPushInBackground() }
                 }
                 .background {
                     // Supply the window default while allowing the active reader
@@ -259,6 +260,17 @@ struct VReaderApp: App {
                         ReaderThemeV2.appColorScheme(persistedTheme: persistedReaderTheme)
                     )
                 }
+        }
+    }
+
+    /// Task 92 (booksync §16.5): a position or ink push still waiting on its
+    /// debounce goes out now, under a background task, before iOS suspends us.
+    private func flushShpindexPushInBackground() {
+        guard let task = shpindexSync?.flushPendingPush(reason: "app background", force: false) else { return }
+        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        Task {
+            await task.value
+            if bgTaskID != .invalid { UIApplication.shared.endBackgroundTask(bgTaskID) }
         }
     }
 

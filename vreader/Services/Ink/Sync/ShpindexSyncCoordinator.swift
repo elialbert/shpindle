@@ -21,6 +21,10 @@ final class ShpindexSyncCoordinator {
     static let restoreEvaluatedKey = "shpindex.restoreEvaluated"
     /// Restore recent unfinished books on a fresh device. Absent means on.
     static let restoreEnabledKey = "shpindex.restoreRecentBooks"
+    /// Books chosen for restore whose downloads are not yet queued. Kept until the
+    /// library confirms with `restoreDidQueue()`, so a kill or a library that was not
+    /// ready yet does not lose the restore (task 92 review P2-3).
+    static let restorePendingIdsKey = "shpindex.restorePendingIds"
     /// Idle time before a saved reading position is pushed (booksync §16.5: at least 5 s).
     static let positionPushDebounce: Duration = .seconds(5)
     nonisolated static let reLoginMessage = "Signed out. Please sign in again."
@@ -341,6 +345,7 @@ final class ShpindexSyncCoordinator {
             do {
                 try await delay(.seconds(3))
                 try Task.checkCancellation()
+                self?.editTimer = nil
                 await self?.requestSync()?.value
             } catch is CancellationError {
                 return
@@ -365,6 +370,7 @@ final class ShpindexSyncCoordinator {
             do {
                 try await delay(Self.positionPushDebounce)
                 try Task.checkCancellation()
+                self?.positionTimer = nil
                 await self?.requestInkSync()?.value
             } catch is CancellationError {
                 return
@@ -376,18 +382,54 @@ final class ShpindexSyncCoordinator {
         return task
     }
 
-    /// Hands the restore list to the library once; later calls return [].
+    /// Leaving the book or backgrounding the app (booksync §16.5): skips the rest of
+    /// the debounce and syncs now, so another device sees the latest position.
+    /// `force` syncs even with no debounce pending; the reader uses it right after
+    /// its final save, whose change notification may still be queued on main.
+    @discardableResult
+    func flushPendingPush(reason: String, force: Bool) -> Task<Void, Never>? {
+        let pending = positionTimer != nil || editTimer != nil
+        guard force || pending else { return nil }
+        if let skip = skipReason {
+            Self.logger.notice("Push flush (\(reason, privacy: .public)) skipped: \(skip, privacy: .public)")
+            return nil
+        }
+        positionTimer?.cancel()
+        positionTimer = nil
+        editTimer?.cancel()
+        editTimer = nil
+        Self.logger.notice("Push flush: \(reason, privacy: .public), debounce pending \(pending, privacy: .public)")
+        return requestInkSync()
+    }
+
+    /// Hands the restore list to the library; later calls return [] until the next
+    /// sync re-offers it. The ids stay persisted until `restoreDidQueue()`.
     func takeRestoreBookIds() -> [String] {
         let ids = pendingRestoreBookIds
         pendingRestoreBookIds = []
         return ids
     }
 
-    /// After the first successful sync, picks recent unfinished books to download
-    /// when the device has no local library. Runs once per device: the flag is set
-    /// whether or not anything was chosen, so deleting the books never re-triggers it.
+    /// The library queued the restore downloads: restore is done for this device.
+    func restoreDidQueue() {
+        defaults.removeObject(forKey: Self.restorePendingIdsKey)
+        defaults.set(true, forKey: Self.restoreEvaluatedKey)
+    }
+
+    /// After a successful sync, picks recent unfinished books to download when the
+    /// device has no local library. Runs once per device: the flag is set when
+    /// nothing is chosen, or once the library has queued the chosen downloads, so
+    /// deleting the books never re-triggers it. Until then the chosen ids are
+    /// persisted and re-offered after every successful sync, without re-selecting.
     private func evaluateRestoreIfNeeded() async {
         guard !defaults.bool(forKey: Self.restoreEvaluatedKey) else { return }
+        if let saved = defaults.stringArray(forKey: Self.restorePendingIdsKey), !saved.isEmpty {
+            if pendingRestoreBookIds.isEmpty {
+                Self.logger.notice("Restore: re-offering \(saved.count, privacy: .public) books not yet queued")
+                pendingRestoreBookIds = saved
+            }
+            return
+        }
         let enabled = defaults.object(forKey: Self.restoreEnabledKey) as? Bool ?? true
         guard enabled else {
             defaults.set(true, forKey: Self.restoreEvaluatedKey)
@@ -395,14 +437,18 @@ final class ShpindexSyncCoordinator {
             return
         }
         do {
-            let ids = try await restoreCandidates()
-            defaults.set(true, forKey: Self.restoreEvaluatedKey)
-            guard let ids else {
+            guard let ids = try await restoreCandidates() else {
+                defaults.set(true, forKey: Self.restoreEvaluatedKey)
                 Self.logger.notice("Restore: skipped, local library not empty")
                 return
             }
             Self.logger.notice("Restore: \(ids.count, privacy: .public) recent unfinished books to download")
-            if !ids.isEmpty { pendingRestoreBookIds = ids }
+            guard !ids.isEmpty else {
+                defaults.set(true, forKey: Self.restoreEvaluatedKey)
+                return
+            }
+            defaults.set(ids, forKey: Self.restorePendingIdsKey)
+            pendingRestoreBookIds = ids
         } catch {
             Self.logger.error("Restore: selection failed: \(String(describing: error), privacy: .public)")
         }
