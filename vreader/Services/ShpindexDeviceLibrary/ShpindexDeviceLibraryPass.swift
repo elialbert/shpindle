@@ -104,11 +104,27 @@ final class ShpindexDeviceLibraryPass {
             logger.notice("Device library: registered device library support")
         }
 
+        // §21.2: manual actions go out before remote intents are reconciled, so they win.
+        if try await flushManualIntents() { try await refresh() }
+
         let plan = try await baseline()
         try await flushOutbox()
         try await evict(plan.evictions)
         try await download(plan.pins)
+        if state.goneBackoff != nil {
+            state.goneBackoff = nil
+            try save()
+        }
         logger.notice("Device library: pass done: downloaded \(self.tally.downloaded, privacy: .public), evicted \(self.tally.evicted, privacy: .public), failed \(self.tally.failed, privacy: .public), skipped \(self.tally.skipped, privacy: .public), reported \(self.tally.reported, privacy: .public)")
+    }
+
+    /// True while a `410 gone` backoff holds passes off the network.
+    var isBackingOffGone: Bool { state.isGoneBackingOff(now: library.now()) }
+
+    /// Queues a manual action (§21.2), saved before the caller changes anything locally.
+    func queueManualIntent(bookID: String, state desired: ShpindexDesiredState) throws {
+        state.queueManualIntent(bookID: bookID, state: desired, now: library.now())
+        try save()
     }
 
     func logStop(_ error: Error) {
@@ -116,6 +132,11 @@ final class ShpindexDeviceLibraryPass {
             logger.notice("Device library: pass stopped (signed out or cancelled)")
         } else if (error as? ShpindexDeviceLibraryError) == .contextExpired {
             logger.notice("Device library: epoch or tenant changed; waiting for sync recovery")
+        } else if (error as? ShpindexDeviceLibraryError) == .deviceGone {
+            // Revoked: stop retrying on every foreground; back off until it has had time to change.
+            state.recordGone(now: library.now())
+            try? save()
+            logger.error("Device library: server says this device is gone; backing off until \(self.state.goneBackoff?.retryAt.description ?? "later", privacy: .public)")
         } else {
             logger.error("Device library: pass stopped: \(Self.describe(error), privacy: .public)")
         }
@@ -173,6 +194,8 @@ final class ShpindexDeviceLibraryPass {
         try await refresh()
         for holding in holdings {
             guard let intent = state.intents[holding.bookID], intent.state == .evicted else { continue }
+            // The user pinned it again while this pass ran (§21.6): the file stays.
+            guard !state.hasQueuedPin(holding.bookID) else { continue }
             let observation = try await evict(holding, rev: intent.rev)
             try enqueue([observation])
         }
@@ -197,8 +220,15 @@ final class ShpindexDeviceLibraryPass {
             logger.notice("Device library: evict \(id, privacy: .public) skipped, unsynced changes")
             return .skipped(id, rev: rev, .unsyncedData, present: sha)
         }
+        // The unsynced-data check suspended: a pin queued meanwhile must stop the removal.
+        if state.hasQueuedPin(id) { return .observed(id, rev: rev, present: sha) }
         try client.checkSession()
         try await library.store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
+        // Same again after the file-state write, before anything is removed.
+        if state.hasQueuedPin(id) {
+            try await library.store.setBookFileState(fingerprintKey: key, newState: .local)
+            return .observed(id, rev: rev, present: sha)
+        }
         // No suspension between this check and the removal: a reader cannot open in between.
         if library.isBookOpen(key) {
             try await library.store.setBookFileState(fingerprintKey: key, newState: .local)
@@ -233,6 +263,8 @@ final class ShpindexDeviceLibraryPass {
             var observations: [Observation] = []
             for id in batch {
                 guard let intent = state.intents[id], intent.state == .pinned else { continue }
+                // The user deleted this book while the pass ran: do not bring it back.
+                guard !state.hasQueuedEviction(id) else { continue }
                 if intent.removed {
                     observations.append(.failed(id, rev: intent.rev, .bookRemoved, present: nil))
                     continue
@@ -262,6 +294,10 @@ final class ShpindexDeviceLibraryPass {
                   let file = book.file, file.validatedFingerprint != nil else {
                 return .failure(fail(id, rev: rev, .fileUnavailable))
             }
+            // Untrusted server JSON: the record must be the book that was asked for, and a pinned one.
+            guard book.bookID == id, state.intents[book.bookID]?.state == .pinned else {
+                return .failure(fail(id, rev: rev, .fileUnavailable))
+            }
             guard file.size <= ShpindexDeviceLibrary.maxDownloadBytes else {
                 return .failure(fail(id, rev: rev, .fileUnavailable))
             }
@@ -283,17 +319,23 @@ final class ShpindexDeviceLibraryPass {
                 logger.error("Device library: could not remove a downloaded temporary file")
             }
         }
-        guard let intent = state.intents[item.bookID], intent.state == .pinned, !intent.removed else {
+        guard item.book.bookID == item.bookID else {
+            return fail(item.bookID, rev: item.rev, .fileUnavailable)
+        }
+        guard let intent = state.intents[item.bookID], intent.state == .pinned, !intent.removed,
+              !state.hasQueuedEviction(item.bookID) else {
             logger.notice("Device library: download of \(item.bookID, privacy: .public) discarded, intent changed")
             tally.skipped += 1
             return .skipped(item.bookID, rev: item.rev, .intentChanged, present: nil)
         }
+        let diskSHA: String
         do {
             try client.checkSession()
             _ = try await library.importer.importFile(at: item.file, source: .shpindex, titleOverride: item.book.title)
             let locals = try await library.store.fetchAllLibraryBooks()
             guard let local = item.book.localCopy(in: locals) else { throw ShpindexLibraryError.importFailed }
-            try await client.link(item.book, to: local, store: library.store)
+            // Task 0122: the link and the report carry the hash of the file on disk, not the list record's.
+            diskSHA = try await client.linkImported(item.book, to: local, store: library.store)
         } catch {
             guard let reason = Self.reason(for: error) else { throw error }
             return fail(item.bookID, rev: item.rev, reason)
@@ -302,7 +344,7 @@ final class ShpindexDeviceLibraryPass {
         tally.downloaded += 1
         logger.notice("Device library: downloaded \(item.bookID, privacy: .public)")
         return .init(
-            bookID: item.bookID, present: true, sha256: item.book.file?.sha256.lowercased(),
+            bookID: item.bookID, present: true, sha256: diskSHA.lowercased(),
             desiredRev: item.rev, outcome: .downloaded, reason: nil
         )
     }
@@ -474,6 +516,62 @@ final class ShpindexDeviceLibraryPass {
             state.outbox.removeAll { sent.contains($0.item.opID) }
             try save()
         }
+    }
+
+    // MARK: - Manual intents (§21.2, §21.4)
+
+    /// Sends queued manual pin/evict actions. Returns true when the server was told something.
+    private func flushManualIntents() async throws -> Bool {
+        guard let current = state.context else { return false }
+        // A manual action made in an older context is dropped, never replayed into this one.
+        let before = state.manualIntents.count
+        state.manualIntents.removeAll { $0.context != nil && $0.context != current }
+        let droppedStale = state.dropStaleManualIntents(now: library.now())
+        if state.manualIntents.count != before || droppedStale { try save() }
+        var sentAny = false
+        while !state.manualIntents.isEmpty {
+            var bound = false
+            for index in state.manualIntents.indices where state.manualIntents[index].context == nil {
+                state.manualIntents[index].context = current
+                bound = true
+            }
+            // The binding is durable before the POST, so a crash mid-send resends into the same context.
+            if bound { try save() }
+            let batch = Array(state.manualIntents.prefix(ShpindexDeviceLibrary.reportBatchSize))
+            let sent = Set(batch.map(\.opID))
+            let items = batch.map { entry in
+                ["op_id": entry.opID.uuidString.lowercased(), "book_id": entry.bookID, "desired_state": entry.state.rawValue]
+            }
+            let body = try JSONSerialization.data(withJSONObject: [
+                "epoch": current.epoch, "tenant_id": current.tenantID, "items": items
+            ] as [String: Any])
+            let response = try await sync.sendLibrary(
+                session: client.session, method: "POST", path: path + "/desired",
+                headers: ["Content-Type": "application/json"], body: body
+            )
+            switch response.statusCode {
+            case 200:
+                sentAny = true
+            case 410:
+                let error = Self.goneError(response)
+                if error == .contextExpired {
+                    state.manualIntents.removeAll { sent.contains($0.opID) }
+                    try save()
+                }
+                throw error
+            case 400, 413, 422:
+                // Would repeat forever: drop the batch.
+                logger.error("Device library: server rejected manual intents; dropped \(batch.count, privacy: .public)")
+            case 403, 404:
+                throw ShpindexDeviceLibraryError.reportingRefused
+            default:
+                throw response.failure(message: "")
+            }
+            state.manualIntents.removeAll { sent.contains($0.opID) }
+            try save()
+        }
+        if sentAny { logger.notice("Device library: sent manual intents") }
+        return sentAny
     }
 
     private func post(_ items: [ShpindexReportItem], context: ShpindexLibraryContext) async throws {

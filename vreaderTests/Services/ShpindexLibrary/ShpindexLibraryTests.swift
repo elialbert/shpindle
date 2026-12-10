@@ -423,6 +423,86 @@ struct ShpindexLibraryTests {
         #expect(try await store.fetchSyncedBooks().map(\.bookId) == [book.bookID])
     }
 
+    @Test func onlyAUserDownloadRecordsAManualPin() async throws {
+        for restore in [false, true] {
+            let fixture = Fixture()
+            await fixture.signIn()
+            let book = try Self.book()
+            let store = try await fixture.store(holding: nil)
+            let sandbox = ImportedBookFileURL.resolve(fingerprintKey: try #require(book.file?.fingerprint), format: "epub")
+            defer { try? FileManager.default.removeItem(at: sandbox) }
+            fixture.transport.stream = { _, receive in
+                try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
+                try await receive(.bytes(Data("abc".utf8)))
+            }
+            var pinned: [UUID] = []
+            let model = ShpindexLibraryModel(
+                client: fixture.client, store: store, importer: StubImporter(store: store),
+                onDownloaded: { pinned.append($0) }
+            )
+            if restore { await model.restore([book]) } else { await model.select(book) }
+            await model.waitForDownloads()
+            #expect(pinned == (restore ? [] : [book.id]))
+        }
+    }
+
+    @Test func tappingARunningRestoreDownloadRecordsThePin() async throws {
+        @MainActor final class Tapper { var tap: (@MainActor @Sendable () async -> Void)? }
+        struct TappingImporter: BookImporting {
+            let inner: any BookImporting
+            let tapper: Tapper
+            func importFile(at fileURL: URL, source: ImportSource, titleOverride: String?) async throws -> ImportResult {
+                await tapper.tap?()   // the user taps while the restore transfer is still running
+                return try await inner.importFile(at: fileURL, source: source, titleOverride: titleOverride)
+            }
+        }
+        let fixture = Fixture()
+        await fixture.signIn()
+        let book = try Self.book()
+        let store = try await fixture.store(holding: nil)
+        let sandbox = ImportedBookFileURL.resolve(fingerprintKey: try #require(book.file?.fingerprint), format: "epub")
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        fixture.transport.stream = { _, receive in
+            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
+            try await receive(.bytes(Data("abc".utf8)))
+        }
+        let tapper = await Tapper()
+        var pinned: [UUID] = []
+        let model = ShpindexLibraryModel(
+            client: fixture.client, store: store,
+            importer: TappingImporter(inner: StubImporter(store: store), tapper: tapper),
+            onDownloaded: { pinned.append($0) }
+        )
+        await MainActor.run { tapper.tap = { await model.select(book) } }
+        await model.restore([book])
+        await model.waitForDownloads()
+        #expect(pinned == [book.id])
+    }
+
+    @Test func theManualPinIsRecordedBeforeTheCopyIsImported() async throws {
+        struct Failing: BookImporting {
+            func importFile(at fileURL: URL, source: ImportSource, titleOverride: String?) async throws -> ImportResult {
+                throw ShpindexLibraryError.importFailed
+            }
+        }
+        let fixture = Fixture()
+        await fixture.signIn()
+        let book = try Self.book()
+        let store = try await fixture.store(holding: nil)
+        fixture.transport.stream = { _, receive in
+            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
+            try await receive(.bytes(Data("abc".utf8)))
+        }
+        var pinned: [UUID] = []
+        let model = ShpindexLibraryModel(
+            client: fixture.client, store: store, importer: Failing(), onDownloaded: { pinned.append($0) }
+        )
+        await model.select(book)
+        await model.waitForDownloads()
+        #expect(pinned == [book.id])
+        #expect(try await store.fetchSyncedBooks().isEmpty)
+    }
+
     @Test func dedupesByRenditionIdentity() throws {
         let book = try Self.book()
         let unrelated = localItem(key: "epub:other:3")

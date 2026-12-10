@@ -14,6 +14,10 @@
 //   that differ from the server's EPUB are skipped with the §21.5 reason codes.
 // - A failed download is reported and backs off per (book, revision); a pass never
 //   retries a book itself.
+// - Manual actions (§21.2): a pinned book deleted on the phone, or a book downloaded
+//   from the Shpindex sheet, queues an `evicted`/`pinned` intent with its op_id in
+//   the state file; it is POSTed after registration and before reconciling.
+// - A 410 `deviceGone` backs off (1h doubling to 24h) instead of retrying every foreground.
 // - Requests go through the coordinator's library session, so sign-out, a
 //   rejected token and server Retry-After all apply.
 //
@@ -60,6 +64,10 @@ final class ShpindexDeviceLibrary {
     let now: @MainActor () -> Date
     let availableSpace: @MainActor () -> Int64?
 
+    /// The pass in progress; manual actions made meanwhile go into its state so its saves keep them.
+    private var activePass: ShpindexDeviceLibraryPass?
+    /// What starts work after a manual action; nil routes through the ordinary sync (tests override).
+    var manualActionTrigger: (@MainActor () -> Void)?
     private var running: Task<Void, Never>?
     private var runID = UUID()
     private var rerun = false
@@ -133,11 +141,59 @@ final class ShpindexDeviceLibrary {
             library: self, sync: sync, client: ShpindexLibraryClient(sync: sync, cacheRoot: cacheRoot),
             deviceID: account.deviceID.lowercased(), stateStore: stateStore
         )
+        if pass.isBackingOffGone {
+            Self.logger.notice("Device library: backing off after 410 gone")
+            return
+        }
+        activePass = pass
+        defer { activePass = nil }
         do {
             guard try await serverSupportsLibrary(sync: sync, session: pass.client.session) else { return }
             try await pass.run()
         } catch {
             pass.logStop(error)
+        }
+    }
+
+    // MARK: - Manual intents (§21.2)
+
+    /// A manual download records `pinned`; sent on the next pass (started here).
+    func recordManualPin(bookID: UUID) {
+        queueManualIntent(bookID: bookID.uuidString.lowercased(), state: .pinned, keepQueuedEviction: false)
+    }
+
+    /// The user deleted this local book: if the server pins it, record `evicted` so it is not
+    /// downloaded again. Call before the local rows are removed.
+    func recordLocalDelete(fingerprintKey: String) async {
+        guard let ids = try? await store.shpindexBookIDs(fingerprintKey: fingerprintKey) else { return }
+        for id in ids { queueManualIntent(bookID: id, state: .evicted, keepQueuedEviction: true) }
+    }
+
+    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, keepQueuedEviction: Bool) {
+        do {
+            if let activePass {
+                if keepQueuedEviction, activePass.state.hasQueuedEviction(bookID) { return }
+                try activePass.queueManualIntent(bookID: bookID, state: desired)
+            } else {
+                guard let sync, let account = sync.libraryAccount else { return }
+                let stateStore = try ShpindexDeviceLibraryStateStore(
+                    accountKey: account.tokenKey, deviceID: account.deviceID, root: stateRoot
+                )
+                var state = stateStore.load()
+                if keepQueuedEviction, state.hasQueuedEviction(bookID) { return }
+                state.queueManualIntent(bookID: bookID, state: desired, now: now())
+                try stateStore.save(state)
+            }
+            if let manualActionTrigger {
+                manualActionTrigger()
+            } else if let sync, sync.libraryAccount != nil {
+                // §21.6 step 1: the ordinary sync runs first, then the pass.
+                sync.requestSync(reconcileLibrary: true)
+            } else {
+                requestReconcile()
+            }
+        } catch {
+            Self.logger.error("Device library: could not save a manual intent")
         }
     }
 
