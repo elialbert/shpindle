@@ -158,6 +158,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// unanswered. A test that is not about stalls sets it high, so a loaded
     /// machine cannot trip the two-unanswered-scripts rule (task 0109).
     var scriptLimitForTests: UInt64?
+    /// Test seam: every page script waits here before it runs, so a test can hold
+    /// a restore still and release it when it chooses.
+    var scriptGateForTests: (@MainActor () async -> Void)?
     #endif
 
     init(

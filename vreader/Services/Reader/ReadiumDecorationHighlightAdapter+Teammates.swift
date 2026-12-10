@@ -260,7 +260,7 @@ struct TeammateQuoteText: Sendable, Equatable {
         for other in others {
             let m = other.normalized.count
             guard m > 0 else { continue }
-            if m >= n, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
+            if m >= n, n >= Self.minimumOverlap, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
                 return [0..<original.count]
             }
             // Task 0123: a very short own quote (a letter, "the") matches inside

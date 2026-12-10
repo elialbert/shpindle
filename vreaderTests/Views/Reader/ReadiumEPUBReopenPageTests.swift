@@ -111,23 +111,24 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let (left, saved) = try await leave(publication, size: size)
         forgetLineFits()
 
+        // The restore is held by a gate on its page scripts, so it is slow by
+        // construction, not by the machine's load. The scripts' time limit is
+        // long too: two unanswered in a row uncover the page on purpose
+        // (task 0109), which is a different test.
+        let gate = ScriptGate()
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            // Two page scripts unanswered in a row uncover the page on purpose
-            // (task 0109). Under heavy load the 1.5 s limit is missed twice
-            // by a restore that is only slow, which made this test flaky:
-            // it is about a slow restore, not a stalled one.
-            scriptLimit: 60_000_000_000)
-        // The restore is slow only when no fit was remembered; if the open
-        // took a fast path and finished before it was seen to be slow, there
-        // is no slow restore to outwait. Waiting for the slow one alone timed
-        // out after 60 s then. Either way the saved page must be the only one
-        // shown.
-        try await reader.waitUntil("the slow restore to start or the restore to finish") {
-            reader.isRestoringSlowly || (reader.restoreFinished && !reader.locators.isEmpty)
-        }
-        if reader.isRestoringSlowly { reader.restartCover(fallback: 50_000_000) }
+            scriptLimit: 600_000_000_000, scriptGate: { await gate.wait() })
+        try await reader.waitUntil("the slow restore to start") { reader.isRestoringSlowly }
+        // The fallback falls due with the restore still under way: the page
+        // stays covered, since the restore has yet to move it.
+        reader.restartCover(fallback: 50_000_000)
+        try await reader.waitUntil("the fallback to fall due") { reader.isFallbackDue }
+        XCTAssertTrue(reader.isCovered)
+        XCTAssertTrue(reader.isRestoringSlowly)
+        XCTAssertTrue(reader.frames.compactMap(\.shown).isEmpty)
+        gate.open()
         _ = try await reader.settledPage()
         XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
         reader.close()
@@ -618,7 +619,7 @@ private final class Reader {
         ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
         revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil,
-        scriptLimit: UInt64? = nil
+        scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
@@ -643,6 +644,7 @@ private final class Reader {
         coordinator.lineFitDefaults = defaults
         coordinator.scriptHangsForTests = scriptHangs
         coordinator.scriptLimitForTests = scriptLimit
+        coordinator.scriptGateForTests = scriptGate
         coordinator.revealFallbackDelay = revealFallbackDelay
         coordinator.lastFitPreferences = preferences
         coordinator.typographySignature = ReaderLineFitMemory.signature(of: preferences)
@@ -670,6 +672,8 @@ private final class Reader {
     var isCovered: Bool { navigator.view.layer.mask != nil }
     var restoreFinished: Bool { coordinator.restoreTask == nil && coordinator.restoreTarget == nil }
     var isRestoringSlowly: Bool { coordinator.restoreTask != nil }
+    /// The cover's fallback fell due while the restore was under way.
+    var isFallbackDue: Bool { coordinator.revealFallbackAwaitsStall }
     /// The last page script ran out of time.
     var isScriptUnanswered: Bool { coordinator.isScriptUnanswered }
 
@@ -745,3 +749,23 @@ private final class Reader {
     }
 }
 #endif
+
+
+/// Holds page scripts until `open()`.
+@MainActor
+private final class ScriptGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        let held = waiters
+        waiters = []
+        for waiter in held { waiter.resume() }
+    }
+}

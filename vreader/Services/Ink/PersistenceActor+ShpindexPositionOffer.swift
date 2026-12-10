@@ -38,8 +38,9 @@ extension PersistenceActor {
         case none
         case offer(ShpindexPositionOfferInfo)
         /// An open offer the local file cannot show (PDF page past the end). The
-        /// caller closes it with `closeUnfittingPositionOffer`.
-        case unfitting(bookId: String, rev: Int64)
+        /// caller closes it with `closeUnfittingPositionOffer`, passing back the
+        /// locator it saw so a replacement in between is not closed.
+        case unfitting(bookId: String, rev: Int64, locatorData: Data)
     }
 
     /// The unanswered offer for a local book, or nil. Read-only.
@@ -65,7 +66,7 @@ extension PersistenceActor {
         guard Self.offerFits(data, book: book),
               let locator = Self.localLocator(from: data, fingerprint: book.fingerprint) else {
             offerLogger.warning("Position offer rev \(offer.rev, privacy: .public): not valid for the local file")
-            return .unfitting(bookId: offer.bookId, rev: offer.rev)
+            return .unfitting(bookId: offer.bookId, rev: offer.rev, locatorData: data)
         }
         return .offer(ShpindexPositionOfferInfo(
             bookId: offer.bookId, rev: offer.rev, deviceName: offer.deviceName,
@@ -74,11 +75,14 @@ extension PersistenceActor {
         ))
     }
 
-    /// Closes offer `rev` of `bookId` when it is still the open one (task 0123).
-    func closeUnfittingPositionOffer(bookId: String, rev: Int64) async throws {
+    /// Closes offer `rev` of `bookId` when it is still the open one and still
+    /// holds the locator the read saw (task 0123). After an epoch reset a new
+    /// offer can reuse the rev, so the rev alone does not identify it. The check
+    /// and the write share one context and one save.
+    func closeUnfittingPositionOffer(bookId: String, rev: Int64, locatorData: Data) async throws {
         let context = ModelContext(modelContainer)
         guard let offer = try positionOffer(bookId: bookId, create: false, in: context),
-              offer.isOpen, offer.rev == rev else { return }
+              offer.isOpen, offer.rev == rev, offer.locatorData == locatorData else { return }
         offer.answeredRev = offer.rev
         try context.save()
     }
@@ -101,12 +105,10 @@ extension PersistenceActor {
         let locator: Data?
         switch answer {
         case .go:
-            // No local book. When the server book is unlinked or purged it will never
-            // have one: the answer closes the offer, with nothing to push (task 0123).
-            // A linked book that is only missing for now keeps the offer, so it is
-            // there to answer when the book comes back.
+            // No local book (deleted, or the server book unlinked or purged): Go has
+            // nowhere to go and a later answer would find nothing either. The answer
+            // closes the offer, with nothing to push (task 0123).
             guard let book else {
-                guard try !isLinkedToServerBook(bookId: bookId, in: context) else { return false }
                 locator = nil
                 break
             }
@@ -278,14 +280,6 @@ extension PersistenceActor {
     }
 
     // MARK: - Local position helpers (EPUB and PDF)
-
-    /// Whether `bookId` is linked to a (not purged) library book of this device.
-    func isLinkedToServerBook(bookId: String, in context: ModelContext) throws -> Bool {
-        let id = bookId
-        let linked = try context.fetch(FetchDescriptor<ShpindexSyncedBook>(predicate: #Predicate { $0.bookId == id })).first
-        guard let linked, !linked.purged else { return false }
-        return linked.fingerprintKey != nil
-    }
 
     /// The local book linked to a server `book_id`, or nil.
     func localBook(bookId: String, in context: ModelContext) throws -> Book? {

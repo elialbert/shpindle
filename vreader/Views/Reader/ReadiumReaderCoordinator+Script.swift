@@ -51,10 +51,12 @@ extension ReadiumReaderCoordinator {
         }
         #if DEBUG
         let hangs = scriptHangsForTests?() == true
+        let gate = scriptGateForTests
         #endif
         Task { @MainActor in
             #if DEBUG
             if hangs { try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
+            if let gate { await gate() }
             #endif
             let result = await navigator.evaluateJavaScript(script)
             timer.cancel()

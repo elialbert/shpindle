@@ -397,22 +397,23 @@ struct ShpindexPositionOfferTests {
 
     private var epochChanged: String { #"410:{"error":"cursor_expired","reason":"epoch_changed"}"# }
 
-    @Test("Go keeps the offer open when the local position cannot be written")
-    func goWriteFailureKeepsOffer() async throws {
+    @Test("Go on a book deleted from this device closes the offer and pushes nothing (task 0123)")
+    func goOnDeletedBookClosesOffer() async throws {
         let (persistence, _, _) = try await conflictedBook()
         try await persistence.deleteBook(fingerprintKey: fingerprint.canonicalKey)
 
-        #expect(try await persistence.answerPositionOffer(bookId: serverBookId, rev: 9, answer: .go) == false)
+        // The link is intact but the book is gone: Go has nowhere to go.
+        #expect(try await persistence.answerPositionOffer(bookId: serverBookId, rev: 9, answer: .go))
         let store = try #require(persistence as Any as? any ShpindexPositionPersisting)
         #expect(try await store.pendingPositionOpCount() == 0)
 
-        // The book comes back: the offer is still there to answer.
+        // The book comes back: the closed offer is not shown again.
         let record = BookRecord(
             fingerprintKey: fingerprint.canonicalKey, title: "Offered", author: nil, coverImagePath: nil,
             fingerprint: fingerprint, provenance: PersistenceTestHelper.makeProvenance(), addedAt: Date()
         )
         _ = try await persistence.insertBook(record)
-        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey)?.rev == 9)
+        #expect(try await persistence.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey) == nil)
     }
 
     @Test("Go on a book that is no longer linked closes the offer and pushes nothing (task 0123)")
@@ -464,11 +465,19 @@ struct ShpindexPositionOfferTests {
         try Self.threePagePDF(pages: 1).write(to: url)
 
         for _ in 0..<2 {
-            guard case .unfitting(let bookId, let rev) = try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey)
+            guard case .unfitting(let bookId, let rev, _) = try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey)
             else { Issue.record("expected an unfitting offer"); return }
             #expect(bookId == offer.bookId && rev == offer.rev)
         }
-        try await persistence.closeUnfittingPositionOffer(bookId: offer.bookId, rev: offer.rev)
+        guard case .unfitting(_, _, let seen) = try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey)
+        else { Issue.record("expected an unfitting offer"); return }
+        // The offer was replaced after the read (an epoch reset can reuse the rev):
+        // closing what was seen must leave it open.
+        try await persistence.closeUnfittingPositionOffer(
+            bookId: offer.bookId, rev: offer.rev, locatorData: Data("replaced".utf8))
+        guard case .unfitting = try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey)
+        else { Issue.record("a replaced offer must stay open"); return }
+        try await persistence.closeUnfittingPositionOffer(bookId: offer.bookId, rev: offer.rev, locatorData: seen)
         #expect(try await persistence.readPositionOffer(bookFingerprintKey: pdf.canonicalKey) == .none)
     }
 

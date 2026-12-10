@@ -435,6 +435,18 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(four.overlaps(with: [TeammateQuoteText("the")]).isEmpty)
     }
 
+    /// Task 0123: the minimum holds for a whole-quote match too: a 3-character own
+    /// quote equal to (or inside) a teammate's is not a shared passage.
+    @Test func quoteText_shortEqualQuotesDoNotOverlap() {
+        let short = TeammateQuoteText("the")
+        #expect(short.overlaps(with: [TeammateQuoteText("the")]).isEmpty)
+        #expect(short.overlaps(with: [TeammateQuoteText("is the one")]).isEmpty)
+        // At the minimum the whole quote overlaps.
+        let four = TeammateQuoteText("then")
+        #expect(four.overlaps(with: [TeammateQuoteText("then")]) == [0..<4])
+        #expect(four.overlaps(with: [TeammateQuoteText("and then some")]) == [0..<4])
+    }
+
     /// Task 0123: a teammate quote can span inline elements (`<em>`, links), so its
     /// text has whitespace runs and typography where the elements meet. Each part is
     /// anchored by its own text with everything else as context: the parts and their

@@ -45,9 +45,9 @@ extension ReaderContainerView {
         switch try? await persistence.readPositionOffer(bookFingerprintKey: book.fingerprintKey) {
         case .offer(let info)?:
             offer = info
-        case .unfitting(let bookId, let rev)?:
+        case .unfitting(let bookId, let rev, let locatorData)?:
             // Task 0123: the read never writes; closing the offer is its own step.
-            try? await persistence.closeUnfittingPositionOffer(bookId: bookId, rev: rev)
+            try? await persistence.closeUnfittingPositionOffer(bookId: bookId, rev: rev, locatorData: locatorData)
         case .none?, nil:
             break
         }
