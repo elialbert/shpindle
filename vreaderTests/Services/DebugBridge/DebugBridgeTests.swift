@@ -206,9 +206,6 @@ final class SlowDebugBridgeContext: DebugBridgeContext {
     func search(query: String, index: Int?) async throws {
         await record("search:\(query):\(index.map(String.init) ?? "nil")")
     }
-    func highlight(startUTF16: Int, endUTF16: Int, color: String?) async throws {
-        await record("highlight:\(startUTF16):\(endUTF16):\(color ?? "nil")")
-    }
     func page(direction: DebugCommand.PageDirection) async throws {
         await record("page:\(direction.rawValue)")
     }

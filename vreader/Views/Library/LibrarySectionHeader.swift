@@ -38,7 +38,10 @@ struct LibrarySectionHeader: View {
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
-
+        }
+        // The sort menu is an overlay so its 44pt-tall hit frame does not grow
+        // the header; it shares the title's first-line baseline.
+        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .firstTextBaseline)) {
             sortMenu
         }
         .padding(.horizontal, LibraryCardTokens.shellContentPadding)
@@ -62,6 +65,11 @@ struct LibrarySectionHeader: View {
                     .font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(LibraryCardTokens.subText)
+            // Hit region: a real >= 44x44pt frame (accessibility audit
+            // [hitRegion]); the audit uses the layout frame, so padding tricks
+            // that cancel out do not count. `body` overlays it so layout is unchanged.
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Sort books")
         .accessibilityIdentifier("sortPicker")
