@@ -1,7 +1,7 @@
 ---
 id: 0090
 title: Delay between selecting text and the edit menu appearing
-owner: claude-opus (coordinator t1b)
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0090-selection-menu-delay
 ---
