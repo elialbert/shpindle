@@ -6,8 +6,7 @@ is located, and how the translation cache is keyed. It is the single source of t
 Android (Kotlin) apps must BOTH satisfy so "your library follows you
 across devices" (content-hash dedup) holds.
 
-> Decomposed from feature #102 (Android port) per
-> `docs/decisions/0001-android-port-strategy.md`. This directory is
+> Decomposed from feature #102 (Android port, since cut). This directory is
 > **Spike A** (feature #104) — the interop gate (ADR Risk 1). These
 > identity specs (`identity/*.md` + `DECISION.md`) are the **authoritative
 > cross-platform contract** — the decided target. They are distilled from
