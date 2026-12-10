@@ -1,9 +1,9 @@
 ---
 id: 0120
 title: Time left never appears — find why; show after 2 pages, refresh every ~2 pages, "Estimating pace…" before
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on:
-branch:
+branch: task/0120-time-left-missing
 ---
 
 # 0120 — Time-left estimate missing on the phone
