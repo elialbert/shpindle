@@ -1,7 +1,7 @@
 // Purpose: Pure value types for cross-format font-size perceptual calibration.
 // Feature #70 — one stored unified font-size value maps to a per-renderer
 // concrete value so the same slider number renders at a consistent perceived
-// size across TXT, MD and EPUB.
+// size across TXT and EPUB.
 //
 // Key decisions:
 // - No UIKit, no actor isolation — Sendable value types, fully unit testable.
@@ -26,8 +26,6 @@ import Foundation
 enum CalibrationTarget: String, CaseIterable, Sendable {
     /// `UITextView`, `UIFontMetrics`-scaled — the calibration anchor.
     case txt
-    /// `UITextView`, NOT `UIFontMetrics`-scaled.
-    case md
     /// Injected CSS px in a `WKWebView` (EPUB).
     case epub
 }
@@ -43,9 +41,6 @@ struct FontSizeCalibrationProfile: Sendable, Equatable {
     /// all targets uniformly.
     let txt: Double
 
-    /// Multiplier for MD.
-    let md: Double
-
     /// Multiplier for EPUB.
     let epub: Double
 
@@ -53,7 +48,6 @@ struct FontSizeCalibrationProfile: Sendable, Equatable {
     func multiplier(for target: CalibrationTarget) -> Double {
         switch target {
         case .txt: return txt
-        case .md: return md
         case .epub: return epub
         }
     }
@@ -78,13 +72,9 @@ struct FontSizeCalibrationProfile: Sendable, Equatable {
     ///     point, so EPUB is already at cap-height parity with TXT. The old
     ///     `1.12` over-inflated EPUB by 12% — the "default body font too
     ///     large" report (bug #280).
-    /// MD is a `UITextView` like TXT, so it stays at `1.0` (at the default
-    /// content-size category the `UIFontMetrics` wrap TXT applies is the
-    /// identity, so MD and TXT share the same system-font metric). The
-    /// architecture is unaffected by the literal change.
+    /// The architecture is unaffected by the literal change.
     static let standard = FontSizeCalibrationProfile(
         txt: 1.0,
-        md: 1.0,
         epub: 1.0
     )
 }

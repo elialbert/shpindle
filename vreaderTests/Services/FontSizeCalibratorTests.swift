@@ -17,8 +17,8 @@
 // 2026-05-30) via a direct cap-height comparison — see
 // FontSizeCalibrationMeasurementTests for the live-WKWebView measurement that
 // derives them. Measured at the reference unified size 24:
-//   - txt/md = 1.0 (UITextView anchor; at the default content-size category
-//     the UIFontMetrics wrap is the identity, so MD shares TXT's metric).
+//   - txt = 1.0 (UITextView anchor; at the default content-size category
+//     the UIFontMetrics wrap is the identity).
 //   - epub = 1.0 — the `-apple-system` CSS stack resolves to the SAME SF Pro
 //     face UIKit uses and 1 CSS px = 1 UIKit point, so EPUB is already at
 //     cap-height parity with TXT (measured 16.910 / 16.906 = 1.0002). The
@@ -36,7 +36,7 @@ struct FontSizeCalibratorTests {
     /// All-1.0 probe profile — the calibrator must be the identity for every
     /// target when no multiplier is applied. Proves the transform is pure.
     static let identityProfile = FontSizeCalibrationProfile(
-        txt: 1.0, md: 1.0, epub: 1.0
+        txt: 1.0, epub: 1.0
     )
 
     // MARK: - Anchor Identity
@@ -60,13 +60,13 @@ struct FontSizeCalibratorTests {
     /// Every target shares `12...64`.
     private static func clampBand(for target: CalibrationTarget) -> (CGFloat, CGFloat) {
         switch target {
-        case .txt, .md, .epub: return (12, 64)
+        case .txt, .epub: return (12, 64)
         }
     }
 
     @Test(arguments: CalibrationTarget.allCases)
     func calibratedSizeAppliesMultiplier(_ target: CalibrationTarget) {
-        let profile = FontSizeCalibrationProfile(txt: 1.0, md: 1.5, epub: 1.5)
+        let profile = FontSizeCalibrationProfile(txt: 1.0, epub: 1.5)
         let calibrator = FontSizeCalibrator(profile: profile)
         let unified: CGFloat = 24
         // 24 * multiplier, then clamped to the TARGET'S OWN band. Computed
@@ -95,28 +95,26 @@ struct FontSizeCalibratorTests {
 
     @Test func calibratedSizeNeverDropsBelowTextMinimum() {
         // Probe profile with a multiplier well below 1.0.
-        let profile = FontSizeCalibrationProfile(txt: 1.0, md: 0.1, epub: 0.1)
+        let profile = FontSizeCalibrationProfile(txt: 1.0, epub: 0.1)
         let calibrator = FontSizeCalibrator(profile: profile)
         // unified 12 * 0.1 = 1.2 — must clamp UP to 12.
         #expect(calibrator.calibratedSize(forUnified: 12, target: .epub) == 12)
-        #expect(calibrator.calibratedSize(forUnified: 12, target: .md) == 12)
     }
 
     // MARK: - Upper-Bound Clamp (TXT/MD/EPUB → 64)
 
     @Test func calibratedSizeNeverExceedsTextMaximum() {
         // Probe profile with a multiplier well above 1.0.
-        let profile = FontSizeCalibrationProfile(txt: 1.0, md: 5.0, epub: 5.0)
+        let profile = FontSizeCalibrationProfile(txt: 1.0, epub: 5.0)
         let calibrator = FontSizeCalibrator(profile: profile)
         // unified 64 * 5.0 = 320 — must clamp DOWN to 64.
         #expect(calibrator.calibratedSize(forUnified: 64, target: .epub) == 64)
-        #expect(calibrator.calibratedSize(forUnified: 64, target: .md) == 64)
     }
 
     /// The clamp is unconditional — it does not trust the multiplier. An
     /// extreme injected multiplier still clamps to the target band.
     @Test func clampIsUnconditionalForExtremeMultiplier() {
-        let profile = FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 1.0)
+        let profile = FontSizeCalibrationProfile(txt: 1.0, epub: 1.0)
         let calibrator = FontSizeCalibrator(profile: profile)
         // Even with identity profile, an out-of-range unified value clamps.
         #expect(calibrator.calibratedSize(forUnified: 1000, target: .txt) == 64)
@@ -132,7 +130,7 @@ struct FontSizeCalibratorTests {
     @Test(arguments: CalibrationTarget.allCases)
     func nanMultiplierFallsBackToTargetLowerBound(_ target: CalibrationTarget) {
         let profile = FontSizeCalibrationProfile(
-            txt: .nan, md: .nan, epub: .nan
+            txt: .nan, epub: .nan
         )
         let calibrator = FontSizeCalibrator(profile: profile)
         let result = calibrator.calibratedSize(forUnified: 24, target: target)
@@ -144,10 +142,9 @@ struct FontSizeCalibratorTests {
     /// an infinite (or clamped-from-infinite) value.
     @Test func positiveInfinityMultiplierFallsBackToLowerBound() {
         let profile = FontSizeCalibrationProfile(
-            txt: 1.0, md: .infinity, epub: .infinity
+            txt: 1.0, epub: .infinity
         )
         let calibrator = FontSizeCalibrator(profile: profile)
-        #expect(calibrator.calibratedSize(forUnified: 24, target: .md) == 12)
         #expect(calibrator.calibratedSize(forUnified: 24, target: .epub) == 12)
         // The anchor (.txt, finite 1.0) is unaffected.
         #expect(calibrator.calibratedSize(forUnified: 24, target: .txt) == 24)
@@ -156,7 +153,7 @@ struct FontSizeCalibratorTests {
     /// A `-infinity` multiplier falls back to the lower bound too.
     @Test func negativeInfinityMultiplierFallsBackToLowerBound() {
         let profile = FontSizeCalibrationProfile(
-            txt: 1.0, md: -.infinity, epub: -.infinity
+            txt: 1.0, epub: -.infinity
         )
         let calibrator = FontSizeCalibrator(profile: profile)
         #expect(calibrator.calibratedSize(forUnified: 24, target: .epub) == 12)

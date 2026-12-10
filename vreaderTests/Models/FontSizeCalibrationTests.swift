@@ -14,13 +14,12 @@ struct FontSizeCalibrationTests {
     /// PDF is intentionally absent — PDFKit has no text-size input. Guards
     /// the "PDF is not calibratable" decision against accidental extension.
     @Test func calibrationTargetHasExactlyThreeCases() {
-        #expect(CalibrationTarget.allCases.count == 3)
-        #expect(Set(CalibrationTarget.allCases) == [.txt, .md, .epub])
+        #expect(CalibrationTarget.allCases.count == 2)
+        #expect(Set(CalibrationTarget.allCases) == [.txt, .epub])
     }
 
     @Test func calibrationTargetRawValuesAreStable() {
         #expect(CalibrationTarget.txt.rawValue == "txt")
-        #expect(CalibrationTarget.md.rawValue == "md")
         #expect(CalibrationTarget.epub.rawValue == "epub")
     }
 
@@ -41,11 +40,10 @@ struct FontSizeCalibrationTests {
     /// matching stored field.
     @Test(arguments: CalibrationTarget.allCases)
     func multiplierReturnsMatchingField(_ target: CalibrationTarget) {
-        let probe = FontSizeCalibrationProfile(txt: 1.1, md: 2.2, epub: 3.3)
+        let probe = FontSizeCalibrationProfile(txt: 1.1, epub: 3.3)
         let expected: Double
         switch target {
         case .txt: expected = 1.1
-        case .md: expected = 2.2
         case .epub: expected = 3.3
         }
         #expect(probe.multiplier(for: target) == expected)
@@ -66,15 +64,14 @@ struct FontSizeCalibrationTests {
     // MARK: - Equatable
 
     @Test func profileEquatableRoundTrips() {
-        let a = FontSizeCalibrationProfile(txt: 1.0, md: 1.05, epub: 1.12)
-        let b = FontSizeCalibrationProfile(txt: 1.0, md: 1.05, epub: 1.12)
+        let a = FontSizeCalibrationProfile(txt: 1.0, epub: 1.12)
+        let b = FontSizeCalibrationProfile(txt: 1.0, epub: 1.12)
         #expect(a == b)
     }
 
     @Test func profileEquatableDistinguishesEveryField() {
-        let base = FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 1.0)
-        #expect(base != FontSizeCalibrationProfile(txt: 2.0, md: 1.0, epub: 1.0))
-        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 2.0, epub: 1.0))
-        #expect(base != FontSizeCalibrationProfile(txt: 1.0, md: 1.0, epub: 2.0))
+        let base = FontSizeCalibrationProfile(txt: 1.0, epub: 1.0)
+        #expect(base != FontSizeCalibrationProfile(txt: 2.0, epub: 1.0))
+        #expect(base != FontSizeCalibrationProfile(txt: 1.0, epub: 2.0))
     }
 }
