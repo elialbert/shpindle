@@ -165,41 +165,65 @@ struct ReadiumTTSFollowMapperTests {
 
     // MARK: - Throttle decision
 
-    @Test func shouldFollow_firstEverPosition_isTrue() {
-        // No previous followed position → always follow.
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: nil,
-            current: (href: "a.xhtml", fraction: 0.0),
-            fractionThreshold: 0.08))
+    private static let ab = ReadiumTTSFollowMapper(entries: [
+        .init(href: "a.xhtml", start: 0, length: 100),
+        .init(href: "b.xhtml", start: 102, length: 100),
+    ])
+
+    @Test func shouldFollow_noFloor_isTrue() {
+        // No floor at all → follow.
+        #expect(Self.ab.shouldFollow(
+            from: nil, to: (href: "a.xhtml", fraction: 0.0), fractionThreshold: 0.08))
     }
 
     @Test func shouldFollow_sameSpine_smallDrift_isFalse() {
-        #expect(!ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.50),
-            current: (href: "a.xhtml", fraction: 0.55),
+        #expect(!Self.ab.shouldFollow(
+            from: (href: "a.xhtml", fraction: 0.50),
+            to: (href: "a.xhtml", fraction: 0.55),
             fractionThreshold: 0.08))
     }
 
     @Test func shouldFollow_sameSpine_largeDrift_isTrue() {
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.50),
-            current: (href: "a.xhtml", fraction: 0.62),
+        #expect(Self.ab.shouldFollow(
+            from: (href: "a.xhtml", fraction: 0.50),
+            to: (href: "a.xhtml", fraction: 0.62),
             fractionThreshold: 0.08))
     }
 
-    @Test func shouldFollow_spineChange_alwaysTrue_evenSmallFraction() {
-        // Crossing a spine boundary always follows, regardless of fraction delta.
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.99),
-            current: (href: "b.xhtml", fraction: 0.0),
+    @Test func shouldFollow_laterSpine_alwaysTrue_evenSmallFraction() {
+        // Crossing into the next spine always follows, regardless of fraction delta.
+        #expect(Self.ab.shouldFollow(
+            from: (href: "a.xhtml", fraction: 0.99),
+            to: (href: "b.xhtml", fraction: 0.0),
             fractionThreshold: 0.08))
     }
 
-    @Test func shouldFollow_backwardDrift_isTrueWhenLarge() {
-        // A backward jump (e.g. user seeked TTS back) past the threshold follows.
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.60),
-            current: (href: "a.xhtml", fraction: 0.40),
+    /// Task 0126: the page follows the spoken text forward only.
+    @Test func shouldFollow_backward_isFalse() {
+        #expect(!Self.ab.shouldFollow(
+            from: (href: "a.xhtml", fraction: 0.60),
+            to: (href: "a.xhtml", fraction: 0.40),
+            fractionThreshold: 0.08))
+        #expect(!Self.ab.shouldFollow(
+            from: (href: "b.xhtml", fraction: 0.30),
+            to: (href: "a.xhtml", fraction: 0.0),
+            fractionThreshold: 0.08))
+    }
+
+    /// Task 0126: reading started on the page shown (the floor) does not move it,
+    /// even when the start offset maps slightly before the page's progression.
+    @Test func shouldFollow_startOnTheShownPage_doesNotNavigate() {
+        let shown = (href: "b.xhtml", fraction: 0.30)
+        for spoken in [0.27, 0.30, 0.35] {
+            #expect(!Self.ab.shouldFollow(
+                from: shown, to: (href: "b.xhtml", fraction: spoken), fractionThreshold: 0.08))
+        }
+    }
+
+    @Test func shouldFollow_floorOutsideTheBook_fallsBackToChangeTest() {
+        #expect(Self.ab.shouldFollow(
+            from: (href: "gone.xhtml", fraction: 0.5),
+            to: (href: "a.xhtml", fraction: 0.1),
             fractionThreshold: 0.08))
     }
 

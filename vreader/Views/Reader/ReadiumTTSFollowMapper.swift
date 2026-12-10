@@ -20,8 +20,8 @@
 // - `locate(offset:)` clamps out-of-range offsets to the nearest valid position
 //   (negative → first spine f=0; separator gap → preceding spine f=1.0; past end
 //   → last spine f=1.0) so the follow never stalls on a boundary offset.
-// - The throttle (`shouldFollow`) navigates on ANY spine change, or an intra-spine
-//   fraction drift beyond `fractionThreshold` — mirroring the legacy TXT path's
+// - The throttle (`shouldFollow`) navigates forward only (task 0126): to a later
+//   spine, or an intra-spine drift beyond `fractionThreshold` — mirroring the legacy TXT path's
 //   "keep the spoken sentence visible" intent (the legacy path re-scrolls per
 //   sentence; for a paginated/scrolled web navigator we coarsen to ~chapter-eighth
 //   so the navigator isn't driven on every `willSpeakRange` word callback).
@@ -158,19 +158,32 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
     // MARK: - Throttle
 
     /// Decides whether a newly-resolved spoken `current` target is worth driving
-    /// the navigator to, given the LAST target we actually followed to.
+    /// the navigator to, given `floor`: the last target followed to, or (before
+    /// the first follow of a session) the page shown when reading started.
     ///
-    /// Follows when: there is no previous target (first follow), the spine href
-    /// changed (always — a chapter crossing), or the intra-spine fraction moved by
-    /// more than `fractionThreshold` (forward OR backward). This keeps the spoken
-    /// text on screen without re-navigating on every `willSpeakRange` word.
-    static func shouldFollow(
-        previous: Target?,
-        current: Target,
+    /// Task 0126: the follow moves FORWARD only. Starting read aloud must not move
+    /// the reader, so a spoken position at or behind the floor never navigates.
+    /// Follows when there is no floor at all, the spoken position is in a later
+    /// spine (a chapter crossing), or it moved forward in the same spine by more
+    /// than `fractionThreshold`. This keeps the spoken text on screen without
+    /// re-navigating on every `willSpeakRange` word.
+    func shouldFollow(
+        from floor: Target?,
+        to current: Target,
         fractionThreshold: Double
     ) -> Bool {
-        guard let previous else { return true }
-        if previous.href != current.href { return true }
-        return abs(current.fraction - previous.fraction) > fractionThreshold
+        guard let floor else { return true }
+        guard let from = spineIndex(floor.href), let to = spineIndex(current.href) else {
+            // A floor outside this book's text can't be ordered; follow as before.
+            return floor.href != current.href
+                || abs(current.fraction - floor.fraction) > fractionThreshold
+        }
+        if to != from { return to > from }
+        return current.fraction - floor.fraction > fractionThreshold
+    }
+
+    /// Reading-order index of a spine href with text, or nil.
+    func spineIndex(_ href: String) -> Int? {
+        entries.firstIndex { $0.href == href }
     }
 }
