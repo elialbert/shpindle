@@ -227,13 +227,17 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             let wasDelete = state.inflightFields == Self.deleteMarker
             switch outcome.status {
             case "applied":
-                clearInflight(state)
-                if let rev = outcome.rev { state.serverRev = max(state.serverRev, rev) }
                 if let bookId = outcome.bookId { state.serverBookId = bookId }
                 if wasDelete {
                     state.serverDeleted = true
                     state.serverData = nil
+                } else {
+                    // Keep the server copy current, so a book removed from this device
+                    // and downloaded again gets its annotations back.
+                    state.serverData = Self.merging(pushedBody: state.inflightBody, into: state.serverData, kind: state.kind)
                 }
+                clearInflight(state)
+                if let rev = outcome.rev { state.serverRev = max(state.serverRev, rev) }
             case "merged", "conflict":
                 clearInflight(state)
                 if let rev = outcome.rev { state.serverRev = max(state.serverRev, rev) }
@@ -330,17 +334,23 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         return try updateLocalRow(id: row.id, kind: kind, fields: fields, protected: protected, in: context)
     }
 
-    /// Creates local rows for live server annotations whose book is now on this device.
+    /// Creates local rows for live server annotations that have none on this device
+    /// and whose book is now here (pulled before the download, or the book was
+    /// removed and downloaded again).
     @discardableResult
     func materializePendingAnnotations(in context: ModelContext) throws -> Bool {
         let candidates = try context.fetch(FetchDescriptor<ShpindexAnnotationState>())
             .filter { !$0.serverDeleted && !$0.pendingDelete && $0.serverData != nil }
         guard !candidates.isEmpty else { return false }
+        var localIds = Set(try context.fetch(FetchDescriptor<Highlight>()).map(\.highlightId))
+        localIds.formUnion(try context.fetch(FetchDescriptor<AnnotationNote>()).map(\.annotationId))
+        localIds.formUnion(try context.fetch(FetchDescriptor<Bookmark>()).map(\.bookmarkId))
+        let missing = candidates.filter { !localIds.contains($0.annotationId) }
+        guard !missing.isEmpty else { return false }
         let books = try context.fetch(FetchDescriptor<ShpindexSyncedBook>())
         var changed = false
-        for state in candidates {
+        for state in missing {
             guard let kind = ShpindexAnnotationKind(rawValue: state.kind),
-                  try localKind(id: state.annotationId, in: context) == nil,
                   let fields = ShpindexAnnotationFields(payload: state.serverData),
                   let book = try localBook(for: state, books: books, in: context),
                   let locatorData = fields.locator,
@@ -367,7 +377,6 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 context.insert(bookmark)
             }
             state.bookFingerprintKey = book.fingerprintKey
-            state.serverData = nil
             changed = true
         }
         return changed
@@ -411,7 +420,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             state.serverDeleted = false
             if state.pendingDelete {
                 context.delete(state) // Nothing left on the server to delete.
-            } else if state.serverData == nil {
+            } else if try localKind(id: state.annotationId, in: context) != nil {
                 state.dirtyFields = Self.fullCreate
             } else {
                 context.delete(state) // A server row this device never had locally: gone with the restore.
@@ -533,9 +542,6 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 changed = true
             }
         }
-        if let state = try annotationState(id: id, in: context), changed || state.serverData != nil {
-            state.serverData = nil // The local row now holds the server values.
-        }
         return changed
     }
 
@@ -580,6 +586,19 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             if let book = try context.fetch(descriptor).first { return book }
         }
         return nil
+    }
+
+    /// The server copy after an applied push: the pushed fields over the previous copy.
+    private static func merging(pushedBody body: Data?, into previous: Data?, kind: String) -> Data? {
+        guard let body, let op = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let fields = op["fields"] as? [String: Any] else { return previous }
+        var object = previous.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
+        object["kind"] = kind
+        if let bookId = op["book_id"] { object["book_id"] = bookId }
+        for (key, value) in fields { object[key] = value }
+        guard let data = ShpindexAnnotationLocator.serialize(object),
+              data.count <= ShpindexPulledAnnotation.maxPayloadBytes else { return previous }
+        return data
     }
 
     private static func bounded(_ note: String) -> String {

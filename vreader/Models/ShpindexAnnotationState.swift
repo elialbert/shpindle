@@ -10,8 +10,9 @@
 //   has to be pushed: dirty field names, a pending delete, and at most one sent
 //   op. A sent op's body is frozen and resent unchanged (§16.2); later edits
 //   collect in `dirtyFields` and go in the next op.
-// - `serverData` keeps the last pulled payload so a row whose book is not on
-//   this device yet can be created when the book is downloaded.
+// - `serverData` is the server copy of the row, so a row whose book is not on
+//   this device yet (or was removed and downloaded again) is created when the
+//   book arrives.
 
 import Foundation
 import SwiftData
@@ -29,6 +30,7 @@ final class ShpindexAnnotationState {
     // Server baseline.
     var serverRev: Int64 = 0
     var serverDeleted: Bool = false
+    /// The server copy of the row: the last pulled payload, or our last applied push.
     var serverData: Data?
 
     // Local changes not yet sent: comma-separated wire field names, or "*" for a full create.

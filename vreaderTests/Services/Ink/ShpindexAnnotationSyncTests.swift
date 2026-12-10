@@ -326,6 +326,30 @@ struct ShpindexAnnotationSyncTests {
         #expect(try await device.fetchBookmarks(forBookWithKey: bookKey).count == 1)
     }
 
+    @Test("Removing a book from the device and downloading it again brings its synced annotations back")
+    func redownloadRestoresAnnotations() async throws {
+        let server = await makeServer()
+        let device = try await makeDevice()
+        let highlight = try await addHighlight(device)
+        try await device.updateHighlightColor(highlightId: highlight.highlightId, color: "green")
+        let bookmark = try await device.addBookmark(locator: epubLocator(quote: "B"), title: "Kept", toBookWithKey: bookKey)
+        let sync = client(device, server)
+        _ = try await sync.syncAll()
+
+        try await device.deleteBook(fingerprintKey: bookKey)
+        #expect(try await device.fetchHighlights(forBookWithKey: bookKey).isEmpty)
+        _ = try await sync.syncAll()
+        // Removing the book is not a delete: the server keeps the annotations.
+        #expect(await server.row(highlight.highlightId)?.deleted == false)
+
+        _ = try await PersistenceTestHelper.insertBook(persistence: device, sha: sha, byteCount: 4096)
+        try await link(device)
+        let restored = try await device.fetchHighlights(forBookWithKey: bookKey)
+        #expect(restored.map(\.highlightId) == [highlight.highlightId])
+        #expect(restored.first?.color == "green")
+        #expect(try await device.fetchBookmarks(forBookWithKey: bookKey).map(\.bookmarkId) == [bookmark.bookmarkId])
+    }
+
     // MARK: - Conflicts
 
     @Test("A conflict adopts the server value for the conflicting field")
