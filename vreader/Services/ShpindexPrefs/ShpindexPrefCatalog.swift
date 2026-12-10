@@ -237,6 +237,21 @@ enum ShpindexPrefCatalog {
                   !id.isEmpty, id.count <= 256 else { return nil }
             map[language] = id
         }
+        guard voicesWire(map).encodedSize <= ShpindexPrefsState.maxValueBytes else { return nil }
+        return map
+    }
+
+    /// The outgoing wire map: the whole local map when it fits the server's value
+    /// limit, otherwise the first entries (by language code) that fit. Local
+    /// preferences are never trimmed, only what is sent.
+    nonisolated private static func fittingVoices(_ stored: [String: String]) -> [String: String] {
+        var map: [String: String] = [:]
+        for language in stored.keys.sorted().prefix(ttsMaxVoices) {
+            guard let id = stored[language], !language.isEmpty, language.count <= 16,
+                  !id.isEmpty, id.count <= 256 else { continue }
+            map[language] = id
+            if voicesWire(map).encodedSize > ShpindexPrefsState.maxValueBytes { map[language] = nil }
+        }
         return map
     }
 
@@ -254,7 +269,7 @@ enum ShpindexPrefCatalog {
             key: "tts.voices", scopeKind: .deviceType, defaultValue: .object([:]), defaultsKeys: [key],
             read: { defaults in
                 let stored = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
-                return voicesWire(cleanVoices(voicesWire(stored)) ?? [:])
+                return voicesWire(fittingVoices(stored))
             },
             validate: { value in cleanVoices(value).map(voicesWire) },
             write: { value, defaults in

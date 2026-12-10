@@ -875,3 +875,75 @@ struct ShpindexPrefsReviewRound2Tests {
         #expect(state.entries.count == 300)
     }
 }
+
+// MARK: - Task 0119 review: upgrade seeding and the value-size limit
+
+@Suite("Prefs sync — tts keys (0119)")
+@MainActor
+struct ShpindexPrefsTTSTests {
+    /// Makes the saved state look like the previous release's (no seededKeys).
+    fileprivate static func forgetSeededKeys(_ phone: PrefsHarness) throws {
+        let stateKey = ShpindexPrefsSync.stateKeyPrefix + "acct"
+        let data = try #require(phone.stateDefaults.data(forKey: stateKey))
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["seededKeys"] = nil
+        phone.stateDefaults.set(try JSONSerialization.data(withJSONObject: json), forKey: stateKey)
+    }
+
+    /// Saved state from before `seededKeys` existed, with local tts values that
+    /// were set while the keys were not yet in the catalog.
+    @Test func upgradeSeedsNewKeysOnceForAnAccountThatAlreadySynced() async throws {
+        let phone = PrefsHarness()
+        try await phone.sync()
+        phone.defaults.set(Float(0.7), forKey: TTSPreferences.rateKey)
+        phone.defaults.set(["en": "voice.a"], forKey: TTSPreferences.voicesKey)
+        // Make the saved state look like the previous release's.
+        try Self.forgetSeededKeys(phone)
+        phone.engine.setAccount(nil)
+        phone.engine.setAccount("acct")
+        try await phone.sync()
+        #expect(await phone.server.value("tts.rate") == .double(0.7))
+        #expect(await phone.server.value("tts.voices", scope: "device_type:phone") == .object(["en": .string("voice.a")]))
+    }
+
+    @Test func upgradeAdoptsAServerValueInsteadOfOverwritingIt() async throws {
+        let phone = PrefsHarness()
+        try await phone.sync()
+        phone.defaults.set(Float(0.7), forKey: TTSPreferences.rateKey)
+        await phone.server.serverSet("tts.rate", .double(0.3))
+        try Self.forgetSeededKeys(phone)
+        phone.engine.setAccount(nil)
+        phone.engine.setAccount("acct")
+        try await phone.sync()
+        #expect(await phone.server.value("tts.rate") == .double(0.3))
+    }
+
+    @Test func oversizedLocalVoiceMapIsTrimmedForTheWireButKeptLocally() throws {
+        let defaults = UserDefaults(suiteName: "tts.\(UUID().uuidString)")!
+        let voices = try #require(ShpindexPrefCatalog.descriptor(for: "tts.voices"))
+        let long = String(repeating: "x", count: 256)
+        let local = Dictionary(uniqueKeysWithValues: (0..<20).map { (String(format: "l%02d", $0), long) })
+        defaults.set(local, forKey: TTSPreferences.voicesKey)
+        let wire = voices.read(defaults)
+        #expect(wire.encodedSize <= ShpindexPrefsState.maxValueBytes)
+        guard case .object(let fields) = wire else { Issue.record("not an object"); return }
+        #expect(!fields.isEmpty && fields.count < 20)
+        #expect(voices.validate(wire) != nil)
+        #expect((defaults.dictionary(forKey: TTSPreferences.voicesKey) as? [String: String])?.count == 20)
+    }
+
+    @Test func voiceMapAtTheLimitIsAcceptedAndOneOverIsRejected() throws {
+        let voices = try #require(ShpindexPrefCatalog.descriptor(for: "tts.voices"))
+        let long = String(repeating: "x", count: 256)
+        var fields: [String: ShpindexJSONValue] = [:]
+        var index = 0
+        while true {
+            fields[String(format: "l%02d", index)] = .string(long)
+            if ShpindexJSONValue.object(fields).encodedSize > ShpindexPrefsState.maxValueBytes { break }
+            index += 1
+        }
+        #expect(voices.validate(.object(fields)) == nil)
+        fields[String(format: "l%02d", index)] = nil
+        #expect(voices.validate(.object(fields)) != nil)
+    }
+}

@@ -65,6 +65,10 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     var initialLoadDone = false
     /// Keys pulled or adopted from the server that are not yet applied locally.
     var staged: Set<String> = []
+    /// Catalog keys already offered to the server at first use or by a later seed.
+    /// nil on state saved before this existed. Keys registered in a later app
+    /// version are absent here and get seeded once (task 0119).
+    var seededKeys: Set<String>?
 
     // MARK: - Local edits (§23.8 rule 3)
 
