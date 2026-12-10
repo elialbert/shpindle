@@ -10,6 +10,12 @@ branch: task/0116-tts-background-audio
 
 Eli approved background-audio TTS earlier ("background-audio TTS yes", cut-list decisions). Today the app has no `audio` background mode, so speech stops when the phone locks or the app goes to the background.
 
+## 0. Crash: unbounded utterance (Eli 2026-12-10)
+
+Read aloud crashes on Eli's phone (iOS 27.2.1, build bca942e0): SIGABRT `swift_abortAllocationFailure` inside TextToSpeech.framework (`__StringStorage.create` / `_StringGuts.replaceSubrange`), ~4.4G malloc. `TTSService.startSpeaking` builds `String(utf16View[startIndex...])` — the whole rest of the book — and speaks it as ONE `AVSpeechUtterance`. Eli had NO voice selected (Automatic) when it crashed, so the unbounded utterance alone is the cause, not the premium voice (#120).
+
+Fix (done first, own commit): speak in bounded chunks (~3 KB) split at paragraph/sentence boundaries; the next chunk is enqueued on `didFinish`; per-chunk `baseOffsetUTF16` keeps word highlight and position correct; pause/resume/stop and rate/voice changes work across chunk boundaries. Regression test: a 1 MB text yields only bounded utterances and offsets map correctly. Phone check: read aloud on a long book (try a premium voice too).
+
 ## Wanted
 1. **Background audio.**
    - Add `audio` to `UIBackgroundModes` in `project.yml` (regenerate with xcodegen) and use the `.playback` / `.spokenAudio` audio session.

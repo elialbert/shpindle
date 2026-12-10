@@ -169,6 +169,8 @@ final class TTSService: NSObject {
 
     private let synthesizer: SpeechSynthesizing
     private var baseOffsetUTF16: Int = 0
+    /// UTF-16 offset where the chunk after the one being spoken begins.
+    private var nextChunkStart: Int = 0
     /// Generation counter to prevent stale didCancel callbacks from clearing state
     /// during a stop→restart sequence. Incremented on each startSpeaking() call.
     private(set) var currentGeneration: Int = 0
@@ -274,27 +276,15 @@ final class TTSService: NSObject {
             pendingRestartCancels += 1
         }
 
-        // Safely convert UTF-16 offset to String.Index, aligning to character boundary.
-        // If the offset lands inside a surrogate pair, align forward to the next valid boundary.
-        let utf16View = text.utf16
+        // Align a landing inside a surrogate pair (low surrogate) forward.
         var safeOffset = clampedOffset
-        var startIndex = utf16View.index(utf16View.startIndex, offsetBy: safeOffset)
-
-        // Check if we landed inside a surrogate pair (low surrogate without preceding high)
-        // by attempting to create a valid String from this position onward.
-        // If String() returns nil, advance past the partial surrogate.
-        if String(utf16View[startIndex...]) == nil {
-            safeOffset = min(safeOffset + 1, utf16Count)
+        if UTF16.isTrailSurrogate((text as NSString).character(at: safeOffset)) {
+            safeOffset += 1
             if safeOffset >= utf16Count { return }
-            startIndex = utf16View.index(utf16View.startIndex, offsetBy: safeOffset)
         }
 
-        guard let substring = String(utf16View[startIndex...]), !substring.isEmpty else { return }
-
-        baseOffsetUTF16 = safeOffset
         currentOffsetUTF16 = safeOffset
 
-        // Create utterance
         currentText = text
         activeLanguage = Self.detectLanguage(of: text, fallback: activeLanguage)
         let resolution = TTSVoiceCatalog.resolve(
@@ -303,11 +293,39 @@ final class TTSService: NSObject {
         if resolution.savedVoiceMissing {
             log.info("Saved voice for \(self.activeLanguage, privacy: .public) is no longer installed; using best available")
         }
-        let utterance = AVSpeechUtterance(string: substring)
+        speakChunk(from: safeOffset)
+        state = .speaking
+    }
+
+    /// Speaks one bounded chunk of `currentText` starting at `start` (UTF-16).
+    /// Whole-book utterances crashed TextToSpeech.framework (task 0116).
+    private func speakChunk(from start: Int) {
+        guard let text = currentText else { return }
+        let ns = text as NSString
+        let end = TTSChunker.chunkEnd(in: ns, from: start)
+        baseOffsetUTF16 = start
+        nextChunkStart = end
+        speakUtterance(ns.substring(with: NSRange(location: start, length: end - start)))
+    }
+
+    private func speakUtterance(_ chunk: String) {
+        let resolution = TTSVoiceCatalog.resolve(
+            savedID: preferences.voiceID(forLanguage: activeLanguage),
+            language: activeLanguage, in: installedVoices)
+        let utterance = AVSpeechUtterance(string: chunk)
         utterance.rate = rate
         utterance.voiceIdentifier = resolution.voice?.id
         synthesizer.speak(utterance)
-        state = .speaking
+    }
+
+    /// A chunk finished: speak the next one, or go idle at the end of the text.
+    func handleChunkFinished() {
+        if state == .speaking, let text = currentText, nextChunkStart < text.utf16.count {
+            speakChunk(from: nextChunkStart)
+            return
+        }
+        state = .idle
+        releaseSessionIfUnused()
     }
 
     /// Pauses speech. No-op if not currently speaking.
@@ -388,7 +406,7 @@ extension TTSService: AVSpeechSynthesizerDelegate {
         didFinish utterance: AVSpeechUtterance
     ) {
         Task { @MainActor in
-            self.state = .idle
+            self.handleChunkFinished()
         }
     }
 
