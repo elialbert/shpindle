@@ -11,6 +11,11 @@ struct TeamMember: Sendable, Equatable, Identifiable, Codable {
     let id: String
     let initial: String
     let colorSlot: Int
+    /// The teammate's `username` from `GET /v1/team` (task 0105), bounded; nil when
+    /// absent. Optional so team caches written before it still decode.
+    var username: String? = nil
+
+    static let maxUsernameLength = 40
 }
 
 /// A teammate's last reported position in one book.
@@ -57,7 +62,12 @@ enum ShpindexTeamWire {
             let initial = (row["initial"] as? String).flatMap(firstCharacter)
                 ?? name.flatMap(firstCharacter) ?? "?"
             let slot = (row["color_slot"] as? NSNumber)?.intValue ?? -1
-            return TeamMember(id: id, initial: initial, colorSlot: slot)
+            let username = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(TeamMember.maxUsernameLength)
+            return TeamMember(
+                id: id, initial: initial, colorSlot: slot,
+                username: username.flatMap { $0.isEmpty ? nil : String($0) }
+            )
         }
     }
 

@@ -53,7 +53,9 @@ final class TeammateAnnotationsUITests: XCTestCase {
         sleep(1)
         shot("02-teammate-card")
         XCTAssertTrue(app.staticTexts["teammateAnnotationQuote"].waitForExistence(timeout: 5)
-                      || app.staticTexts["Teammate's highlight"].exists)
+                      || app.staticTexts["sara's highlight"].exists)
+        // Task 0105: the header names the teammate (fixture username "sara").
+        XCTAssertEqual(app.staticTexts["teammateAnnotationTitle"].label, "sara's highlight")
         XCTAssertFalse(app.buttons["Delete"].exists)
         XCTAssertFalse(app.buttons["Edit"].exists)
     }
