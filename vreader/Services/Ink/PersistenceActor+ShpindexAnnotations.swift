@@ -110,6 +110,51 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
     func claimAnnotationOpsForPush(
         excluding: Set<UUID>, maxCount: Int, maxBytes: Int
     ) async throws -> [ShpindexAnnotationPushRecord] {
+        try await claimAnnotationOpsForPush(
+            excluding: excluding, maxCount: maxCount, maxBytes: maxBytes,
+            readContainer: { await Self.readEPUBContainer(fingerprintKey: $0) }
+        )
+    }
+
+    /// Claims in two steps so nothing can interleave between reading the pending
+    /// states and saving the claim (task 0100): the actor may run other calls at any
+    /// `await`, and a local edit or delete saved during one would be overwritten by
+    /// this claim's stale states. The EPUB container reads (legacy href conversion)
+    /// are awaited first; the read-build-save pass that follows never suspends. A
+    /// create whose book was not read yet sends the pass back for that read.
+    func claimAnnotationOpsForPush(
+        excluding: Set<UUID>, maxCount: Int, maxBytes: Int,
+        readContainer: @Sendable (_ fingerprintKey: String) async -> ShpindexEPUBContainerInfo?
+    ) async throws -> [ShpindexAnnotationPushRecord] {
+        var containers: [String: ShpindexEPUBContainerInfo?] = [:]
+        for attempt in 0..<3 {
+            switch try claimPendingOps(
+                excluding: excluding, maxCount: maxCount, maxBytes: maxBytes,
+                containers: containers, skipUnread: attempt == 2
+            ) {
+            case .claimed(let records):
+                return records
+            case .needsContainers(let keys):
+                for key in keys where !containers.keys.contains(key) {
+                    containers[key] = await readContainer(key)
+                }
+            }
+        }
+        return [] // Unreachable: the last attempt skips unread books instead of asking.
+    }
+
+    private enum ClaimPass {
+        case claimed([ShpindexAnnotationPushRecord])
+        /// EPUBs whose container must be read before the claim; nothing was saved.
+        case needsContainers(Set<String>)
+    }
+
+    /// One claim pass with no suspension point between its fetch and its save.
+    /// With `skipUnread`, creates on books not in `containers` stay queued.
+    private func claimPendingOps(
+        excluding: Set<UUID>, maxCount: Int, maxBytes: Int,
+        containers: [String: ShpindexEPUBContainerInfo?], skipUnread: Bool
+    ) throws -> ClaimPass {
         let context = ModelContext(modelContainer)
         // Only states with something to push: each of the (up to 8) push rounds of a
         // sync must not re-read every synced state (task 0098).
@@ -117,7 +162,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         let books = try context.fetch(FetchDescriptor<ShpindexSyncedBook>()).filter { !$0.purged }
         var records: [ShpindexAnnotationPushRecord] = []
         var bytes = 0
-        var opfDirectories: [String: String?] = [:]
+        var unread: Set<String> = []
 
         for state in states where !excluding.contains(state.annotationId) {
             guard state.inflightOpId != nil || state.pendingDelete || !state.dirtyFields.isEmpty,
@@ -134,26 +179,32 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                     opId: opId, annotationId: state.annotationId, kind: kind,
                     isDelete: state.inflightFields == Self.deleteMarker, body: body
                 ))
-            } else if let built = try await buildOp(
-                for: state, kind: kind, bookId: bookId, opfDirectories: &opfDirectories, in: context
-            ) {
-                state.inflightOpId = built.opId
-                state.inflightBody = built.body
-                state.inflightFields = built.fields
-                state.dirtyFields = ""
-                if built.isDelete { state.pendingDelete = false }
-                records.append(.init(
-                    opId: built.opId, annotationId: state.annotationId, kind: kind,
-                    isDelete: built.isDelete, body: built.body
-                ))
             } else {
-                continue
+                switch try buildOp(for: state, kind: kind, bookId: bookId, containers: containers, in: context) {
+                case .op(let built):
+                    state.inflightOpId = built.opId
+                    state.inflightBody = built.body
+                    state.inflightFields = built.fields
+                    state.dirtyFields = ""
+                    if built.isDelete { state.pendingDelete = false }
+                    records.append(.init(
+                        opId: built.opId, annotationId: state.annotationId, kind: kind,
+                        isDelete: built.isDelete, body: built.body
+                    ))
+                case .nothing:
+                    continue
+                case .needsContainer(let key):
+                    if !skipUnread { unread.insert(key) }
+                    continue
+                }
             }
             bytes += records.last?.body.count ?? 0
             if records.count >= maxCount || bytes >= maxBytes { break }
         }
+        // Discard this pass unsaved: the next one starts from fresh states.
+        if !unread.isEmpty { return .needsContainers(unread) }
         if context.hasChanges { try context.save() }
-        return records
+        return .claimed(records)
     }
 
     /// States with a create, edit or delete still to send or awaiting an answer.
@@ -166,10 +217,24 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         )
     }
 
+    private struct BuiltOp {
+        let opId: UUID
+        let body: Data
+        let fields: String
+        let isDelete: Bool
+    }
+
+    private enum BuildResult {
+        case op(BuiltOp)
+        case nothing
+        /// A create on an EPUB whose container has not been read yet; nothing changed.
+        case needsContainer(String)
+    }
+
     private func buildOp(
         for state: ShpindexAnnotationState, kind: ShpindexAnnotationKind, bookId: String,
-        opfDirectories: inout [String: String?], in context: ModelContext
-    ) async throws -> (opId: UUID, body: Data, fields: String, isDelete: Bool)? {
+        containers: [String: ShpindexEPUBContainerInfo?], in context: ModelContext
+    ) throws -> BuildResult {
         let opId = UUID()
         var op: [String: Any] = [
             "op_id": opId.uuidString.lowercased(), "type": "annotation",
@@ -177,16 +242,23 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         ]
         if state.pendingDelete {
             op["action"] = "delete"
-            guard let body = ShpindexAnnotationLocator.serialize(op) else { return nil }
-            return (opId, body, Self.deleteMarker, true)
+            guard let body = ShpindexAnnotationLocator.serialize(op) else { return .nothing }
+            return .op(BuiltOp(opId: opId, body: body, fields: Self.deleteMarker, isDelete: true))
         }
 
         guard let local = try localValues(id: state.annotationId, kind: kind, in: context) else {
             // The local row is gone without a delete (e.g. its book was removed): nothing to send.
             state.dirtyFields = ""
-            return nil
+            return .nothing
         }
         let create = state.serverRev == 0
+        // Checked before any change to `state`, so a pass sent back for the read is clean.
+        var container: ShpindexEPUBContainerInfo?
+        if create, local.locator.bookFingerprint.format == .epub {
+            let key = local.locator.bookFingerprint.canonicalKey
+            guard let read = containers[key] else { return .needsContainer(key) }
+            container = read
+        }
         // A full create, or an edit made while the create was still in flight ("*"),
         // sends every mutable field.
         let dirty = Self.split(state.dirtyFields)
@@ -205,12 +277,14 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             }
         }
         if create {
-            let opfDir = await opfDirectory(for: local.locator, cache: &opfDirectories)
-            guard let locator = ShpindexAnnotationLocator.encode(local.locator, quote: local.quote, opfDirectory: opfDir),
+            guard let locator = ShpindexAnnotationLocator.encode(
+                      local.locator, quote: local.quote,
+                      opfDirectory: container?.opfDirectory, containerEntries: container?.entries ?? []
+                  ),
                   let locatorObject = try? JSONSerialization.jsonObject(with: locator) else {
                 annotationSyncLogger.error("Annotation push: \(kind.rawValue, privacy: .public) has no locator the server accepts; skipped")
                 state.dirtyFields = ""
-                return nil
+                return .nothing
             }
             fields["kind"] = kind.rawValue
             fields["locator"] = locatorObject
@@ -226,12 +300,12 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         }
         guard !fields.isEmpty else {
             state.dirtyFields = ""
-            return nil
+            return .nothing
         }
         op["action"] = "upsert"
         op["fields"] = fields
-        guard let body = ShpindexAnnotationLocator.serialize(op) else { return nil }
-        return (opId, body, Self.join(Set(fields.keys)), false)
+        guard let body = ShpindexAnnotationLocator.serialize(op) else { return .nothing }
+        return .op(BuiltOp(opId: opId, body: body, fields: Self.join(Set(fields.keys)), isDelete: false))
     }
 
     // MARK: - Push results (§7.3, §8)
@@ -267,8 +341,9 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                         changedLocal = try applyPulledRow(entity, snapshot: true, lookup: lookup, in: context) || changedLocal
                     }
                     clearInflight(state)
-                    // §8: a delete always wins. Send it again against the new revision.
-                    state.pendingDelete = true
+                    // §8: a delete always wins. Send it again against the new revision,
+                    // unless the server row the answer carried is already deleted.
+                    state.pendingDelete = !state.serverDeleted
                     state.dirtyFields = ""
                 } else {
                     // Edits clear first: the server row then overwrites the fields it won.
@@ -592,14 +667,18 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         protected: Set<String>, lookup: ShpindexAnnotationBatchLookup
     ) -> Bool {
         var changed = false
-        // A note the wire limit cannot hold (e.g. two devices' notes merged past 64 KiB)
-        // is never cut: the local copy stays and the field is skipped.
+        // §8: a merged note (two devices' notes joined) may reach 128 KiB and is
+        // applied whole. One past that is never cut: the local copy stays.
         var noteApplies = !protected.contains("note")
         if let bytes = fields.oversizedNoteBytes {
             annotationSyncLogger.warning(
-                "Annotation \(id.uuidString.lowercased(), privacy: .public): server note is \(bytes, privacy: .public) bytes (limit \(ShpindexAnnotationLocator.maxNoteBytes, privacy: .public)); kept the local note"
+                "Annotation \(id.uuidString.lowercased(), privacy: .public): server note is \(bytes, privacy: .public) bytes (limit \(ShpindexAnnotationLocator.maxMergedNoteBytes, privacy: .public)); kept the local note"
             )
             noteApplies = false
+        } else if let bytes = fields.largeNoteBytes, noteApplies {
+            annotationSyncLogger.warning(
+                "Annotation \(id.uuidString.lowercased(), privacy: .public): server note is \(bytes, privacy: .public) bytes, over the \(ShpindexAnnotationLocator.maxNoteBytes, privacy: .public)-byte push limit; applied it"
+            )
         }
         switch kind {
         case .highlight:
@@ -640,21 +719,18 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         "Annotation push: the server answered gone to the create of \(kind) \(id.uuidString.lowercased()); deleted it locally"
     }
 
-    /// The directory of the book's OPF inside the EPUB container ("" when the OPF is at
-    /// the root), read once per book per claim; nil when the file cannot be read.
-    private func opfDirectory(for locator: Locator, cache: inout [String: String?]) async -> String? {
-        guard locator.bookFingerprint.format == .epub else { return nil }
-        let key = locator.bookFingerprint.canonicalKey
-        if let cached = cache[key] { return cached }
+    /// Reads the imported EPUB's OPF directory and entry paths; nil when the file
+    /// cannot be read. Runs before a claim pass, never inside one.
+    static func readEPUBContainer(fingerprintKey key: String) async -> ShpindexEPUBContainerInfo? {
         let url = ImportedBookFileURL.resolveExisting(fingerprintKey: key, format: "epub")
-        var directory: String?
-        if let zip = try? ZIPReader(fileURL: url),
-           let entry = await zip.entry(forPath: "META-INF/container.xml"),
-           let data = try? await zip.extractData(for: entry, maximumBytes: 64 * 1024) {
-            directory = ShpindexAnnotationLocator.opfDirectory(containerXML: data)
-        }
-        cache[key] = directory
-        return directory
+        guard let zip = try? ZIPReader(fileURL: url),
+              let entry = await zip.entry(forPath: "META-INF/container.xml"),
+              let data = try? await zip.extractData(for: entry, maximumBytes: 64 * 1024) else { return nil }
+        let paths = await zip.listEntries().lazy.filter { !$0.isDirectory }.map(\.path)
+        return ShpindexEPUBContainerInfo(
+            opfDirectory: ShpindexAnnotationLocator.opfDirectory(containerXML: data),
+            entries: ShpindexEPUBContainerInfo.bounded(paths)
+        )
     }
 
     /// A delete is queued or in flight: the row must stay deleted locally.

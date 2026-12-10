@@ -33,14 +33,20 @@ enum ShpindexAnnotationLocator {
     static let maxLocatorBytes = 16 * 1024
     static let maxTextBytes = 4 * 1024
     static let maxClientDataBytes = 16 * 1024
+    /// The most a client pushes (booksync §5).
     static let maxNoteBytes = 64 * 1024
+    /// The most a server-merged note may hold (§8): two devices' notes joined can
+    /// pass `maxNoteBytes`. Pulled notes up to this size are applied whole.
+    static let maxMergedNoteBytes = 128 * 1024
     /// The spec has no PDF locator form. PDF annotations use Readium's PDF
     /// convention with a fixed href: `locations.position` is the 1-based page.
     static let pdfHref = "publication.pdf"
 
     /// Encodes a local locator as Readium Locator JSON the server accepts, or nil
     /// when it cannot be expressed (no href for a reflowable book, unsafe href).
-    static func encode(_ locator: Locator, quote: String?, opfDirectory: String? = nil) -> Data? {
+    static func encode(
+        _ locator: Locator, quote: String?, opfDirectory: String? = nil, containerEntries: Set<String> = []
+    ) -> Data? {
         var object: [String: Any] = [:]
         var locations: [String: Any] = [:]
         if let total = unit(locator.totalProgression) { locations["totalProgression"] = total }
@@ -55,7 +61,7 @@ enum ShpindexAnnotationLocator {
         } else {
             guard var href = locator.href else { return nil }
             while href.hasPrefix("/") { href.removeFirst() }
-            href = containerRelativeHref(href, opfDirectory: opfDirectory)
+            href = containerRelativeHref(href, opfDirectory: opfDirectory, containerEntries: containerEntries)
             guard isSafeHref(href) else { return nil }
             object["href"] = href
             object["type"] = "application/xhtml+xml"
@@ -81,9 +87,14 @@ enum ShpindexAnnotationLocator {
 
     /// Legacy EPUB hrefs are relative to the OPF; the wire form is relative to the
     /// container root (§16.12). Hrefs already under the OPF directory, or with no known
-    /// OPF directory, are left alone. Pulled hrefs are already container-relative, which
-    /// is what the reader matches, so pull needs no inverse.
-    static func containerRelativeHref(_ href: String, opfDirectory: String?) -> String {
+    /// OPF directory, are left alone. With the book's `containerEntries`, an href that
+    /// names a file at the container root (outside the OPF directory) is also left
+    /// alone unless the OPF-relative reading names a file too (task 0100). Pulled hrefs
+    /// are already container-relative, which is what the reader matches, so pull needs
+    /// no inverse.
+    static func containerRelativeHref(
+        _ href: String, opfDirectory: String?, containerEntries: Set<String> = []
+    ) -> String {
         guard var dir = opfDirectory else { return href }
         while dir.hasSuffix("/") { dir.removeLast() }
         guard !dir.isEmpty, !href.hasPrefix(dir + "/") else { return href }
@@ -97,7 +108,17 @@ enum ShpindexAnnotationLocator {
                 parts.append(part)
             }
         }
-        return parts.joined(separator: "/")
+        let resolved = parts.joined(separator: "/")
+        if !containerEntries.isEmpty, !names(resolved, in: containerEntries), names(href, in: containerEntries) {
+            return href
+        }
+        return resolved
+    }
+
+    /// Whether `href` (fragment and query dropped, percent-decoded) is an entry path.
+    private static func names(_ href: String, in entries: Set<String>) -> Bool {
+        let path = String(href.prefix { $0 != "#" && $0 != "?" })
+        return entries.contains(path) || (path.removingPercentEncoding.map(entries.contains) ?? false)
     }
 
     /// The OPF's directory ("" at the root) from META-INF/container.xml.
@@ -211,6 +232,27 @@ enum ShpindexAnnotationLocator {
     }
 }
 
+/// What a claim needs from an imported EPUB to send container-relative hrefs.
+struct ShpindexEPUBContainerInfo: Sendable, Equatable {
+    /// More entries than this (a hostile or unusual book) and none are kept: hrefs
+    /// are then converted from the OPF directory alone, as before task 0100.
+    static let maxEntries = 20_000
+
+    /// The OPF's directory ("" at the root), or nil when container.xml did not parse.
+    var opfDirectory: String?
+    /// File paths in the zip, or empty when unknown.
+    var entries: Set<String> = []
+
+    static func bounded<S: Sequence>(_ paths: S) -> Set<String> where S.Element == String {
+        var result: Set<String> = []
+        for path in paths {
+            if result.count >= maxEntries { return [] }
+            if path.utf8.count <= 2048 { result.insert(path) }
+        }
+        return result
+    }
+}
+
 // MARK: - Pulled rows (§7.2)
 
 /// A highlight, note or bookmark row (or an annotation tombstone) from the feed.
@@ -250,8 +292,12 @@ struct ShpindexAnnotationFields {
     var color: String?
     var note: String?
     var hasNote = false
-    /// Set when the server note exceeds the wire limit; `note` is then nil and unused.
+    /// Set when the server note exceeds the merged-note limit (§8); `note` is then
+    /// nil and unused.
     var oversizedNoteBytes: Int?
+    /// Set when the server note is over the push limit but within the merged-note
+    /// limit: it is applied, with a warning.
+    var largeNoteBytes: Int?
     var title: String?
     var hasTitle = false
     var fileSha256: String?
@@ -270,9 +316,10 @@ struct ShpindexAnnotationFields {
             hasNote = true
             if let raw = object["note"] as? String {
                 let bytes = raw.utf8.count
-                if bytes > ShpindexAnnotationLocator.maxNoteBytes {
+                if bytes > ShpindexAnnotationLocator.maxMergedNoteBytes {
                     oversizedNoteBytes = bytes
                 } else {
+                    if bytes > ShpindexAnnotationLocator.maxNoteBytes { largeNoteBytes = bytes }
                     note = raw
                 }
             }
