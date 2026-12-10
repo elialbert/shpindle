@@ -1,9 +1,9 @@
 ---
 id: 0115
 title: Read aloud — choose Apple premium/enhanced voices
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0115-tts-premium-voices
 ---
 
 # 0115 — Read aloud: premium voices
