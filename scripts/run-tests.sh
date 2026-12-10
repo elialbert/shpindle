@@ -131,6 +131,16 @@ SIG_PENDING=0
 defer_signals() { SIG_PENDING=0; trap 'SIG_PENDING=1' HUP INT TERM; }
 release_signals() { trap on_signal HUP INT TERM; [ "$SIG_PENDING" -eq 0 ] || on_signal; }
 trap on_signal HUP INT TERM
+# mk_tmp NAME [log]: create a temp file and record it for cleanup in one
+# signal-deferred step, so no signal can land between creation and
+# registration. Result in MKTMP_OUT. With `log` it becomes $LOG instead (kept
+# on failure, see cleanup_files).
+mk_tmp() {
+  defer_signals
+  MKTMP_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests$1.XXXXXX")"
+  if [ "${2:-}" = log ]; then LOG="$MKTMP_OUT"; else TMPFILES+=("$MKTMP_OUT"); fi
+  release_signals
+}
 trap 'kill_groups; cleanup_files' EXIT
 
 # run_bounded SECS OUTFILE CMD... : run CMD in its own process group with a
@@ -168,7 +178,7 @@ else
     # simulator, so more than one booted sim needs an explicit TEST_UDID.
     # Bounded and signal-safe: a plain $(...) would defer a trap until a hung
     # simctl returned.
-    BOOTED_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-sims.XXXXXX")"; TMPFILES+=("$BOOTED_OUT")
+    mk_tmp -sims; BOOTED_OUT="$MKTMP_OUT"
     run_bounded 15 "$BOOTED_OUT" xcrun simctl list devices booted
     BOOTED="$(grep -Eo '[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}' "$BOOTED_OUT")"
     if [ "$(printf '%s' "$BOOTED" | grep -c .)" -gt 1 ]; then
@@ -179,19 +189,19 @@ else
   fi
   if [ -z "$UDID" ]; then
     # Reuse an existing (shut down) iPhone 17 Pro rather than creating/erasing one.
-    AVAIL_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-sims.XXXXXX")"; TMPFILES+=("$AVAIL_OUT")
+    mk_tmp -sims; AVAIL_OUT="$MKTMP_OUT"
     run_bounded 15 "$AVAIL_OUT" xcrun simctl list devices available
     UDID="$(grep 'iPhone 17 Pro (' "$AVAIL_OUT" | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
     if [ -n "$UDID" ]; then
       # Bounded: this runs before the test watchdog exists.
-      BOOT_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-boot.XXXXXX")"; TMPFILES+=("$BOOT_OUT")
+      mk_tmp -boot; BOOT_OUT="$MKTMP_OUT"
       run_bounded "${BOOT_TIMEOUT_SECS:-120}" "$BOOT_OUT" xcrun simctl boot "$UDID"
       boot_rc=$?
       booted_now=""
       if [ "$boot_rc" -ne 0 ]; then
         # A concurrent run may have booted it first; that is not a failure.
         # Bounded too (15 s): a hung simctl query must not hang the wrapper.
-        Q_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests-boot.XXXXXX")"; TMPFILES+=("$Q_OUT")
+        mk_tmp -boot; Q_OUT="$MKTMP_OUT"
         run_bounded 15 "$Q_OUT" xcrun simctl list devices booted
         grep -q "$UDID" "$Q_OUT" && booted_now=1
       fi
@@ -208,7 +218,7 @@ else
   DEST_ARG="platform=iOS Simulator,id=$UDID"
 fi
 
-LOG="$(mktemp "${TMPDIR:-/tmp}/run-tests.XXXXXX")"
+mk_tmp "" log
 # The EXIT trap (cleanup_files) removes the timeout sentinel and, unless the
 # run failed or timed out, the log.
 echo "[run-tests] mode=$([ "$BUILD_ONLY" -eq 1 ] && echo build-only || echo test) plan=${PLAN_NAME:-none} targets=${ONLY_ARGS[*]:-(plan)} dest=$DEST_ARG timeout=${TIMEOUT_SECS}s log=$LOG"
