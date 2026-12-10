@@ -31,8 +31,8 @@ struct V5toV6MigrationTests {
     }
 
     @Test func migrationPlanLength() {
-        // V1…V14, including the schema cleanup.
-        #expect(VReaderMigrationPlan.schemas.count == 14)
+        // V1…V15, including the schema cleanup.
+        #expect(VReaderMigrationPlan.schemas.count == 15)
     }
 
     @Test func migrationPlanIncludesFourExplicitStages() {
