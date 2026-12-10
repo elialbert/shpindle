@@ -93,6 +93,21 @@ struct ShpindexFixtureServer: ShpindexHTTPTransport {
                 "total_progression": 0.6, "updated_at": "2026-12-09T12:00:00Z"
             ]]])
         }
+        // Task 0099: teammate sara's read-only highlight and note in chapter 1.
+        if path.hasSuffix("/team/annotations") {
+            let sara = "b4e8b4e8-0000-4000-8000-000000000001"
+            func row(_ id: String, _ kind: String, _ quote: String, _ note: String?, _ progression: Double) -> [String: Any] {
+                ["id": id, "user_id": sara, "kind": kind, "color": "yellow", "note": note as Any? ?? NSNull(),
+                 "total_progression": progression,
+                 "locator": ["href": "OEBPS/chapter1.xhtml", "type": "application/xhtml+xml",
+                             "locations": ["progression": progression, "totalProgression": progression, "position": 1],
+                             "text": ["highlight": quote]]]
+            }
+            return try Self.json(["annotations": [
+                row("t-hl-1", "highlight", "Lorem ipsum dolor sit amet", nil, 0.2),
+                row("t-note-1", "note", "emphasized", "Sara: this reads like a test fixture.", 0.3)
+            ], "next_page_token": NSNull()])
+        }
         if path.hasPrefix("/v1/books/") {
             guard let book = Self.books.first(where: { path.contains($0.id) }), book.resource != nil else {
                 return .init(statusCode: 404, body: Data(#"{"code":"not_found"}"#.utf8))

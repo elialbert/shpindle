@@ -210,6 +210,10 @@ struct ReadiumEPUBHost: View {
         // on) the card's Note / Read row.
         .modifier(highlightObservers)
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: fingerprint))
+        // Task 0099: teammates' read-only annotations, in their own decoration group.
+        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [highlightAdapter] in
+            highlightAdapter.setTeammateAnnotations($0)
+        })
         .onChange(of: isDrawModeActive) { _, active in
             if active {
                 navCommander.clearSelection()

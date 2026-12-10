@@ -252,7 +252,10 @@ struct ReadiumDecorationHighlightAdapterTests {
         let nav = FakeDecorableNavigator()
         let adapter = ReadiumDecorationHighlightAdapter()
         adapter.attach(navigator: nav, spineHrefs: [])
-        #expect(nav.observedGroups == ["highlights"])
+        // Task 0099: the read-only teammate group is observed alongside it, once.
+        #expect(nav.observedGroups.filter { $0 == "highlights" }.count == 1)
+        #expect(nav.observedGroups.filter { $0 == "teammate-highlights" }.count == 1)
+        #expect(nav.observedGroups.count == 2)
     }
 
     @Test func attach_doesNotClearTheNewNavigatorBeforeRestoringHighlights() {
@@ -339,6 +342,77 @@ struct ReadiumDecorationHighlightAdapterTests {
         adapter.remove(id: UUID())
         adapter.restore(records: [], forHref: nil, using: nil)
     }
+
+    // MARK: - Task 0099: teammate overlap routing
+
+    private func teammateItem(quote: String, href: String = "chapter1.xhtml") -> TeammateAnnotationDisplay {
+        .init(annotation: .init(
+            id: "t1", userId: "u", kind: .highlight, quote: quote, note: nil, href: href,
+            progression: 0.4, totalProgression: nil, page: nil, textBefore: nil, textAfter: nil),
+              member: TeamMember(id: "u", initial: "S", colorSlot: 4))
+    }
+
+    private func teammateStyles(_ nav: FakeDecorableNavigator) -> (highlight: ReadiumTeammateHighlight.Config?, badge: ReadiumTeammateBadge.Config?) {
+        let decorations = nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? []
+        return (
+            decorations.first { $0.style.id == ReadiumTeammateHighlight.styleId }?.style.config as? ReadiumTeammateHighlight.Config,
+            decorations.first { $0.style.id == ReadiumTeammateBadge.styleId }?.style.config as? ReadiumTeammateBadge.Config)
+    }
+
+    /// Readium activates only ONE decoration per tap, in an order we do not control, so
+    /// an overlapped teammate annotation must offer no tap target at all: the tap can
+    /// then only reach the user's own highlight.
+    @Test func teammate_overlappingOwnHighlight_hasNoTapTarget_andRestoresWhenOwnRemoved() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        adapter.setTeammateAnnotations([teammateItem(quote: "Lorem ipsum dolor sit amet")])
+        #expect(teammateStyles(nav).highlight?.activable == true)
+        #expect(teammateStyles(nav).badge?.activable == true)
+
+        let id = UUID()
+        adapter.apply(record: record(id: id, locatorHref: "chapter1.xhtml", selectedText: "ipsum dolor"))
+        #expect(teammateStyles(nav).highlight?.activable == false)
+        #expect(teammateStyles(nav).badge?.activable == false)
+
+        adapter.remove(id: id)
+        #expect(teammateStyles(nav).highlight?.activable == true)
+    }
+
+    @Test func teammate_inAnotherChapterOrDisjointText_keepsItsTapTarget() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml", "chapter2.xhtml"])
+        adapter.apply(record: record(locatorHref: "chapter2.xhtml", selectedText: "ipsum dolor"))
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "something else"))
+        adapter.setTeammateAnnotations([teammateItem(quote: "Lorem ipsum dolor sit amet")])
+        #expect(teammateStyles(nav).highlight?.activable == true)
+    }
+
+    @Test func teammate_markup_passiveHasNoClickableBox_activeBadgeOnlyOnSpan() {
+        let passive = ReadiumTeammateHighlight.markup(for: .init(hex: 0xAA00FF, activable: false))
+        // The only `data-activable` element is parked off-page: nothing in the box is a target.
+        #expect(passive.components(separatedBy: "data-activable").count == 2)
+        #expect(passive.contains("left:-99999px"))
+        let active = ReadiumTeammateHighlight.markup(for: .init(hex: 0xAA00FF, activable: true))
+        #expect(active.hasPrefix("<div class=\"vr-tm-hl\" data-activable=\"1\""))
+
+        // The badge must not make the quote-wide bounds box clickable.
+        let badge = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true))
+        #expect(badge.hasPrefix("<div class=\"vr-tm\"><span"))
+        #expect(badge.components(separatedBy: "data-activable").count == 2)
+        #expect(badge.contains("<span class=\"vr-tm-badge\" data-activable=\"1\""))
+    }
+
+    @Test func quotesOverlap_cases() {
+        typealias A = ReadiumDecorationHighlightAdapter
+        #expect(A.quotesOverlap("Lorem ipsum dolor", "ipsum"))
+        #expect(A.quotesOverlap("ipsum", "Lorem ipsum dolor"))
+        #expect(A.quotesOverlap("one two three", "three four five"))
+        #expect(A.quotesOverlap("a  b\nc", "a b c"))
+        #expect(!A.quotesOverlap("Lorem ipsum", "completely different"))
+        #expect(!A.quotesOverlap("", "x"))
+    }
 }
 
 /// Minimal `DecorableNavigator` double recording the last `apply(decorations:in:)`.
@@ -355,9 +429,13 @@ final class FakeDecorableNavigator: DecorableNavigator, @unchecked Sendable {
 
     func supports(decorationStyle style: Decoration.Style.Id) -> Bool { true }
 
+    /// Task 0099: the latest decorations submitted per group.
+    private(set) nonisolated(unsafe) var appliedByGroup: [DecorationGroup: [Decoration]] = [:]
+
     func apply(decorations: [Decoration], in group: DecorationGroup) {
         lastDecorations = decorations
         lastGroup = group
+        appliedByGroup[group] = decorations
     }
 
     func observeDecorationInteractions(

@@ -44,6 +44,8 @@ struct PDFViewBridge: UIViewRepresentable {
     var searchHighlightText: String?
     /// Phase R4: renderer for managing highlight annotations with ID tracking.
     var highlightRenderer: PDFHighlightRenderer?
+    /// Task 0099: teammates' read-only highlights (own map; never the user's store).
+    var teammateRenderer: PDFTeammateAnnotationRenderer?
     /// Bug #198: reader theme used to flip the PDFView gutter background
     /// (the area surrounding the rendered PDF page). When nil, falls back to
     /// PDFKit's default (light gray) — preserves the old behavior for any
@@ -87,6 +89,8 @@ struct PDFViewBridge: UIViewRepresentable {
         context.coordinator.pdfView = pdfView
         context.coordinator.viewModel = viewModel
         context.coordinator.highlightRenderer = highlightRenderer
+        context.coordinator.teammateRenderer = teammateRenderer
+        teammateRenderer?.pdfView = pdfView
         // Bug #239 — seed the layout snapshot so the first tap honors the
         // current paged/scroll mode.
         context.coordinator.pagedLayout = layout
@@ -141,6 +145,7 @@ struct PDFViewBridge: UIViewRepresentable {
         // by `PDFReaderContainerView` as `@State` and feeds the coordinator's
         // tap hit-test (`resolveHighlightTapEvent`).
         context.coordinator.highlightRenderer = highlightRenderer
+        context.coordinator.teammateRenderer = teammateRenderer
         // Bug #239 — keep the layout snapshot current so a user toggling
         // Paged ↔ Scroll mid-session re-routes the next tap immediately.
         context.coordinator.pagedLayout = layout
@@ -376,6 +381,7 @@ struct PDFViewBridge: UIViewRepresentable {
         /// (the unified popover's trigger) before falling through to the
         /// chrome-toggle path.
         weak var highlightRenderer: PDFHighlightRenderer?
+        weak var teammateRenderer: PDFTeammateAnnotationRenderer?
         /// Cancellable work item for the selection auto-clear timer (Issue 7).
         /// Stored so a new search highlight can cancel the previous timer, preventing
         /// a stale timer from clearing the wrong selection.
@@ -504,6 +510,17 @@ struct PDFViewBridge: UIViewRepresentable {
                 NotificationCenter.default.post(
                     name: .readerHighlightTapped, object: event
                 )
+                return
+            }
+
+            // Task 0099: a teammate's highlight. Checked after the user's own, so an
+            // overlap keeps the user's own menu. Read-only card, no chrome toggle.
+            if let pdfView, let renderer = teammateRenderer,
+               let page = pdfView.page(for: gesture.location(in: pdfView), nearest: false),
+               let hit = renderer.annotationId(atPagePoint: pdfView.convert(gesture.location(in: pdfView), to: page), onPage: page) {
+                NotificationCenter.default.post(
+                    name: .teammateAnnotationTapped,
+                    object: TeammateAnnotationTapEvent(annotationId: hit.id, sourceRect: pdfView.convert(hit.rect, from: page)))
                 return
             }
 
