@@ -46,13 +46,6 @@ struct ImportResult: Sendable, Equatable {
 /// Orchestrates the book import pipeline.
 final class BookImporter: BookImporting, Sendable {
 
-    // Bug #139: `indexingNeededNotification` removed — was forward-looking
-    // dead code. The header comment claimed "the indexer is a separate
-    // concern" listening on the notification, but the indexer landed
-    // differently: `ReaderSearchCoordinator.indexBookContent` runs lazily
-    // when the user opens the search panel. Nothing in production observed
-    // the notification.
-
     private let persistence: any BookPersisting
     private let sandboxBooksDirectory: URL
 
