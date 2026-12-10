@@ -29,7 +29,8 @@ final class ShpindexPositionState {
     var pendingSent: Bool = false
 
     /// Rev of a server position from another device that was not adopted because a
-    /// local op was pending or the push conflicted (§16.6 offer). No UI reads it yet.
+    /// local op was pending or the push conflicted. Superseded by
+    /// `ShpindexPositionOffer` (task 0101); kept so the stored schema is unchanged.
     var offerRev: Int64?
 
     init(bookId: String) {

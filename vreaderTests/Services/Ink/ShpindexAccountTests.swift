@@ -91,7 +91,7 @@ struct ShpindexAccountTests {
     @Test(arguments: ["invalid_token", "token_revoked"])
     func unauthorizedClearsTokenAndStopsSync(errorCode: String) async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV15.models),
+            for: Schema(SchemaV16.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let transport = AccountTransport()
@@ -115,7 +115,7 @@ struct ShpindexAccountTests {
 
     @Test func firstSignInAdoptsUnsyncedInk() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV15.models),
+            for: Schema(SchemaV16.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let store = PersistenceActor(modelContainer: container)
@@ -168,7 +168,7 @@ struct ShpindexAccountTests {
     @Test(arguments: [false, true])
     func switchingAccountsRequiresResetBeforeSync(changeServer: Bool) async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV15.models),
+            for: Schema(SchemaV16.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         let store = PersistenceActor(modelContainer: container)

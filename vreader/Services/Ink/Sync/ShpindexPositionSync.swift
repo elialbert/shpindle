@@ -68,6 +68,39 @@ enum ShpindexPositionLocator {
         return normalized
     }
 
+    /// The spec has no PDF locator form; PDF positions use Readium's PDF convention
+    /// (as PDF annotations do): fixed href, 1-based `locations.position` page.
+    static let pdfHref = "publication.pdf"
+
+    /// A PDF position locator for a 0-based page index.
+    static func pdfLocator(page: Int, totalProgression: Double?) -> Data? {
+        guard page >= 0, page < Int(Int32.max) - 1 else { return nil }
+        var locations: [String: Any] = ["position": page + 1, "fragments": ["page=\(page + 1)"]]
+        if let totalProgression, totalProgression.isFinite, (0...1).contains(totalProgression) {
+            locations["totalProgression"] = totalProgression
+        }
+        let object: [String: Any] = ["href": pdfHref, "type": "application/pdf", "locations": locations]
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    /// The 0-based PDF page of a position locator, from `locations.position` or a
+    /// `page=N` fragment. Nil when neither is present.
+    static func pdfPage(of data: Data?) -> Int? {
+        guard let data,
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let locations = object["locations"] as? [String: Any] else { return nil }
+        if let position = locations["position"] as? NSNumber, !(locations["position"] is Bool),
+           position.intValue >= 1 {
+            return position.intValue - 1
+        }
+        if let fragments = locations["fragments"] as? [String],
+           let fragment = fragments.first(where: { $0.hasPrefix("page=") }),
+           let number = Int(fragment.dropFirst(5)), number >= 1 {
+            return number - 1
+        }
+        return nil
+    }
+
     static func summary(of data: Data?) -> (href: String, progression: Double?, totalProgression: Double?, position: Int?)? {
         guard let data,
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

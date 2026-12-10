@@ -37,7 +37,9 @@
         "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_leftCentreRightZones_noPageTurnNoChromeToggle()",
         "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_recolor_persistsAfterReopen()",
         "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_removeHighlight_goneAfterReopen()",
-        "Task0022OverlayDismissTests\/testPageGesturesWhileChromeIsVisible()"
+        "Task0022OverlayDismissTests\/testPageGesturesWhileChromeIsVisible()",
+        "Task0101PositionOfferTests\/testCloseKeepsOfferForNextOpen()",
+        "Task0101PositionOfferTests\/testGoMovesToOfferedChapterAndIsNotAskedAgain()"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",

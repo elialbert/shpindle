@@ -24,11 +24,25 @@ extension PersistenceActor: ShpindexPositionPersisting {
               let locator = ShpindexPositionLocator.normalize(
                 Data(json.utf8), fallbackTotalProgression: legacy.totalProgression
               ) else { return false }
+        return try enqueueShpindexPosition(book: book, locator: locator, in: context)
+    }
+
+    /// Queues a push for a PDF book's new page (task 0101). PDF positions use the
+    /// same Readium PDF form as PDF annotations: fixed href, 1-based `position`.
+    func enqueueShpindexPDFPosition(book: Book, legacy: Locator, in context: ModelContext) throws -> Bool {
+        guard book.fingerprint.format == .pdf, let page = legacy.page,
+              let locator = ShpindexPositionLocator.pdfLocator(page: page, totalProgression: legacy.totalProgression)
+        else { return false }
+        return try enqueueShpindexPosition(book: book, locator: locator, in: context)
+    }
+
+    func enqueueShpindexPosition(book: Book, locator: Data, in context: ModelContext) throws -> Bool {
         let states = try context.fetch(FetchDescriptor<InkSyncState>())
         guard states.contains(where: { $0.stateKey.hasPrefix("account:") }),
               let linked = try linkedSyncedBook(for: book, in: context) else { return false }
 
         guard let state = try positionState(bookId: linked.bookId, create: true, in: context) else { return false }
+        let openOffer = try positionOffer(bookId: linked.bookId, create: false, in: context).flatMap { $0.isOpen ? $0 : nil }
         if state.pendingOpId == nil, !state.serverDeleted,
            ShpindexPositionLocator.samePlace(state.serverLocatorData, locator) {
             return false
@@ -45,7 +59,10 @@ extension PersistenceActor: ShpindexPositionPersisting {
         state.pendingLocatorData = locator
         state.pendingFileSha256 = linked.fileSha256 ?? book.fingerprint.contentSHA256
         state.pendingClientTime = Date()
-        state.pendingBaseRev = state.serverRev
+        // §16.6: while an offer is open, reading on pushes on the base that lost to
+        // it, so the server keeps the offered position (it still records this
+        // device's report) until the user answers Go or Stay.
+        state.pendingBaseRev = openOffer?.localBaseRev ?? state.serverRev
         return true
     }
 
@@ -86,18 +103,30 @@ extension PersistenceActor: ShpindexPositionPersisting {
             state.pendingBaseRev = max(state.pendingBaseRev, rev)
         }
         state.serverRev = max(state.serverRev, rev)
+        // This device's position is now newer on the server than any offer.
+        if let offer = try positionOffer(bookId: bookId, create: false, in: context), offer.rev < rev {
+            offer.answeredRev = max(offer.answeredRev, offer.rev)
+        }
         try context.save()
     }
 
     func applyPositionPushConflict(opId: UUID, bookId: String, server: ShpindexPulledPosition?) async throws {
         let context = ModelContext(modelContainer)
         guard let state = try positionState(bookId: bookId, create: false, in: context) else { return }
+        let lostOp = state.pendingOpId == opId
+        let localBaseRev = lostOp ? state.pendingBaseRev : nil
+        let localLocator = lostOp ? state.pendingLocatorData : nil
         if let server, server.rev >= state.serverRev {
             recordBaseline(server, on: state)
-            state.offerRev = server.rev
+            if !server.deleted {
+                try recordPositionOffer(
+                    server, state: state, localBaseRev: localBaseRev, localLocator: localLocator, in: context
+                )
+            }
         }
-        // §16.6: keep the local position; the next local save pushes on the new base.
-        if state.pendingOpId == opId { clearPending(state) }
+        // §16.6: keep the local position. The sent op is never re-sent (§16.2);
+        // Stay or Go pushes a new one on the offer's rev.
+        if lostOp { clearPending(state) }
         try context.save()
     }
 
@@ -156,9 +185,18 @@ extension PersistenceActor: ShpindexPositionPersisting {
                 outcome.deleted += 1
                 continue
             }
-            if state.pendingOpId != nil {
-                state.offerRev = row.rev
-                outcome.offers += 1
+            let openOffer = try positionOffer(bookId: row.bookId, create: false, in: context)
+                .flatMap { $0.isOpen ? $0 : nil }
+            if state.pendingOpId != nil || openOffer != nil {
+                // §16.6: never overwrite a local position that is still pending or
+                // already differs from an unanswered offer; offer this one instead.
+                if try recordPositionOffer(
+                    row, state: state,
+                    localBaseRev: state.pendingOpId != nil ? state.pendingBaseRev : nil,
+                    localLocator: state.pendingLocatorData, in: context
+                ) {
+                    outcome.offers += 1
+                }
             } else if try adoptServerPosition(state, in: context) {
                 outcome.adopted += 1
             }
@@ -183,6 +221,8 @@ extension PersistenceActor: ShpindexPositionPersisting {
                 state.pendingSent = false
             }
         }
+        // Offer revs belong to the old epoch; the snapshot re-offers what still differs.
+        for offer in try context.fetch(FetchDescriptor<ShpindexPositionOffer>()) { context.delete(offer) }
     }
 
     /// §9 tenant change: drop position state for books of the evicted tenant.
@@ -192,10 +232,15 @@ extension PersistenceActor: ShpindexPositionPersisting {
         where bookIds.contains(state.bookId) {
             context.delete(state)
         }
+        for offer in try context.fetch(FetchDescriptor<ShpindexPositionOffer>())
+        where bookIds.contains(offer.bookId) {
+            context.delete(offer)
+        }
     }
 
     func deleteAllPositionStates(in context: ModelContext) throws {
         for state in try context.fetch(FetchDescriptor<ShpindexPositionState>()) { context.delete(state) }
+        for offer in try context.fetch(FetchDescriptor<ShpindexPositionOffer>()) { context.delete(offer) }
     }
 
     /// After a library download links a book, open it at the synced position when
@@ -212,7 +257,7 @@ extension PersistenceActor: ShpindexPositionPersisting {
         Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync")
     }
 
-    private func positionState(
+    func positionState(
         bookId: String, create: Bool, in context: ModelContext
     ) throws -> ShpindexPositionState? {
         let id = bookId
@@ -225,7 +270,7 @@ extension PersistenceActor: ShpindexPositionPersisting {
         return state
     }
 
-    private func linkedSyncedBook(for book: Book, in context: ModelContext) throws -> ShpindexSyncedBook? {
+    func linkedSyncedBook(for book: Book, in context: ModelContext) throws -> ShpindexSyncedBook? {
         let key = book.fingerprintKey
         let byKey = FetchDescriptor<ShpindexSyncedBook>(predicate: #Predicate { $0.fingerprintKey == key })
         if let match = try context.fetch(byKey).first(where: { !$0.purged }) { return match }
@@ -246,7 +291,7 @@ extension PersistenceActor: ShpindexPositionPersisting {
         state.serverDeviceName = row.deviceName
     }
 
-    private func clearPending(_ state: ShpindexPositionState) {
+    func clearPending(_ state: ShpindexPositionState) {
         state.pendingOpId = nil
         state.pendingLocatorData = nil
         state.pendingFileSha256 = nil
@@ -260,48 +305,16 @@ extension PersistenceActor: ShpindexPositionPersisting {
     /// The open reader is not moved; the position applies on the next open.
     private func adoptServerPosition(_ state: ShpindexPositionState, in context: ModelContext) throws -> Bool {
         guard !state.serverDeleted, let data = state.serverLocatorData,
-              let json = String(data: data, encoding: .utf8),
-              let summary = ShpindexPositionLocator.summary(of: data) else { return false }
-        let id = state.bookId
-        let linkedDescriptor = FetchDescriptor<ShpindexSyncedBook>(predicate: #Predicate { $0.bookId == id })
-        guard let linked = try context.fetch(linkedDescriptor).first, !linked.purged,
-              let key = linked.fingerprintKey else { return false }
-        var bookDescriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.fingerprintKey == key })
-        bookDescriptor.fetchLimit = 1
-        guard let book = try context.fetch(bookDescriptor).first else { return false }
-        let fingerprint = book.fingerprint
-        guard fingerprint.format == .epub || fingerprint.format == .azw3 else { return false }
+              let book = try localBook(bookId: state.bookId, in: context) else { return false }
         if let serverSha = state.serverFileSha256, !serverSha.isEmpty,
-           serverSha.lowercased() != fingerprint.contentSHA256.lowercased() {
+           serverSha.lowercased() != book.fingerprint.contentSHA256.lowercased() {
             return false
         }
         let serverTime = state.serverClientTime ?? state.serverUpdatedAt ?? .distantPast
         if let local = book.readingPosition, local.updatedAt >= serverTime { return false }
-
-        let legacy = Locator(
-            bookFingerprint: fingerprint, href: summary.href, progression: summary.progression,
-            totalProgression: summary.totalProgression, cfi: nil, page: nil,
-            charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
-            textQuote: nil, textContextBefore: nil, textContextAfter: nil
-        ).repairedForCanonicalization()
-        let envelope = VReaderLocator(
-            fingerprintKey: book.fingerprintKey, originalFormat: fingerprint.format,
-            engine: .readium, readiumLocatorJSON: json, legacyLocator: legacy
+        return try writeLocalPosition(
+            book: book, locatorData: data, updatedAt: serverTime,
+            deviceId: "shpindex:" + (state.serverDeviceName ?? "server"), in: context
         )
-        let envelopeData = try JSONEncoder().encode(envelope)
-        let deviceId = "shpindex:" + (state.serverDeviceName ?? "server")
-        if let existing = book.readingPosition {
-            existing.updateLocator(legacy)
-            existing.vreaderLocatorData = envelopeData
-            existing.updatedAt = serverTime
-            existing.deviceId = deviceId
-        } else {
-            let position = ReadingPosition(locator: legacy, updatedAt: serverTime, deviceId: deviceId)
-            position.vreaderLocatorData = envelopeData
-            position.book = book
-            book.readingPosition = position
-            context.insert(position)
-        }
-        return true
     }
 }

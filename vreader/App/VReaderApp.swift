@@ -67,7 +67,7 @@ struct VReaderApp: App {
         #endif
 
         do {
-            let schema = Schema(SchemaV15.models)
+            let schema = Schema(SchemaV16.models)
 
             #if DEBUG
             // Use in-memory store for UI testing to ensure clean state
@@ -162,6 +162,9 @@ struct VReaderApp: App {
                         await TestSeeder.seedMiniEPUB(persistence: persistence)
                     } else if seedConfig.seedMultiChapterEPUB {
                         await TestSeeder.seedMultiChapterEPUB(persistence: persistence)
+                        if ProcessInfo.processInfo.arguments.contains(TestSeeder.positionOfferArgument) {
+                            await TestSeeder.seedPositionOffer(persistence: persistence)
+                        }
                     } else if seedConfig.seedReaderRender {
                         await TestSeeder.seedReaderRender(persistence: persistence)
                         if let path = ProcessInfo.processInfo.environment["VREADER_PERF_FIXTURE"] {

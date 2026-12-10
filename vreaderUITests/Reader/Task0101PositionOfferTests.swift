@@ -1,0 +1,48 @@
+// Purpose: The position-offer prompt in the reader (task 0101, booksync §16.6).
+// A seeded offer from "iPad" at chapter 3 shows on open; Go moves the reader
+// there and the prompt is gone on the next open; closing keeps it for next open.
+
+import XCTest
+
+@MainActor
+final class Task0101PositionOfferTests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func openSeededBook(_ app: XCUIApplication) -> XCUIElement {
+        tapBook(titled: "Multi-Chapter EPUB Fixture", in: app)
+        return app.descendants(matching: .any)["positionOffer.banner"]
+    }
+
+    func testGoMovesToOfferedChapterAndIsNotAskedAgain() throws {
+        let app = launchApp(seed: .multiChapterEPUB, extraLaunchArguments: ["--seed-position-offer"])
+        let banner = openSeededBook(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 15), "offer prompt did not appear on open")
+        let message = app.staticTexts["positionOffer.message"]
+        XCTAssertTrue(message.label.contains("Your iPad is at Chapter Three (62%)"), message.label)
+
+        app.buttons["positionOffer.go"].tap()
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 5))
+        let charlie = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'CHARLIE'")).firstMatch
+        XCTAssertTrue(charlie.waitForExistence(timeout: 10), "reader did not move to chapter 3")
+
+        XCTAssertTrue(showReaderHUD(in: app))
+        app.buttons[AccessibilityID.readerBackButton].firstMatch.tap()
+        let reopened = openSeededBook(app)
+        XCTAssertTrue(charlie.waitForExistence(timeout: 10), "chapter 3 not kept as the local position")
+        XCTAssertFalse(reopened.waitForExistence(timeout: 3), "answered offer was asked again")
+    }
+
+    func testCloseKeepsOfferForNextOpen() throws {
+        let app = launchApp(seed: .multiChapterEPUB, extraLaunchArguments: ["--seed-position-offer"])
+        let banner = openSeededBook(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 15))
+        app.buttons["positionOffer.close"].tap()
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 5))
+
+        XCTAssertTrue(showReaderHUD(in: app))
+        app.buttons[AccessibilityID.readerBackButton].firstMatch.tap()
+        XCTAssertTrue(openSeededBook(app).waitForExistence(timeout: 15), "closed offer was not kept")
+    }
+}

@@ -227,7 +227,7 @@ struct ShpindexKindleImportTests {
 
     @Test func existingKindleEntryStillLoadsOpensAsUnsupportedAndDeletes() async throws {
         let store = PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV15.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         ))
         let fingerprint = try #require(DocumentFingerprint.validated(
             contentSHA256: Self.convertedSHA, fileByteCount: 10, format: .azw3
