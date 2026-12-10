@@ -143,7 +143,7 @@ struct ShpindexAnnotationFollowupTests {
 
     @Test("Legacy OPF-relative hrefs become container-root-relative; others are untouched")
     func containerRelativeHrefs() {
-        let f = ShpindexAnnotationLocator.containerRelativeHref
+        let f = { ShpindexAnnotationLocator.containerRelativeHref($0, opfDirectory: $1) }
         #expect(f("ch1.xhtml", "OEBPS") == "OEBPS/ch1.xhtml")
         #expect(f("../Text/ch1.xhtml", "OEBPS/Content") == "OEBPS/Text/ch1.xhtml")
         #expect(f("OEBPS/ch1.xhtml", "OEBPS") == "OEBPS/ch1.xhtml")
@@ -275,11 +275,13 @@ struct ShpindexAnnotationFollowupTests {
 
     // MARK: - Item 8: note size
 
-    @Test("A merged note over 64 KiB is not truncated: the local note is kept")
+    // Task 0100: merged notes up to 128 KiB (§8) are applied; boundaries are in
+    // ShpindexAnnotationPushReentrancyTests.
+    @Test("A merged note over 128 KiB is not truncated: the local note is kept")
     func oversizedNoteKeepsLocal() async throws {
         let device = try await makeDevice()
         let id = UUID()
-        let huge = String(repeating: "a", count: 70 * 1024)
+        let huge = String(repeating: "a", count: 129 * 1024)
         let sync = ShpindexInkSyncClient(
             baseURL: baseURL, bearerToken: "tok",
             transport: ScriptedPullTransport(pages: [
