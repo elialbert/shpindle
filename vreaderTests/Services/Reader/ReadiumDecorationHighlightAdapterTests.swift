@@ -536,11 +536,11 @@ struct ReadiumDecorationHighlightAdapterTests {
     /// Long quotes stay linear: two 20k-character quotes that share only their
     /// edges are compared without the old quadratic suffix/prefix scan.
     @Test func quoteText_longQuotesAreCheap() {
-        let a = TeammateQuoteText(String(repeating: "a", count: 20_000) + "xyz")
-        let b = TeammateQuoteText("xyz" + String(repeating: "b", count: 20_000))
+        let a = TeammateQuoteText(String(repeating: "a", count: 20_000) + "wxyz")
+        let b = TeammateQuoteText("wxyz" + String(repeating: "b", count: 20_000))
         let clock = ContinuousClock()
         let elapsed = clock.measure { _ = b.overlaps(with: [a]) }
-        #expect(b.overlaps(with: [a]).map(b.text) == ["xyz"])
+        #expect(b.overlaps(with: [a]).map(b.text) == ["wxyz"])
         #expect(elapsed < .seconds(1))
     }
 }
