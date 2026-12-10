@@ -246,6 +246,8 @@ struct ReaderContainerView: View {
         // it stays dark-on-light. WI-11 migrated `theme` to
         // `ReaderThemeV2`, so the token is read directly.
         .preferredColorScheme(settingsStore.theme.preferredColorScheme)
+        .modifier(ReaderKeepAwakeModifier(
+            settingsStore: settingsStore, isSpeaking: ttsService.state == .speaking))
         .modifier(ReaderLookupTranslateAttachment())
         .modifier(ReaderReadAloudObserver(
             speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }

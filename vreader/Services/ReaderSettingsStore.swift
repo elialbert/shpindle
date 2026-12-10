@@ -18,6 +18,7 @@ final class ReaderSettingsStore {
     static let showMarginPercentKey = "readerShowMarginPercent"
     static let showMarginClockKey = "readerShowMarginClock"
     static let hapticOnPageTurnKey = "readerHapticOnPageTurn"
+    static let keepScreenAwakeKey = "readerKeepScreenAwake"
 
     /// Canonical list of every UserDefaults key this store persists. Single
     /// source of truth so consumers that need to clear/enumerate reader settings
@@ -31,6 +32,7 @@ final class ReaderSettingsStore {
         chineseConversionKey,
         showMarginPercentKey, showMarginClockKey,
         hapticOnPageTurnKey,
+        keepScreenAwakeKey,
     ]
 
     /// The reader color theme. Feature #60 WI-11: migrated from the
@@ -76,6 +78,10 @@ final class ReaderSettingsStore {
     var hapticOnPageTurn: Bool {
         didSet { guard !suppressPersistence else { return }; defaults.set(hapticOnPageTurn, forKey: Self.hapticOnPageTurnKey) }
     }
+    /// Task 0094: global. Default 30 min.
+    var keepScreenAwake: KeepAwakeSetting {
+        didSet { guard !suppressPersistence else { return }; defaults.set(keepScreenAwake.rawValue, forKey: Self.keepScreenAwakeKey) }
+    }
     var typography: TypographySettings {
         didSet { guard !suppressPersistence else { return }; if let data = try? JSONEncoder().encode(typography) { defaults.set(data, forKey: Self.typographyKey) } }
     }
@@ -118,6 +124,7 @@ final class ReaderSettingsStore {
         self.showMarginPercent = defaults.object(forKey: Self.showMarginPercentKey) as? Bool ?? true
         self.showMarginClock = defaults.object(forKey: Self.showMarginClockKey) as? Bool ?? true
         self.hapticOnPageTurn = defaults.bool(forKey: Self.hapticOnPageTurnKey)
+        self.keepScreenAwake = KeepAwakeSetting(rawValue: defaults.string(forKey: Self.keepScreenAwakeKey) ?? "") ?? .default
         self.useCustomBackground = defaults.bool(forKey: Self.useCustomBackgroundKey)
         self._backgroundOpacity = Self.loadBackgroundOpacity(defaults)
     }
