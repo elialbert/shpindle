@@ -210,8 +210,9 @@ final class ReadiumReaderCoordinator: NSObject {
             previous: { [weak self] in self?.goToPreviousPage() },
             navigate: { [weak self] locator in self?.navigate(to: locator) },
             clearSelection: { [weak self] in self?.clearActiveSelection() },
-            seek: { [weak self] locator, trace in
-                await self?.performNavigation(to: locator, source: .scrubber, performance: trace) ?? false
+            seek: { [weak self] locator, trace, willGo in
+                await self?.performNavigation(
+                    to: locator, source: .scrubber, performance: trace, willGo: willGo) ?? false
             }
         )
         navCommander?.tracedNavigate = { [weak self] locator, source, trace in
@@ -221,6 +222,13 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.isTwoPageLayout = { [weak self] in
             let size = self?.boundNavigator?.view.bounds.size ?? .zero
             return size.width > size.height
+        }
+        navCommander?.visibleProgressions = { [weak self] in
+            self?.boundNavigator?.viewport.map { viewport in
+                Dictionary(
+                    viewport.resources.map { ($0.href.string, $0.progression) },
+                    uniquingKeysWith: { first, _ in first })
+            }
         }
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
@@ -356,10 +364,15 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         guard let navigator = boundNavigator, navCommander != nil else { return true }
         // Take ownership of Readium's internal-link go(to:) so history commits
         // only for this jump, after the navigator accepts it.
-        Task { [weak self, weak navigator] in
-            guard let navigator, let target = await navigator.publication.locate(link),
-                  let self, boundNavigator === navigator else { return }
-            _ = await performNavigation(to: target, source: .link, options: .init())
+        // The Back entry is the page the link was tapped on: read it now,
+        // before the task and the async lookup, during which a page turn may finish.
+        ReadiumLinkFollow.start {
+            navigator.currentLocation
+        } resolve: { [weak navigator] in
+            await navigator?.publication.locate(link)
+        } jump: { [weak self, weak navigator] target, origin in
+            guard let self, let navigator, self.boundNavigator === navigator else { return false }
+            return await self.performNavigation(to: target, source: .link, options: .init(), origin: origin)
         }
         return false
     }

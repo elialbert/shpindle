@@ -59,10 +59,34 @@ enum ReadiumJumpSource: Sendable {
     }
 }
 
+/// Follows an internal link. The origin is read synchronously, before the
+/// task is scheduled and before the link resolves, so a page turn that
+/// finishes in between cannot become the Back entry.
+enum ReadiumLinkFollow {
+    @MainActor @discardableResult
+    static func start(
+        currentLocation: () -> ReadiumShared.Locator?,
+        resolve: @escaping @MainActor @Sendable () async -> ReadiumShared.Locator?,
+        jump: @escaping @MainActor @Sendable (
+            _ target: ReadiumShared.Locator, _ origin: ReadiumShared.Locator?
+        ) async -> Bool
+    ) -> Task<Bool, Never> {
+        let origin = currentLocation()
+        return Task { @MainActor in
+            guard let target = await resolve() else { return false }
+            return await jump(target, origin)
+        }
+    }
+}
+
 @MainActor @Observable
 final class ReadiumLinkHistoryRouter {
     private var history = ReadiumLinkHistory()
     private var activeOperation: UUID?
+    /// Operations waiting their turn, oldest first. Each is handed the active
+    /// slot directly when the one before it ends, so a later caller cannot
+    /// overtake it; `reset` drops them all.
+    @ObservationIgnored private var waiters: [(operation: UUID, turn: CheckedContinuation<Bool, Never>)] = []
 
     var canGoBack: Bool { !history.back.isEmpty }
     var canGoForward: Bool { !history.forward.isEmpty }
@@ -71,16 +95,19 @@ final class ReadiumLinkHistoryRouter {
     func reset() {
         history = ReadiumLinkHistory()
         activeOperation = nil
+        let dropped = waiters
+        waiters = []
+        dropped.forEach { $0.turn.resume(returning: false) }
     }
 
+    /// A jump or move requested while another is in flight waits its turn
+    /// (in request order) instead of being dropped.
     func jump(
         from origin: ReadiumShared.Locator?, to target: ReadiumShared.Locator,
         source: ReadiumJumpSource, navigate: () async -> Bool
     ) async -> Bool {
-        guard !isNavigating else { return false }
-        let operation = UUID()
-        activeOperation = operation
-        defer { if activeOperation == operation { activeOperation = nil } }
+        guard let operation = await begin() else { return false }
+        defer { end(operation) }
 
         var next = history
         if let origin, source.tracks(from: origin, to: target) {
@@ -91,19 +118,19 @@ final class ReadiumLinkHistoryRouter {
         return true
     }
 
+    /// Entries at `origin` itself are skipped (going there would not move the
+    /// reader, and would push `origin` onto the other stack as a no-op entry).
     func move(
         _ direction: ReadiumHistoryDirection, from origin: ReadiumShared.Locator,
         resourceExists: (ReadiumShared.Locator) -> Bool,
         navigate: (ReadiumShared.Locator) async -> Bool
     ) async {
-        guard !isNavigating else { return }
-        let operation = UUID()
-        activeOperation = operation
-        defer { if activeOperation == operation { activeOperation = nil } }
+        guard let operation = await begin() else { return }
+        defer { end(operation) }
 
         var next = history
         while let target = next.pop(direction) {
-            if !resourceExists(target) {
+            if !resourceExists(target) || target.isSamePlace(as: origin) {
                 history = next
                 continue
             }
@@ -112,5 +139,40 @@ final class ReadiumLinkHistoryRouter {
             history = next
             return
         }
+    }
+
+    /// Claims the active slot, waiting behind earlier operations in request
+    /// order. Nil if a reset dropped it while it waited, including after the
+    /// slot was handed to it but before it resumed.
+    private func begin() async -> UUID? {
+        let operation = UUID()
+        guard isNavigating || !waiters.isEmpty else {
+            activeOperation = operation
+            return operation
+        }
+        let granted = await withCheckedContinuation { waiters.append((operation, $0)) }
+        // `end` hands the slot over before this resumes; a reset in between
+        // revokes it, so ownership is checked again here.
+        return granted && activeOperation == operation ? operation : nil
+    }
+
+    private func end(_ operation: UUID) {
+        guard activeOperation == operation else { return }
+        guard !waiters.isEmpty else {
+            activeOperation = nil
+            return
+        }
+        let next = waiters.removeFirst()
+        activeOperation = next.operation
+        next.turn.resume(returning: true)
+    }
+}
+
+extension ReadiumShared.Locator {
+    /// Same resource and position, ignoring text context and titles.
+    func isSamePlace(as other: ReadiumShared.Locator) -> Bool {
+        href.isEquivalentTo(other.href)
+            && locations.progression == other.locations.progression
+            && locations.position == other.locations.position
     }
 }

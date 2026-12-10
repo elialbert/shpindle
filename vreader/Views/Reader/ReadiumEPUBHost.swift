@@ -157,7 +157,8 @@ struct ReadiumEPUBHost: View {
     /// False until the first `locationDidChange`; the readouts say "Loading…" until then.
     @State var hasReadingLocation = false
     /// Keeps the target separate from the last navigator-reported position.
-    @State var progressSeekState = ReaderProgressSeekState()
+    /// A reference the host body never reads, so drag ticks skip the host.
+    @State var progressSeek = ReaderProgressSeekModel()
     /// Resolves and submits the latest release. Teardown cancels the task.
     @State var progressSeekTask: Task<Void, Never>?
 
