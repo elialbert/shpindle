@@ -83,7 +83,14 @@ extension ReadiumEPUBHost {
         // scene phase so backgrounded time never counts.
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active { screenBrightness = Double(UIScreen.main.brightness) }
+            if newPhase != .active { navCommander.speedTracker.interrupt() }
             handleScenePhaseChange(newPhase)
+        }
+        .onChange(of: timeLeftActive, initial: true) { _, on in
+            configureTimeLeft(enabled: on)
+        }
+        .task(id: TimeLeftSetup(ready: isPublicationReady, on: timeLeftActive)) {
+            await loadTimeLeftBookLength()
         }
     }
 

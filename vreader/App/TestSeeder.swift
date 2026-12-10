@@ -251,6 +251,8 @@ enum TestSeeder {
         "readerEPUBLayout",
         "readerChineseConversion",
         "readerTapZoneConfig",
+        "readerShowTimeLeft",
+        "readerSpeed.global",
     ]
 
     /// Removes every key in `knownPreferenceKeys` from the supplied
