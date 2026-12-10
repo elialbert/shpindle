@@ -1,9 +1,9 @@
 ---
 id: 0126
 title: Read aloud starts from page 1 instead of the current page or selection, and leaves no way back
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on:
-branch:
+branch: task/0126-tts-start-position
 ---
 
 # 0126 — Read aloud starts at the wrong place
