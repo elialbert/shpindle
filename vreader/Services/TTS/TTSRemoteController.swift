@@ -38,11 +38,11 @@ final class SystemNowPlayingSink: NowPlayingSink {
 
 /// The closures a command registrar routes lock-screen taps to.
 struct TTSRemoteHandlers {
-    var play: () -> MPRemoteCommandHandlerStatus
-    var pause: () -> MPRemoteCommandHandlerStatus
-    var toggle: () -> MPRemoteCommandHandlerStatus
-    var next: () -> MPRemoteCommandHandlerStatus
-    var previous: () -> MPRemoteCommandHandlerStatus
+    var play: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
+    var pause: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
+    var toggle: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
+    var next: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
+    var previous: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
 }
 
 @MainActor
@@ -58,10 +58,14 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
     func register(_ handlers: TTSRemoteHandlers) {
         unregister()
         let c = MPRemoteCommandCenter.shared()
-        func add(_ cmd: MPRemoteCommand, _ h: @escaping () -> MPRemoteCommandHandlerStatus) {
+        func add(_ cmd: MPRemoteCommand, _ h: @escaping @MainActor @Sendable () -> MPRemoteCommandHandlerStatus) {
             cmd.isEnabled = true
-            // The system calls handlers on the main thread.
-            let token = cmd.addTarget { _ in MainActor.assumeIsolated { h() } }
+            // Hop to the main actor instead of assuming we are already on it;
+            // the command is reported handled either way.
+            let token = cmd.addTarget { _ in
+                Task { @MainActor in _ = h() }
+                return .success
+            }
             targets.append((cmd, token))
         }
         add(c.playCommand, handlers.play)
@@ -101,6 +105,15 @@ final class TTSRemoteController {
     }
 
     // MARK: - Lifecycle
+
+    /// Removes the remote-command targets and now-playing info. Call when the
+    /// service or reader goes away so stale handlers never outlive them.
+    func teardown() {
+        registrar.unregister()
+        installed = false
+        sink.info = nil
+        lastChapter = nil
+    }
 
     /// Call whenever the service state changes.
     func stateChanged() {

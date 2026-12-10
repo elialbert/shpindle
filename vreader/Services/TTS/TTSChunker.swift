@@ -42,7 +42,12 @@ enum TTSChunker {
             i -= 1
         }
         let r = text.rangeOfComposedCharacterSequence(at: hardEnd - 1)
-        return r.location + r.length > hardEnd ? r.location : hardEnd
+        let end = r.location + r.length > hardEnd ? r.location : hardEnd
+        if end > start { return end }
+        // One grapheme cluster longer than the limit: cut on a scalar boundary
+        // (never inside a surrogate pair) so progress is guaranteed.
+        if hardEnd > start, !UTF16.isLeadSurrogate(text.character(at: hardEnd - 1)) { return hardEnd }
+        return min(length, max(hardEnd + 1, start + 1))
     }
 
     private static let latinTerminators: Set<unichar> = [0x2E, 0x21, 0x3F, 0x0A]   // . ! ? \n

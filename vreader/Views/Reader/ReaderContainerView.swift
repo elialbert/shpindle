@@ -489,6 +489,7 @@ struct ReaderContainerView: View {
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)
         .onDisappear {
+            ttsService.attachRemote(nil)
             #if DEBUG
             debugBridgeSearchTask?.cancel()
             debugBridgeSearchTask = nil
