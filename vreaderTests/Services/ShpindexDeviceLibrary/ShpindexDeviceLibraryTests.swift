@@ -338,6 +338,15 @@ struct ShpindexDeviceLibraryTests {
         defer { fixture.cleanUp() }
         let a = Shelf(250)
         try await fixture.holdLinked(a)
+        let fingerprint = try #require(a.fingerprint)
+        let locator = try #require(Locator.validated(
+            bookFingerprint: fingerprint, charOffsetUTF16: 5, charRangeStartUTF16: 5, charRangeEndUTF16: 9
+        ))
+        _ = try await fixture.store.addHighlight(locator: locator, selectedText: "book", color: "yellow", note: "kept", toBookWithKey: a.key)
+        try await fixture.store.savePosition(bookFingerprintKey: a.key, locator: locator, deviceId: "phone")
+        _ = try await fixture.store.addBookmark(locator: locator, title: "mark", toBookWithKey: a.key)
+        // The server has acknowledged them, so the removal is allowed (§21.6 safety check).
+        try fixture.acknowledgeLocalChanges()
         let before = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
         #expect(before.canRemoveDownload)
 
@@ -349,11 +358,25 @@ struct ShpindexDeviceLibraryTests {
         let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
         #expect(book.fileState == .remoteOnly)
         #expect(!book.canRemoveDownload)
+        func expectReadingDataKept() async throws {
+            #expect(try await fixture.store.fetchHighlights(forBookWithKey: a.key).map(\.note) == ["kept"])
+            #expect(try await fixture.store.loadPosition(bookFingerprintKey: a.key) != nil)
+            #expect(try await fixture.store.fetchBookmarks(forBookWithKey: a.key).count == 1)
+        }
+        try await expectReadingDataKept()
         #expect(try await fixture.store.shpindexDeviceLibraryHoldings()[a.bookID] != nil)
         let item = try #require((fixture.server.intentPosts.first?["items"] as? [[String: Any]])?.first)
         #expect(item["book_id"] as? String == a.bookID)
         #expect(item["desired_state"] as? String == "evicted")
         #expect(!fixture.server.requests.contains { $0.method == "DELETE" })
+
+        // Downloading it again (the server pins it) brings the file back; the reading data is untouched.
+        fixture.server.shelves = [a]
+        fixture.server.intents = [a.bookID: .init(state: "pinned", rev: 9)]
+        fixture.server.head = 9
+        await fixture.library.reconcile()
+        #expect(FileManager.default.fileExists(atPath: a.sandboxURL.path))
+        try await expectReadingDataKept()
     }
 
     @Test func removeDownloadKeepsTheFileWhenReadingDataIsUnsynced() async throws {
