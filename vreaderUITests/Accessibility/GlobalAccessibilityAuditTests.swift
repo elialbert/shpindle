@@ -268,8 +268,9 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
             return
         }
         // readerTitleLabel is static text; a 44 pt hit area is a false positive
-        // (same ignore as testReaderChromeAudit, task 0071 precedent).
-        auditCurrentScreen(app: app, ignoringHitRegionFor: ["readerTitleLabel", "readerProgressLabel", "readerMetricsReadout"])
+        // (task 0071 precedent). readerProgressLabel / readerMetricsReadout are
+        // buttons (Go to page, readout cycle), so their hit regions stay checked.
+        auditCurrentScreen(app: app, ignoringHitRegionFor: ["readerTitleLabel"])
 
         // Navigate back and verify library
         navigateBackToLibrary()
@@ -311,7 +312,8 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
                       "Annotations button should exist at AX5")
 
         // readerTitleLabel is static text; a 44 pt hit area is a false positive
-        // (same ignore as testReaderChromeAudit, task 0071 precedent).
-        auditCurrentScreen(app: app, ignoringHitRegionFor: ["readerTitleLabel", "readerProgressLabel", "readerMetricsReadout"])
+        // (task 0071 precedent). readerProgressLabel / readerMetricsReadout are
+        // buttons (Go to page, readout cycle), so their hit regions stay checked.
+        auditCurrentScreen(app: app, ignoringHitRegionFor: ["readerTitleLabel"])
     }
 }
