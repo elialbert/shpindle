@@ -29,6 +29,9 @@ enum DisplayTechnology {
     ]
 
     /// iPad Pro M4 (iPad16,3-6) and M5 (iPad17,1-4) — Ultra Retina XDR tandem OLED.
+    /// No iPad Air or iPad mini ships an OLED panel yet (Air M2/M3 and mini A17
+    /// Pro are LCD), so none are listed. When Apple ships one, add its
+    /// identifier here; unknown iPad identifiers deliberately default to LCD.
     private static let oledPads: Set<String> = [
         "iPad16,3", "iPad16,4", "iPad16,5", "iPad16,6",
         "iPad17,1", "iPad17,2", "iPad17,3", "iPad17,4",
@@ -83,5 +86,9 @@ enum DisplayTechnology {
     }()
 
     /// Whether the Dark theme should use the true-black palette right now.
-    static var isOLED: Bool { forced.withLock { $0 } ?? detected }
+    static var isOLED: Bool { resolve(forced: forced.withLock { $0 }, detected: detected) }
+
+    /// An explicit override wins over detection. Pure, so tests can cover the
+    /// precedence without mutating the process-wide override.
+    static func resolve(forced: Bool?, detected: Bool) -> Bool { forced ?? detected }
 }
