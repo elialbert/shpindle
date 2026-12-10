@@ -1,9 +1,9 @@
 ---
 id: 0124
 title: HOTFIX read-aloud crash — lock-screen artwork closure traps on MediaPlayer queue
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0124-tts-artwork-isolation
 ---
 
 # 0124 — Read aloud crashes the app immediately (main-actor trap in now-playing artwork)
