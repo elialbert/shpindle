@@ -148,9 +148,29 @@ struct KeepAwakeTests {
         clock.t += 300
         c.interaction() // restarts window; first timer is cancelled
         clock.t += 400  // 700s since appear, 400s since interaction
+        await gate.waitUntilCancelled(1)
+        #expect(await gate.cancelledCount == 1) // the first timer was cancelled
         await gate.fireAll()
         await Task.yield(); await Task.yield()
         #expect(disabled)
+    }
+
+    @Test func selectionAndHighlightNotificationsCountAsActivity() {
+        let names = ReaderKeepAwakeModifier.selectionActivityNotifications
+        #expect(names.contains(.readerSelectionPopoverRequested))
+        #expect(names.contains(.readerHighlightTapped))
+        #expect(names.contains(.readerTextSelected))
+    }
+
+    @Test func droppedControllerReleasesOwnership() async {
+        let (own, applied) = shared()
+        var c: KeepAwakeController? = KeepAwakeController(setting: { .always }, ownership: own)
+        c?.readerAppeared()
+        #expect(own.ownerCount == 1)
+        c = nil
+        await Task.yield(); await Task.yield()
+        #expect(own.ownerCount == 0)
+        #expect(applied.calls == [true, false])
     }
 
     @Test func settingChangeTakesEffectImmediately() {
@@ -175,6 +195,7 @@ actor SleepGate {
     private(set) var requested: [TimeInterval] = []
     private var waiters: [(id: Int, cont: CheckedContinuation<Void, Error>)] = []
     private var next = 0
+    private(set) var cancelledCount = 0
 
     func sleep(_ seconds: TimeInterval) async throws {
         requested.append(seconds)
@@ -190,12 +211,16 @@ actor SleepGate {
 
     private func cancel(_ id: Int) {
         if let i = waiters.firstIndex(where: { $0.id == id }) {
+            cancelledCount += 1
             waiters.remove(at: i).cont.resume(throwing: CancellationError())
         }
     }
 
     func waitUntilSleeping() async {
         while waiters.isEmpty { await Task.yield() }
+    }
+    func waitUntilCancelled(_ n: Int) async {
+        while cancelledCount < n { await Task.yield() }
     }
     func fire() { if !waiters.isEmpty { waiters.removeLast().cont.resume() } }
     func fireAll() { for w in waiters { w.cont.resume() }; waiters = [] }

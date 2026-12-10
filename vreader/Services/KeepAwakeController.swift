@@ -68,6 +68,13 @@ final class KeepAwakeController {
         self.lastSetting = setting()
     }
 
+    deinit {
+        // A controller dropped without `readerDisappeared()` must not leave the
+        // idle timer disabled forever. Hop to the main actor to release.
+        let ownership = self.ownership, token = self.token
+        Task { @MainActor in ownership.release(token) }
+    }
+
     static func applyToApplication(_ disabled: Bool) {
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = disabled

@@ -6,6 +6,7 @@
 // `.readerContentTapped`, `.readerNextPage` / `.readerPreviousPage`, TTS state.
 
 import SwiftUI
+import Combine
 
 struct ReaderKeepAwakeModifier: ViewModifier {
     let settingsStore: ReaderSettingsStore
@@ -34,11 +35,14 @@ struct ReaderKeepAwakeModifier: ViewModifier {
             .onChange(of: isSpeaking) { _, speaking in controller?.setSpeaking(speaking) }
             // The Settings screen writes the preference via @AppStorage, not through
             // this reader's store instance, so observe the defaults themselves.
-            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)) { _ in
                 controller?.refreshSetting()
             }
             .onChange(of: activitySignal) { _, _ in controller?.interaction() }
-            .onReceive(NotificationCenter.default.publisher(for: .readerTextSelected)) { _ in
+            .onReceive(Publishers.MergeMany(Self.selectionActivityNotifications.map {
+                NotificationCenter.default.publisher(for: $0)
+            })) { _ in
                 controller?.interaction()
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { _ in
@@ -54,6 +58,13 @@ struct ReaderKeepAwakeModifier: ViewModifier {
                 controller?.interaction()
             }
     }
+
+    /// Selection / highlight events that count as reading activity. EPUB posts
+    /// `.readerSelectionPopoverRequested`; PDF posts `.readerTextSelected`;
+    /// both post `.readerHighlightTapped` for existing highlights.
+    static let selectionActivityNotifications: [Notification.Name] = [
+        .readerTextSelected, .readerSelectionPopoverRequested, .readerHighlightTapped,
+    ]
 
     /// Reads the live preference (shared with SettingsView's @AppStorage).
     static func currentSetting(defaults: UserDefaults = .standard) -> KeepAwakeSetting {
