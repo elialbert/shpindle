@@ -1,9 +1,9 @@
 ---
 id: 0113
 title: Cleanup 5 — stale docs, small P3s from #114–#116, pbxproj regen
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0113-cleanup-5
 ---
 
 # 0113 — Cleanup epic, slice 5
