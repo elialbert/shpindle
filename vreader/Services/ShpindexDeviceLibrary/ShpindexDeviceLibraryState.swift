@@ -102,12 +102,18 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
     /// Drops actions older than the dedupe window; the user's next action gets a fresh op_id.
     /// Returns true when something was dropped.
     mutating func dropStaleManualIntents(now: Date) -> Bool {
+        var changed = false
+        // An entry without a time (older file) starts its 30 days now.
+        for index in manualIntents.indices where manualIntents[index].queuedAt == nil {
+            manualIntents[index].queuedAt = now
+            changed = true
+        }
         let before = manualIntents.count
         manualIntents.removeAll { entry in
             guard let at = entry.queuedAt else { return false }
             return now.timeIntervalSince(at) > Self.manualIntentLifetime
         }
-        return manualIntents.count != before
+        return changed || manualIntents.count != before
     }
 
     func hasQueuedPin(_ bookID: String) -> Bool {

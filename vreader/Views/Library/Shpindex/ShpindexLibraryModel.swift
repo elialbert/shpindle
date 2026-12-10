@@ -353,7 +353,10 @@ final class ShpindexLibraryModel: Identifiable {
                 startDownloads()
             }
             do {
-                let local = try await obtainLocalCopy(next.book, manual: next.isManual)
+                let local = try await obtainLocalCopy(next.book) { [weak self] in
+                    // Read when asked: a tap on a running restore download makes it manual.
+                    self?.downloads.first { $0.id == next.id }?.isManual ?? next.isManual
+                }
                 try client.checkSession()
                 downloads.removeAll { $0.id == next.id }
                 await onImported()
@@ -366,7 +369,7 @@ final class ShpindexLibraryModel: Identifiable {
         workers[next.id] = (task, next.book.file?.fingerprint)
     }
 
-    private func obtainLocalCopy(_ book: ShpindexLibraryBook, manual: Bool) async throws -> LibraryBookItem {
+    private func obtainLocalCopy(_ book: ShpindexLibraryBook, isManual: @MainActor () -> Bool) async throws -> LibraryBookItem {
         try client.checkSession()
         localBooks = try await store.fetchAllLibraryBooks()
         if let local = readableCopy(of: book) {
@@ -381,11 +384,14 @@ final class ShpindexLibraryModel: Identifiable {
         return try await client.withDownload(book, progress: progress) { file in
             try client.checkSession()
             // §21.2: the user's choice is durable before the copy is imported and linked.
-            if manual { onDownloaded(book.id) }
+            var recorded = false
+            if isManual() { onDownloaded(book.id); recorded = true }
             _ = try await importer.importFile(at: file, source: .shpindex, titleOverride: book.title)
             localBooks = try await store.fetchAllLibraryBooks()
             guard let local = book.localCopy(in: localBooks) else { throw ShpindexLibraryError.importFailed }
             try await client.linkImported(book, to: local, store: store)
+            // Tapped while the transfer ran: still the user's choice.
+            if !recorded, isManual() { onDownloaded(book.id) }
             return local
         }
     }

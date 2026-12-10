@@ -159,20 +159,20 @@ final class ShpindexDeviceLibrary {
 
     /// A manual download records `pinned`; sent on the next pass (started here).
     func recordManualPin(bookID: UUID) {
-        queueManualIntent(bookID: bookID.uuidString.lowercased(), state: .pinned, skipIfAlreadyEvicted: false)
+        queueManualIntent(bookID: bookID.uuidString.lowercased(), state: .pinned, keepQueuedEviction: false)
     }
 
     /// The user deleted this local book: if the server pins it, record `evicted` so it is not
     /// downloaded again. Call before the local rows are removed.
     func recordLocalDelete(fingerprintKey: String) async {
         guard let ids = try? await store.shpindexBookIDs(fingerprintKey: fingerprintKey) else { return }
-        for id in ids { queueManualIntent(bookID: id, state: .evicted, skipIfAlreadyEvicted: true) }
+        for id in ids { queueManualIntent(bookID: id, state: .evicted, keepQueuedEviction: true) }
     }
 
-    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, skipIfAlreadyEvicted: Bool) {
+    private func queueManualIntent(bookID: String, state desired: ShpindexDesiredState, keepQueuedEviction: Bool) {
         do {
             if let activePass {
-                if skipIfAlreadyEvicted, Self.alreadyEvicted(activePass.state, bookID) { return }
+                if keepQueuedEviction, activePass.state.hasQueuedEviction(bookID) { return }
                 try activePass.queueManualIntent(bookID: bookID, state: desired)
             } else {
                 guard let sync, let account = sync.libraryAccount else { return }
@@ -180,7 +180,7 @@ final class ShpindexDeviceLibrary {
                     accountKey: account.tokenKey, deviceID: account.deviceID, root: stateRoot
                 )
                 var state = stateStore.load()
-                if skipIfAlreadyEvicted, Self.alreadyEvicted(state, bookID) { return }
+                if keepQueuedEviction, state.hasQueuedEviction(bookID) { return }
                 state.queueManualIntent(bookID: bookID, state: desired, now: now())
                 try stateStore.save(state)
             }
@@ -195,11 +195,6 @@ final class ShpindexDeviceLibrary {
         } catch {
             Self.logger.error("Device library: could not save a manual intent")
         }
-    }
-
-    /// Nothing to tell the server when it already holds `evicted` and no newer pin is waiting.
-    private static func alreadyEvicted(_ state: ShpindexDeviceLibraryState, _ bookID: String) -> Bool {
-        state.intents[bookID]?.state == .evicted && !state.hasQueuedPin(bookID)
     }
 
     private func serverSupportsLibrary(sync: ShpindexSyncCoordinator, session: UUID) async throws -> Bool {

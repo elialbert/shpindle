@@ -776,6 +776,39 @@ struct ShpindexDeviceLibraryTests {
         #expect(fixture.savedState().manualIntents.isEmpty)
     }
 
+    @Test func deletingABookTheSnapshotCallsEvictedStillPostsEvicted() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(244)
+        try await fixture.holdLinked(a)
+        // The cached snapshot says evicted, but a pin may have landed since.
+        fixture.server.intents = [a.bookID: .init(state: "evicted", rev: 3)]
+        fixture.server.head = 3
+        fixture.library.manualActionTrigger = {}
+        await fixture.library.reconcile()
+        await fixture.library.recordLocalDelete(fingerprintKey: a.key)
+        let first = try #require(fixture.savedState().manualIntents.first)
+        #expect(first.state == .evicted)
+        // A second delete keeps the unacknowledged one (same op_id).
+        await fixture.library.recordLocalDelete(fingerprintKey: a.key)
+        #expect(fixture.savedState().manualIntents.map(\.opID) == [first.opID])
+    }
+
+    @Test func anIntentWithoutATimeStartsItsLifetimeOnLoadInsteadOfNeverExpiring() {
+        var state = ShpindexDeviceLibraryState()
+        state.manualIntents = [.init(opID: UUID(), bookID: "b", state: .pinned, context: nil, queuedAt: nil)]
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let stamped = state.dropStaleManualIntents(now: start)
+        #expect(stamped)
+        #expect(state.manualIntents.count == 1)
+        #expect(state.manualIntents[0].queuedAt == start)
+        let early = state.dropStaleManualIntents(now: start.addingTimeInterval(1000))
+        #expect(!early)
+        let late = state.dropStaleManualIntents(now: start.addingTimeInterval(ShpindexDeviceLibraryState.manualIntentLifetime + 1))
+        #expect(late)
+        #expect(state.manualIntents.isEmpty)
+    }
+
     @Test func aManualIntentFromAnOlderEpochIsNeverReplayed() async throws {
         let fixture = try await LibraryFixture()
         defer { fixture.cleanUp() }
