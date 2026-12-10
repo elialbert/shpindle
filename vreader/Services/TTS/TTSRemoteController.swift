@@ -62,10 +62,7 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
             cmd.isEnabled = true
             // Hop to the main actor instead of assuming we are already on it;
             // the command is reported handled either way.
-            let token = cmd.addTarget { _ in
-                Task { @MainActor in _ = h() }
-                return .success
-            }
+            let token = cmd.addTarget(handler: Self.commandHandler(h))
             targets.append((cmd, token))
         }
         add(c.playCommand, handlers.play)
@@ -73,6 +70,22 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
         add(c.togglePlayPauseCommand, handlers.toggle)
         add(c.nextTrackCommand, handlers.next)
         add(c.previousTrackCommand, handlers.previous)
+    }
+
+    /// Built nonisolated: MediaPlayer invokes the handler on its own queue, and a
+    /// closure formed inside this @MainActor class would inherit main-actor
+    /// isolation and trap at runtime (Swift 6 executor assertion).
+    nonisolated static func commandHandler(
+        _ h: @escaping @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
+    ) -> @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        { _ in dispatch(h) }
+    }
+
+    nonisolated static func dispatch(
+        _ h: @escaping @MainActor @Sendable () -> MPRemoteCommandHandlerStatus
+    ) -> MPRemoteCommandHandlerStatus {
+        Task { @MainActor in _ = h() }
+        return .success
     }
 
     func unregister() {
@@ -188,7 +201,7 @@ final class TTSRemoteController {
                               playing: service.state == .speaking, cover: cachedCover)
     }
 
-    static func info(metadata: TTSNowPlayingMetadata, chapter: String?,
+    nonisolated static func info(metadata: TTSNowPlayingMetadata, chapter: String?,
                      playing: Bool, cover: Any?) -> [String: Any] {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: chapter ?? metadata.bookTitle,
@@ -199,10 +212,17 @@ final class TTSRemoteController {
         ]
         if let author = metadata.author, !author.isEmpty { info[MPMediaItemPropertyArtist] = author }
         #if canImport(UIKit)
-        if let image = cover as? UIImage {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-        }
+        if let image = cover as? UIImage { info[MPMediaItemPropertyArtwork] = artwork(for: image) }
         #endif
         return info
     }
+
+    #if canImport(UIKit)
+    /// MediaPlayer calls the artwork closure on its own access queue. It must be
+    /// formed in a nonisolated context, or it inherits @MainActor and traps.
+    nonisolated static func artwork(for image: UIImage) -> MPMediaItemArtwork {
+        nonisolated(unsafe) let image = image  // immutable, read-only after creation
+        return MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
+    }
+    #endif
 }
