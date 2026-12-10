@@ -70,6 +70,7 @@ final class ShpindexDeviceLibrary {
     /// (§21.6 step 1): that pass must not POST it. Cleared by the next reconcile request, which the
     /// coordinator makes only after a successful sync, and when the pass ends.
     private(set) var manualIntentsAwaitSync = false
+    private var removingDownloads: Set<String> = []
     /// What starts work after a manual action; nil routes through the ordinary sync (tests override).
     var manualActionTrigger: (@MainActor () -> Void)?
     private var running: Task<Void, Never>?
@@ -152,10 +153,8 @@ final class ShpindexDeviceLibrary {
             return
         }
         activePass = pass
-        defer {
-            activePass = nil
-            manualIntentsAwaitSync = false
-        }
+        // The gate outlives the pass: an action queued during it still waits for its sync.
+        defer { activePass = nil }
         do {
             guard try await serverSupportsLibrary(sync: sync, session: pass.client.session) else { return }
             try await pass.run()
@@ -191,9 +190,17 @@ final class ShpindexDeviceLibrary {
     /// Returns false when nothing was removed (open book, not linked, copy differs from the server's).
     @discardableResult
     func removeDownload(fingerprintKey key: String) async -> Bool {
-        guard !isBookOpen(key) else { return false }
+        guard !isBookOpen(key), removingDownloads.insert(key).inserted else { return false }
+        defer { removingDownloads.remove(key) }
         guard let holdings = try? await store.shpindexDeviceLibraryHoldings(),
               let holding = holdings.values.first(where: { $0.fingerprintKey == key && $0.isPresent }) else { return false }
+        // Same safety check as an eviction (§21.6): unsynced reading data keeps the file.
+        for id in (try? await store.shpindexBookIDs(fingerprintKey: key)) ?? [holding.bookID] {
+            guard let unsynced = try? await store.shpindexBookHasUnsyncedData(bookID: id, fingerprintKey: key), !unsynced else {
+                Self.logger.notice("Device library: remove download skipped, unsynced changes")
+                return false
+            }
+        }
         // The intent is saved before anything changes locally (§21.2).
         guard await queueEvictions(fingerprintKey: key) else {
             Self.logger.error("Device library: remove download aborted, intent not saved")
@@ -201,8 +208,8 @@ final class ShpindexDeviceLibrary {
         }
         do {
             try await store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
-            // A reader may have opened while the state was written: keep the file.
-            if isBookOpen(key) {
+            // A reader may have opened, or a pin been queued, while the state was written: keep the file.
+            if isBookOpen(key) || hasQueuedPin(bookID: holding.bookID) {
                 try await store.setBookFileState(fingerprintKey: key, newState: .local)
                 return false
             }
@@ -220,6 +227,16 @@ final class ShpindexDeviceLibrary {
         NotificationCenter.default.post(name: .bookDidImport, object: nil)
         Self.logger.notice("Device library: removed download of \(holding.bookID, privacy: .public)")
         return true
+    }
+
+    /// True when the user's latest manual action for this book is a pin that is not yet sent.
+    private func hasQueuedPin(bookID: String) -> Bool {
+        if let activePass { return activePass.state.hasQueuedPin(bookID) }
+        guard let account = sync?.libraryAccount,
+              let stateStore = try? ShpindexDeviceLibraryStateStore(
+                accountKey: account.tokenKey, deviceID: account.deviceID, root: stateRoot
+              ) else { return false }
+        return stateStore.load().hasQueuedPin(bookID)
     }
 
     @discardableResult
