@@ -136,8 +136,9 @@ struct ShpindexAnnotationPushReentrancyTests {
         let edited = UUID()
         try await pullSyncedHighlight(device, id: edited)
         try await device.updateHighlightColor(highlightId: edited, color: "green")
-        let created = try await addHighlight(device, href: "ch09.xhtml") // legacy OPF-relative href
+        // Queued first, so a claim that read its row before suspending would push it.
         let doomed = try await addHighlight(device)
+        let created = try await addHighlight(device, href: "ch09.xhtml") // legacy OPF-relative href
 
         let gate = ContainerReadGate(info: ShpindexEPUBContainerInfo(opfDirectory: "OEBPS"))
         let claiming = Task {
