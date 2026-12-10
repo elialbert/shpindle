@@ -91,6 +91,7 @@ struct ReaderProgressSeekState {
     private var pending: Request?
     private var navigating: Request?
     private var navigatingHrefs: Set<String> = []
+    private var target: (href: String, progression: Double)?
     /// True once `navigating` has asked Readium to move. Readium reports
     /// locations from a timer, so one from a superseded jump can arrive after
     /// the newer jump's lookup has finished; only reports after this jump
@@ -110,6 +111,7 @@ struct ReaderProgressSeekState {
             pending = request
             navigating = nil
             navigatingHrefs = []
+            target = nil
             jumpStarted = false
             return request
         }
@@ -119,12 +121,16 @@ struct ReaderProgressSeekState {
     /// jump's relocation from a late one belonging to a superseded jump.
     /// `alsoHrefs` are the other pages of the target's spread: a fixed-layout
     /// spread reports the left page's href even when the jump was to the right.
+    /// `targetProgression` is the target's progression in its resource; with
+    /// it, a relocation must show the target to end the hold.
     mutating func beginNavigation(
-        _ request: Request, targetHref: String? = nil, alsoHrefs: [String] = []
+        _ request: Request, targetHref: String? = nil, targetProgression: Double? = nil,
+        alsoHrefs: [String] = []
     ) {
         if pending == request {
             navigating = request
             navigatingHrefs = Set(([targetHref].compactMap { $0 }) + alsoHrefs)
+            target = targetHref.flatMap { href in targetProgression.map { (href, $0) } }
             jumpStarted = false
         }
     }
@@ -137,12 +143,23 @@ struct ReaderProgressSeekState {
 
     /// A relocation ends the hold when this jump has started and it is in the
     /// target's resource (or either href is unknown). The landing is snapped
-    /// to a page, so progress is deliberately not compared. A late relocation
-    /// from a superseded jump is ignored; the seek task's fallback still clears
-    /// the hold if no matching relocation ever arrives.
-    mutating func didRelocate(href: String? = nil) {
+    /// to a page, so progress is deliberately not compared with the finger.
+    /// `visible` is the navigator's visible progression range per resource
+    /// href at this relocation: when known, it must contain the target. Readium
+    /// can deliver a location computed before this jump started (it checks for
+    /// idle only before computing), and in the same chapter only the visible
+    /// range tells that stale report from this jump's landing. A relocation
+    /// that is not this jump's landing is ignored; the seek task's fallback
+    /// still clears the hold if no matching relocation ever arrives.
+    mutating func didRelocate(href: String? = nil, visible: [String: ClosedRange<Double>]? = nil) {
         guard let navigating, jumpStarted else { return }
         if let href, !navigatingHrefs.isEmpty, !navigatingHrefs.contains(href) { return }
+        if let visible, let target {
+            let slack = 0.001  // Page edges are computed from scroll offsets.
+            guard let range = visible[target.href],
+                  range.lowerBound - slack <= target.progression,
+                  target.progression <= range.upperBound + slack else { return }
+        }
         finish(navigating)
     }
 
@@ -151,6 +168,7 @@ struct ReaderProgressSeekState {
         pending = nil
         navigating = nil
         navigatingHrefs = []
+        target = nil
         jumpStarted = false
     }
 }
@@ -253,7 +271,8 @@ extension ReadiumEPUBHost {
     func updateBottomChrome(from locator: ReadiumShared.Locator) {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         hasReadingLocation = true
-        progressSeek.state.didRelocate(href: locator.href.string)
+        progressSeek.state.didRelocate(
+            href: locator.href.string, visible: navCommander.visibleProgressions?())
     }
 
     /// Hold the release target through lookup and navigation. Any rejection or
@@ -289,7 +308,8 @@ extension ReadiumEPUBHost {
                 isTwoPageLayout: navCommander.isTwoPageLayout?() ?? false,
                 isRTL: [.rtl, .btt].contains(publication.metadata.readingProgression))
             progressSeek.state.beginNavigation(
-                request, targetHref: target.href.string, alsoHrefs: spread.map { [$0] } ?? [])
+                request, targetHref: target.href.string, targetProgression: target.locations.progression,
+                alsoHrefs: spread.map { [$0] } ?? [])
             let seek = progressSeek
             guard await navCommander.seek(to: target, performance: trace, willGo: {
                 seek.state.didStartJump(request)

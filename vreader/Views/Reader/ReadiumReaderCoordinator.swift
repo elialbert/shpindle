@@ -223,6 +223,13 @@ final class ReadiumReaderCoordinator: NSObject {
             let size = self?.boundNavigator?.view.bounds.size ?? .zero
             return size.width > size.height
         }
+        navCommander?.visibleProgressions = { [weak self] in
+            self?.boundNavigator?.viewport.map { viewport in
+                Dictionary(
+                    viewport.resources.map { ($0.href.string, $0.progression) },
+                    uniquingKeysWith: { first, _ in first })
+            }
+        }
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)

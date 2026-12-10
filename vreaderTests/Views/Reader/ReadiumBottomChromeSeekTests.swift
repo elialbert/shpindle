@@ -250,6 +250,39 @@ struct ReaderProgressSeekStateTests {
         #expect(state.previewProgress == nil)
     }
 
+    @Test func staleReportDeliveredAfterTheNewerJumpStartsKeepsTheHold() throws {
+        // Readium checks for idle before computing a location, not before
+        // delivering it: jump A's report can arrive after jump B started.
+        var state = ReaderProgressSeekState()
+        let firstRelease = state.handle(.released(0.40))
+        let first = try #require(firstRelease)
+        state.beginNavigation(first, targetHref: "ch.xhtml", targetProgression: 0.2)
+        state.didStartJump(first)
+        let secondRelease = state.handle(.released(0.45))
+        let second = try #require(secondRelease)
+        state.beginNavigation(second, targetHref: "ch.xhtml", targetProgression: 0.6)
+        state.didStartJump(second)
+        state.didRelocate(href: "ch.xhtml", visible: ["ch.xhtml": 0.18...0.24])  // A's page.
+        #expect(state.previewProgress == 0.45)
+        state.didRelocate(href: "ch.xhtml", visible: ["ch.xhtml": 0.58...0.64])  // B's page.
+        #expect(state.previewProgress == nil)
+    }
+
+    @Test func landingMustShowTheTargetWhenTheViewportIsKnown() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        let partner = ReadiumBottomChromeSeek.spreadPartner(
+            of: "p2.xhtml", in: Self.spreadBook, isFixedLayout: true, isTwoPageLayout: true, isRTL: false)
+        state.beginNavigation(
+            request, targetHref: "p2.xhtml", targetProgression: 0, alsoHrefs: partner.map { [$0] } ?? [])
+        state.didStartJump(request)
+        state.didRelocate(href: "p1.xhtml", visible: ["p1.xhtml": 0...1])  // p2 not on screen.
+        #expect(state.previewProgress == 0.50)
+        state.didRelocate(href: "p1.xhtml", visible: ["p1.xhtml": 0...1, "p2.xhtml": 0...1])
+        #expect(state.previewProgress == nil)
+    }
+
     @Test func relocationBeforeTheJumpStartsKeepsTheHold() throws {
         var state = ReaderProgressSeekState()
         let release = state.handle(.released(0.50))
@@ -273,9 +306,21 @@ struct ReaderScrubPreviewPublishTests {
 
 /// A slider drag writes the preview on every 1% step; only the bottom chrome
 /// may re-render for it, not the view that hosts the reader.
-@MainActor
+@MainActor @Suite(.serialized)
 struct ReaderProgressSeekModelIsolationTests {
-    @Observable final class Counter { @ObservationIgnored var bodies = 0 }
+    final class Counter { var host = 0; var chrome = 0 }
+
+    /// Renders next to the overlay and reads the preview the way it does, so
+    /// each count proves a render pass for the latest drag tick has happened.
+    private struct ChromeProbe: View {
+        let seek: ReaderProgressSeekModel
+        let counter: Counter
+
+        var body: some View {
+            counter.chrome += 1
+            return Text(seek.state.previewProgress.map { "\($0)" } ?? "-")
+        }
+    }
 
     private struct Host: View {
         let seek: ReaderProgressSeekModel
@@ -283,13 +328,26 @@ struct ReaderProgressSeekModelIsolationTests {
         let readsPreview: Bool
 
         var body: some View {
-            counter.bodies += 1
+            counter.host += 1
             if readsPreview { _ = seek.state.previewProgress }
-            return ReadiumBottomChromeOverlay(
-                theme: .paper, readingProgress: 0.2, hasReadingLocation: true,
-                chapterTitle: "One", pageMap: nil, seek: seek, onSeek: { _ in },
-                bookFingerprintKey: "isolation-test", linkHistory: ReadiumLinkHistoryRouter(),
-                onHistoryMove: { _ in })
+            return VStack {
+                ChromeProbe(seek: seek, counter: counter)
+                ReadiumBottomChromeOverlay(
+                    theme: .paper, readingProgress: 0.2, hasReadingLocation: true,
+                    chapterTitle: "One", pageMap: nil, seek: seek, onSeek: { _ in },
+                    bookFingerprintKey: "isolation-test", linkHistory: ReadiumLinkHistoryRouter(),
+                    onHistoryMove: { _ in })
+            }
+        }
+    }
+
+    /// Polls a condition instead of guessing how long a render takes.
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            #expect(ContinuousClock.now < deadline, "timed out waiting for a render")
+            guard ContinuousClock.now < deadline else { return }
+            try await Task.sleep(for: .milliseconds(10))
         }
     }
 
@@ -306,25 +364,23 @@ struct ReaderProgressSeekModelIsolationTests {
             window.isHidden = true
             window.rootViewController = nil
         }
-        window.layoutIfNeeded()
-        try await Task.sleep(nanoseconds: 200_000_000)
-        let before = counter.bodies
-        #expect(before > 0)
+        try await waitUntil { counter.host > 0 && counter.chrome > 0 }
+        let before = counter.host
         for fraction in [0.3, 0.31, 0.32, 0.33, 0.34] {
+            let renders = counter.chrome
             _ = seek.state.handle(.dragged(fraction))
-            try await Task.sleep(nanoseconds: 50_000_000)
-            window.layoutIfNeeded()
+            try await waitUntil { counter.chrome > renders }
         }
-        return counter.bodies - before
+        return counter.host - before
     }
 
     @Test func dragTicksDoNotReRenderTheHost() async throws {
         #expect(try await hostBodiesDuringDrag(readsPreview: false) == 0)
     }
 
-    /// Control: a host that reads the preview does re-render per tick, so the
+    /// Control: a host that reads the preview re-renders on every tick, so the
     /// counter above would have caught a regression.
     @Test func hostReadingThePreviewWouldReRender() async throws {
-        #expect(try await hostBodiesDuringDrag(readsPreview: true) > 0)
+        #expect(try await hostBodiesDuringDrag(readsPreview: true) >= 5)
     }
 }

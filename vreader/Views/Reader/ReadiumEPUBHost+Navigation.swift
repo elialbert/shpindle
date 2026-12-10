@@ -50,6 +50,9 @@ final class ReadiumNavCommander {
     /// Whether the navigator is presenting two pages side by side. The app keeps
     /// Readium's default spread preference (auto), which means landscape only.
     var isTwoPageLayout: (@MainActor () -> Bool)?
+    /// The navigator's visible progression range per resource href (Readium's
+    /// viewport, updated together with each reported location).
+    var visibleProgressions: (@MainActor () -> [String: ClosedRange<Double>]?)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -96,6 +99,7 @@ final class ReadiumNavCommander {
         onForeground = nil
         onRefreshInkPagination = nil
         isTwoPageLayout = nil
+        visibleProgressions = nil
         linkHistory.reset()
     }
 
