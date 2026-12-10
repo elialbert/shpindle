@@ -7,8 +7,10 @@
 // - Serial queue via AsyncStream to avoid concurrent index writes.
 // - Background priority tasks for non-blocking indexing.
 // - Supports enqueue, cancel, and status checking.
-// - `waitUntilIdle()` awaits the drain task, so callers never poll. Awaiting
-//   does not reliably speed up `.background` work, so tests pass `.medium`.
+// - `waitUntilIdle()` never polls. If the scheduled drain has not started
+//   (the system can hold `.background` work back for minutes, and awaiting it
+//   does not reliably raise it), the waiter runs the drain itself, at its own
+//   priority (task 0109). Either way only one drain runs at a time.
 //
 // @coordinates-with SearchService.swift, SearchTextExtractor.swift
 
@@ -52,12 +54,26 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
     private var cancelledKeys: Set<String> = []
     private var pendingJobs: [(String, [TextUnit], [Int: Int]?)] = []
     private var isProcessing = false
-    private var processingTask: Task<Void, Never>?
+    /// Which scheduled drain may still claim the queue; bumped per drain.
+    private var drainGeneration = 0
+    private var isDrainClaimed = true
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private let priority: TaskPriority
+    private let scheduleDrain: DrainScheduler
 
-    init(searchService: any SearchProviding, priority: TaskPriority = .background) {
+    /// Starts `drain` some time later. Tests pass one that never does, as a
+    /// starved low-priority task.
+    typealias DrainScheduler = @Sendable (TaskPriority, @escaping @Sendable () async -> Void) -> Void
+
+    init(
+        searchService: any SearchProviding, priority: TaskPriority = .background,
+        scheduleDrain: @escaping DrainScheduler = { priority, drain in
+            Task.detached(priority: priority) { await drain() }
+        }
+    ) {
         self.searchService = searchService
         self.priority = priority
+        self.scheduleDrain = scheduleDrain
     }
 
     func enqueueIndexing(
@@ -89,9 +105,10 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
             // drain them. Once `processQueue` returns (queue empty,
             // `isProcessing = false`), the Task's strong reference drops
             // and the actor can be deallocated normally.
-            processingTask = Task.detached(priority: priority) {
-                await self.processQueue()
-            }
+            drainGeneration += 1
+            isDrainClaimed = false
+            let generation = drainGeneration
+            scheduleDrain(priority) { await self.drain(generation) }
         }
     }
 
@@ -110,12 +127,22 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
 
     /// Suspends until the queue has drained. Returns at once when idle.
     func waitUntilIdle() async {
-        while let task = processingTask {
-            await task.value
+        guard isProcessing else { return }
+        // Not left to the scheduled drain: it may not have started.
+        await drain(drainGeneration)
+        if isProcessing {
+            await withCheckedContinuation { idleWaiters.append($0) }
         }
     }
 
     // MARK: - Private
+
+    /// Runs the queue unless another drain of this generation got there first.
+    private func drain(_ generation: Int) async {
+        guard generation == drainGeneration, !isDrainClaimed else { return }
+        isDrainClaimed = true
+        await processQueue()
+    }
 
     private func processQueue() async {
         while let job = pendingJobs.first {
@@ -159,7 +186,9 @@ actor BackgroundIndexingCoordinator: IndexingCoordinating {
             }
         }
         isProcessing = false
-        processingTask = nil
+        let waiters = idleWaiters
+        idleWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     /// Parses a canonical key back into a DocumentFingerprint.

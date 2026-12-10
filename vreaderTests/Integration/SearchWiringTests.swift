@@ -85,7 +85,7 @@ struct SearchWiringTests {
     func backgroundIndexingCoordinatorIndexesBook() async throws {
         let store = try SearchIndexStore()
         let service = SearchService(store: store)
-        let coordinator = BackgroundIndexingCoordinator(searchService: service, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: service)
         let fingerprint = Self.makeFingerprint()
 
         let textUnits = [

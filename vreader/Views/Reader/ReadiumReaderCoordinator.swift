@@ -97,8 +97,13 @@ final class ReadiumReaderCoordinator: NSObject {
     /// How long a cover waits for a restore to start. Tests shorten it.
     var revealFallbackDelay: UInt64 = 10_000_000_000
     /// How many page scripts in a row have run out of time (see `+Script`).
-    var unansweredScripts = 0
+    var unansweredScripts = 0 {
+        didSet { if unansweredScripts >= 2, revealFallbackAwaitsStall { revealFromFallback() } }
+    }
     var isScriptUnanswered: Bool { unansweredScripts > 0 }
+    /// Task 0109: the cover's fallback is due, but holds while a restore runs.
+    /// It ends as soon as that restore stops getting answers (see `+Restore`).
+    var revealFallbackAwaitsStall = false
     /// Where line fits are remembered. Tests use their own.
     var lineFitDefaults = UserDefaults.standard
     /// Task 0056: where a width change returns to.

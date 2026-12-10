@@ -6,12 +6,14 @@ final class Task0022OverlayDismissTests: XCTestCase {
     /// page stopped changing, so waits are on that event, not on elapsed time.
     private var renderLog: URL?
 
-    private func launchRecordingApp() -> XCUIApplication {
+    private func launchRecordingApp(
+        seed: TestSeedState = .multiChapterEPUB, extraLaunchArguments: [String] = []
+    ) -> XCUIApplication {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("task0022-\(UUID().uuidString).jsonl")
         renderLog = url
         return launchApp(
-            seed: .multiChapterEPUB, resetPreferences: true,
+            seed: seed, resetPreferences: true, extraLaunchArguments: extraLaunchArguments,
             extraLaunchEnvironment: ["VREADER_RENDER_LOG": url.path]
         )
     }
@@ -266,13 +268,34 @@ final class Task0022OverlayDismissTests: XCTestCase {
         }
     }
 
+    /// The chapter file the recorder last saw on screen, nil while covered.
+    private func shownChapter() -> String? {
+        guard let renderLog, let text = try? String(contentsOf: renderLog, encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n").reversed() {
+            guard let event = try? JSONDecoder().decode(RenderEvent.self, from: Data(line.utf8)),
+                  event.event == "page" else { continue }
+            return event.covered == true ? nil : event.href
+        }
+        return nil
+    }
+
+    /// Waits until the recorder sees `chapter` on screen, then for it to settle.
+    private func waitForChapter(_ chapter: String, timeout: TimeInterval = 10) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if shownChapter() == chapter { return waitForReaderSettled() }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        } while Date() < deadline
+        return false
+    }
+
+    /// Task 0109: which page is up is read from the app's render recorder, not
+    /// from the web view's accessibility tree. WebKit builds that tree out of
+    /// process; under load it showed the old chapter for over 10 s after the
+    /// turn was on screen. Each page of the fixture is its own chapter.
     func testPageGesturesWhileChromeIsVisible() {
         continueAfterFailure = false
-        let app = launchApp(
-            seed: .epubFixture,
-            resetPreferences: true,
-            extraLaunchArguments: ["--link-history-fixture"]
-        )
+        let app = launchRecordingApp(seed: .epubFixture, extraLaunchArguments: ["--link-history-fixture"])
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch
@@ -280,47 +303,53 @@ final class Task0022OverlayDismissTests: XCTestCase {
         card.tap()
 
         let chrome = app.buttons[AccessibilityID.readerBackButton]
-        let start = app.webViews.staticTexts["History Start"]
-        let next = app.webViews.staticTexts["History Note 1"]
+        let start = "page0.xhtml"
+        let next = "page1.xhtml"
         let leftEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
         let rightEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        XCTAssertTrue(start.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.webViews.staticTexts["History Start"].waitForExistence(timeout: 45))
+        // The opening page can still be covered and restoring, where page
+        // turns are dropped by design.
+        XCTAssertTrue(waitForChapter(start, timeout: 30), "the reader never settled on the first page")
         XCTAssertFalse(chrome.exists)
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
 
+        // With the chrome up, an edge tap only hides it. Its disappearing shows
+        // the tap was handled; settling shows nothing else followed.
         rightEdge.tap()
         XCTAssertTrue(chrome.waitForDisappearance(timeout: 5))
-        XCTAssertTrue(start.isHittable)
-        XCTAssertFalse(next.isHittable)
+        XCTAssertTrue(waitForReaderSettled())
+        XCTAssertEqual(shownChapter(), start)
 
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
         rightEdge.press(forDuration: 0.05, thenDragTo: leftEdge, withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(chrome.isHittable)
-        XCTAssertTrue(start.exists)
+        XCTAssertTrue(waitForReaderSettled())
+        XCTAssertEqual(shownChapter(), start)
 
         let link = app.webViews.links["Read Footnote 1"]
         XCTAssertTrue(link.exists)
         link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(chrome.waitForDisappearance(timeout: 5))
-        XCTAssertTrue(start.isHittable)
-        XCTAssertFalse(next.isHittable)
+        XCTAssertTrue(waitForReaderSettled())
+        XCTAssertEqual(shownChapter(), start)
 
         rightEdge.tap()
-        XCTAssertTrue(next.waitForHittable(timeout: 10))
+        XCTAssertTrue(waitForChapter(next), "a right-edge tap turns forward")
         XCTAssertFalse(chrome.exists)
 
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
         leftEdge.tap()
         XCTAssertTrue(chrome.waitForDisappearance(timeout: 5))
-        XCTAssertTrue(next.isHittable)
-        XCTAssertFalse(start.isHittable)
+        XCTAssertTrue(waitForReaderSettled())
+        XCTAssertEqual(shownChapter(), next)
 
         leftEdge.tap()
-        XCTAssertTrue(start.waitForHittable(timeout: 10))
+        XCTAssertTrue(waitForChapter(start), "a left-edge tap turns back")
         XCTAssertFalse(chrome.exists)
     }
 }
