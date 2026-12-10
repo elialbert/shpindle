@@ -1,7 +1,7 @@
 ---
 id: 0092
 title: Reading positions never reach Shpindex; restore recent unfinished books on a new device
-owner: claude-opus (coordinator t1b)
+owner: claude-opus worker vreader-92 (mini)
 depends-on: none
 branch: task/92-position-sync-restore
 ---
