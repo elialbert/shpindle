@@ -1,7 +1,7 @@
 ---
 id: 0098
 title: Annotation sync follow-ups from #105 (perf, locator fixes)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker 0098)
 depends-on: 0095
 branch: task/0098-annotation-sync-followups
 ---
