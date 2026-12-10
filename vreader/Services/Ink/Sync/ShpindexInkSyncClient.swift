@@ -405,7 +405,7 @@ actor ShpindexInkSyncClient {
                 try await positions.dropPositionOp(opId: record.opId, bookId: record.bookId, gone: false)
                 summary.rejected += 1
             default:
-                // `retry` (e.g. book_not_found) or unknown: re-queue as a fresh op next sync.
+                // `retry` (e.g. book_not_found) or unknown: retry with the same op id next sync (§16.2).
                 summary.retry += 1
             }
         }

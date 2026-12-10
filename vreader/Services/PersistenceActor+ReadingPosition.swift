@@ -5,6 +5,7 @@
 //   ReadingPosition.swift
 
 import Foundation
+import os
 import SwiftData
 
 extension PersistenceActor: ReadingPositionPersisting {
@@ -134,9 +135,18 @@ extension PersistenceActor: ReadingPositionPersisting {
         }
 
         // Task 92: queue a Shpindex position push for linked books (same save).
-        let queued = try enqueueShpindexPosition(
-            book: book, envelope: vreaderLocator, legacy: legacyLocator, in: context
-        )
+        // A sync-side failure must never cost the local position save.
+        let queued: Bool
+        do {
+            queued = try enqueueShpindexPosition(
+                book: book, envelope: vreaderLocator, legacy: legacyLocator, in: context
+            )
+        } catch {
+            queued = false
+            Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync").error(
+                "Position push: could not queue, local save kept: \(String(describing: error), privacy: .public)"
+            )
+        }
         try context.save()
         if queued {
             NotificationCenter.default.post(name: .shpindexPositionDidChange, object: nil)
