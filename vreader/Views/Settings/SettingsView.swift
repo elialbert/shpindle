@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(ReaderSettingsStore.epubLayoutKey) private var epubLayout = EPUBLayoutPreference.scroll
     @AppStorage(ReaderSettingsStore.showMarginPercentKey) private var showMarginPercent = true
     @AppStorage(ReaderSettingsStore.showMarginClockKey) private var showMarginClock = true
+    @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
     @State private var isCopyingLogs = false
     @State private var logsCopy = LogCopyFeedback.idle
     @State private var performanceLogCopy = LogCopyFeedback.idle
@@ -66,6 +67,10 @@ struct SettingsView: View {
             }
             Toggle("Show EPUB progress", isOn: $showMarginPercent)
             Toggle("Show EPUB clock", isOn: $showMarginClock)
+            Picker("Keep screen awake", selection: $keepScreenAwake) {
+                ForEach(KeepAwakeSetting.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .accessibilityIdentifier("keepScreenAwakePicker")
         } header: {
             SettingsSectionHeader(theme: theme, title: "Reading")
         }
