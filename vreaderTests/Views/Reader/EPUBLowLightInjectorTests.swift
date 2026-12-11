@@ -153,21 +153,71 @@ struct EPUBLowLightInjectorTests {
         let (webView, _) = makeWebView(injector)
         await load(page(#"<svg id="s" width="100" height="40"><rect id="r" width="10" height="10"/><text id="t" y="20">Hi</text></svg><svg id="p" width="10" height="10"><rect width="5" height="5"/></svg>"#), into: webView)
         let rect = "getComputedStyle(document.getElementById('r')).filter"
-        #expect(try await eventually(webView, rect, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await eventually(webView, rect, equals: "url(\"#vr-ll-dim\")") == "url(\"#vr-ll-dim\")")
         #expect(try await string(webView, "getComputedStyle(document.getElementById('t')).filter") == "none")
         #expect(try await string(webView, "getComputedStyle(document.getElementById('s')).filter") == "none")
         #expect(try await string(webView, "getComputedStyle(document.getElementById('p')).filter") == "brightness(0.444)")
     }
 
-    @Test func foreignObjectIllustrationsDimLikeOutsideOnes() async throws {
+    /// Renders the page and returns the RGB of the pixel at `(x, y)` (points).
+    private func pixel(_ webView: WKWebView, x: Int, y: Int) async throws -> (Int, Int, Int) {
+        let config = WKSnapshotConfiguration()
+        config.rect = CGRect(x: 0, y: 0, width: 390, height: 844)
+        config.snapshotWidth = 390
+        let image: UIImage = try await withCheckedThrowingContinuation { done in
+            webView.takeSnapshot(with: config) { image, error in
+                if let image { done.resume(returning: image) } else { done.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+            }
+        }
+        let cg = try #require(image.cgImage)
+        var data = [UInt8](repeating: 0, count: 4)
+        let context = try #require(CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let scale = CGFloat(cg.width) / 390
+        context.draw(cg, in: CGRect(x: -CGFloat(x) * scale, y: -(CGFloat(cg.height) - CGFloat(y) * scale - 1), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+        return (Int(data[0]), Int(data[1]), Int(data[2]))
+    }
+
+    private func settle(_ webView: WKWebView) async throws {
+        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.444")
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    /// Absolute rendering: a channel-80 box renders 36 once dimmed (80 x 0.444), whether
+    /// plain, nested in a foreignObject, beside text, or drawn through `<use>`.
+    @Test func illustrationsDimExactlyOnceWhereverTheyLive() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
         let (webView, _) = makeWebView(injector)
-        await load(page(#"<svg width="100" height="80"><foreignObject id="f" width="100" height="80"><div xmlns="http://www.w3.org/1999/xhtml"><p id="p">Text</p><svg id="n" width="10" height="10"><rect width="5" height="5"/></svg><div id="b" style="background-image:url(x.png)">b</div></div></foreignObject></svg>"#), into: webView)
-        let nested = "getComputedStyle(document.getElementById('n')).filter"
-        #expect(try await eventually(webView, nested, equals: "brightness(0.444)") == "brightness(0.444)")
-        #expect(try await string(webView, "getComputedStyle(document.getElementById('b')).filter") == "brightness(0.444)")
-        #expect(try await string(webView, "getComputedStyle(document.getElementById('f')).filter") == "none")
-        #expect(try await string(webView, "getComputedStyle(document.getElementById('p')).filter") == "none")
+        let fill = #"fill="rgb(80,80,80)""#
+        await load(page("""
+            <svg width="40" height="40" style="position:absolute;left:0;top:0"><rect width="40" height="40" \(fill)/></svg>
+            <svg width="100" height="40" style="position:absolute;left:100px;top:0"><foreignObject width="100" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><svg width="40" height="40"><rect width="40" height="40" \(fill)/></svg></div></foreignObject></svg>
+            <svg width="100" height="40" style="position:absolute;left:0;top:100px"><rect width="40" height="40" \(fill)/><text x="60" y="20">Hi</text></svg>
+            <svg width="100" height="40" style="position:absolute;left:0;top:200px"><defs><rect id="u" width="40" height="40" \(fill)/></defs><use href="#u"/><text x="60" y="20">Hi</text></svg>
+            """), into: webView)
+        try await settle(webView)
+        for (x, y) in [(20, 20), (120, 20), (20, 120), (20, 220)] {
+            let (r, g, b) = try await pixel(webView, x: x, y: y)
+            #expect(abs(r - 36) <= 2 && abs(g - 36) <= 2 && abs(b - 36) <= 2, "pixel (\(x),\(y)) = \(r),\(g),\(b)")
+        }
+    }
+
+    /// A background image dims, its text keeps the full body-text level.
+    @Test func foreignObjectBackgroundDimsWithoutDimmingItsText() async throws {
+        let style = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 1)
+        let injector = EPUBLowLightInjector(style: style)
+        let (webView, _) = makeWebView(injector)
+        await load(page("""
+            <svg width="300" height="200" style="position:absolute;left:0;top:0"><foreignObject width="300" height="200">
+            <div xmlns="http://www.w3.org/1999/xhtml" style="width:300px;height:200px;background-image:linear-gradient(rgb(80,80,80),rgb(80,80,80));color:rgb(132,132,132);font:bold 160px/200px monospace">\u{2588}</div>
+            </foreignObject></svg>
+            """), into: webView)
+        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.444")
+        try await Task.sleep(for: .milliseconds(300))
+        let (br, _, _) = try await pixel(webView, x: 295, y: 5)
+        #expect(abs(br - 36) <= 2, "background = \(br)")
+        let (tr, _, _) = try await pixel(webView, x: 40, y: 100)
+        #expect(abs(tr - 132) <= 3, "text = \(tr)")
     }
 
     @Test func passiveTeammateWashWithHiddenChildDims() async throws {

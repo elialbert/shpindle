@@ -68,21 +68,38 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         // and no compensation can undo that without clipping at high text offsets.
         // Such an svg dims its shapes and images instead; text and foreignObject
         // content are left to the body text colour. An svg without text dims whole.
-        let svgPlain = "\(images) svg:not(svg svg):not(:has(text,foreignObject)){\(brightness)}"
-        let svgShapes = "\(images) svg:has(text,foreignObject) "
-            + ":is(path,rect,circle,ellipse,line,polyline,polygon,image,video)"
-            // Illustrations and CSS backgrounds inside a foreignObject dim like outside ones.
-            + ",\(images) foreignObject svg:not(:has(text)),\(images) foreignObject [style*=\"background-image\"]"
-            + "{\(brightness)}"
+        // An svg "root" is an independent illustration: a top-level svg, or one nested in
+        // HTML inside a foreignObject. The factor is applied once per painted subtree.
+        let top = "svg:not(svg svg)"
+        let inForeign = "foreignObject svg:not(foreignObject svg svg)"
+        let skipDefs = ":not(defs *,symbol *,clipPath *,mask *,pattern *,marker *)"
+        let shapes = ":is(path,rect,circle,ellipse,line,polyline,polygon,image,use,video)"
+        // Text-free roots dim whole.
+        let svgPlain = "\(images) \(top):not(:has(text,foreignObject)),"
+            + "\(images) \(inForeign):not(:has(text)){\(brightness)}"
+        // WebKit ignores CSS filter functions on SVG child elements (only url() filters
+        // render there), so shapes use an SVG filter whose slope the script keeps equal to
+        // `--vr-ll-img`. Roots with text dim their drawn shapes one by one (never defs templates, never
+        // a nested root's shapes, which that root handles itself).
+        let svgShapes = "\(images) \(top):has(text,foreignObject) \(shapes):not(foreignObject *)\(skipDefs),"
+            + "\(images) \(inForeign):has(text) \(shapes)\(skipDefs):not(foreignObject svg svg *)"
+            + "{filter:url(#\(dimFilterID)) !important;}"
+        // A CSS background image inside a foreignObject: dim the background alone with an
+        // inset shadow (painted over the background, under the text), so text is untouched.
+        let backgrounds = "\(images) foreignObject [style*=\"background-image\"]"
+            + "{box-shadow:inset 0 0 0 100vmax rgba(0,0,0,calc(1 - var(--vr-ll-img))) !important;}"
         return "\(links) a:link,\(links) a:link *{color:var(--vr-ll-link) !important;}"
             + "\(links) a:visited,\(links) a:visited *{color:var(--vr-ll-visited) !important;}"
             + "\(links) a:link,\(links) a:visited{text-decoration-line:underline;text-decoration-color:currentColor;}"
-            + decorations + svgPlain + svgShapes
+            + decorations + svgPlain + svgShapes + backgrounds
             + "\(images) img,\(images) video{\(brightness)}"
             // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
             + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#
             + "{filter:invert(100%) brightness(var(--vr-ll-img)) !important;}"
     }
+
+    nonisolated static let dimFilterID = "vr-ll-dim"
+    nonisolated static let dimHostID = "vr-ll-dim-host"
 
     /// Applies `style` to the document and, recursively, its same-origin frames.
     static func applyJS(_ style: EPUBLowLightStyle) -> String {
@@ -109,6 +126,17 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(v.link){s.setProperty('--vr-ll-link',v.link);s.setProperty('--vr-ll-visited',v.visited);}\
         else{s.removeProperty('--vr-ll-link');s.removeProperty('--vr-ll-visited');}\
         if(v.img){s.setProperty('--vr-ll-img',v.img);}else{s.removeProperty('--vr-ll-img');}\
+        var h=d.getElementById('\(dimHostID)');\
+        if(v.img&&d.body){var N='http://www.w3.org/2000/svg';\
+        if(!h){h=d.createElementNS(N,'svg');h.id='\(dimHostID)';h.setAttribute('width','0');h.setAttribute('height','0');\
+        h.setAttribute('aria-hidden','true');h.style.cssText='position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';\
+        var fl=d.createElementNS(N,'filter');fl.id='\(dimFilterID)';fl.setAttribute('color-interpolation-filters','sRGB');\
+        var ct=d.createElementNS(N,'feComponentTransfer');\
+        ['feFuncR','feFuncG','feFuncB'].forEach(function(n){var fn=d.createElementNS(N,n);fn.setAttribute('type','linear');ct.appendChild(fn);});\
+        fl.appendChild(ct);h.appendChild(fl);d.body.appendChild(h);}\
+        var fs=h.querySelectorAll('feComponentTransfer > *');\
+        for(var k=0;k<fs.length;k++){fs[k].setAttribute('slope',v.img);}}\
+        else if(h){h.remove();}\
         inline(d,!!v.link);\
         var f=d.querySelectorAll('iframe,frame');\
         for(var j=0;j<f.length;j++){try{apply(f[j].contentDocument);}catch(e){}}}catch(e){}}\
