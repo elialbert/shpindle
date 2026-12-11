@@ -1,9 +1,9 @@
 ---
 id: 0153
 title: Dark-gradient app icon, spool mark beside the gear in the library, version restarts at 1.0.0
-owner:
+owner: claude (coordinator t1b)
 depends-on:
-branch:
+branch: task/0153-dark-icon-library-mark
 ---
 
 ## Goal
