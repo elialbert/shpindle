@@ -42,6 +42,8 @@ import ReadiumNavigator
 @MainActor
 final class ReadiumNavCommander {
     let linkHistory = ReadiumLinkHistoryRouter()
+    /// Task 0159: saves `linkHistory` for this book. Set on open.
+    var historyPersister: ReaderJumpHistoryPersister<ReadiumShared.Locator>?
     /// Task 0108: told about page turns (never jumps) so only they feed the speed estimate.
     let speedTracker = ReadingSpeedTracker()
     var onHistoryMove: (@MainActor (ReadiumHistoryDirection) -> Void)?
@@ -65,10 +67,10 @@ final class ReadiumNavCommander {
     private var onNextPage: (@MainActor @Sendable () -> Void)?
     private var onPreviousPage: (@MainActor @Sendable () -> Void)?
     private var onNavigate: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)?
-    var tracedNavigate: (@MainActor (ReadiumShared.Locator, ReadiumJumpSource, ReaderPerformance) -> Void)?
+    var tracedNavigate: (@MainActor (ReadiumShared.Locator, ReaderJumpSource, ReaderPerformance) -> Void)?
     private var onSeek: SeekHandler?
     typealias SeekHandler = @MainActor @Sendable (
-        ReadiumShared.Locator, ReaderPerformance?, @escaping @MainActor () -> Void
+        ReadiumShared.Locator, ReaderJumpSource, ReaderPerformance?, @escaping @MainActor () -> Void
     ) async -> Bool
     /// WI-8 (new-highlight): dismisses the navigator's live text selection after
     /// a highlight is created, so the native Readium edit menu clears with the
@@ -108,7 +110,8 @@ final class ReadiumNavCommander {
         visibleProgressions = nil
         firstVisibleText = nil
         readAloud = nil
-        linkHistory.reset()
+        // Task 0159: the stacks outlive the navigator (they are the book's).
+        linkHistory.cancelPending()
     }
 
     func nextPage() { onNextPage?() }
@@ -116,11 +119,12 @@ final class ReadiumNavCommander {
     func navigate(to locator: ReadiumShared.Locator) { onNavigate?(locator) }
     /// Reports a rejected jump so the scrubber can restore the current position.
     /// `willGo` runs right before Readium is asked to move (see `performNavigation`).
+    /// `source` is `.scrubber` for a released scrubber, `.goToPage` for Go to page.
     func seek(
-        to locator: ReadiumShared.Locator, performance: ReaderPerformance,
-        willGo: @escaping @MainActor () -> Void = {}
+        to locator: ReadiumShared.Locator, source: ReaderJumpSource = .scrubber,
+        performance: ReaderPerformance, willGo: @escaping @MainActor () -> Void = {}
     ) async -> Bool {
-        await onSeek?(locator, performance, willGo) ?? false
+        await onSeek?(locator, source, performance, willGo) ?? false
     }
 
     func clearSelection() { onClearSelection?() }
@@ -243,7 +247,7 @@ extension ReadiumReaderCoordinator {
 
     /// Jumps to a Readium locator (TOC / bookmark / search result) via `go(to:)`.
     func navigate(
-        to readiumLocator: ReadiumShared.Locator, source: ReadiumJumpSource = .other,
+        to readiumLocator: ReadiumShared.Locator, source: ReaderJumpSource = .other,
         performance: ReaderPerformance? = nil
     ) {
         Task { [weak self] in
@@ -260,7 +264,7 @@ extension ReadiumReaderCoordinator {
     /// navigator is when the jump starts. `willGo` runs right before Readium is
     /// asked to move, so a caller can tell this jump's relocation from earlier ones.
     func performNavigation(
-        to locator: ReadiumShared.Locator, source: ReadiumJumpSource,
+        to locator: ReadiumShared.Locator, source: ReaderJumpSource,
         options: NavigatorGoOptions = NavigatorGoOptions(animated: true),
         origin: ReadiumShared.Locator? = nil,
         linkTap: ReadiumLinkTap? = nil,

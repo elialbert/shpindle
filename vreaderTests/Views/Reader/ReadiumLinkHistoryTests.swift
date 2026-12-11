@@ -34,17 +34,31 @@ struct ReadiumLinkHistoryTests {
         #expect(history.pop(.back) == nil)
     }
 
-    @Test(arguments: [ReadiumJumpSource.link, .contents, .scrubber, .other])
-    func routesOnlyEligibleJumps(source: ReadiumJumpSource) async {
+    /// Task 0159: every named jump records; a scrubber release only across
+    /// chapters; read aloud's follow-along and the open restore never.
+    @Test(arguments: [
+        ReaderJumpSource.link, .contents, .scrubber, .goToPage, .search, .annotation,
+        .bookmark, .sync, .readAloud, .restore, .other,
+    ])
+    func routesOnlyEligibleJumps(source: ReaderJumpSource) async {
         let router = ReadiumLinkHistoryRouter()
         let start = locator("chapter.xhtml", progression: 0.4)
         let other = locator("other.xhtml", progression: 0.1)
         let sameResource = locator("chapter.xhtml", progression: 0.8)
+        let never: Set<String> = ["readAloud", "restore"]
+        let records = !never.contains("\(source)")
         #expect(await router.jump(from: start, to: sameResource, source: source) { true })
-        #expect(router.canGoBack == (source == .link || source == .contents))
+        #expect(router.canGoBack == (records && source != .scrubber))
         router.reset()
         #expect(await router.jump(from: start, to: other, source: source) { true })
-        #expect(router.canGoBack == (source != .other))
+        #expect(router.canGoBack == records)
+        if records {
+            await router.move(.back, from: other, resourceExists: { _ in true }) { target in
+                #expect(target == start)
+                return true
+            }
+            #expect(router.canGoForward)
+        }
     }
 
     @Test func skipsMissingEntriesAndPreservesHistoryWhenNavigationFails() async {

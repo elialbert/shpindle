@@ -163,9 +163,9 @@ extension ReadiumReaderCoordinator {
         isCurrent: @escaping @MainActor () -> Bool
     ) async -> Bool {
         guard isCurrent() else { return false }
-        if let locator, await performNavigation(to: locator, source: .other, shouldGo: isCurrent) { return true }
+        if let locator, await performNavigation(to: locator, source: .readAloud, shouldGo: isCurrent) { return true }
         guard isCurrent(), let fallback else { return false }
-        return await performNavigation(to: fallback, source: .other, shouldGo: isCurrent)
+        return await performNavigation(to: fallback, source: .readAloud, shouldGo: isCurrent)
     }
 
     /// Soft blue: legible on light, sepia and dark pages.

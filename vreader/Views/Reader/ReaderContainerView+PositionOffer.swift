@@ -72,7 +72,10 @@ extension ReaderContainerView {
             // answer could be stored (a failed store keeps the offer; it is re-read below).
             if ShpindexPositionOfferGate.navigates(after: answer) {
                 positionOfferGate.noteNavigated(to: offer.locatorData)
-                NotificationCenter.default.post(name: .readerNavigateToLocator, object: offer.locator)
+                // Task 0159: the spot this device was reading goes on Back.
+                NotificationCenter.default.post(
+                    name: .readerNavigateToLocator, object: offer.locator,
+                    userInfo: ReaderNavigationIntent.userInfo(.sync))
             }
             if !answered {
                 Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")

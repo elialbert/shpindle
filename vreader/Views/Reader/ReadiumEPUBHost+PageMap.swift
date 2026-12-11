@@ -106,7 +106,7 @@ extension ReadiumEPUBHost {
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
                 guard let fraction = note.object as? Double, isPublicationReady else { return }
-                seekBottomChrome(toFraction: fraction)
+                seekBottomChrome(toFraction: fraction, source: .goToPage)
             }
     }
 

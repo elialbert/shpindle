@@ -242,4 +242,17 @@ struct ReaderHighlightEditRequest: Sendable, Equatable {
 enum ReaderNavigationIntent {
     static let performanceKey = "readerPerformanceOperation"
     static let contentsKey = "fromContents"
+    /// Task 0159: a `ReaderJumpSource`. Absent means `.other` (still recorded).
+    static let sourceKey = "readerJumpSource"
+
+    /// The jump's source, from a `.readerNavigateToLocator` post's userInfo.
+    static func source(from userInfo: [AnyHashable: Any]?) -> ReaderJumpSource {
+        if let source = userInfo?[sourceKey] as? ReaderJumpSource { return source }
+        return userInfo?[contentsKey] as? Bool == true ? .contents : .other
+    }
+
+    /// The userInfo for a jump from `source`.
+    static func userInfo(_ source: ReaderJumpSource) -> [AnyHashable: Any] {
+        [sourceKey: source, performanceKey: source.performanceOperation, contentsKey: source == .contents]
+    }
 }

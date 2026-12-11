@@ -87,6 +87,8 @@ struct PDFReaderContainerView: View {
     /// Page navigator for tap zone integration (WI-B09).
     @State private var pageNavigator = PDFPageNavigator()
     @State private var pageTurnHaptic = PageTurnHaptic()
+    /// Task 0159: Back/Forward over jumps, saved per book.
+    @State var jumpHistory = PDFJumpHistory()
 
     var body: some View {
         #if DEBUG
@@ -188,6 +190,7 @@ struct PDFReaderContainerView: View {
             viewModel.beginLoading()
         }
         .onDisappear {
+            jumpHistory.flush()
             let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
             Task {
                 await viewModel.close()
@@ -199,6 +202,7 @@ struct PDFReaderContainerView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:
+                jumpHistory.flush()
                 let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
                 Task {
                     await viewModel.onBackground()
@@ -241,8 +245,7 @@ struct PDFReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
             guard let locator = notification.object as? Locator,
                   let page = locator.page else { return }
-            restoredPage = PDFPageRequest(page: page)
-            viewModel.pageDidChange(to: page)
+            jump(toPage: page, source: ReaderNavigationIntent.source(from: notification.userInfo))
             // Show search highlight at the match location (bug #43)
             if let textQuote = locator.textQuote,
                !textQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -256,8 +259,7 @@ struct PDFReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
             guard viewModel.isDocumentLoaded, let fraction = note.object as? Double else { return }
             let page = PDFProgressHelper.pageForSeekValue(seekValue: fraction, totalPages: viewModel.totalPages)
-            restoredPage = PDFPageRequest(page: page)
-            viewModel.pageDidChange(to: page)
+            jump(toPage: page, source: .goToPage)
         }
         .onChange(of: viewModel.currentPageIndex) { _, newPage in
             readingProgress = PDFProgressHelper.progressForPage(
@@ -267,6 +269,7 @@ struct PDFReaderContainerView: View {
             // Keep page navigator in sync with PDFView scroll (WI-B09)
             pageNavigator.syncCurrentPage(newPage)
             // Notify ReaderContainerView of the live position.
+            jumpHistory.noteLocation(newPage)
             let locator = viewModel.makeCurrentLocator()
             NotificationCenter.default.post(
                 name: .readerPositionDidChange, object: locator
@@ -347,8 +350,10 @@ struct PDFReaderContainerView: View {
             )) ?? []
             openRevealDeadlineTask?.cancel()
             openRevealDeadlineTask = nil
-            revealOpenedPDF(page: await savedPage, records: records)
+            let opened = await savedPage
+            revealOpenedPDF(page: opened, records: records)
             isRestoringOnOpen = false
+            await installJumpHistory(openingAt: opened ?? viewModel.currentPageIndex)
             await viewModel.updateLastOpened()
         }
     }

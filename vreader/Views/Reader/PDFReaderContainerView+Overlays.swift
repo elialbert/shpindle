@@ -87,12 +87,13 @@ extension PDFReaderContainerView {
                 let targetPage = PDFProgressHelper.pageForSeekValue(
                     seekValue: seekValue, totalPages: viewModel.totalPages
                 )
-                restoredPage = PDFPageRequest(page: targetPage)
                 readingProgress = PDFProgressHelper.progressForPage(
                     currentPageIndex: targetPage, totalPages: viewModel.totalPages)
-                viewModel.pageDidChange(to: targetPage)
+                jump(toPage: targetPage, source: .scrubber)
             },
-            bookFingerprintKey: viewModel.bookFingerprintKey
+            bookFingerprintKey: viewModel.bookFingerprintKey,
+            jumpHistory: jumpHistory,
+            onHistoryMove: { moveInHistory($0) }
         )
     }
 }
@@ -108,6 +109,8 @@ struct PDFBottomChromeOverlay: View {
     let preview: ReaderScrubPreviewModel
     let onSeek: (Double) -> Void
     let bookFingerprintKey: String
+    let jumpHistory: PDFJumpHistory
+    let onHistoryMove: (ReadiumHistoryDirection) -> Void
 
     var body: some View {
         let totalPages = totalPages
@@ -136,6 +139,9 @@ struct PDFBottomChromeOverlay: View {
             ),
             bookFingerprintKey: bookFingerprintKey,
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
+            linkHistoryControls: ReaderLinkHistoryControls(
+                theme: theme, history: jumpHistory, onMove: onHistoryMove
+            ),
             goToPageEnabled: totalPages > 0
         )
         // Task 0152: the bar dims with the page in the Dark theme.
