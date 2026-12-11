@@ -253,9 +253,14 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.firstVisibleText = { [weak self] in
             await self?.firstVisibleText()
         }
-        navCommander?.onFollowSpoken = { [weak self] spoken, fallback in
-            self?.followSpokenText(spoken, fallback: fallback)
-        }
+        navCommander?.readAloud = ReadAloudPageActions(
+            shown: { [weak self] in self?.boundNavigator?.currentLocation },
+            place: { [weak self] span in await self?.placeSpoken(span) },
+            underline: { [weak self] quote, chapter in self?.underlineSpoken(quote, href: chapter) },
+            turnForward: { [weak self] in await self?.turnForwardForReadAloud() ?? false },
+            jump: { [weak self] locator, fallback in
+                await self?.jumpForReadAloud(to: locator, fallback: fallback) ?? false
+            })
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)

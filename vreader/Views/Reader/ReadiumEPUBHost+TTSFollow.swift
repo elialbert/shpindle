@@ -10,10 +10,11 @@
 // Pipeline:
 //   ttsService.currentOffsetUTF16 (flat UTF-16 into the concatenated spine text)
 //     → ReadiumTTSFollowMapper.locate(offset:) → (spine href, intra fraction)
-//     → ReadiumTTSFollowSession (forward only from the start; throttle)
-//     → ReadiumEPUBReaderViewModel.readiumLocator(fromVReader:spineHrefs:) (href
-//       resolution + RelativeURL + Locations(progression:))
-//     → navCommander.navigate(to:) → coordinator → navigator.go(to:)
+//     → TTSService.followSpan (the spoken sentence, task 0133)
+//     → navCommander.readAloud.place (where it is relative to the page on screen)
+//     → underline it; ReadAloudFollowStep: stay while the spoken word is on the
+//       page, goForward when it is on the next page, a locator jump only to
+//       catch up. Never backwards. Starting read aloud never moves the page.
 //
 // CRITICAL alignment: the per-spine offset table is built from the SAME spine
 // text the TTS engine reads — `EPUBTextExtractor.stripHTML` + trim, skip empties,
@@ -24,14 +25,16 @@
 //
 // Follow only when: TTS state == .speaking AND a mapper is built for THIS book.
 // Stops following on pause/stop (the offset stops advancing; on stop the engine
-// resets the offset to 0, which the throttle treats as a backward jump but the
-// `.speaking` guard suppresses). The observers are torn down with the host body.
+// resets the offset to 0, which the `.speaking` guard ignores). Stop clears the
+// underline and leaves the page alone (task 0133). The observers are torn down
+// with the host body.
 //
 // SwiftUI `@State` cannot live in an extension, so the stored follow state lives
 // on `ReadiumEPUBHost` (in `ReadiumEPUBHost.swift`); this file owns the build +
 // follow methods + the observers modifier.
 //
 // @coordinates-with: ReadiumEPUBHost.swift, ReadiumTTSFollowMapper.swift,
+//   ReadiumReaderCoordinator+ReadAloudFollow.swift (task 0133: place, underline, turn),
 //   ReadiumEPUBReaderViewModel+Navigation.swift, ReadiumNavCommander (in
 //   ReadiumEPUBHost+Navigation.swift), ReaderTTSTextLoader.swift,
 //   EPUBTextExtractor.swift, TTSService.swift
@@ -47,13 +50,6 @@ extension ReadiumEPUBHost {
     private static let ttsFollowLog = Logger(
         subsystem: "com.elialbert.shpindle", category: "ReadiumTTSFollow"
     )
-
-    /// Intra-spine fraction drift past which an in-chapter spoken position is
-    /// re-navigated. A spine (href) change always follows regardless. ~1/12 of a
-    /// chapter keeps the spoken text on screen without driving the navigator on
-    /// every `willSpeakRange` word callback (the legacy TXT path re-scrolls per
-    /// sentence; a web navigator is coarsened here to avoid thrash).
-    private var ttsFollowFractionThreshold: Double { 0.08 }
 
     /// Builds the per-spine follow offset table from the host's already-open
     /// `epubParser` (`EPUBParser` + OPF-relative spine). The extraction + strip runs OFF the main actor via the mapper's
@@ -83,22 +79,90 @@ extension ReadiumEPUBHost {
         Self.ttsFollowLog.info("built TTS follow map: \(entries.count, privacy: .public) non-empty spines")
     }
 
-    /// Handles a TTS offset change: maps the flat offset → (href, fraction), asks
-    /// the session whether to move, and if so drives the navigator via
-    /// `navCommander`. No-op unless TTS is speaking and a mapper exists. The
-    /// publication's reading-order hrefs resolve the OPF-relative spine href onto
-    /// Readium's container-relative form (the WI-9a jump path's exact mapping).
-    ///
-    /// Task 0126: `ReadiumTTSFollowSession` moves forward only from where speech
-    /// started, so starting read aloud never moves the reader, and records where
-    /// reading started for the link-history Back pill once per session.
+    /// Handles a TTS offset change. Task 0133: the page is moved only when the
+    /// spoken word has left it (see `followSpoken`). Offsets arriving while one
+    /// is handled are coalesced: only the latest is handled next.
     func handleTTSOffsetChange(_ offset: Int, spineHrefs: [String]) {
         guard let tts = ttsService, tts.state == .speaking else { return }
         guard let mapper = ttsFollowMapper, !mapper.isEmpty else { return }
-        guard let target = mapper.locate(offset: offset) else { return }
+        let follow = ttsFollow
+        follow.begin(revision: tts.readingStartRevision)
+        follow.pending = offset
+        guard !follow.running else { return }
+        follow.running = true
+        Task { @MainActor in
+            while let next = follow.pending {
+                follow.pending = nil
+                await followSpoken(next, tts: tts, mapper: mapper, spineHrefs: spineHrefs)
+            }
+            follow.running = false
+        }
+    }
 
-        // Build a minimal vreader Locator (href + progression) and map it onto a
-        // Readium Locator via the same WI-9a resolution the jump path uses.
+    /// One follow-along step: underline the spoken sentence; turn the page when
+    /// the spoken word is on the next page; jump only to catch up (more than a
+    /// page ahead, or a later chapter not on the next page). Never backwards.
+    private func followSpoken(
+        _ offset: Int, tts: TTSService, mapper: ReadiumTTSFollowMapper, spineHrefs: [String]
+    ) async {
+        guard tts.state == .speaking, let page = navCommander.readAloud,
+              let target = mapper.locate(offset: offset) else { return }
+        let shown = page.shown() ?? lastKnownReadiumLocator
+        let shownHref = shown.flatMap { spineHref(forReadium: $0) }
+        let sameChapter = shownHref == target.href
+        let span = sameChapter
+            ? mapper.sectionRange(forHref: target.href).flatMap { tts.followSpan(at: offset, within: $0) }
+            : nil
+        let placement = await page.place(span)
+        // Stopped, or a new start, while the page was asked.
+        guard tts.state == .speaking, ttsFollow.revision == tts.readingStartRevision else { return }
+        if let span, let shown, let sentence = placement?.sentence, ttsFollow.underlined != span.sentenceStart {
+            page.underline(sentence, shown)
+            ttsFollow.underlined = span.sentenceStart
+        }
+        let step = ReadAloudFollowStep.decide(
+            spoken: mapper.spineIndex(target.href), shown: shownHref.flatMap { mapper.spineIndex($0) },
+            placement: placement)
+        guard step != .stay else { return }
+        if !ttsFollow.recordedBack, let shown {
+            // Back can return to where reading started; nothing goes there by itself.
+            navCommander.linkHistory.recordDeparture(from: shown)
+            ttsFollow.recordedBack = true
+        }
+        let moved: Bool
+        switch step {
+        case .stay:
+            return
+        case .turnForward:
+            moved = await page.turnForward()
+        case .jump:
+            if sameChapter, let word = placement?.word, let shown {
+                moved = await page.jump(ReadiumReaderCoordinator.readAloudLocator(word, in: shown), nil)
+            } else {
+                let (spoken, fallback) = spokenLocators(offset, target: target, tts: tts, mapper: mapper, spineHrefs: spineHrefs)
+                moved = await page.jump(spoken, fallback)
+            }
+        }
+        #if DEBUG
+        // Task 0133: one line per follow-along move (why, from, to).
+        let to = page.shown()
+        AppLogger.tts.info("""
+            follow \(String(describing: step), privacy: .public) moved=\(moved, privacy: .public) \
+            offset=\(offset, privacy: .public) spoken=\(target.href, privacy: .public) \
+            placement=\(placement?.position.rawValue ?? "none", privacy: .public)/\(placement?.pages ?? 0, privacy: .public) \
+            from=\(Self.describe(shown), privacy: .public) to=\(Self.describe(to), privacy: .public)
+            """)
+        ReaderRenderRecorder.readAloudFollow(
+            String(describing: step), moved: moved, quote: placement?.word.map { $0.highlight + $0.after })
+        #endif
+    }
+
+    /// The spoken words in another chapter as a quote locator, with the
+    /// chapter's text-share progression as the fallback.
+    private func spokenLocators(
+        _ offset: Int, target: ReadiumTTSFollowMapper.Target, tts: TTSService,
+        mapper: ReadiumTTSFollowMapper, spineHrefs: [String]
+    ) -> (ReadiumShared.Locator?, ReadiumShared.Locator?) {
         let vLocator = Locator(
             bookFingerprint: fingerprint,
             href: target.href,
@@ -107,43 +171,28 @@ extension ReadiumEPUBHost {
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        guard let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: vLocator, spineHrefs: spineHrefs
-        ) else { return }
-        var session = currentTTSFollowSession(for: tts)
-        let action = session.decide(target, mapper: mapper, fractionThreshold: ttsFollowFractionThreshold)
-        ttsFollowSession = session
-        guard case .navigate(let recordBack) = action else { return }
-        if recordBack, let origin = lastKnownReadiumLocator {
-            navCommander.linkHistory.recordDeparture(from: origin)
-        }
-        // Review r2: `target.fraction` is a share of the chapter's TEXT, not a
-        // rendered progression (images, headings, spacing). Navigate by the
-        // spoken words themselves; the progression locator is only the fallback.
+        let fallback = ReadiumEPUBReaderViewModel.readiumLocator(fromVReader: vLocator, spineHrefs: spineHrefs)
         let quote = mapper.sectionRange(forHref: target.href)
             .flatMap { tts.spokenQuote(at: offset, within: $0) }
-        let spoken = quote.map { quote in
-            readiumLocator.copy(text: {
-                $0 = .init(after: quote.after, before: quote.before, highlight: quote.highlight)
-            })
-        }
-        navCommander.followSpoken(spoken, fallback: readiumLocator)
-        Self.ttsFollowLog.info(
-            "follow nav: offset=\(offset, privacy: .public) → href=\(target.href, privacy: .public) frac=\(target.fraction, privacy: .public)"
-        )
+        guard let fallback, let quote else { return (nil, fallback) }
+        let spoken = fallback.copy(text: {
+            $0 = .init(after: quote.after, before: quote.before, highlight: quote.highlight)
+        })
+        return (spoken, fallback)
     }
 
-    /// The follow session for the service's current reading session, starting a
-    /// new one when the user started reading somewhere new.
-    func currentTTSFollowSession(for tts: TTSService) -> ReadiumTTSFollowSession {
-        if let session = ttsFollowSession, session.revision == tts.readingStartRevision { return session }
-        return ReadiumTTSFollowSession(revision: tts.readingStartRevision, startOffset: tts.readingStartOffset)
+    #if DEBUG
+    private static func describe(_ locator: ReadiumShared.Locator?) -> String {
+        guard let locator else { return "none" }
+        let progression = locator.locations.progression.map { String(format: "%.4f", $0) } ?? "-"
+        return "\(locator.href.string)@\(progression)"
     }
+    #endif
 
     /// Resume, return from background or remount: the next spoken offset
-    /// catches the page up; the floor and Back flag are kept.
+    /// catches the page up (the follow-along handles any distance forward).
     func resyncTTSFollow() {
-        ttsFollowSession?.resync()
+        ttsFollow.underlined = nil
     }
 
     /// The publication's reading-order hrefs (container-relative), parallel to
@@ -218,14 +267,17 @@ extension ReadiumEPUBHost {
                     resyncTTSFollow()
                     Task { await buildTTSFollowMapperIfNeeded() }
                 } else if newState == .idle || newState == nil {
-                    ttsFollowSession = nil
+                    // Task 0133: Stop leaves the page where reading reached; only
+                    // the underline goes.
+                    ttsFollow.end()
+                    navCommander.readAloud?.underline(nil, nil)
                 }
-                // `.paused` keeps the session — resume continues following.
+                // `.paused` keeps the underline; resume continues following.
             }
             // Task 0126: a new start (Read aloud, or Read on a selection, possibly
             // while already speaking) follows on from the page now on screen.
             .onChange(of: ttsService?.readingStartRevision) { _, _ in
-                if let tts = ttsService { ttsFollowSession = currentTTSFollowSession(for: tts) }
+                if let tts = ttsService { ttsFollow.begin(revision: tts.readingStartRevision) }
                 #if DEBUG
                 if let tts = ttsService {
                     ReaderRenderRecorder.readAloud(
@@ -252,6 +304,38 @@ extension ReadiumEPUBHost {
                     handleTTSOffsetChange(newOffset, spineHrefs: spineHrefs)
                 }
             }
+    }
+}
+#endif
+
+#if canImport(UIKit)
+/// Task 0133: the follow-along's state for one reader, shared by the host's
+/// copies (a SwiftUI view is a value; this is the one box they share).
+@MainActor
+final class ReadAloudFollowState {
+    /// `TTSService.readingStartRevision` of the session followed.
+    private(set) var revision: Int?
+    /// Back was recorded for this session.
+    var recordedBack = false
+    /// The newest spoken offset not handled yet.
+    var pending: Int?
+    var running = false
+    /// Start offset of the sentence underlined now.
+    var underlined: Int?
+
+    /// A new reading session starts following from the page on screen.
+    func begin(revision: Int) {
+        guard revision != self.revision else { return }
+        self.revision = revision
+        recordedBack = false
+        underlined = nil
+    }
+
+    func end() {
+        revision = nil
+        pending = nil
+        recordedBack = false
+        underlined = nil
     }
 }
 #endif

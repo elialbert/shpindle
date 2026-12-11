@@ -88,6 +88,19 @@ final class ReaderRenderRecorder: NSObject {
         current?.write(["event": "tts", "name": name, "source": source, "check": passed, "detail": detail])
     }
 
+    /// Task 0133: a follow-along move (`follow`, its step in `source`, `check` =
+    /// the page moved), then `followed` (`check` = the spoken words are on the
+    /// page once it has finished drawing).
+    static func readAloudFollow(_ step: String, moved: Bool, quote: String?) {
+        guard let current else { return }
+        current.write(["event": "tts", "name": "follow", "source": step, "check": moved])
+        guard let quote, let coordinator = current.coordinator else { return }
+        Task { @MainActor in
+            let shown = await coordinator.waitUntilVisibleForTests(quote)
+            readAloudCheck("followed", source: step, passed: shown)
+        }
+    }
+
     private init(coordinator: ReadiumReaderCoordinator, output: FileHandle) {
         self.coordinator = coordinator
         self.output = output

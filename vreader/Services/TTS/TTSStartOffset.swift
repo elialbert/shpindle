@@ -116,18 +116,32 @@ enum TTSStartOffset {
 
     // MARK: - Word snap
 
-    /// Start of the word holding `location`, never before `floor`.
+    /// UTF-16 units of context on each side when finding a word's start.
+    static let wordScanLimit = 32
+
+    /// Start of the word holding `location`, never before `floor`; the
+    /// location's own character when it is between words. Task 0133 (0132
+    /// item 1): system word breaking, so text without spaces (CJK) snaps to its
+    /// word, not back to the start of the paragraph.
     static func wordStart(in ns: NSString, at location: Int, floor: Int) -> Int {
-        var i = max(location, floor)
-        // Off a low surrogate first, so the scan below reads whole characters.
-        if i > floor, UTF16.isTrailSurrogate(ns.character(at: i)) { i -= 1 }
-        // A surrogate half is never whitespace: part of the word.
-        while i > floor {
-            if let scalar = Unicode.Scalar(ns.character(at: i - 1)),
-               CharacterSet.whitespacesAndNewlines.contains(scalar) { break }
-            i -= 1
+        let start = max(location, floor)
+        guard start < ns.length else { return start }
+        // A whole character: off a low surrogate or a combining mark.
+        let character = max(floor, ns.rangeOfComposedCharacterSequence(at: start).location)
+        let low = max(floor, character - wordScanLimit)
+        let high = min(ns.length, character + wordScanLimit)
+        var result = character
+        ns.enumerateSubstrings(
+            in: NSRange(location: low, length: high - low), options: [.byWords, .substringNotRequired]
+        ) { _, range, _, stop in
+            if range.location <= character, character < range.location + range.length {
+                result = range.location
+                stop.pointee = true
+            } else if range.location > character {
+                stop.pointee = true
+            }
         }
-        return i
+        return result
     }
 }
 

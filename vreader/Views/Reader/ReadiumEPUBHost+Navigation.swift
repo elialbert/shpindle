@@ -57,9 +57,8 @@ final class ReadiumNavCommander {
     var visibleProgressions: (@MainActor () -> [String: ClosedRange<Double>]?)?
     /// Task 0126: the first text on the page on screen. Where read aloud starts.
     var firstVisibleText: (@MainActor () async -> ReadAloudVisibleText?)?
-    /// Task 0126 r2: read aloud's follow-along. Goes to the spoken text, or to
-    /// the fallback (progression) locator when that text can't be placed.
-    var onFollowSpoken: (@MainActor (ReadiumShared.Locator?, ReadiumShared.Locator) -> Void)?
+    /// Task 0133: read aloud's follow-along on the page on screen.
+    var readAloud: ReadAloudPageActions?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -108,16 +107,13 @@ final class ReadiumNavCommander {
         isTwoPageLayout = nil
         visibleProgressions = nil
         firstVisibleText = nil
-        onFollowSpoken = nil
+        readAloud = nil
         linkHistory.reset()
     }
 
     func nextPage() { onNextPage?() }
     func previousPage() { onPreviousPage?() }
     func navigate(to locator: ReadiumShared.Locator) { onNavigate?(locator) }
-    func followSpoken(_ spoken: ReadiumShared.Locator?, fallback: ReadiumShared.Locator) {
-        if let onFollowSpoken { onFollowSpoken(spoken, fallback) } else { navigate(to: fallback) }
-    }
     /// Reports a rejected jump so the scrubber can restore the current position.
     /// `willGo` runs right before Readium is asked to move (see `performNavigation`).
     func seek(
@@ -128,6 +124,21 @@ final class ReadiumNavCommander {
     }
 
     func clearSelection() { onClearSelection?() }
+}
+
+/// Task 0133: what read aloud's follow-along asks of the page on screen. Bound
+/// by the coordinator on `attach`. See `ReadiumReaderCoordinator+ReadAloudFollow`.
+struct ReadAloudPageActions {
+    /// Where Readium is now (updated as soon as a turn finishes).
+    let shown: @MainActor () -> ReadiumShared.Locator?
+    /// Where the spoken sentence is relative to the page.
+    let place: @MainActor (TTSFollowSpan?) async -> ReadAloudPlacement?
+    /// Underlines a quote in the chapter of the given locator; nil clears.
+    let underline: @MainActor (ReadAloudPlacement.Quote?, ReadiumShared.Locator?) -> Void
+    /// One page forward.
+    let turnForward: @MainActor () async -> Bool
+    /// Goes to a locator, else to the fallback.
+    let jump: @MainActor (ReadiumShared.Locator?, ReadiumShared.Locator?) async -> Bool
 }
 
 // MARK: - Coordinator nav methods

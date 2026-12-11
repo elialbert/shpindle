@@ -5,9 +5,7 @@
 //   beginning. The words on the page are measured and the first in the page's
 //   reading order (left-to-right, right-to-left, or vertical) wins. Readium's
 //   block text is the fallback.
-// - Where it follows: to the spoken words (a text quote Readium places on the
-//   rendered page), falling back to the text-fraction progression when the
-//   quote can't be placed.
+// - Where it follows: see ReadiumReaderCoordinator+ReadAloudFollow.swift (0133).
 // - DEBUG: the render harness gets the words actually visible on the page, in
 //   reading order, to check both independently of the code above.
 //
@@ -41,6 +39,12 @@ extension ReadiumReaderCoordinator {
     func firstVisibleText() async -> ReadAloudVisibleText? {
         let visible = await findFirstVisibleText()
         #if DEBUG
+        // Task 0133: the page's first words next to the start text found.
+        let pageWords = await visibleWordsForTests().prefix(8).joined(separator: " ")
+        AppLogger.tts.info("""
+            read aloud page: first words="\(pageWords, privacy: .public)" \
+            start(\(visible?.source.rawValue ?? "none", privacy: .public))="\(String((visible?.text ?? "").prefix(60)), privacy: .public)"
+            """)
         if ReaderRenderRecorder.isRecording {
             let words = await visibleWordsForTests()
             ReaderRenderRecorder.readAloudCheck(
@@ -63,24 +67,6 @@ extension ReadiumReaderCoordinator {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return ReadAloudVisibleText(
             text: String(text.prefix(Self.readAloudQuoteLength)), before: nil, source: .element)
-    }
-
-    /// Goes to the spoken text, or to `fallback` when there is none or Readium
-    /// can't place it. Not a tracked jump: the follow-along records Back itself.
-    func followSpokenText(_ spoken: ReadiumShared.Locator?, fallback: ReadiumShared.Locator) {
-        Task { [weak self] in
-            guard let self else { return }
-            var byText = false
-            if let spoken { byText = await performNavigation(to: spoken, source: .other) }
-            if !byText { _ = await performNavigation(to: fallback, source: .other) }
-            #if DEBUG
-            if ReaderRenderRecorder.isRecording, let quote = spoken?.text.highlight {
-                ReaderRenderRecorder.readAloudCheck(
-                    "followed", source: byText ? "text" : "progression",
-                    passed: await waitUntilVisibleForTests(quote))
-            }
-            #endif
-        }
     }
 
     /// Decodes the script's JSON reply; nil for a missing or empty text.

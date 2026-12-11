@@ -339,6 +339,7 @@ final class TTSService: NSObject {
 
         currentOffsetUTF16 = safeOffset
 
+        if currentText != text { followIndex = nil }
         currentText = text
         activeLanguage = Self.detectLanguage(of: text, fallback: activeLanguage)
         let resolution = TTSVoiceCatalog.resolve(
@@ -406,6 +407,24 @@ final class TTSService: NSObject {
         return TTSStartOffset.spokenQuote(in: currentText, at: offset, within: section)
     }
 
+    /// Task 0133: the chapter text the follow-along last searched, kept while
+    /// the same text and chapter are read.
+    @ObservationIgnored private var followIndex: TTSCompactText?
+
+    /// Task 0133: the spoken sentence at `offset`, inside `section`, for the
+    /// page to place and underline.
+    func followSpan(at offset: Int, within section: NSRange) -> TTSFollowSpan? {
+        guard let currentText else { return nil }
+        let ns = currentText as NSString
+        guard section.location >= 0, section.length > 0,
+              section.location + section.length <= ns.length else { return nil }
+        if followIndex?.section != section {
+            followIndex = TTSCompactText(text: ns, section: section)
+        }
+        guard let followIndex else { return nil }
+        return TTSFollowSpan.make(in: ns, compact: followIndex, at: offset)
+    }
+
     /// UTF-16 length of the text being read (0 when idle).
     var textLengthUTF16: Int { currentText?.utf16.count ?? 0 }
 
@@ -451,6 +470,7 @@ final class TTSService: NSObject {
         currentOffsetUTF16 = 0
         baseOffsetUTF16 = 0
         currentText = nil
+        followIndex = nil
 
         // Release audio session so other audio resumes (bug #96 audit)
         deactivateSession()
