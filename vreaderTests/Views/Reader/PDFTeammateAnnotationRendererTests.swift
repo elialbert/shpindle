@@ -69,4 +69,79 @@ struct PDFTeammateAnnotationRendererTests {
     }
 }
 
+@MainActor
+@Suite("PDF teammate quote anchoring (task 0148)")
+struct PDFTeammateQuoteAnchoringTests {
+    /// A one-page PDF with each string drawn on its own line.
+    static func pdf(lines: [String]) -> PDFDocument {
+        let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+            context.beginPage()
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 16)]
+            for (index, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 40, y: 60 + CGFloat(index) * 30), withAttributes: attrs)
+            }
+        }
+        return PDFDocument(data: data) ?? PDFDocument()
+    }
+
+    func renderer(lines: [String]) -> (PDFView, PDFTeammateAnnotationRenderer) {
+        let view = PDFView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        view.document = Self.pdf(lines: lines)
+        let renderer = PDFTeammateAnnotationRenderer()
+        renderer.pdfView = view
+        return (view, renderer)
+    }
+
+    private func highlightCount(_ renderer: PDFTeammateAnnotationRenderer) -> Int {
+        renderer.annotationMap["p1"]?.filter { $0.type != "FreeText" }.count ?? 0
+    }
+
+    @Test func quoteAcrossALineBreakAnchorsOnBothLines() {
+        let (view, r) = renderer(lines: ["The quick brown fox", "jumps over the lazy dog"])
+        r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "brown fox jumps over")])
+        #expect(highlightCount(r) == 2)
+        _ = view
+    }
+
+    @Test func curlyQuotesMatchStraightOnes() {
+        let (view, r) = renderer(lines: ["She said \"don't stop\" and left."])
+        r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "\u{201C}don\u{2019}t stop\u{201D}")])
+        #expect(highlightCount(r) >= 1)
+        _ = view
+    }
+
+    @Test func doubledSpacesAndNBSPCollapse() {
+        let (view, r) = renderer(lines: ["Alpha beta gamma delta"])
+        r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "beta  gamma\u{00A0}delta")])
+        #expect(highlightCount(r) >= 1)
+        _ = view
+    }
+
+    @Test func missingQuoteStillDrawsNothing() {
+        let (view, r) = renderer(lines: ["Alpha beta gamma delta"])
+        r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "nowhere to be found")])
+        #expect(r.annotationMap.isEmpty)
+        _ = view
+    }
+
+    @Test func matchRangeMapsBackToUTF16Offsets() {
+        let text = "caf\u{E9} \u{1F600}  The   Quick\r\nBrown fox"
+        let range = PDFTeammateAnnotationRenderer.matchRange(of: "quick brown", in: text)
+        #expect(range.map { (text as NSString).substring(with: $0) } == "Quick\r\nBrown")
+    }
+
+    @Test func longQuoteMatchesOnAPrefix() {
+        let body = String(repeating: "word ", count: 80)
+        let text = body + "tail"
+        let range = PDFTeammateAnnotationRenderer.matchRange(of: body + "different ending", in: text)
+        #expect(range?.location == 0)
+    }
+
+    @Test func absentOrEmptyQuoteIsNil() {
+        #expect(PDFTeammateAnnotationRenderer.matchRange(of: "zzz", in: "abc") == nil)
+        #expect(PDFTeammateAnnotationRenderer.matchRange(of: "  ", in: "abc") == nil)
+    }
+}
+
 private final class PDFTeammateBundleToken {}

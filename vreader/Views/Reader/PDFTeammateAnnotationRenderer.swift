@@ -113,18 +113,56 @@ final class PDFTeammateAnnotationRenderer {
         return drawn
     }
 
-    /// Per-line rects of the quote on `page`, searching only that page's text. Long
-    /// quotes search on a leading slice.
+    /// Longest quote prefix (normalised scalars) that is matched, so long quotes still anchor.
+    nonisolated static let maxNeedleScalars = 160
+
+    /// Per-line rects of the quote on `page`. Matches against a normalised copy of the
+    /// page text (curly quotes, NBSP, whitespace runs and line breaks folded, as on the
+    /// EPUB side); falls back to PDFKit's own search when that finds nothing.
     private func lineRects(for quote: String, on page: PDFPage, text: NSString) -> [CGRect] {
-        let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
-        guard !needle.isEmpty else { return [] }
-        let range = text.range(of: needle, options: [.caseInsensitive])
-        guard range.location != NSNotFound, let match = page.selection(for: range) else { return [] }
+        let selection: PDFSelection?
+        if let range = Self.matchRange(of: quote, in: text as String) {
+            selection = page.selection(for: range)
+        } else {
+            selection = Self.findStringSelection(for: quote, on: page)
+        }
+        guard let match = selection else { return [] }
         return match.selectionsByLine().compactMap { line -> CGRect? in
             guard line.pages.contains(where: { $0 === page }) else { return nil }
             let rect = line.bounds(for: page)
             return rect.isEmpty || rect.isNull || rect.isInfinite ? nil : rect
         }
+    }
+
+    private static func findStringSelection(for quote: String, on page: PDFPage) -> PDFSelection? {
+        let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNeedleScalars))
+        guard !needle.isEmpty, let document = page.document else { return nil }
+        return document.findString(needle, withOptions: [.caseInsensitive])
+            .first { $0.pages.contains { $0 === page } }
+    }
+
+    /// UTF-16 range in `text` of the first case-insensitive match of the (normalised,
+    /// 160-scalar prefix of the) quote, matched on normalised text. Nil if absent.
+    nonisolated static func matchRange(of quote: String, in text: String) -> NSRange? {
+        let needleText = TeammateQuoteText(quote)
+        let needle = Array(needleText.normalized.prefix(maxNeedleScalars)).map(fold)
+        guard !needle.isEmpty else { return nil }
+        let page = TeammateQuoteText(text)
+        let hay = page.normalized.map(fold)
+        guard let start = TeammateQuoteText.occurrences(of: needle, in: hay).first else { return nil }
+        let scalars = Array(text.unicodeScalars)
+        let first = page.origins[start]
+        let last = page.origins[start + needle.count - 1]
+        guard first < scalars.count, last < scalars.count else { return nil }
+        var offsets: [Int] = [0]
+        offsets.reserveCapacity(scalars.count + 1)
+        for scalar in scalars { offsets.append(offsets[offsets.count - 1] + String(scalar).utf16.count) }
+        return NSRange(location: offsets[first], length: offsets[last + 1] - offsets[first])
+    }
+
+    private nonisolated static func fold(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+        let lower = scalar.properties.lowercaseMapping.unicodeScalars
+        return lower.count == 1 ? lower.first ?? scalar : scalar
     }
 }
 
