@@ -113,18 +113,98 @@ final class PDFTeammateAnnotationRenderer {
         return drawn
     }
 
-    /// Per-line rects of the quote on `page`, searching only that page's text. Long
-    /// quotes search on a leading slice.
+    /// Longest quote prefix (normalised scalars) that is matched, so long quotes still anchor.
+    nonisolated static let maxNeedleScalars = 160
+
+    /// Per-line rects of the quote on `page`. Matches against a normalised copy of the
+    /// page text (curly quotes, NBSP, whitespace runs and line breaks folded, as on the
+    /// EPUB side); falls back to PDFKit's own search when that finds nothing.
     private func lineRects(for quote: String, on page: PDFPage, text: NSString) -> [CGRect] {
-        let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
-        guard !needle.isEmpty else { return [] }
-        let range = text.range(of: needle, options: [.caseInsensitive])
-        guard range.location != NSNotFound, let match = page.selection(for: range) else { return [] }
+        let selection: PDFSelection?
+        if let range = Self.matchRange(of: quote, in: text as String) {
+            selection = page.selection(for: range)
+        } else {
+            selection = Self.findStringSelection(for: quote, on: page)
+        }
+        guard let match = selection else { return [] }
         return match.selectionsByLine().compactMap { line -> CGRect? in
             guard line.pages.contains(where: { $0 === page }) else { return nil }
             let rect = line.bounds(for: page)
             return rect.isEmpty || rect.isNull || rect.isInfinite ? nil : rect
         }
+    }
+
+    /// Fallback: a raw, per-page search of the page's own text (never other pages).
+    static func findStringSelection(for quote: String, on page: PDFPage) -> PDFSelection? {
+        let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNeedleScalars))
+        guard !needle.isEmpty, let pageText = page.string else { return nil }
+        let range = (pageText as NSString).range(
+            of: needle, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])
+        return range.location == NSNotFound ? nil : page.selection(for: range)
+    }
+
+    /// A text folded for matching, one combining sequence (a base scalar plus its
+    /// marks) at a time so canonical reordering of marks works: NFKD, case-folded
+    /// (ß/SS, ligatures, width variants agree), combining accents dropped.
+    /// `owner[i]` is the sequence that `scalars[i]` came from; `first`/`last` are that
+    /// sequence's first and last normalised-scalar indexes.
+    private struct Folded {
+        var scalars: [Unicode.Scalar] = []
+        var owner: [Int] = []
+        var first: [Int] = []
+        var last: [Int] = []
+        init(_ text: TeammateQuoteText, limit: Int = .max) {
+            let source = Array(text.normalized.prefix(limit))
+            var index = 0
+            while index < source.count {
+                var end = index + 1
+                while end < source.count, Self.isMark(source[end]) { end += 1 }
+                var view = String.UnicodeScalarView()
+                view.append(contentsOf: source[index..<end])
+                let pieces = String(view).decomposedStringWithCompatibilityMapping
+                    .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil).unicodeScalars
+                for piece in pieces where !(0x0300...0x036F).contains(piece.value) {
+                    scalars.append(piece)
+                    owner.append(first.count)
+                }
+                first.append(index)
+                last.append(end - 1)
+                index = end
+            }
+        }
+        static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .spacingMark, .enclosingMark: true
+            default: scalar.properties.canonicalCombiningClass.rawValue != 0
+            }
+        }
+    }
+
+    /// UTF-16 range in `text` of the first match of the (normalised, 160-scalar
+    /// prefix of the) quote, compared case-, accent- and canonical-form-insensitively.
+    /// The range covers exactly the matched original characters. Nil if absent.
+    nonisolated static func matchRange(of quote: String, in text: String) -> NSRange? {
+        let needle = Folded(TeammateQuoteText(quote), limit: maxNeedleScalars)
+        guard !needle.scalars.isEmpty else { return nil }
+        let page = TeammateQuoteText(text)
+        let hay = Folded(page)
+        // A match must start at the first folded piece of a page scalar and end at the last.
+        let start = TeammateQuoteText.occurrences(of: needle.scalars, in: hay.scalars).first { begin in
+            let end = begin + needle.scalars.count - 1
+            return (begin == 0 || hay.owner[begin - 1] != hay.owner[begin])
+                && (end == hay.owner.count - 1 || hay.owner[end + 1] != hay.owner[end])
+        }
+        guard let begin = start else { return nil }
+        let scalars = Array(text.unicodeScalars)
+        let first = page.origins[hay.first[hay.owner[begin]]]
+        var last = page.origins[hay.last[hay.owner[begin + needle.scalars.count - 1]]]
+        guard first < scalars.count, last < scalars.count else { return nil }
+        // Keep the marks that follow the last character in the selection.
+        while last + 1 < scalars.count, Folded.isMark(scalars[last + 1]) { last += 1 }
+        var offsets: [Int] = [0]
+        offsets.reserveCapacity(scalars.count + 1)
+        for scalar in scalars { offsets.append(offsets[offsets.count - 1] + String(scalar).utf16.count) }
+        return NSRange(location: offsets[first], length: offsets[last + 1] - offsets[first])
     }
 }
 
