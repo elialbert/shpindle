@@ -92,6 +92,9 @@ struct LibraryView: View {
             .onChange(of: isShowingShpindexLibrary) { _, showing in
                 if showing { viewModel.cancelPendingOpen() }
             }
+            .onChange(of: coverPickCoordinator.isPickerPresented) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
             .onChange(of: isShowingSettings) { _, showing in
                 if showing { viewModel.cancelPendingOpen() }
             }
