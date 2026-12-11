@@ -42,6 +42,11 @@ final class ReaderRenderRecorder: NSObject {
     private let probesText =
         ProcessInfo.processInfo.environment["VREADER_RENDER_TEXT"] != nil
     private var probingText = false
+    /// Task 0135: the teammate-highlight text probe, only for tests that read it.
+    private let probesTeammates =
+        ProcessInfo.processInfo.environment["VREADER_RENDER_TEAMMATES"] != nil
+    private var probingTeammates = false
+    private var lastTeammates = ""
     /// Bumped whenever the page line changes. A text sample belongs to the
     /// generation it was asked for; a reply that comes back under another one
     /// may describe the page before a turn and is dropped (review round 2).
@@ -162,6 +167,7 @@ final class ReaderRenderRecorder: NSObject {
             noteChange()
         }
         if let webView, probesDecorations { probeDecorations(webView, covered: covered) }
+        if let webView, probesTeammates, frames % 6 == 0 { probeTeammates(webView) }
         // Task 0127: re-read every few frames, so a reflow that keeps the page
         // index (fonts arriving, a late inset) still shows as a change.
         frames += 1
@@ -254,6 +260,66 @@ final class ReaderRenderRecorder: NSObject {
             self.noteChange()
         }
     }
+
+    /// Task 0135: for each drawn teammate highlight, the page text its boxes
+    /// cover (soft hyphens dropped), written when it changes.
+    private func probeTeammates(_ webView: WKWebView) {
+        guard !probingTeammates else { return }
+        probingTeammates = true
+        webView.evaluateJavaScript(Self.teammateScript) { [weak self] value, _ in
+            guard let self, self.link != nil else { return }
+            self.probingTeammates = false
+            guard let covered = value as? [String] else { return }
+            let line: [String: Any] = ["event": "teammates", "texts": covered]
+            let signature = Self.encode(line)
+            guard signature != self.lastTeammates else { return }
+            self.lastTeammates = signature
+            self.write(line)
+            self.noteChange()
+        }
+    }
+
+    /// One string per teammate highlight container: the characters of the page
+    /// whose centre lies inside one of its boxes. Whitespace is collapsed.
+    private static let teammateScript = """
+    (function() {
+        var containers = Array.prototype.slice.call(
+            document.querySelectorAll('[data-style="teammate-highlight"]'));
+        if (containers.length === 0) { return []; }
+        var boxes = containers.map(function(c) {
+            return Array.prototype.map.call(c.querySelectorAll('*'), function(b) {
+                return b.getBoundingClientRect();
+            }).filter(function(r) { return r.width > 0 && r.height > 0; });
+        });
+        var out = boxes.map(function() { return ''; });
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+            acceptNode: function(n) {
+                return containers.some(function(c) { return c.contains(n); })
+                    ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+            }
+        });
+        var range = document.createRange();
+        var node;
+        while ((node = walker.nextNode())) {
+            var text = node.data;
+            for (var i = 0; i < text.length; i++) {
+                var code = text.charCodeAt(i);
+                if (code === 173 || code === 160 || code <= 32) { continue; }
+                range.setStart(node, i);
+                range.setEnd(node, i + 1);
+                var r = range.getClientRects()[0];
+                if (!r) { continue; }
+                var x = r.left + r.width / 2, y = r.top + r.height / 2;
+                boxes.forEach(function(list, k) {
+                    if (list.some(function(b) {
+                        return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+                    })) { out[k] += text[i]; }
+                });
+            }
+        }
+        return out;
+    })();
+    """
 
     /// Task 0127: the text at the top of the page, written when it changes.
     /// Labelled with the page it was asked for, and kept only if that page is

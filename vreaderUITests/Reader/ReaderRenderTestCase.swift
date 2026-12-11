@@ -57,6 +57,8 @@ struct RenderEvent: Decodable, Equatable {
     let detail: String?
     /// A `text` line's first characters at the top of the page (task 0127).
     let text: String?
+    /// A `teammates` line's covered page text, one entry per teammate highlight (task 0135).
+    let texts: [String]?
 }
 
 /// A page as the reader shows it.
