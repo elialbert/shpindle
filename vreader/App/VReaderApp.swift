@@ -183,6 +183,9 @@ struct VReaderApp: App {
                         if ProcessInfo.processInfo.arguments.contains(TestSeeder.performancePDFArgument) {
                             await TestSeeder.seedPerformancePDF(persistence: persistence)
                         }
+                    } else if seedConfig.seedKeepExisting {
+                        // Task 0127: a relaunch may lay the book out anew.
+                        TestSeeder.applyRenderFontSizeOverride()
                     } else if seedConfig.seedTwoBooks {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {

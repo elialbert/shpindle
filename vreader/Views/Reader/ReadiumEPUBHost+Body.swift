@@ -358,6 +358,10 @@ extension ReadiumEPUBHost {
                 if newPhase == .background {
                     await sync?.flushPendingPush(reason: "app background", force: true)?.value
                 }
+                #if DEBUG
+                // Task 0127: the render tests kill the app only after this.
+                ReaderOpenTrace.mark("backgroundSaved")
+                #endif
                 backgroundTask.end()
             }
         case .active:

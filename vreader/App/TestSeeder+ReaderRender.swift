@@ -101,6 +101,23 @@ extension TestSeeder {
         }
     }
 
+    /// Task 0127: a `--uitesting-no-seed` relaunch with `--render-font-size=<n>`
+    /// keeps the library and its saved position but lays the book out anew, as
+    /// a settings change or a new build can between two sessions.
+    static func applyRenderFontSizeOverride() {
+        guard let requested = ProcessInfo.processInfo.arguments
+            .first(where: { $0.hasPrefix("--render-font-size=") })?
+            .split(separator: "=").last.flatMap({ Double($0) }) else { return }
+        let defaults = UserDefaults.standard
+        var typography = defaults.data(forKey: "readerTypography")
+            .flatMap { try? JSONDecoder().decode(TypographySettings.self, from: $0) }
+            ?? TypographySettings(fontSize: TypographySettings.defaultFontSize, lineSpacing: 1.5)
+        typography.fontSize = CGFloat(requested)
+        if let data = try? JSONEncoder().encode(typography) {
+            defaults.set(data, forKey: "readerTypography")
+        }
+    }
+
     private static func seedRenderHighlights(
         persistence: PersistenceActor, fingerprint: DocumentFingerprint
     ) async throws {

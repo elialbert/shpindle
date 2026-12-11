@@ -43,6 +43,8 @@ struct RenderEvent: Decodable, Equatable {
     let drag: [Double]?
     /// Screen x of the left and right edge of the link on the page.
     let linkEdges: [Double]?
+    /// A `text` line's first characters at the top of the page (task 0127).
+    let text: String?
 }
 
 /// A page as the reader shows it.
@@ -121,9 +123,16 @@ class ReaderRenderTestCase: XCTestCase {
     }
 
     /// Kills the app and starts it again on the same library.
-    func relaunch() {
+    /// Kills the app and starts it again on the same library, at another font
+    /// size when one is given (task 0127: a new layout for the saved position).
+    /// With `restoringOpenBook`, the launch itself reopens the book that was
+    /// open when the app died, as it does outside tests (task 0127).
+    func relaunch(fontSize: Int? = nil, restoringOpenBook: Bool = false) {
         app.terminate()
-        launch(arguments: ["--uitesting-no-seed"])
+        var arguments = ["--uitesting-no-seed"]
+        if let fontSize { arguments.append("--render-font-size=\(fontSize)") }
+        if restoringOpenBook { arguments.append("--restore-open-book") }
+        launch(arguments: arguments)
     }
 
     private func launch(arguments: [String]) {
