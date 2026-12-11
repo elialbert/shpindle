@@ -21,12 +21,15 @@ struct LibraryViewSheets: ViewModifier {
             ))
             .sheet(item: $bookForInfo) { book in
                 BookInfoSheet(book: book)
+                    .lowLightDimmed(.overlay)
             }
             .sheet(item: $bookToShare) { book in
                 ShareSheet(book: book)
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
+                    // Task 0152: dims with the screen in the dark appearance.
+                    .lowLightDimmed(.overlay)
             }
             .fileImporter(
                 isPresented: $isShowingImporter,

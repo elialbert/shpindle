@@ -76,6 +76,8 @@ enum EdgeBrightnessScreen {
             return Double(UIScreen.main.brightness)
         }
         set {
+            // Task 0152: the low-light dimming follows the gesture live.
+            defer { ScreenBrightness.shared.set(newValue) }
             #if DEBUG
             if fake != nil { fake = newValue; return }
             #endif
@@ -328,6 +330,8 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
 
 private struct EdgeBrightnessModifier: ViewModifier {
     let isEnabled: Bool
+    /// Task 0152: the bar dims with the page (Dark theme).
+    let lowLight: Bool
     @AppStorage(EdgeBrightnessGesture.enabledKey) private var settingOn = true
     @State private var model = EdgeBrightnessModel()
 
@@ -335,14 +339,18 @@ private struct EdgeBrightnessModifier: ViewModifier {
         content
             .background { EdgeBrightnessRecognizerHost(model: model, isEnabled: isEnabled && settingOn).allowsHitTesting(false) }
             .overlay(alignment: .trailing) {
-                if model.isVisible { EdgeBrightnessBar(model: model).transition(.opacity) }
+                if model.isVisible {
+                    EdgeBrightnessBar(model: model)
+                        .lowLightDimmed(.multiply, isActive: lowLight)
+                        .transition(.opacity)
+                }
             }
     }
 }
 
 extension View {
     /// Task 0134: long-press then slide on the right edge to change brightness.
-    func edgeBrightnessGesture(isEnabled: Bool = true) -> some View {
-        modifier(EdgeBrightnessModifier(isEnabled: isEnabled))
+    func edgeBrightnessGesture(isEnabled: Bool = true, lowLight: Bool = false) -> some View {
+        modifier(EdgeBrightnessModifier(isEnabled: isEnabled, lowLight: lowLight))
     }
 }

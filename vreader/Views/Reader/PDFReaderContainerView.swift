@@ -131,6 +131,10 @@ struct PDFReaderContainerView: View {
                 .accessibilityIdentifier("pdfReaderContent")
             }
             .accessibilityIdentifier("pdfReaderContainer")
+            // Task 0152: in the Dark theme the page (the biggest bright area in
+            // the app) dims with the screen. One black layer; highlights and ink
+            // dim with the page, so they keep their contrast against it.
+            .lowLightDimmed(.overlay, isActive: (settingsStore?.theme ?? .default).supportsLowLight)
             .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             // Overlays on top of the bridge — separate ZStack siblings so
             // `pdfReaderContainer` does not propagate onto their own
