@@ -1,9 +1,9 @@
 ---
 id: 0140
 title: Library/device-library race fixes (#132, #135 deferred P2s)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0140-library-race-fixes
 ---
 
 # 0140 — Library and device-library race fixes
