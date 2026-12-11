@@ -252,6 +252,8 @@ enum TestSeeder {
         "readerChineseConversion",
         "readerTapZoneConfig",
         "readerShowTimeLeft",
+        // Task 0134: Settings › Reading › Brightness gesture
+        "readerBrightnessGestureEnabled",
         "readerSpeed.global",
         // Task 0111: Settings › Sync settings
         "shpindex.syncSettings",

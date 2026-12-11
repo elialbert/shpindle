@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import WebKit
+import PDFKit
 
 /// Task 0134: hold on the right edge of the page, then slide up/down to change
 /// screen brightness. Pure rules live here so they can be unit tested.
@@ -41,6 +43,53 @@ enum EdgeBrightnessGesture {
     static func brightness(start: Double, deltaY: CGFloat, height: CGFloat) -> Double {
         guard height > 0, deltaY.isFinite, start.isFinite else { return min(1, max(0, start.isFinite ? start : 0)) }
         return min(1, max(0, start - Double(deltaY / height)))
+    }
+}
+
+/// Reads/writes the screen brightness. The simulator ignores writes to
+/// `UIScreen.brightness`, so UI tests (DEBUG env EDGE_BRIGHTNESS_FAKE) use an
+/// in-memory value that behaves like a real screen.
+@MainActor
+enum EdgeBrightnessScreen {
+    #if DEBUG
+    private static var fake: Double? = ProcessInfo.processInfo.environment["EDGE_BRIGHTNESS_FAKE"].flatMap(Double.init)
+    #endif
+    static var level: Double {
+        get {
+            #if DEBUG
+            if let fake { return fake }
+            #endif
+            return Double(UIScreen.main.brightness)
+        }
+        set {
+            #if DEBUG
+            if fake != nil { fake = newValue; return }
+            #endif
+            UIScreen.main.brightness = CGFloat(newValue)
+        }
+    }
+}
+
+/// Remembers the brightness the reader found, so leaving the reader (or the app
+/// going to the background) can put it back. Pure so it is unit tested.
+struct EdgeBrightnessRestore: Equatable {
+    private(set) var original: Double?
+    private(set) var applied: Double?
+    /// Tolerance for "the system value is still the one this gesture set".
+    static let tolerance = 0.02
+
+    mutating func begin(current: Double) {
+        if original == nil { original = current }
+    }
+
+    mutating func didApply(_ level: Double) { applied = level }
+
+    /// The brightness to restore, or nil when there is nothing to restore or the
+    /// user/system changed it since (that later change is kept). Resets either way.
+    mutating func restoreTarget(current: Double) -> Double? {
+        defer { original = nil; applied = nil }
+        guard let original, let applied, abs(current - applied) <= Self.tolerance else { return nil }
+        return original
     }
 }
 
@@ -113,6 +162,8 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) { coordinator.teardown() }
+
     final class AnchorView: UIView {
         weak var coordinator: Coordinator?
         override func didMoveToWindow() {
@@ -122,24 +173,80 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
         }
     }
 
+    /// Reports when the touch sequence is over (ended, failed or cancelled).
+    final class EdgeLongPress: UILongPressGestureRecognizer {
+        var onReset: (() -> Void)?
+        override func reset() {
+            super.reset()
+            onReset?()
+        }
+    }
+
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let model: EdgeBrightnessModel
         var isEnabled = true
-        var recognizer: UILongPressGestureRecognizer?
+        var recognizer: EdgeLongPress?
         private weak var host: UIView?
         private var startLevel = 0.0
         private var startY: CGFloat = 0
+        private var restore = EdgeBrightnessRestore()
+        private var suppressedPans: [UIGestureRecognizer] = []
+        private var suppressedLongPresses: [UIGestureRecognizer] = []
+        private var observers: [NSObjectProtocol] = []
         private let haptic = UIImpactFeedbackGenerator(style: .medium)
 
-        init(model: EdgeBrightnessModel) { self.model = model }
+        init(model: EdgeBrightnessModel) {
+            self.model = model
+            super.init()
+            let center = NotificationCenter.default
+            for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
+                observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.restoreBrightness() }
+                })
+            }
+        }
+
+        func teardown() {
+            detach()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers.removeAll()
+        }
+
+        /// Puts the user's brightness back, unless something else changed it since.
+        func restoreBrightness() {
+            endPanSuppression()
+            endLongPressSuppression()
+            if let target = restore.restoreTarget(current: EdgeBrightnessScreen.level) {
+                EdgeBrightnessScreen.level = target
+            }
+        }
+
+        private func beginPanSuppression(in root: UIView) {
+            func walk(_ v: UIView) {
+                for r in v.gestureRecognizers ?? [] where r is UIPanGestureRecognizer && r.isEnabled {
+                    r.isEnabled = false   // cancels the pan in flight
+                    suppressedPans.append(r)
+                }
+                v.subviews.forEach(walk)
+            }
+            walk(root)
+        }
+
+        private func endPanSuppression() {
+            suppressedPans.forEach { $0.isEnabled = true }
+            suppressedPans.removeAll()
+        }
 
         func attach(anchor: UIView) {
             var responder: UIResponder? = anchor
             while let r = responder, !(r is UIViewController) { responder = r.next }
-            guard let target = (responder as? UIViewController)?.view, target !== host else { return }
+            guard let controller = responder as? UIViewController, let target = controller.viewIfLoaded,
+                  target !== host else { return }
+            hostController = controller
             detach()
-            let lp = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
+            let lp = EdgeLongPress(target: self, action: #selector(handle(_:)))
+            lp.onReset = { [weak self] in MainActor.assumeIsolated { self?.endLongPressSuppression() } }
             lp.minimumPressDuration = EdgeBrightnessGesture.holdDuration
             lp.allowableMovement = EdgeBrightnessGesture.allowableMovement
             lp.cancelsTouchesInView = false
@@ -152,16 +259,44 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
         }
 
         func detach() {
+            restoreBrightness()
             if let r = recognizer { r.view?.removeGestureRecognizer(r) }
             recognizer = nil
             host = nil
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard isEnabled, !UIAccessibility.isVoiceOverRunning, let host else { return false }
+            guard isEnabled, !UIAccessibility.isVoiceOverRunning, let host,
+                  hostController?.presentedViewController == nil else { return false }
             let p = touch.location(in: host)
-            return EdgeBrightnessGesture.zoneContains(
+            guard EdgeBrightnessGesture.zoneContains(
                 x: p.x, containerWidth: host.bounds.width, safeRight: host.safeAreaInsets.right)
+            else { return false }
+            // Page content only: chrome, popovers and other controls keep their touches.
+            guard let content = Self.pageContent(of: touch.view) else { return false }
+            // Never over a text selection.
+            guard !Self.hasSelection(in: content) else { return false }
+            // The edge hold wins in the zone: from touch-down until it ends, the
+            // page's own long-presses (text selection, links) sit out.
+            suppressLongPresses(in: host, except: g)
+            return true
+        }
+
+        private weak var hostController: UIViewController?
+
+        private static func pageContent(of view: UIView?) -> UIView? {
+            var v = view
+            while let cur = v {
+                if cur is WKWebView || cur is PDFView { return cur }
+                v = cur.superview
+            }
+            return nil
+        }
+
+        private static func hasSelection(in view: UIView) -> Bool {
+            if let pdf = view as? PDFView, pdf.currentSelection?.string?.isEmpty == false { return true }
+            if let input = view as? UITextInput, let r = input.selectedTextRange, !r.isEmpty { return true }
+            return view.subviews.contains { hasSelection(in: $0) }
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer,
@@ -171,34 +306,41 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
             guard let host else { return }
             switch g.state {
             case .began:
-                startLevel = Double(UIScreen.main.brightness)
+                startLevel = EdgeBrightnessScreen.level
+                restore.begin(current: startLevel)
+                beginPanSuppression(in: host)
                 startY = g.location(in: host).y
                 haptic.impactOccurred()
-                cancelOtherLongPresses(in: host, except: g)
                 model.begin(level: startLevel)
             case .changed:
                 let dy = g.location(in: host).y - startY
                 let level = EdgeBrightnessGesture.brightness(
                     start: startLevel, deltaY: dy, height: host.bounds.height)
-                UIScreen.main.brightness = CGFloat(level)
-                model.level = level
+                EdgeBrightnessScreen.level = level
+                restore.didApply(EdgeBrightnessScreen.level)
+                model.level = EdgeBrightnessScreen.level
             case .ended, .cancelled, .failed:
+                endPanSuppression()
                 model.end()
             default: break
             }
         }
 
-        /// The edge hold wins inside the zone: cancel any in-flight text-selection
-        /// long-press by toggling it off and on.
-        private func cancelOtherLongPresses(in root: UIView, except mine: UIGestureRecognizer) {
+        private func suppressLongPresses(in root: UIView, except mine: UIGestureRecognizer) {
+            endLongPressSuppression()
             func walk(_ v: UIView) {
                 for r in v.gestureRecognizers ?? [] where r !== mine && r is UILongPressGestureRecognizer && r.isEnabled {
                     r.isEnabled = false
-                    r.isEnabled = true
+                    suppressedLongPresses.append(r)
                 }
                 v.subviews.forEach(walk)
             }
             walk(root)
+        }
+
+        private func endLongPressSuppression() {
+            suppressedLongPresses.forEach { $0.isEnabled = true }
+            suppressedLongPresses.removeAll()
         }
     }
 }

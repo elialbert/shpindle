@@ -211,7 +211,7 @@ struct ReaderContainerView: View {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
-        .edgeBrightnessGesture(isEnabled: !isDrawModeActive)
+        .edgeBrightnessGesture(isEnabled: !isDrawModeActive && !showMorePopover)
         }
         .task(id: shpindexSync?.inkRevision) {
             await refreshPositionOffer()
