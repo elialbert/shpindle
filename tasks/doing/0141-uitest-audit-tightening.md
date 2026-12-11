@@ -1,7 +1,7 @@
 ---
 id: 0141
 title: UI-test audit tightening + small leftovers
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0141)
 depends-on:
 branch: task/0141-uitest-audit-tightening
 ---
