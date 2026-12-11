@@ -1,3 +1,11 @@
+---
+id: 0136
+title: run-tests watchdog test hardening
+owner:
+depends-on:
+branch:
+---
+
 # 0136 — run-tests watchdog test hardening (from #123 / 0112)
 
 Owner: Sonnet. Test/script-only. Small PR.
