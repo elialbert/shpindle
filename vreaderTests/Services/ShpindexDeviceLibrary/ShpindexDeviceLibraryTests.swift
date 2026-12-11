@@ -352,6 +352,34 @@ struct ShpindexDeviceLibraryTests {
         #expect(!FileManager.default.fileExists(atPath: a.sandboxURL.path))
     }
 
+    @Test func sheetDownloadWaitingOnAFailingTapDoesNotAcceptTheTransientCopy() async throws {
+        let fixture = try await LibraryFixture(importsWrongBytes: true)
+        defer { fixture.cleanUp() }
+        let a = Shelf(261)
+        try await fixture.holdLinked(a)
+        fixture.server.shelves = [a]
+        try await fixture.store.setBookFileState(fingerprintKey: a.key, newState: .remoteOnly)
+        try? FileManager.default.removeItem(at: a.sandboxURL)
+        let library = fixture.library!
+        let client = ShpindexLibraryClient(sync: fixture.coordinator, cacheRoot: library.cacheRoot)
+        let book = try #require(try await client.book(id: a.id))
+        let sheet = ShpindexLibraryModel(client: client, store: library.store, importer: library.importer)
+
+        // Hold the gate so the tap queues first and the sheet queues behind it.
+        await ShpindexTransferGate.shared.acquire(a.bookID)
+        let tap = Task { await library.downloadBook(fingerprintKey: a.key) }
+        for _ in 0..<200 { await Task.yield() }
+        let sheetStart = Task { await sheet.select(book); await sheet.waitForDownloads() }
+        for _ in 0..<200 { await Task.yield() }
+        ShpindexTransferGate.shared.release(a.bookID)
+
+        #expect(await tap.value == .failed)
+        await sheetStart.value
+        // The sheet did not take the tap's transient `.local` row as a finished download: it ran
+        // its own import, which also fails on these bytes.
+        #expect(sheet.downloads.contains { $0.id == a.id })
+    }
+
     // MARK: - Remove download (task 0125)
 
     @Test func removeDownloadKeepsReadingDataAndPostsEvicted() async throws {

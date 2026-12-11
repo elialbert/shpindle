@@ -152,8 +152,9 @@ struct LibraryView: View {
                 .transition(.opacity)
                 .accessibilityIdentifier("libraryToast")
                 .task(id: message) {
-                    try? await Task.sleep(for: .seconds(4))
-                    viewModel.clearTransientMessage()
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    // Only this toast's own message: a newer one has its own timer.
+                    if viewModel.transientMessage == message { viewModel.clearTransientMessage() }
                 }
         }
     }

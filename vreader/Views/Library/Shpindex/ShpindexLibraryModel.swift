@@ -70,6 +70,8 @@ final class ShpindexLibraryModel: Identifiable {
     private let onImported: @MainActor () async -> Void
     /// A book was downloaded from this sheet (a manual pin, §21.2).
     private let onDownloaded: @MainActor (UUID) -> Void
+    /// Runs inside the transfer gate when a transfer fails, so a rollback finishes before a waiting caller looks.
+    private let rollback: (@MainActor (ShpindexLibraryBook) async -> Void)?
     private var workers: [UUID: (task: Task<Void, Never>, fingerprint: String?)] = [:]
     /// Only the most recently tapped book opens itself when its download finishes.
     private var openID: UUID?
@@ -79,8 +81,10 @@ final class ShpindexLibraryModel: Identifiable {
     init(
         client: ShpindexLibraryClient, store: PersistenceActor, importer: any BookImporting,
         onImported: @escaping @MainActor () async -> Void = {},
-        onDownloaded: @escaping @MainActor (UUID) -> Void = { _ in }
+        onDownloaded: @escaping @MainActor (UUID) -> Void = { _ in },
+        rollback: (@MainActor (ShpindexLibraryBook) async -> Void)? = nil
     ) {
+        self.rollback = rollback
         self.client = client
         self.store = store
         self.importer = importer
@@ -375,7 +379,12 @@ final class ShpindexLibraryModel: Identifiable {
         let key = book.bookID
         await ShpindexTransferGate.shared.acquire(key)
         defer { ShpindexTransferGate.shared.release(key) }
-        return try await transferLocalCopy(book, isManual: isManual)
+        do {
+            return try await transferLocalCopy(book, isManual: isManual)
+        } catch {
+            await rollback?(book)
+            throw error
+        }
     }
 
     private func transferLocalCopy(_ book: ShpindexLibraryBook, isManual: @MainActor () -> Bool) async throws -> LibraryBookItem {

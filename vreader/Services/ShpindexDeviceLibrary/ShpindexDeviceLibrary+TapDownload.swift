@@ -32,14 +32,13 @@ extension ShpindexDeviceLibrary {
         guard let target else { return sawError ? .failed : .notLinked }
         let model = ShpindexLibraryModel(
             client: client, store: store, importer: importer,
-            onDownloaded: { [weak self] id in self?.recordManualPin(bookID: id) }
+            onDownloaded: { [weak self] id in self?.recordManualPin(bookID: id) },
+            // Inside the transfer gate: a waiting sheet download never sees the transient `.local` row.
+            rollback: { [weak self] _ in await self?.restoreRemoteOnly(fingerprintKey: key) }
         )
         await model.select(target)
         await model.waitForDownloads()
-        if model.downloads.contains(where: { $0.id == target.id }) {
-            await restoreRemoteOnly(fingerprintKey: key)
-            return .failed
-        }
+        if model.downloads.contains(where: { $0.id == target.id }) { return .failed }
         return .downloaded
     }
 
