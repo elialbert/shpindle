@@ -1,9 +1,9 @@
 ---
 id: 0129
 title: Fix flaky ReadiumEPUBReopenPageTests stale-line-fit tests on main
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0129-flaky-reopen-tests
 ---
 
 # 0129 — Flaky reopen-page tests on main
