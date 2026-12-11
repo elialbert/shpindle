@@ -96,7 +96,7 @@ final class ShpindexSyncCoordinator {
     ) {
         // Task 0111: reader/library settings live in the app's defaults; the sync
         // state for them is kept with the account in the coordinator's defaults.
-        let prefs = ShpindexPrefsSync(prefsDefaults: prefsDefaults, stateDefaults: defaults, deviceType: .current)
+        let prefs = ShpindexPrefsSync(prefsDefaults: prefsDefaults, stateDefaults: defaults, durableFile: .appSupport(), deviceType: .current)
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
                 baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs

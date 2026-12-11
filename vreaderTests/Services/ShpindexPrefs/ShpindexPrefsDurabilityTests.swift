@@ -15,8 +15,11 @@ private final class Device {
     let engine: ShpindexPrefsSync
     let http: ShpindexPrefsHTTP
 
+    let durableFile: ShpindexPrefsDurableFile?
+
     init(server: ShpindexPrefsFakeServer = ShpindexPrefsFakeServer(), defaults: UserDefaults? = nil,
-         stateDefaults: UserDefaults? = nil) {
+         stateDefaults: UserDefaults? = nil, durableFile: ShpindexPrefsDurableFile? = nil) {
+        self.durableFile = durableFile
         let suite = "ShpindexPrefsDurability.\(UUID().uuidString)"
         self.defaults = defaults ?? UserDefaults(suiteName: suite)!
         self.stateDefaults = stateDefaults ?? UserDefaults(suiteName: suite + ".state")!
@@ -24,11 +27,13 @@ private final class Device {
         http = ShpindexPrefsHTTP(baseURL: URL(string: "https://prefs.test")!, token: "t",
                                  transport: ShpindexPrefsFakeTransport(server: server, device: "phone"))
         engine = ShpindexPrefsSync(prefsDefaults: self.defaults, stateDefaults: self.stateDefaults,
-                                   deviceType: .phone, isBookOpen: { false }, observeDefaults: false)
+                                   durableFile: durableFile, deviceType: .phone, isBookOpen: { false }, observeDefaults: false)
     }
 
     /// A second launch of the same app: new engine on the same stores.
-    func relaunched() -> Device { Device(server: server, defaults: defaults, stateDefaults: stateDefaults) }
+    func relaunched(stateDefaults: UserDefaults? = nil) -> Device {
+        Device(server: server, defaults: defaults, stateDefaults: stateDefaults ?? self.stateDefaults, durableFile: durableFile)
+    }
 
     func write(_ key: String, _ value: ShpindexJSONValue) {
         ShpindexPrefCatalog.descriptor(for: key)!.write(value, defaults)
@@ -75,38 +80,97 @@ struct ShpindexPrefsDurabilityTests {
     }
 
     @Test func prunedRevsStayBounded() {
+        let keys = (0..<(ShpindexPrefsState.maxPrunedRevs + 50)).map { "reader.k\($0)" }
+        let retention = ShpindexPrefsState.Retention(keys: Set(keys), scopes: ["global"])
         var state = ShpindexPrefsState()
-        for index in 0..<(ShpindexPrefsState.maxPrunedRevs + 50) {
-            let row = ShpindexPulledPref(key: "reader.k\(index)", scope: "global", rev: 7, deleted: true, value: nil)
-            state.applyPulled(row)
-            state.pruneTombstones(for: [row.key])
+        for key in keys {
+            state.applyPulled(ShpindexPulledPref(key: key, scope: "global", rev: 7, deleted: true, value: nil))
+            state.pruneTombstones(for: [key], retaining: retention)
         }
         #expect(state.prunedRevs?.count == ShpindexPrefsState.maxPrunedRevs)
     }
 
+    @Test func unknownKeysAndOtherScopesCannotCrowdOutCatalogKeys() {
+        let retention = ShpindexPrefsState.Retention(keys: [clock], scopes: ["global", "device_type:phone"])
+        var state = ShpindexPrefsState()
+        // Far more unknown keys, and another device type's scope, than the cap.
+        for index in 0..<(ShpindexPrefsState.maxPrunedRevs * 2) {
+            let row = ShpindexPulledPref(key: "other.k\(index)", scope: "global", rev: 7, deleted: true, value: nil)
+            state.applyPulled(row)
+            state.pruneTombstones(for: [row.key], retaining: retention)
+        }
+        let tablet = ShpindexPulledPref(key: clock, scope: "device_type:tablet", rev: 3, deleted: true, value: nil)
+        state.applyPulled(tablet)
+        state.pruneTombstones(for: [clock], retaining: retention)
+        #expect(state.prunedRevs?.isEmpty ?? true, "nothing outside the catalog and this device's scopes is kept")
+
+        state.applyPulled(ShpindexPulledPref(key: clock, scope: "global", rev: 9, deleted: true, value: nil))
+        state.pruneTombstones(for: [clock], retaining: retention)
+        #expect(state.prunedRevs?[ShpindexPrefEntryID(scope: "global", key: clock)] == 9)
+    }
+
     // MARK: 2. Pref rows are durable before the cursor commits
 
-    @Test func prefRowsAreSavedBeforeTheCursorIsCommitted() async throws {
-        let suite = "ShpindexPrefsDurability.cursor.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        let phone = Device(stateDefaults: defaults)
+    private static func temporaryFile() -> ShpindexPrefsDurableFile {
+        ShpindexPrefsDurableFile(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("ShpindexPrefsDurability-\(UUID().uuidString)", isDirectory: true))
+    }
+
+    private static let clockPage = #"""
+    {"changes":[{"type":"pref","id":"global/reader.show_clock","rev":9,"deleted":false,
+      "data":{"key":"reader.show_clock","scope":"global","value":false}}],
+     "cursor":"i:ep1:t:9","epoch":"ep1","tenant_id":"t","has_more":false,"head_rev":9}
+    """#
+
+    @Test func prefRowsAreOnStableStorageBeforeTheCursorIsCommitted() async throws {
+        let file = Self.temporaryFile()
+        let phone = Device(durableFile: file)
         phone.engine.accountDidSignIn("acct")
-        let stateKey = ShpindexPrefsSync.stateKeyPrefix + "acct"
+        // The probe looks at the fsynced file, not at UserDefaults (which flushes later).
         let probe = CursorProbeStore { @Sendable in
-            guard let data = UserDefaults(suiteName: suite)?.data(forKey: stateKey),
+            guard let data = file.read(account: "acct"),
                   let saved = try? JSONDecoder().decode(ShpindexPrefsState.self, from: data) else { return false }
             return saved.entries[ShpindexPrefEntryID(scope: "global", key: clock)]?.value == .bool(false)
         }
-        let page = #"""
-        {"changes":[{"type":"pref","id":"global/reader.show_clock","rev":9,"deleted":false,
-          "data":{"key":"reader.show_clock","scope":"global","value":false}}],
-         "cursor":"i:ep1:t:9","epoch":"ep1","tenant_id":"t","has_more":false,"head_rev":9}
-        """#
         let client = ShpindexInkSyncClient(baseURL: URL(string: "https://prefs.test")!, bearerToken: "t",
-                                           transport: FixedPageTransport(body: page), store: probe,
+                                           transport: FixedPageTransport(body: Self.clockPage), store: probe,
                                            prefs: phone.engine)
         try await client.pullChanges()
         #expect(await probe.prefsDurableAtCursorCommit == true)
+    }
+
+    @Test func prefRowsSurviveACrashThatLostUnflushedUserDefaults() async throws {
+        let file = Self.temporaryFile()
+        let server = ShpindexPrefsFakeServer()
+        let phone = Device(server: server, durableFile: file)
+        phone.engine.accountDidSignIn("acct")
+        try await phone.sync()
+        let before = await server.headRev
+        await server.serverSet(clock, .bool(false))
+        #expect(phone.engine.receiveFeed(await server.feedRows(since: before), epoch: await server.epoch))
+
+        // The crash: the cursor committed, but the defaults write never reached disk.
+        let lost = UserDefaults(suiteName: "ShpindexPrefsDurability.lost.\(UUID().uuidString)")!
+        let relaunched = phone.relaunched(stateDefaults: lost)
+        relaunched.engine.setAccount("acct")
+        #expect(relaunched.engine.hasStagedChanges, "the pulled row came back from the file")
+        relaunched.engine.applyStaged(reason: .foreground)
+        #expect(relaunched.local(clock) == .bool(false))
+    }
+
+    @Test func aStateThatCannotBeMadeDurableKeepsTheCursorUncommitted() async throws {
+        // A file where the directory should be: the durable write fails.
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("blocker-\(UUID().uuidString)")
+        try Data().write(to: blocker)
+        let file = ShpindexPrefsDurableFile(directory: blocker.appendingPathComponent("sub", isDirectory: true))
+        let phone = Device(durableFile: file)
+        phone.engine.accountDidSignIn("acct")
+        let probe = CursorProbeStore { @Sendable in true }
+        let client = ShpindexInkSyncClient(baseURL: URL(string: "https://prefs.test")!, bearerToken: "t",
+                                           transport: FixedPageTransport(body: Self.clockPage), store: probe,
+                                           prefs: phone.engine)
+        await #expect(throws: (any Error).self) { try await client.pullChanges() }
+        #expect(await probe.prefsDurableAtCursorCommit == nil, "the cursor commit never ran")
     }
 
     // MARK: 3. An edit lost between the UserDefaults write and the pending entry
@@ -143,6 +207,28 @@ struct ShpindexPrefsDurabilityTests {
         let relaunched = phone.relaunched()
         relaunched.engine.setAccount("acct")
         #expect(relaunched.engine.state.pendingChanges().isEmpty)
+    }
+
+    @Test func aGlobalEditShadowedByADeviceTypeOverrideIsNotRequeuedOnEveryLaunch() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", scope: "device_type:phone", .string("dark"))
+        var phone = Device(server: server)
+        phone.engine.accountDidSignIn("acct")
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        // The user picks sepia; it is stored globally but the phone override shadows it.
+        phone.edit("reader.theme", .string("sepia"))
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == .string("sepia"))
+        let patches = await server.patchCount
+
+        for _ in 0..<3 {
+            phone = phone.relaunched()
+            phone.engine.setAccount("acct")
+            #expect(phone.engine.state.pendingChanges().isEmpty, "an acknowledged edit is not an unsent one")
+            try await phone.sync()
+        }
+        #expect(await server.patchCount == patches, "no launch re-sends it")
     }
 
     // MARK: 4. Response cap enforced while streaming
