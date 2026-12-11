@@ -1,9 +1,9 @@
 ---
 id: 0142
 title: Annotation sync apply perf + push correctness (#105 deferred P2s)
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on:
-branch:
+branch: task/0142-annotation-sync-perf
 ---
 
 # 0142 — Annotation sync: batch prefetch and push correctness
