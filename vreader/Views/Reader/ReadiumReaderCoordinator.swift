@@ -141,6 +141,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// no themed selection injected.
     var selectionAccentCSS = ""
     var selectionTextCSS = ""
+    /// Task 0152: link colours + image brightness on the page (`+LowLight`).
+    let lowLight = EPUBLowLightInjector()
 
     /// WI-9a: the host-owned navigation sink. `attach` binds this coordinator's
     /// nav methods into it; `detach` clears it so a late page-turn / jump intent
@@ -472,6 +474,8 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()
+        // Task 0152: and the low-light link / image values.
+        syncLowLightStyle()
         // WI-4 probe wiring: register the active navigator + signal settle the
         // first time a spine is rendered and a location is reported, so the
         // DebugBridge eval/settle probes (eval?bridge=epub) reach this host.

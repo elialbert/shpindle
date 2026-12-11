@@ -164,6 +164,7 @@ struct ReaderContainerView: View {
 
             // Drawn over the page.
             readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
+                .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                 .readerChromeVisible(isChromeVisible && !isDrawModeActive)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .zIndex(1)
@@ -179,6 +180,7 @@ struct ReaderContainerView: View {
                         ttsService: ttsService,
                         settingsStore: settingsStore
                     )
+                    .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                     // Task 0133: the follow-along turns the page before the
                     // spoken line goes under the bar.
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
@@ -196,6 +198,7 @@ struct ReaderContainerView: View {
             // so hiding the chrome dismisses it.
             if showMorePopover && isChromeVisible {
                 readerMorePopoverOverlay(topSafeArea: outerGeometry.safeAreaInsets.top)
+                    .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                     .transition(.opacity)
                     .zIndex(3)
             }
@@ -205,13 +208,15 @@ struct ReaderContainerView: View {
                 bottomSafeArea: outerGeometry.safeAreaInsets.bottom,
                 hidden: isDrawModeActive || showMorePopover
             )
+            .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
             .zIndex(2.5)
         }
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
-        .edgeBrightnessGesture(isEnabled: !isDrawModeActive && !showMorePopover)
+        .edgeBrightnessGesture(isEnabled: !isDrawModeActive && !showMorePopover,
+                               lowLight: settingsStore.theme.supportsLowLight)
         }
         .task(id: shpindexSync?.inkRevision) {
             await refreshPositionOffer()
@@ -422,6 +427,7 @@ struct ReaderContainerView: View {
         // (which stops read-aloud and removes the bar) can't dismiss it.
         .sheet(isPresented: $ttsService.isVoicePickerPresented) {
             TTSVoicePickerSheet(ttsService: ttsService)
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
         }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsPanel(
@@ -431,6 +437,7 @@ struct ReaderContainerView: View {
                 formatCapabilities: BookFormat(rawValue: book.format.lowercased())?.capabilities,
                 bookFormat: BookFormat(rawValue: book.format.lowercased())
             )
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.medium, .large])
                 .presentationContentInteraction(.resizes)
                 .presentationDragIndicator(.visible)
@@ -450,11 +457,13 @@ struct ReaderContainerView: View {
             }
         }) { route in
             annotationsSheet(for: route)
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSearch) {
             searchSheet
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -482,6 +491,7 @@ struct ReaderContainerView: View {
             // at 660pt — a tall partial sheet, not full-height; `.large`
             // is offered so the user can expand it.
             bookDetailsSheet
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.height(660), .large])
                 .presentationDragIndicator(.visible)
         }
