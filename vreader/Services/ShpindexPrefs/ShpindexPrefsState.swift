@@ -54,12 +54,26 @@ enum ShpindexPrefResolution: Equatable, Sendable {
 
 struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// Bound on stored entries; server JSON is untrusted (§23.6 allows 512 live).
+    /// What may be remembered after pruning: the catalog's keys, in the scopes this
+    /// device edits or reads. Unknown keys and other devices' scopes never use the cap.
+    struct Retention: Sendable {
+        var keys: Set<String> = []
+        var scopes: Set<String> = []
+        static let none = Retention()
+        func allows(_ id: ShpindexPrefEntryID) -> Bool { keys.contains(id.key) && scopes.contains(id.scope) }
+    }
+
     static let maxEntries = 1_024
+    /// Bound on remembered pruned revs: the catalog has a few dozen keys, two scopes each.
+    static let maxPrunedRevs = 256
     static let maxValueBytes = 4_096
     static let maxNesting = 16
     static let maxChangesPerPatch = 512
 
     var entries: [ShpindexPrefEntryID: ShpindexPrefEntry] = [:]
+    /// Bumped on every save; the newer of UserDefaults and the durable file wins on
+    /// load (task 0137). nil on state saved before this existed.
+    var saveGeneration: Int64?
     var epoch: String?
     /// §23.8 rule 8 has run for this account on this device.
     var initialLoadDone = false
@@ -69,12 +83,18 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// nil on state saved before this existed. Keys registered in a later app
     /// version are absent here and get seeded once (task 0119).
     var seededKeys: Set<String>?
+    /// Last known server rev of catalog entries whose settled tombstone was pruned
+    /// (task 0137). The next local edit of such a key sends this as `base_rev`
+    /// instead of 0, which the server would answer with 409 against the tombstone.
+    /// Bounded by the catalog size; nil on state saved before this existed.
+    var prunedRevs: [ShpindexPrefEntryID: Int64]?
 
     // MARK: - Local edits (§23.8 rule 3)
 
     mutating func recordLocal(_ id: ShpindexPrefEntryID, value: ShpindexJSONValue?) {
         guard !ShpindexPrefCatalog.isNeverSynced(id.key) else { return }
-        var entry = entries[id] ?? ShpindexPrefEntry()
+        var entry = entries[id] ?? ShpindexPrefEntry(rev: prunedRevs?[id] ?? 0)
+        prunedRevs?[id] = nil
         if !entry.pending {
             entry.pending = true
             entry.baseRev = entry.rev
@@ -105,10 +125,11 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
         let id = row.id
         if let entry = entries[id] {
             guard row.rev > entry.rev, !entry.pending else { return false }
-        } else if entries.count >= Self.maxEntries {
+        } else if entries.count >= Self.maxEntries || row.rev <= (prunedRevs?[id] ?? 0) {
             return false
         }
         var entry = entries[id] ?? ShpindexPrefEntry()
+        prunedRevs?[id] = nil
         entry.rev = row.rev
         entry.value = row.deleted ? nil : row.value
         entries[id] = entry
@@ -118,7 +139,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
 
     /// A read without `since` (§23.5) or a pruned/tenant resync (§23.7): the rows
     /// replace every synced entry; pending local edits stay.
-    mutating func replaceAll(with rows: [ShpindexPulledPref], epoch: String?) {
+    mutating func replaceAll(with rows: [ShpindexPulledPref], epoch: String?, retaining retention: Retention = .none) {
         let incoming = Dictionary(rows.filter(Self.isAcceptable).map { ($0.id, $0) }, uniquingKeysWith: { $0.rev >= $1.rev ? $0 : $1 })
         // A synced entry the server no longer has becomes a local tombstone, so the
         // next apply falls back (other scope, then default) instead of leaving the
@@ -129,7 +150,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
                 staged.insert(id.key)
             } else if !staged.contains(id.key) {
                 // An old tombstone, already applied: drop it so they never pile up.
-                entries[id] = nil
+                forget(id, rev: entry.rev, retaining: retention)
             }
         }
         for (id, row) in incoming {
@@ -139,6 +160,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
                 continue
             }
             guard entries[id] != nil || entries.count < Self.maxEntries else { continue }
+            prunedRevs?[id] = nil
             entries[id] = ShpindexPrefEntry(rev: row.rev, value: row.deleted ? nil : row.value)
             staged.insert(id.key)
         }
@@ -149,6 +171,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// have lost entries. Keep them, resend them and every pending edit with base 0.
     mutating func rebaseAfterEpochChange(with rows: [ShpindexPulledPref], epoch: String?) {
         let incoming = Dictionary(rows.filter(Self.isAcceptable).map { ($0.id, $0) }, uniquingKeysWith: { $0.rev >= $1.rev ? $0 : $1 })
+        prunedRevs = nil  // revs of the old epoch mean nothing on the restored server
         for (id, var entry) in entries {
             if entry.pending {
                 entry.baseRev = 0
@@ -175,10 +198,19 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     }
 
     /// Drops settled (non-pending) tombstones of these keys once they are applied.
-    mutating func pruneTombstones(for keys: Set<String>) {
+    mutating func pruneTombstones(for keys: Set<String>, retaining retention: Retention = .none) {
         for (id, entry) in entries where keys.contains(id.key) && !entry.pending && entry.value == nil {
-            entries[id] = nil
+            forget(id, rev: entry.rev, retaining: retention)
         }
+    }
+
+    /// Removes a settled entry but remembers its rev for the next local edit.
+    private mutating func forget(_ id: ShpindexPrefEntryID, rev: Int64, retaining retention: Retention) {
+        entries[id] = nil
+        guard rev > 0, retention.allows(id) else { return }
+        var revs = prunedRevs ?? [:]
+        if revs.count < Self.maxPrunedRevs { revs[id] = max(rev, revs[id] ?? 0) }
+        prunedRevs = revs
     }
 
     // MARK: - PATCH answers (§23.8 rules 4, 5, 7)

@@ -119,8 +119,13 @@ actor ShpindexInkSyncClient {
             summary.inkUpsertsApplied += batch.inkUpserts.count
             summary.tombstonesApplied += batch.annotationTombstones.count
             for row in batch.annotations { summary.annotations.add(row.kind, deleted: row.deleted) }
+            // Task 0137: the pref rows are saved before the store commits the cursor.
+            // A crash in between re-pulls the page (rows apply idempotently by rev)
+            // instead of skipping those pref changes forever.
+            if let prefs, await !prefs.receiveFeed(batch.prefs, epoch: response.epoch) {
+                throw CocoaError(.fileWriteUnknown)
+            }
             try await store.applyIncrementalSyncPull(batch)
-            if let prefs { await prefs.receiveFeed(batch.prefs, epoch: response.epoch) }
 
             cursor = response.cursor
             state = try await store.fetchInkSyncState()
@@ -511,13 +516,13 @@ actor ShpindexInkSyncClient {
         switch reason {
         case .pruned:
             let snapshot = try await pullFullOwnSnapshot()
+            try await prefsSnapshot(snapshot, epochChanged: false)
             try await store.applyPrunedSnapshotResync(snapshot)
-            await prefsSnapshot(snapshot, epochChanged: false)
 
         case .tenantChanged:
             let snapshot = try await pullFullOwnSnapshot()
+            try await prefsSnapshot(snapshot, epochChanged: false)
             try await store.applyTenantChangedSnapshotResync(snapshot)
-            await prefsSnapshot(snapshot, epochChanged: false)
             _ = try await resyncTeamSnapshot()
 
         case .epochChanged:
@@ -525,8 +530,8 @@ actor ShpindexInkSyncClient {
 
         case .tenantAndEpochChanged:
             let snapshot = try await pullFullOwnSnapshot()
+            try await prefsSnapshot(snapshot, epochChanged: true)
             try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
-            await prefsSnapshot(snapshot, epochChanged: true)
             _ = try await resyncTeamSnapshot()
 
         case .teamChanged:
@@ -540,20 +545,24 @@ actor ShpindexInkSyncClient {
         // §7.2, §7.3, §9: if client had a stored tenant_id differing from snapshot.tenantId,
         // run combined tenant_and_epoch_changed recovery so old-tenant books/ink are never re-uploaded.
         if let stored = storedTenantId, !stored.isEmpty, stored != snapshot.tenantId {
+            try await prefsSnapshot(snapshot, epochChanged: true)
             try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
-            await prefsSnapshot(snapshot, epochChanged: true)
             _ = try await resyncTeamSnapshot()
             return true
         }
+        try await prefsSnapshot(snapshot, epochChanged: true)
         try await store.applyEpochChangedSnapshotResync(snapshot)
-        await prefsSnapshot(snapshot, epochChanged: true)
         return false
     }
 
-    /// §23.7: every full resync snapshot carries all live preferences.
-    private func prefsSnapshot(_ snapshot: InkPullChangeBatch, epochChanged: Bool) async {
+    /// §23.7: every full resync snapshot carries all live preferences. Called before
+    /// the store commits the snapshot's cursor, so a crash in between redoes the
+    /// resync rather than losing the pref rows (task 0137).
+    private func prefsSnapshot(_ snapshot: InkPullChangeBatch, epochChanged: Bool) async throws {
         guard let prefs else { return }
-        await prefs.receiveSnapshot(snapshot.prefs, epoch: snapshot.epoch, epochChanged: epochChanged)
+        guard await prefs.receiveSnapshot(snapshot.prefs, epoch: snapshot.epoch, epochChanged: epochChanged) else {
+            throw CocoaError(.fileWriteUnknown)  // not durable: leave the cursor alone, retry
+        }
     }
 
     private func pullFullOwnSnapshot() async throws -> InkPullChangeBatch {
