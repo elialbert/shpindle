@@ -396,6 +396,8 @@ final class TTSService: NSObject {
     /// Read on a selection). Skips and voice changes keep the same session. The
     /// reader's follow-along restarts from the page on screen when it changes.
     private(set) var readingStartRevision = 0
+    /// UTF-16 offset the current session started at (its follow-along floor).
+    @ObservationIgnored private(set) var readingStartOffset = 0
 
     /// UTF-16 length of the text being read (0 when idle).
     var textLengthUTF16: Int { currentText?.utf16.count ?? 0 }
@@ -404,6 +406,7 @@ final class TTSService: NSObject {
     func startReading(text: String, fromOffset: Int) {
         startSpeaking(text: text, fromOffset: fromOffset)
         guard state == .speaking else { return }
+        readingStartOffset = currentOffsetUTF16
         readingStartRevision += 1
     }
 

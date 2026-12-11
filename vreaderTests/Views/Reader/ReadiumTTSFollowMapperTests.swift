@@ -165,66 +165,120 @@ struct ReadiumTTSFollowMapperTests {
 
     // MARK: - Throttle decision
 
+    /// Two 100-unit spines: "a" at 0..<100, "b" at 102..<202.
     private static let ab = ReadiumTTSFollowMapper(entries: [
         .init(href: "a.xhtml", start: 0, length: 100),
         .init(href: "b.xhtml", start: 102, length: 100),
     ])
+    private static let threshold = 0.08
 
-    @Test func shouldFollow_noFloor_isTrue() {
-        // No floor at all → follow.
-        #expect(Self.ab.shouldFollow(
-            from: nil, to: (href: "a.xhtml", fraction: 0.0), fractionThreshold: 0.08))
+    // MARK: - Ordering and throttle (task 0126)
+
+    @Test func isBehind_ordersBySpineThenFraction() {
+        let m = Self.ab
+        #expect(m.isBehind((href: "a.xhtml", fraction: 0.9), (href: "b.xhtml", fraction: 0.0)))
+        #expect(m.isBehind((href: "b.xhtml", fraction: 0.2), (href: "b.xhtml", fraction: 0.3)))
+        #expect(!m.isBehind((href: "b.xhtml", fraction: 0.3), (href: "b.xhtml", fraction: 0.3)))
+        #expect(!m.isBehind((href: "b.xhtml", fraction: 0.0), (href: "a.xhtml", fraction: 0.9)))
+        #expect(!m.isBehind((href: "gone.xhtml", fraction: 0.0), (href: "a.xhtml", fraction: 0.9)))
     }
 
-    @Test func shouldFollow_sameSpine_smallDrift_isFalse() {
-        #expect(!Self.ab.shouldFollow(
-            from: (href: "a.xhtml", fraction: 0.50),
-            to: (href: "a.xhtml", fraction: 0.55),
-            fractionThreshold: 0.08))
+    @Test func hasAdvanced_sameSpine_needsTheThreshold() {
+        let m = Self.ab
+        let from = (href: "a.xhtml", fraction: 0.50)
+        #expect(!m.hasAdvanced((href: "a.xhtml", fraction: 0.55), past: from, fractionThreshold: Self.threshold))
+        #expect(m.hasAdvanced((href: "a.xhtml", fraction: 0.62), past: from, fractionThreshold: Self.threshold))
+        #expect(!m.hasAdvanced((href: "a.xhtml", fraction: 0.40), past: from, fractionThreshold: Self.threshold))
     }
 
-    @Test func shouldFollow_sameSpine_largeDrift_isTrue() {
-        #expect(Self.ab.shouldFollow(
-            from: (href: "a.xhtml", fraction: 0.50),
-            to: (href: "a.xhtml", fraction: 0.62),
-            fractionThreshold: 0.08))
+    @Test func hasAdvanced_laterSpine_always_earlierSpine_never() {
+        let m = Self.ab
+        #expect(m.hasAdvanced((href: "b.xhtml", fraction: 0.0), past: (href: "a.xhtml", fraction: 0.99),
+                              fractionThreshold: Self.threshold))
+        #expect(!m.hasAdvanced((href: "a.xhtml", fraction: 0.99), past: (href: "b.xhtml", fraction: 0.0),
+                               fractionThreshold: Self.threshold))
     }
 
-    @Test func shouldFollow_laterSpine_alwaysTrue_evenSmallFraction() {
-        // Crossing into the next spine always follows, regardless of fraction delta.
-        #expect(Self.ab.shouldFollow(
-            from: (href: "a.xhtml", fraction: 0.99),
-            to: (href: "b.xhtml", fraction: 0.0),
-            fractionThreshold: 0.08))
+    /// Round 1 P2: from 0.95, a +0.08 advance is impossible inside the chapter.
+    /// The step shrinks near the end so the chapter tail still turns its pages.
+    @Test func hasAdvanced_chapterTail_isReachable() {
+        let m = Self.ab
+        let tail = (href: "a.xhtml", fraction: 0.95)
+        #expect(!m.hasAdvanced((href: "a.xhtml", fraction: 0.97), past: tail, fractionThreshold: Self.threshold))
+        #expect(m.hasAdvanced((href: "a.xhtml", fraction: 0.98), past: tail, fractionThreshold: Self.threshold))
+        #expect(m.hasAdvanced((href: "a.xhtml", fraction: 1.0), past: tail, fractionThreshold: Self.threshold))
     }
 
-    /// Task 0126: the page follows the spoken text forward only.
-    @Test func shouldFollow_backward_isFalse() {
-        #expect(!Self.ab.shouldFollow(
-            from: (href: "a.xhtml", fraction: 0.60),
-            to: (href: "a.xhtml", fraction: 0.40),
-            fractionThreshold: 0.08))
-        #expect(!Self.ab.shouldFollow(
-            from: (href: "b.xhtml", fraction: 0.30),
-            to: (href: "a.xhtml", fraction: 0.0),
-            fractionThreshold: 0.08))
+    // MARK: - Session (task 0126)
+
+    private func spoken(_ offset: Int) -> ReadiumTTSFollowMapper.Target {
+        Self.ab.locate(offset: offset)!
     }
 
-    /// Task 0126: reading started on the page shown (the floor) does not move it,
-    /// even when the start offset maps slightly before the page's progression.
-    @Test func shouldFollow_startOnTheShownPage_doesNotNavigate() {
-        let shown = (href: "b.xhtml", fraction: 0.30)
-        for spoken in [0.27, 0.30, 0.35] {
-            #expect(!Self.ab.shouldFollow(
-                from: shown, to: (href: "b.xhtml", fraction: spoken), fractionThreshold: 0.08))
-        }
+    private func decide(
+        _ session: inout ReadiumTTSFollowSession, _ offset: Int
+    ) -> ReadiumTTSFollowSession.Action {
+        session.decide(spoken(offset), mapper: Self.ab, fractionThreshold: Self.threshold)
     }
 
-    @Test func shouldFollow_floorOutsideTheBook_fallsBackToChangeTest() {
-        #expect(Self.ab.shouldFollow(
-            from: (href: "gone.xhtml", fraction: 0.5),
-            to: (href: "a.xhtml", fraction: 0.1),
-            fractionThreshold: 0.08))
+    /// Starting read aloud never moves the reader: speech at and just after the
+    /// start stays put, wherever the page's layout progression puts it.
+    @Test func session_startDoesNotNavigate() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 132)  // b at 0.30
+        #expect(decide(&session, 132) == .stay)
+        #expect(decide(&session, 139) == .stay)
+        #expect(decide(&session, 141) == .navigate(recordBack: true))  // b 0.39
+    }
+
+    /// Round 1 P2: the floor is the spoken start (text fractions), not the page's
+    /// layout progression. A page progression of 0.36 for text at 0.30 used to
+    /// leave speech between them unfollowed and, the other way round, could
+    /// navigate on the first word. Either way the session only sees text space.
+    @Test func session_floorIsTheSpokenStart_notTheLayoutProgression() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 132)
+        #expect(decide(&session, 132) == .stay)
+        #expect(session.start?.href == "b.xhtml")
+        #expect(session.start?.fraction == 0.30)
+    }
+
+    @Test func session_neverFollowsBackwards() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 150)  // b 0.48
+        #expect(decide(&session, 170) == .navigate(recordBack: true))  // b 0.68
+        #expect(decide(&session, 140) == .stay)  // behind the last move
+        #expect(decide(&session, 50) == .stay)   // earlier chapter
+        #expect(decide(&session, 180) == .navigate(recordBack: false))
+    }
+
+    @Test func session_chapterTailThenNextChapter() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 95)  // a 0.95
+        #expect(decide(&session, 97) == .stay)
+        #expect(decide(&session, 98) == .navigate(recordBack: true))
+        #expect(decide(&session, 103) == .navigate(recordBack: false))  // b
+    }
+
+    /// Round 1 P2: pause/resume and background/foreground resync the cursor but
+    /// must not record Back again in the same session.
+    @Test func session_resyncKeepsBackRecordedOnce() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 10)
+        #expect(decide(&session, 30) == .navigate(recordBack: true))
+        session.resync()  // pause → resume
+        #expect(decide(&session, 32) == .navigate(recordBack: false))  // catches up
+        session.resync()  // background → foreground
+        #expect(decide(&session, 60) == .navigate(recordBack: false))
+        #expect(session.recordedBack)
+    }
+
+    @Test func session_afterResync_doesNotGoBehindTheStart() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 150)
+        session.resync()
+        #expect(decide(&session, 120) == .stay)
+    }
+
+    @Test func newSession_recordsBackAgain() {
+        var first = ReadiumTTSFollowSession(revision: 1, startOffset: 10)
+        #expect(decide(&first, 30) == .navigate(recordBack: true))
+        var second = ReadiumTTSFollowSession(revision: 2, startOffset: 120)
+        #expect(decide(&second, 140) == .navigate(recordBack: true))
     }
 
     // MARK: - Extraction-alignment contract (the crux risk)

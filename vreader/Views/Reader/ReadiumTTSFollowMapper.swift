@@ -20,8 +20,8 @@
 // - `locate(offset:)` clamps out-of-range offsets to the nearest valid position
 //   (negative → first spine f=0; separator gap → preceding spine f=1.0; past end
 //   → last spine f=1.0) so the follow never stalls on a boundary offset.
-// - The throttle (`shouldFollow`) navigates forward only (task 0126): to a later
-//   spine, or an intra-spine drift beyond `fractionThreshold` — mirroring the legacy TXT path's
+// - The follow moves forward only (task 0126, `ReadiumTTSFollowSession`): to a
+//   later spine, or an intra-spine advance beyond `fractionThreshold` — mirroring the legacy TXT path's
 //   "keep the spoken sentence visible" intent (the legacy path re-scrolls per
 //   sentence; for a paginated/scrolled web navigator we coarsen to ~chapter-eighth
 //   so the navigator isn't driven on every `willSpeakRange` word callback).
@@ -157,33 +157,85 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
 
     // MARK: - Throttle
 
-    /// Decides whether a newly-resolved spoken `current` target is worth driving
-    /// the navigator to, given `floor`: the last target followed to, or (before
-    /// the first follow of a session) the page shown when reading started.
-    ///
-    /// Task 0126: the follow moves FORWARD only. Starting read aloud must not move
-    /// the reader, so a spoken position at or behind the floor never navigates.
-    /// Follows when there is no floor at all, the spoken position is in a later
-    /// spine (a chapter crossing), or it moved forward in the same spine by more
-    /// than `fractionThreshold`. This keeps the spoken text on screen without
-    /// re-navigating on every `willSpeakRange` word.
-    func shouldFollow(
-        from floor: Target?,
-        to current: Target,
-        fractionThreshold: Double
-    ) -> Bool {
-        guard let floor else { return true }
-        guard let from = spineIndex(floor.href), let to = spineIndex(current.href) else {
-            // A floor outside this book's text can't be ordered; follow as before.
-            return floor.href != current.href
-                || abs(current.fraction - floor.fraction) > fractionThreshold
+    /// Task 0126: whether `target` lies before `floor` in reading order (an
+    /// earlier spine, or earlier in the same spine). Equal is not behind. A floor
+    /// or target outside this book's text can't be ordered and is never behind.
+    func isBehind(_ target: Target, _ floor: Target) -> Bool {
+        guard let to = spineIndex(target.href), let from = spineIndex(floor.href) else { return false }
+        if to != from { return to < from }
+        return target.fraction < floor.fraction
+    }
+
+    /// The throttle: whether the spoken `target` has moved far enough past
+    /// `reference` (the last place followed to, or where reading started) to
+    /// drive the navigator. A later spine always does. In the same spine it must
+    /// advance by `fractionThreshold`, shrunk near the chapter end (to half the
+    /// distance left) so the tail of a chapter still turns its pages.
+    /// Moving backwards is never an advance; see `isBehind`.
+    func hasAdvanced(_ target: Target, past reference: Target, fractionThreshold: Double) -> Bool {
+        guard let to = spineIndex(target.href), let from = spineIndex(reference.href) else {
+            return target.href != reference.href
+                || abs(target.fraction - reference.fraction) > fractionThreshold
         }
         if to != from { return to > from }
-        return current.fraction - floor.fraction > fractionThreshold
+        let needed = min(fractionThreshold, (1 - reference.fraction) / 2)
+        return target.fraction - reference.fraction > needed
     }
 
     /// Reading-order index of a spine href with text, or nil.
     func spineIndex(_ href: String) -> Int? {
         entries.firstIndex { $0.href == href }
+    }
+}
+
+/// Task 0126: the follow-along state of one read-aloud session, keyed to
+/// `TTSService.readingStartRevision`. Pure so it is unit-tested.
+///
+/// - The floor is where speech started, in the mapper's text-fraction space
+///   (the same space as every spoken target), not the page's layout progression.
+///   Nothing behind the floor, or behind the last place followed to, is followed.
+/// - `resync()` (resume, return from background, host remount) forgets the last
+///   followed place so the next spoken offset catches the page up, but keeps the
+///   floor and the Back flag: Back is recorded once per session.
+struct ReadiumTTSFollowSession {
+    typealias Target = ReadiumTTSFollowMapper.Target
+
+    enum Action: Equatable {
+        case stay
+        /// Navigate to the target; `recordBack` on the session's first move.
+        case navigate(recordBack: Bool)
+    }
+
+    private(set) var revision: Int
+    /// UTF-16 offset reading started at.
+    let startOffset: Int
+    private(set) var start: Target?
+    private(set) var lastFollowed: Target?
+    private(set) var recordedBack = false
+
+    init(revision: Int, startOffset: Int) {
+        self.revision = revision
+        self.startOffset = startOffset
+    }
+
+    /// Forgets the last followed place; keeps the floor and the Back flag.
+    mutating func resync() {
+        lastFollowed = nil
+    }
+
+    /// What to do for a newly spoken `target`.
+    mutating func decide(
+        _ target: Target, mapper: ReadiumTTSFollowMapper, fractionThreshold: Double
+    ) -> Action {
+        if start == nil { start = mapper.locate(offset: startOffset) }
+        guard let reference = lastFollowed ?? start else { return .stay }
+        // `lastFollowed` is never behind `start`, so this also keeps the floor.
+        if mapper.isBehind(target, reference) { return .stay }
+        guard mapper.hasAdvanced(target, past: reference, fractionThreshold: fractionThreshold)
+        else { return .stay }
+        let recordBack = !recordedBack
+        recordedBack = true
+        lastFollowed = target
+        return .navigate(recordBack: recordBack)
     }
 }
