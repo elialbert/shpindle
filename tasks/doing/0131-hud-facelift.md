@@ -1,9 +1,9 @@
 ---
 id: 0131
 title: Reader HUD facelift — no text/toolbar overlap; teammate marker gets an exact-position tick
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0131-hud-facelift
 ---
 
 # 0131 — HUD facelift for the shared progress marker
