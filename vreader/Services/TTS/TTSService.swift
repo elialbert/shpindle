@@ -133,9 +133,120 @@ final class TTSService: NSObject {
         set {
             _rate = Self.clampRate(newValue)
             preferences.rate = _rate
+            observedRate = _rate
+            scheduleRateApply()
         }
     }
     private var _rate: Float = 0.5
+
+    // MARK: - Live speed change (task 0155)
+
+    /// How long the speed must stay put before read-aloud restarts at it, so a
+    /// slider drag restarts once, when it settles.
+    @ObservationIgnored private let rateApplyDelay: Duration
+    @ObservationIgnored private var rateApplyTask: Task<Void, Never>?
+    /// `AVSpeechUtterance.rate` of the utterance now speaking.
+    @ObservationIgnored private var activeUtteranceRate: Float?
+    /// Length (UTF-16) of the word last reported by the synthesizer; 0 when unknown.
+    @ObservationIgnored private var currentWordLengthUTF16 = 0
+
+    /// An utterance's rate is fixed once it is created, so a new speed needs a new
+    /// utterance. While speaking, waits for the value to settle (any source: drag,
+    /// VoiceOver, Settings, sync). While paused nothing restarts: `resume()` does it.
+    private func scheduleRateApply() {
+        rateApplyTask?.cancel()
+        rateApplyTask = nil
+        guard state == .speaking else { return }
+        rateApplyTask = Task { @MainActor [weak self, delay = rateApplyDelay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.rateApplyTask = nil
+            // A pause meanwhile defers the restart to resume().
+            if self.state == .speaking { self.restartAtSavedRateIfNeeded() }
+        }
+    }
+
+    /// True when the utterance in flight was made at a different speed than the saved one.
+    private var speedIsStale: Bool {
+        guard let spoken = activeUtteranceRate else { return false }
+        return spoken != Self.utteranceRate(forSpeed: rate)
+    }
+
+    /// Starts a new utterance at the saved speed from the next word (the current word
+    /// when there is no next one), same session. Leaves `state` as `startSpeaking` sets it.
+    /// Returns false when nothing was restarted.
+    @discardableResult
+    private func restartAtSavedRateIfNeeded(fromCurrentWordIfLast: Bool = false) -> Bool {
+        guard state != .idle, !chunkPendingOnResume, let text = currentText, speedIsStale else { return false }
+        let next = Self.nextWordStart(in: text, after: currentOffsetUTF16, wordLength: currentWordLengthUTF16)
+        guard let target = next ?? (fromCurrentWordIfLast ? currentOffsetUTF16 : nil) else { return false }
+        startSpeaking(text: text, fromOffset: target)
+        return true
+    }
+
+    /// The speed can also change behind this service's back (Settings has its own
+    /// service; sync writes the saved value): notice a different saved speed.
+    private func observeSavedRate(_ center: NotificationCenter) {
+        rateObserver = center.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Only an actual change of the saved speed counts, and each one
+                // restarts the debounce (a drag settles into one restart).
+                let saved = self.savedRateSnapshot()
+                guard saved != self.observedRate else { return }
+                self.observedRate = saved
+                self.scheduleRateApply()
+            }
+        }
+    }
+    @ObservationIgnored private var rateObserver: NSObjectProtocol?
+    /// The saved speed last seen, so unrelated defaults writes are ignored.
+    @ObservationIgnored private var observedRate: Float = 0.5
+    private func savedRateSnapshot() -> Float { preferences.rate.map(Self.clampRate) ?? _rate }
+
+    /// UTF-16 offset of the first word after the one starting at `offset`, or nil
+    /// when there is none. Punctuation and spaces are skipped; works for text
+    /// without spaces (CJK) through the system word segmenter. Searches in bounded
+    /// windows, so a long gap does not hide a later word.
+    static func nextWordStart(in text: String, after offset: Int, wordLength: Int = 0) -> Int? {
+        let ns = text as NSString
+        guard offset >= 0, offset < ns.length else { return nil }
+        let step = 600
+        let maxSteps = 200
+        var start = offset
+        // The word being spoken may run past a window: its tail in the next window
+        // is not a new word.
+        var continuingWord = false
+        for index in 0..<maxSteps {
+            guard start < ns.length else { return nil }
+            let window = ns.rangeOfComposedCharacterSequences(
+                for: NSRange(location: start, length: min(ns.length - start, step)))
+            let slice = ns.substring(with: window)
+            let tokenizer = NLTokenizer(unit: .word)
+            tokenizer.string = slice
+            var tokens: [(start: Int, end: Int)] = []
+            tokenizer.enumerateTokens(in: slice.startIndex..<slice.endIndex) { range, _ in
+                tokens.append((range.lowerBound.utf16Offset(in: slice), range.upperBound.utf16Offset(in: slice)))
+                return tokens.count < 6
+            }
+            // A word starting at the offset is the current one.
+            let startsInCurrentWord = (index == 0 && tokens.first?.start == 0) || (continuingWord && tokens.first?.start == 0)
+            let floor = index == 0 && tokens.first?.start == 0 ? wordLength : 0
+            let found = tokens.first(where: { token in
+                !(startsInCurrentWord && token.start == 0) && token.start >= floor
+            })
+            if let found {
+                let result = window.location + found.start
+                return result < ns.length ? result : nil
+            }
+            continuingWord = tokens.last.map { $0.end >= (slice as NSString).length } ?? false
+            start = window.location + window.length
+        }
+        return nil
+    }
 
     // MARK: - Voices (task 0115)
 
@@ -284,8 +395,10 @@ final class TTSService: NSObject {
         },
         audioSession: AudioSessionControlling = AVAudioSession.sharedInstance(),
         notificationCenter: NotificationCenter = .default,
+        rateApplyDelay: Duration = .milliseconds(350),
         synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
     ) {
+        self.rateApplyDelay = rateApplyDelay
         self.audioSession = audioSession
         self.sessionDeactivator = sessionDeactivator
         self.preferences = preferences
@@ -307,6 +420,8 @@ final class TTSService: NSObject {
         // `XCUITestMockSpeechSynthesizer` were special-cased, so a new adapter
         // would silently receive no callbacks.
         synthesizer.delegateTarget = self
+        observedRate = savedRateSnapshot()
+        observeSavedRate(.default)
         sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
             self?.handleSessionEvent(event)
         }
@@ -393,6 +508,8 @@ final class TTSService: NSObject {
             language: activeLanguage, in: installedVoices)
         let utterance = AVSpeechUtterance(string: chunk)
         utterance.rate = Self.utteranceRate(forSpeed: rate)
+        activeUtteranceRate = utterance.rate
+        currentWordLengthUTF16 = 0
         utterance.voiceIdentifier = resolution.voice?.id
         activeUtterance = utterance
         synthesizer.speak(utterance)
@@ -489,6 +606,8 @@ final class TTSService: NSObject {
             speakChunk(from: nextChunkStart)
             return
         }
+        // The speed changed while paused: speak on from the next word at the new one.
+        if restartAtSavedRateIfNeeded(fromCurrentWordIfLast: true) { return }
         synthesizer.continueSpeaking()
         state = .speaking
     }
@@ -496,6 +615,8 @@ final class TTSService: NSObject {
     /// Stops speech and returns to idle. No-op if already idle.
     func stop() {
         guard state != .idle else { return }
+        rateApplyTask?.cancel()
+        rateApplyTask = nil
         pausedByInterruption = false
         synthesizer.stopSpeaking()
         activeUtterance = nil
@@ -522,6 +643,7 @@ final class TTSService: NSObject {
     /// `fromOffset` is the base offset to add (= baseOffsetUTF16 in production).
     func simulateWillSpeakRange(location: Int, length: Int, fromOffset: Int) {
         currentOffsetUTF16 = fromOffset + location
+        currentWordLengthUTF16 = max(length, 0)
     }
 
     // MARK: - Cancel Handling
