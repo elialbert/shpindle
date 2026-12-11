@@ -470,6 +470,13 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         XCTAssertEqual(run.waits, [LineFitBridgeWait.preferencesFirst])
         XCTAssertFalse(run.usedBridge)
         XCTAssertEqual(reader.lineFitExtra, before, accuracy: 0.001)
+        // A page turn in the same chapter before the CSS lands: its location
+        // refit reads the bridge's old sample and must not end the watch.
+        let reports = reader.locators.count
+        await reader.turnForward(1)
+        try await reader.waitUntil("the turn to be reported") { reader.locators.count > reports }
+        await reader.lineFitSettled()
+        XCTAssertEqual(reader.lineFitExtra, before, accuracy: 0.001)
 
         try await reader.applyLateTypography()
         try await reader.waitUntil("the late typography to be refitted") { reader.lateTypographyRefits == 1 }

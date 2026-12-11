@@ -66,7 +66,10 @@ extension ReadiumReaderCoordinator {
         // chapter changed meanwhile (task 0149).
         guard let run = lineFitGate.admit(delayed: delay > 0) else { return }
         lineFitTask?.cancel()
-        lineFitLateWatch?.cancel()
+        // An immediate refit in the watched chapter can only read the bridge's
+        // latest sample, which may still be the old typography: the watch
+        // stays until the new CSS shows. Anything else measures afresh.
+        if delay > 0 || expectedLineFitHref != lineFitLateWatchHref { cancelLateTypographyWatch() }
         lineFitGeneration += 1
         let generation = lineFitGeneration
         let expectedHref = expectedLineFitHref
@@ -181,6 +184,7 @@ extension ReadiumReaderCoordinator {
     /// `lineFitTask`, so a restore does not wait for it.
     private func watchLateTypography(after extra: CGFloat, href: String?, in navigator: EPUBNavigatorViewController) {
         lineFitLateWatch?.cancel()
+        lineFitLateWatchHref = href
         lineFitLateWatch = Task { @MainActor [weak self, weak navigator] in
             guard let self, let navigator else { return }
             let sample = await self.nextBridgeSample(
@@ -191,11 +195,19 @@ extension ReadiumReaderCoordinator {
                 return abs(fit - extra) > 0.001
             }
             guard sample != nil, !Task.isCancelled, self.boundNavigator === navigator else { return }
+            self.lineFitLateWatch = nil
+            self.lineFitLateWatchHref = nil
             #if DEBUG
             self.lateTypographyRefitsForTests += 1
             #endif
             self.refitLines()
         }
+    }
+
+    private func cancelLateTypographyWatch() {
+        lineFitLateWatch?.cancel()
+        lineFitLateWatch = nil
+        lineFitLateWatchHref = nil
     }
 
     /// Task 0149: a delayed run measured the chapter shown when it started.
@@ -356,8 +368,7 @@ extension ReadiumReaderCoordinator {
     func resetLineFit() {
         lineFitTask?.cancel()
         lineFitTask = nil
-        lineFitLateWatch?.cancel()
-        lineFitLateWatch = nil
+        cancelLateTypographyWatch()
         lineFitGate.reset()
         lineFitGeneration += 1
         lineFitExtra = 0

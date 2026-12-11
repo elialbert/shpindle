@@ -89,6 +89,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitDelayPending: Bool { lineFitGate.delayedPending }
     /// Task 0149: waits for CSS that lands after an early settings pull.
     var lineFitLateWatch: Task<Void, Never>?
+    /// The chapter that watch is for.
+    var lineFitLateWatchHref: String?
     #if DEBUG
     /// Refits run because the chapter changed under a delayed one.
     var lineFitFollowUpsForTests = 0
