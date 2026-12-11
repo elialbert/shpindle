@@ -36,7 +36,45 @@ struct ShpindexPrefsHTTP: Sendable {
         guard let url = components.url else { throw ShpindexSyncError.invalidURL(path) }
         var headers = ["Authorization": "Bearer \(token)", "Accept": "application/json"]
         if body != nil { headers["Content-Type"] = "application/json" }
-        return try await transport.send(ShpindexHTTPRequest(method: method, url: url, headers: headers, body: body))
+        return try await Self.receiveCapped(ShpindexHTTPRequest(method: method, url: url, headers: headers, body: body),
+                                            over: transport)
+    }
+
+    /// Reads the response through the transport's streaming `receive` and refuses it
+    /// the moment it passes `maxResponseBytes` (declared or counted), so an oversized
+    /// body is never buffered whole (task 0137).
+    @MainActor static func receiveCapped(_ request: ShpindexHTTPRequest, over transport: any ShpindexHTTPTransport) async throws -> ShpindexHTTPResponse {
+        let collector = PrefsBodyCollector(limit: ShpindexPrefsSync.maxResponseBytes)
+        try await transport.receive(request) { event in try collector.take(event) }
+        guard let head = collector.head else { throw ShpindexSyncError.invalidHTTPResponse }
+        return ShpindexHTTPResponse(statusCode: head.statusCode, headers: head.headers, body: collector.body)
+    }
+}
+
+/// Accumulates a streamed response, throwing as soon as it exceeds `limit` bytes.
+@MainActor
+private final class PrefsBodyCollector {
+    let limit: Int
+    private(set) var head: ShpindexHTTPResponse?
+    private(set) var body = Data()
+
+    init(limit: Int) { self.limit = limit }
+
+    func take(_ event: ShpindexStreamEvent) throws {
+        switch event {
+        case .response(let response):
+            head = response
+            if let declared = response.header("Content-Length").flatMap({ Int($0) }), declared > limit {
+                throw ShpindexSyncError.decodingError("prefs response too large")
+            }
+            // The body arrives as `.bytes` events only (the default `receive` also
+            // repeats it inside the response, which must not be counted twice).
+        case .bytes(let chunk):
+            guard body.count + chunk.count <= limit else {
+                throw ShpindexSyncError.decodingError("prefs response too large")
+            }
+            body.append(chunk)
+        }
     }
 }
 
@@ -104,7 +142,47 @@ final class ShpindexPrefsSync {
         guard key != accountKey else { return }
         accountKey = key
         state = key.flatMap(loadState) ?? ShpindexPrefsState()
+        reconcileUnrecordedEdits()
         lastSeen = snapshot()
+    }
+
+    /// Task 0137: an edit reaches UserDefaults before the engine records it as
+    /// pending, so a crash in between loses it (the restart's snapshot already holds
+    /// the new value and sees no change). On load, a setting that differs from what
+    /// the stored state says it should be, with no pending entry and nothing staged
+    /// to apply, is an unsent edit: queue it again.
+    private func reconcileUnrecordedEdits() {
+        // Only the account that owns the local values can have unsent edits: a reset
+        // on sign-out leaves no owner and is not an edit (review #119 round 2).
+        guard isEnabled, let accountKey, state.initialLoadDone,
+              prefsDefaults.string(forKey: Self.localOwnerKey) == accountKey,
+              let seeded = state.seededKeys else { return }
+        var requeued = 0
+        // Keys not yet seeded are offered by `seedNewKeys`, after reading the server.
+        for descriptor in descriptors where seeded.contains(descriptor.key) && !state.staged.contains(descriptor.key) {
+            let id = ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key)
+            if state.entries[id]?.pending == true { continue }
+            let expected: ShpindexJSONValue
+            switch state.resolve(descriptor, deviceType: deviceType) {
+            case .value(let value): expected = value
+            case .defaultValue:
+                // A value this version cannot read is never overwritten (§23.3).
+                let unreadable = descriptor.lookupScopes(for: deviceType).contains {
+                    state.entries[ShpindexPrefEntryID(scope: $0, key: descriptor.key)]?.value != nil
+                }
+                if unreadable { continue }
+                expected = descriptor.defaultValue
+            case .unset:
+                expected = descriptor.defaultValue
+            }
+            let local = descriptor.read(prefsDefaults)
+            guard local != expected else { continue }
+            recordEdit(descriptor, value: local)
+            requeued += 1
+        }
+        guard requeued > 0 else { return }
+        saveState()
+        Self.logger.notice("Prefs: \(requeued, privacy: .public) unrecorded local edit(s) re-queued")
     }
 
     /// A real sign-in (§23.8 rule 8): read the server's preferences again. Local
@@ -168,24 +246,28 @@ final class ShpindexPrefsSync {
         var recorded = 0
         for descriptor in descriptors {
             guard let value = current[descriptor.key], value != previous[descriptor.key] else { continue }
-            // Back to the built-in default is a reset (§23.8 rule 9): a tombstone,
-            // so other devices fall back to their own lookup chain.
-            let isReset = value == descriptor.defaultValue
-            state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
-                              value: isReset ? nil : value)
-            // A reset falls back like it does on other devices (own device type,
-            // then global): if that gives another value, apply it at the next
-            // permitted boundary (review #119 round 2).
-            if isReset, case .value(let fallback) = state.resolve(descriptor, deviceType: deviceType), fallback != value {
-                state.staged.insert(descriptor.key)
-            }
-            noteLocalOwner()
+            recordEdit(descriptor, value: value)
             recorded += 1
         }
         guard recorded > 0 else { return }
         saveState()
         Self.logger.notice("Prefs: \(recorded, privacy: .public) local change(s) pending")
         onLocalChange?()
+    }
+
+    private func recordEdit(_ descriptor: ShpindexPrefDescriptor, value: ShpindexJSONValue) {
+        // Back to the built-in default is a reset (§23.8 rule 9): a tombstone,
+        // so other devices fall back to their own lookup chain.
+        let isReset = value == descriptor.defaultValue
+        state.recordLocal(ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key),
+                          value: isReset ? nil : value)
+        // A reset falls back like it does on other devices (own device type,
+        // then global): if that gives another value, apply it at the next
+        // permitted boundary (review #119 round 2).
+        if isReset, case .value(let fallback) = state.resolve(descriptor, deviceType: deviceType), fallback != value {
+            state.staged.insert(descriptor.key)
+        }
+        noteLocalOwner()
     }
 
     private func snapshot() -> [String: ShpindexJSONValue] {
