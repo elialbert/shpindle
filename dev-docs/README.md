@@ -9,7 +9,6 @@ Working notes during a feature's active development cycle.
 | `dev-docs/plans/`        | Implementation plans (one file per feature or refactor).              |
 | `dev-docs/designs/`      | Design notes and the design-fidelity reference.                       |
 | `dev-docs/verification/` | Evidence files for acceptance runs (format: `verification/SCHEMA.md`). |
-| `dev-docs/test-debt/`    | Notes on known test failures.                                         |
 
 Many files here are historical: they describe features since removed
 (WebDAV backup, TXT/Markdown reading, in-app Kindle conversion, AI, the
