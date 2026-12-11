@@ -265,6 +265,9 @@ extension ReadiumEPUBHost {
             deviceId: ReaderContainerView.deviceId
         )
         viewModel = vm
+        // Task 0145: only a host with a view model can flush on background, so only
+        // then does the app-level flush stand down.
+        shpindexSync?.registerBackgroundFlusher(flusherId)
         // WI-8: build the highlight coordinator over the host-owned adapter so
         // restore-on-open + the `.readerHighlightRemoved` observer route through
         // the shared highlight lifecycle (mirrors the legacy EPUB container). The
@@ -356,7 +359,7 @@ extension ReadiumEPUBHost {
                 // Task 92 (booksync §16.5): push the just-saved position before
                 // iOS suspends the app, instead of waiting out the debounce.
                 if newPhase == .background {
-                    await sync?.flushPendingPush(reason: "app background", force: true)?.value
+                    await sync?.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: true)?.value
                 }
                 #if DEBUG
                 // Task 0127: the render tests kill the app only after this.
@@ -372,6 +375,7 @@ extension ReadiumEPUBHost {
     }
 
     func onHostDisappear() {
+        shpindexSync?.unregisterBackgroundFlusher(flusherId)
         snapshotModel.dismiss()
         snapshotModel.detach()
         ReaderOpenTrace.end(completed: false)

@@ -298,7 +298,7 @@ struct VReaderApp: App {
     /// Task 92 (booksync §16.5): a position or ink push still waiting on its
     /// debounce goes out now, under a background task, before iOS suspends us.
     private func flushShpindexPushInBackground() {
-        guard let task = shpindexSync?.flushPendingPush(reason: "app background", force: false) else { return }
+        guard let task = shpindexSync?.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: false) else { return }
         let backgroundTask = BackgroundTaskGuard(name: "Shpindex push flush")
         Task {
             await task.value
