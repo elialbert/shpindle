@@ -22,3 +22,11 @@ Eli, 2026-12-10: "read aloud is still not quite right. can you underline where i
 
 ## Phone check
 In a mid-book page, Read aloud: the underline starts on the first word at the top of the page and follows the speech across a page turn. Stop: the page stays where the reading reached.
+
+## Update — Eli, 2026-12-10, later (this is the main bug)
+"i think it actually maybe is starting where its supposed to, for reading, but the page is changing to some other spot, weirdly, and then changing back to where it was when i hit stop. maybe reflowing?"
+
+So the **audio starts correctly**, but **follow-along navigation moves the page to the wrong spot** as soon as reading starts. Stop then returns to the origin (the 0126 Back-to-start behaviour). Item 2 above becomes "verify only"; the primary fix is:
+- **Don't navigate while the spoken range is visible.** At start, the page is already correct, so follow-along must not call `go(to:)` at all. Only turn forward when the spoken range moves past the last visible position, and prefer a plain `goForward()` page turn over a quote locator.
+- Find the cause of the wrong jump: a quote-locator match landing on another occurrence (see 0132 item 2), a progression fallback, or a reflow or relayout triggered by applying a decoration or by the TTS audio session or the Now Playing UI changing the safe area or viewport. Add a DEBUG `tts` log line for each follow navigation (the reason, the from and to locators).
+- A test must fail on the current code: start read aloud on a mid-chapter page, and the reader location is unchanged before the first page-end crossing.
