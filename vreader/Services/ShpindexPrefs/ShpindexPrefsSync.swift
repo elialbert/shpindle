@@ -165,8 +165,25 @@ final class ShpindexPrefsSync {
               let seeded = state.seededKeys else { return }
         var requeued = 0
         // Keys not yet seeded are offered by `seedNewKeys`, after reading the server.
-        for descriptor in descriptors where seeded.contains(descriptor.key) && !state.staged.contains(descriptor.key) {
+        for descriptor in descriptors where seeded.contains(descriptor.key) {
             let id = ShpindexPrefEntryID(scope: descriptor.scope(for: deviceType), key: descriptor.key)
+            if state.staged.contains(descriptor.key) {
+                // A remote value waits to be applied. A local value that is neither what
+                // we last saw nor what is staged was edited while it waited: the edit is
+                // newer than the staged value, so it supersedes it (`recordLocal` unstages).
+                guard let seen = state.localBaseline?[descriptor.key] else { continue }
+                let local = descriptor.read(prefsDefaults)
+                var staged: ShpindexJSONValue?
+                switch state.resolve(descriptor, deviceType: deviceType) {
+                case .value(let value): staged = value
+                case .defaultValue: staged = descriptor.defaultValue
+                case .unset: break
+                }
+                guard local != seen, local != staged else { continue }
+                recordEdit(descriptor, value: local)
+                requeued += 1
+                continue
+            }
             if state.entries[id]?.pending == true { continue }
             let expected: ShpindexJSONValue
             switch state.resolve(descriptor, deviceType: deviceType) {
@@ -576,6 +593,7 @@ final class ShpindexPrefsSync {
     private func saveState(durably: Bool = false) -> Bool {
         guard let accountKey else { return true }
         state.saveGeneration = (state.saveGeneration ?? 0) + 1
+        state.localBaseline = lastSeen
         notYetDurable = true
         guard let data = try? JSONEncoder().encode(state) else { return false }
         stateDefaults.set(data, forKey: Self.stateKeyPrefix + accountKey)

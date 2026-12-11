@@ -88,6 +88,11 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// instead of 0, which the server would answer with 409 against the tombstone.
     /// Bounded by the catalog size; nil on state saved before this existed.
     var prunedRevs: [ShpindexPrefEntryID: Int64]?
+    /// What the engine last saw in UserDefaults for each catalog key, saved with the
+    /// state. A staged remote value waits to be applied, so the stored state alone
+    /// cannot tell an untouched local value from an unrecorded edit made while it
+    /// waited; comparing with this can (task 0147). nil on older state.
+    var localBaseline: [String: ShpindexJSONValue]?
 
     // MARK: - Local edits (§23.8 rule 3)
 
