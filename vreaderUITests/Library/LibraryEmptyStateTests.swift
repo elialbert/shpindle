@@ -31,7 +31,7 @@ final class LibraryEmptyStateTests: XCTestCase {
 
         // Title text
         let title = app.staticTexts["Your Library is Empty"]
-        XCTAssertTrue(title.exists, "Empty state title should be visible")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Empty state title should be visible")
 
         // Description text
         let description = app.staticTexts["Import books to start reading. Supports EPUB, PDF, and Kindle formats."]
