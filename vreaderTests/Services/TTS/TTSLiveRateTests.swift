@@ -270,4 +270,46 @@ struct TTSLiveRateTests {
         #expect(prefs.rate == 1.3)
         #expect(service.rate == 1.3)
     }
+
+    private func readerAndSettings(delay: Duration) -> (TTSService, TTSService, MockSpeechSynthesizer) {
+        let prefs = TTSPreferences.ephemeral()
+        let mock = MockSpeechSynthesizer()
+        let reader = TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() },
+                                rateApplyDelay: delay, synthesizerFactory: { mock })
+        let settings = TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() },
+                                  synthesizerFactory: { MockSpeechSynthesizer() })
+        reader.startSpeaking(text: text, fromOffset: 0)
+        reader.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
+        return (reader, settings, mock)
+    }
+
+    @Test func settingsDrag_restartsOnceAfterTheLastChange() async {
+        let (_, settings, mock) = readerAndSettings(delay: .milliseconds(300))
+        settings.rate = 1.0
+        try? await Task.sleep(for: .milliseconds(200))
+        settings.rate = TTSService.maxRate
+        let lastChange = ContinuousClock.now
+        await pollUntil { mock.spokenUtterances.count >= 2 }
+        let waited = ContinuousClock.now - lastChange
+        #expect(waited >= .milliseconds(250))   // the first change's debounce was reset
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(mock.spokenUtterances.count == 2)
+        #expect(mock.spokenUtterances[1].rate == 1.0)
+    }
+
+    @Test func unrelatedDefaultsWrite_doesNotDelayTheRestart() async {
+        let (_, settings, mock) = readerAndSettings(delay: .milliseconds(300))
+        settings.rate = TTSService.maxRate
+        let changed = ContinuousClock.now
+        try? await Task.sleep(for: .milliseconds(200))
+        UserDefaults.standard.set(UUID().uuidString, forKey: "tts-0155-unrelated")
+        await pollUntil { mock.spokenUtterances.count >= 2 }
+        #expect(ContinuousClock.now - changed < .milliseconds(450))
+        #expect(mock.spokenUtterances.count == 2)
+    }
+
+    @Test func nextWordStart_longCurrentWord_isNotSplitAtTheWindow() {
+        let t = String(repeating: "x", count: 650) + " next"
+        #expect(TTSService.nextWordStart(in: t, after: 0) == 651)
+    }
 }

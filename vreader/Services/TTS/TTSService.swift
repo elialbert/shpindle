@@ -133,6 +133,7 @@ final class TTSService: NSObject {
         set {
             _rate = Self.clampRate(newValue)
             preferences.rate = _rate
+            observedRate = _rate
             scheduleRateApply()
         }
     }
@@ -191,12 +192,20 @@ final class TTSService: NSObject {
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.state == .speaking, self.speedIsStale, self.rateApplyTask == nil else { return }
+                guard let self else { return }
+                // Only an actual change of the saved speed counts, and each one
+                // restarts the debounce (a drag settles into one restart).
+                let saved = self.savedRateSnapshot()
+                guard saved != self.observedRate else { return }
+                self.observedRate = saved
                 self.scheduleRateApply()
             }
         }
     }
     @ObservationIgnored private var rateObserver: NSObjectProtocol?
+    /// The saved speed last seen, so unrelated defaults writes are ignored.
+    @ObservationIgnored private var observedRate: Float = 0.5
+    private func savedRateSnapshot() -> Float { preferences.rate.map(Self.clampRate) ?? _rate }
 
     /// UTF-16 offset of the first word after the one starting at `offset`, or nil
     /// when there is none. Punctuation and spaces are skipped; works for text
@@ -208,6 +217,9 @@ final class TTSService: NSObject {
         let step = 600
         let maxSteps = 200
         var start = offset
+        // The word being spoken may run past a window: its tail in the next window
+        // is not a new word.
+        var continuingWord = false
         for index in 0..<maxSteps {
             guard start < ns.length else { return nil }
             let window = ns.rangeOfComposedCharacterSequences(
@@ -215,23 +227,22 @@ final class TTSService: NSObject {
             let slice = ns.substring(with: window)
             let tokenizer = NLTokenizer(unit: .word)
             tokenizer.string = slice
-            var words: [Int] = []
+            var tokens: [(start: Int, end: Int)] = []
             tokenizer.enumerateTokens(in: slice.startIndex..<slice.endIndex) { range, _ in
-                words.append(range.lowerBound.utf16Offset(in: slice))
-                return words.count < 6
+                tokens.append((range.lowerBound.utf16Offset(in: slice), range.upperBound.utf16Offset(in: slice)))
+                return tokens.count < 6
             }
-            let found: Int?
-            if index == 0 {
-                // A word starting at the offset is the current one.
-                let floor = words.first == 0 ? wordLength : 0
-                found = words.first(where: { $0 > 0 && $0 >= floor })
-            } else {
-                found = words.first
-            }
+            // A word starting at the offset is the current one.
+            let startsInCurrentWord = (index == 0 && tokens.first?.start == 0) || (continuingWord && tokens.first?.start == 0)
+            let floor = index == 0 && tokens.first?.start == 0 ? wordLength : 0
+            let found = tokens.first(where: { token in
+                !(startsInCurrentWord && token.start == 0) && token.start >= floor
+            })
             if let found {
-                let result = window.location + found
+                let result = window.location + found.start
                 return result < ns.length ? result : nil
             }
+            continuingWord = tokens.last.map { $0.end >= (slice as NSString).length } ?? false
             start = window.location + window.length
         }
         return nil
@@ -409,6 +420,7 @@ final class TTSService: NSObject {
         // `XCUITestMockSpeechSynthesizer` were special-cased, so a new adapter
         // would silently receive no callbacks.
         synthesizer.delegateTarget = self
+        observedRate = savedRateSnapshot()
         observeSavedRate(.default)
         sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
             self?.handleSessionEvent(event)
