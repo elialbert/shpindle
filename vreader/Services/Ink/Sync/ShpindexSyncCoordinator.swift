@@ -466,9 +466,16 @@ final class ShpindexSyncCoordinator {
     }
 
     /// The library queued the restore downloads: restore is done for this device.
-    func restoreDidQueue() {
-        defaults.removeObject(forKey: Self.restorePendingIdsKey)
-        defaults.set(true, forKey: Self.restoreEvaluatedKey)
+    /// `retrying`: ids whose book lookup failed. They stay pending (persisted, and
+    /// re-offered after the next sync) and restore is not yet done; only the ids that
+    /// were handled are cleared.
+    func restoreDidQueue(retrying: [String] = []) {
+        if retrying.isEmpty {
+            defaults.removeObject(forKey: Self.restorePendingIdsKey)
+            defaults.set(true, forKey: Self.restoreEvaluatedKey)
+        } else {
+            defaults.set(retrying, forKey: Self.restorePendingIdsKey)
+        }
     }
 
     /// After a successful sync, picks recent unfinished books to download when the

@@ -68,22 +68,190 @@ struct ShpindexPositionHardeningTests {
     @Test("A position batch is cut to the byte cap and the body never exceeds it")
     func positionBatchIsBounded() throws {
         let ops = (0..<10).map { op($0, padding: 1_000) }
-        let encoder = JSONEncoder()
         let cap = 3_500
-        let (selected, body) = try ShpindexInkSyncClient.selectPositionBatch(
-            from: ops, epoch: "ep", maxBytes: cap, encoder: encoder
+        let batch = try ShpindexInkSyncClient.selectPositionBatch(
+            from: ops, epoch: "ep", maxBytes: cap, encoder: JSONEncoder()
         )
-        #expect(selected.count >= 1 && selected.count < ops.count)
-        #expect(body.count <= cap)
-        #expect(selected.map(\.opId) == ops.prefix(selected.count).map(\.opId))
+        #expect(batch.selected.count >= 1 && batch.selected.count < ops.count)
+        #expect(batch.body.count <= cap)
+        #expect(batch.oversized.isEmpty)
+        #expect(batch.selected.map(\.opId) == ops.prefix(batch.selected.count).map(\.opId))
     }
 
-    @Test("A single oversize op still goes out alone rather than wedging the queue")
-    func oversizeOpGoesAlone() throws {
-        let (selected, _) = try ShpindexInkSyncClient.selectPositionBatch(
-            from: [op(1, padding: 5_000), op(2, padding: 10)], epoch: nil, maxBytes: 100, encoder: JSONEncoder()
+    @Test("An op that cannot fit the cap even alone is set aside, never selected for sending")
+    func oversizeOpIsNotSent() throws {
+        let big = op(1, padding: 5_000)
+        let small = op(2, padding: 10)
+        let probe = try ShpindexInkSyncClient.selectPositionBatch(
+            from: [small], epoch: nil, maxBytes: 1_000_000, encoder: JSONEncoder()
         )
-        #expect(selected.count == 1)
+        let cap = probe.body.count + 20
+        let batch = try ShpindexInkSyncClient.selectPositionBatch(
+            from: [big, small], epoch: nil, maxBytes: cap, encoder: JSONEncoder()
+        )
+        #expect(batch.oversized.map(\.opId) == [big.opId])
+        #expect(batch.selected.map(\.opId) == [small.opId])
+        #expect(batch.body.count <= cap)
+        #expect(!batch.envelopeTooLarge)
+    }
+
+    @Test("An envelope that exceeds the cap on its own selects nothing")
+    func oversizeEnvelopeSelectsNothing() throws {
+        let batch = try ShpindexInkSyncClient.selectPositionBatch(
+            from: [op(1, padding: 10)], epoch: String(repeating: "e", count: 500), maxBytes: 100, encoder: JSONEncoder()
+        )
+        #expect(batch.envelopeTooLarge)
+        #expect(batch.selected.isEmpty)
+    }
+
+    // MARK: Restore partial failure
+
+    @Test("Partial restore lookup failure keeps only the failed ids and re-offers them next sync")
+    @MainActor
+    func restorePartialFailureRetries() async {
+        var offered = ["a", "b"]
+        let (coordinator, defaults) = await signedIn(candidates: { offered })
+        #expect(coordinator.pendingRestoreBookIds == ["a", "b"])
+        offered = ["zzz-not-used"]
+        coordinator.restoreDidQueue(retrying: ["b"])
+        #expect(defaults.stringArray(forKey: ShpindexSyncCoordinator.restorePendingIdsKey) == ["b"])
+        #expect(!defaults.bool(forKey: ShpindexSyncCoordinator.restoreEvaluatedKey))
+
+        #expect(coordinator.takeRestoreBookIds() == ["a", "b"])
+        await coordinator.requestSync()?.value
+        #expect(coordinator.pendingRestoreBookIds == ["b"])
+
+        coordinator.restoreDidQueue()
+        #expect(defaults.stringArray(forKey: ShpindexSyncCoordinator.restorePendingIdsKey) == nil)
+        #expect(defaults.bool(forKey: ShpindexSyncCoordinator.restoreEvaluatedKey))
+    }
+
+    // MARK: Flusher registration
+
+    @Test("With no reader registered (not yet able to flush) the app-level background flush still runs")
+    @MainActor
+    func unregisteredReaderDoesNotSuppressAppFlush() async {
+        var syncs = 0
+        let (coordinator, _) = await signedIn(syncs: { syncs += 1 })
+        let before = syncs
+        _ = coordinator.localPositionDidChange()
+        await coordinator.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: false)?.value
+        #expect(syncs == before + 1)
+    }
+
+    // MARK: Client push rounds
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ids: [String: Int] = [:]
+        private var requests = 0
+        func record(_ opIds: [String]) {
+            lock.lock(); defer { lock.unlock() }
+            requests += 1
+            for id in opIds { ids[id, default: 0] += 1 }
+        }
+        var requestCount: Int { lock.lock(); defer { lock.unlock() }; return requests }
+        var maxSendsPerOp: Int { lock.lock(); defer { lock.unlock() }; return ids.values.max() ?? 0 }
+    }
+
+    private actor PushTransport: ShpindexHTTPTransport {
+        let counter: Counter
+        let retryIndexes: Set<Int>
+        init(counter: Counter, retryIndexes: Set<Int>) { self.counter = counter; self.retryIndexes = retryIndexes }
+        func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
+            switch request.url.path {
+            case "/v1/sync/changes":
+                let body = #"{"changes":[],"cursor":"i:ep1:t:5","epoch":"ep1","tenant_id":"t","has_more":false,"head_rev":5}"#
+                return ShpindexHTTPResponse(statusCode: 200, body: Data(body.utf8))
+            case "/v1/sync/push":
+                let ops = (try? JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: Any])?["ops"]
+                    as? [[String: Any]] ?? []
+                counter.record(ops.compactMap { $0["op_id"] as? String })
+                let results = ops.enumerated().map { index, op -> [String: Any] in
+                    var r: [String: Any] = ["op_id": op["op_id"] ?? "", "rev": 42,
+                                            "status": retryIndexes.contains(index) ? "retry" : "applied"]
+                    if let bookId = op["book_id"] { r["book_id"] = bookId; r["id"] = bookId }
+                    return r
+                }
+                let body = try JSONSerialization.data(withJSONObject: ["results": results, "head_rev": 42])
+                return ShpindexHTTPResponse(statusCode: 200, body: body)
+            default:
+                throw ShpindexSyncError.httpError(statusCode: 404, message: "unrouted")
+            }
+        }
+    }
+
+    private func linkedBooks(_ count: Int) async throws -> PersistenceActor {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
+        for n in 0..<count {
+            let sha = String(format: "%064x", n + 1)
+            let fp = DocumentFingerprint(contentSHA256: sha, fileByteCount: 2048, format: .epub)
+            _ = try await PersistenceTestHelper.insertBook(persistence: persistence, sha: sha, byteCount: 2048)
+            let json = """
+            {"id":"\(UUID().uuidString.lowercased())","rev":3,"title":"B\(n)","authors":[],
+             "file":{"sha256":"\(sha)","size":2048,"fingerprint":"\(fp.canonicalKey)"}}
+            """
+            let book = try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8))
+            try await persistence.linkShpindexLibraryBook(book, fingerprint: fp, accountKey: "acct")
+            let legacy = vreader.Locator(
+                bookFingerprint: fp, href: "ch5.xhtml", progression: 0.55, totalProgression: 0.37, cfi: nil,
+                page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil
+            )
+            let envelope = VReaderLocator(
+                fingerprintKey: fp.canonicalKey, originalFormat: .epub, engine: .readium,
+                readiumLocatorJSON: #"{"href":"/ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.55,"position":9}}"#,
+                legacyLocator: legacy
+            )
+            try await persistence.saveVReaderLocator(
+                bookFingerprintKey: fp.canonicalKey, vreaderLocator: envelope, legacyLocator: legacy, deviceId: "d"
+            )
+        }
+        return persistence
+    }
+
+    private func client(_ persistence: PersistenceActor, retry: Set<Int>, maxBytes: Int? = nil)
+        -> (ShpindexInkSyncClient, Counter) {
+        let counter = Counter()
+        let transport = PushTransport(counter: counter, retryIndexes: retry)
+        let c = ShpindexInkSyncClient(
+            baseURL: URL(string: "https://sync.example.test")!, bearerToken: "tok", transport: transport,
+            store: persistence, maxPushRequestBytes: maxBytes ?? ShpindexInkSyncClient.defaultMaxPushRequestBytes
+        )
+        return (c, counter)
+    }
+
+    @Test("All-retry batch: each op is sent once per pass and the pass terminates")
+    func allRetryTerminates() async throws {
+        let persistence = try await linkedBooks(3)
+        let (c, counter) = client(persistence, retry: [0, 1, 2])
+        _ = try await c.pushPositions()
+        #expect(counter.requestCount >= 1)
+        #expect(counter.requestCount <= ShpindexInkSyncClient.maxPositionPushRounds)
+        #expect(counter.maxSendsPerOp == 1)
+    }
+
+    @Test("Mixed batch: retry ops are not re-sent while applied ops are settled")
+    func mixedBatchDoesNotResendRetry() async throws {
+        let persistence = try await linkedBooks(3)
+        let (c, counter) = client(persistence, retry: [1])
+        _ = try await c.pushPositions()
+        #expect(counter.maxSendsPerOp == 1)
+        #expect(counter.requestCount <= ShpindexInkSyncClient.maxPositionPushRounds)
+        // Applied ops are gone; a second pass only carries the retry op.
+        let (c2, counter2) = client(persistence, retry: [])
+        _ = try await c2.pushPositions()
+        #expect(counter2.requestCount == 1)
+    }
+
+    @Test("A tight byte cap forces several requests, each op sent once")
+    func byteCapForcesMultipleRequests() async throws {
+        let persistence = try await linkedBooks(4)
+        let (c, counter) = client(persistence, retry: [], maxBytes: 600)
+        _ = try await c.pushPositions()
+        #expect(counter.requestCount > 1)
+        #expect(counter.maxSendsPerOp == 1)
     }
 
     @Test("Error log summaries carry status or case only, never server text")
