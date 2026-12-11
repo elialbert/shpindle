@@ -284,7 +284,8 @@ struct TTSLiveRateTests {
     }
 
     @Test func settingsDrag_restartsOnceAfterTheLastChange() async {
-        let (_, settings, mock) = readerAndSettings(delay: .milliseconds(300))
+        let (reader, settings, mock) = readerAndSettings(delay: .milliseconds(300))
+        defer { withExtendedLifetime(reader) {} }
         settings.rate = 1.0
         try? await Task.sleep(for: .milliseconds(200))
         settings.rate = TTSService.maxRate
@@ -298,7 +299,8 @@ struct TTSLiveRateTests {
     }
 
     @Test func unrelatedDefaultsWrite_doesNotDelayTheRestart() async {
-        let (_, settings, mock) = readerAndSettings(delay: .milliseconds(300))
+        let (reader, settings, mock) = readerAndSettings(delay: .milliseconds(300))
+        defer { withExtendedLifetime(reader) {} }
         settings.rate = TTSService.maxRate
         let changed = ContinuousClock.now
         try? await Task.sleep(for: .milliseconds(200))
