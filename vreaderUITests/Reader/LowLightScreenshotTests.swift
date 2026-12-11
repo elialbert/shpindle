@@ -87,7 +87,7 @@ final class LowLightScreenshotTests: XCTestCase {
 
     func testLibraryGridAndList() throws {
         for level in Self.levels {
-            let app = launch(["--seed-books", "--seed-in-progress", "--force-dark"], level: level.value)
+            let app = launch(["--seed-books", "--seed-in-progress", "--force-dark", "--reset-preferences"], level: level.value)
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'"))
                 .firstMatch.waitForExistence(timeout: 30))
             settle(app)

@@ -262,6 +262,8 @@ struct ReadiumEPUBHost: View {
                     theme: settingsStore.theme, progress: readingProgress, hasLocation: hasReadingLocation,
                     showPercent: settingsStore.showMarginPercent,
                     showClock: settingsStore.showMarginClock)
+                // Task 0152: the margin readout dims with the page.
+                .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                 .transition(ReaderChromeTiming.transition)
             }
         }
