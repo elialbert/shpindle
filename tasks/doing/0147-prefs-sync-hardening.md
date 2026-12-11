@@ -1,9 +1,9 @@
 ---
 id: 0147
 title: Prefs sync hardening (tombstone rev, streamed size cap)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0147-prefs-sync-hardening
 ---
 
 ## Goal
