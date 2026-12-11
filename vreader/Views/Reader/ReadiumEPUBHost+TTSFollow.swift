@@ -88,14 +88,15 @@ extension ReadiumEPUBHost {
         let follow = ttsFollow
         follow.begin(revision: tts.readingStartRevision)
         follow.pending = offset
-        guard !follow.running else { return }
-        follow.running = true
-        Task { @MainActor in
-            while let next = follow.pending {
+        guard follow.task == nil else { return }
+        let token = UUID()
+        follow.taskToken = token
+        follow.task = Task { @MainActor in
+            while let next = follow.pending, !Task.isCancelled {
                 follow.pending = nil
                 await followSpoken(next, tts: tts, mapper: mapper, spineHrefs: spineHrefs)
             }
-            follow.running = false
+            if follow.taskToken == token { follow.task = nil }
         }
     }
 
@@ -107,18 +108,34 @@ extension ReadiumEPUBHost {
     ) async {
         guard tts.state == .speaking, let page = navCommander.readAloud,
               let target = mapper.locate(offset: offset) else { return }
+        let follow = ttsFollow
         let shown = page.shown() ?? lastKnownReadiumLocator
         let shownHref = shown.flatMap { spineHref(forReadium: $0) }
         let sameChapter = shownHref == target.href
         let span = sameChapter
             ? mapper.sectionRange(forHref: target.href).flatMap { tts.followSpan(at: offset, within: $0) }
             : nil
-        let placement = await page.place(span)
-        // Stopped, or a new start, while the page was asked.
-        guard tts.state == .speaking, ttsFollow.revision == tts.readingStartRevision else { return }
-        if let span, let shown, let sentence = placement?.sentence, ttsFollow.underlined != span.sentenceStart {
-            page.underline(sentence, shown)
-            ttsFollow.underlined = span.sentenceStart
+        // Review r1: everything below acts on this page and this session. A
+        // reply or a queued move for another (stopped, restarted, or the user
+        // turned the page meanwhile) is dropped.
+        let generation = follow.generation
+        let page0 = ReadAloudFollowState.pageKey(shown)
+        let isCurrent: @MainActor () -> Bool = {
+            tts.state == .speaking && follow.generation == generation
+                && follow.revision == tts.readingStartRevision
+                && ReadAloudFollowState.pageKey(page.shown()) == page0
+        }
+        let placement = await page.place(span, tts.readAloudBarTop)
+        guard isCurrent() else { return }
+        if let span, let shown, let sentence = placement?.sentence {
+            if follow.underlined != span.sentenceStart {
+                page.underline(sentence, shown)
+                follow.underlined = span.sentenceStart
+            }
+        } else if follow.underlined != nil {
+            // Another chapter, or the sentence could not be placed: no stale underline.
+            page.underline(nil, nil)
+            follow.underlined = nil
         }
         let step = ReadAloudFollowStep.decide(
             spoken: mapper.spineIndex(target.href), shown: shownHref.flatMap { mapper.spineIndex($0) },
@@ -134,13 +151,13 @@ extension ReadiumEPUBHost {
         case .stay:
             return
         case .turnForward:
-            moved = await page.turnForward()
+            moved = await page.turnForward(isCurrent)
         case .jump:
             if sameChapter, let word = placement?.word, let shown {
-                moved = await page.jump(ReadiumReaderCoordinator.readAloudLocator(word, in: shown), nil)
+                moved = await page.jump(ReadiumReaderCoordinator.readAloudLocator(word, in: shown), nil, isCurrent)
             } else {
                 let (spoken, fallback) = spokenLocators(offset, target: target, tts: tts, mapper: mapper, spineHrefs: spineHrefs)
-                moved = await page.jump(spoken, fallback)
+                moved = await page.jump(spoken, fallback, isCurrent)
             }
         }
         #if DEBUG
@@ -277,7 +294,10 @@ extension ReadiumEPUBHost {
             // Task 0126: a new start (Read aloud, or Read on a selection, possibly
             // while already speaking) follows on from the page now on screen.
             .onChange(of: ttsService?.readingStartRevision) { _, _ in
-                if let tts = ttsService { ttsFollow.begin(revision: tts.readingStartRevision) }
+                if let tts = ttsService, ttsFollow.begin(revision: tts.readingStartRevision) {
+                    // A new start: the last session's underline goes.
+                    navCommander.readAloud?.underline(nil, nil)
+                }
                 #if DEBUG
                 if let tts = ttsService {
                     ReaderRenderRecorder.readAloud(
@@ -319,23 +339,41 @@ final class ReadAloudFollowState {
     var recordedBack = false
     /// The newest spoken offset not handled yet.
     var pending: Int?
-    var running = false
+    /// The loop handling `pending`, while it runs.
+    var task: Task<Void, Never>?
+    var taskToken: UUID?
     /// Start offset of the sentence underlined now.
     var underlined: Int?
+    /// Bumped on every start and stop: a step begun under another generation
+    /// is stale and does nothing more.
+    private(set) var generation = 0
 
     /// A new reading session starts following from the page on screen.
-    func begin(revision: Int) {
-        guard revision != self.revision else { return }
+    /// True when it is new.
+    @discardableResult
+    func begin(revision: Int) -> Bool {
+        guard revision != self.revision else { return false }
+        generation += 1
         self.revision = revision
         recordedBack = false
         underlined = nil
+        return true
     }
 
+    /// Stop: drops any queued step and any move it was waiting to make.
     func end() {
+        generation += 1
+        task?.cancel()
+        task = nil
         revision = nil
         pending = nil
         recordedBack = false
         underlined = nil
+    }
+
+    /// The page a step was decided on: chapter and position.
+    static func pageKey(_ locator: ReadiumShared.Locator?) -> String? {
+        locator.map { "\($0.href.string)#\($0.locations.progression ?? -1)" }
     }
 }
 #endif

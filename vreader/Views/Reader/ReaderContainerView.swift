@@ -176,6 +176,12 @@ struct ReaderContainerView: View {
                         ttsService: ttsService,
                         settingsStore: settingsStore
                     )
+                    // Task 0133: the follow-along turns the page before the
+                    // spoken line goes under the bar.
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                        ttsService.readAloudBarTop = $0
+                    }
+                    .onDisappear { ttsService.readAloudBarTop = nil }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(2)

@@ -407,6 +407,11 @@ final class TTSService: NSObject {
         return TTSStartOffset.spokenQuote(in: currentText, at: offset, within: section)
     }
 
+    /// Task 0133 review r1: top of the read-aloud bar in window points while it
+    /// is up (set by the reader). The bar is drawn over the page, so words
+    /// under it are not visible: the follow-along turns the page before them.
+    @ObservationIgnored var readAloudBarTop: CGFloat?
+
     /// Task 0133: the chapter text the follow-along last searched, kept while
     /// the same text and chapter are read.
     @ObservationIgnored private var followIndex: TTSCompactText?

@@ -70,15 +70,27 @@ extension ReadiumReaderCoordinator {
     nonisolated static let readAloudDecorationGroup = "readAloud"
 
     /// Places `span` on the page on screen; with no span, only `atEnd` is known.
-    func placeSpoken(_ span: TTSFollowSpan?) async -> ReadAloudPlacement? {
+    /// `barTop`: the top of the read-aloud bar in window points, if it is up.
+    func placeSpoken(_ span: TTSFollowSpan?, barTop: CGFloat?) async -> ReadAloudPlacement? {
         guard let navigator = boundNavigator else { return nil }
         let rtl = navigator.presentation.readingProgression == .rtl
         let spanJSON = span.flatMap { try? JSONEncoder().encode($0) }
             .map { String(decoding: $0, as: UTF8.self) } ?? "null"
-        let script = "(\(Self.readAloudLocateScript))({\"span\": \(spanJSON), \"rtl\": \(rtl)})"
+        let page: UIView? = Self.pageWebView(in: navigator.view) ?? navigator.view
+        let covered = page.map {
+            Self.coveredFraction(pageFrame: $0.convert($0.bounds, to: nil), barTop: barTop)
+        } ?? 0
+        let script = "(\(Self.readAloudLocateScript))({\"span\": \(spanJSON), \"rtl\": \(rtl), \"covered\": \(covered)})"
         guard case .success(let value) = await evaluate(script, in: navigator),
               let json = value as? String else { return nil }
         return ReadAloudPlacement.parse(json)
+    }
+
+    /// Share (0...1) of the page's height hidden under the bar at `barTop`.
+    nonisolated static func coveredFraction(pageFrame: CGRect, barTop: CGFloat?) -> Double {
+        guard let barTop, barTop.isFinite, pageFrame.height > 0 else { return 0 }
+        let hidden = min(max(0, pageFrame.maxY - barTop), pageFrame.height)
+        return Double(hidden / pageFrame.height)
     }
 
     /// Underlines `quote` in the chapter `href`, or clears the underline.
@@ -116,20 +128,27 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Turns one page forward for read aloud. Not a user turn: no reading-speed
-    /// sample. False when the reader is busy or at the end.
-    func turnForwardForReadAloud() async -> Bool {
+    /// sample. False when the reader is busy or at the end, or when `isCurrent`
+    /// says the step is stale (stopped, restarted, or the page moved).
+    func turnForwardForReadAloud(isCurrent: @MainActor () -> Bool) async -> Bool {
         guard let navigator = boundNavigator, navCommander?.linkHistory.isNavigating != true,
-              restoreTarget == nil else { return false }
+              restoreTarget == nil, isCurrent() else { return false }
         let turned = await navigator.goForward(options: NavigatorGoOptions(animated: true))
         if turned { await probeDisplayedPageAfterTurn() }
         return turned
     }
 
     /// Goes to `locator` for read aloud (a catch-up), falling back to `fallback`.
-    func jumpForReadAloud(to locator: ReadiumShared.Locator?, fallback: ReadiumShared.Locator?) async -> Bool {
-        if let locator, await performNavigation(to: locator, source: .other) { return true }
-        if let fallback { return await performNavigation(to: fallback, source: .other) }
-        return false
+    /// A jump can wait behind other moves: `isCurrent` is asked again right
+    /// before Readium moves, so a stale catch-up never runs.
+    func jumpForReadAloud(
+        to locator: ReadiumShared.Locator?, fallback: ReadiumShared.Locator?,
+        isCurrent: @escaping @MainActor () -> Bool
+    ) async -> Bool {
+        guard isCurrent() else { return false }
+        if let locator, await performNavigation(to: locator, source: .other, shouldGo: isCurrent) { return true }
+        guard isCurrent(), let fallback else { return false }
+        return await performNavigation(to: fallback, source: .other, shouldGo: isCurrent)
     }
 
     /// Soft blue: legible on light, sepia and dark pages.
@@ -210,23 +229,37 @@ extension ReadiumReaderCoordinator {
         }
         return parts.join(" > ");
       }
+      // The context grows until the quote with it occurs once in the element:
+      // a sentence repeated inside one paragraph otherwise matches its first copy.
       function quote(r) {
         var el = r.commonAncestorContainer;
         if (el.nodeType !== 1) { el = el.parentElement; }
         var pre = document.createRange(), post = document.createRange();
         pre.setStart(el, 0); pre.setEnd(r.startContainer, r.startOffset);
         post.setStart(r.endContainer, r.endOffset); post.setEnd(el, el.childNodes.length);
-        return { selector: path(el), highlight: r.toString(),
-          before: pre.toString().slice(-32), after: post.toString().slice(0, 32) };
+        var full = el.textContent, head = pre.toString(), tail = post.toString(), text = r.toString();
+        var n = 32, before, after;
+        for (;;) {
+          before = head.slice(-n); after = tail.slice(0, n);
+          var whole = before + text + after, at = full.indexOf(whole);
+          var unique = at < 0 || full.indexOf(whole, at + 1) < 0;
+          if (unique || (n >= head.length && n >= tail.length) || n >= 8192) { break; }
+          n *= 2;
+        }
+        return { selector: path(el), highlight: text, before: before, after: after };
       }
-      out.sentence = quote(range(start, Math.min(size, start + s.length)));
+      var from = Math.min(size - 1, start + (s.underlineFrom || 0));
+      out.sentence = quote(range(from, Math.min(size, from + s.length)));
       var spoken = range(word, Math.min(size, word + s.wordLength));
       out.word = quote(spoken);
       var rects = spoken.getClientRects(), b = null;
       for (var k = 0; k < rects.length && !b; k++) { if (rects[k].width > 0 || rects[k].height > 0) { b = rects[k]; } }
       if (!b) { return JSON.stringify(out); }
-      var cx = b.left + b.width / 2;
+      var cx = b.left + b.width / 2, cy = b.top + b.height / 2;
       var pages = a.rtl ? Math.ceil((w - cx) / w) - 1 : Math.floor(cx / w);
+      // A word on this page under the read-aloud bar is not visible: the page
+      // turns before the spoken line is covered.
+      if (pages === 0 && a.covered > 0 && cy >= h * (1 - a.covered)) { pages = 1; }
       out.pages = pages;
       out.position = pages >= 1 ? "after" : (pages <= -1 ? "before" : "visible");
       return JSON.stringify(out);

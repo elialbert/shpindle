@@ -61,11 +61,19 @@ struct TTSFollowSpanTests {
         #expect(TTSFollowSpan.make(in: ns, compact: compact, at: 2) == nil)
     }
 
-    @Test func span_longSentenceIsCapped() throws {
+    /// Review r1: only the underline is capped. The spoken word keeps its real
+    /// place in a long sentence, and the underline window holds it.
+    @Test func span_longSentence_capsTheUnderline_notTheSpokenWord() throws {
         let text = String(repeating: "word ", count: 400) + "end."
         let s = try span(text, at: 1500)
+        #expect(s.word == 1200)  // 300 words of 4 kept units before it
+        #expect(s.wordQuote.hasPrefix("wordword"))
         #expect(s.length == TTSFollowSpan.maxLength)
-        #expect(s.word < s.length)
+        #expect(s.underlineFrom <= s.word && s.word < s.underlineFrom + s.length)
+        #expect(s.underlineFrom + s.length <= 1604)  // inside the sentence
+        // A short sentence is underlined whole.
+        let short = try span("Short one. Next.", at: 2)
+        #expect(short.underlineFrom == 0)
     }
 
     /// 0132 item 1: CJK has no spaces. The spoken character starts the word,

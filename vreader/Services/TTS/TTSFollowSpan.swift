@@ -82,7 +82,9 @@ struct TTSFollowSpan: Sendable, Equatable, Codable {
     let total: Int
     /// The sentence's start as a share (0...1) of the chapter's kept units.
     let share: Double
-    /// Kept units in the (capped) sentence.
+    /// The underlined part of the sentence: from this many kept units after
+    /// its start, this many kept units (the whole sentence unless it is long).
+    let underlineFrom: Int
     let length: Int
     /// The spoken word: its first kept unit, counted from the sentence start,
     /// and its kept length.
@@ -118,23 +120,27 @@ struct TTSFollowSpan: Sendable, Equatable, Codable {
         let first = compact.index(atOrAfter: sentence.location)
         let last = compact.index(atOrAfter: sentence.location + sentence.length)
         guard first < compact.count, last > first else { return nil }
-        let length = min(last - first, maxLength)
+        // The real spoken word, wherever it is in the sentence (review r1: a
+        // capped sentence must not move it back).
         let wordIndex = min(max(compact.index(atOrAfter: TTSStartOffset.wordStart(
-            in: whole, at: offset, floor: section.location)), first), first + length - 1)
+            in: whole, at: offset, floor: section.location)), first), last - 1)
+        // Only the underline is capped: a window of the sentence holding the word.
+        let length = min(last - first, maxLength)
+        let underlineFrom = min(max(0, wordIndex - first - maxLength / 2), last - first - length)
         var wordEnd = wordIndex
-        while wordEnd < compact.count, wordEnd < first + length, wordEnd - wordIndex < maxWordLength,
+        while wordEnd < compact.count, wordEnd < last, wordEnd - wordIndex < maxWordLength,
               compact.offsets[wordEnd] - compact.offsets[wordIndex] == wordEnd - wordIndex {
             wordEnd += 1
         }
         let units = compact.text as NSString
-        let quote = units.substring(with: NSRange(location: first, length: min(quoteLength, length)))
+        let quote = units.substring(with: NSRange(location: first, length: min(quoteLength, last - first)))
         let wordQuote = units.substring(with: NSRange(
             location: wordIndex, length: min(wordQuoteLength, compact.count - wordIndex)))
         let (ordinal, total) = occurrences(of: quote, in: units, before: first)
         let total1 = Double(max(compact.count, 1))
         return TTSFollowSpan(
             sentenceStart: compact.offsets[first], quote: quote, ordinal: ordinal, total: total,
-            share: Double(first) / total1, length: length,
+            share: Double(first) / total1, underlineFrom: underlineFrom, length: length,
             word: wordIndex - first, wordLength: max(1, wordEnd - wordIndex),
             wordQuote: wordQuote, wordShare: Double(wordIndex) / total1)
     }

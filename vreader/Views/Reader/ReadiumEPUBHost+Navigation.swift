@@ -131,14 +131,16 @@ final class ReadiumNavCommander {
 struct ReadAloudPageActions {
     /// Where Readium is now (updated as soon as a turn finishes).
     let shown: @MainActor () -> ReadiumShared.Locator?
-    /// Where the spoken sentence is relative to the page.
-    let place: @MainActor (TTSFollowSpan?) async -> ReadAloudPlacement?
+    /// Where the spoken sentence is relative to the page (the read-aloud
+    /// bar's top in window points, if it is up).
+    let place: @MainActor (TTSFollowSpan?, CGFloat?) async -> ReadAloudPlacement?
     /// Underlines a quote in the chapter of the given locator; nil clears.
     let underline: @MainActor (ReadAloudPlacement.Quote?, ReadiumShared.Locator?) -> Void
-    /// One page forward.
-    let turnForward: @MainActor () async -> Bool
-    /// Goes to a locator, else to the fallback.
-    let jump: @MainActor (ReadiumShared.Locator?, ReadiumShared.Locator?) async -> Bool
+    /// One page forward, unless the check says the step is stale.
+    let turnForward: @MainActor (@escaping @MainActor () -> Bool) async -> Bool
+    /// Goes to a locator, else to the fallback; the check is asked again right
+    /// before Readium moves.
+    let jump: @MainActor (ReadiumShared.Locator?, ReadiumShared.Locator?, @escaping @MainActor () -> Bool) async -> Bool
 }
 
 // MARK: - Coordinator nav methods
@@ -263,7 +265,8 @@ extension ReadiumReaderCoordinator {
         origin: ReadiumShared.Locator? = nil,
         linkTap: ReadiumLinkTap? = nil,
         performance: ReaderPerformance? = nil,
-        willGo: (@MainActor () -> Void)? = nil
+        willGo: (@MainActor () -> Void)? = nil,
+        shouldGo: (@MainActor () -> Bool)? = nil
     ) async -> Bool {
         let trace = performance ?? ReaderPerformance(source.performanceOperation)
         var completed = false
@@ -279,6 +282,8 @@ extension ReadiumReaderCoordinator {
             guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
             trace.mark("queueEnd")
             guard let history = navCommander?.linkHistory else {
+                // Task 0133: a queued read-aloud catch-up may have gone stale.
+                guard shouldGo?() ?? true else { return false }
                 trace.mark("readiumStart")
                 bumpBridgeGeneration()
                 willGo?()
@@ -290,7 +295,8 @@ extension ReadiumReaderCoordinator {
             return await history.jump(
                 from: origin ?? navigator.currentLocation, to: target, source: source, tap: linkTap
             ) { [weak self] in
-                guard let self, boundNavigator === navigator, !Task.isCancelled else { return false }
+                guard let self, boundNavigator === navigator, !Task.isCancelled,
+                      shouldGo?() ?? true else { return false }
                 trace.mark("readiumStart")
                 bumpBridgeGeneration()
                 willGo?()
