@@ -64,21 +64,25 @@ extension ReadiumReaderCoordinator {
         // delayed one (rotation/prefs): it would measure before repagination.
         // The gate holds it and runs it when the delayed one ends if the
         // chapter changed meanwhile (task 0149).
+        // Another chapter ends the check, even when the gate then holds this refit.
+        if expectedLineFitHref != lineFitLateWatchHref { cancelLateTypographyWatch() }
         guard let run = lineFitGate.admit(delayed: delay > 0) else { return }
         lineFitTask?.cancel()
         // A refit in the watched chapter that is not itself a settings change
         // or a rotation (an immediate one, or a generic delayed one) can only
         // read the bridge's latest sample, which may still be the old
         // typography: the watch stays until the new CSS shows or its window
-        // ends. A new settings change, a rotation or another chapter measures afresh.
-        // A rotation measures afresh, then inherits what is left of the window
-        // with its own fit as the baseline (see below).
+        // ends. A new settings change measures afresh. A rotation measures
+        // afresh too, then re-arms the check with its own fit as baseline for
+        // what is left of the window. Until one does, the check (chapter and
+        // deadline) stays, so a second width change inherits it as well.
         var inheritedWatch: (href: String?, deadline: ContinuousClock.Instant)?
-        if afterRotation, !afterPreferences, lineFitLateWatch != nil,
-           expectedLineFitHref == lineFitLateWatchHref, let deadline = lineFitLateWatchDeadline {
-            inheritedWatch = (lineFitLateWatchHref, deadline)
-        }
-        if afterPreferences || afterRotation || expectedLineFitHref != lineFitLateWatchHref {
+        if afterRotation, !afterPreferences, let href = lineFitLateWatchHref,
+           let deadline = lineFitLateWatchDeadline, deadline > .now {
+            inheritedWatch = (href, deadline)
+            lineFitLateWatch?.cancel()
+            lineFitLateWatch = nil
+        } else if afterPreferences || afterRotation {
             cancelLateTypographyWatch()
         }
         lineFitGeneration += 1

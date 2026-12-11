@@ -534,10 +534,15 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
 
         try await reader.applyLateTypography()
         try await reader.waitUntil("the watch to see the CSS") { reader.lateTypographyRefits == 1 }
+        // The watch is now waiting for the held run; join its refit below.
+        let watch = try XCTUnwrap(reader.lateWatchTask)
         gate.open()
+        await watch.value
         await reader.lineFitSettled()
         try await reader.waitUntil("the generic refit to end") { !reader.isLineFitDelayed }
         await reader.lineFitSettled()
+        let generic = try XCTUnwrap(reader.lineFitRuns.last { !$0.afterPreferences })
+        XCTAssertTrue(generic.usedBridge, "the generic refit pulled the new CSS instead of taking the old sample")
         let fresh = try await reader.measuredFit()
         XCTAssertGreaterThan(abs(fresh - before), 0.001, "the late CSS did not change the fit")
         XCTAssertEqual(reader.lineFitExtra, fresh, accuracy: 0.001, "the held refit dropped the watch's")
@@ -572,6 +577,41 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let fresh = try await reader.measuredFit()
         XCTAssertGreaterThan(abs(fresh - rotated), 0.001, "the late CSS did not change the fit")
         XCTAssertEqual(reader.lineFitExtra, fresh, accuracy: 0.001, "the rotation dropped the typography check")
+    }
+
+    /// Task 0156: a second width change before the first rotation's fit has
+    /// re-armed the check must still hand the check on.
+    func testTwoWidthChangesKeepThePendingTypographyCheck() async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
+            initialLocation: nil)
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        _ = try await reader.settledPage()
+        reader.setLateWatchWindow(.seconds(60))
+
+        reader.startSettingsRefit()
+        try await reader.waitUntil("the settings fit to pull") { !reader.isLineFitDelayed }
+        let gate = ScriptGate()
+        reader.holdLineFits { await gate.wait() }
+        reader.resize(to: CGSize(width: 688, height: 402))
+        try await reader.waitUntil("the first rotation fit to be held") { gate.waiting >= 1 }
+        reader.resize(to: CGSize(width: 600, height: 402))
+        try await reader.waitUntil("the second rotation fit to be held") { gate.waiting >= 2 }
+        gate.open()
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        _ = try await reader.settledPage()
+        await reader.lineFitSettled()
+        try await reader.waitUntil("the rotation fit to end") { !reader.isLineFitDelayed }
+        let rotated = reader.lineFitExtra
+
+        try await reader.applyLateTypography()
+        try await reader.waitUntil("the late typography to be refitted") { reader.lateTypographyRefits == 1 }
+        await reader.lineFitSettled()
+        let fresh = try await reader.measuredFit()
+        XCTAssertGreaterThan(abs(fresh - rotated), 0.001, "the late CSS did not change the fit")
+        XCTAssertEqual(reader.lineFitExtra, fresh, accuracy: 0.001, "the second rotation lost the typography check")
     }
 
     /// Task 0149: a location in another chapter while a delayed refit waits
@@ -981,6 +1021,7 @@ private final class Reader {
         coordinator.refitLines(delay: 600_000_000, afterPreferences: true)
     }
 
+    var lateWatchTask: Task<Void, Never>? { coordinator.lineFitLateWatch }
     func setLateWatchWindow(_ window: Duration) { coordinator.lateWatchWindowForTests = window }
     func holdLineFits(_ hold: @escaping @MainActor () async -> Void) { coordinator.lineFitHoldForTests = hold }
 
