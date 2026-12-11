@@ -106,6 +106,7 @@ extension ReadiumDecorationHighlightAdapter {
         teammateSubmitted = decorations
         teammateApplied = !decorations.isEmpty
         navigator.apply(decorations: decorations, in: Self.teammateGroup)
+        onDecorationsChanged?()
     }
 
     func observeTeammateInteractions(on navigator: any DecorableNavigator) {

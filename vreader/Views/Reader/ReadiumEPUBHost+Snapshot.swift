@@ -23,7 +23,8 @@ extension ReadiumEPUBHost {
             size: size,
             scale: UIScreen.main.scale,
             sizeClass: horizontalSizeClass == .regular ? 2 : (horizontalSizeClass == .compact ? 1 : 0),
-            customBackground: shouldRenderTransparentBackground)
+            customBackground: shouldRenderTransparentBackground,
+            textBrightnessOffset: settingsStore.epubTextBrightnessOffset)
     }
 
     /// The book could not be opened: no page will ever replace the picture.

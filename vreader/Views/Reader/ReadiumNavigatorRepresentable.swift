@@ -130,6 +130,9 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             snapshotModel?.capture = { [weak coordinator = context.coordinator] in
                 coordinator?.captureOpenSnapshot()
             }
+            snapshotModel?.hasSelection = { [weak coordinator = context.coordinator] in
+                coordinator?.hasActiveSelection ?? false
+            }
             // Before attach: the open seeds its line fit for this typography.
             context.coordinator.lastFitPreferences = preferences
             context.coordinator.typographySignature = ReaderLineFitMemory.signature(of: preferences)

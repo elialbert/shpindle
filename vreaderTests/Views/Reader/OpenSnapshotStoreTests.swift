@@ -139,6 +139,64 @@ struct OpenSnapshotStoreTests {
     }
 
     @MainActor
+    @Test func sameKeyCapturesAgainAfterContentChanged() {
+        let model = OpenSnapshotModel(store: makeStore())
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var calls = 0
+        model.capture = { calls += 1; return (self.image(200), CGSize(width: 200, height: 200)) }
+        model.captureNow(key: key)
+        model.captureNow(key: key)
+        #expect(calls == 1)
+        model.contentChanged()
+        model.captureNow(key: key)
+        #expect(calls == 2)
+    }
+
+    @Test func textBrightnessInvalidates() {
+        func k(_ offset: Double) -> OpenSnapshotKey {
+            OpenSnapshotKey(
+                book: "b", href: "h", progression: 0.1, theme: "dark", fontFamily: "f",
+                fontSize: 17, lineSpacing: 1.5, cjkSpacing: false,
+                size: CGSize(width: 10, height: 10), scale: 3, sizeClass: 1, textBrightnessOffset: offset)
+        }
+        let store = makeStore()
+        #expect(store.save(image(), key: k(0)))
+        #expect(store.load(k(0.2)) == nil)
+        #expect(store.load(k(0)) != nil)
+        #expect(k(0.2) == k(0.2001))
+    }
+
+    @MainActor
+    @Test func captureIsSkippedWithASelection() {
+        let model = OpenSnapshotModel(store: makeStore())
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var calls = 0
+        model.capture = { calls += 1; return (self.image(200), CGSize(width: 200, height: 200)) }
+        model.hasSelection = { true }
+        model.captureNow(key: key)
+        #expect(calls == 0)
+        #expect(model.lastSavedKey == nil)
+        model.hasSelection = { false }
+        model.captureNow(key: key)
+        #expect(calls == 1)
+    }
+
+    @MainActor
+    @Test func sizeChangeAfterShowingDismissesThePicture() {
+        let store = makeStore()
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        store.save(image(200), key: key)
+        let model = OpenSnapshotModel(store: store)
+        model.prepare { size in Self.key(size: size) }
+        model.updateSize(CGSize(width: 200, height: 200))
+        #expect(model.image != nil)
+        model.updateSize(CGSize(width: 200, height: 200.4))
+        #expect(model.image != nil)
+        model.updateSize(CGSize(width: 300, height: 200))
+        #expect(model.image == nil)
+    }
+
+    @MainActor
     @Test func detachDropsTheHostClosures() {
         let model = OpenSnapshotModel(store: makeStore())
         model.leaving = {}

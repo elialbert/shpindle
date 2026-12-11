@@ -1,7 +1,7 @@
 ---
 id: 0146
 title: Open-snapshot freshness (stale picture after highlight/ink/selection)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0146)
 depends-on:
 branch: task/0146-open-snapshot-freshness
 ---

@@ -27,6 +27,10 @@ final class OpenSnapshotModel {
     @ObservationIgnored private var makeKey: ((CGSize) -> OpenSnapshotKey?)?
     /// Takes a picture of the page now; nil when it should not be kept.
     @ObservationIgnored var capture: (() -> (image: UIImage, size: CGSize)?)?
+    /// True while the page has a text selection (its caret/handles would be in the picture).
+    @ObservationIgnored var hasSelection: (() -> Bool)?
+    /// Size the shown picture was made for (its key's width x height).
+    @ObservationIgnored private var shownPixelSize: (width: Int, height: Int)?
     /// Called as the reader is about to leave the screen.
     @ObservationIgnored var leaving: (() -> Void)?
     @ObservationIgnored private var finished = false
@@ -48,6 +52,12 @@ final class OpenSnapshotModel {
     func updateSize(_ newSize: CGSize) {
         guard newSize != size else { return }
         size = newSize
+        // A picture made for another size would be stretched: drop it.
+        if image != nil, let shown = shownPixelSize,
+           Int(newSize.width.rounded()) != shown.width || Int(newSize.height.rounded()) != shown.height {
+            dismiss()
+            return
+        }
         resolve()
     }
 
@@ -55,6 +65,7 @@ final class OpenSnapshotModel {
         guard !finished, image == nil, size.width > 0, size.height > 0,
               let key = makeKey?(size), let loaded = store.load(key) else { return }
         image = loaded
+        shownPixelSize = (key.width, key.height)
         #if DEBUG
         ReaderOpenTrace.mark("snapshotShown")
         #endif
@@ -76,7 +87,8 @@ final class OpenSnapshotModel {
     /// whose size differs from the overlay's is never kept (it would be
     /// stretched), and an unchanged page is not saved twice.
     func captureNow(key: OpenSnapshotKey) {
-        guard key != lastSavedKey, let taken = capture?(),
+        // A selection's handles would be baked in: keep the previous picture.
+        guard key != lastSavedKey, hasSelection?() != true, let taken = capture?(),
               Int(taken.size.width.rounded()) == key.width,
               Int(taken.size.height.rounded()) == key.height else { return }
         lastSavedKey = key
@@ -91,10 +103,17 @@ final class OpenSnapshotModel {
         }
     }
 
+    /// Highlights, notes or ink on the visible page changed in place: the stored
+    /// picture is stale even though the key is the same, so the next capture runs.
+    func contentChanged() {
+        lastSavedKey = nil
+    }
+
     /// Drops the closures that point back at the host.
     func detach() {
         leaving = nil
         capture = nil
+        hasSelection = nil
     }
 }
 
