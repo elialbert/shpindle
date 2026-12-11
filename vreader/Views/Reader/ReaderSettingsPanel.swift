@@ -52,7 +52,8 @@ struct ReaderSettingsPanel: View {
     @State private var isPerBookEnabled = false
     @State private var fontSizeDraft = DebouncedSliderValue()
     @State private var lineSpacingDraft = DebouncedSliderValue()
-    @State private var screenBrightness = Double(UIScreen.main.brightness)
+    private var screenBrightness: Double { ScreenBrightness.shared.level }
+    @Environment(\.colorScheme) private var lowLightColorScheme
     /// Photo picker state for theme background (feature #32).
     @State private var backgroundPickerItem: PhotosPickerItem?
     /// Bug #134: surface theme-background load/save/remove failures.
@@ -795,16 +796,19 @@ struct ReaderSettingsPanel: View {
         } header: {
             sectionHeader("Preview")
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
-            screenBrightness = Double(UIScreen.main.brightness)
-        }
     }
 
     private var previewInk: Color {
         guard showsEPUBTextBrightness else { return Color(store.uiTextColor) }
-        return Color(store.theme.epubTextColor(
-            screenBrightness: screenBrightness, offset: store.epubTextBrightnessOffset
-        ))
+        // Task 0152: the sheet itself is dimmed by the low-light overlay (in the
+        // reader: Dark theme; in app Settings: dark appearance). Undo that for
+        // the sample text so it shows the shade the page really uses.
+        let overlayActive = embedded ? lowLightColorScheme == .dark : store.theme.supportsLowLight
+        let shade = store.theme.epubTextRGB(
+            screenBrightness: screenBrightness, offset: store.epubTextBrightnessOffset).red
+        let channel = LowLight.compensated(
+            channel: shade, factor: LowLight.factor(isActive: overlayActive, screenBrightness: screenBrightness))
+        return Color(.sRGB, white: Double(channel) / 255, opacity: 1)
     }
 
     private var previewText: String {

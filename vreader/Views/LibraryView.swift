@@ -63,6 +63,11 @@ struct LibraryView: View {
             }
             .navigationBarHidden(true)
             .overlay(alignment: .bottom) { transientToast }
+            // Task 0152: in the dark appearance the whole library (covers, the
+            // Continue reading rail, titles, pills, progress, badges, toast)
+            // dims with the screen by the low-light rule. One black layer over
+            // the root screen only, so the pushed reader is not dimmed twice.
+            .lowLightDimmed(.overlay)
             .navigationDestination(for: LibraryBookItem.self) { book in
                 ReaderContainerView(book: book)
             }

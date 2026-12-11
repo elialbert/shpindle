@@ -235,6 +235,8 @@ struct ReadiumBottomChromeOverlay: View {
             supportsInkDrawing: true,
             teammates: teammates
         )
+        // Task 0152: the bar dims with the page in the Dark theme.
+        .lowLightDimmed(.multiply, isActive: theme.supportsLowLight)
     }
 }
 
