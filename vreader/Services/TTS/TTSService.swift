@@ -133,9 +133,75 @@ final class TTSService: NSObject {
         set {
             _rate = Self.clampRate(newValue)
             preferences.rate = _rate
+            scheduleRateApply()
         }
     }
     private var _rate: Float = 0.5
+
+    // MARK: - Live speed change (task 0155)
+
+    /// How long the speed must stay put before read-aloud restarts at it, so a
+    /// slider drag restarts once, when it settles.
+    @ObservationIgnored private let rateApplyDelay: Duration
+    @ObservationIgnored private var rateApplyTask: Task<Void, Never>?
+    /// `AVSpeechUtterance.rate` of the utterance now speaking.
+    @ObservationIgnored private var activeUtteranceRate: Float?
+    /// Length (UTF-16) of the word last reported by the synthesizer; 0 when unknown.
+    @ObservationIgnored private var currentWordLengthUTF16 = 0
+
+    /// An utterance's rate is fixed once it is created, so a new speed needs a new
+    /// utterance. Waits for the value to settle (any source: drag, VoiceOver, sync).
+    private func scheduleRateApply() {
+        rateApplyTask?.cancel()
+        rateApplyTask = nil
+        guard state != .idle else { return }
+        rateApplyTask = Task { @MainActor [weak self, delay = rateApplyDelay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.applyRateNow()
+        }
+    }
+
+    /// Restarts from the next word at the saved speed, keeping the session. Paused
+    /// stays paused; at the last word the utterance is left to finish (the next
+    /// chunk reads the new speed anyway).
+    private func applyRateNow() {
+        rateApplyTask = nil
+        guard state != .idle, !chunkPendingOnResume, let text = currentText,
+              let spoken = activeUtteranceRate,
+              spoken != Self.utteranceRate(forSpeed: rate),
+              let target = Self.nextWordStart(in: text, after: currentOffsetUTF16, wordLength: currentWordLengthUTF16)
+        else { return }
+        let wasPaused = state == .paused
+        startSpeaking(text: text, fromOffset: target)
+        if wasPaused { pause() }
+    }
+
+    /// UTF-16 offset of the first word after the one starting at `offset`, or nil
+    /// when there is none. Punctuation and spaces are skipped; works for text
+    /// without spaces (CJK) through the system word segmenter. Bounded window.
+    static func nextWordStart(in text: String, after offset: Int, wordLength: Int = 0) -> Int? {
+        let ns = text as NSString
+        guard offset >= 0, offset < ns.length else { return nil }
+        let windowLength = min(ns.length - offset, 600)
+        var window = NSRange(location: offset, length: windowLength)
+        window = ns.rangeOfComposedCharacterSequences(for: window)
+        let slice = ns.substring(with: window)
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = slice
+        var words: [Int] = []
+        tokenizer.enumerateTokens(in: slice.startIndex..<slice.endIndex) { range, _ in
+            words.append(range.lowerBound.utf16Offset(in: slice))
+            return words.count < 6
+        }
+        // A word starting at the offset is the current one: take the one after it.
+        // A reported length reaching past a token start (e.g. a segmenter that splits
+        // finer than the synthesizer) pushes on to the first word beyond it.
+        let floor = words.first == 0 ? wordLength : 0
+        guard let next = words.first(where: { $0 > 0 && $0 >= floor }) else { return nil }
+        let result = window.location + next
+        return result < ns.length ? result : nil
+    }
 
     // MARK: - Voices (task 0115)
 
@@ -284,8 +350,10 @@ final class TTSService: NSObject {
         },
         audioSession: AudioSessionControlling = AVAudioSession.sharedInstance(),
         notificationCenter: NotificationCenter = .default,
+        rateApplyDelay: Duration = .milliseconds(350),
         synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
     ) {
+        self.rateApplyDelay = rateApplyDelay
         self.audioSession = audioSession
         self.sessionDeactivator = sessionDeactivator
         self.preferences = preferences
@@ -393,6 +461,8 @@ final class TTSService: NSObject {
             language: activeLanguage, in: installedVoices)
         let utterance = AVSpeechUtterance(string: chunk)
         utterance.rate = Self.utteranceRate(forSpeed: rate)
+        activeUtteranceRate = utterance.rate
+        currentWordLengthUTF16 = 0
         utterance.voiceIdentifier = resolution.voice?.id
         activeUtterance = utterance
         synthesizer.speak(utterance)
@@ -496,6 +566,8 @@ final class TTSService: NSObject {
     /// Stops speech and returns to idle. No-op if already idle.
     func stop() {
         guard state != .idle else { return }
+        rateApplyTask?.cancel()
+        rateApplyTask = nil
         pausedByInterruption = false
         synthesizer.stopSpeaking()
         activeUtterance = nil
@@ -522,6 +594,7 @@ final class TTSService: NSObject {
     /// `fromOffset` is the base offset to add (= baseOffsetUTF16 in production).
     func simulateWillSpeakRange(location: Int, length: Int, fromOffset: Int) {
         currentOffsetUTF16 = fromOffset + location
+        currentWordLengthUTF16 = max(length, 0)
     }
 
     // MARK: - Cancel Handling
