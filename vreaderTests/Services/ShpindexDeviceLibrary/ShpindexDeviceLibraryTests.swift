@@ -482,22 +482,52 @@ struct ShpindexDeviceLibraryTests {
         fixture.library.recordManualPin(bookID: a.id)
         await fixture.coordinator.requestSync(manual: true, reconcileLibrary: true)?.value
         while fixture.library.isRunning { await Task.yield() }
+        fixture.server.intentPosts.removeAll()
         fixture.syncResult = .failure(URLError(.notConnectedToInternet))
-        var queued = false
-        fixture.server.beforeDesired = { [library = fixture.library!] _ in
-            if !queued {
-                queued = true
-                library.recordManualPin(bookID: b.id)
-            }
-            return nil
+        // Hold the POST for `a` in flight (suspended inside the transport) and act meanwhile.
+        let reached = AsyncGate()
+        let release = AsyncGate()
+        fixture.server.beforeIntentPost = {
+            await reached.open()
+            await release.wait()
         }
         fixture.library.recordManualPin(bookID: a.id)
-        await fixture.library.reconcile()
+        let pass = Task { await fixture.library.reconcile() }
+        await reached.wait()
+        #expect(fixture.server.intentPosts.isEmpty)   // the POST is genuinely in flight
+        fixture.library.recordManualPin(bookID: b.id)
+        fixture.server.beforeIntentPost = nil
+        await release.open()
+        await pass.value
 
         let sentB = fixture.server.intentPosts.contains {
             (($0["items"] as? [[String: Any]]) ?? []).contains { $0["book_id"] as? String == b.bookID }
         }
         #expect(!sentB)
+        #expect(fixture.savedState().manualIntents.contains { $0.bookID == b.bookID })
+    }
+
+    @Test func aManualIntentQueuedAfterAPassIsScheduledButBeforeItStartsWaitsForASync() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        fixture.coordinator.attachDeviceLibrary(fixture.library)
+        fixture.library.manualActionTrigger = nil
+        let a = Shelf(264)
+        try await fixture.holdLinked(a)
+        fixture.syncResult = .failure(URLError(.notConnectedToInternet))
+
+        // A pass is scheduled (as after a sync) but has not run: no activePass yet.
+        let scheduled = try #require(fixture.library.requestReconcile())
+        fixture.library.recordManualPin(bookID: a.id)
+        await scheduled.value
+
+        #expect(fixture.server.intentPosts.isEmpty)
+        #expect(fixture.savedState().manualIntents.count == 1)
+
+        fixture.syncResult = .success(())
+        await fixture.coordinator.requestSync(manual: true, reconcileLibrary: true)?.value
+        while fixture.library.isRunning { await Task.yield() }
+        #expect(fixture.server.intentPosts.count == 1)
     }
 
     @Test func removeDownloadRefusesAnOpenBookAndALocalOnlyBook() async throws {
@@ -1313,6 +1343,8 @@ private final class LibraryServer: ShpindexHTTPTransport {
     var rejectDuplicateBooks = true
     var bookJSON: ((Shelf) -> String)?
     var failIntentPosts = false
+    /// Awaited when an intent POST arrives, before it is answered: lets a test hold the POST in flight.
+    var beforeIntentPost: (@MainActor () async -> Void)?
     var intentPosts: [[String: Any]] = []
     /// Order of report-empty (registration) and intent posts.
     var events: [String] = []
@@ -1334,7 +1366,10 @@ private final class LibraryServer: ShpindexHTTPTransport {
                          "device_id": Self.device,
                          "user": ["id": "c809b3b2-637d-499b-aa53-fa9d61a11214", "username": "reader"], "scopes": ["sync"]])
         case "/v1/devices/\(Self.device)/library/desired":
-            if request.method == "POST" { return postIntents(request) }
+            if request.method == "POST" {
+                await beforeIntentPost?()
+                return postIntents(request)
+            }
             if let early = beforeDesired?(request) { return early }
             return desired(request.query)
         case "/v1/devices/\(Self.device)/library/report":
@@ -1497,5 +1532,16 @@ private struct Shelf: Sendable {
 
     static func remove(_ items: [Shelf]) {
         for item in items { try? FileManager.default.removeItem(at: item.sandboxURL) }
+    }
+}
+
+/// One-shot async latch for holding a stub transport call in flight.
+private actor AsyncGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func open() { isOpen = true; waiters.forEach { $0.resume() }; waiters = [] }
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
     }
 }
