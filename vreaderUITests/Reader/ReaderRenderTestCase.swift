@@ -61,8 +61,8 @@ struct RenderEvent: Decodable, Equatable {
     let texts: [String]?
     /// A `lowLight` line's computed colour of the page's first link (task 0152).
     let linkColor: String?
-    /// A `lowLight` line's computed opacity of the page's first image.
-    let imageOpacity: Double?
+    /// A `lowLight` line's filter brightness of the page's first image (1 = none).
+    let imageBrightness: Double?
     /// A `lowLight` line's document id: a reload gives the page a new one.
     let doc: String?
 }

@@ -108,7 +108,7 @@ struct LowLightTests {
         let dimmer = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0.3, offset: -1)
         let brighter = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0.3, offset: 1)
         #expect(dimmer.linkCSS != brighter.linkCSS)
-        #expect(dimmer.imageOpacity == brighter.imageOpacity)
+        #expect(dimmer.imageBrightness == brighter.imageBrightness)
     }
 
     @Test func linkChannelsAreClampedOnBadInput() {
@@ -127,35 +127,25 @@ struct LowLightTests {
     @Test func darkImagesDimWithTheFactor() {
         for brightness in [0.0, 0.3, 1.0] {
             let style = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: brightness, offset: 0)
-            #expect(abs(style.imageOpacity - LowLight.factor(screenBrightness: brightness)) < 0.001)
+            #expect(abs(style.imageBrightness - LowLight.factor(screenBrightness: brightness)) < 0.001)
             #expect(style.isActive)
         }
-        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 0).imageOpacityCSS == "1.000")
     }
 
-    @MainActor
-    @Test func pageScriptSetsTheValuesWhenActive() {
-        let style = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0.3, offset: 0)
-        let js = ReadiumReaderCoordinator.lowLightJS(style)
-        #expect(js.contains("s.setProperty('--vr-ll-link','\(style.linkCSS ?? "")')"))
-        #expect(js.contains("s.setProperty('--vr-ll-img','\(style.imageOpacityCSS)')"))
-        #expect(js.contains(ReadiumReaderCoordinator.lowLightStyleID))
-    }
-
-    @MainActor
-    @Test func pageScriptClearsTheValuesWhenOff() {
-        let js = ReadiumReaderCoordinator.lowLightJS(.off)
-        #expect(js.contains("removeProperty('--vr-ll-link')"))
-        #expect(js.contains("removeProperty('--vr-ll-img')"))
-        #expect(!js.contains("setProperty"))
+    /// Review r1 #3: no image rule at all at full brightness (or off / bad input).
+    @Test func fullBrightnessHasNoImageRule() {
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 0).imageBrightnessCSS == nil)
+        #expect(EPUBLowLightStyle.off.imageBrightnessCSS == nil)
+        #expect(EPUBLowLightStyle(linkCSS: "a", visitedLinkCSS: "b", imageBrightness: .nan).imageBrightnessCSS == nil)
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 0).imageBrightnessCSS == "0.444")
     }
 
     @MainActor
     @Test func pageScriptCannotBeEscapedByAColour() {
-        let hostile = EPUBLowLightStyle(linkCSS: "red');alert(1);('", visitedLinkCSS: "blue", imageOpacity: 0.5)
-        let js = ReadiumReaderCoordinator.lowLightJS(hostile)
+        let hostile = EPUBLowLightStyle(linkCSS: "red');alert(1);('", visitedLinkCSS: "blue", imageBrightness: 0.5)
+        let js = EPUBLowLightInjector.applyJS(hostile)
         #expect(!js.contains("alert(1);("))
-        #expect(!ReadiumReaderCoordinator.lowLightCSS.contains("'"))
+        #expect(!EPUBLowLightInjector.css.contains("'"))
     }
 
     /// The gate: a brightness change only changes paint — the Readium

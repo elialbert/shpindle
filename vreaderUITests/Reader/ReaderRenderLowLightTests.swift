@@ -26,7 +26,7 @@ final class ReaderRenderLowLightTests: ReaderRenderTestCase {
 
     func testBrightnessChangeRestylesLinksAndImagesWithoutReloadOrMove() throws {
         let bright = waitForEvents(after: 0, "the page's low-light values at full brightness") {
-            $0.contains { $0.event == "lowLight" && ($0.imageOpacity ?? 0) > 0.99 }
+            $0.contains { $0.event == "lowLight" && ($0.imageBrightness ?? 0) > 0.99 }
         }.last { $0.event == "lowLight" }
         let before = try currentPage()
         let mark = events().count
@@ -35,7 +35,7 @@ final class ReaderRenderLowLightTests: ReaderRenderTestCase {
         edge(0.3).press(forDuration: 1.0, thenDragTo: edge(0.9))
 
         let dim = waitForEvents(after: mark, "links and images to dim") {
-            $0.contains { $0.event == "lowLight" && ($0.imageOpacity ?? 1) < 0.6 }
+            $0.contains { $0.event == "lowLight" && ($0.imageBrightness ?? 1) < 0.6 }
         }
         let after = try XCTUnwrap(dim.last { $0.event == "lowLight" })
         XCTAssertEqual(after.doc, bright?.doc, "the document was not reloaded")

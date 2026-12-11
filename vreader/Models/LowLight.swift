@@ -95,10 +95,11 @@ enum LowLight {
 struct EPUBLowLightStyle: Equatable, Sendable {
     let linkCSS: String?
     let visitedLinkCSS: String?
-    /// 0...1, applied as `opacity` to images, SVG and video.
-    let imageOpacity: Double
+    /// 0...1, applied as `filter: brightness()` to images, SVG and video, so a
+    /// publisher's own opacity is kept (review r1 #3).
+    let imageBrightness: Double
 
-    static let off = EPUBLowLightStyle(linkCSS: nil, visitedLinkCSS: nil, imageOpacity: 1)
+    static let off = EPUBLowLightStyle(linkCSS: nil, visitedLinkCSS: nil, imageBrightness: 1)
 
     var isActive: Bool { linkCSS != nil }
 
@@ -110,15 +111,19 @@ struct EPUBLowLightStyle: Equatable, Sendable {
         guard isActive else { return .off }
         let link = LowLight.linkRGB(text: text, tint: LowLight.linkTint)
         let visited = LowLight.linkRGB(text: text, tint: LowLight.visitedLinkTint)
-        let opacity = (LowLight.factor(screenBrightness: screenBrightness) * 1000).rounded() / 1000
+        let brightness = (LowLight.factor(screenBrightness: screenBrightness) * 1000).rounded() / 1000
         return EPUBLowLightStyle(
-            linkCSS: cssRGB(link), visitedLinkCSS: cssRGB(visited), imageOpacity: opacity)
+            linkCSS: cssRGB(link), visitedLinkCSS: cssRGB(visited), imageBrightness: brightness)
     }
 
-    /// Opacity as a CSS number (3 decimals, `.` separator regardless of locale).
-    var imageOpacityCSS: String {
-        let value = imageOpacity.isFinite ? min(1, max(0, imageOpacity)) : 1
-        return String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value)
+    /// Brightness as a CSS number (3 decimals, `.` separator regardless of
+    /// locale), or nil when images are not dimmed at all (full brightness, off,
+    /// bad input): then no image rule applies.
+    var imageBrightnessCSS: String? {
+        guard imageBrightness.isFinite else { return nil }
+        let value = min(1, max(0, imageBrightness))
+        let text = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value)
+        return text == "1.000" ? nil : text
     }
 
     private static func cssRGB(_ rgb: (red: Int, green: Int, blue: Int)) -> String {

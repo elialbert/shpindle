@@ -66,7 +66,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     var selectionAccentCSS: String = ""
     var selectionTextCSS: String = ""
     var selectionTintColor: UIColor?
-    /// Task 0152: link colours + image opacity (Dark theme low light).
+    /// Task 0152: link colours + image brightness (Dark theme low light).
     var lowLightStyle: EPUBLowLightStyle = .off
     var isChromeVisible: Bool
     /// Task 0023: when true, gates off Readium taps, page-turn pans, text selection,
@@ -101,7 +101,7 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         context.coordinator.selectionAccentCSS = selectionAccentCSS
         context.coordinator.selectionTextCSS = selectionTextCSS
         // Task 0152: seeded before the first spine web view sets up its scripts.
-        context.coordinator.lowLightStyle = lowLightStyle
+        context.coordinator.lowLight.update(lowLightStyle, in: nil)
         context.coordinator.isChromeVisible = isChromeVisible
         context.coordinator.setDrawModeActive(isDrawModeActive)
         // Bug #339: `editingActions` defaults to the FULL system set

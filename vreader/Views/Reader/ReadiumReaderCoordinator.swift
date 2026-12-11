@@ -141,8 +141,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// no themed selection injected.
     var selectionAccentCSS = ""
     var selectionTextCSS = ""
-    /// Task 0152: link colours + image opacity in force (`+LowLight`).
-    var lowLightStyle = EPUBLowLightStyle.off
+    /// Task 0152: link colours + image brightness on the page (`+LowLight`).
+    let lowLight = EPUBLowLightInjector()
 
     /// WI-9a: the host-owned navigation sink. `attach` binds this coordinator's
     /// nav methods into it; `detach` clears it so a late page-turn / jump intent

@@ -1,0 +1,164 @@
+// Purpose: Task 0152 review r1 — the EPUB low-light script run in a real web
+// view: live updates reach same-origin iframes (fixed layout, #1); a document
+// whose baked values went stale before it loaded ends at the newer level (#2);
+// a publisher's image opacity is kept and no image rule applies at full
+// brightness (#3); inline `!important` link colours follow the link colour and
+// come back when the rule turns off (#4).
+//
+// @coordinates-with: EPUBLowLightInjector.swift, LowLight.swift
+
+#if canImport(UIKit)
+import Testing
+import Foundation
+import UIKit
+import WebKit
+@testable import vreader
+
+@MainActor
+@Suite("EPUB low-light page script (task 0152 r1)", .serialized)
+struct EPUBLowLightInjectorTests {
+
+    private let minimum = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 0)
+    private let full = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 0)
+
+    /// Readium marks night mode in `<html style>`; the link rules key on it.
+    private func page(_ body: String) -> String {
+        """
+        <!DOCTYPE html><html style="--USER__appearance: readium-night-on"><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body>\(body)</body></html>
+        """
+    }
+
+    private func makeWebView(_ injector: EPUBLowLightInjector) -> (WKWebView, UIView) {
+        let configuration = WKWebViewConfiguration()
+        injector.install(in: configuration.userContentController)
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let webView = WKWebView(frame: container.bounds, configuration: configuration)
+        container.addSubview(webView)
+        return (webView, container)
+    }
+
+    private func load(_ html: String, into webView: WKWebView) async {
+        let waiter = LowLightLoadWaiter()
+        webView.navigationDelegate = waiter
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            waiter.onFinish = { done.resume() }
+            webView.loadHTMLString(html, baseURL: URL(string: "https://book.vreader.test/"))
+        }
+    }
+
+    private func string(_ webView: WKWebView, _ js: String) async throws -> String {
+        try await withCheckedThrowingContinuation { done in
+            webView.evaluateJavaScript(js) { value, error in
+                if let error { done.resume(throwing: error) } else { done.resume(returning: "\(value ?? "")") }
+            }
+        }
+    }
+
+    /// Polls (no sleep) until `js` evaluates to `expected`, or gives up.
+    private func eventually(_ webView: WKWebView, _ js: String, equals expected: String) async throws -> String {
+        var last = ""
+        for _ in 0..<100 {
+            last = try await string(webView, js)
+            if last == expected { return last }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return last
+    }
+
+    private func compact(_ css: String?) -> String { (css ?? "").replacingOccurrences(of: " ", with: "") }
+
+    // MARK: - #1 fixed-layout iframes
+
+    @Test func liveChangeReachesSameOriginIframes() async throws {
+        let injector = EPUBLowLightInjector(style: full)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<iframe srcdoc="<img id='i' width='40' height='40'>"></iframe>"#), into: webView)
+        let probe = "getComputedStyle(document.querySelector('iframe').contentDocument.getElementById('i')).filter"
+        #expect(try await string(webView, probe) == "none")
+
+        injector.update(minimum, in: container)
+        #expect(try await eventually(webView, probe, equals: "brightness(0.444)") == "brightness(0.444)")
+
+        injector.update(.off, in: container)
+        #expect(try await eventually(webView, probe, equals: "none") == "none")
+    }
+
+    // MARK: - #2 stale baked values
+
+    @Test func newerLevelWinsOverTheValuesBakedAtSetup() async throws {
+        // The script is registered at minimum brightness; the level goes back
+        // up before the document loads (no web view reachable for the live write).
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        injector.update(full, in: nil)
+        await load(page(##"<a id="a" href="#x">link</a><img id="i" width="40" height="40">"##), into: webView)
+
+        let image = "getComputedStyle(document.getElementById('i')).filter"
+        #expect(try await eventually(webView, image, equals: "none") == "none")
+        let link = "getComputedStyle(document.getElementById('a')).color.replace(/ /g,'')"
+        let expected = compact(full.linkCSS)
+        #expect(try await eventually(webView, link, equals: expected) == expected)
+    }
+
+    // MARK: - #3 publisher opacity
+
+    @Test func publisherOpacityIsKeptAndNoImageRuleAtFullBrightness() async throws {
+        let injector = EPUBLowLightInjector(style: full)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<img id="i" style="opacity:0.3" width="40" height="40">"#), into: webView)
+        let opacity = "getComputedStyle(document.getElementById('i')).opacity"
+        let filter = "getComputedStyle(document.getElementById('i')).filter"
+        #expect(try await string(webView, opacity) == "0.3")
+        #expect(try await string(webView, filter) == "none")
+
+        injector.update(minimum, in: container)
+        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await string(webView, opacity) == "0.3")
+    }
+
+    @Test func readiumInvertedImagesStayInverted() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page(#"<img id="g" class="gaiji" width="20" height="20">"#), into: webView)
+        let filter = "getComputedStyle(document.getElementById('g')).filter"
+        #expect(try await eventually(webView, filter, equals: "invert(1) brightness(0.444)")
+                == "invert(1) brightness(0.444)")
+    }
+
+    // MARK: - #4 inline !important link colours
+
+    @Test func inlineImportantLinkColoursFollowTheLinkColour() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, container) = makeWebView(injector)
+        await load(page("""
+            <a id="a" href="#x" style="color:white !important">Link \
+            <span id="s" style="color:rgb(255,255,255) !important">inner</span></a>
+            """), into: webView)
+        let anchor = "getComputedStyle(document.getElementById('a')).color.replace(/ /g,'')"
+        let span = "getComputedStyle(document.getElementById('s')).color.replace(/ /g,'')"
+        let expected = compact(minimum.linkCSS)
+        #expect(try await eventually(webView, anchor, equals: expected) == expected)
+        #expect(try await string(webView, span) == expected)
+
+        // Off (another theme): the publisher's own colour comes back.
+        injector.update(.off, in: container)
+        #expect(try await eventually(webView, anchor, equals: "rgb(255,255,255)") == "rgb(255,255,255)")
+        #expect(try await string(webView, span) == "rgb(255,255,255)")
+    }
+}
+
+private final class LowLightLoadWaiter: NSObject, WKNavigationDelegate {
+    var onFinish: (() -> Void)?
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { resolve() }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { resolve() }
+    func webView(
+        _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error
+    ) { resolve() }
+    private func resolve() {
+        onFinish?()
+        onFinish = nil
+    }
+}
+#endif

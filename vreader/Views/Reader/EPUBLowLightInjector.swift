@@ -1,0 +1,145 @@
+// Purpose: Task 0152 — links and images on the Readium EPUB page follow the
+// low-light rule (Dark theme). Body text already dims through Readium's
+// `textColor` preference; this adds what ReadiumCSS's night mode leaves bright:
+// `#63caff` links and full-intensity pictures.
+//
+// Key decisions:
+// - Fixed CSS in one `<style>` reads custom properties set on `<html>`
+//   (`--vr-ll-link`, `--vr-ll-visited`, `--vr-ll-img`). A brightness change only
+//   rewrites those properties: a repaint, never a reload or a re-layout.
+// - Links out-rank ReadiumCSS's night-mode link rules by specificity. Inline
+//   `color: … !important` on a link or inside one (which no stylesheet can beat)
+//   is rewritten to the link variable once per document, and put back when the
+//   rule turns off (review r1 #4).
+// - Images: `filter: brightness()`, not `opacity`, so a publisher's own
+//   opacity is kept and multiplied (review r1 #3). Readium's gaiji / title-page
+//   invert keeps its invert. At full brightness the property is removed, so no
+//   image rule applies at all.
+// - Fixed-layout resources live in same-origin iframes: the script recurses
+//   into them, so live changes reach them (review r1 #1).
+// - No stale values (review r1 #2): every document applies the values baked
+//   into its user script, then reports their generation; when Swift has moved
+//   on, it answers with the current values into that exact frame. Live changes
+//   go to every loaded web view, preloaded spreads included.
+// - Values cross into JS: colours are sanitized, numbers are formatted.
+//
+// @coordinates-with: LowLight.swift (EPUBLowLightStyle),
+//   ReadiumReaderCoordinator+LowLight.swift, ReadiumNavigatorRepresentable.swift
+
+#if canImport(UIKit)
+import UIKit
+import WebKit
+
+@MainActor
+final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
+
+    static let messageName = "vreaderLowLight"
+    static let styleID = "vreader-low-light"
+
+    private(set) var style: EPUBLowLightStyle
+    /// Bumped on every change; a document whose baked values are older asks again.
+    private(set) var generation = 0
+
+    init(style: EPUBLowLightStyle = .off) {
+        self.style = style
+    }
+
+    // MARK: - CSS / JS
+
+    /// The fixed rules. Double quotes only: embedded in a single-quoted JS string.
+    nonisolated static var css: String {
+        let links = #":root[style*="readium-night-on"][style*="--vr-ll-link"]"#
+        let images = #":root[style*="--vr-ll-img"]"#
+        let inverted = #":root[style*="readium-night-on"][style*="--vr-ll-img"]"#
+        let brightness = "filter:brightness(var(--vr-ll-img)) !important;"
+        return "\(links) a:link,\(links) a:link *{color:var(--vr-ll-link) !important;}"
+            + "\(links) a:visited,\(links) a:visited *{color:var(--vr-ll-visited) !important;}"
+            + "\(links) a:link,\(links) a:visited{text-decoration-line:underline;text-decoration-color:currentColor;}"
+            + "\(images) img,\(images) svg:not(svg svg),\(images) video{\(brightness)}"
+            // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
+            + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#
+            + "{filter:invert(100%) brightness(var(--vr-ll-img)) !important;}"
+    }
+
+    /// Applies `style` to the document and, recursively, its same-origin frames.
+    static func applyJS(_ style: EPUBLowLightStyle) -> String {
+        func literal(_ value: String?) -> String {
+            value.map { "'\(ReadiumReaderCoordinator.sanitizedCSSColor($0))'" } ?? "null"
+        }
+        let values = "{link:\(literal(style.linkCSS)),visited:\(literal(style.visitedLinkCSS)),"
+            + "img:\(style.imageBrightnessCSS.map { "'\($0)'" } ?? "null")}"
+        return """
+        (function(v){\
+        function inline(d,on){if(d.__vrLLInline===on)return;d.__vrLLInline=on;\
+        var els=d.querySelectorAll('a[style*="important"],a [style*="important"]');\
+        for(var i=0;i<els.length;i++){var e=els[i];\
+        if(on){if(e.style.getPropertyPriority('color')==='important'&&!e.hasAttribute('data-vr-ll-color')){\
+        e.setAttribute('data-vr-ll-color',e.style.getPropertyValue('color'));\
+        e.style.setProperty('color','var(--vr-ll-link)','important');}}\
+        else if(e.hasAttribute('data-vr-ll-color')){\
+        e.style.setProperty('color',e.getAttribute('data-vr-ll-color'),'important');\
+        e.removeAttribute('data-vr-ll-color');}}}\
+        function apply(d){try{var r=d&&d.documentElement;if(!r)return;\
+        if(!d.getElementById('\(styleID)')){var el=d.createElement('style');el.id='\(styleID)';\
+        el.textContent='\(css)';r.appendChild(el);}var s=r.style;\
+        if(v.link){s.setProperty('--vr-ll-link',v.link);s.setProperty('--vr-ll-visited',v.visited);}\
+        else{s.removeProperty('--vr-ll-link');s.removeProperty('--vr-ll-visited');}\
+        if(v.img){s.setProperty('--vr-ll-img',v.img);}else{s.removeProperty('--vr-ll-img');}\
+        inline(d,!!v.link);\
+        var f=d.querySelectorAll('iframe,frame');\
+        for(var j=0;j<f.length;j++){try{apply(f[j].contentDocument);}catch(e){}}}catch(e){}}\
+        apply(document);})(\(values));
+        """
+    }
+
+    /// Per-web-view script: the values in force now, then a check-in so a newer
+    /// level always wins over these baked ones.
+    func userScript() -> WKUserScript {
+        let source = Self.applyJS(style)
+            + "try{window.webkit.messageHandlers.\(Self.messageName).postMessage(\(generation));}catch(e){}"
+        return WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: false)
+    }
+
+    /// Registers the script and the check-in handler on a spine web view's controller.
+    func install(in controller: WKUserContentController) {
+        controller.removeScriptMessageHandler(forName: Self.messageName)
+        controller.add(self, name: Self.messageName)
+        controller.addUserScript(userScript())
+    }
+
+    // MARK: - Live
+
+    /// Records `style` and pushes it to every web view under `root`. Returns
+    /// false when nothing changed.
+    @discardableResult
+    func update(_ newStyle: EPUBLowLightStyle, in root: UIView?) -> Bool {
+        guard style != newStyle else { return false }
+        style = newStyle
+        generation += 1
+        guard let root else { return true }
+        let js = Self.applyJS(newStyle)
+        for webView in Self.webViews(in: root) {
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+        return true
+    }
+
+    /// A document checked in with the generation it applied. Older: answer it.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.messageName,
+              let applied = (message.body as? NSNumber)?.intValue, applied != generation,
+              let webView = message.webView else { return }
+        webView.evaluateJavaScript(Self.applyJS(style), in: message.frameInfo, in: .page, completionHandler: nil)
+    }
+
+    static func webViews(in root: UIView) -> [WKWebView] {
+        var found: [WKWebView] = []
+        func walk(_ view: UIView) {
+            if let webView = view as? WKWebView { found.append(webView); return }
+            view.subviews.forEach(walk)
+        }
+        walk(root)
+        return found
+    }
+}
+#endif
