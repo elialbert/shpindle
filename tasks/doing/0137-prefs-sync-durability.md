@@ -1,9 +1,9 @@
 ---
 id: 0137
 title: Prefs sync durability fixes (deferred #119 P2s)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0137-prefs-sync-durability
 ---
 
 # 0137 — Prefs sync durability fixes (deferred from #119 / 0111)
