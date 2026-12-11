@@ -9,9 +9,14 @@ import UIKit
 import ReadiumNavigator
 
 extension ReadiumReaderCoordinator {
+    /// A text selection is active on the page.
+    var hasActiveSelection: Bool {
+        (boundNavigator as? SelectableNavigator)?.currentSelection != nil
+    }
+
     func captureOpenSnapshot() -> (image: UIImage, size: CGSize)? {
         guard let navigator = boundNavigator, !isPageCovered, restoreTarget == nil,
-              !transparentBackground, !isDrawModeActive,
+              !transparentBackground, !isDrawModeActive, !hasActiveSelection,
               let window = navigator.view.window,
               navigator.view.bounds.width > 0, navigator.view.bounds.height > 0,
               // A settings or other sheet over the page would be in the picture.

@@ -34,11 +34,14 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
     let sizeClass: Int
     /// A custom background photo is on: the page is see-through then.
     let customBackground: Bool
+    /// EPUB dark-theme text brightness offset, in hundredths.
+    let textBrightness: Int
 
     init(
         book: String, href: String, progression: Double, theme: String, fontFamily: String,
         fontSize: Double, lineSpacing: Double, cjkSpacing: Bool,
-        size: CGSize, scale: CGFloat, sizeClass: Int, customBackground: Bool = false
+        size: CGSize, scale: CGFloat, sizeClass: Int, customBackground: Bool = false,
+        textBrightnessOffset: Double = 0
     ) {
         self.book = book
         self.href = href
@@ -53,6 +56,7 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
         self.scale = Int(scale.rounded())
         self.sizeClass = sizeClass
         self.customBackground = customBackground
+        self.textBrightness = Int((textBrightnessOffset.isFinite ? textBrightnessOffset * 100 : 0).rounded())
     }
 }
 

@@ -75,6 +75,8 @@ extension ReadiumEPUBHost {
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
             screenBrightness = Double(UIScreen.main.brightness)
         }
+        .onChange(of: inkSession?.ownAnnotations) { _, _ in snapshotModel.contentChanged() }
+        .onChange(of: inkSession?.teammateAnnotations) { _, _ in snapshotModel.contentChanged() }
         .onChange(of: openFailed) { _, failed in
             if failed { snapshotModel.dismiss() }
         }
@@ -292,6 +294,7 @@ extension ReadiumEPUBHost {
         // converting its href needs the publication's reading order (only
         // available after `vm.open()`). Avoids the scroll→paged book-top restart
         // (Gate-2 Critical) without the pre-mount race (Gate-4 round-1 High).
+        highlightAdapter.onDecorationsChanged = { [snapshotModel] in snapshotModel.contentChanged() }
         if let envelope = await vm.restoredReadiumLocator() {
             restoredLocator = envelope
             snapshotModel.leaving = { [self] in captureOpenSnapshot() }

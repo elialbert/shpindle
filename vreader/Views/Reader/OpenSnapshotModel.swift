@@ -27,12 +27,20 @@ final class OpenSnapshotModel {
     @ObservationIgnored private var makeKey: ((CGSize) -> OpenSnapshotKey?)?
     /// Takes a picture of the page now; nil when it should not be kept.
     @ObservationIgnored var capture: (() -> (image: UIImage, size: CGSize)?)?
+    /// True while the page has a text selection (its caret/handles would be in the picture).
+    @ObservationIgnored var hasSelection: (() -> Bool)?
+    /// Size the shown picture was made for (its key's width x height).
+    @ObservationIgnored private var shownPixelSize: (width: Int, height: Int)?
     /// Called as the reader is about to leave the screen.
     @ObservationIgnored var leaving: (() -> Void)?
     @ObservationIgnored private var finished = false
     /// The key last written (or being written) this session.
     @ObservationIgnored private(set) var lastSavedKey: OpenSnapshotKey?
     @ObservationIgnored let store: OpenSnapshotStore
+    /// The newest save; the next one waits for it.
+    @ObservationIgnored private var saveTail: Task<Void, Never>?
+    /// Replaces the store write (tests).
+    @ObservationIgnored var saveImpl: (@Sendable (UIImage, OpenSnapshotKey) -> Void)?
 
     init(store: OpenSnapshotStore = .shared) {
         self.store = store
@@ -48,6 +56,12 @@ final class OpenSnapshotModel {
     func updateSize(_ newSize: CGSize) {
         guard newSize != size else { return }
         size = newSize
+        // A picture made for another size would be stretched: drop it.
+        if image != nil, let shown = shownPixelSize,
+           Int(newSize.width.rounded()) != shown.width || Int(newSize.height.rounded()) != shown.height {
+            dismiss()
+            return
+        }
         resolve()
     }
 
@@ -55,6 +69,7 @@ final class OpenSnapshotModel {
         guard !finished, image == nil, size.width > 0, size.height > 0,
               let key = makeKey?(size), let loaded = store.load(key) else { return }
         image = loaded
+        shownPixelSize = (key.width, key.height)
         #if DEBUG
         ReaderOpenTrace.mark("snapshotShown")
         #endif
@@ -76,25 +91,62 @@ final class OpenSnapshotModel {
     /// whose size differs from the overlay's is never kept (it would be
     /// stretched), and an unchanged page is not saved twice.
     func captureNow(key: OpenSnapshotKey) {
-        guard key != lastSavedKey, let taken = capture?(),
+        // A selection's handles would be baked in: keep the previous picture.
+        guard key != lastSavedKey, hasSelection?() != true, let taken = capture?(),
               Int(taken.size.width.rounded()) == key.width,
               Int(taken.size.height.rounded()) == key.height else { return }
         lastSavedKey = key
-        let store = store
+        let save = saveImpl ?? { [store] image, key in store.save(image, key: key) }
         let image = taken.image
         let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-        Task.detached(priority: .utility) {
-            store.save(image, key: key)
+        // Saves run one after another, oldest first, so the latest capture is
+        // always the one left on disk (a same-key save cannot be told apart).
+        // The order is kept per book across models: a reopened reader's save
+        // must not race one still pending from the previous reader.
+        saveTail = OpenSnapshotSaveChain.enqueue(book: key.book) {
+            save(image, key)
             if task != .invalid {
                 await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
             }
         }
     }
 
+    /// Returns once every save started so far has finished.
+    func waitForSaves() async { await saveTail?.value }
+
+    /// Highlights, notes or ink on the visible page changed in place: the stored
+    /// picture is stale even though the key is the same, so the next capture runs.
+    func contentChanged() {
+        lastSavedKey = nil
+    }
+
     /// Drops the closures that point back at the host.
     func detach() {
         leaving = nil
         capture = nil
+        hasSelection = nil
+    }
+}
+
+/// Runs a book's picture saves one after another, oldest first, whichever
+/// reader model asked. Enqueued from the main actor, so the order is the order
+/// of the captures.
+@MainActor
+enum OpenSnapshotSaveChain {
+    private static var tails: [String: (id: Int, task: Task<Void, Never>)] = [:]
+    private static var nextID = 0
+
+    static func enqueue(book: String, _ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        let previous = tails[book]?.task
+        nextID += 1
+        let id = nextID
+        let task = Task.detached(priority: .utility) {
+            await previous?.value
+            await work()
+            await MainActor.run { if tails[book]?.id == id { tails[book] = nil } }
+        }
+        tails[book] = (id, task)
+        return task
     }
 }
 

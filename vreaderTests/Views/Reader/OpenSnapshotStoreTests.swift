@@ -1,4 +1,5 @@
 import Testing
+import os
 import UIKit
 @testable import vreader
 
@@ -135,6 +136,141 @@ struct OpenSnapshotStoreTests {
         model.captureNow(key: key)
         #expect(calls == 1)
         for _ in 0..<50 where store.load(key) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(store.load(key) != nil)
+    }
+
+    @MainActor
+    @Test func sameKeyCapturesAgainAfterContentChanged() {
+        let model = OpenSnapshotModel(store: makeStore())
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var calls = 0
+        model.capture = { calls += 1; return (self.image(200), CGSize(width: 200, height: 200)) }
+        model.captureNow(key: key)
+        model.captureNow(key: key)
+        #expect(calls == 1)
+        model.contentChanged()
+        model.captureNow(key: key)
+        #expect(calls == 2)
+    }
+
+    @Test func textBrightnessInvalidates() {
+        func k(_ offset: Double) -> OpenSnapshotKey {
+            OpenSnapshotKey(
+                book: "b", href: "h", progression: 0.1, theme: "dark", fontFamily: "f",
+                fontSize: 17, lineSpacing: 1.5, cjkSpacing: false,
+                size: CGSize(width: 10, height: 10), scale: 3, sizeClass: 1, textBrightnessOffset: offset)
+        }
+        let store = makeStore()
+        #expect(store.save(image(), key: k(0)))
+        #expect(store.load(k(0.2)) == nil)
+        #expect(store.load(k(0)) != nil)
+        #expect(k(0.2) == k(0.2001))
+    }
+
+    @MainActor
+    @Test func captureIsSkippedWithASelection() {
+        let model = OpenSnapshotModel(store: makeStore())
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var calls = 0
+        model.capture = { calls += 1; return (self.image(200), CGSize(width: 200, height: 200)) }
+        model.hasSelection = { true }
+        model.captureNow(key: key)
+        #expect(calls == 0)
+        #expect(model.lastSavedKey == nil)
+        model.hasSelection = { false }
+        model.captureNow(key: key)
+        #expect(calls == 1)
+    }
+
+    @MainActor
+    @Test func sizeChangeAfterShowingDismissesThePicture() {
+        let store = makeStore()
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        store.save(image(200), key: key)
+        let model = OpenSnapshotModel(store: store)
+        model.prepare { size in Self.key(size: size) }
+        model.updateSize(CGSize(width: 200, height: 200))
+        #expect(model.image != nil)
+        model.updateSize(CGSize(width: 200, height: 200.4))
+        #expect(model.image != nil)
+        model.updateSize(CGSize(width: 300, height: 200))
+        #expect(model.image == nil)
+    }
+
+    /// Bounded wait, in a sync function (semaphores cannot be waited on in async code).
+    private static func await(_ s: DispatchSemaphore) -> Bool { s.wait(timeout: .now() + 10) == .success }
+
+    @MainActor
+    @Test func latestCaptureWinsAcrossModelsWhenAnEarlierSaveIsSlow() async {
+        // Capture identity = the picture's side length (10 for the first, 20 for the second).
+        let written = OSAllocatedUnfairLock(initialState: [Int]())
+        let entered = DispatchSemaphore(value: 0)
+        let gate = DispatchSemaphore(value: 0)
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        func model(side: CGFloat, slow: Bool) -> OpenSnapshotModel {
+            let m = OpenSnapshotModel(store: makeStore())
+            m.capture = { (self.image(side), CGSize(width: 200, height: 200)) }
+            m.saveImpl = { image, _ in
+                if slow {
+                    entered.signal()
+                    _ = gate.wait(timeout: .now() + 10)
+                }
+                written.withLock { $0.append(Int(image.size.width)) }
+            }
+            return m
+        }
+        let first = model(side: 10, slow: true)
+        first.captureNow(key: key)
+        #expect(Self.await(entered), "first write must start")
+        // The reader is reopened: a new model saves the same book while the first write is pending.
+        let second = model(side: 20, slow: false)
+        second.captureNow(key: key)
+        gate.signal()
+        await second.waitForSaves()
+        await first.waitForSaves()
+        #expect(written.withLock { $0 } == [10, 20])
+    }
+
+    @MainActor
+    @Test func latestCapturePictureIsTheOneOnDisk() async {
+        let store = makeStore()
+        let model = OpenSnapshotModel(store: store)
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var colors: [UIColor] = [.red, .blue]
+        model.capture = {
+            let c = colors.removeFirst()
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200), format: f).image {
+                c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            }
+            return (img, CGSize(width: 200, height: 200))
+        }
+        model.captureNow(key: key)
+        model.contentChanged()
+        model.captureNow(key: key)
+        await model.waitForSaves()
+        guard let shown = store.load(key), let cg = shown.cgImage else {
+            Issue.record("no picture"); return
+        }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(rgba[2] > 150 && rgba[0] < 100, "the second (blue) capture must be on disk")
+    }
+
+    @Test func legacyKeyWithoutTextBrightnessMissesThenIsReplaced() throws {
+        let store = makeStore()
+        let key = Self.key()
+        #expect(store.save(image(), key: key))
+        let json = try #require(FileManager.default.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "json" })
+        var dict = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: json)) as? [String: Any])
+        #expect(dict.removeValue(forKey: "textBrightness") != nil)
+        try JSONSerialization.data(withJSONObject: dict).write(to: json)
+        #expect(store.load(key) == nil)
+        #expect(store.save(image(), key: key))
         #expect(store.load(key) != nil)
     }
 

@@ -54,6 +54,8 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// owned by the representable's controller lifecycle — so the adapter never
     /// outlives a torn-down navigator and there is no retain cycle past teardown.
     var navigator: (any DecorableNavigator)?
+    /// Called after decorations on the page were replaced (the open picture is stale then).
+    var onDecorationsChanged: (() -> Void)?
 
     /// The active highlight set, keyed by id. The full `"highlights"` group is
     /// recomputed from this on every mutation because Readium's apply replaces
@@ -141,6 +143,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// after the host leaves the hierarchy.
     func detach() {
         navigator = nil
+        onDecorationsChanged = nil
         teammateApplied = false
         teammateSubmitted = []
         decoratedHrefs.removeAll()
@@ -198,6 +201,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         decoratedHrefs = Set(decorations.map { InkAnchorBuilder.normalizeHref($0.locator.href.string) })
         guard clearingEmptyGroup || !decorations.isEmpty else { return }
         navigator.apply(decorations: decorations, in: Self.group)
+        onDecorationsChanged?()
         // Which teammate annotations are tappable depends on the own set.
         applyTeammateDecorations()
     }
