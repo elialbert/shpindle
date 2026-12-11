@@ -1,9 +1,9 @@
 ---
 id: 0152
 title: Low-light dimming everywhere: links, images, covers and chrome follow screen brightness
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on: 0146 (#153, snapshot brightness key)
-branch:
+branch: task/0152-low-light-dimming
 ---
 
 ## Goal
