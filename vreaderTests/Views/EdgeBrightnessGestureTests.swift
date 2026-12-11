@@ -48,4 +48,13 @@ struct EdgeBrightnessGestureTests {
         var r = EdgeBrightnessRestore()
         #expect(r.restoreTarget(current: 0.5) == nil)
     }
+
+    @Test func externalChangeBetweenActivationsBecomesNewOriginal() {
+        var r = EdgeBrightnessRestore()
+        r.begin(current: 0.4)
+        r.didApply(0.8)
+        r.begin(current: 0.2) // user changed it elsewhere meanwhile
+        r.didApply(0.6)
+        #expect(r.restoreTarget(current: 0.6) == 0.2)
+    }
 }

@@ -79,7 +79,9 @@ struct EdgeBrightnessRestore: Equatable {
     static let tolerance = 0.02
 
     mutating func begin(current: Double) {
-        if original == nil { original = current }
+        // Changed by something else since we last applied: that is the user's value now.
+        if let applied, abs(current - applied) > Self.tolerance { original = current }
+        else if original == nil { original = current }
     }
 
     mutating func didApply(_ level: Double) { applied = level }
