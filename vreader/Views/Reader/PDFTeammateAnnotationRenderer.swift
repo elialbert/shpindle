@@ -134,35 +134,58 @@ final class PDFTeammateAnnotationRenderer {
         }
     }
 
+    /// Fallback: a raw, per-page search of the page's own text (never other pages).
     private static func findStringSelection(for quote: String, on page: PDFPage) -> PDFSelection? {
         let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNeedleScalars))
-        guard !needle.isEmpty, let document = page.document else { return nil }
-        return document.findString(needle, withOptions: [.caseInsensitive])
-            .first { $0.pages.contains { $0 === page } }
+        guard !needle.isEmpty, let pageText = page.string else { return nil }
+        let range = (pageText as NSString).range(
+            of: needle, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])
+        return range.location == NSNotFound ? nil : page.selection(for: range)
     }
 
-    /// UTF-16 range in `text` of the first case-insensitive match of the (normalised,
-    /// 160-scalar prefix of the) quote, matched on normalised text. Nil if absent.
+    /// A text folded for matching: NFKD, case-folded (so ß/SS, ligatures and width
+    /// variants agree), combining accents dropped. `owner[i]` is the index of the
+    /// normalised scalar that `scalars[i]` came from.
+    private struct Folded {
+        var scalars: [Unicode.Scalar] = []
+        var owner: [Int] = []
+        init(_ text: TeammateQuoteText, limit: Int = .max) {
+            for (index, scalar) in text.normalized.prefix(limit).enumerated() {
+                let pieces = String(scalar).decomposedStringWithCompatibilityMapping
+                    .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil).unicodeScalars
+                for piece in pieces where !(0x0300...0x036F).contains(piece.value) {
+                    scalars.append(piece)
+                    owner.append(index)
+                }
+            }
+        }
+    }
+
+    /// UTF-16 range in `text` of the first match of the (normalised, 160-scalar
+    /// prefix of the) quote, compared case-, accent- and canonical-form-insensitively.
+    /// The range covers exactly the matched original characters. Nil if absent.
     nonisolated static func matchRange(of quote: String, in text: String) -> NSRange? {
-        let needleText = TeammateQuoteText(quote)
-        let needle = Array(needleText.normalized.prefix(maxNeedleScalars)).map(fold)
-        guard !needle.isEmpty else { return nil }
+        let needle = Folded(TeammateQuoteText(quote), limit: maxNeedleScalars)
+        guard !needle.scalars.isEmpty else { return nil }
         let page = TeammateQuoteText(text)
-        let hay = page.normalized.map(fold)
-        guard let start = TeammateQuoteText.occurrences(of: needle, in: hay).first else { return nil }
+        let hay = Folded(page)
+        // A match must start at the first folded piece of a page scalar and end at the last.
+        let start = TeammateQuoteText.occurrences(of: needle.scalars, in: hay.scalars).first { begin in
+            let end = begin + needle.scalars.count - 1
+            return (begin == 0 || hay.owner[begin - 1] != hay.owner[begin])
+                && (end == hay.owner.count - 1 || hay.owner[end + 1] != hay.owner[end])
+        }
+        guard let begin = start else { return nil }
         let scalars = Array(text.unicodeScalars)
-        let first = page.origins[start]
-        let last = page.origins[start + needle.count - 1]
+        let first = page.origins[hay.owner[begin]]
+        var last = page.origins[hay.owner[begin + needle.scalars.count - 1]]
         guard first < scalars.count, last < scalars.count else { return nil }
+        // Keep accents that follow the last base character in the selection.
+        while last + 1 < scalars.count, (0x0300...0x036F).contains(scalars[last + 1].value) { last += 1 }
         var offsets: [Int] = [0]
         offsets.reserveCapacity(scalars.count + 1)
         for scalar in scalars { offsets.append(offsets[offsets.count - 1] + String(scalar).utf16.count) }
         return NSRange(location: offsets[first], length: offsets[last + 1] - offsets[first])
-    }
-
-    private nonisolated static func fold(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
-        let lower = scalar.properties.lowercaseMapping.unicodeScalars
-        return lower.count == 1 ? lower.first ?? scalar : scalar
     }
 }
 

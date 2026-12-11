@@ -73,13 +73,17 @@ struct PDFTeammateAnnotationRendererTests {
 @Suite("PDF teammate quote anchoring (task 0148)")
 struct PDFTeammateQuoteAnchoringTests {
     /// A one-page PDF with each string drawn on its own line.
-    static func pdf(lines: [String]) -> PDFDocument {
+    static func pdf(lines: [String]) -> PDFDocument { pdf(pages: [lines]) }
+
+    static func pdf(pages: [[String]]) -> PDFDocument {
         let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
         let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
-            context.beginPage()
             let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 16)]
-            for (index, line) in lines.enumerated() {
-                (line as NSString).draw(at: CGPoint(x: 40, y: 60 + CGFloat(index) * 30), withAttributes: attrs)
+            for lines in pages {
+                context.beginPage()
+                for (index, line) in lines.enumerated() {
+                    (line as NSString).draw(at: CGPoint(x: 40, y: 60 + CGFloat(index) * 30), withAttributes: attrs)
+                }
             }
         }
         return PDFDocument(data: data) ?? PDFDocument()
@@ -123,6 +127,49 @@ struct PDFTeammateQuoteAnchoringTests {
         r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "nowhere to be found")])
         #expect(r.annotationMap.isEmpty)
         _ = view
+    }
+
+    @Test func quoteOnlyOnAnotherPageDrawsNothingOnThisPage() {
+        let view = PDFView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        view.document = Self.pdf(pages: [["First page text"], ["Second page walrus"]])
+        let r = PDFTeammateAnnotationRenderer()
+        r.pdfView = view
+        r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "walrus")])
+        #expect(r.annotationMap.isEmpty)
+        r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 1, quote: "walrus")])
+        #expect(highlightCount(r) >= 1)
+    }
+
+    private func matched(_ quote: String, in text: String) -> String? {
+        PDFTeammateAnnotationRenderer.matchRange(of: quote, in: text).map { (text as NSString).substring(with: $0) }
+    }
+
+    @Test func canonicalAndDiacriticEquivalence() {
+        #expect(matched("caf\u{E9}", in: "a cafe\u{301} au lait") == "cafe\u{301}")
+        #expect(matched("cafe\u{301}", in: "a caf\u{E9} au lait") == "caf\u{E9}")
+        #expect(matched("cafe", in: "a caf\u{E9} au lait") == "caf\u{E9}")
+    }
+
+    @Test func lengthChangingFoldsMapBackExactly() {
+        #expect(matched("STRASSE", in: "Die Stra\u{DF}e is long") == "Stra\u{DF}e")
+        #expect(matched("strasse", in: "Die Stra\u{DF}e is long") == "Stra\u{DF}e")
+        #expect(matched("Stra\u{DF}e", in: "die STRASSE here") == "STRASSE")
+        #expect(matched("o\u{FB03}ce", in: "an office here") == "office")
+        #expect(matched("office", in: "an o\u{FB03}ce here") == "o\u{FB03}ce")
+    }
+
+    @Test func matchMustNotStartOrEndInsideAFoldedScalar() {
+        #expect(matched("s", in: "Stra\u{DF}e") == "S")
+        #expect(matched("ss", in: "ss Stra\u{DF}e") == "ss")
+        #expect(matched("sse", in: "Stra\u{DF}e") == "\u{DF}e")
+        #expect(matched("tras", in: "Stra\u{DF}e") == nil)
+    }
+
+    @Test func picksTheFirstAlignedOccurrence() {
+        let text = "no fish, o\u{FB03}ce, office"
+        let range = PDFTeammateAnnotationRenderer.matchRange(of: "office", in: text)
+        #expect(range?.location == 9)
+        #expect(matched("office", in: text) == "o\u{FB03}ce")
     }
 
     @Test func matchRangeMapsBackToUTF16Offsets() {
