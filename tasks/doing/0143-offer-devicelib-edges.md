@@ -1,9 +1,9 @@
 ---
 id: 0143
 title: Position-offer + device-library edge cases (#110, #116 deferred)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0143-offer-devicelib-edges
 ---
 
 # 0143 — Position-offer and device-library edge cases
