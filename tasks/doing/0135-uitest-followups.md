@@ -1,9 +1,9 @@
 ---
 id: 0135
 title: UI-test follow-ups: chrome-audit hitRegion exemption + real-HTML teammate-quote test
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0135-uitest-followups
 ---
 
 # 0135 — UI-test follow-ups: chrome-audit hitRegion exemption + real-HTML teammate-quote test
