@@ -89,6 +89,9 @@ struct PDFReaderContainerView: View {
     @State private var pageTurnHaptic = PageTurnHaptic()
     /// Task 0159: Back/Forward over jumps, saved per book.
     @State var jumpHistory = PDFJumpHistory()
+    /// Task 0159: the page and history change count when the open deadline
+    /// revealed the page early; a later move means the reader navigated.
+    @State var earlyReveal: (page: Int, changes: Int)?
 
     var body: some View {
         #if DEBUG
@@ -308,6 +311,8 @@ struct PDFReaderContainerView: View {
     /// Leaving the PDF: closes the view model; task 0159: history writes land first.
     private func closeSaving() {
         jumpHistory.flush()
+        // Task 0159: an open still in flight must not install (and save) now.
+        jumpHistory.endSession()
         let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
         Task {
             await viewModel.close()
@@ -342,6 +347,7 @@ struct PDFReaderContainerView: View {
     private func restoreOnOpen() async {
         guard viewModel.isDocumentLoaded, savedHighlightRecords == nil, !isRestoringOnOpen else { return }
         isRestoringOnOpen = true
+        let historySession = jumpHistory.beginSession()
         let persistence = modelContainer.map { PersistenceActor(modelContainer: $0) }
         if let persistence {
             highlightCoordinator = HighlightCoordinator(
@@ -355,6 +361,7 @@ struct PDFReaderContainerView: View {
             try? await Task.sleep(for: Self.openRevealDeadline)
             guard !Task.isCancelled else { return }
             revealOpenedPDF(page: nil, records: [])
+            earlyReveal = (viewModel.currentPageIndex, jumpHistory.changes)
         }
         Task {
             // Nil if the reader turned the page while this was loading.
@@ -365,13 +372,22 @@ struct PDFReaderContainerView: View {
             let records = await (try? persistence?.fetchHighlights(
                 forBookWithKey: viewModel.bookFingerprintKey
             )) ?? []
-            let (historyRecord, openedFromSync) = await history
+            let (historyRecord, saved) = await history
             openRevealDeadlineTask?.cancel()
             openRevealDeadlineTask = nil
-            let opened = await savedPage
+            var opened = await savedPage
+            // The deadline showed the page and the reader moved since: stay put.
+            if let early = earlyReveal,
+               early.page != viewModel.currentPageIndex || early.changes != jumpHistory.changes {
+                opened = nil
+            }
+            // The saved page from the same read as its provenance, not `opened`
+            // (nil once a jump settled the position).
+            let savedPageIndex = saved.locator?.page.map { min(max($0, 0), max(viewModel.totalPages - 1, 0)) }
             jumpHistory.install(
                 historyRecord, key: viewModel.bookFingerprintKey,
-                openingAt: opened ?? viewModel.currentPageIndex, openedFromSync: openedFromSync)
+                openingAt: savedPageIndex ?? opened, openedFromSync: saved.cameFromSync,
+                location: opened ?? viewModel.currentPageIndex, session: historySession)
             revealOpenedPDF(page: opened, records: records)
             isRestoringOnOpen = false
             await viewModel.updateLastOpened()

@@ -416,6 +416,9 @@ struct PDFViewBridge: UIViewRepresentable {
         /// to `.readerContentTapped`.
         var pagedLayout: EPUBLayoutPreference?
 
+        /// Task 0159: a link touched at touch-down, recorded when PDFKit moves.
+        var linkTracker = PDFLinkTracker()
+
         @objc func pageDidChange(_ notification: Notification) {
             guard didRestoreHighlights, let pdfView,
                   let currentPage = pdfView.currentPage,
@@ -423,7 +426,19 @@ struct PDFViewBridge: UIViewRepresentable {
                 return
             }
             let pageIndex = document.index(for: currentPage)
+            if let link = linkTracker.pageChanged(to: pageIndex, at: CACurrentMediaTime()) {
+                NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
+            }
             viewModel?.pageDidChange(to: pageIndex)
+        }
+
+        /// Task 0159: notes an internal link under a touch as it begins, before
+        /// PDFKit's own recognizers can follow it and change the layout.
+        func noteLinkTouch(_ touch: UITouch) {
+            guard let pdfView else { return }
+            let location = touch.location(in: pdfView)
+            guard let link = Self.internalLink(at: location, in: pdfView) else { return }
+            linkTracker.linkTouched(onPage: link.fromPage, at: CACurrentMediaTime())
         }
 
         @objc func selectionDidChange(_ notification: Notification) {
@@ -519,12 +534,9 @@ struct PDFViewBridge: UIViewRepresentable {
                 return
             }
 
-            // Task 0159: PDFKit follows an internal link on its own; report it
-            // so it records Back. The tap does not also toggle the chrome.
-            if let pdfView, let link = Self.internalLink(at: gesture.location(in: pdfView), in: pdfView) {
-                NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
-                return
-            }
+            // Task 0159: PDFKit follows an internal link on its own (recorded
+            // from `pageDidChange`); the tap does not also toggle the chrome.
+            if linkTracker.suppressesTap(at: CACurrentMediaTime()) { return }
 
             // Feature #64 WI-7: check whether the tap hit an existing
             // highlight annotation before the chrome-toggle path. If it did,
@@ -573,8 +585,15 @@ struct PDFViewBridge: UIViewRepresentable {
         static func internalLink(at location: CGPoint, in pdfView: PDFView) -> PDFLinkJump? {
             guard let document = pdfView.document,
                   let page = pdfView.page(for: location, nearest: false),
-                  let annotation = page.annotation(at: pdfView.convert(location, to: page)),
-                  let destination = (annotation.action as? PDFActionGoTo)?.destination ?? annotation.destination,
+                  let annotation = page.annotation(at: pdfView.convert(location, to: page)) else { return nil }
+            return internalLink(annotation, on: page, in: document)
+        }
+
+        /// The jump an annotation's internal link makes: a GoTo action's
+        /// destination, else the annotation's own destination. Nil for any
+        /// other annotation (URL links, highlights).
+        static func internalLink(_ annotation: PDFAnnotation, on page: PDFPage, in document: PDFDocument) -> PDFLinkJump? {
+            guard let destination = (annotation.action as? PDFActionGoTo)?.destination ?? annotation.destination,
                   let target = destination.page else { return nil }
             let from = document.index(for: page), to = document.index(for: target)
             guard from != NSNotFound, to != NSNotFound else { return nil }
@@ -633,6 +652,13 @@ struct PDFViewBridge: UIViewRepresentable {
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
             true
+        }
+
+        nonisolated func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
+        ) -> Bool {
+            MainActor.assumeIsolated { noteLinkTouch(touch) }
+            return true
         }
 
         deinit {

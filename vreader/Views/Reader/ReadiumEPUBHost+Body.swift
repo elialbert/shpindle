@@ -259,6 +259,10 @@ extension ReadiumEPUBHost {
     /// position before mount, open parser + publication, restore.
     func openHostTask() async {
         guard viewModel == nil else { return }
+        // Task 0159: taken before the first await, so a close at any point of
+        // the open invalidates it (and this open never installs history).
+        navCommander.historySession += 1
+        let historySession = navCommander.historySession
         ReaderOpenTrace.mark("hostTask")
         let persistence = PersistenceActor(modelContainer: modelContainer)
         let vm = ReadiumEPUBReaderViewModel(
@@ -296,7 +300,10 @@ extension ReadiumEPUBHost {
         // available after `vm.open()`). Avoids the scroll→paged book-top restart
         // (Gate-2 Critical) without the pre-mount race (Gate-4 round-1 High).
         highlightAdapter.onDecorationsChanged = { [snapshotModel] in snapshotModel.contentChanged() }
-        if let envelope = await vm.restoredReadiumLocator() {
+        // Task 0159: the position and its provenance come from one read.
+        let saved = (try? await persistence.savedPositionSnapshot(bookFingerprintKey: fingerprint.canonicalKey))
+            ?? PersistenceActor.SavedPositionSnapshot()
+        if let envelope = saved.envelope.flatMap(ReadiumEPUBReaderViewModel.readiumLocator(from:)) {
             restoredLocator = envelope
             snapshotModel.leaving = { [self] in captureOpenSnapshot() }
             snapshotModel.prepare { [self] size in
@@ -317,16 +324,10 @@ extension ReadiumEPUBHost {
         // The ink load has its own lifetime: SwiftUI can cancel this task while
         // the reader stays on screen (task 0026).
         let inkLoad = Task { await loadInkAnnotationsForOpen() }
-        // Task 0159: read off the main thread while the book parses, with
-        // whether the saved position came from sync. The session number lets a
-        // host closed meanwhile skip installing (and saving) a stale snapshot.
-        navCommander.historySession += 1
-        let historySession = navCommander.historySession
+        // Task 0159: read off the main thread while the book parses.
         let historyKey = fingerprint.canonicalKey
         let historyLoad = Task.detached(priority: .userInitiated) {
-            async let fromSync = (try? persistence.positionCameFromSync(bookFingerprintKey: historyKey)) ?? false
-            let record = await ReaderJumpHistoryStore.shared.load(key: historyKey)
-            return (record, await fromSync)
+            await ReaderJumpHistoryStore.shared.load(key: historyKey)
         }
         async let highlights: Void = coordinator.restoreAll()
         await openParser()
@@ -334,9 +335,9 @@ extension ReadiumEPUBHost {
         // Submit the full saved set on the navigator's first spread load.
         await highlights
         ReaderOpenTrace.mark("highlights")
-        let (historyRecord, openedFromSync) = await historyLoad.value
         installJumpHistory(
-            historyRecord, openingAt: restoredLocator, openedFromSync: openedFromSync, session: historySession)
+            await historyLoad.value, openingAt: restoredLocator,
+            openedFromSync: restoredLocator != nil && saved.cameFromSync, session: historySession)
         await vm.open { publication in
             await inkLoad.value
             prepareInkLayer(for: publication)

@@ -187,16 +187,29 @@ extension PersistenceActor: ReadingPositionPersisting {
         return try? JSONDecoder().decode(VReaderLocator.self, from: data)
     }
 
-    /// Task 0159: whether the book's saved position was written by Shpindex
-    /// sync (an adopted server position or an answered offer), not by this
-    /// device's reader.
-    func positionCameFromSync(bookFingerprintKey: String) throws -> Bool {
+    /// Task 0159: the saved position and who wrote it, read together from one
+    /// row, so a write landing in between cannot pair one position with
+    /// another's provenance.
+    struct SavedPositionSnapshot: Sendable, Equatable {
+        var locator: Locator?
+        var envelope: VReaderLocator?
+        /// Written by Shpindex sync (an adopted server position or an answered
+        /// offer), not by this device's reader.
+        var cameFromSync = false
+    }
+
+    func savedPositionSnapshot(bookFingerprintKey: String) throws -> SavedPositionSnapshot {
         let context = ModelContext(modelContainer)
         let key = bookFingerprintKey
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate<Book> { $0.fingerprintKey == key })
         descriptor.fetchLimit = 1
-        guard let deviceId = try context.fetch(descriptor).first?.readingPosition?.deviceId else { return false }
-        return Self.isSyncDeviceId(deviceId)
+        guard let position = try context.fetch(descriptor).first?.readingPosition else {
+            return SavedPositionSnapshot()
+        }
+        return SavedPositionSnapshot(
+            locator: position.locator,
+            envelope: position.vreaderLocatorData.flatMap { try? JSONDecoder().decode(VReaderLocator.self, from: $0) },
+            cameFromSync: Self.isSyncDeviceId(position.deviceId))
     }
 
     /// Sync writes positions as `shpindex:<device>` (adopted) or

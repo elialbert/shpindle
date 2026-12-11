@@ -102,3 +102,48 @@ final class Task0159JumpHistoryTests: XCTestCase {
         XCTAssertTrue(forward.waitForHittable(timeout: 10))
     }
 }
+
+/// Task 0159 review round 2: PDFKit follows an internal link by itself; the
+/// reader still records Back to the link's page.
+@MainActor
+final class Task0159PDFLinkHistoryTests: XCTestCase {
+    func testNativePDFLinkRecordsBack() throws {
+        continueAfterFailure = false
+        let app = launchApp(seed: .empty, resetPreferences: true)
+        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=pdf-links")))
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 20))
+        card.tap()
+        let content = app.descendants(matching: .any)["pdfReaderContainer"].firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 30))
+        let label = app.buttons["readerProgressLabel"]
+        let back = app.buttons["readerLinkHistoryBack"]
+        let readerBack = app.buttons[AccessibilityID.readerBackButton]
+        func showHUD() {
+            if !readerBack.waitForHittable(timeout: 1) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
+            }
+            XCTAssertTrue(readerBack.waitForHittable(timeout: 5), "HUD")
+        }
+        showHUD()
+        XCTAssertTrue(label.label.hasPrefix("Page 1"), label.label)
+        XCTAssertFalse(back.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()  // hide the HUD
+        XCTAssertTrue(readerBack.waitForDisappearance(timeout: 5))
+
+        // The link box sits in the middle of page 1.
+        content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        showHUD()
+        let onPage4 = NSPredicate(format: "label BEGINSWITH 'Page 4'")
+        expectation(for: onPage4, evaluatedWith: label)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(back.waitForHittable(timeout: 10), "native link left no Back")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "task0159-pdf-link"
+        shot.lifetime = .keepAlways
+        add(shot)
+        back.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Page 1'"), evaluatedWith: label)
+        waitForExpectations(timeout: 10)
+    }
+}

@@ -41,7 +41,8 @@
         "Task0101PositionOfferTests\/testCloseKeepsOfferForNextOpen()",
         "Task0101PositionOfferTests\/testBackAfterGoReturnsToTheOpeningPlace()",
         "Task0101PositionOfferTests\/testGoMovesToOfferedChapterAndIsNotAskedAgain()",
-        "Task0159JumpHistoryTests\/testSearchAndHighlightJumpsGoBackAndSurviveReopen()"
+        "Task0159JumpHistoryTests\/testSearchAndHighlightJumpsGoBackAndSurviveReopen()",
+        "Task0159PDFLinkHistoryTests\/testNativePDFLinkRecordsBack()"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",

@@ -1,4 +1,6 @@
 import Foundation
+import PDFKit
+import SwiftData
 import Testing
 import ReadiumShared
 @testable import vreader
@@ -242,6 +244,102 @@ struct ReaderJumpHistoryTests {
         _ = await router.jump(from: a, to: titled, source: .search) { true }
         #expect(router.canGoForward)
         #expect(!router.canGoBack)
+    }
+
+    // MARK: Review round 2
+
+    /// Item 3: the saved position and its provenance come from one row.
+    @Test func positionSnapshotPairsPositionWithItsWriter() async throws {
+        let fp = DocumentFingerprint(contentSHA256: String(repeating: "d", count: 64), fileByteCount: 10, format: .pdf)
+        let container = try ModelContainer(
+            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let persistence = PersistenceActor(modelContainer: container)
+        _ = try await persistence.insertBook(BookRecord(
+            fingerprintKey: fp.canonicalKey, title: "Snapshot", author: nil, coverImagePath: nil,
+            fingerprint: fp, provenance: PersistenceTestHelper.makeProvenance(), addedAt: Date()))
+        #expect(try await persistence.savedPositionSnapshot(bookFingerprintKey: fp.canonicalKey).locator == nil)
+        func page(_ n: Int) -> vreader.Locator {
+            vreader.Locator(
+                bookFingerprint: fp, href: nil, progression: nil, totalProgression: nil, cfi: nil, page: n,
+                charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+        }
+        try await persistence.savePosition(bookFingerprintKey: fp.canonicalKey, locator: page(20), deviceId: "this-phone")
+        var saved = try await persistence.savedPositionSnapshot(bookFingerprintKey: fp.canonicalKey)
+        #expect(saved.locator?.page == 20)
+        #expect(!saved.cameFromSync)
+        try await persistence.savePosition(bookFingerprintKey: fp.canonicalKey, locator: page(70), deviceId: "shpindex:iPad")
+        saved = try await persistence.savedPositionSnapshot(bookFingerprintKey: fp.canonicalKey)
+        #expect(saved.locator?.page == 70)
+        #expect(saved.cameFromSync)
+    }
+
+    /// Item 4: a jump made while the page is still covered (a sync Go before
+    /// the saved page loaded) leaves from the saved page, not page 0.
+    @Test func pdfJumpBeforeOpeningPlaceKnownLeavesFromIt() async {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        let session = history.beginSession()
+        history.recordJump(from: nil, to: 60, source: .sync)
+        history.recordJump(from: nil, to: 80, source: .search)
+        #expect(history.history.back == [60])  // the second leaves from the first's target
+        history.install(nil, key: "pdf-opening", openingAt: 25, openedFromSync: false,
+                        location: 80, session: session, store: store)
+        #expect(history.history.back == [25, 60])
+        #expect(history.move(.back, from: 80, pageCount: 100) == 60)
+        #expect(history.move(.back, from: 60, pageCount: 100) == 25)
+        #expect(await store.load(key: "pdf-opening")?.last == "80")
+    }
+
+    /// Item 2: a reader closed while its open was loading never installs.
+    @Test func pdfClosedSessionDoesNotInstallOrSave() async {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        let session = history.beginSession()
+        history.endSession()
+        history.install(ReaderJumpHistoryRecord(back: ["1"], forward: [], last: "1"), key: "pdf-stale",
+                        openingAt: 1, openedFromSync: false, session: session, store: store)
+        #expect(!history.canGoBack)
+        await store.flushed()
+        #expect(await store.load(key: "pdf-stale") == nil)
+    }
+
+    /// Item 6: the link is noted at touch-down and recorded on the page
+    /// change PDFKit makes, whatever order the recognizers run in.
+    @Test func pdfLinkTrackerRecordsTheFollowedPageChange() {
+        var tracker = PDFLinkTracker()
+        #expect(tracker.pageChanged(to: 5, at: 1) == nil)  // scrolling
+        #expect(!tracker.suppressesTap(at: 1))
+        tracker.linkTouched(onPage: 2, at: 10)
+        #expect(tracker.suppressesTap(at: 10.1))
+        #expect(tracker.pageChanged(to: 2, at: 10.05) == nil)  // PDFKit re-reporting
+        #expect(tracker.pageChanged(to: 9, at: 10.2) == PDFLinkJump(fromPage: 2, toPage: 9))
+        #expect(tracker.pageChanged(to: 10, at: 10.3) == nil)  // later scrolling
+        tracker.linkTouched(onPage: 3, at: 20)
+        #expect(tracker.pageChanged(to: 7, at: 22) == nil)  // too late: not this link
+        #expect(!tracker.suppressesTap(at: 22))
+    }
+
+    @Test func pdfInternalLinkResolvesItsTargetPage() throws {
+        let document = PDFDocument()
+        for index in 0..<4 { document.insert(PDFPage(), at: index) }
+        let from = try #require(document.page(at: 1)), to = try #require(document.page(at: 3))
+        let link = PDFAnnotation(bounds: CGRect(x: 0, y: 0, width: 50, height: 20), forType: .link, withProperties: nil)
+        link.action = PDFActionGoTo(destination: PDFDestination(page: to, at: .zero))
+        from.addAnnotation(link)
+        #expect(PDFViewBridge.Coordinator.internalLink(link, on: from, in: document) == PDFLinkJump(fromPage: 1, toPage: 3))
+        let web = PDFAnnotation(bounds: .zero, forType: .link, withProperties: nil)
+        web.url = URL(string: "https://example.com")
+        #expect(PDFViewBridge.Coordinator.internalLink(web, on: from, in: document) == nil)
+    }
+
+    @Test func pdfLinksFixtureHasItsInternalLink() throws {
+        let url = try #require(Bundle.main.url(forResource: "pdf-links", withExtension: "pdf", subdirectory: "DebugFixtures"))
+        let document = try #require(PDFDocument(url: url))
+        #expect(document.pageCount == 4)
+        let first = try #require(document.page(at: 0))
+        let link = try #require(first.annotations.first)
+        #expect(PDFViewBridge.Coordinator.internalLink(link, on: first, in: document) == PDFLinkJump(fromPage: 0, toPage: 3))
     }
 
     @Test func pdfLinkFollowedRecords() {
