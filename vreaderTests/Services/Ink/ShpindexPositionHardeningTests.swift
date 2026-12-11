@@ -2,6 +2,7 @@
 // tied to the account, a byte cap on position pushes, and logs without server text.
 
 import Foundation
+import SwiftData
 import Testing
 @testable import vreader
 
@@ -44,6 +45,60 @@ struct ShpindexPositionHardeningTests {
         _ = coordinator.localPositionDidChange()
         await coordinator.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: false)?.value
         #expect(syncs == before + 2)
+    }
+
+    @Test("A reader released without unregistering stops holding the app-level flush back")
+    @MainActor
+    func releasedReaderLapses() async {
+        let (coordinator, _) = await signedIn()
+        var owner: NSObject? = NSObject()
+        coordinator.registerBackgroundFlusher(UUID(), owner: owner)
+        #expect(coordinator.backgroundFlushers == 1)
+        owner = nil
+        #expect(coordinator.backgroundFlushers == 0)
+    }
+
+    @Test("Closing a reader removes its flush registration; unregistering twice is harmless")
+    @MainActor
+    func closeUnregisters() async {
+        let (coordinator, _) = await signedIn()
+        let reader = UUID()
+        coordinator.registerBackgroundFlusher(reader)
+        #expect(coordinator.backgroundFlushers == 1)
+        coordinator.unregisterBackgroundFlusher(reader)
+        coordinator.unregisterBackgroundFlusher(reader)
+        #expect(coordinator.backgroundFlushers == 0)
+    }
+
+    @Test("600 sent ops that keep failing do not hold back a fresh one")
+    func claimDoesNotStarve() async throws {
+        let container = try ModelContainer(
+            for: Schema(SchemaV16.models),
+            configurations: [ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true)]
+        )
+        let context = ModelContext(container)
+        let locator = Data(#"{"href":"c.xhtml","locations":{"progression":0.5}}"#.utf8)
+        for n in 0..<600 {
+            let state = ShpindexPositionState(bookId: "old-\(n)")
+            state.pendingOpId = UUID()
+            state.pendingLocatorData = locator
+            state.pendingSent = true
+            state.pendingClientTime = Date(timeIntervalSince1970: 1_000 + Double(n))
+            context.insert(state)
+        }
+        let fresh = ShpindexPositionState(bookId: "zz-fresh")
+        fresh.pendingOpId = UUID()
+        fresh.pendingLocatorData = locator
+        fresh.pendingClientTime = Date(timeIntervalSince1970: 5_000)
+        context.insert(fresh)
+        try context.save()
+
+        let claimed = try await PersistenceActor(modelContainer: container).claimPositionOpsForPush()
+        #expect(claimed.count == 500)
+        #expect(claimed.contains { $0.bookId == "zz-fresh" })
+        // The longest-waiting retries follow it.
+        #expect(claimed.contains { $0.bookId == "old-0" })
+        #expect(!claimed.contains { $0.bookId == "old-599" })
     }
 
     @Test("Sign-out clears restore ids, memory and persisted")

@@ -138,6 +138,91 @@ struct ShpindexInkPullBatchTests {
         #expect(big.pull <= 2)
     }
 
+    @Test("Pending rows with no stored fingerprint cost the same fetches for 5 as for 100 (baseline path)")
+    func pendingBaselineFetchCountIsConstant() async throws {
+        func fetches(_ n: Int) async throws -> (count: Int, p: PersistenceActor, ids: [UUID]) {
+            let p = try makePersistence()
+            let ids = (0..<n).map { _ in UUID() }
+            // No synced book yet, so the stored fingerprints stay empty.
+            let bare = InkPullChangeBatch(
+                books: [], inkUpserts: try ids.map { try ink($0, rev: 1, fingerprint: "") }, annotationTombstones: [],
+                cursor: "i:ep1:t1:1", epoch: "ep1", tenantId: "t1", headRev: 1
+            )
+            try await p.applyIncrementalSyncPull(bare)
+            for id in ids { _ = try await p.saveLocalInkUpsert(try ink(id, rev: 1, color: "purple", fingerprint: "")) }
+            let count = try await countingFetches {
+                try await p.applyIncrementalSyncPull(page(try ids.map { try ink($0, rev: 2, color: "blue", fingerprint: "") }, headRev: 2))
+            }
+            return (count, p, ids)
+        }
+        let small = try await fetches(5)
+        let big = try await fetches(100)
+        #expect(small.count == big.count)
+        #expect(big.count <= 2)
+        let rows = try await big.p.fetchAllInkAnnotations()
+        #expect(rows.allSatisfy { $0.color == "purple" && $0.serverBaselineRev == 2 && $0.bookFingerprintKey == fingerprintKey })
+    }
+
+    // MARK: - Chunk boundaries (400 ids per fetch)
+
+    @Test("Ink pages of 0, 400 and 401 rows update every row; the 401st costs one more fetch", arguments: [0, 400, 401])
+    func inkChunkBoundary(n: Int) async throws {
+        let p = try makePersistence()
+        let ids = (0..<n).map { _ in UUID() }
+        try await p.applyIncrementalSyncPull(page(try ids.map { try ink($0, rev: 1) }, headRev: 1))
+        let fetches = try await countingFetches {
+            try await p.applyIncrementalSyncPull(page(try ids.map { try ink($0, rev: 2, color: "blue") }, headRev: 2))
+        }
+        let rows = try await p.fetchAllInkAnnotations()
+        #expect(rows.count == n)
+        #expect(rows.allSatisfy { $0.color == "blue" && $0.rev == 2 })
+        // Row chunks, one fetch for tombstone rows (none here), the outbox and the books are fixed.
+        let chunks = (n + InkPullLookup.chunkSize - 1) / InkPullLookup.chunkSize
+        let empty = try await countingFetches {
+            try await makePersistence().applyIncrementalSyncPull(page([], headRev: 1))
+        }
+        #expect(fetches == empty + chunks)
+    }
+
+    @Test("Teammate pages of 0, 400 and 401 rows update every row; the 401st costs one more fetch")
+    func teammateChunkBoundary() async throws {
+        func fetches(_ n: Int) async throws -> Int {
+            let p = try makePersistence()
+            let ids = (0..<n).map { _ in UUID() }
+            try await p.replaceTeammateInkSnapshot(records: try ids.map { try teammate($0, rev: 1) }, cursor: "ti:1", headRev: 1)
+            let events = try ids.map { TeamInkChangeEvent.upsert(try teammate($0, rev: 2, color: "blue")) }
+            let count = try await countingFetches {
+                try await p.applyIncrementalTeamPull(TeamInkChangeBatch(events: events, cursor: "ti:2", headRev: 2))
+            }
+            let rows = try await p.fetchAllTeammateInkAnnotations()
+            #expect(rows.count == n)
+            #expect(rows.allSatisfy { $0.color == "blue" && $0.rev == 2 })
+            return count
+        }
+        let none = try await fetches(0)
+        let full = try await fetches(400)
+        let over = try await fetches(401)
+        #expect(none == 0)
+        #expect(full >= 1)
+        #expect(over == full + 1)
+    }
+
+    @Test("A teammate upserted again after their eviction is read fresh, not from a stale cache entry")
+    func upsertAfterEvictionIsFresh() async throws {
+        let p = try makePersistence()
+        let id = UUID()
+        try await p.replaceTeammateInkSnapshot(records: [try teammate(id, user: "other", rev: 1)], cursor: "ti:1", headRev: 1)
+        try await p.applyIncrementalTeamPull(TeamInkChangeBatch(events: [
+            .upsert(try teammate(id, user: "other", rev: 2, color: "blue")),
+            .evictMember(userId: "other"),
+            .upsert(try teammate(id, user: "other", rev: 3, color: "green")),
+        ], cursor: "ti:2", headRev: 3))
+        let rows = try await p.fetchAllTeammateInkAnnotations()
+        #expect(rows.count == 1)
+        #expect(rows.first?.color == "green")
+        #expect(rows.first?.rev == 3)
+    }
+
     // MARK: - Same results as the per-row path
 
     @Test("A row repeated in one page updates the row the page just created")
