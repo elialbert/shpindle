@@ -91,6 +91,27 @@ final class ReaderRenderRecorder: NSObject {
         current?.write(line)
     }
 
+    /// Task 0158: a read-aloud engine line. `utterance`: the chunk handed to the
+    /// speech engine (`length` UTF-16 units, `rate` = AVSpeechUtterance.rate,
+    /// `speed` = the saved speed setting). `state`: the service state in `source`.
+    /// `nowPlaying`: the lock-screen info was published (`check` = it carries
+    /// cover art). `artwork`: the art closure was called off the main thread
+    /// (`check` = it returned an image). `remote`: a remote command ran, its
+    /// name in `source` and the resulting state in `detail`.
+    static func readAloudEngine(
+        _ name: String, source: String? = nil, check: Bool? = nil, detail: String? = nil,
+        length: Int? = nil, rate: Double? = nil, speed: Double? = nil
+    ) {
+        var line: [String: Any] = ["event": "tts", "name": name]
+        if let source { line["source"] = source }
+        if let check { line["check"] = check }
+        if let detail { line["detail"] = detail }
+        if let length { line["length"] = length }
+        if let rate { line["rate"] = rate }
+        if let speed { line["speed"] = speed }
+        current?.write(line)
+    }
+
     /// Task 0126: a read-aloud check against the words on the page: `anchor`
     /// (source of the start text; `check` = it is the page's first words) and
     /// `followed` (`text` or `progression` navigation; `check` = the spoken words
