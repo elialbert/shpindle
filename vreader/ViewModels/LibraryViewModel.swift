@@ -102,6 +102,21 @@ final class LibraryViewModel {
     /// Runs before a book is deleted, while its Shpindex link still exists (§21.2 manual evict).
     var willDeleteBook: (@MainActor (String) async -> Void)?
 
+    /// Downloads a not-downloaded book from the Shpindex server through the same path as the
+    /// Shpindex sheet (task 0128). Nil means no server is wired.
+    var downloadBookHandler: (@MainActor (String) async -> BookDownloadOutcome)?
+
+    /// Books whose tap-started download is running; the cell shows progress and a second tap
+    /// does not start another download.
+    private(set) var downloadingKeys: Set<String> = []
+
+    /// The one book that opens itself when its download finishes: the last one tapped, and only
+    /// while the library is still showing.
+    private var pendingOpenKey: String?
+
+    /// Short, non-blocking message (a toast); the view clears it after a moment.
+    private(set) var transientMessage: String?
+
     /// Drops a downloaded book's file and keeps its data (task 0125); false when it could not.
     var removeDownloadHandler: (@MainActor (String) async -> Bool)?
 
@@ -232,6 +247,50 @@ final class LibraryViewModel {
         }
     }
 
+    // MARK: - Tap to download (task 0128)
+
+    static let downloadFailedMessage = "Couldn't download — check your connection"
+    static let notLinkedMessage = "This book isn't available from your Shpindex library right now, so it can't be downloaded."
+
+    /// A tap on a book. A readable book opens at once. A not-downloaded book downloads, then
+    /// opens unless the user tapped another book or left the library meanwhile.
+    func tapBook(_ book: LibraryBookItem, open: @MainActor (LibraryBookItem) -> Void) async {
+        if book.isReadable {
+            pendingOpenKey = nil
+            open(book)
+            return
+        }
+        let key = book.fingerprintKey
+        pendingOpenKey = key
+        guard downloadingKeys.insert(key).inserted else { return }
+        defer { downloadingKeys.remove(key) }
+        guard let downloadBookHandler else {
+            if pendingOpenKey == key { pendingOpenKey = nil }
+            transientMessage = Self.notLinkedMessage
+            return
+        }
+        let outcome = await downloadBookHandler(key)
+        switch outcome {
+        case .downloaded:
+            await refresh(force: true)
+            if pendingOpenKey == key, let fresh = books.first(where: { $0.fingerprintKey == key }), fresh.isReadable {
+                pendingOpenKey = nil
+                open(fresh)
+            }
+        case .failed:
+            if pendingOpenKey == key { pendingOpenKey = nil }
+            transientMessage = Self.downloadFailedMessage
+        case .notLinked:
+            if pendingOpenKey == key { pendingOpenKey = nil }
+            transientMessage = Self.notLinkedMessage
+        }
+    }
+
+    /// The user left the library (a reader or a sheet opened): a finishing download stays quiet.
+    func cancelPendingOpen() { pendingOpenKey = nil }
+
+    func clearTransientMessage() { transientMessage = nil }
+
     /// Imports files from the given URLs via the BookImporter pipeline.
     /// Processes all URLs sequentially, collecting the first error encountered.
     /// Reloads the book list after all imports complete.
@@ -329,4 +388,14 @@ final class LibraryViewModel {
             }
         }
     }
+}
+
+
+/// How a tap-started download of a not-downloaded book ended.
+enum BookDownloadOutcome: Equatable, Sendable {
+    case downloaded
+    /// Offline, server error, or a bad file; the book stays not downloaded.
+    case failed
+    /// The book has no usable server link.
+    case notLinked
 }

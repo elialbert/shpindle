@@ -38,11 +38,12 @@ extension LibraryView {
         ) {
             ForEach(displayedBooks) { book in
                 Button {
-                    openBook(book)
+                    tapBook(book)
                 } label: {
                     BookCardView(
                         book: book,
-                        coverVersion: coverPickCoordinator.coverVersion)
+                        coverVersion: coverPickCoordinator.coverVersion,
+                        isDownloading: viewModel.downloadingKeys.contains(book.fingerprintKey))
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -55,7 +56,7 @@ extension LibraryView {
                     format: book.format,
                     isFileMissing: !book.fileState.isReadable
                 ))
-                .accessibilityHint("Double tap to open")
+                .accessibilityHint(book.isReadable ? "Double tap to open" : "Double tap to download and open")
             }
         }
         .padding(.horizontal, LibraryCardTokens.shellContentPadding)
@@ -99,9 +100,12 @@ extension LibraryView {
     /// the context menu, and the trailing swipe-to-delete action.
     private func listRow(for book: LibraryBookItem) -> some View {
         Button {
-            openBook(book)
+            tapBook(book)
         } label: {
-            BookRowView(book: book, coverVersion: coverPickCoordinator.coverVersion)
+            BookRowView(
+                book: book,
+                coverVersion: coverPickCoordinator.coverVersion,
+                isDownloading: viewModel.downloadingKeys.contains(book.fingerprintKey))
         }
         .buttonStyle(.plain)
         .contextMenu {

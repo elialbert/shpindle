@@ -62,6 +62,7 @@ struct LibraryView: View {
                 }
             }
             .navigationBarHidden(true)
+            .overlay(alignment: .bottom) { transientToast }
             .navigationDestination(for: LibraryBookItem.self) { book in
                 ReaderContainerView(book: book)
             }
@@ -81,11 +82,15 @@ struct LibraryView: View {
                 }
             }
             .onChange(of: navigationPath) { _, newPath in
+                if !newPath.isEmpty { viewModel.cancelPendingOpen() }
                 // Reset chrome visibility when returning from reader (bug #72)
                 if newPath.isEmpty {
                     isPushingReader = false
                     OpenBookRestore().clear()
                 }
+            }
+            .onChange(of: isShowingShpindexLibrary) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
             }
             .onChange(of: viewModel.isEmpty) { _, isEmpty in
                 // When the last book is removed, the Search pill is
@@ -116,6 +121,28 @@ struct LibraryView: View {
                 onImported: { await viewModel.refresh(force: true) },
                 onOpen: { openBook($0) }
             )
+        }
+    }
+
+    // MARK: - Toast (task 0128)
+
+    @ViewBuilder
+    private var transientToast: some View {
+        if let message = viewModel.transientMessage {
+            Text(message)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 24)
+                .padding(.horizontal, 24)
+                .transition(.opacity)
+                .accessibilityIdentifier("libraryToast")
+                .task(id: message) {
+                    try? await Task.sleep(for: .seconds(4))
+                    viewModel.clearTransientMessage()
+                }
         }
     }
 
@@ -311,6 +338,11 @@ struct LibraryView: View {
     /// Hides the library chrome before pushing to the reader. Only rows
     /// whose file is on this device open; others explain what to do.
     /// Not `private` — `LibraryView+Body.swift`'s grid/list buttons call it.
+    /// A tap on a grid card or list row. A not-downloaded book downloads first (task 0128).
+    func tapBook(_ book: LibraryBookItem) {
+        Task { await viewModel.tapBook(book) { openBook($0) } }
+    }
+
     func openBook(_ book: LibraryBookItem) {
         guard book.isReadable else {
             viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
