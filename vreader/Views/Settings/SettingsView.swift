@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
+    /// Task 0134: hold-and-slide brightness on the page's right edge.
+    @AppStorage(EdgeBrightnessGesture.enabledKey) private var brightnessGesture = true
     /// Task 0111: sync reader and library settings with Shpindex. On by default.
     @AppStorage(ShpindexPrefsSync.enabledKey) private var syncSettings = true
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
@@ -113,6 +115,8 @@ struct SettingsView: View {
                 ForEach(KeepAwakeSetting.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .accessibilityIdentifier("keepScreenAwakePicker")
+            Toggle("Brightness gesture", isOn: $brightnessGesture)
+                .accessibilityIdentifier("brightnessGestureToggle")
             NavigationLink {
                 TTSVoicePickerView(ttsService: ttsService, language: TTSService.deviceLanguageCode)
             } label: {

@@ -1,7 +1,7 @@
 ---
 id: 0134
 title: Brightness gesture — long-press then slide on the right edge of the page
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0134)
 depends-on:
 branch: task/0134-edge-brightness-gesture
 ---
