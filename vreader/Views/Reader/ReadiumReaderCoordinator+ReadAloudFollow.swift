@@ -61,12 +61,20 @@ enum ReadAloudFollowStep: Equatable {
     /// chapter that doesn't start on the next page).
     case jump
 
-    /// `spoken` / `shown`: reading-order indexes of the spoken chapter and of the
-    /// chapter on screen. `placement` is from the page on screen. Never moves back.
-    static func decide(spoken: Int?, shown: Int?, placement: ReadAloudPlacement?) -> ReadAloudFollowStep {
-        guard let spoken, let shown, spoken >= shown else { return .stay }
+    /// `spoken` / `shown`: indexes in the publication's full reading order
+    /// (image-only items included) of the spoken chapter and of the chapter on
+    /// screen. `adjacent`: no chapter with text lies between them (nil: they are
+    /// neighbours). `placement` is from the page on screen. Never moves back.
+    /// A chapter on screen that can't be placed (review r3) is caught up from.
+    static func decide(
+        spoken: Int?, shown: Int?, adjacent: Bool? = nil, placement: ReadAloudPlacement?
+    ) -> ReadAloudFollowStep {
+        guard let spoken else { return .stay }
+        guard let shown else { return .jump }
+        guard spoken >= shown else { return .stay }
         if spoken > shown {
-            return spoken == shown + 1 && placement?.atEnd == true ? .turnForward : .jump
+            let next = adjacent ?? (spoken == shown + 1)
+            return next && placement?.atEnd == true ? .turnForward : .jump
         }
         guard let placement, placement.position == .after else { return .stay }
         // Review r2: a word locator that may sit on another copy is never

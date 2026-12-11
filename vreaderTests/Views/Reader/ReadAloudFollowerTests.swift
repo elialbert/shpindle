@@ -94,6 +94,7 @@ struct ReadAloudFollowerTests {
             tts: tts, mapper: mapper, page: page.actions,
             lastKnown: { nil },
             chapterOf: { $0.href.string.hasSuffix("ch1.xhtml") ? "ch1.xhtml" : "ch2.xhtml" },
+            order: { ["ch1.xhtml", "ch2.xhtml"].firstIndex(of: $0) },
             recordBack: { _ in },
             otherChapter: { _, _ in (nil, nil) })
         return (tts, page, state, context)
@@ -173,6 +174,51 @@ struct ReadAloudFollowerTests {
         #expect(page.turns == 0)
     }
 
+    /// Review r3 P1: chapter A → an image-only plate → chapter B. The mapper
+    /// only knows A and B. From A's last page the page turns onto the plate;
+    /// from the plate's (only) page it turns into B; speech in B is followed
+    /// the whole way, never stuck on the plate.
+    @Test func imageOnlyItemBetweenChapters_isTurnedThrough() async throws {
+        let a = "Chapter A text. ", b = "Chapter B text. "
+        let text = a + "\n\n" + b
+        let tts = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        tts.startReading(text: text, fromOffset: 0)
+        let aLength = (a.trimmingCharacters(in: .whitespaces) as NSString).length
+        let bStart = (text as NSString).range(of: "Chapter B").location
+        let mapper = ReadiumTTSFollowMapper(entries: [
+            .init(href: "a.xhtml", start: 0, length: aLength),
+            .init(href: "b.xhtml", start: bStart, length: (text as NSString).length - bStart),
+        ])
+        let spine = ["a.xhtml", "plate.xhtml", "b.xhtml"]
+        let page = FakePage()
+        page.shown = Self.locator("OEBPS/a.xhtml", 0.9)
+        page.reply = ReadAloudPlacement(position: .unknown, pages: 0, atEnd: true, sentence: nil, word: nil)
+        let state = ReadAloudFollowState()
+        state.begin(revision: tts.readingStartRevision)
+        let context = ReadAloudFollowContext(
+            tts: tts, mapper: mapper, page: page.actions, lastKnown: { nil },
+            chapterOf: { locator in spine.first { locator.href.string.hasSuffix($0) } },
+            order: { spine.firstIndex(of: $0) },
+            recordBack: { _ in }, otherChapter: { _, _ in (nil, nil) })
+        // Speech reaches B while A's last page shows: one turn (onto the plate).
+        #expect(await state.step(bStart + 2, context) == .turnForward)
+        // On the plate (unknown to the mapper): not stuck, one more turn into B.
+        page.shown = Self.locator("OEBPS/plate.xhtml", 0)
+        #expect(await state.step(bStart + 4, context) == .turnForward)
+        #expect(page.turns == 2)
+        // A plate that is more than one page: catch up to B directly.
+        page.reply = ReadAloudPlacement(position: .unknown, pages: 0, atEnd: false, sentence: nil, word: nil)
+        #expect(await state.step(bStart + 6, context) == .jump)
+    }
+
+    @Test func shownChapterThatCantBePlaced_catchesUp() {
+        let placement = ReadAloudPlacement(position: .unknown, pages: 0, atEnd: true, sentence: nil, word: nil)
+        #expect(ReadAloudFollowStep.decide(spoken: 2, shown: nil, placement: placement) == .jump)
+        #expect(ReadAloudFollowStep.decide(spoken: nil, shown: 1, placement: placement) == .stay)
+        #expect(ReadAloudFollowStep.decide(spoken: 2, shown: 0, adjacent: true, placement: placement) == .turnForward)
+        #expect(ReadAloudFollowStep.decide(spoken: 2, shown: 0, adjacent: false, placement: placement) == .jump)
+    }
+
     /// Review r2 P1 (1): a covered word tucks the bar away; the page stays.
     @Test func coveredWord_collapsesTheBar_andStays() async {
         let (tts, page, state, context) = setUp()
@@ -236,6 +282,7 @@ struct ReadAloudFollowerTests {
         let context = ReadAloudFollowContext(
             tts: tts, mapper: ReadiumTTSFollowMapper(entries: [.init(href: "ch1.xhtml", start: 0, length: ns.length)]),
             page: page.actions, lastKnown: { nil }, chapterOf: { _ in "ch1.xhtml" },
+            order: { _ in 0 },
             recordBack: { _ in }, otherChapter: { _, _ in (nil, nil) })
         state.begin(revision: tts.readingStartRevision)
         for offset in [10, 20, 400, 410, 800, 1200, 1600] { _ = await state.step(offset, context) }

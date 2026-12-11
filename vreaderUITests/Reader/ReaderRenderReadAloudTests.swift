@@ -121,19 +121,27 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         XCTAssertEqual(underline.check, true, "the underline is not on the new page: \(underline.detail ?? "")")
     }
 
-    /// Task 0133: Stop leaves the page where reading reached; it does not
-    /// return to where reading started (and does not re-paginate).
+    /// Task 0133: Stop leaves the page where reading reached (after the
+    /// follow-along has turned away from the start); it does not return to
+    /// where reading started (and does not re-paginate).
     func testStopLeavesThePageWhereReadingReached() throws {
         extraLaunchArguments = ["--tts-test-mode"]
         launch(position: "plain")
         openBook()
+        let origin = try currentPage()
 
         let mark = events().count
         startReadAloud()
-        waitForEvents(after: mark, "read aloud to speak a few words") {
-            $0.filter { $0.event == "tts" && $0.name == "spoken" }.count >= 4
+        // Review r3: reading must have left the page it started on.
+        let moved = waitForEvents(after: mark, "the follow-along to turn the page", timeout: 120) {
+            $0.contains { $0.event == "tts" && $0.name == "follow" && $0.check == true }
+        }
+        XCTAssertTrue(moved.contains { $0.event == "tts" && $0.name == "follow" && $0.check == true })
+        waitForEvents(after: mark, "the page to leave where reading started") {
+            $0.compactMap(\.shownPage).last.map { $0 != origin } == true
         }
         let reading = try currentPage()
+        XCTAssertNotEqual(reading, origin, "reading never left the page it started on")
         // By label: the bar's own identifier hides the button's.
         let stop = app.buttons.matching(NSPredicate(format: "label == 'Stop reading'")).firstMatch
         XCTAssertTrue(stop.waitForHittable(timeout: 10), "Stop button")
@@ -147,6 +155,7 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         XCTAssertEqual(try currentPage(), reading, "Stop moved the page")
         for page in after.compactMap(\.shownPage) {
             XCTAssertEqual(page, reading, "Stop moved the page")
+            XCTAssertNotEqual(page, origin, "Stop returned to where reading started")
         }
         let cleared = try XCTUnwrap(after.last { $0.event == "tts" && $0.name == "stopped" })
         XCTAssertEqual(cleared.check, true, "the underline is still drawn after Stop")

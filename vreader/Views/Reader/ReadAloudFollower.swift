@@ -30,6 +30,9 @@ struct ReadAloudFollowContext {
     let lastKnown: @MainActor () -> ReadiumShared.Locator?
     /// The OPF spine href of a Readium location.
     let chapterOf: @MainActor (ReadiumShared.Locator) -> String?
+    /// Index of an OPF spine href in the full reading order, image-only items
+    /// included (review r3: the mapper only knows chapters with text).
+    let order: @MainActor (String) -> Int?
     /// Records Back to where reading started (once per session).
     let recordBack: @MainActor (ReadiumShared.Locator) -> Void
     /// A quote locator and a progression fallback for spoken text in a chapter
@@ -161,8 +164,11 @@ final class ReadAloudFollowState {
             ReaderRenderRecorder.readAloudCheck("barCollapsed", source: "bar", passed: true)
             #endif
         }
+        let spokenIndex = c.order(target.href) ?? c.mapper.spineIndex(target.href)
+        let shownIndex = shownHref.flatMap { c.order($0) ?? c.mapper.spineIndex($0) }
         let step = ReadAloudFollowStep.decide(
-            spoken: c.mapper.spineIndex(target.href), shown: shownHref.flatMap { c.mapper.spineIndex($0) },
+            spoken: spokenIndex, shown: shownIndex,
+            adjacent: Self.noTextBetween(shownIndex, spokenIndex, c),
             placement: placement)
         guard step != .stay else { return .stay }
         if !recordedBack, let shown {
@@ -198,6 +204,17 @@ final class ReadAloudFollowState {
             String(describing: step), moved: moved, quote: placement?.word.map { $0.highlight + $0.after })
         #endif
         return step
+    }
+
+    /// Whether no chapter with text lies strictly between the two reading-order
+    /// indexes: from the end of `shown`, page turns (through any image-only
+    /// pages) reach `spoken` next.
+    static func noTextBetween(_ shown: Int?, _ spoken: Int?, _ c: ReadAloudFollowContext) -> Bool? {
+        guard let shown, let spoken, spoken > shown else { return nil }
+        return !c.mapper.hrefs.contains { href in
+            guard let index = c.order(href) else { return false }
+            return index > shown && index < spoken
+        }
     }
 
     /// Draws the underline for `span` when it changed (sentence or window);

@@ -154,6 +154,9 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
         entries.first { $0.href == href }.map { NSRange(location: $0.start, length: $0.length) }
     }
 
+    /// Spine hrefs with text, in reading order.
+    var hrefs: [String] { entries.map(\.href) }
+
     /// Reading-order index of a spine href with text, or nil.
     func spineIndex(_ href: String) -> Int? {
         entries.firstIndex { $0.href == href }

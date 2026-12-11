@@ -90,6 +90,7 @@ extension ReadiumEPUBHost {
             tts: tts, mapper: mapper, page: page,
             lastKnown: { lastKnownReadiumLocator },
             chapterOf: { spineHref(forReadium: $0) },
+            order: { [spine = epubSpineHrefs] in spine.firstIndex(of: $0) },
             recordBack: { history.recordDeparture(from: $0) },
             otherChapter: { offset, target in
                 spokenLocators(offset, target: target, tts: tts, mapper: mapper, spineHrefs: spineHrefs)

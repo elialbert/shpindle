@@ -142,7 +142,8 @@ struct TTSFollowSpanTests {
         #expect(ReadAloudFollowStep.decide(spoken: 3, shown: 3, placement: placement(.unknown)) == .stay)
         #expect(ReadAloudFollowStep.decide(spoken: 3, shown: 3, placement: nil) == .stay)
         #expect(ReadAloudFollowStep.decide(spoken: nil, shown: 3, placement: placement(.after, pages: 1)) == .stay)
-        #expect(ReadAloudFollowStep.decide(spoken: 3, shown: nil, placement: placement(.after, pages: 1)) == .stay)
+        // Review r3: a shown chapter that can't be placed is caught up from.
+        #expect(ReadAloudFollowStep.decide(spoken: 3, shown: nil, placement: placement(.after, pages: 1)) == .jump)
     }
 
     @Test func step_nextChapter_turnsOnlyFromTheLastPage() {
