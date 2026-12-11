@@ -275,6 +275,7 @@ final class ReaderRenderRecorder: NSObject {
             guard signature != self.lastTeammates else { return }
             self.lastTeammates = signature
             self.write(line)
+            self.noteChange()
         }
     }
 
