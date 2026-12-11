@@ -40,8 +40,13 @@ final class TeammateHUDLayoutUITests: XCTestCase {
 
         let markers = app.descendants(matching: .any).matching(
             NSPredicate(format: "label BEGINSWITH 'Teammate' AND label CONTAINS 'percent'")).firstMatch
-        // The HUD starts hidden: wait for the page, then tap until it shows.
-        XCTAssertTrue(showReaderHUD(in: app, at: CGVector(dx: 0.5, dy: 0.7)), "HUD never appeared")
+        // The HUD starts hidden: wait for the page to be readable, tap once, wait for the HUD.
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30), "page never rendered")
+        if !back.isHittable {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        }
+        XCTAssertTrue(back.waitForHittable(timeout: 30), "HUD never appeared")
         let found = markers.waitForExistence(timeout: 30)
         if !found {
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
