@@ -141,17 +141,17 @@ struct ShpindexPositionHardeningTests {
 
     // MARK: Client push rounds
 
-    private final class Counter: @unchecked Sendable {
-        private let lock = NSLock()
+    private actor Counter {
         private var ids: [String: Int] = [:]
-        private var requests = 0
-        func record(_ opIds: [String]) {
-            lock.lock(); defer { lock.unlock() }
-            requests += 1
+        private(set) var requestCount = 0
+        private(set) var bodySizes: [Int] = []
+        func record(_ opIds: [String], bodySize: Int) {
+            requestCount += 1
+            bodySizes.append(bodySize)
             for id in opIds { ids[id, default: 0] += 1 }
         }
-        var requestCount: Int { lock.lock(); defer { lock.unlock() }; return requests }
-        var maxSendsPerOp: Int { lock.lock(); defer { lock.unlock() }; return ids.values.max() ?? 0 }
+        var maxSendsPerOp: Int { ids.values.max() ?? 0 }
+        var sentIds: Set<String> { Set(ids.keys) }
     }
 
     private actor PushTransport: ShpindexHTTPTransport {
@@ -166,7 +166,7 @@ struct ShpindexPositionHardeningTests {
             case "/v1/sync/push":
                 let ops = (try? JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: Any])?["ops"]
                     as? [[String: Any]] ?? []
-                counter.record(ops.compactMap { $0["op_id"] as? String })
+                await counter.record(ops.compactMap { $0["op_id"] as? String }, bodySize: request.body?.count ?? 0)
                 let results = ops.enumerated().map { index, op -> [String: Any] in
                     var r: [String: Any] = ["op_id": op["op_id"] ?? "", "rev": 42,
                                             "status": retryIndexes.contains(index) ? "retry" : "applied"]
@@ -227,9 +227,9 @@ struct ShpindexPositionHardeningTests {
         let persistence = try await linkedBooks(3)
         let (c, counter) = client(persistence, retry: [0, 1, 2])
         _ = try await c.pushPositions()
-        #expect(counter.requestCount >= 1)
-        #expect(counter.requestCount <= ShpindexInkSyncClient.maxPositionPushRounds)
-        #expect(counter.maxSendsPerOp == 1)
+        #expect(await counter.requestCount >= 1)
+        #expect(await counter.requestCount <= ShpindexInkSyncClient.maxPositionPushRounds)
+        #expect(await counter.maxSendsPerOp == 1)
     }
 
     @Test("Mixed batch: retry ops are not re-sent while applied ops are settled")
@@ -237,12 +237,25 @@ struct ShpindexPositionHardeningTests {
         let persistence = try await linkedBooks(3)
         let (c, counter) = client(persistence, retry: [1])
         _ = try await c.pushPositions()
-        #expect(counter.maxSendsPerOp == 1)
-        #expect(counter.requestCount <= ShpindexInkSyncClient.maxPositionPushRounds)
+        #expect(await counter.maxSendsPerOp == 1)
+        #expect(await counter.requestCount <= ShpindexInkSyncClient.maxPositionPushRounds)
         // Applied ops are gone; a second pass only carries the retry op.
         let (c2, counter2) = client(persistence, retry: [])
         _ = try await c2.pushPositions()
-        #expect(counter2.requestCount == 1)
+        #expect(await counter2.requestCount == 1)
+    }
+
+    @Test("A restore lookup finishing after an account change does not write ids back")
+    @MainActor
+    func lateRestoreResultIsDiscarded() async {
+        let (coordinator, defaults) = await signedIn(candidates: { ["a", "b"] })
+        let session = coordinator.librarySession
+        await coordinator.signOut()
+        #expect(defaults.stringArray(forKey: ShpindexSyncCoordinator.restorePendingIdsKey) == nil)
+        coordinator.restoreDidQueue(retrying: ["a"], session: session)
+        #expect(defaults.stringArray(forKey: ShpindexSyncCoordinator.restorePendingIdsKey) == nil)
+        coordinator.restoreDidQueue(session: session)
+        #expect(!defaults.bool(forKey: ShpindexSyncCoordinator.restoreEvaluatedKey))
     }
 
     @Test("A tight byte cap forces several requests, each op sent once")
@@ -250,8 +263,12 @@ struct ShpindexPositionHardeningTests {
         let persistence = try await linkedBooks(4)
         let (c, counter) = client(persistence, retry: [], maxBytes: 600)
         _ = try await c.pushPositions()
-        #expect(counter.requestCount > 1)
-        #expect(counter.maxSendsPerOp == 1)
+        #expect(await counter.requestCount > 1)
+        #expect(await counter.maxSendsPerOp == 1)
+        // All four ops went out, none left pending, and every body respected the cap.
+        #expect(await counter.sentIds.count == 4)
+        #expect(try await persistence.claimPositionOpsForPush().isEmpty)
+        #expect(await counter.bodySizes.allSatisfy { $0 <= 600 })
     }
 
     @Test("Error log summaries carry status or case only, never server text")

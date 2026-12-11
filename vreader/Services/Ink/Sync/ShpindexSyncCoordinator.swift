@@ -469,7 +469,11 @@ final class ShpindexSyncCoordinator {
     /// `retrying`: ids whose book lookup failed. They stay pending (persisted, and
     /// re-offered after the next sync) and restore is not yet done; only the ids that
     /// were handled are cleared.
-    func restoreDidQueue(retrying: [String] = []) {
+    /// `session` is the `librarySession` the restore started under; a result that
+    /// finishes after sign-out or an account switch is discarded so it cannot write
+    /// the old account's ids back.
+    func restoreDidQueue(retrying: [String] = [], session: UUID? = nil) {
+        if let session, session != librarySession { return }
         if retrying.isEmpty {
             defaults.removeObject(forKey: Self.restorePendingIdsKey)
             defaults.set(true, forKey: Self.restoreEvaluatedKey)

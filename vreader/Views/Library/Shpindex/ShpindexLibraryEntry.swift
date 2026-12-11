@@ -62,6 +62,7 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
             Self.logger.notice("Restore: library not ready, \(ids.count, privacy: .public) downloads deferred to next sync")
             return
         }
+        let session = sync.librarySession
         Task {
             var books: [ShpindexLibraryBook] = []
             var failedIds: [String] = []
@@ -72,6 +73,11 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
                     failedIds.append(raw)
                 }
             }
+            // Signed out or switched account while looking up: drop the result.
+            guard session == sync.librarySession else {
+                Self.logger.notice("Restore: account changed during lookup, result discarded")
+                return
+            }
             let failed = failedIds.count
             let queued = await model.restore(books)
             Self.logger.notice(
@@ -79,7 +85,7 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
             )
             // Failed lookups (e.g. offline) stay pending for the next sync; only the
             // handled ids are cleared.
-            sync.restoreDidQueue(retrying: failedIds)
+            sync.restoreDidQueue(retrying: failedIds, session: session)
             if !failedIds.isEmpty {
                 Self.logger.notice("Restore: \(failed, privacy: .public) lookups failed, retrying after next sync")
             }
