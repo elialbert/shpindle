@@ -20,12 +20,21 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     var canGoForward: Bool { !history.forward.isEmpty }
 
     /// Installs a book's saved history; from then on every change is saved.
+    /// Jumps made before (the page can be revealed by the open deadline while
+    /// the history still loads) are kept on top of the saved stacks.
     func install(
-        _ record: ReaderJumpHistoryRecord?, key: String, openingAt page: Int?,
+        _ record: ReaderJumpHistoryRecord?, key: String, openingAt page: Int?, openedFromSync: Bool,
         store: ReaderJumpHistoryStore = .shared
     ) {
+        let early = history
         persister = nil
-        history = ReaderJumpHistoryPersister<Int>.restored(record, openingAt: page) { Int($0) }
+        var restored = ReaderJumpHistoryPersister<Int>.restored(
+            record, openingAt: page, openedFromSync: openedFromSync) { Int($0) }
+        if !early.isEmpty {
+            early.back.forEach { restored.recordJump(from: $0) }
+            restored = ReaderJumpHistory(back: restored.back, forward: early.forward)
+        }
+        history = restored
         let persister = ReaderJumpHistoryPersister<Int>(
             key: key, store: store, history: history, encode: { String($0) })
         if let page { persister.noteLocation(page) }
@@ -59,13 +68,26 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     func flush() { persister?.flush() }
 }
 
+/// Task 0159: an internal PDF link PDFKit followed by itself.
+struct PDFLinkJump: Sendable, Equatable {
+    let fromPage: Int
+    let toPage: Int
+}
+
 #if canImport(UIKit)
 extension PDFReaderContainerView {
-    /// Loads the book's history once the open restore has placed the page.
-    func installJumpHistory(openingAt page: Int) async {
-        let key = viewModel.bookFingerprintKey
+    /// The book's saved history and whether its saved position came from sync.
+    nonisolated static func loadJumpHistory(
+        key: String, persistence: PersistenceActor?
+    ) async -> (ReaderJumpHistoryRecord?, Bool) {
+        async let fromSync = (try? await persistence?.positionCameFromSync(bookFingerprintKey: key)) ?? false
         let record = await ReaderJumpHistoryStore.shared.load(key: key)
-        jumpHistory.install(record, key: key, openingAt: page)
+        return (record, await fromSync)
+    }
+
+    func recordLinkFollowed(_ note: Notification) {
+        guard let link = note.object as? PDFLinkJump else { return }
+        jumpHistory.recordJump(from: link.fromPage, to: link.toPage, source: .link)
     }
 
     /// Every PDF jump goes through here so it is recorded.

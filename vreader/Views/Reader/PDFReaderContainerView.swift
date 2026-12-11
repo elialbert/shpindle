@@ -131,6 +131,10 @@ struct PDFReaderContainerView: View {
                     layout: settingsStore?.epubLayout
                 )
                 .accessibilityIdentifier("pdfReaderContent")
+                // Task 0159: PDFKit follows internal links itself; the bridge reports them.
+                .onReceive(NotificationCenter.default.publisher(for: .readerPDFLinkFollowed)) {
+                    recordLinkFollowed($0)
+                }
             }
             .accessibilityIdentifier("pdfReaderContainer")
             // Task 0152: in the Dark theme the page (the biggest bright area in
@@ -189,27 +193,11 @@ struct PDFReaderContainerView: View {
         .task {
             viewModel.beginLoading()
         }
-        .onDisappear {
-            jumpHistory.flush()
-            let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-            Task {
-                await viewModel.close()
-                if bgTaskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskID)
-                }
-            }
-        }
+        .onDisappear { closeSaving() }
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:
-                jumpHistory.flush()
-                let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-                Task {
-                    await viewModel.onBackground()
-                    if bgTaskID != .invalid {
-                        UIApplication.shared.endBackgroundTask(bgTaskID)
-                    }
-                }
+                backgroundSaving()
             case .active:
                 break
             @unknown default:
@@ -317,6 +305,32 @@ struct PDFReaderContainerView: View {
         }
     }
 
+    /// Leaving the PDF: closes the view model; task 0159: history writes land first.
+    private func closeSaving() {
+        jumpHistory.flush()
+        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        Task {
+            await viewModel.close()
+            await ReaderJumpHistoryStore.shared.flushed()
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+            }
+        }
+    }
+
+    /// Going to the background: saves; task 0159: history writes land first.
+    private func backgroundSaving() {
+        jumpHistory.flush()
+        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        Task {
+            await viewModel.onBackground()
+            await ReaderJumpHistoryStore.shared.flushed()
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+            }
+        }
+    }
+
     private var isBottomChromeShown: Bool {
         viewModel.isDocumentLoaded && isChromeVisible && (ttsService?.state ?? .idle) == .idle
     }
@@ -345,15 +359,21 @@ struct PDFReaderContainerView: View {
         Task {
             // Nil if the reader turned the page while this was loading.
             async let savedPage = viewModel.restorePosition()
+            // Task 0159: installed before the page is revealed, so no jump can
+            // happen before it (one made after the deadline reveal is kept).
+            async let history = Self.loadJumpHistory(key: viewModel.bookFingerprintKey, persistence: persistence)
             let records = await (try? persistence?.fetchHighlights(
                 forBookWithKey: viewModel.bookFingerprintKey
             )) ?? []
+            let (historyRecord, openedFromSync) = await history
             openRevealDeadlineTask?.cancel()
             openRevealDeadlineTask = nil
             let opened = await savedPage
+            jumpHistory.install(
+                historyRecord, key: viewModel.bookFingerprintKey,
+                openingAt: opened ?? viewModel.currentPageIndex, openedFromSync: openedFromSync)
             revealOpenedPDF(page: opened, records: records)
             isRestoringOnOpen = false
-            await installJumpHistory(openingAt: opened ?? viewModel.currentPageIndex)
             await viewModel.updateLastOpened()
         }
     }

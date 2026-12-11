@@ -187,6 +187,24 @@ extension PersistenceActor: ReadingPositionPersisting {
         return try? JSONDecoder().decode(VReaderLocator.self, from: data)
     }
 
+    /// Task 0159: whether the book's saved position was written by Shpindex
+    /// sync (an adopted server position or an answered offer), not by this
+    /// device's reader.
+    func positionCameFromSync(bookFingerprintKey: String) throws -> Bool {
+        let context = ModelContext(modelContainer)
+        let key = bookFingerprintKey
+        var descriptor = FetchDescriptor<Book>(predicate: #Predicate<Book> { $0.fingerprintKey == key })
+        descriptor.fetchLimit = 1
+        guard let deviceId = try context.fetch(descriptor).first?.readingPosition?.deviceId else { return false }
+        return Self.isSyncDeviceId(deviceId)
+    }
+
+    /// Sync writes positions as `shpindex:<device>` (adopted) or
+    /// `shpindex-offer:<device>` (an offer's Go).
+    nonisolated static func isSyncDeviceId(_ deviceId: String) -> Bool {
+        deviceId.hasPrefix("shpindex:") || deviceId.hasPrefix("shpindex-offer:")
+    }
+
     /// Updates the lastOpenedAt timestamp for a book.
     func updateLastOpened(bookFingerprintKey: String, date: Date) async throws {
         let context = ModelContext(modelContainer)

@@ -160,8 +160,11 @@ struct ReaderJumpHistoryStore: Sendable {
     }
 
     private func loadNow(key: String) -> ReaderJumpHistoryRecord? {
-        guard let url = url(for: key),
-              let data = try? Data(contentsOf: url), data.count <= Self.maxFileBytes,
+        // Bounded read: a corrupt huge file is rejected without loading it.
+        guard let url = url(for: key), let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: Self.maxFileBytes + 1),
+              data.count <= Self.maxFileBytes,
               let record = try? JSONDecoder().decode(ReaderJumpHistoryRecord.self, from: data) else { return nil }
         return record.bounded()
     }
@@ -235,14 +238,19 @@ final class ReaderJumpHistoryPersister<Place: ReaderHistoryPlace> {
     }
 
     /// The saved history for reopening: the stacks, plus the saved `last`
-    /// pushed onto Back when the book opens somewhere else (task 0159 §3).
+    /// pushed onto Back when the book opens at a position another device wrote
+    /// (task 0159 §3). `openedFromSync` must come from the saved position's
+    /// provenance: a position this device saved (page turns, a save still in
+    /// flight) may differ from `last` without anyone having moved the reader.
     static func restored(
-        _ record: ReaderJumpHistoryRecord?, openingAt opening: Place?, decode: (String) -> Place?
+        _ record: ReaderJumpHistoryRecord?, openingAt opening: Place?, openedFromSync: Bool,
+        decode: (String) -> Place?
     ) -> ReaderJumpHistory<Place> {
         guard let record else { return ReaderJumpHistory() }
         var history = ReaderJumpHistory(
             back: record.back.compactMap(decode), forward: record.forward.compactMap(decode))
-        if let last = record.last.flatMap(decode), let opening, !last.isSamePlace(as: opening) {
+        if openedFromSync, let last = record.last.flatMap(decode), let opening,
+           !last.isSamePlace(as: opening) {
             history.recordJump(from: last)
         }
         return history

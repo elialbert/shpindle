@@ -317,10 +317,16 @@ extension ReadiumEPUBHost {
         // The ink load has its own lifetime: SwiftUI can cancel this task while
         // the reader stays on screen (task 0026).
         let inkLoad = Task { await loadInkAnnotationsForOpen() }
-        // Task 0159: read off the main thread while the book parses.
+        // Task 0159: read off the main thread while the book parses, with
+        // whether the saved position came from sync. The session number lets a
+        // host closed meanwhile skip installing (and saving) a stale snapshot.
+        navCommander.historySession += 1
+        let historySession = navCommander.historySession
         let historyKey = fingerprint.canonicalKey
         let historyLoad = Task.detached(priority: .userInitiated) {
-            await ReaderJumpHistoryStore.shared.load(key: historyKey)
+            async let fromSync = (try? persistence.positionCameFromSync(bookFingerprintKey: historyKey)) ?? false
+            let record = await ReaderJumpHistoryStore.shared.load(key: historyKey)
+            return (record, await fromSync)
         }
         async let highlights: Void = coordinator.restoreAll()
         await openParser()
@@ -328,7 +334,9 @@ extension ReadiumEPUBHost {
         // Submit the full saved set on the navigator's first spread load.
         await highlights
         ReaderOpenTrace.mark("highlights")
-        installJumpHistory(await historyLoad.value, openingAt: restoredLocator)
+        let (historyRecord, openedFromSync) = await historyLoad.value
+        installJumpHistory(
+            historyRecord, openingAt: restoredLocator, openedFromSync: openedFromSync, session: historySession)
         await vm.open { publication in
             await inkLoad.value
             prepareInkLayer(for: publication)
@@ -367,6 +375,8 @@ extension ReadiumEPUBHost {
                 let trace = ReaderPerformance(.backgroundSave)
                 await viewModel.onBackground()
                 trace.finish()
+                // Task 0159: the history writes queued above land before suspension.
+                await ReaderJumpHistoryStore.shared.flushed()
                 // Task 92 (booksync §16.5): push the just-saved position before
                 // iOS suspends the app, instead of waiting out the debounce.
                 if newPhase == .background {
@@ -392,6 +402,8 @@ extension ReadiumEPUBHost {
         ReaderOpenTrace.end(completed: false)
         // Task 0159: saved (with the place) before the in-memory stacks go.
         flushJumpHistory()
+        // An open still in progress must not install (and save) its snapshot.
+        navCommander.historySession += 1
         navCommander.linkHistory.onChange = nil
         navCommander.historyPersister = nil
         navCommander.linkHistory.reset()
@@ -408,6 +420,7 @@ extension ReadiumEPUBHost {
             await viewModel.closeAndFlush()
             // Task 92 (booksync §16.5): leaving the book pushes its position now.
             await sync?.flushPendingPush(reason: "book closed", force: true)?.value
+            await ReaderJumpHistoryStore.shared.flushed()
             backgroundTask.end()
         }
     }

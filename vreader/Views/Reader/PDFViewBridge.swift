@@ -519,6 +519,13 @@ struct PDFViewBridge: UIViewRepresentable {
                 return
             }
 
+            // Task 0159: PDFKit follows an internal link on its own; report it
+            // so it records Back. The tap does not also toggle the chrome.
+            if let pdfView, let link = Self.internalLink(at: gesture.location(in: pdfView), in: pdfView) {
+                NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
+                return
+            }
+
             // Feature #64 WI-7: check whether the tap hit an existing
             // highlight annotation before the chrome-toggle path. If it did,
             // post `.readerHighlightTapped` (which the unified highlight-action
@@ -559,6 +566,19 @@ struct PDFViewBridge: UIViewRepresentable {
             } else {
                 NotificationCenter.default.post(name: .readerContentTapped, object: nil)
             }
+        }
+
+        /// Task 0159: the internal link annotation under a point (a GoTo action
+        /// or a destination), as the page it is on and the page it goes to.
+        static func internalLink(at location: CGPoint, in pdfView: PDFView) -> PDFLinkJump? {
+            guard let document = pdfView.document,
+                  let page = pdfView.page(for: location, nearest: false),
+                  let annotation = page.annotation(at: pdfView.convert(location, to: page)),
+                  let destination = (annotation.action as? PDFActionGoTo)?.destination ?? annotation.destination,
+                  let target = destination.page else { return nil }
+            let from = document.index(for: page), to = document.index(for: target)
+            guard from != NSNotFound, to != NSNotFound else { return nil }
+            return PDFLinkJump(fromPage: from, toPage: to)
         }
 
         /// Resolves a point in `pdfView` coordinates to a `ReaderHighlightTapEvent`

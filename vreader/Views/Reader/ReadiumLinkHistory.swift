@@ -10,7 +10,9 @@ extension ReaderJumpSource {
     /// Task 0159: every named jump records, except a scrubber release inside
     /// one chapter (it reads as paging) and the sources that never do.
     func tracks(from origin: ReadiumShared.Locator, to target: ReadiumShared.Locator) -> Bool {
-        guard recordsHistory, origin != target else { return false }
+        // Same-place semantics (href + position), not full equality: a target
+        // that differs only in title or text context is not a move.
+        guard recordsHistory, !origin.isSamePlace(as: target) else { return false }
         switch self {
         case .scrubber: return origin.href != target.href
         default: return true

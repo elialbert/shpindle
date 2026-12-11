@@ -21,12 +21,20 @@ extension ReadiumEPUBHost {
     }
 
     /// Installs the book's saved history. `openingAt` is the place the book
-    /// opens at (nil: unknown, no sync entry is added).
+    /// opens at (nil: unknown, no sync entry is added); `openedFromSync` says
+    /// another device wrote it. Skipped if the host closed (or another open
+    /// began) since `session` was taken.
     @MainActor
-    func installJumpHistory(_ record: ReaderJumpHistoryRecord?, openingAt: ReadiumShared.Locator?) {
+    func installJumpHistory(
+        _ record: ReaderJumpHistoryRecord?, openingAt: ReadiumShared.Locator?, openedFromSync: Bool,
+        session: Int
+    ) {
+        // Not `Task.isCancelled`: SwiftUI can cancel the open task while the
+        // reader stays on screen (task 0026); the session tracks its lifetime.
+        guard navCommander.historySession == session else { return }
         let router = navCommander.linkHistory
         let history = ReaderJumpHistoryPersister<ReadiumShared.Locator>.restored(
-            record, openingAt: openingAt, decode: Self.decodeHistoryPlace)
+            record, openingAt: openingAt, openedFromSync: openedFromSync, decode: Self.decodeHistoryPlace)
         let persister = ReaderJumpHistoryPersister<ReadiumShared.Locator>(
             key: fingerprint.canonicalKey, store: .shared, history: history,
             encode: Self.encodeHistoryPlace)

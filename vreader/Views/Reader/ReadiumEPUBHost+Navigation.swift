@@ -44,6 +44,9 @@ final class ReadiumNavCommander {
     let linkHistory = ReadiumLinkHistoryRouter()
     /// Task 0159: saves `linkHistory` for this book. Set on open.
     var historyPersister: ReaderJumpHistoryPersister<ReadiumShared.Locator>?
+    /// Task 0159: bumped when a book open starts and when the host goes away;
+    /// an open installs its history only if no bump happened in between.
+    var historySession = 0
     /// Task 0108: told about page turns (never jumps) so only they feed the speed estimate.
     let speedTracker = ReadingSpeedTracker()
     var onHistoryMove: (@MainActor (ReadiumHistoryDirection) -> Void)?
@@ -279,6 +282,9 @@ extension ReadiumReaderCoordinator {
         // (page-turn queue, then the history router) so the tap is not lost.
         guard !Task.isCancelled, let navigator = boundNavigator,
               source == .link || navCommander?.linkHistory.isNavigating != true else { return false }
+        // Task 0159: read before `abandonRestore` clears it; it is where the
+        // reader is meant to be (the saved place on open), so the jump's origin.
+        let restoring = restoreTarget
         abandonRestore()
         completed = await afterPageTurns { [weak self] in
             // Re-checked: waiting for a turn in flight can outlive both.
@@ -297,7 +303,7 @@ extension ReadiumReaderCoordinator {
             }
             let target = navigator.publication.normalizeLocator(locator)
             return await history.jump(
-                from: origin ?? jumpOrigin(in: navigator), to: target, source: source, tap: linkTap
+                from: origin ?? jumpOrigin(in: navigator, restoring: restoring), to: target, source: source, tap: linkTap
             ) { [weak self] in
                 guard let self, boundNavigator === navigator, !Task.isCancelled,
                       shouldGo?() ?? true else { return false }
@@ -312,12 +318,15 @@ extension ReadiumReaderCoordinator {
         return completed
     }
 
-    /// Task 0159: where a jump leaves from. Readium reports no `currentLocation`
-    /// until its first page settles, so a jump right after opening (a sync
-    /// offer's Go) falls back to the last place delivered, the restore under
-    /// way, then the start of the book.
-    func jumpOrigin(in navigator: EPUBNavigatorViewController) -> ReadiumShared.Locator? {
-        if let current = navigator.currentLocation ?? lastDeliveredLocation ?? restoreTarget { return current }
+    /// Task 0159: where a jump leaves from. A restore that was under way when
+    /// the jump began (`restoring`, captured before it was abandoned) wins: the
+    /// page under the cover is not where the reader is. Otherwise Readium's
+    /// `currentLocation`, which stays nil until its first page settles, then
+    /// the last place delivered, then the start of the book.
+    func jumpOrigin(
+        in navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator?
+    ) -> ReadiumShared.Locator? {
+        if let current = restoring ?? navigator.currentLocation ?? lastDeliveredLocation { return current }
         guard let first = navigator.publication.readingOrder.first else { return nil }
         return ReadiumShared.Locator(
             href: first.url(), mediaType: first.mediaType ?? .xhtml,
@@ -330,11 +339,12 @@ extension ReadiumReaderCoordinator {
             guard let self, let navigator = boundNavigator,
                   let history = navCommander?.linkHistory,
                   direction == .back ? history.canGoBack : history.canGoForward else { return }
+            let restoring = restoreTarget
             abandonRestore()
             await afterPageTurns { [weak self] in
                 _ = await self?.restoreGo?.value
                 guard self?.boundNavigator === navigator,
-                      let origin = self?.jumpOrigin(in: navigator) else { return }
+                      let origin = self?.jumpOrigin(in: navigator, restoring: restoring) else { return }
                 await history.move(direction, from: origin) { target in
                     let publication = navigator.publication
                     let href = publication.normalizeLocator(target).href

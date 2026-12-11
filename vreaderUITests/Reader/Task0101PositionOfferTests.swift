@@ -57,6 +57,24 @@ final class Task0101PositionOfferTests: XCTestCase {
         XCTAssertTrue(historyBack.waitForHittable(timeout: 10), "Back did not survive reopening")
     }
 
+    /// Task 0159 review: Go right after opening records the place the book
+    /// opened at (chapter 2, this device's saved position), not the book's start.
+    func testBackAfterGoReturnsToTheOpeningPlace() throws {
+        let app = launchApp(
+            seed: .multiChapterEPUB, extraLaunchArguments: ["--seed-position-offer", "--seed-local-position-bravo"])
+        let banner = openSeededBook(app)
+        XCTAssertTrue(banner.waitForExistence(timeout: 15), "offer prompt did not appear on open")
+        app.buttons["positionOffer.go"].tap()
+        let charlie = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'CHARLIE'")).firstMatch
+        XCTAssertTrue(charlie.waitForExistence(timeout: 10), "reader did not move to chapter 3")
+        XCTAssertTrue(showReaderHUD(in: app))
+        let historyBack = app.buttons["readerLinkHistoryBack"]
+        XCTAssertTrue(historyBack.waitForHittable(timeout: 10), "Go left no Back")
+        historyBack.tap()
+        let bravo = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'BRAVO'")).firstMatch
+        XCTAssertTrue(bravo.waitForExistence(timeout: 10), "Back did not return to chapter 2")
+    }
+
     func testCloseKeepsOfferForNextOpen() throws {
         let app = launchApp(seed: .multiChapterEPUB, extraLaunchArguments: ["--seed-position-offer"])
         let banner = openSeededBook(app)

@@ -39,6 +39,7 @@
         "Task0014RemoveHighlightsNotesTests\/test_tapHighlight_removeHighlight_goneAfterReopen()",
         "Task0022OverlayDismissTests\/testPageGesturesWhileChromeIsVisible()",
         "Task0101PositionOfferTests\/testCloseKeepsOfferForNextOpen()",
+        "Task0101PositionOfferTests\/testBackAfterGoReturnsToTheOpeningPlace()",
         "Task0101PositionOfferTests\/testGoMovesToOfferedChapterAndIsNotAskedAgain()",
         "Task0159JumpHistoryTests\/testSearchAndHighlightJumpsGoBackAndSurviveReopen()"
       ],

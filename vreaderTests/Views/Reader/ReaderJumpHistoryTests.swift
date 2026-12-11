@@ -120,9 +120,25 @@ struct ReaderJumpHistoryTests {
 
     @Test func reopeningAtTheSamePlaceRestoresStacksAsSaved() {
         let record = ReaderJumpHistoryRecord(back: ["1", "2"], forward: ["8"], last: "5")
-        let history = ReaderJumpHistoryPersister<Int>.restored(record, openingAt: 5) { Int($0) }
+        let history = ReaderJumpHistoryPersister<Int>.restored(record, openingAt: 5, openedFromSync: true) { Int($0) }
         #expect(history.back == [1, 2])
         #expect(history.forward == [8])
+    }
+
+    /// Review round 1 (P2): this device's own reading (page turns saved, the
+    /// history's `last` not yet flushed) is not a remote move.
+    @Test func reopeningElsewhereAfterOwnReadingAddsNothing() {
+        let record = ReaderJumpHistoryRecord(back: ["1"], forward: ["8"], last: "5")
+        let history = ReaderJumpHistoryPersister<Int>.restored(record, openingAt: 40, openedFromSync: false) { Int($0) }
+        #expect(history.back == [1])
+        #expect(history.forward == [8])
+    }
+
+    @Test func syncProvenanceIsRecognised() {
+        #expect(PersistenceActor.isSyncDeviceId("shpindex:iPad"))
+        #expect(PersistenceActor.isSyncDeviceId("shpindex-offer:iPad"))
+        #expect(!PersistenceActor.isSyncDeviceId(ReaderContainerView.deviceId))
+        #expect(!PersistenceActor.isSyncDeviceId(""))
     }
 
     /// Task 0159 §3: the book opened somewhere else (another device's
@@ -130,10 +146,10 @@ struct ReaderJumpHistoryTests {
     /// device's spot.
     @Test func reopeningElsewherePushesTheLastPlace() {
         let record = ReaderJumpHistoryRecord(back: ["1"], forward: ["8"], last: "5")
-        let history = ReaderJumpHistoryPersister<Int>.restored(record, openingAt: 40) { Int($0) }
+        let history = ReaderJumpHistoryPersister<Int>.restored(record, openingAt: 40, openedFromSync: true) { Int($0) }
         #expect(history.back == [1, 5])
         #expect(history.forward.isEmpty)
-        #expect(ReaderJumpHistoryPersister<Int>.restored(nil, openingAt: 40) { Int($0) }.isEmpty)
+        #expect(ReaderJumpHistoryPersister<Int>.restored(nil, openingAt: 40, openedFromSync: true) { Int($0) }.isEmpty)
     }
 
     @Test func epubHistorySurvivesReopen() async throws {
@@ -149,7 +165,8 @@ struct ReaderJumpHistoryTests {
 
         let reopened = ReadiumLinkHistoryRouter()
         reopened.load(ReaderJumpHistoryPersister<ReadiumShared.Locator>.restored(
-            await store.load(key: "epub"), openingAt: b, decode: ReadiumEPUBHost.decodeHistoryPlace))
+            await store.load(key: "epub"), openingAt: b, openedFromSync: false,
+            decode: ReadiumEPUBHost.decodeHistoryPlace))
         var target: ReadiumShared.Locator?
         await reopened.move(.back, from: b, resourceExists: { _ in true }) { target = $0; return true }
         #expect(target == a)
@@ -179,12 +196,57 @@ struct ReaderJumpHistoryTests {
     @Test func pdfHistorySurvivesReopen() async {
         let store = tempStore()
         let first = PDFJumpHistory()
-        first.install(nil, key: "pdf", openingAt: 2, store: store)
+        first.install(nil, key: "pdf", openingAt: 2, openedFromSync: false, store: store)
         first.recordJump(from: 2, to: 70, source: .annotation)
         first.noteLocation(70)
         first.flush()
         let reopened = PDFJumpHistory()
-        reopened.install(await store.load(key: "pdf"), key: "pdf", openingAt: 70, store: store)
+        reopened.install(await store.load(key: "pdf"), key: "pdf", openingAt: 70, openedFromSync: false, store: store)
         #expect(reopened.move(.back, from: 70, pageCount: 100) == 2)
+    }
+
+    /// Review round 1 (P2): a jump made while the history was loading is kept.
+    @Test func pdfJumpBeforeInstallIsKept() async {
+        let store = tempStore()
+        store.save(ReaderJumpHistoryRecord(back: ["1"], forward: ["9"], last: "3"), key: "pdf-early")
+        let history = PDFJumpHistory()
+        history.recordJump(from: 3, to: 40, source: .search)
+        history.install(await store.load(key: "pdf-early"), key: "pdf-early", openingAt: 3,
+                        openedFromSync: false, store: store)
+        #expect(history.history.back == [1, 3])
+        #expect(!history.canGoForward)
+        #expect(await store.load(key: "pdf-early")?.back == ["1", "3"])
+    }
+
+    /// Review round 1 (P2): an oversized file is rejected, not loaded.
+    @Test func oversizedFileIsRejected() async throws {
+        let store = tempStore()
+        store.save(ReaderJumpHistoryRecord(), key: "big")
+        await store.flushed()
+        let url = try #require(store.directory?.appendingPathComponent("big-v1.json"))
+        try Data(count: 4_000_001).write(to: url)
+        #expect(await store.load(key: "big") == nil)
+    }
+
+    /// Review round 1 (P2): a target that differs only in title or text is
+    /// the same place, so it neither records nor clears Forward.
+    @Test func sameplaceJumpKeepsForward() async {
+        let router = ReadiumLinkHistoryRouter()
+        let a = locator("a.xhtml", progression: 0.2), b = locator("b.xhtml", progression: 0.5)
+        _ = await router.jump(from: a, to: b, source: .search) { true }
+        await router.move(.back, from: b, resourceExists: { _ in true }) { _ in true }
+        #expect(router.canGoForward)
+        var titled = a
+        titled.title = "Chapter A"
+        titled.text = .init(highlight: "hit")
+        _ = await router.jump(from: a, to: titled, source: .search) { true }
+        #expect(router.canGoForward)
+        #expect(!router.canGoBack)
+    }
+
+    @Test func pdfLinkFollowedRecords() {
+        let history = PDFJumpHistory()
+        history.recordJump(from: 4, to: 12, source: .link)
+        #expect(history.move(.back, from: 12, pageCount: 20) == 4)
     }
 }
