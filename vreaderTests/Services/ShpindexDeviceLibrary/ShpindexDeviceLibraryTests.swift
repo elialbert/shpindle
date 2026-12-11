@@ -352,6 +352,29 @@ struct ShpindexDeviceLibraryTests {
         #expect(!FileManager.default.fileExists(atPath: a.sandboxURL.path))
     }
 
+    @Test func sheetTapDuringALibraryTapTransferWaitsInsteadOfOpeningTheTransientCopy() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(262)
+        try await fixture.holdLinked(a)   // a readable `.local` copy, as the importer leaves it mid-link
+        fixture.server.shelves = [a]
+        let library = fixture.library!
+        let client = ShpindexLibraryClient(sync: fixture.coordinator, cacheRoot: library.cacheRoot)
+        let book = try #require(try await client.book(id: a.id))
+        let sheet = ShpindexLibraryModel(client: client, store: library.store, importer: library.importer)
+
+        sheet.isVisible = true
+        // The gate stands for the library tap's transfer, suspended before verify and link finish.
+        await ShpindexTransferGate.shared.acquire(a.bookID)
+        await sheet.select(book)
+        #expect(sheet.bookToOpen == nil)
+        #expect(sheet.downloads.contains { $0.id == a.id })
+
+        ShpindexTransferGate.shared.release(a.bookID)
+        await sheet.waitForDownloads()
+        #expect(sheet.bookToOpen?.fingerprintKey == a.key)
+    }
+
     @Test func sheetDownloadWaitingOnAFailingTapDoesNotAcceptTheTransientCopy() async throws {
         let fixture = try await LibraryFixture(importsWrongBytes: true)
         defer { fixture.cleanUp() }

@@ -290,7 +290,9 @@ final class ShpindexLibraryModel: Identifiable {
             downloads[index].isManual = true
             return
         }
-        if let local = readableCopy(of: book) {
+        // A library tap may be downloading this book in another model: its imported `.local` copy
+        // is not verified or linked yet and may roll back, so queue behind it on the transfer gate.
+        if !ShpindexTransferGate.shared.isBusy(book.bookID), let local = readableCopy(of: book) {
             openID = nil
             await link(book, to: local)
             bookToOpen = local
@@ -436,6 +438,9 @@ final class ShpindexTransferGate {
         }
         await withCheckedContinuation { waiters[key, default: []].append($0) }
     }
+
+    /// True while a transfer of this server book holds the gate (or others wait for it).
+    func isBusy(_ key: String) -> Bool { waiters[key] != nil }
 
     func release(_ key: String) {
         guard var queue = waiters[key], !queue.isEmpty else {
