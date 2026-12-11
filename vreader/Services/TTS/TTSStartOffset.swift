@@ -117,7 +117,7 @@ enum TTSStartOffset {
     // MARK: - Word snap
 
     /// Start of the word holding `location`, never before `floor`.
-    private static func wordStart(in ns: NSString, at location: Int, floor: Int) -> Int {
+    static func wordStart(in ns: NSString, at location: Int, floor: Int) -> Int {
         var i = max(location, floor)
         // Off a low surrogate first, so the scan below reads whole characters.
         if i > floor, UTF16.isTrailSurrogate(ns.character(at: i)) { i -= 1 }
@@ -128,5 +128,48 @@ enum TTSStartOffset {
             i -= 1
         }
         return i
+    }
+}
+
+/// Task 0126 review r2: the spoken text around an offset, as a text quote the
+/// navigator can place in the rendered page (Readium matches it fuzzily, with
+/// the text before and after as context). A text-length fraction is not a
+/// layout progression, so the follow-along navigates by this quote.
+struct TTSSpokenQuote: Sendable, Equatable {
+    let highlight: String
+    let before: String
+    let after: String
+}
+
+extension TTSStartOffset {
+    /// UTF-16 units of quote, and of context on each side.
+    static let spokenQuoteLength = 48
+
+    /// The quote starting at `offset` (a spoken word's start), kept inside
+    /// `section` (its spine's span), from the start of its word and on whole
+    /// characters. Nil when `offset` is
+    /// outside the section or only whitespace follows it.
+    static func spokenQuote(in text: String, at offset: Int, within section: NSRange) -> TTSSpokenQuote? {
+        let ns = text as NSString
+        let low = section.location, high = section.location + section.length
+        guard section.length > 0, offset >= low, offset < high, high <= ns.length else { return nil }
+        // From the start of the word (voices report word starts; not all do).
+        let offset = wordStart(in: ns, at: offset, floor: low)
+        // End on a word boundary, at most twice the length.
+        var end = min(high, offset + spokenQuoteLength)
+        while end < high, end - offset < spokenQuoteLength * 2,
+              let scalar = Unicode.Scalar(ns.character(at: end)),
+              !CharacterSet.whitespacesAndNewlines.contains(scalar) { end += 1 }
+        func piece(_ from: Int, _ to: Int) -> String {
+            guard to > from else { return "" }
+            return ns.substring(with: ns.rangeOfComposedCharacterSequences(
+                for: NSRange(location: from, length: to - from)))
+        }
+        let highlight = piece(offset, end)
+        guard !highlight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return TTSSpokenQuote(
+            highlight: highlight,
+            before: piece(max(low, offset - spokenQuoteLength), offset),
+            after: piece(end, min(high, end + spokenQuoteLength)))
     }
 }

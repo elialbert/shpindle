@@ -399,6 +399,13 @@ final class TTSService: NSObject {
     /// UTF-16 offset the current session started at (its follow-along floor).
     @ObservationIgnored private(set) var readingStartOffset = 0
 
+    /// Task 0126 r2: the spoken text at `offset`, inside `section`, as a quote the
+    /// reader can place on the rendered page.
+    func spokenQuote(at offset: Int, within section: NSRange) -> TTSSpokenQuote? {
+        guard let currentText else { return nil }
+        return TTSStartOffset.spokenQuote(in: currentText, at: offset, within: section)
+    }
+
     /// UTF-16 length of the text being read (0 when idle).
     var textLengthUTF16: Int { currentText?.utf16.count ?? 0 }
 

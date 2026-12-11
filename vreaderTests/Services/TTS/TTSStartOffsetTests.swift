@@ -130,7 +130,7 @@ struct TTSStartOffsetTests {
         ])!
     }()
 
-    /// The page's first text (caret hit-test) is mid-paragraph: reading starts
+    /// The page's first word (measured on the page) is mid-paragraph: reading starts
     /// there, not at the paragraph's first word on the previous page.
     @Test func pageStartingMidParagraph_startsAtTheFirstWordOnThePage() throws {
         let anchor = TTSStartAnchor(
@@ -143,7 +143,7 @@ struct TTSStartOffsetTests {
     }
 
     /// Readium's element text (the whole paragraph) is the fallback: it starts
-    /// at the paragraph, which is what the caret result improves on.
+    /// at the paragraph, which is what the measured first word improves on.
     @Test func elementTextFallback_startsAtTheParagraph() throws {
         let anchor = TTSStartAnchor(
             href: "OEBPS/long.xhtml", progression: 0.45,
@@ -157,11 +157,55 @@ struct TTSStartOffsetTests {
         let long = String(repeating: "word ", count: 200)
         let json = #"{"text":"\#(long)","before":"tail of the previous page "}"#
         let visible = try #require(ReadiumReaderCoordinator.parseFirstVisibleText(json))
-        #expect(visible.source == .caret)
+        #expect(visible.source == .page)
         #expect(visible.text.count == ReadiumReaderCoordinator.readAloudQuoteLength)
         #expect(visible.before == "tail of the previous page ")
         #expect(ReadiumReaderCoordinator.parseFirstVisibleText(#"{"text":"   "}"#) == nil)
         #expect(ReadiumReaderCoordinator.parseFirstVisibleText("null") == nil)
+    }
+
+    // MARK: - Spoken quote for the follow-along (review r2)
+
+    @Test func spokenQuote_startsAtTheWord_andStaysInItsChapter() throws {
+        let ch2 = try section("OEBPS/ch2.xhtml")
+        let range = NSRange(location: ch2.start, length: ch2.length)
+        // Mid-word ("keeper"): the quote starts at the word.
+        let word = (Self.book.text as NSString).range(of: "keeper", range: range).location
+        let quote = try #require(TTSStartOffset.spokenQuote(in: Self.book.text, at: word + 3, within: range))
+        #expect(quote.highlight.hasPrefix("keeper counts the tide"))
+        #expect(quote.before.hasSuffix("Two paragraph 1. The "))
+        #expect(!quote.highlight.hasSuffix(" "))
+        // At the chapter start, no text from the chapter before.
+        let first = try #require(TTSStartOffset.spokenQuote(in: Self.book.text, at: ch2.start, within: range))
+        #expect(first.before.isEmpty)
+        #expect(first.highlight.hasPrefix("Two paragraph 1."))
+    }
+
+    @Test func spokenQuote_outsideTheSection_isNil() throws {
+        let ch2 = try section("OEBPS/ch2.xhtml")
+        let range = NSRange(location: ch2.start, length: ch2.length)
+        #expect(TTSStartOffset.spokenQuote(in: Self.book.text, at: ch2.start - 1, within: range) == nil)
+        #expect(TTSStartOffset.spokenQuote(in: Self.book.text, at: ch2.start + ch2.length, within: range) == nil)
+    }
+
+    @Test func spokenQuote_keepsWholeCharacters() throws {
+        let text = String(repeating: "😀", count: 40) + " tail"
+        let quote = try #require(TTSStartOffset.spokenQuote(
+            in: text, at: 0, within: NSRange(location: 0, length: (text as NSString).length)))
+        #expect(quote.highlight.unicodeScalars.allSatisfy { $0.properties.isEmoji || $0 == " " })
+        #expect((quote.highlight as NSString).length % 2 == 0)
+    }
+
+    // MARK: - DEBUG page checks
+
+    @Test func pageCheck_firstWordsAndContains() {
+        let visible = ["Line", "041.", "The", "keeper", "counts", "tide", "041", "and", "writes"]
+        #expect(ReadAloudPageCheck.startsWith(visible, "Line 041. The keeper counts tide"))
+        #expect(!ReadAloudPageCheck.startsWith(visible, "The keeper counts tide 041 and"))
+        #expect(ReadAloudPageCheck.contains(visible, "The keeper counts tide 041 and writes"))
+        // Same opening words, another line: not on this page.
+        #expect(!ReadAloudPageCheck.contains(visible, "The keeper counts tide 042 and"))
+        #expect(!ReadAloudPageCheck.contains([], "x"))
     }
 
     // MARK: - Chunks spoken from the start

@@ -247,6 +247,9 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.firstVisibleText = { [weak self] in
             await self?.firstVisibleText()
         }
+        navCommander?.onFollowSpoken = { [weak self] spoken, fallback in
+            self?.followSpokenText(spoken, fallback: fallback)
+        }
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)

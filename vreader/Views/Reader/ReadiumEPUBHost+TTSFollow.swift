@@ -117,7 +117,17 @@ extension ReadiumEPUBHost {
         if recordBack, let origin = lastKnownReadiumLocator {
             navCommander.linkHistory.recordDeparture(from: origin)
         }
-        navCommander.navigate(to: readiumLocator)
+        // Review r2: `target.fraction` is a share of the chapter's TEXT, not a
+        // rendered progression (images, headings, spacing). Navigate by the
+        // spoken words themselves; the progression locator is only the fallback.
+        let quote = mapper.sectionRange(forHref: target.href)
+            .flatMap { tts.spokenQuote(at: offset, within: $0) }
+        let spoken = quote.map { quote in
+            readiumLocator.copy(text: {
+                $0 = .init(after: quote.after, before: quote.before, highlight: quote.highlight)
+            })
+        }
+        navCommander.followSpoken(spoken, fallback: readiumLocator)
         Self.ttsFollowLog.info(
             "follow nav: offset=\(offset, privacy: .public) → href=\(target.href, privacy: .public) frac=\(target.fraction, privacy: .public)"
         )
@@ -161,9 +171,6 @@ extension ReadiumEPUBHost {
         guard let shown = lastKnownReadiumLocator, let href = spineHref(forReadium: shown) else {
             return nil
         }
-        #if DEBUG
-        ReaderRenderRecorder.readAloud("anchor", offset: 0, source: visible?.source.rawValue ?? "none")
-        #endif
         let progression = shown.locations.progression.flatMap { $0.isFinite ? $0 : nil }
         return TTSStartAnchor(
             href: href, progression: progression, quote: visible?.text, quoteBefore: visible?.before)

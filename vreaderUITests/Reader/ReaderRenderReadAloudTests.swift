@@ -32,10 +32,11 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         let started = waitForEvents(after: mark, "read aloud to start and speak") {
             $0.filter { $0.event == "tts" && $0.name == "spoken" }.count >= 8
         }
-        // The page's first text came from the caret hit-test (the first word on
+        // The page's first text came from measuring the page (the first word on
         // the page), not Readium's whole first block.
         let anchor = try XCTUnwrap(started.first { $0.event == "tts" && $0.name == "anchor" })
-        XCTAssertEqual(anchor.source, "caret")
+        XCTAssertEqual(anchor.source, "page")
+        XCTAssertEqual(anchor.check, true, "read aloud did not start at the first words on the page: \(anchor.detail ?? "")")
         let start = try XCTUnwrap(started.first { $0.event == "tts" && $0.name == "start" })
         let offset = try XCTUnwrap(start.offset)
         let length = try XCTUnwrap(start.length)
@@ -61,11 +62,66 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         XCTAssertEqual(now.href, shown.href, "starting read aloud moved the reader to \(now)")
     }
 
+    /// Review r2: the follow-along must land on the page that shows the spoken
+    /// words. In the uneven book a page-tall plate follows each of the first 30
+    /// lines, so most of the rendered chapter is plates and the text-length
+    /// fraction of later text points back into them: navigating by it moved the
+    /// reader backwards, onto a plate.
+    func testFollowAlongLandsOnTheSpokenTextWithUnevenLayout() throws {
+        extraLaunchArguments = ["--tts-test-mode", "--render-book=uneven"]
+        launch(position: "uneven")
+        openBook()
+        let shown = try currentPage()
+        XCTAssertEqual(shown.href, Self.chapter)
+
+        let mark = events().count
+        startReadAloud()
+        let events = waitForEvents(after: mark, "read aloud to follow the speech", timeout: 120) {
+            $0.contains { $0.event == "tts" && $0.name == "followed" }
+        }
+        let anchor = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "anchor" })
+        XCTAssertEqual(anchor.check, true, "read aloud did not start at the first words on the page: \(anchor.detail ?? "")")
+        let followed = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "followed" })
+        XCTAssertEqual(followed.check, true, "the follow-along page does not show the spoken words")
+        XCTAssertEqual(followed.source, "text", "the spoken text could not be placed on the page")
+        // Never an earlier page (see the first test for the relayout rule).
+        let after = waitForEvents(after: mark, "the follow-along page to settle") { lines in
+            guard let followedAt = lines.firstIndex(where: { $0.event == "tts" && $0.name == "followed" })
+            else { return false }
+            return lines[followedAt...].contains { $0.event == "settled" }
+        }
+        for page in after.compactMap(\.shownPage) where page.href == Self.chapter {
+            XCTAssertTrue(
+                page.page >= shown.page || reachesSavedPosition(page),
+                "read aloud moved the reader back to \(page)")
+        }
+    }
+
+    /// Review r2: in right-to-left text the first words on the page are at the
+    /// top right. A left-to-right scan started at the end of the first line.
+    func testRightToLeftBookStartsAtTheFirstWordsOnThePage() throws {
+        extraLaunchArguments = ["--tts-test-mode", "--render-book=rtl"]
+        launch(position: "rtl")
+        openBook()
+
+        let mark = events().count
+        startReadAloud()
+        let events = waitForEvents(after: mark, "read aloud to start") {
+            $0.contains { $0.event == "tts" && $0.name == "start" }
+        }
+        let anchor = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "anchor" })
+        XCTAssertEqual(anchor.source, "page")
+        XCTAssertEqual(anchor.check, true, "read aloud did not start at the first words on the rtl page: \(anchor.detail ?? "")")
+        let start = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "start" })
+        let fraction = Double(try XCTUnwrap(start.offset)) / Double(try XCTUnwrap(start.length))
+        XCTAssertGreaterThan(fraction, 0.3, "read aloud started at \(fraction), not on the page shown")
+    }
+
     /// Whether `page` shows text at or after the saved position (its end is past
-    /// it, less a rounding margin). Page 1 of the chapter fails this by far.
+    /// it, less Readium's rounding). Both books save 0.85. An earlier page fails.
     private func reachesSavedPosition(_ page: RenderPage) -> Bool {
         page.href == Self.chapter
-            && Double(page.page + 1) / Double(page.pages) > Self.savedProgression - 0.02
+            && Double(page.page + 1) / Double(page.pages) > Self.savedProgression - 0.002
     }
 
     /// More (⋯) → Read aloud. The row is queried by label: the popover's own

@@ -47,8 +47,14 @@ struct RenderEvent: Decodable, Equatable {
     let offset: Int?
     /// A `tts` `start` line's UTF-16 length of the text read aloud.
     let length: Int?
-    /// A `tts` `anchor` line's source of the page text (`caret`, `element`, `none`).
+    /// A `tts` `anchor` line's source of the page text (`page`, `element`,
+    /// `none`), or a `followed` line's navigation (`text`, `progression`).
     let source: String?
+    /// A `tts` check line's result: the start is the page's first words
+    /// (`anchor`), or the spoken words are on the page (`followed`).
+    let check: Bool?
+    /// A `tts` check line's evidence (the page's first words, the start text).
+    let detail: String?
 }
 
 /// A page as the reader shows it.
