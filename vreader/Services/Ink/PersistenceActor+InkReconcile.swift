@@ -20,11 +20,11 @@ extension PersistenceActor {
         let pendingOutbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
         let pendingAnnotationIds = Set(pendingOutbox.map(\.annotationId))
 
+        // One fetch per batch, not per row (task 0142).
+        let inkLookup = try InkPullLookup(inkIds: batch.inkUpserts.map(\.id), in: context)
         for ink in batch.inkUpserts {
             if pendingAnnotationIds.contains(ink.id) {
-                let targetId = ink.id
-                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                if let existing = inkLookup.inkRow(ink.id) {
                     // Preserve pending local values/deletions over server echoes & updates;
                     // track the server baseline separately (finding #5).
                     recordServerBaseline(
@@ -37,7 +37,7 @@ extension PersistenceActor {
                     continue
                 }
             }
-            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: false, tenantId: batch.tenantId)
+            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: false, tenantId: batch.tenantId, lookup: inkLookup)
         }
 
         let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
@@ -80,22 +80,37 @@ extension PersistenceActor {
 
     func applyIncrementalTeamPull(_ batch: TeamInkChangeBatch) async throws {
         let context = ModelContext(modelContainer)
+        // Rows the page names, in one fetch per batch (task 0142). Events stay in
+        // order: the lookup records each insert and delete as it is applied.
+        let keys = batch.events.compactMap { event -> String? in
+            switch event {
+            case .upsert(let record):
+                TeammateInkAnnotation.makeCompositeKey(userId: record.userId, annotationId: record.annotationId)
+            case .deleteAnnotation(let userId, let annotationId):
+                TeammateInkAnnotation.makeCompositeKey(userId: userId, annotationId: annotationId)
+            case .evictMember:
+                nil
+            }
+        }
+        let lookup = try InkPullLookup(teammateKeys: keys, in: context)
 
         for event in batch.events {
             switch event {
             case .upsert(let record):
-                try upsertTeammateInkRow(record, in: context)
+                try upsertTeammateInkRow(record, lookup: lookup, in: context)
             case .deleteAnnotation(let userId, let annotationId):
                 let key = TeammateInkAnnotation.makeCompositeKey(userId: userId, annotationId: annotationId)
-                let pred = #Predicate<TeammateInkAnnotation> { $0.compositeKey == key }
-                for row in try context.fetch(FetchDescriptor<TeammateInkAnnotation>(predicate: pred)) {
+                if let row = lookup.teammateRow(key) {
                     context.delete(row)
+                    lookup.didDeleteTeammate(key)
                 }
             case .evictMember(let userId):
+                // One fetch per eviction, not per row; evictions are rare.
                 let pred = #Predicate<TeammateInkAnnotation> { $0.userId == userId }
-                for row in try context.fetch(FetchDescriptor<TeammateInkAnnotation>(predicate: pred)) {
+                for row in try InkPullLookup.fetch(FetchDescriptor<TeammateInkAnnotation>(predicate: pred), in: context) {
                     context.delete(row)
                 }
+                lookup.didDeleteTeammates(userId: userId)
             }
         }
 
@@ -119,8 +134,10 @@ extension PersistenceActor {
         for row in existing {
             context.delete(row)
         }
+        // Every old row is deleted, so the lookup starts empty: no fetch per record.
+        let lookup = try InkPullLookup(in: context)
         for record in records {
-            try upsertTeammateInkRow(record, in: context)
+            try upsertTeammateInkRow(record, lookup: lookup, in: context)
         }
         let state = try fetchOrCreateSyncState(in: context)
         state.teamCursor = cursor
@@ -140,11 +157,11 @@ extension PersistenceActor {
         let pendingIds = Set(pendingOutbox.map(\.annotationId))
         let seenIds = Set(batch.inkUpserts.map(\.id))
 
+        // One fetch per batch, not per row (task 0142).
+        let inkLookup = try InkPullLookup(inkIds: batch.inkUpserts.map(\.id), in: context)
         for ink in batch.inkUpserts {
             if pendingIds.contains(ink.id) {
-                let targetId = ink.id
-                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                if let existing = inkLookup.inkRow(ink.id) {
                     recordServerBaseline(
                         for: existing,
                         from: ink,
@@ -155,7 +172,7 @@ extension PersistenceActor {
                     continue
                 }
             }
-            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId)
+            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId, lookup: inkLookup)
         }
 
         let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
@@ -216,11 +233,11 @@ extension PersistenceActor {
         let seenIds = Set(batch.inkUpserts.map(\.id))
         let tombstonedIds = Set(batch.annotationTombstones.map(\.id))
 
+        // One fetch per batch, not per row (task 0142).
+        let inkLookup = try InkPullLookup(inkIds: batch.inkUpserts.map(\.id), in: context)
         for ink in batch.inkUpserts {
             if pendingByAnnotation[ink.id] != nil {
-                let targetId = ink.id
-                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                if let existing = inkLookup.inkRow(ink.id) {
                     // Preserve pending local edits/deletions while rebasing rev and
                     // server baseline to the new epoch's snapshot baseline.
                     recordServerBaseline(
@@ -234,7 +251,7 @@ extension PersistenceActor {
                     continue
                 }
             }
-            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId)
+            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId, lookup: inkLookup)
         }
 
         // Apply authoritative snapshot tombstones so restored-snapshot deletions
@@ -391,11 +408,11 @@ extension PersistenceActor {
 
         // Apply live ink upserts from the new tenant's snapshot while preserving
         // pending local values/deletions for retained seen annotations (finding #4).
+        // One fetch per batch, not per row (task 0142).
+        let inkLookup = try InkPullLookup(inkIds: batch.inkUpserts.map(\.id), in: context)
         for ink in batch.inkUpserts {
             if pendingByAnnotation[ink.id] != nil {
-                let targetId = ink.id
-                let pred = #Predicate<InkAnnotation> { $0.annotationId == targetId }
-                if let existing = try context.fetch(FetchDescriptor<InkAnnotation>(predicate: pred)).first {
+                if let existing = inkLookup.inkRow(ink.id) {
                     let sameBookAsSnapshot =
                         existing.bookId == ink.bookId ||
                         (existing.fileSha256 != nil && !existing.fileSha256!.isEmpty && existing.fileSha256 == ink.fileSha256) ||
@@ -413,7 +430,7 @@ extension PersistenceActor {
                     }
                 }
             }
-            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId)
+            try upsertServerInkAnnotation(ink, in: context, forceOverwrite: true, tenantId: batch.tenantId, lookup: inkLookup)
         }
         let tombstoneInk = try inkRows(ids: batch.annotationTombstones.map(\.id), in: context)
         for tombstone in batch.annotationTombstones {
@@ -527,6 +544,7 @@ extension PersistenceActor {
 
     private func upsertTeammateInkRow(
         _ record: TeammateInkAnnotationRecord,
+        lookup: InkPullLookup,
         in context: ModelContext
     ) throws {
         let strokesData = try InkPayloadValidator.validateStrokes(record.strokes)
@@ -538,18 +556,15 @@ extension PersistenceActor {
             userId: record.userId,
             annotationId: record.annotationId
         )
-        let pred = #Predicate<TeammateInkAnnotation> { $0.compositeKey == key }
-        var descriptor = FetchDescriptor<TeammateInkAnnotation>(predicate: pred)
-        descriptor.fetchLimit = 1
-
         let resolvedFP = resolveFingerprintKey(
             in: context,
             existingKey: record.bookFingerprintKey ?? "",
             bookId: record.bookId,
-            fileSha256: record.fileSha256
+            fileSha256: record.fileSha256,
+            lookup: lookup
         )
 
-        if let existing = try context.fetch(descriptor).first {
+        if let existing = lookup.teammateRow(key) {
             existing.bookId = record.bookId
             existing.bookFingerprintKey = resolvedFP.isEmpty ? existing.bookFingerprintKey : resolvedFP
             existing.fileSha256 = record.fileSha256 ?? existing.fileSha256
@@ -582,6 +597,7 @@ extension PersistenceActor {
                 updatedAt: record.updatedAt
             )
             context.insert(model)
+            lookup.didInsert(model)
         }
     }
 }

@@ -8,6 +8,7 @@
 import Foundation
 import SwiftData
 import OSLog
+import os
 
 extension PersistenceActor: InkPersisting {
 
@@ -510,7 +511,8 @@ extension PersistenceActor: InkPersisting {
         _ record: InkAnnotationRecord,
         in context: ModelContext,
         forceOverwrite: Bool,
-        tenantId: String? = nil
+        tenantId: String? = nil,
+        lookup: InkPullLookup? = nil
     ) throws {
         let strokesData = try InkPayloadValidator.validateStrokes(record.strokes)
         let encoder = JSONEncoder()
@@ -527,10 +529,18 @@ extension PersistenceActor: InkPersisting {
             in: context,
             existingKey: record.bookFingerprintKey,
             bookId: record.bookId,
-            fileSha256: record.fileSha256
+            fileSha256: record.fileSha256,
+            lookup: lookup
         )
 
-        if let existing = try context.fetch(descriptor).first {
+        // A page's rows come from its lookup (one fetch per batch, task 0142).
+        let found: InkAnnotation?
+        if let lookup {
+            found = lookup.inkRow(targetId)
+        } else {
+            found = try InkPullLookup.fetch(descriptor, in: context).first
+        }
+        if let existing = found {
             existing.hasSynced = true
             if let normalizedTenantId {
                 existing.syncedTenantId = normalizedTenantId
@@ -579,6 +589,7 @@ extension PersistenceActor: InkPersisting {
                 updatedAt: record.updatedAt
             )
             context.insert(model)
+            lookup?.didInsert(model)
         }
     }
 
@@ -667,10 +678,17 @@ extension PersistenceActor: InkPersisting {
         in context: ModelContext,
         existingKey: String,
         bookId: String,
-        fileSha256: String?
+        fileSha256: String?,
+        lookup: InkPullLookup? = nil
     ) -> String {
         if !existingKey.isEmpty { return existingKey }
-        if let synced = try? context.fetch(FetchDescriptor<ShpindexSyncedBook>()) {
+        let synced: [ShpindexSyncedBook]?
+        if let lookup {
+            synced = lookup.syncedBooks(in: context)
+        } else {
+            synced = try? InkPullLookup.fetch(FetchDescriptor<ShpindexSyncedBook>(), in: context)
+        }
+        if let synced {
             if let byId = synced.first(where: { $0.bookId == bookId }),
                let fp = byId.fingerprintKey, !fp.isEmpty {
                 return fp
@@ -767,3 +785,74 @@ extension PersistenceActor: InkPersisting {
         )
     }
 }
+
+/// Local ink rows, teammate ink rows and linked books for one pull or snapshot page,
+/// fetched once per batch (ceil(n / 400) queries per kind, plus one for the books)
+/// instead of once per row (task 0142). Rows inserted or deleted while the page is
+/// applied are recorded here, so a later row with the same id sees them. Not
+/// `Sendable`: it lives inside one actor method.
+final class InkPullLookup {
+    static let chunkSize = 400
+
+    private var ink: [UUID: InkAnnotation] = [:]
+    private var teammates: [String: TeammateInkAnnotation] = [:]
+    private var books: [ShpindexSyncedBook]?
+
+    init(inkIds: [UUID] = [], teammateKeys: [String] = [], in context: ModelContext) throws {
+        let ids = Array(Set(inkIds))
+        for start in stride(from: 0, to: ids.count, by: Self.chunkSize) {
+            let chunk = Array(ids[start..<min(start + Self.chunkSize, ids.count)])
+            let pred = #Predicate<InkAnnotation> { chunk.contains($0.annotationId) }
+            for row in try Self.fetch(FetchDescriptor<InkAnnotation>(predicate: pred), in: context)
+            where ink[row.annotationId] == nil {
+                ink[row.annotationId] = row
+            }
+        }
+        let keys = Array(Set(teammateKeys))
+        for start in stride(from: 0, to: keys.count, by: Self.chunkSize) {
+            let chunk = Array(keys[start..<min(start + Self.chunkSize, keys.count)])
+            let pred = #Predicate<TeammateInkAnnotation> { chunk.contains($0.compositeKey) }
+            for row in try Self.fetch(FetchDescriptor<TeammateInkAnnotation>(predicate: pred), in: context) {
+                teammates[row.compositeKey] = row
+            }
+        }
+    }
+
+    func inkRow(_ id: UUID) -> InkAnnotation? { ink[id] }
+    func didInsert(_ row: InkAnnotation) { ink[row.annotationId] = row }
+
+    func teammateRow(_ key: String) -> TeammateInkAnnotation? { teammates[key] }
+    func didInsert(_ row: TeammateInkAnnotation) { teammates[row.compositeKey] = row }
+    func didDeleteTeammate(_ key: String) { teammates[key] = nil }
+    func didDeleteTeammates(userId: String) { teammates = teammates.filter { $0.value.userId != userId } }
+
+    /// The synced books, fetched on first use. A failed fetch reads as none, as the
+    /// per-row lookup it replaces did.
+    func syncedBooks(in context: ModelContext) -> [ShpindexSyncedBook] {
+        if let books { return books }
+        let fetched = (try? Self.fetch(FetchDescriptor<ShpindexSyncedBook>(), in: context)) ?? []
+        books = fetched
+        return fetched
+    }
+
+    /// Every fetch on the ink pull path goes through here, so tests can count them.
+    static func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>, in context: ModelContext) throws -> [T] {
+        #if DEBUG
+        fetchCounter?.add()
+        #endif
+        return try context.fetch(descriptor)
+    }
+
+    #if DEBUG
+    /// Set by tests around a pull to count the fetches the ink path issues.
+    @TaskLocal static var fetchCounter: InkFetchCounter?
+    #endif
+}
+
+#if DEBUG
+final class InkFetchCounter: Sendable {
+    private let count = OSAllocatedUnfairLock(initialState: 0)
+    var value: Int { count.withLock { $0 } }
+    func add() { count.withLock { $0 += 1 } }
+}
+#endif
