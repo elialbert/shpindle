@@ -1,4 +1,5 @@
 import Testing
+import os
 import UIKit
 @testable import vreader
 
@@ -196,32 +197,38 @@ struct OpenSnapshotStoreTests {
         #expect(model.image == nil)
     }
 
+    /// Bounded wait, in a sync function (semaphores cannot be waited on in async code).
+    private static func await(_ s: DispatchSemaphore) -> Bool { s.wait(timeout: .now() + 10) == .success }
+
     @MainActor
-    @Test func latestCaptureWinsWhenAnEarlierSaveIsSlow() async {
-        final class Log: @unchecked Sendable {
-            let lock = NSLock()
-            var order: [Int] = []
-            func add(_ n: Int) { lock.lock(); order.append(n); lock.unlock() }
-        }
-        let log = Log()
+    @Test func latestCaptureWinsAcrossModelsWhenAnEarlierSaveIsSlow() async {
+        // Capture identity = the picture's side length (10 for the first, 20 for the second).
+        let written = OSAllocatedUnfairLock(initialState: [Int]())
+        let entered = DispatchSemaphore(value: 0)
         let gate = DispatchSemaphore(value: 0)
-        let model = OpenSnapshotModel(store: makeStore())
         let key = Self.key(size: CGSize(width: 200, height: 200))
-        var n = 0
-        model.capture = { n += 1; return (self.image(CGFloat(200)), CGSize(width: 200, height: 200)) }
-        model.saveImpl = { image, _ in
-            // Identify the picture by its capture order via a size-independent counter.
-            let id = log.lock.withLock { log.order.count } + 1
-            if id == 1 { gate.wait() }  // the first save is slow
-            log.add(id)
+        func model(side: CGFloat, slow: Bool) -> OpenSnapshotModel {
+            let m = OpenSnapshotModel(store: makeStore())
+            m.capture = { (self.image(side), CGSize(width: 200, height: 200)) }
+            m.saveImpl = { image, _ in
+                if slow {
+                    entered.signal()
+                    _ = gate.wait(timeout: .now() + 10)
+                }
+                written.withLock { $0.append(Int(image.size.width)) }
+            }
+            return m
         }
-        model.captureNow(key: key)
-        model.contentChanged()
-        model.captureNow(key: key)
+        let first = model(side: 10, slow: true)
+        first.captureNow(key: key)
+        #expect(Self.await(entered), "first write must start")
+        // The reader is reopened: a new model saves the same book while the first write is pending.
+        let second = model(side: 20, slow: false)
+        second.captureNow(key: key)
         gate.signal()
-        await model.waitForSaves()
-        #expect(n == 2)
-        #expect(log.order == [1, 2])
+        await second.waitForSaves()
+        await first.waitForSaves()
+        #expect(written.withLock { $0 } == [10, 20])
     }
 
     @MainActor

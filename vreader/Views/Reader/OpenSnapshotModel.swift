@@ -101,9 +101,9 @@ final class OpenSnapshotModel {
         let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
         // Saves run one after another, oldest first, so the latest capture is
         // always the one left on disk (a same-key save cannot be told apart).
-        let previous = saveTail
-        saveTail = Task.detached(priority: .utility) {
-            await previous?.value
+        // The order is kept per book across models: a reopened reader's save
+        // must not race one still pending from the previous reader.
+        saveTail = OpenSnapshotSaveChain.enqueue(book: key.book) {
             save(image, key)
             if task != .invalid {
                 await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
@@ -125,6 +125,28 @@ final class OpenSnapshotModel {
         leaving = nil
         capture = nil
         hasSelection = nil
+    }
+}
+
+/// Runs a book's picture saves one after another, oldest first, whichever
+/// reader model asked. Enqueued from the main actor, so the order is the order
+/// of the captures.
+@MainActor
+enum OpenSnapshotSaveChain {
+    private static var tails: [String: (id: Int, task: Task<Void, Never>)] = [:]
+    private static var nextID = 0
+
+    static func enqueue(book: String, _ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        let previous = tails[book]?.task
+        nextID += 1
+        let id = nextID
+        let task = Task.detached(priority: .utility) {
+            await previous?.value
+            await work()
+            await MainActor.run { if tails[book]?.id == id { tails[book] = nil } }
+        }
+        tails[book] = (id, task)
+        return task
     }
 }
 
