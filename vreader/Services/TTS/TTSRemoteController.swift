@@ -199,7 +199,41 @@ final class TTSRemoteController {
         lastChapter = chapter
         sink.info = Self.info(metadata: metadata, chapter: chapter,
                               playing: service.state == .speaking, cover: cachedCover)
+        #if DEBUG
+        debugRecordNowPlaying()
+        #endif
     }
+
+    #if DEBUG
+    /// Task 0158: logs the published info and calls its artwork closure from a
+    /// background queue, as MediaPlayer does (a main-actor closure traps there, #130).
+    private func debugRecordNowPlaying() {
+        guard ReaderRenderRecorder.isRecording else { return }
+        let artwork = sink.info?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+        ReaderRenderRecorder.readAloudEngine("nowPlaying", check: artwork != nil)
+        guard let artwork else { return }
+        nonisolated(unsafe) let art = artwork
+        DispatchQueue.global().async {
+            let image = art.image(at: CGSize(width: 64, height: 64))
+            ReaderRenderRecorder.readAloudEngine("artwork", check: image != nil)
+        }
+    }
+
+    /// Task 0158: runs the toggle remote command the way MediaPlayer does, from a
+    /// background queue through the real dispatch path.
+    func debugFireRemoteToggle() {
+        let toggle: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus = { [weak self] in
+            let status = self?.handleToggle() ?? .commandFailed
+            ReaderRenderRecorder.readAloudEngine(
+                "remote", source: "toggle",
+                detail: self?.service.map { "\($0.state)" } ?? "gone")
+            return status
+        }
+        DispatchQueue.global().async {
+            _ = SystemRemoteCommandRegistrar.dispatch(toggle)
+        }
+    }
+    #endif
 
     nonisolated static func info(metadata: TTSNowPlayingMetadata, chapter: String?,
                      playing: Bool, cover: Any?) -> [String: Any] {

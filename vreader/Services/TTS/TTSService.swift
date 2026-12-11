@@ -512,6 +512,11 @@ final class TTSService: NSObject {
         currentWordLengthUTF16 = 0
         utterance.voiceIdentifier = resolution.voice?.id
         activeUtterance = utterance
+        #if DEBUG
+        ReaderRenderRecorder.readAloudEngine(
+            "utterance", length: (chunk as NSString).length,
+            rate: Double(utterance.rate), speed: Double(rate))
+        #endif
         synthesizer.speak(utterance)
     }
 

@@ -22,6 +22,7 @@
 
 import Foundation
 import ReadiumShared
+import UIKit
 
 extension TestSeeder {
 
@@ -128,6 +129,15 @@ extension TestSeeder {
                 try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
             }
             try await seedRenderPosition(persistence: persistence, fingerprint: fingerprint)
+            if ProcessInfo.processInfo.arguments.contains("--tts-test-mode") {
+                // Task 0158: a cover, so read-aloud's now-playing info carries art.
+                let size = CGSize(width: 120, height: 180)
+                let cover = UIGraphicsImageRenderer(size: size).image { ctx in
+                    UIColor.systemTeal.setFill()
+                    ctx.fill(CGRect(origin: .zero, size: size))
+                }
+                try CustomCoverStore.saveCover(cover, for: key)
+            }
             if ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil {
                 try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: renderHref)
             }
