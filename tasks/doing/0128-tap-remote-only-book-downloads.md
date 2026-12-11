@@ -1,9 +1,9 @@
 ---
 id: 0128
 title: Tapping a not-downloaded book in the library should download and open it
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0128-tap-remote-only-book-downloads
 ---
 
 # 0128 — Tap a remote-only book to download it
