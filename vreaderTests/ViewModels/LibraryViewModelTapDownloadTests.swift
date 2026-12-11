@@ -165,11 +165,13 @@ struct ShpindexTransferGateTests {
             events.append("second")
             gate.release("book")
         }
+        #expect(gate.isBusy("book"))
         for _ in 0..<50 { await Task.yield() }
         #expect(events.isEmpty)
         gate.release("book")
         await second.value
         #expect(events == ["second"])
+        #expect(!gate.isBusy("book"))
         // Different books never wait on each other.
         await gate.acquire("other")
         gate.release("other")
