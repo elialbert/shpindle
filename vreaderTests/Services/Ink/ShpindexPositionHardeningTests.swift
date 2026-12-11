@@ -2,6 +2,8 @@
 // tied to the account, a byte cap on position pushes, and logs without server text.
 
 import Foundation
+import os
+import SwiftData
 import Testing
 @testable import vreader
 
@@ -44,6 +46,111 @@ struct ShpindexPositionHardeningTests {
         _ = coordinator.localPositionDidChange()
         await coordinator.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: false)?.value
         #expect(syncs == before + 2)
+    }
+
+    @Test("A reader released without unregistering stops holding the app-level flush back")
+    @MainActor
+    func releasedReaderLapses() async {
+        let (coordinator, _) = await signedIn()
+        var owner: NSObject? = NSObject()
+        coordinator.registerBackgroundFlusher(UUID(), owner: owner)
+        #expect(coordinator.backgroundFlushers == 1)
+        owner = nil
+        #expect(coordinator.backgroundFlushers == 0)
+    }
+
+    @Test("Closing a reader removes its flush registration; unregistering twice is harmless")
+    @MainActor
+    func closeUnregisters() async {
+        let (coordinator, _) = await signedIn()
+        let reader = UUID()
+        coordinator.registerBackgroundFlusher(reader)
+        #expect(coordinator.backgroundFlushers == 1)
+        coordinator.unregisterBackgroundFlusher(reader)
+        coordinator.unregisterBackgroundFlusher(reader)
+        #expect(coordinator.backgroundFlushers == 0)
+    }
+
+    @Test("600 sent ops that keep failing do not hold back a fresh one")
+    func claimDoesNotStarve() async throws {
+        let container = try ModelContainer(
+            for: Schema(SchemaV16.models),
+            configurations: [ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true)]
+        )
+        let context = ModelContext(container)
+        let locator = Data(#"{"href":"c.xhtml","locations":{"progression":0.5}}"#.utf8)
+        for n in 0..<600 {
+            let state = ShpindexPositionState(bookId: "old-\(n)")
+            state.pendingOpId = UUID()
+            state.pendingLocatorData = locator
+            state.pendingSent = true
+            state.pendingClientTime = Date(timeIntervalSince1970: 1_000 + Double(n))
+            context.insert(state)
+        }
+        let fresh = ShpindexPositionState(bookId: "zz-fresh")
+        fresh.pendingOpId = UUID()
+        fresh.pendingLocatorData = locator
+        fresh.pendingClientTime = Date(timeIntervalSince1970: 5_000)
+        context.insert(fresh)
+        try context.save()
+
+        let persistence = PersistenceActor(modelContainer: container)
+        let first = try await persistence.claimPositionOpsForPush()
+        #expect(first.count == 500)
+        #expect(first.contains { $0.bookId == "zz-fresh" })
+        // Every push fails, so every op stays sent. Retries rotate: within a few
+        // claims every op, the fresh one included, is tried again, and the fresh op
+        // is never stuck behind the 600 older ones.
+        await persistence.markPositionOpsAttempted(opIds: first.map(\.opId))
+        var seen = Set(first.map(\.bookId))
+        var freshRetried = false
+        for _ in 0..<3 {
+            let claim = try await persistence.claimPositionOpsForPush()
+            #expect(claim.count == 500)
+            await persistence.markPositionOpsAttempted(opIds: claim.map(\.opId))
+            freshRetried = freshRetried || claim.contains { $0.bookId == "zz-fresh" }
+            seen.formUnion(claim.map(\.bookId))
+        }
+        #expect(freshRetried)
+        #expect(seen.count == 601)
+    }
+
+    @Test("Byte-capped pushes that all fail still retry a fresh op: 600 old retries, ~100 fit a request")
+    func byteCapAndTransportFailureDoNotStarveFreshOp() async throws {
+        let container = try PersistenceTestHelper.makeContainer()
+        let persistence = PersistenceActor(modelContainer: container)
+        let context = ModelContext(container)
+        let locator = Data(#"{"href":"c.xhtml","locations":{"progression":0.5}}"#.utf8)
+        for n in 0..<600 {
+            let state = ShpindexPositionState(bookId: "old-\(n)")
+            state.pendingOpId = UUID()
+            state.pendingLocatorData = locator
+            state.pendingSent = true
+            state.pendingClientTime = Date(timeIntervalSince1970: 1_000 + Double(n))
+            context.insert(state)
+        }
+        let fresh = ShpindexPositionState(bookId: "zz-fresh")
+        fresh.pendingOpId = UUID()
+        fresh.pendingLocatorData = locator
+        fresh.pendingClientTime = Date(timeIntervalSince1970: 5_000)
+        context.insert(fresh)
+        try context.save()
+
+        let transport = FailingPushTransport()
+        let client = ShpindexInkSyncClient(
+            baseURL: URL(string: "https://example.test")!, bearerToken: "tok", transport: transport,
+            store: persistence, maxPushRequestBytes: 20_000
+        )
+        for _ in 0..<12 {
+            _ = try? await client.pushPositions()
+        }
+        let attempts = transport.attempts
+        #expect(attempts.count == 12)
+        // Each request carries well under the 500 claimed ops (the byte cap cut it).
+        #expect(attempts.allSatisfy { $0.components(separatedBy: "old-").count - 1 < 300 })
+        #expect(attempts.filter { $0.contains("zz-fresh") }.count >= 2, "the fresh op is retried")
+        let all = Set((0..<600).map { "old-\($0)\"" }.filter { id in attempts.contains { $0.contains(id) } })
+        #expect(all.count == 600, "every old op also gets a turn")
     }
 
     @Test("Sign-out clears restore ids, memory and persisted")
@@ -281,5 +388,16 @@ struct ShpindexPositionHardeningTests {
         ]
         for error in errors { #expect(!error.shpindexLogSummary.contains(secret)) }
         #expect(ShpindexSyncError.httpError(statusCode: 500, message: secret).shpindexLogSummary == "httpError(500)")
+    }
+}
+
+/// Records the body of each position push, then fails the request.
+private final class FailingPushTransport: ShpindexHTTPTransport {
+    private let bodies = OSAllocatedUnfairLock(initialState: [String]())
+    var attempts: [String] { bodies.withLock { $0 } }
+    func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
+        let text = request.body.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        bodies.withLock { $0.append(text) }
+        throw URLError(.notConnectedToInternet)
     }
 }

@@ -301,6 +301,13 @@ protocol ShpindexPositionPersisting: Sendable {
     /// `gone` or `rejected`: drop the op. `gone` also marks the server row deleted.
     func dropPositionOp(opId: UUID, bookId: String, gone: Bool) async throws
     func pendingPositionOpCount() async throws -> Int
+    /// The ops actually put in a request, so retries rotate by real attempts: ops a
+    /// byte cap left out of the request keep their place in the queue.
+    func markPositionOpsAttempted(opIds: [UUID]) async
     /// Book ids to download on a fresh device, or nil when the local library is not empty.
     func positionRestoreBookIds(now: Date) async throws -> [String]?
+}
+
+extension ShpindexPositionPersisting {
+    func markPositionOpsAttempted(opIds: [UUID]) async {}
 }

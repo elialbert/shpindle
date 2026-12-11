@@ -62,7 +62,7 @@ extension ReadiumReaderCoordinator {
             if !Task.isCancelled { reply.finish(nil) }
         }
         #if DEBUG
-        let hangs = scriptHangsForTests?() == true
+        let hangs = scriptHangsForTests?(script) == true
         let gate = scriptGateForTests
         #endif
         Task { @MainActor in

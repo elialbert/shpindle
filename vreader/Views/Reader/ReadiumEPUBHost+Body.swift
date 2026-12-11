@@ -269,7 +269,7 @@ extension ReadiumEPUBHost {
         viewModel = vm
         // Task 0145: only a host with a view model can flush on background, so only
         // then does the app-level flush stand down.
-        shpindexSync?.registerBackgroundFlusher(flusherId)
+        shpindexSync?.registerBackgroundFlusher(flusherId, owner: vm)
         // WI-8: build the highlight coordinator over the host-owned adapter so
         // restore-on-open + the `.readerHighlightRemoved` observer route through
         // the shared highlight lifecycle (mirrors the legacy EPUB container). The

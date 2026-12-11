@@ -83,8 +83,22 @@ final class ReadiumReaderCoordinator: NSObject {
     /// inset applied, detach).
     var lineFitGeneration = 0
     var lineFitTask: Task<Void, Never>?
+    /// Task 0149: which line-fit runs may start, and the one held back.
+    var lineFitGate = LineFitRefitGate()
     /// True while a delayed (rotation/prefs) refit is waiting to measure.
-    var lineFitDelayPending = false
+    var lineFitDelayPending: Bool { lineFitGate.delayedPending }
+    /// Task 0149: waits for CSS that lands after an early settings pull.
+    var lineFitLateWatch: Task<Void, Never>?
+    /// The chapter that watch is for.
+    var lineFitLateWatchHref: String?
+    #if DEBUG
+    /// Refits run because the chapter changed under a delayed one.
+    var lineFitFollowUpsForTests = 0
+    /// Refits run because the typography changed after an early settings pull.
+    var lateTypographyRefitsForTests = 0
+    /// How each line-fit run that got to a result measured.
+    var lineFitRunsForTests: [LineFitRunRecord] = []
+    #endif
     var lastFitPreferences: EPUBPreferences?
     /// Task 0081: the layout typography line fits are remembered under.
     var typographySignature: String?
@@ -154,8 +168,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// is unit-testable without a rendered spine WebView. Returns the raw value
     /// Readium's `Result<Any, Error>.success` would carry (`nil` = JS undefined).
     var evaluatorForTests: ((String) async -> Any?)?
-    /// Test seam: a page script for which this is true never returns.
-    var scriptHangsForTests: (() -> Bool)?
+    /// Test seam: a page script (given its source) for which this is true
+    /// never returns.
+    var scriptHangsForTests: ((String) -> Bool)?
     /// Test seam: how long a page script may take before it counts as
     /// unanswered. A test that is not about stalls sets it high, so a loaded
     /// machine cannot trip the two-unanswered-scripts rule (task 0109).

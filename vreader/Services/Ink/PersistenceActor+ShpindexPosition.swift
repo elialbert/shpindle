@@ -72,7 +72,20 @@ extension PersistenceActor: ShpindexPositionPersisting {
         let context = ModelContext(modelContainer)
         let states = try context.fetch(FetchDescriptor<ShpindexPositionState>())
         var records: [ShpindexPositionPushRecord] = []
-        for state in states {
+        // Never-sent ops go first. Retries rotate: the least recently tried goes first
+        // (ties by client time), so more than 500 persistently failing ops each get a
+        // turn and cannot hold back a fresh one, even after its first failed push.
+        let pendingIds = Set(states.compactMap(\.pendingOpId))
+        positionLastClaimed = positionLastClaimed.filter { pendingIds.contains($0.key) }
+        let lastClaimed = positionLastClaimed
+        let ordered = states.sorted { a, b in
+            if a.pendingSent != b.pendingSent { return !a.pendingSent }
+            let ta = a.pendingOpId.flatMap { lastClaimed[$0] } ?? 0
+            let tb = b.pendingOpId.flatMap { lastClaimed[$0] } ?? 0
+            if ta != tb { return ta < tb }
+            return (a.pendingClientTime ?? .distantPast) < (b.pendingClientTime ?? .distantPast)
+        }
+        for state in ordered {
             guard let opId = state.pendingOpId, let locator = state.pendingLocatorData else { continue }
             records.append(ShpindexPositionPushRecord(
                 opId: opId, bookId: state.bookId, baseRev: state.pendingBaseRev,
@@ -84,6 +97,11 @@ extension PersistenceActor: ShpindexPositionPersisting {
         }
         if context.hasChanges { try context.save() }
         return records
+    }
+
+    func markPositionOpsAttempted(opIds: [UUID]) async {
+        positionClaimSequence += 1
+        for id in opIds { positionLastClaimed[id] = positionClaimSequence }
     }
 
     func applyPositionPushApplied(opId: UUID, bookId: String, rev: Int64) async throws {

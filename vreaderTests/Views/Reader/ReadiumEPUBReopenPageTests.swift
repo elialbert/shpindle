@@ -262,10 +262,25 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
 
     func testStaleLineFitOnFirstPageIsCorrectedWithPullProbes() async throws {
         // Supplying the script hook disables the debug bridge, as in a release build.
-        try await assertStaleLineFitIsCorrected(scriptHangs: { false })
+        try await assertStaleLineFitIsCorrected(scriptHangs: { _ in false })
     }
 
-    private func assertStaleLineFitIsCorrected(scriptHangs: (() -> Bool)?) async throws {
+    /// Task 0139: the open's first line-fit pull can go unanswered, when the
+    /// page is busy laying out the chapter or Readium replaces its view. The
+    /// stale fit must still be corrected while the page is covered, not by the
+    /// slow restore, which can show the stale layout first.
+    func testStaleLineFitIsCorrectedWhenTheFirstPullGoesUnanswered() async throws {
+        var lineFitPulls = 0
+        try await assertStaleLineFitIsCorrected(scriptHangs: { script in
+            guard script.contains("cs.lineHeight") else { return false }
+            lineFitPulls += 1
+            return lineFitPulls == 1
+        }, scriptLimit: 300_000_000)
+    }
+
+    private func assertStaleLineFitIsCorrected(
+        scriptHangs: ((String) -> Bool)?, scriptLimit: UInt64? = nil
+    ) async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
         let saved = locator(publication.readingOrder[0], progression: 0)
@@ -281,7 +296,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let start = ReaderOpenTrace.marks.count
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size, initialLocation: saved,
-            settle: false, scriptHangs: scriptHangs)
+            settle: false, scriptHangs: scriptHangs, scriptLimit: scriptLimit)
         defer { reader.close() }
         let page = try await reader.settledPage()
         XCTAssertEqual(reader.seededFit, fit + 23, accuracy: 0.001)
@@ -304,7 +319,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            scriptHangs: { scripts += 1; return scripts == 1 })
+            scriptHangs: { _ in scripts += 1; return scripts == 1 })
         try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
         let page = try await reader.settledPage()
         XCTAssertEqual(page.index, left.index)
@@ -321,7 +336,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            revealFallbackDelay: 4_000_000_000, scriptHangs: { true })
+            revealFallbackDelay: 4_000_000_000, scriptHangs: { _ in true })
         try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
         // The slow restore may start later and cover it once more, for no
         // longer than before. Once it runs (or has ended) nothing covers it
@@ -350,7 +365,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            scriptHangs: {
+            scriptHangs: { _ in
                 if oneAnswer.due { oneAnswer.due = false; return false }
                 return true
             })
@@ -402,6 +417,126 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         reader.close()
     }
 
+    /// Task 0149: a settings fit takes a font-size change from the bridge,
+    /// and pulls after the short settings wait when the bridge sees no layout
+    /// change, instead of sitting out the old 2 s. The elapsed times are only
+    /// recorded (activities `LINEFIT-TIMING`) for the task report.
+    func testSettingsLineFitTakesTheBridgeOrTheShortPull() async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: driftingHeights[0]),
+            initialLocation: nil)
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        await reader.turnForward(5)
+        _ = try await reader.settledPage()
+        // The last pass changes a layout preference to the value Readium
+        // already uses: no CSS changes, the bridge sees nothing, and the fit
+        // pulls after the short settings wait.
+        for fontSize: CGFloat? in [24, 20, 28, 20, nil] {
+            let runs = reader.lineFitRuns.count
+            let trace = fontSize.map { reader.changeFontSize($0) } ?? reader.changeIgnoredLayoutPreference()
+            let cssChanges = fontSize != nil
+            let fontSize = fontSize ?? 0
+            try await reader.waitUntil("font \(fontSize) line fit") {
+                trace.offset(for: "lineFitMeasured") != nil
+            }
+            try await reader.waitUntil("font \(fontSize) restore to finish") {
+                reader.restoreFinished && !reader.isCovered
+            }
+            let start = try XCTUnwrap(trace.offset(for: "lineFitStart"))
+            let measured = try XCTUnwrap(trace.offset(for: "lineFitMeasured"))
+            let applied = trace.offset(for: "lineFitApplied").map { String(format: "%.0f", $0 - start) } ?? "-"
+            let push = trace.offset(for: "lineFitPush") != nil
+            XCTContext.runActivity(named: String(
+                format: "LINEFIT-TIMING font=%.0f bridge=%@ startToMeasured=%.0fms startToApplied=%@ms",
+                fontSize, push ? "push" : "pull", measured - start, applied)) { _ in }
+            let run = try XCTUnwrap(
+                reader.lineFitRuns.dropFirst(runs).last { $0.afterPreferences }, "font \(fontSize): no settings fit")
+            XCTAssertTrue(run.measured, "font \(fontSize)")
+            XCTAssertEqual(run.waits.first, LineFitBridgeWait.preferencesFirst, "font \(fontSize)")
+            if cssChanges {
+                XCTAssertTrue(run.usedBridge, "font \(fontSize): the bridge never saw the change")
+            } else {
+                // Nothing seen by the first wait: pull now, no second wait.
+                XCTAssertEqual(run.waits, [LineFitBridgeWait.preferencesFirst])
+                XCTAssertFalse(run.usedBridge)
+            }
+        }
+    }
+
+    /// Task 0149: a pull at 0.6 s can run before Readium applies the new
+    /// CSS. Here the CSS lands after the pull (a page script stands in for a
+    /// late Readium commit); the bridge reports it and the fit follows.
+    func testTypographyLandingAfterAnEarlySettingsPullIsRefitted() async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: driftingHeights[0]),
+            initialLocation: nil)
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        _ = try await reader.settledPage()
+        let before = reader.lineFitExtra
+
+        let runs = reader.lineFitRuns.count
+        reader.startSettingsRefit()
+        try await reader.waitUntil("the settings fit to pull") { !reader.isLineFitDelayed }
+        let run = try XCTUnwrap(reader.lineFitRuns.dropFirst(runs).last { $0.afterPreferences })
+        XCTAssertEqual(run.waits, [LineFitBridgeWait.preferencesFirst])
+        XCTAssertFalse(run.usedBridge)
+        XCTAssertEqual(reader.lineFitExtra, before, accuracy: 0.001)
+        // A page turn in the same chapter before the CSS lands: its location
+        // refit reads the bridge's old sample and must not end the watch.
+        let reports = reader.locators.count
+        await reader.turnForward(1)
+        try await reader.waitUntil("the turn to be reported") { reader.locators.count > reports }
+        await reader.lineFitSettled()
+        XCTAssertEqual(reader.lineFitExtra, before, accuracy: 0.001)
+
+        try await reader.applyLateTypography()
+        try await reader.waitUntil("the late typography to be refitted") { reader.lateTypographyRefits == 1 }
+        await reader.lineFitSettled()
+        let fresh = try await reader.measuredFit()
+        XCTAssertGreaterThan(abs(fresh - before), 0.001, "the late CSS did not change the fit")
+        XCTAssertEqual(reader.lineFitExtra, fresh, accuracy: 0.001, "the fit stayed on the old typography")
+    }
+
+    /// Task 0149: a location in another chapter while a delayed refit waits
+    /// used to be dropped, leaving the old chapter's fit. Chapter two has a
+    /// larger line pitch. The delayed refit's pull is held at the script gate
+    /// while Readium turns to chapter two and reports it, then released.
+    func testChapterTurnDuringADelayedRefitFitsTheNewChapter() async throws {
+        let publication = try await open(twoChapterBook())
+        let gate = ScriptGate(open: true)
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: driftingHeights[0]),
+            initialLocation: nil, scriptLimit: 600_000_000_000, scriptGate: { await gate.wait() })
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        _ = try await reader.settledPage()
+        await reader.lineFitSettled()
+        let chapterOne = reader.lineFitExtra
+        let measuredOne = try await reader.measuredFit()
+        XCTAssertEqual(measuredOne, chapterOne, accuracy: 0.001)
+
+        gate.close()
+        reader.startSettingsRefit()
+        try await reader.waitUntil("the delayed refit's pull to start") { gate.waiting > 0 }
+        XCTAssertTrue(reader.isLineFitDelayed)
+        await reader.go(to: publication.readingOrder[1])
+        try await reader.waitUntil("chapter two to be reported") {
+            reader.currentChapter == InkAnchorBuilder.normalizeHref(publication.readingOrder[1].href)
+        }
+        XCTAssertTrue(reader.isRefitHeld, "the turn's refit ran under the delayed one")
+        gate.open()
+        try await reader.waitUntil("the delayed refit to end") { !reader.isLineFitDelayed }
+        await reader.lineFitSettled()
+        XCTAssertEqual(reader.lineFitFollowUps, 1)
+        let chapterTwo = try await reader.measuredFit()
+        XCTAssertGreaterThan(abs(chapterTwo - chapterOne), 0.5, "the chapters share a fit; the test shows nothing")
+        XCTAssertEqual(reader.lineFitExtra, chapterTwo, accuracy: 0.001, "chapter two kept chapter one's fit")
+    }
+
     /// Task 0056: a turn under the rotation cover would start from whatever
     /// page Readium reloaded, so it is dropped.
     func testTurnWhileRotationCoversThePageIsIgnored() async throws {
@@ -449,6 +584,61 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
     private func locator(_ link: ReadiumShared.Link, progression: Double) -> ReadiumShared.Locator {
         ReadiumShared.Locator(
             href: link.url(), mediaType: .xhtml, locations: .init(progression: progression))
+    }
+
+    /// Two reflowable chapters; the second's paragraphs have a taller line,
+    /// so its pitch and fit differ. Inline and important: ReadiumCSS's user
+    /// settings outrank the book's own style sheets.
+    private func twoChapterBook() throws -> URL {
+        let text = String(repeating: "The quick brown fox jumps over the lazy dog again and again. ", count: 12)
+        func chapter(_ title: String, paragraphStyle: String) -> Data {
+            let body = (1...30).map { "<p style=\"\(paragraphStyle)\">\($0). \(text)</p>" }.joined()
+            return Data("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+              <head><title>\(title)</title></head>
+              <body><h1>\(title)</h1>\(body)</body>
+            </html>
+            """.utf8)
+        }
+        let entries: [ZIPWriter.Entry] = [
+            .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
+            .init(name: "META-INF/container.xml", data: Data("""
+            <?xml version="1.0"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.utf8)),
+            .init(name: "content.opf", data: Data("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="id">task0149-chapters</dc:identifier>
+                <dc:title>Chapters</dc:title><dc:language>en</dc:language>
+              </metadata>
+              <manifest>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+                <item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="c1"/><itemref idref="c2"/></spine>
+            </package>
+            """.utf8)),
+            .init(name: "nav.xhtml", data: Data("""
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+              <head><title>Nav</title></head>
+              <body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li>
+              <li><a href="c2.xhtml">Two</a></li></ol></nav></body>
+            </html>
+            """.utf8)),
+            .init(name: "c1.xhtml", data: chapter("One", paragraphStyle: "")),
+            .init(name: "c2.xhtml", data: chapter("Two", paragraphStyle: "line-height: 2.3 !important")),
+        ]
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("task0149-\(UUID().uuidString).epub")
+        try ZIPWriter.createArchive(entries: entries).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
     }
 
     private func fixedLayoutBook(pages: Int) throws -> URL {
@@ -618,7 +808,7 @@ private final class Reader {
         defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
         ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
-        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil,
+        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: ((String) -> Bool)? = nil,
         scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil
     ) async throws {
         let box = self.box
@@ -682,14 +872,81 @@ private final class Reader {
         coordinator.coverPageUntilRestored(navigator)
     }
 
-    /// A font size picked in the Display sheet, applied as the representable does.
-    func changeFontSize(_ fontSize: CGFloat) {
+    /// A font size picked in the Display sheet, applied as the representable
+    /// does, with the trace it hands the coordinator.
+    @discardableResult
+    func changeFontSize(_ fontSize: CGFloat) -> ReaderPerformance {
         var typography = TypographySettings()
         typography.fontSize = fontSize
         let preferences = ReadiumEPUBReaderViewModel.epubPreferences(
             theme: .paper, typography: typography, calibratedFontSizePt: fontSize)
+        let trace = ReaderPerformance(.fontSize)
         navigator.submitPreferences(preferences)
         coordinator.preferencesChanged(preferences)
+        coordinator.layoutPerformance?.finish(completed: false)
+        coordinator.layoutPerformance = trace
+        return trace
+    }
+
+    /// A layout preference set to its default, at 20 pt: the CSS stays the same.
+    func changeIgnoredLayoutPreference() -> ReaderPerformance {
+        var typography = TypographySettings()
+        typography.fontSize = 20
+        var preferences = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: typography, calibratedFontSizePt: 20)
+        preferences.textNormalization = !(preferences.textNormalization ?? true)
+        let trace = ReaderPerformance(.preferences)
+        navigator.submitPreferences(preferences)
+        coordinator.preferencesChanged(preferences)
+        coordinator.layoutPerformance?.finish(completed: false)
+        coordinator.layoutPerformance = trace
+        return trace
+    }
+
+    /// A settings refit as `preferencesChanged` starts it, without a change.
+    func startSettingsRefit() {
+        coordinator.refitLines(delay: 600_000_000, afterPreferences: true)
+    }
+
+    var isLineFitDelayed: Bool { coordinator.lineFitDelayPending }
+    /// A location's refit is waiting for the delayed one.
+    var isRefitHeld: Bool { coordinator.lineFitGate.heldImmediate }
+    var currentChapter: String? { coordinator.lastRenderedHref }
+    var lineFitFollowUps: Int { coordinator.lineFitFollowUpsForTests }
+    var lateTypographyRefits: Int { coordinator.lateTypographyRefitsForTests }
+    var lineFitRuns: [LineFitRunRecord] { coordinator.lineFitRunsForTests }
+    var lineFitExtra: CGFloat { coordinator.lineFitExtra }
+
+    /// Until no line fit is running or about to start.
+    func lineFitSettled() async {
+        var generation: Int?
+        while generation != coordinator.lineFitGeneration {
+            generation = coordinator.lineFitGeneration
+            await coordinator.lineFitTask?.value
+        }
+    }
+
+    /// A fresh pull of the fit for the chapter on screen.
+    func measuredFit() async throws -> CGFloat {
+        var fit: CGFloat?
+        if case let .measured(extra) = await coordinator.measureLineFit(of: navigator) { fit = extra }
+        return try XCTUnwrap(fit, "the page could not be measured")
+    }
+
+    /// Readium's own move to `link`, which reports the location as a turn does.
+    func go(to link: ReadiumShared.Link) async {
+        _ = await navigator.go(to: link, options: NavigatorGoOptions(animated: false))
+    }
+
+    /// Taller lines, then a change to the root element's style, as a Readium
+    /// CSS commit makes. Inline and important to outrank ReadiumCSS.
+    func applyLateTypography() async throws {
+        let result = await navigator.evaluateJavaScript("""
+            (function(){document.querySelectorAll('p').forEach(function(p){
+            p.style.setProperty('line-height','2.3','important')});
+            document.documentElement.style.setProperty('--vr-late-typography','1');return 1})()
+            """)
+        if case let .failure(error) = result { throw error }
     }
 
     func resize(to size: CGSize) {
@@ -754,8 +1011,14 @@ private final class Reader {
 /// Holds page scripts until `open()`.
 @MainActor
 private final class ScriptGate {
-    private var isOpen = false
+    private var isOpen: Bool
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Scripts held now.
+    var waiting: Int { waiters.count }
+
+    init(open: Bool = false) { isOpen = open }
+
+    func close() { isOpen = false }
 
     func wait() async {
         if isOpen { return }
