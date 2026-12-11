@@ -58,6 +58,15 @@ struct TTSControlBar: View {
             .accessibilityLabel("Voice")
             .accessibilityIdentifier("ttsVoiceButton")
 
+            #if DEBUG
+            if TTSTestOverride.useMockSynthesizer {
+                // Task 0158: UI tests fire the lock-screen toggle through this.
+                Button("Remote") { ttsService.remote?.debugFireRemoteToggle() }
+                    .font(.caption2)
+                    .accessibilityLabel("Debug remote toggle")
+            }
+            #endif
+
             Spacer()
 
             // Speed label

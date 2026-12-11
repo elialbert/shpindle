@@ -54,6 +54,10 @@ protocol RemoteCommandRegistering: AnyObject {
 @MainActor
 final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
     private var targets: [(MPRemoteCommand, Any)] = []
+    #if DEBUG
+    /// Task 0158: the exact callback handed to MediaPlayer for the toggle command.
+    private(set) var debugToggleCallback: (@Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus)?
+    #endif
 
     func register(_ handlers: TTSRemoteHandlers) {
         unregister()
@@ -62,8 +66,12 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
             cmd.isEnabled = true
             // Hop to the main actor instead of assuming we are already on it;
             // the command is reported handled either way.
-            let token = cmd.addTarget(handler: Self.commandHandler(h))
+            let callback = Self.commandHandler(h)
+            let token = cmd.addTarget(handler: callback)
             targets.append((cmd, token))
+            #if DEBUG
+            if cmd === c.togglePlayPauseCommand { debugToggleCallback = callback }
+            #endif
         }
         add(c.playCommand, handlers.play)
         add(c.pauseCommand, handlers.pause)
@@ -90,6 +98,9 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
 
     func unregister() {
         for (cmd, token) in targets { cmd.removeTarget(token) }
+        #if DEBUG
+        debugToggleCallback = nil
+        #endif
         targets.removeAll()
     }
 }
@@ -177,6 +188,12 @@ final class TTSRemoteController {
         case .paused: service.resume()
         case .idle: return .noActionableNowPlayingItem
         }
+        #if DEBUG
+        if debugLogNextToggle {
+            debugLogNextToggle = false
+            ReaderRenderRecorder.readAloudEngine("remote", source: "toggle", detail: "\(service.state)")
+        }
+        #endif
         return .success
     }
 
@@ -199,7 +216,50 @@ final class TTSRemoteController {
         lastChapter = chapter
         sink.info = Self.info(metadata: metadata, chapter: chapter,
                               playing: service.state == .speaking, cover: cachedCover)
+        #if DEBUG
+        debugRecordNowPlaying()
+        #endif
     }
+
+    #if DEBUG
+    /// Task 0158: set by the probe so the real toggle handler records the state it
+    /// reached, in order, once it has run.
+    private var debugLogNextToggle = false
+
+    /// Task 0158: logs the published info and calls its artwork closure from a
+    /// background queue, as MediaPlayer does (a main-actor closure traps there, #130).
+    private func debugRecordNowPlaying() {
+        guard ReaderRenderRecorder.isRecording else { return }
+        let artwork = sink.info?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+        ReaderRenderRecorder.readAloudEngine("nowPlaying", check: artwork != nil)
+        guard let artwork else { return }
+        nonisolated(unsafe) let art = artwork
+        DispatchQueue.global().async {
+            let found = art.image(at: CGSize(width: 64, height: 64)) != nil
+            Task { @MainActor in ReaderRenderRecorder.readAloudEngine("artwork", check: found) }
+        }
+    }
+
+    /// Task 0158: invokes the callback registered with MediaPlayer for the toggle
+    /// command from a background queue, as MediaPlayer does, then records the
+    /// resulting service state once the main actor has run the command.
+    func debugFireRemoteToggle() {
+        guard let callback = (registrar as? SystemRemoteCommandRegistrar)?.debugToggleCallback else {
+            ReaderRenderRecorder.readAloudEngine("remote", source: "toggle", detail: "no callback")
+            return
+        }
+        // MPRemoteCommandEvent.init() raises, and the callback ignores its event,
+        // so pass an allocated-only instance (nothing reads it).
+        let event = (MPRemoteCommandEvent.perform(NSSelectorFromString("alloc"))?
+            .takeUnretainedValue() as? MPRemoteCommandEvent)
+        nonisolated(unsafe) let placeholder = event
+        debugLogNextToggle = true
+        DispatchQueue.global().async {
+            guard let placeholder else { return }
+            _ = callback(placeholder)
+        }
+    }
+    #endif
 
     nonisolated static func info(metadata: TTSNowPlayingMetadata, chapter: String?,
                      playing: Bool, cover: Any?) -> [String: Any] {
