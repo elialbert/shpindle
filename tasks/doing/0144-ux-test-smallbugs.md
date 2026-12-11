@@ -1,7 +1,7 @@
 ---
 id: 0144
 title: Small UX/test bugs from 0108/0110 follow-ups
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0144)
 depends-on:
 branch: task/0144-ux-test-smallbugs
 ---
