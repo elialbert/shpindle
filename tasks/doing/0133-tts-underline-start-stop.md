@@ -1,7 +1,7 @@
 ---
 id: 0133
 title: Read aloud — underline the spoken text, start exactly where I am, Stop stays put (includes 0132)
-owner: claude-opus (coordinator t1b)
+owner: claude-opus worker (mini vreader-0133)
 depends-on:
 branch: task/0133-tts-underline-start-stop
 ---

@@ -56,7 +56,9 @@ converted there.
 
 - [ ] Tap speaker icon → TTS starts reading aloud
 - [ ] Control bar: play/pause, stop, speed
-- [ ] Reader follows the spoken sentence
+- [ ] Starting leaves the page where it is; the spoken sentence is underlined
+- [ ] Reader follows the spoken sentence (one page turn as speech reaches the next page)
+- [ ] Stop leaves the page where reading reached and removes the underline
 - [ ] Stop TTS → bottom bar reappears
 - [ ] TTS button hidden for PDF
 
