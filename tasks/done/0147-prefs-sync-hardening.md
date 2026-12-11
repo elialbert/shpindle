@@ -24,3 +24,11 @@ Two remaining correctness gaps in preference sync (0111) can silently lose a use
 - Fast plan green via `guirun buildq`.
 
 ## Model: claude-sonnet
+
+## Outcome
+Items 1-3 were already fixed by #145 / 0137 (commit 4d6d5b37); verified on origin/main.
+1. Tombstone rev: `ShpindexPrefsState.prunedRevs` / `forget(_:rev:retaining:)` / `recordLocal` (ShpindexPrefsState.swift), bounded by `maxPrunedRevs`. Tests: `editAfterAPrunedRemoteDeleteSendsTheTombstonesRev`, `prunedRevsStayBounded` (ShpindexPrefsDurabilityTests).
+2. Streamed cap: `ShpindexPrefsHTTP.receiveCapped` + `PrefsBodyCollector` (ShpindexPrefsSync.swift). Test: `anOversizedResponseIsRefusedWhileStreaming`.
+3. Crash window: `ShpindexPrefsSync.reconcileUnrecordedEdits()` re-queues unrecorded edits on load. Tests: `aLocalEditThatNeverGotItsPendingEntryIsRequeuedAfterRelaunch` and neighbours.
+
+PR #152 review P1 (fixed here): reconcile skipped staged keys, so an edit made while a remote value was staged and lost to a crash was overwritten by `applyStaged()`. `ShpindexPrefsState.localBaseline` (last-seen local values, saved with the state in `saveState`) now lets reconcile treat a staged key whose local value differs from both the baseline and the staged value as an unrecorded edit: it is recorded (which unstages the remote value) and queued. Test: `anEditMadeWhileARemoteValueIsStagedSurvivesACrashAndIsQueued` (paper -> staged dark -> user sepia -> crash -> relaunch keeps sepia, queues it, server ends sepia). Fast plan: 3964 tests passed.

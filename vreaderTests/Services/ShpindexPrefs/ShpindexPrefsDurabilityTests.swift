@@ -219,6 +219,32 @@ struct ShpindexPrefsDurabilityTests {
         #expect(await phone.server.value(clock) == .bool(false))
     }
 
+    @Test func anEditMadeWhileARemoteValueIsStagedSurvivesACrashAndIsQueued() async throws {
+        let theme = "reader.theme"
+        let server = ShpindexPrefsFakeServer()
+        let phone = Device(server: server)
+        phone.engine.accountDidSignIn("acct")
+        phone.edit(theme, .string("paper"))
+        try await phone.sync()
+        // Another device picks dark: staged here, not applied yet.
+        let before = await server.headRev
+        await server.serverSet(theme, .string("dark"))
+        phone.engine.receiveFeed(await server.feedRows(since: before), epoch: await server.epoch)
+        #expect(phone.engine.hasStagedChanges)
+        #expect(phone.local(theme) == .string("paper"))
+
+        // The user picks sepia; the app dies before the edit is recorded.
+        phone.write(theme, .string("sepia"))
+
+        let relaunched = phone.relaunched()
+        relaunched.engine.setAccount("acct")
+        #expect(relaunched.engine.state.pendingChanges().map(\.id.key) == [theme])
+        relaunched.engine.applyStaged(reason: .foreground)
+        #expect(relaunched.local(theme) == .string("sepia"), "the staged dark must not overwrite the newer edit")
+        try await relaunched.sync()
+        #expect(await server.value(theme) == .string("sepia"))
+    }
+
     @Test func relaunchWithNothingUnsentOrOnlyStagedValuesQueuesNothing() async throws {
         let server = ShpindexPrefsFakeServer()
         let phone = Device(server: server)
