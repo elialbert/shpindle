@@ -5,7 +5,7 @@
 // Key decisions:
 // - Accepts TTSService as Bindable for two-way rate binding.
 // - Only visible when TTS state is not idle.
-// - Speed slider range 0.0–1.0 matching AVSpeechUtterance rate range.
+// - Speed slider range 0...TTSService.maxRate (0.5x...3x); see TTSService.utteranceRate.
 // - Displays human-readable speed labels (0.5x, 1x, 2x mapped from rate).
 // - Compact horizontal layout matching ReaderBottomOverlay style.
 //
@@ -68,7 +68,7 @@ struct TTSControlBar: View {
                 .accessibilityIdentifier("ttsSpeedLabel")
 
             // Speed slider
-            Slider(value: $ttsService.rate, in: 0.0...1.0, step: 0.05)
+            Slider(value: $ttsService.rate, in: 0.0...TTSService.maxRate, step: 0.05)
                 .frame(width: 100)
                 .accessibilityLabel("Speech speed")
                 .accessibilityIdentifier("ttsSpeedSlider")
@@ -94,15 +94,12 @@ struct TTSControlBar: View {
 
     // MARK: - Speed Label
 
-    /// Converts AVSpeechUtterance rate (0.0–1.0) to a human-readable speed label.
-    /// AVSpeechUtteranceDefaultSpeechRate is 0.5, which we label "1x".
-    /// 0.0 = "0.5x" (slowest), 0.25 = "0.75x", 0.5 = "1x" (normal), 0.75 = "1.5x", 1.0 = "2x".
+    /// Converts the speed setting (0...maxRate) to a label: 0.5 + 1.5 * setting,
+    /// so 0 = "0.5x" and `maxRate` = "3x".
     static func speedLabel(for rate: Float) -> String {
-        // Linear mapping: rate 0.0 → 0.5x, rate 0.5 → 1.0x, rate 1.0 → 2.0x
-        let displaySpeed = 0.5 + Double(rate) * 1.5
-        if displaySpeed == Double(Int(displaySpeed)) {
-            return "\(Int(displaySpeed))x"
-        }
-        return String(format: "%.1fx", displaySpeed)
+        let displaySpeed = min(3.0, 0.5 + Double(TTSService.clampRate(rate)) * 1.5)
+        let rounded = (displaySpeed * 10).rounded() / 10
+        if rounded == rounded.rounded() { return "\(Int(rounded))x" }
+        return String(format: "%.1fx", rounded)
     }
 }

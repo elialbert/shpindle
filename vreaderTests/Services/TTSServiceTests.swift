@@ -128,8 +128,8 @@ struct TTSServiceSpeedControlTests {
     @Test @MainActor
     func speedControl_clampsAboveMax() async {
         let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
-        service.rate = 1.5
-        #expect(service.rate == 1.0, "Rate should be clamped to 1.0 max")
+        service.rate = 5
+        #expect(service.rate == TTSService.maxRate, "Rate should be clamped to the 3x max")
     }
 
     @Test @MainActor
@@ -145,7 +145,7 @@ struct TTSServiceSpeedControlTests {
         let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.rate = 0.75
         service.startSpeaking(text: "Test text")
-        #expect(mock.lastUtteranceRate == 0.75, "Utterance rate should match service rate")
+        #expect(mock.lastUtteranceRate == TTSService.utteranceRate(forSpeed: 0.75))
     }
 
     /// Bug #226 / GH #910: a post-init assignment of an already in-range value
@@ -503,5 +503,41 @@ final class MockSpeechSynthesizer: SpeechSynthesizing {
         isSpeaking = false
         isPaused = false
         return wasActive
+    }
+}
+
+@Suite("TTS 3x rate mapping (0151)")
+struct TTSRateMappingTests {
+    @Test func oneXAndSlowerUnchanged() {
+        #expect(TTSService.utteranceRate(forSpeed: 0.0) == 0.0)
+        #expect(TTSService.utteranceRate(forSpeed: Float(1) / 3) == Float(1) / 3)
+        #expect(TTSService.utteranceRate(forSpeed: 0.5) == 0.5)
+    }
+    @Test func threeXReachesSystemMaximum() {
+        #expect(TTSService.utteranceRate(forSpeed: TTSService.maxRate) == 1.0)
+        #expect(TTSControlBar.speedLabel(for: TTSService.maxRate) == "3x")
+    }
+    @Test func monotonicAndValid() {
+        var last: Float = -1
+        for i in 0...40 {
+            let r = TTSService.utteranceRate(forSpeed: Float(i) * 0.05)
+            #expect(r >= last && r >= 0 && r <= 1)
+            last = r
+        }
+    }
+    @Test func outOfRangeClamped() {
+        #expect(TTSService.utteranceRate(forSpeed: 9) == 1.0)
+        #expect(TTSService.utteranceRate(forSpeed: -3) == 0.0)
+        #expect(TTSService.utteranceRate(forSpeed: .nan) == 0.5)
+    }
+    @Test func labelsUnchangedBelowOldMax() {
+        #expect(TTSControlBar.speedLabel(for: 0) == "0.5x")
+        #expect(TTSControlBar.speedLabel(for: 1.0) == "2x")
+    }
+    @MainActor @Test func savedAboveOldMaxIsKept() {
+        let prefs = TTSPreferences.ephemeral()
+        prefs.rate = 1.67
+        let s = TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
+        #expect(s.rate == 1.67)
     }
 }

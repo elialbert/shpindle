@@ -117,7 +117,8 @@ struct ShpindexPrefsMappingTests {
         let rate = try #require(ShpindexPrefCatalog.descriptor(for: "tts.rate"))
         rate.write(.double(0.7), defaults)
         #expect(TTSPreferences(defaults: defaults).rate == 0.7)
-        #expect(rate.validate(.double(1.5)) == nil)
+        #expect(rate.validate(.double(1.67)) == .double(1.67))
+        #expect(rate.validate(.double(1.8)) == nil)
         #expect(rate.validate(.string("fast")) == nil)
     }
 

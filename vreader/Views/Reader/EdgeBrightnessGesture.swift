@@ -38,11 +38,25 @@ enum EdgeBrightnessGesture {
         heldFor >= holdDuration && movement <= allowableMovement
     }
 
+    /// Fraction of the view height that sweeps the whole 0...100% range.
+    /// Eli QA (0151): a full-height stroke was too slow; 0.4 (within the 1/3 to 1/2
+    /// brief) fits the full range in a comfortable thumb stroke on any device size.
+    static let fullRangeTravelFraction: CGFloat = 0.4
+
     /// Brightness after dragging `deltaY` (positive = down) from `start`.
-    /// A full-range change takes one `height` of travel; up is brighter.
+    /// A full-range change takes `fullRangeTravelFraction` of `height`; up is brighter.
     static func brightness(start: Double, deltaY: CGFloat, height: CGFloat) -> Double {
         guard height > 0, deltaY.isFinite, start.isFinite else { return min(1, max(0, start.isFinite ? start : 0)) }
-        return min(1, max(0, start - Double(deltaY / height)))
+        let travel = height * fullRangeTravelFraction
+        return min(1, max(0, start - Double(deltaY / travel)))
+    }
+
+    /// Re-anchors the drag when the level is clamped, so reversing direction
+    /// responds at once (no dead zone). Returns the new (startLevel, startY).
+    static func rebased(level: Double, start: Double, startY: CGFloat, currentY: CGFloat)
+        -> (start: Double, startY: CGFloat) {
+        if level <= 0 || level >= 1 { return (level, currentY) }
+        return (start, startY)
     }
 }
 
@@ -67,31 +81,6 @@ enum EdgeBrightnessScreen {
             #endif
             UIScreen.main.brightness = CGFloat(newValue)
         }
-    }
-}
-
-/// Remembers the brightness the reader found, so leaving the reader (or the app
-/// going to the background) can put it back. Pure so it is unit tested.
-struct EdgeBrightnessRestore: Equatable {
-    private(set) var original: Double?
-    private(set) var applied: Double?
-    /// Tolerance for "the system value is still the one this gesture set".
-    static let tolerance = 0.02
-
-    mutating func begin(current: Double) {
-        // Changed by something else since we last applied: that is the user's value now.
-        if let applied, abs(current - applied) > Self.tolerance { original = current }
-        else if original == nil { original = current }
-    }
-
-    mutating func didApply(_ level: Double) { applied = level }
-
-    /// The brightness to restore, or nil when there is nothing to restore or the
-    /// user/system changed it since (that later change is kept). Resets either way.
-    mutating func restoreTarget(current: Double) -> Double? {
-        defer { original = nil; applied = nil }
-        guard let original, let applied, abs(current - applied) <= Self.tolerance else { return nil }
-        return original
     }
 }
 
@@ -192,36 +181,24 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
         private weak var host: UIView?
         private var startLevel = 0.0
         private var startY: CGFloat = 0
-        private var restore = EdgeBrightnessRestore()
         private var suppressedPans: [UIGestureRecognizer] = []
         private var suppressedLongPresses: [UIGestureRecognizer] = []
-        private var observers: [NSObjectProtocol] = []
         private let haptic = UIImpactFeedbackGenerator(style: .medium)
 
         init(model: EdgeBrightnessModel) {
             self.model = model
             super.init()
-            let center = NotificationCenter.default
-            for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
-                observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.restoreBrightness() }
-                })
-            }
         }
 
         func teardown() {
             detach()
-            observers.forEach(NotificationCenter.default.removeObserver)
-            observers.removeAll()
         }
 
-        /// Puts the user's brightness back, unless something else changed it since.
-        func restoreBrightness() {
+        /// Ends any in-flight gesture side effects. The brightness itself is left
+        /// as the user set it (task 0151): it is never stored or put back.
+        func endGesture() {
             endPanSuppression()
             endLongPressSuppression()
-            if let target = restore.restoreTarget(current: EdgeBrightnessScreen.level) {
-                EdgeBrightnessScreen.level = target
-            }
         }
 
         private func beginPanSuppression(in root: UIView) {
@@ -261,7 +238,7 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
         }
 
         func detach() {
-            restoreBrightness()
+            endGesture()
             if let r = recognizer { r.view?.removeGestureRecognizer(r) }
             recognizer = nil
             host = nil
@@ -309,7 +286,6 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
             switch g.state {
             case .began:
                 startLevel = EdgeBrightnessScreen.level
-                restore.begin(current: startLevel)
                 beginPanSuppression(in: host)
                 startY = g.location(in: host).y
                 haptic.impactOccurred()
@@ -318,8 +294,11 @@ private struct EdgeBrightnessRecognizerHost: UIViewRepresentable {
                 let dy = g.location(in: host).y - startY
                 let level = EdgeBrightnessGesture.brightness(
                     start: startLevel, deltaY: dy, height: host.bounds.height)
+                let rebased = EdgeBrightnessGesture.rebased(
+                    level: level, start: startLevel, startY: startY, currentY: g.location(in: host).y)
+                startLevel = rebased.start
+                startY = rebased.startY
                 EdgeBrightnessScreen.level = level
-                restore.didApply(EdgeBrightnessScreen.level)
                 model.level = EdgeBrightnessScreen.level
             case .ended, .cancelled, .failed:
                 endPanSuppression()

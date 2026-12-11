@@ -104,10 +104,32 @@ final class TTSService: NSObject {
     /// setter) → stack overflow. The `get`/`set` form clamps in `set` with no
     /// observer re-entry — same pattern as `ReaderSettingsStore.backgroundOpacity`
     /// and the Bug #222 fix for `ReaderSettingsStore.autoPageTurnInterval`.
+    /// Task 0151: the speed setting runs 0...`maxRate` and its label is
+    /// 0.5 + 1.5 * rate (0 = 0.5x, 0.5 = 1.25x, `maxRate` = 3x). Values above 1.0
+    /// are newer than older clients: they clamp to 1.0 on read.
+    nonisolated static let maxRate: Float = 1.67
+    /// Setting below which the AVSpeechUtterance rate equals the setting (unchanged
+    /// from before task 0151); above it the rate rises linearly to the system maximum
+    /// (1.0) at `maxRate`.
+    nonisolated static let linearRateLimit: Float = 0.5
+
+    nonisolated static func clampRate(_ value: Float) -> Float {
+        guard value.isFinite else { return 0.5 }
+        return min(max(value, 0.0), maxRate)
+    }
+
+    /// Maps the speed setting to `AVSpeechUtterance.rate` (0...1).
+    nonisolated static func utteranceRate(forSpeed setting: Float) -> Float {
+        let r = clampRate(setting)
+        guard r > linearRateLimit else { return r }
+        let t = (r - linearRateLimit) / (maxRate - linearRateLimit)
+        return min(1.0, linearRateLimit + t * (1.0 - linearRateLimit))
+    }
+
     var rate: Float {
         get { _rate }
         set {
-            _rate = min(max(newValue, 0.0), 1.0)
+            _rate = Self.clampRate(newValue)
             preferences.rate = _rate
         }
     }
@@ -171,7 +193,7 @@ final class TTSService: NSObject {
         previewSynthesizer.stopSpeaking()
         configurePlaybackSession()
         let utterance = AVSpeechUtterance(string: Self.sampleSentence(forLanguage: voice.languageCode))
-        utterance.rate = rate
+        utterance.rate = Self.utteranceRate(forSpeed: rate)
         utterance.voiceIdentifier = voice.id
         previewingVoiceID = voice.id
         previewSynthesizer.speak(utterance)
@@ -269,7 +291,7 @@ final class TTSService: NSObject {
         self.synthesizer = synthesizerFactory()
         self.previewSynthesizer = previewSynthesizerFactory?() ?? TTSService.defaultSynthesizer()
         super.init()
-        if let saved = preferences.rate { _rate = min(max(saved, 0.0), 1.0) }
+        if let saved = preferences.rate { _rate = Self.clampRate(saved) }
         previewDelegate.onDone = { [weak self] in
             self?.previewingVoiceID = nil
             self?.releaseSessionIfUnused()
@@ -368,7 +390,7 @@ final class TTSService: NSObject {
             savedID: preferences.voiceID(forLanguage: activeLanguage),
             language: activeLanguage, in: installedVoices)
         let utterance = AVSpeechUtterance(string: chunk)
-        utterance.rate = rate
+        utterance.rate = Self.utteranceRate(forSpeed: rate)
         utterance.voiceIdentifier = resolution.voice?.id
         activeUtterance = utterance
         synthesizer.speak(utterance)

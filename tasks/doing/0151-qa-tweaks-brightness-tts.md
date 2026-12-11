@@ -1,7 +1,7 @@
 ---
 id: 0151
 title: Tweaks from Eli QA: faster edge-brightness gesture, read-aloud speed up to 3x
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0151)
 depends-on:
 branch: task/0151-qa-tweaks-brightness-tts
 ---
@@ -26,6 +26,14 @@ Two small feature tweaks Eli asked for after phone QA (2026-12-11).
    3x reaches the maximum usable rate. Synced rate values (0119) must accept the
    new range; older clients must not crash on a value above their old maximum
    (clamp on read).
+3. **Brightness persists (scope addition from Eli, 2026-12-11).** Eli: "dimming
+   should change the settings, even from sidebar. setting should persist as
+   before". The right-edge gesture sets the real screen brightness and that level
+   stays: remove the 0134 restore behaviour (no putting the old brightness back on
+   leaving the reader, switching book, going to the library or backgrounding).
+   Delete `EdgeBrightnessRestore`, its calls/observers and tests; don't store or
+   re-apply a level (a later Control Center / iOS change wins). Test: level set by
+   the gesture is still in force after leaving the reader and on reopening a book.
 
 ## Gates
 - Unit tests for the gain/clamp math and the rate mapping (1x unchanged, 3x valid, out-of-range clamped).
