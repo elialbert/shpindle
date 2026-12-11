@@ -30,23 +30,85 @@ struct TeammateChip: View {
     }
 }
 
-/// Initials positioned along the track. Sits above the scrubber, ignoring touches.
+/// Where marker parts sit along the scrubber. The scrubber thumb centres on
+/// `width * progress`, so ticks use the same mapping.
+enum TeammateTrackGeometry {
+    static func tickX(fraction: Double, width: CGFloat) -> CGFloat {
+        guard fraction.isFinite else { return 0 }
+        return width * CGFloat(min(max(fraction, 0), 1))
+    }
+
+    /// The chip is kept inside the bar's width; the tick is not moved.
+    static func chipCenterX(fraction: Double, width: CGFloat, chipWidth: CGFloat) -> CGFloat {
+        let half = chipWidth / 2
+        guard width > chipWidth else { return width / 2 }
+        return min(max(tickX(fraction: fraction, width: width), half), width - half)
+    }
+}
+
+/// Teammate markers for the scrubber row: a thin tick across the bar at the
+/// exact position, with the initial chip above it. Everything stays inside
+/// this view's frame (chip row on top, tick running down through the bar), so
+/// nothing reaches the book text. Ignores touches.
 struct TeammateTrackMarkers: View {
+    static let chipRowHeight: CGFloat = 18
+    static let tickWidth: CGFloat = 1.5
     let markers: [TeammateMarker]
+    /// Height of the scrubber row the ticks run through.
+    var barHeight: CGFloat = 24
+
+    /// From just under the chip's centre to 8pt past the bar's centre line.
+    private var tickHeight: CGFloat { barHeight / 2 + 12 }
 
     var body: some View {
         GeometryReader { geo in
             ForEach(markers) { marker in
-                TeammateChip(text: marker.label, colorSlot: marker.members.first?.colorSlot ?? -1)
-                    .position(
-                        x: 7 + (geo.size.width - 14) * marker.fraction,
-                        y: geo.size.height / 2)
-                    .accessibilityLabel("Teammate \(marker.label) at \(Int((marker.fraction * 100).rounded())) percent")
+                // One exact tick per teammate, even when their chips collapse.
+                ForEach(Array(marker.ticks.enumerated()), id: \.offset) { _, tick in
+                    Rectangle()
+                        .fill(Color(hex: TeammateColor.hex(forSlot: tick.colorSlot)))
+                        .frame(width: Self.tickWidth, height: tickHeight)
+                        .position(
+                            x: TeammateTrackGeometry.tickX(fraction: tick.fraction, width: geo.size.width),
+                            y: Self.chipRowHeight - 4 + tickHeight / 2)
+                }
+                MeasuredChip(marker: marker, barWidth: geo.size.width)
+                    .frame(width: geo.size.width)
+                    .position(x: geo.size.width / 2, y: Self.chipRowHeight / 2)
             }
         }
-        .frame(height: 18)
+        .frame(height: Self.chipRowHeight + barHeight)
         .allowsHitTesting(false)
         .accessibilityIdentifier("teammateTrackMarkers")
+    }
+}
+
+private struct ChipWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A marker chip that measures its real width (cluster labels like "S+63" are
+/// wider than a single initial) and keeps itself inside the bar.
+private struct MeasuredChip: View {
+    let marker: TeammateMarker
+    let barWidth: CGFloat
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let slot = marker.members.first?.colorSlot ?? -1
+        TeammateChip(text: marker.label, colorSlot: slot)
+            .fixedSize()
+            .background(GeometryReader { Color.clear.preference(key: ChipWidthKey.self, value: $0.size.width) })
+            .onPreferenceChange(ChipWidthKey.self) { width = $0 }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Teammate \(marker.label) at \(Int((marker.fraction * 100).rounded())) percent")
+            .offset(x: offsetX - barWidth / 2)
+            .frame(width: barWidth)
+    }
+
+    private var offsetX: CGFloat {
+        TeammateTrackGeometry.chipCenterX(fraction: marker.fraction, width: barWidth, chipWidth: width)
     }
 }
 
