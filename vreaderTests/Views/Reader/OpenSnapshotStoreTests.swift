@@ -197,6 +197,77 @@ struct OpenSnapshotStoreTests {
     }
 
     @MainActor
+    @Test func latestCaptureWinsWhenAnEarlierSaveIsSlow() async {
+        final class Log: @unchecked Sendable {
+            let lock = NSLock()
+            var order: [Int] = []
+            func add(_ n: Int) { lock.lock(); order.append(n); lock.unlock() }
+        }
+        let log = Log()
+        let gate = DispatchSemaphore(value: 0)
+        let model = OpenSnapshotModel(store: makeStore())
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var n = 0
+        model.capture = { n += 1; return (self.image(CGFloat(200)), CGSize(width: 200, height: 200)) }
+        model.saveImpl = { image, _ in
+            // Identify the picture by its capture order via a size-independent counter.
+            let id = log.lock.withLock { log.order.count } + 1
+            if id == 1 { gate.wait() }  // the first save is slow
+            log.add(id)
+        }
+        model.captureNow(key: key)
+        model.contentChanged()
+        model.captureNow(key: key)
+        gate.signal()
+        await model.waitForSaves()
+        #expect(n == 2)
+        #expect(log.order == [1, 2])
+    }
+
+    @MainActor
+    @Test func latestCapturePictureIsTheOneOnDisk() async {
+        let store = makeStore()
+        let model = OpenSnapshotModel(store: store)
+        let key = Self.key(size: CGSize(width: 200, height: 200))
+        var colors: [UIColor] = [.red, .blue]
+        model.capture = {
+            let c = colors.removeFirst()
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200), format: f).image {
+                c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            }
+            return (img, CGSize(width: 200, height: 200))
+        }
+        model.captureNow(key: key)
+        model.contentChanged()
+        model.captureNow(key: key)
+        await model.waitForSaves()
+        guard let shown = store.load(key), let cg = shown.cgImage else {
+            Issue.record("no picture"); return
+        }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(rgba[2] > 150 && rgba[0] < 100, "the second (blue) capture must be on disk")
+    }
+
+    @Test func legacyKeyWithoutTextBrightnessMissesThenIsReplaced() throws {
+        let store = makeStore()
+        let key = Self.key()
+        #expect(store.save(image(), key: key))
+        let json = try #require(FileManager.default.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "json" })
+        var dict = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: json)) as? [String: Any])
+        #expect(dict.removeValue(forKey: "textBrightness") != nil)
+        try JSONSerialization.data(withJSONObject: dict).write(to: json)
+        #expect(store.load(key) == nil)
+        #expect(store.save(image(), key: key))
+        #expect(store.load(key) != nil)
+    }
+
+    @MainActor
     @Test func detachDropsTheHostClosures() {
         let model = OpenSnapshotModel(store: makeStore())
         model.leaving = {}

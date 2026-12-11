@@ -37,6 +37,10 @@ final class OpenSnapshotModel {
     /// The key last written (or being written) this session.
     @ObservationIgnored private(set) var lastSavedKey: OpenSnapshotKey?
     @ObservationIgnored let store: OpenSnapshotStore
+    /// The newest save; the next one waits for it.
+    @ObservationIgnored private var saveTail: Task<Void, Never>?
+    /// Replaces the store write (tests).
+    @ObservationIgnored var saveImpl: (@Sendable (UIImage, OpenSnapshotKey) -> Void)?
 
     init(store: OpenSnapshotStore = .shared) {
         self.store = store
@@ -92,16 +96,23 @@ final class OpenSnapshotModel {
               Int(taken.size.width.rounded()) == key.width,
               Int(taken.size.height.rounded()) == key.height else { return }
         lastSavedKey = key
-        let store = store
+        let save = saveImpl ?? { [store] image, key in store.save(image, key: key) }
         let image = taken.image
         let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-        Task.detached(priority: .utility) {
-            store.save(image, key: key)
+        // Saves run one after another, oldest first, so the latest capture is
+        // always the one left on disk (a same-key save cannot be told apart).
+        let previous = saveTail
+        saveTail = Task.detached(priority: .utility) {
+            await previous?.value
+            save(image, key)
             if task != .invalid {
                 await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
             }
         }
     }
+
+    /// Returns once every save started so far has finished.
+    func waitForSaves() async { await saveTail?.value }
 
     /// Highlights, notes or ink on the visible page changed in place: the stored
     /// picture is stale even though the key is the same, so the next capture runs.
