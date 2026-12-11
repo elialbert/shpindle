@@ -55,9 +55,19 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         let images = #":root[style*="--vr-ll-img"]"#
         let inverted = #":root[style*="readium-night-on"][style*="--vr-ll-img"]"#
         let brightness = "filter:brightness(var(--vr-ll-img)) !important;"
+        // Task 0157: highlight / teammate / read-aloud decorations live in
+        // `[data-group]` containers; the filter sits on the leaf wash boxes (a filter on
+        // the container makes it a containing block and shifts the page count),
+        // dims live, and leaves the stored tint untouched. SVG text already takes the body
+        // text colour (dimmed), so it is lifted back by the inverse before the
+        // svg's own dimming: it ends at the body text level, not below it.
+        let decorations = "\(images) [data-group] :not(:has(*)){\(brightness)}"
+        let svgText = "\(images) svg:not(svg svg) text,\(images) svg:not(svg svg) foreignObject"
+            + "{filter:brightness(calc(1 / var(--vr-ll-img))) !important;}"
         return "\(links) a:link,\(links) a:link *{color:var(--vr-ll-link) !important;}"
             + "\(links) a:visited,\(links) a:visited *{color:var(--vr-ll-visited) !important;}"
             + "\(links) a:link,\(links) a:visited{text-decoration-line:underline;text-decoration-color:currentColor;}"
+            + decorations + svgText
             + "\(images) img,\(images) svg:not(svg svg),\(images) video{\(brightness)}"
             // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
             + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#

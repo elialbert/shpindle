@@ -24,6 +24,7 @@ struct InkPageLayerView: View {
                 activeOpacity: session.opacity,
                 activeNormalizedWidth: session.normalizedWidth,
                 isDarkTheme: model.isDarkTheme,
+                lowLightFactor: model.lowLightFactor,
                 isDrawModeActive: false,
                 tool: session.tool,
                 onDragChanged: { _ in },

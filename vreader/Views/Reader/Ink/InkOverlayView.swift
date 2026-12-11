@@ -30,6 +30,8 @@ struct InkOverlayView: View {
     let activeOpacity: Double
     let activeNormalizedWidth: Double
     let isDarkTheme: Bool
+    /// Task 0157: `LowLight.factor` for the stroke colours (1 = none). Display only.
+    var lowLightFactor: Double = 1
     let isDrawModeActive: Bool
     let tool: InkTool
     /// True from touch down until the finger lifts or the touch is cancelled.
@@ -98,7 +100,7 @@ struct InkOverlayView: View {
                 let pts = inProgressPoints.map { InkGeometry.denormalize($0, in: size) }
                 drawLayerStrokes(
                     [pts],
-                    color: InkHighlightColor.swiftUIColor(for: activeColor.rawValue),
+                    color: InkHighlightColor.swiftUIColor(for: activeColor.rawValue, lowLightFactor: lowLightFactor),
                     opacity: activeOpacity,
                     strokeWidth: strokePx,
                     context: &context,
@@ -146,7 +148,7 @@ struct InkOverlayView: View {
         let mapped = strokes.map { transform.map($0) }
         drawLayerStrokes(
             mapped,
-            color: InkHighlightColor.swiftUIColor(for: colorName),
+            color: InkHighlightColor.swiftUIColor(for: colorName, lowLightFactor: lowLightFactor),
             opacity: opacity,
             strokeWidth: max(1.0, transform.strokePx),
             context: &context,

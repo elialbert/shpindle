@@ -127,6 +127,36 @@ struct EPUBLowLightInjectorTests {
                 == "invert(1) brightness(0.444)")
     }
 
+    // MARK: - 0157 highlight washes and SVG text
+
+    @Test func highlightWashesDimLiveAndStoredTintIsUntouched() async throws {
+        let injector = EPUBLowLightInjector(style: full)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<div data-group="highlights"><div id="d" style="background-color:rgba(240,210,90,0.4)"></div></div>"#), into: webView)
+        let filter = "getComputedStyle(document.getElementById('d')).filter"
+        let tint = "getComputedStyle(document.getElementById('d')).backgroundColor"
+        let stored = try await string(webView, tint)
+        #expect(try await string(webView, filter) == "none")
+
+        injector.update(minimum, in: container)
+        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await string(webView, tint) == stored)
+
+        injector.update(full, in: container)
+        #expect(try await eventually(webView, filter, equals: "none") == "none")
+    }
+
+    @Test func svgTextReturnsToBodyTextLevel() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page(#"<svg id="s" width="100" height="40"><text id="t" y="20">Hi</text></svg>"#), into: webView)
+        let svg = "getComputedStyle(document.getElementById('s')).filter"
+        let text = "getComputedStyle(document.getElementById('t')).filter"
+        #expect(try await eventually(webView, svg, equals: "brightness(0.444)") == "brightness(0.444)")
+        let inverse = try await string(webView, text)
+        #expect(inverse.hasPrefix("brightness(2."))
+    }
+
     // MARK: - #4 inline !important link colours
 
     @Test func inlineImportantLinkColoursFollowTheLinkColour() async throws {

@@ -66,6 +66,9 @@ extension ReadiumEPUBHost {
                 }
                 .onChange(of: contentBox, initial: true) { _, box in inkLayer.contentBox = box }
                 .onChange(of: settingsStore.theme.isDark, initial: true) { _, dark in inkLayer.isDarkTheme = dark }
+                .onChange(of: LowLight.factor(
+                    isActive: settingsStore.theme.supportsLowLight, screenBrightness: screenBrightness
+                ), initial: true) { _, factor in inkLayer.lowLightFactor = factor }
                 .sheet(isPresented: $showUnanchoredInkSheet) {
                     let currentVisible = inkLayer.visibleInk()
                     InkUnanchoredListSheet(
@@ -81,6 +84,7 @@ extension ReadiumEPUBHost {
                         },
                         onDismiss: { showUnanchoredInkSheet = false }
                     )
+                    .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 }
             }
             .allowsHitTesting(isDrawModeActive)

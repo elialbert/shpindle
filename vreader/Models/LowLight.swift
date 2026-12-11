@@ -59,7 +59,18 @@ enum LowLight {
         return Int(min(255, max(0, Double(channel) / min(1, factor))).rounded())
     }
 
+    /// Task 0157: a colour drawn by the app (ink) as it shows under `factor`.
+    /// Display only: the stored colour is never changed. Channels are 0...1;
+    /// a factor above 1 or a bad one leaves the colour alone.
+    static func dimmed(
+        _ rgb: (red: Double, green: Double, blue: Double), factor: Double
+    ) -> (red: Double, green: Double, blue: Double) {
+        let f = factor.isFinite ? min(1, max(0, factor)) : 1
+        return (rgb.red * f, rgb.green * f, rgb.blue * f)
+    }
+
     // MARK: - EPUB links
+
 
     /// Per-channel tint for unvisited links: a cool blue-grey. Every channel is
     /// <= 1, so a link is never brighter than the text it is derived from.
