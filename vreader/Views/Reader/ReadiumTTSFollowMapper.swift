@@ -182,6 +182,11 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
         return target.fraction - reference.fraction > needed
     }
 
+    /// Task 0126 r2: the UTF-16 span of a spine's text in the spoken text.
+    func sectionRange(forHref href: String) -> NSRange? {
+        entries.first { $0.href == href }.map { NSRange(location: $0.start, length: $0.length) }
+    }
+
     /// Reading-order index of a spine href with text, or nil.
     func spineIndex(_ href: String) -> Int? {
         entries.firstIndex { $0.href == href }
@@ -193,10 +198,13 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
 ///
 /// - The floor is where speech started, in the mapper's text-fraction space
 ///   (the same space as every spoken target), not the page's layout progression.
-///   Nothing behind the floor, or behind the last place followed to, is followed.
-/// - `resync()` (resume, return from background, host remount) forgets the last
-///   followed place so the next spoken offset catches the page up, but keeps the
-///   floor and the Back flag: Back is recorded once per session.
+/// - `furthest` is the furthest place followed to. It is never cleared within a
+///   session (review r2), so nothing behind it is followed: a skip back, then a
+///   resume, can't pull the page backwards.
+/// - `resync()` (resume, return from background, host remount) asks for one
+///   catch-up: the next spoken place at or past `furthest` is navigated to
+///   without the throttle, because pages may not have followed meanwhile. The
+///   Back flag is kept, so Back is recorded once per session.
 struct ReadiumTTSFollowSession {
     typealias Target = ReadiumTTSFollowMapper.Target
 
@@ -210,17 +218,18 @@ struct ReadiumTTSFollowSession {
     /// UTF-16 offset reading started at.
     let startOffset: Int
     private(set) var start: Target?
-    private(set) var lastFollowed: Target?
+    private(set) var furthest: Target?
     private(set) var recordedBack = false
+    private(set) var needsCatchUp = false
 
     init(revision: Int, startOffset: Int) {
         self.revision = revision
         self.startOffset = startOffset
     }
 
-    /// Forgets the last followed place; keeps the floor and the Back flag.
+    /// The page may be behind the speech: catch up once, forward only.
     mutating func resync() {
-        lastFollowed = nil
+        needsCatchUp = true
     }
 
     /// What to do for a newly spoken `target`.
@@ -228,14 +237,16 @@ struct ReadiumTTSFollowSession {
         _ target: Target, mapper: ReadiumTTSFollowMapper, fractionThreshold: Double
     ) -> Action {
         if start == nil { start = mapper.locate(offset: startOffset) }
-        guard let reference = lastFollowed ?? start else { return .stay }
-        // `lastFollowed` is never behind `start`, so this also keeps the floor.
+        guard let reference = furthest ?? start else { return .stay }
+        // `furthest` is never behind `start`, so this also keeps the floor.
         if mapper.isBehind(target, reference) { return .stay }
-        guard mapper.hasAdvanced(target, past: reference, fractionThreshold: fractionThreshold)
+        let catchUp = needsCatchUp && furthest != nil
+        guard catchUp || mapper.hasAdvanced(target, past: reference, fractionThreshold: fractionThreshold)
         else { return .stay }
+        needsCatchUp = false
         let recordBack = !recordedBack
         recordedBack = true
-        lastFollowed = target
+        furthest = target
         return .navigate(recordBack: recordBack)
     }
 }

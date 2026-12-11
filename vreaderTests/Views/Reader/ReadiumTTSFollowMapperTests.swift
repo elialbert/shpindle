@@ -268,6 +268,27 @@ struct ReadiumTTSFollowMapperTests {
         #expect(session.recordedBack)
     }
 
+    /// Review r2 regression: start .10, follow to .70, skip back to .40, resume.
+    /// The resync must not forget .70: nothing behind it is followed.
+    @Test func session_skipBackThenResume_neverNavigatesBackwards() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 10)  // a .10
+        #expect(decide(&session, 70) == .navigate(recordBack: true))       // a .70
+        #expect(decide(&session, 40) == .stay)                              // skip back
+        session.resync()                                                    // pause → resume
+        #expect(decide(&session, 40) == .stay)
+        #expect(decide(&session, 55) == .stay)
+        #expect(session.furthest?.fraction == 0.70)
+        // Once speech is past the furthest place, the page catches up at once.
+        #expect(decide(&session, 71) == .navigate(recordBack: false))
+    }
+
+    @Test func session_resyncBeforeAnyFollow_keepsTheThrottle() {
+        var session = ReadiumTTSFollowSession(revision: 1, startOffset: 10)
+        session.resync()
+        #expect(decide(&session, 12) == .stay)
+        #expect(decide(&session, 19) == .navigate(recordBack: true))
+    }
+
     @Test func session_afterResync_doesNotGoBehindTheStart() {
         var session = ReadiumTTSFollowSession(revision: 1, startOffset: 150)
         session.resync()
