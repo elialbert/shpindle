@@ -56,19 +56,29 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         let inverted = #":root[style*="readium-night-on"][style*="--vr-ll-img"]"#
         let brightness = "filter:brightness(var(--vr-ll-img)) !important;"
         // Task 0157: highlight / teammate / read-aloud decorations live in
-        // `[data-group]` containers; the filter sits on the leaf wash boxes (a filter on
-        // the container makes it a containing block and shifts the page count),
-        // dims live, and leaves the stored tint untouched. SVG text already takes the body
-        // text colour (dimmed), so it is lifted back by the inverse before the
-        // svg's own dimming: it ends at the body text level, not below it.
-        let decorations = "\(images) [data-group] :not(:has(*)){\(brightness)}"
-        let svgText = "\(images) svg:not(svg svg) text,\(images) svg:not(svg svg) foreignObject"
-            + "{filter:brightness(calc(1 / var(--vr-ll-img))) !important;}"
+        // `[data-group]` containers. The filter goes on the painted wash only: the
+        // leaf boxes, plus a teammate wash (`.vr-tm-hl`) that parks a hidden child.
+        // Never on Readium's positioning containers (a filter makes them a
+        // containing block and shifts the page count). Live, and the stored tint is
+        // untouched.
+        let decorations = "\(images) [data-group] :not(:has(*)),\(images) [data-group] .vr-tm-hl"
+            + "{\(brightness)}"
+        // SVG that holds text must not be filtered as a whole: its text takes the
+        // (already dimmed) body text colour, so filtering the root would dim it twice,
+        // and no compensation can undo that without clipping at high text offsets.
+        // Such an svg dims its shapes and images instead; text and foreignObject
+        // content are left to the body text colour. An svg without text dims whole.
+        let svgPlain = "\(images) svg:not(svg svg):not(:has(text,foreignObject)){\(brightness)}"
+        let svgShapes = "\(images) svg:has(text,foreignObject) "
+            + ":is(path,rect,circle,ellipse,line,polyline,polygon,image,video)"
+            // Illustrations and CSS backgrounds inside a foreignObject dim like outside ones.
+            + ",\(images) foreignObject svg:not(:has(text)),\(images) foreignObject [style*=\"background-image\"]"
+            + "{\(brightness)}"
         return "\(links) a:link,\(links) a:link *{color:var(--vr-ll-link) !important;}"
             + "\(links) a:visited,\(links) a:visited *{color:var(--vr-ll-visited) !important;}"
             + "\(links) a:link,\(links) a:visited{text-decoration-line:underline;text-decoration-color:currentColor;}"
-            + decorations + svgText
-            + "\(images) img,\(images) svg:not(svg svg),\(images) video{\(brightness)}"
+            + decorations + svgPlain + svgShapes
+            + "\(images) img,\(images) video{\(brightness)}"
             // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
             + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#
             + "{filter:invert(100%) brightness(var(--vr-ll-img)) !important;}"

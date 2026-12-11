@@ -146,15 +146,37 @@ struct EPUBLowLightInjectorTests {
         #expect(try await eventually(webView, filter, equals: "none") == "none")
     }
 
-    @Test func svgTextReturnsToBodyTextLevel() async throws {
+    /// Text in an svg is never filtered (no double dimming, no clipping compensation),
+    /// so it renders as the body text colour at every offset; its shapes still dim.
+    @Test func svgTextIsNeverFilteredButItsShapesDim() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
         let (webView, _) = makeWebView(injector)
-        await load(page(#"<svg id="s" width="100" height="40"><text id="t" y="20">Hi</text></svg>"#), into: webView)
-        let svg = "getComputedStyle(document.getElementById('s')).filter"
-        let text = "getComputedStyle(document.getElementById('t')).filter"
-        #expect(try await eventually(webView, svg, equals: "brightness(0.444)") == "brightness(0.444)")
-        let inverse = try await string(webView, text)
-        #expect(inverse.hasPrefix("brightness(2."))
+        await load(page(#"<svg id="s" width="100" height="40"><rect id="r" width="10" height="10"/><text id="t" y="20">Hi</text></svg><svg id="p" width="10" height="10"><rect width="5" height="5"/></svg>"#), into: webView)
+        let rect = "getComputedStyle(document.getElementById('r')).filter"
+        #expect(try await eventually(webView, rect, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('t')).filter") == "none")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('s')).filter") == "none")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('p')).filter") == "brightness(0.444)")
+    }
+
+    @Test func foreignObjectIllustrationsDimLikeOutsideOnes() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page(#"<svg width="100" height="80"><foreignObject id="f" width="100" height="80"><div xmlns="http://www.w3.org/1999/xhtml"><p id="p">Text</p><svg id="n" width="10" height="10"><rect width="5" height="5"/></svg><div id="b" style="background-image:url(x.png)">b</div></div></foreignObject></svg>"#), into: webView)
+        let nested = "getComputedStyle(document.getElementById('n')).filter"
+        #expect(try await eventually(webView, nested, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('b')).filter") == "brightness(0.444)")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('f')).filter") == "none")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('p')).filter") == "none")
+    }
+
+    @Test func passiveTeammateWashWithHiddenChildDims() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page(#"<div data-group="teammates"><div id="w" class="vr-tm-hl" style="background-color:#FFD60A4D"><i style="display:none"></i></div></div>"#), into: webView)
+        let wash = "getComputedStyle(document.getElementById('w')).filter"
+        #expect(try await eventually(webView, wash, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await string(webView, "getComputedStyle(document.querySelector('[data-group]')).filter") == "none")
     }
 
     // MARK: - #4 inline !important link colours
