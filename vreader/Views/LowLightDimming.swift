@@ -50,6 +50,38 @@ final class ScreenBrightness {
     }
 }
 
+/// Task 0152 review r1 #5: the UIKit form of the `.overlay` dimmer, for screens
+/// presented outside SwiftUI (the full-screen EPUB image viewer). A black,
+/// non-interactive layer at `1 - factor` that follows `ScreenBrightness` live;
+/// touches (zoom, pan, close) pass straight through.
+@MainActor
+final class LowLightOverlayView: UIView {
+    let isActive: Bool
+
+    init(isActive: Bool) {
+        self.isActive = isActive
+        super.init(frame: .zero)
+        backgroundColor = .black
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        track()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// Re-reads the level and re-arms on every change.
+    private func track() {
+        let level = withObservationTracking {
+            ScreenBrightness.shared.level
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.track() }
+        }
+        alpha = LowLight.overlayOpacity(factor: LowLight.factor(isActive: isActive, screenBrightness: level))
+    }
+}
+
 enum LowLightDimmingMode {
     case overlay
     case multiply

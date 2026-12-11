@@ -69,6 +69,15 @@ final class LowLightScreenshotTests: XCTestCase {
             XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30))
             settle(app, seconds: 3)
             try save("epub-image", level: level.name)
+            // Review r1 #5: the full-screen image viewer dims too.
+            let picture = app.webViews.images.firstMatch
+            if picture.waitForExistence(timeout: 10) {
+                picture.tap()
+                if app.otherElements["epubImageViewer"].waitForExistence(timeout: 10) {
+                    settle(app)
+                    try save("image-viewer", level: level.name)
+                }
+            }
             app.terminate()
         }
     }
