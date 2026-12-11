@@ -30,21 +30,57 @@ struct TeammateChip: View {
     }
 }
 
-/// Initials positioned along the track. Sits above the scrubber, ignoring touches.
+/// Where marker parts sit along the scrubber. The scrubber thumb centres on
+/// `width * progress`, so ticks use the same mapping.
+enum TeammateTrackGeometry {
+    static func tickX(fraction: Double, width: CGFloat) -> CGFloat {
+        guard fraction.isFinite else { return 0 }
+        return width * CGFloat(min(max(fraction, 0), 1))
+    }
+
+    /// The chip is kept inside the bar's width; the tick is not moved.
+    static func chipCenterX(fraction: Double, width: CGFloat, chipWidth: CGFloat) -> CGFloat {
+        let half = chipWidth / 2
+        guard width > chipWidth else { return width / 2 }
+        return min(max(tickX(fraction: fraction, width: width), half), width - half)
+    }
+}
+
+/// Teammate markers for the scrubber row: a thin tick across the bar at the
+/// exact position, with the initial chip above it. Everything stays inside
+/// this view's frame (chip row on top, tick running down through the bar), so
+/// nothing reaches the book text. Ignores touches.
 struct TeammateTrackMarkers: View {
+    static let chipRowHeight: CGFloat = 18
+    static let tickWidth: CGFloat = 1.5
     let markers: [TeammateMarker]
+    /// Height of the scrubber row the ticks run through.
+    var barHeight: CGFloat = 24
+
+    /// From just under the chip's centre to 8pt past the bar's centre line.
+    private var tickHeight: CGFloat { barHeight / 2 + 12 }
 
     var body: some View {
         GeometryReader { geo in
             ForEach(markers) { marker in
+                let color = Color(hex: TeammateColor.hex(forSlot: marker.members.first?.colorSlot ?? -1))
+                let tickX = TeammateTrackGeometry.tickX(fraction: marker.fraction, width: geo.size.width)
+                Rectangle()
+                    .fill(color)
+                    .frame(width: Self.tickWidth, height: tickHeight)
+                    .position(x: tickX, y: Self.chipRowHeight - 4 + tickHeight / 2)
                 TeammateChip(text: marker.label, colorSlot: marker.members.first?.colorSlot ?? -1)
+                    .fixedSize()
                     .position(
-                        x: 7 + (geo.size.width - 14) * marker.fraction,
-                        y: geo.size.height / 2)
+                        x: TeammateTrackGeometry.chipCenterX(
+                            fraction: marker.fraction, width: geo.size.width,
+                            chipWidth: marker.label.count > 1 ? 26 : 16),
+                        y: Self.chipRowHeight / 2)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Teammate \(marker.label) at \(Int((marker.fraction * 100).rounded())) percent")
             }
         }
-        .frame(height: 18)
+        .frame(height: Self.chipRowHeight + barHeight)
         .allowsHitTesting(false)
         .accessibilityIdentifier("teammateTrackMarkers")
     }
