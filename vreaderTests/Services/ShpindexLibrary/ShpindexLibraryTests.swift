@@ -396,6 +396,39 @@ struct ShpindexLibraryTests {
         #expect(model.downloads.isEmpty)
     }
 
+    @Test func tapOnABookThatLooksReadableMidDownloadWaitsInsteadOfOpening() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let book = try Self.book()
+        let fingerprint = try #require(book.file?.fingerprint)
+        let store = try await fixture.store(holding: nil)
+        let sandbox = ImportedBookFileURL.resolve(fingerprintKey: fingerprint, format: "epub")
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        fixture.transport.stream = { _, _ in try await Task.sleep(for: .seconds(60)) }   // the transfer never ends
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+        model.isVisible = true
+
+        await model.select(book)
+        #expect(model.isDownloading(book.id))
+        // The importer has put a readable copy in place; verify and link have not finished.
+        try FileManager.default.createDirectory(at: sandbox.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("abc".utf8).write(to: sandbox)
+        _ = try await store.insertBook(.init(
+            fingerprintKey: fingerprint, title: "Mid-download", author: nil, coverImagePath: nil,
+            fingerprint: try #require(DocumentFingerprint(canonicalKey: fingerprint)),
+            provenance: .init(source: .shpindex, importedAt: Date(), originalURLBookmarkData: nil), addedAt: Date()
+        ))
+        await model.restore([])   // refreshes the model's view of the local books
+        #expect(model.readableCopy(of: book) != nil)
+
+        await model.select(book)
+
+        #expect(model.bookToOpen == nil)
+        #expect(model.downloads.count == 1)
+        model.cancel(book.id)
+        await model.waitForDownloads()
+    }
+
     @Test func tapDownloadsVerifiesImportsLinksAndOpens() async throws {
         let fixture = Fixture()
         await fixture.signIn()

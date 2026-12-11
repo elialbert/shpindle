@@ -245,7 +245,6 @@ final class ShpindexDeviceLibrary {
             if let activePass {
                 if keepQueuedEviction, activePass.state.hasQueuedEviction(bookID) { return true }
                 try activePass.queueManualIntent(bookID: bookID, state: desired)
-                if manualActionTrigger == nil, sync?.libraryAccount != nil { manualIntentsAwaitSync = true }
             } else {
                 guard let sync, let account = sync.libraryAccount else { return false }
                 let stateStore = try ShpindexDeviceLibraryStateStore(
@@ -255,6 +254,11 @@ final class ShpindexDeviceLibrary {
                 if keepQueuedEviction, state.hasQueuedEviction(bookID) { return true }
                 state.queueManualIntent(bookID: bookID, state: desired, now: now())
                 try stateStore.save(state)
+            }
+            // A pass that is scheduled but has not set `activePass` yet will load this intent too:
+            // the gate covers it the same way (§21.6 step 1).
+            if manualActionTrigger == nil, running != nil || activePass != nil, sync?.libraryAccount != nil {
+                manualIntentsAwaitSync = true
             }
             if let manualActionTrigger {
                 manualActionTrigger()
