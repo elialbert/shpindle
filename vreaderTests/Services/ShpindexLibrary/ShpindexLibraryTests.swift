@@ -404,12 +404,42 @@ struct ShpindexLibraryTests {
         let store = try await fixture.store(holding: nil)
         let sandbox = ImportedBookFileURL.resolve(fingerprintKey: fingerprint, format: "epub")
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        fixture.transport.stream = { _, _ in try await Task.sleep(for: .seconds(60)) }   // the transfer never ends
+        // The transfer never ends on its own: it suspends until the test releases
+        // `hold` (teardown) or the download task is cancelled. The latch fires once
+        // the transport has been entered.
+        let (entered, enter) = AsyncStream.makeStream(of: Void.self)
+        let (hold, release) = AsyncStream.makeStream(of: Void.self)
+        defer { release.finish() }
+        fixture.transport.stream = { _, _ in
+            enter.yield()
+            for await _ in hold {}   // ends on finish() or cancellation
+            try Task.checkCancellation()
+        }
         let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
         model.isVisible = true
 
         await model.select(book)
         #expect(model.isDownloading(book.id))
+        // Wait (bounded) for the transfer to be under way before the copy appears.
+        let didEnter = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                var iterator = entered.makeAsyncIterator()
+                return await iterator.next() != nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(30))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        guard didEnter else {
+            Issue.record("the transport was never entered")
+            model.cancel(book.id)
+            await model.waitForDownloads()
+            return
+        }
         // The importer has put a readable copy in place; verify and link have not finished.
         try FileManager.default.createDirectory(at: sandbox.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("abc".utf8).write(to: sandbox)
