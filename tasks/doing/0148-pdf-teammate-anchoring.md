@@ -1,9 +1,9 @@
 ---
 id: 0148
 title: PDF teammate highlight anchoring and real-HTML test
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0148-pdf-teammate-anchoring
 ---
 
 ## Goal
