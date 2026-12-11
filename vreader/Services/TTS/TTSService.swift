@@ -150,57 +150,91 @@ final class TTSService: NSObject {
     @ObservationIgnored private var currentWordLengthUTF16 = 0
 
     /// An utterance's rate is fixed once it is created, so a new speed needs a new
-    /// utterance. Waits for the value to settle (any source: drag, VoiceOver, sync).
+    /// utterance. While speaking, waits for the value to settle (any source: drag,
+    /// VoiceOver, Settings, sync). While paused nothing restarts: `resume()` does it.
     private func scheduleRateApply() {
         rateApplyTask?.cancel()
         rateApplyTask = nil
-        guard state != .idle else { return }
+        guard state == .speaking else { return }
         rateApplyTask = Task { @MainActor [weak self, delay = rateApplyDelay] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            self?.applyRateNow()
+            guard let self else { return }
+            self.rateApplyTask = nil
+            // A pause meanwhile defers the restart to resume().
+            if self.state == .speaking { self.restartAtSavedRateIfNeeded() }
         }
     }
 
-    /// Restarts from the next word at the saved speed, keeping the session. Paused
-    /// stays paused; at the last word the utterance is left to finish (the next
-    /// chunk reads the new speed anyway).
-    private func applyRateNow() {
-        rateApplyTask = nil
-        guard state != .idle, !chunkPendingOnResume, let text = currentText,
-              let spoken = activeUtteranceRate,
-              spoken != Self.utteranceRate(forSpeed: rate),
-              let target = Self.nextWordStart(in: text, after: currentOffsetUTF16, wordLength: currentWordLengthUTF16)
-        else { return }
-        let wasPaused = state == .paused
-        startSpeaking(text: text, fromOffset: target)
-        if wasPaused { pause() }
+    /// True when the utterance in flight was made at a different speed than the saved one.
+    private var speedIsStale: Bool {
+        guard let spoken = activeUtteranceRate else { return false }
+        return spoken != Self.utteranceRate(forSpeed: rate)
     }
+
+    /// Starts a new utterance at the saved speed from the next word (the current word
+    /// when there is no next one), same session. Leaves `state` as `startSpeaking` sets it.
+    /// Returns false when nothing was restarted.
+    @discardableResult
+    private func restartAtSavedRateIfNeeded(fromCurrentWordIfLast: Bool = false) -> Bool {
+        guard state != .idle, !chunkPendingOnResume, let text = currentText, speedIsStale else { return false }
+        let next = Self.nextWordStart(in: text, after: currentOffsetUTF16, wordLength: currentWordLengthUTF16)
+        guard let target = next ?? (fromCurrentWordIfLast ? currentOffsetUTF16 : nil) else { return false }
+        startSpeaking(text: text, fromOffset: target)
+        return true
+    }
+
+    /// The speed can also change behind this service's back (Settings has its own
+    /// service; sync writes the saved value): notice a different saved speed.
+    private func observeSavedRate(_ center: NotificationCenter) {
+        rateObserver = center.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.state == .speaking, self.speedIsStale, self.rateApplyTask == nil else { return }
+                self.scheduleRateApply()
+            }
+        }
+    }
+    @ObservationIgnored private var rateObserver: NSObjectProtocol?
 
     /// UTF-16 offset of the first word after the one starting at `offset`, or nil
     /// when there is none. Punctuation and spaces are skipped; works for text
-    /// without spaces (CJK) through the system word segmenter. Bounded window.
+    /// without spaces (CJK) through the system word segmenter. Searches in bounded
+    /// windows, so a long gap does not hide a later word.
     static func nextWordStart(in text: String, after offset: Int, wordLength: Int = 0) -> Int? {
         let ns = text as NSString
         guard offset >= 0, offset < ns.length else { return nil }
-        let windowLength = min(ns.length - offset, 600)
-        var window = NSRange(location: offset, length: windowLength)
-        window = ns.rangeOfComposedCharacterSequences(for: window)
-        let slice = ns.substring(with: window)
-        let tokenizer = NLTokenizer(unit: .word)
-        tokenizer.string = slice
-        var words: [Int] = []
-        tokenizer.enumerateTokens(in: slice.startIndex..<slice.endIndex) { range, _ in
-            words.append(range.lowerBound.utf16Offset(in: slice))
-            return words.count < 6
+        let step = 600
+        let maxSteps = 200
+        var start = offset
+        for index in 0..<maxSteps {
+            guard start < ns.length else { return nil }
+            let window = ns.rangeOfComposedCharacterSequences(
+                for: NSRange(location: start, length: min(ns.length - start, step)))
+            let slice = ns.substring(with: window)
+            let tokenizer = NLTokenizer(unit: .word)
+            tokenizer.string = slice
+            var words: [Int] = []
+            tokenizer.enumerateTokens(in: slice.startIndex..<slice.endIndex) { range, _ in
+                words.append(range.lowerBound.utf16Offset(in: slice))
+                return words.count < 6
+            }
+            let found: Int?
+            if index == 0 {
+                // A word starting at the offset is the current one.
+                let floor = words.first == 0 ? wordLength : 0
+                found = words.first(where: { $0 > 0 && $0 >= floor })
+            } else {
+                found = words.first
+            }
+            if let found {
+                let result = window.location + found
+                return result < ns.length ? result : nil
+            }
+            start = window.location + window.length
         }
-        // A word starting at the offset is the current one: take the one after it.
-        // A reported length reaching past a token start (e.g. a segmenter that splits
-        // finer than the synthesizer) pushes on to the first word beyond it.
-        let floor = words.first == 0 ? wordLength : 0
-        guard let next = words.first(where: { $0 > 0 && $0 >= floor }) else { return nil }
-        let result = window.location + next
-        return result < ns.length ? result : nil
+        return nil
     }
 
     // MARK: - Voices (task 0115)
@@ -375,6 +409,7 @@ final class TTSService: NSObject {
         // `XCUITestMockSpeechSynthesizer` were special-cased, so a new adapter
         // would silently receive no callbacks.
         synthesizer.delegateTarget = self
+        observeSavedRate(.default)
         sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
             self?.handleSessionEvent(event)
         }
@@ -559,6 +594,8 @@ final class TTSService: NSObject {
             speakChunk(from: nextChunkStart)
             return
         }
+        // The speed changed while paused: speak on from the next word at the new one.
+        if restartAtSavedRateIfNeeded(fromCurrentWordIfLast: true) { return }
         synthesizer.continueSpeaking()
         state = .speaking
     }

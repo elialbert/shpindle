@@ -69,17 +69,101 @@ struct TTSLiveRateTests {
         #expect(Set(r).count == 3)
     }
 
-    @Test func paused_staysPaused_andResumeUsesNewRate() async {
+    @Test func paused_doesNotRestart_resumeSpeaksFromNextWordAtNewRate() async {
         let (service, mock) = make()
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.pause()
         service.rate = TTSService.maxRate
-        await pollUntil { mock.spokenUtterances.count >= 2 }
+        await waitPastDebounce()
         #expect(service.state == .paused)
-        #expect(mock.spokenUtterances.last?.rate == 1.0)
+        #expect(mock.spokenUtterances.count == 1)
         service.resume()
         #expect(service.state == .speaking)
+        #expect(mock.spokenUtterances.count == 2)
+        #expect(mock.spokenUtterances[1].speechString.hasPrefix("two"))
+        #expect(mock.spokenUtterances[1].rate == 1.0)
+    }
+
+    @Test func repeatedPausedChanges_dontSkipWords() async {
+        let (service, mock) = make()
+        service.startSpeaking(text: text, fromOffset: 0)
+        service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
+        service.pause()
+        service.rate = 1.0
+        await waitPastDebounce()
+        service.rate = TTSService.maxRate
+        await waitPastDebounce()
+        #expect(service.currentOffsetUTF16 == 0)
+        service.resume()
+        #expect(mock.spokenUtterances.last?.speechString.hasPrefix("two") == true)
+    }
+
+    @Test func pausedOnLastWord_resumeRestartsAtNewRateFromThatWord() async {
+        let (service, mock) = make()
+        service.startSpeaking(text: text, fromOffset: 0)
+        service.simulateWillSpeakRange(location: 45, length: 4, fromOffset: 0)
+        service.pause()
+        service.rate = TTSService.maxRate
+        service.resume()
+        #expect(mock.spokenUtterances.count == 2)
+        #expect(mock.spokenUtterances[1].speechString == "ten.")
+        #expect(mock.spokenUtterances[1].rate == 1.0)
+        #expect(service.state == .speaking)
+    }
+
+    @Test func pausedWithoutSpeedChange_resumeContinuesSameUtterance() {
+        let (service, mock) = make()
+        service.startSpeaking(text: text, fromOffset: 0)
+        service.pause()
+        service.resume()
+        #expect(mock.spokenUtterances.count == 1)
+        #expect(mock.resumeCalled)
+    }
+
+    @Test func interruptionAfterChange_stillAutoResumesAtNewRate() async {
+        let (service, mock) = make()
+        service.startSpeaking(text: text, fromOffset: 0)
+        service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
+        service.rate = TTSService.maxRate
+        service.handleSessionEvent(.interruptionBegan)   // before the debounce fires
+        await waitPastDebounce()
+        #expect(service.state == .paused)
+        service.handleSessionEvent(.interruptionEnded(shouldResume: true))
+        #expect(service.state == .speaking)
+        #expect(mock.spokenUtterances.last?.rate == 1.0)
+    }
+
+    @Test func longGapAfterWord_stillFindsNextWord() async {
+        let (service, mock) = make()
+        let t = "One" + String(repeating: " ", count: 1500) + "two three"
+        service.startSpeaking(text: t, fromOffset: 0)
+        service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
+        service.rate = 1.2
+        await pollUntil { mock.spokenUtterances.count >= 2 }
+        #expect(mock.spokenUtterances.last?.speechString == "two three")
+    }
+
+    @Test func nextWordStart_basics() {
+        #expect(TTSService.nextWordStart(in: "a b", after: 0) == 2)
+        #expect(TTSService.nextWordStart(in: "a   ", after: 0) == nil)
+        #expect(TTSService.nextWordStart(in: "a", after: 5) == nil)
+    }
+
+    @Test func changeFromAnotherService_reachesTheReadingOne() async {
+        // Settings has its own service over the same saved prefs.
+        let prefs = TTSPreferences.ephemeral()
+        let mock = MockSpeechSynthesizer()
+        let reader = TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() },
+                                rateApplyDelay: settle, synthesizerFactory: { mock })
+        let settings = TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() },
+                                  synthesizerFactory: { MockSpeechSynthesizer() })
+        reader.startSpeaking(text: text, fromOffset: 0)
+        reader.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
+        settings.rate = TTSService.maxRate
+        await pollUntil { mock.spokenUtterances.count >= 2 }
+        #expect(mock.spokenUtterances.last?.rate == 1.0)
+        #expect(reader.state == .speaking)
     }
 
     @Test func idle_onlySavesTheValue() async {
