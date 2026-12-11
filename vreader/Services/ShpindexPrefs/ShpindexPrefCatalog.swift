@@ -205,7 +205,7 @@ enum ShpindexPrefCatalog {
         )
     }
 
-    /// Read-aloud speech rate, global, 0...1 rounded to two decimals on the wire so
+    /// Read-aloud speech rate, global, 0...1.67 (3x; older clients clamp to 1) rounded to two decimals on the wire so
     /// a Float round-trips identically on every device.
     private static func ttsRate() -> ShpindexPrefDescriptor {
         let key = TTSPreferences.rateKey
@@ -217,11 +217,11 @@ enum ShpindexPrefCatalog {
                 return number((Double(defaults.float(forKey: key)) * 100).rounded() / 100)
             },
             validate: { value in
-                guard let rate = value.doubleValue, rate.isFinite, (0.0...1.0).contains(rate) else { return nil }
+                guard let rate = value.doubleValue, rate.isFinite, (0.0...1.67).contains(rate) else { return nil }
                 return number((rate * 100).rounded() / 100)
             },
             write: { value, defaults in
-                guard let rate = value.doubleValue, rate.isFinite, (0.0...1.0).contains(rate) else { return }
+                guard let rate = value.doubleValue, rate.isFinite, (0.0...1.67).contains(rate) else { return }
                 defaults.set(Float(rate), forKey: key)
             }
         )

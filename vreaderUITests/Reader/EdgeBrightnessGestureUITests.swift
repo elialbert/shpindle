@@ -54,4 +54,19 @@ final class EdgeBrightnessGestureUITests: ReaderRenderTestCase {
         }
         XCTAssertFalse(bar.exists)
     }
+
+    /// Task 0151: the level the gesture set stays in force after leaving the
+    /// reader and on reopening a book (nothing restores or re-applies it).
+    func testBrightnessSetByGestureSurvivesLeavingAndReopening() throws {
+        edge(0.7).press(forDuration: 1.0, thenDragTo: edge(0.3))
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        let set = try XCTUnwrap(percent(bar))
+        XCTAssertNotEqual(set, 50, "the drag changed the level from the fake's 50%")
+        closeBook()
+        openBook()
+        // A hold with no movement shows the level now in force.
+        edge(0.5).press(forDuration: 1.0)
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertEqual(percent(bar), set, "no restore: the level is still the one the gesture set")
+    }
 }

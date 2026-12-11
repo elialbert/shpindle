@@ -21,40 +21,32 @@ struct EdgeBrightnessGestureTests {
     }
 
     @Test func dragMapsUpToBrighterAndClamps() {
-        #expect(abs(EdgeBrightnessGesture.brightness(start: 0.5, deltaY: -200, height: 800) - 0.75) < 0.001)
+        #expect(abs(EdgeBrightnessGesture.brightness(start: 0.5, deltaY: -80, height: 800) - 0.75) < 0.001)
         #expect(EdgeBrightnessGesture.brightness(start: 0.5, deltaY: -5000, height: 800) == 1)
         #expect(EdgeBrightnessGesture.brightness(start: 0.5, deltaY: 5000, height: 800) == 0)
         #expect(EdgeBrightnessGesture.brightness(start: 0.5, deltaY: 100, height: 0) == 0.5)
         #expect(EdgeBrightnessGesture.brightness(start: 0.5, deltaY: .nan, height: 800) == 0.5)
     }
 
-    @Test func restoreReturnsOriginalWhenUnchangedSinceGesture() {
-        var r = EdgeBrightnessRestore()
-        r.begin(current: 0.4)
-        r.didApply(0.8)
-        r.begin(current: 0.8) // a second activation keeps the first original
-        #expect(r.restoreTarget(current: 0.8) == 0.4)
-        #expect(r.restoreTarget(current: 0.8) == nil) // already restored
+    @Test func fullRangeFitsInFractionOfHeight() {
+        let h: CGFloat = 800
+        let travel = h * EdgeBrightnessGesture.fullRangeTravelFraction
+        #expect(EdgeBrightnessGesture.fullRangeTravelFraction >= 1.0 / 3.0 && EdgeBrightnessGesture.fullRangeTravelFraction <= 0.5)
+        #expect(EdgeBrightnessGesture.brightness(start: 0, deltaY: -travel, height: h) == 1)
+        #expect(EdgeBrightnessGesture.brightness(start: 1, deltaY: travel, height: h) == 0)
     }
 
-    @Test func restoreKeepsLaterExternalChange() {
-        var r = EdgeBrightnessRestore()
-        r.begin(current: 0.4)
-        r.didApply(0.8)
-        #expect(r.restoreTarget(current: 0.2) == nil)
-    }
-
-    @Test func nothingToRestoreWithoutGesture() {
-        var r = EdgeBrightnessRestore()
-        #expect(r.restoreTarget(current: 0.5) == nil)
-    }
-
-    @Test func externalChangeBetweenActivationsBecomesNewOriginal() {
-        var r = EdgeBrightnessRestore()
-        r.begin(current: 0.4)
-        r.didApply(0.8)
-        r.begin(current: 0.2) // user changed it elsewhere meanwhile
-        r.didApply(0.6)
-        #expect(r.restoreTarget(current: 0.6) == 0.2)
+    @Test func reversalAfterClampRespondsAtOnce() {
+        let h: CGFloat = 800
+        var start = 0.5, startY: CGFloat = 400
+        // Overshoot upward to y=0 (clamped at 1), then reverse by 20pt.
+        var y: CGFloat = 0
+        var level = EdgeBrightnessGesture.brightness(start: start, deltaY: y - startY, height: h)
+        #expect(level == 1)
+        (start, startY) = EdgeBrightnessGesture.rebased(level: level, start: start, startY: startY, currentY: y)
+        y = 20
+        level = EdgeBrightnessGesture.brightness(start: start, deltaY: y - startY, height: h)
+        #expect(level < 1)
+        #expect(abs(level - (1 - 20.0 / 320.0)) < 0.001)
     }
 }
