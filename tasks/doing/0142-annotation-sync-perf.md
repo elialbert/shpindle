@@ -1,7 +1,7 @@
 ---
 id: 0142
 title: Annotation sync apply perf + push correctness (#105 deferred P2s)
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0142)
 depends-on:
 branch: task/0142-annotation-sync-perf
 ---
