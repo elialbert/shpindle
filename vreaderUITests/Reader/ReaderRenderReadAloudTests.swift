@@ -62,6 +62,60 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         XCTAssertEqual(now.href, shown.href, "starting read aloud moved the reader to \(now)")
     }
 
+    /// Task 0133: on the phone the audio started at the right words but the page
+    /// moved elsewhere, then moved back on Stop. The control bar shrank the page,
+    /// so Readium re-paginated the chapter. Until the speech reaches the end of
+    /// the page, the page on screen (index and page count) must not change.
+    func testStartingReadAloudLeavesThePageWhereItIs() throws {
+        extraLaunchArguments = ["--tts-test-mode"]
+        launch(position: "plain")
+        openBook()
+        let shown = try currentPage()
+
+        let mark = events().count
+        startReadAloud()
+        let started = waitForEvents(after: mark, "read aloud to speak a few words") {
+            $0.filter { $0.event == "tts" && $0.name == "spoken" }.count >= 4
+        }
+        let beforeTurn = started.prefix { !($0.event == "tts" && $0.name == "follow") }
+        for page in beforeTurn.compactMap(\.shownPage) {
+            XCTAssertEqual(page, shown, "starting read aloud moved the page")
+        }
+        let underlined = waitForEvents(after: mark, "the spoken words to be underlined") {
+            $0.contains { $0.event == "tts" && $0.name == "underline" }
+        }
+        let underline = try XCTUnwrap(underlined.first { $0.event == "tts" && $0.name == "underline" })
+        XCTAssertEqual(underline.check, true, "the underline is not on the page: \(underline.detail ?? "")")
+    }
+
+    /// Task 0133: Stop leaves the page where reading reached; it does not
+    /// return to where reading started (and does not re-paginate).
+    func testStopLeavesThePageWhereReadingReached() throws {
+        extraLaunchArguments = ["--tts-test-mode"]
+        launch(position: "plain")
+        openBook()
+
+        let mark = events().count
+        startReadAloud()
+        waitForEvents(after: mark, "read aloud to speak a few words") {
+            $0.filter { $0.event == "tts" && $0.name == "spoken" }.count >= 4
+        }
+        let reading = try currentPage()
+        let stop = app.buttons["ttsStopButton"]
+        XCTAssertTrue(stop.waitForHittable(timeout: 10), "Stop button")
+        let stopMark = events().count
+        stop.tap()
+        let after = waitForEvents(after: stopMark, "the reader to settle after Stop") {
+            $0.contains { $0.event == "tts" && $0.name == "stopped" }
+                && $0.last?.event == "settled"
+        }
+        for page in after.compactMap(\.shownPage) {
+            XCTAssertEqual(page, reading, "Stop moved the page")
+        }
+        let cleared = try XCTUnwrap(after.last { $0.event == "tts" && $0.name == "stopped" })
+        XCTAssertEqual(cleared.check, true, "the underline is still drawn after Stop")
+    }
+
     /// Review r2: the follow-along must land on the page that shows the spoken
     /// words. In the uneven book a page-tall plate follows each of the first 30
     /// lines, so most of the rendered chapter is plates and the text-length
