@@ -135,7 +135,7 @@ final class PDFTeammateAnnotationRenderer {
     }
 
     /// Fallback: a raw, per-page search of the page's own text (never other pages).
-    private static func findStringSelection(for quote: String, on page: PDFPage) -> PDFSelection? {
+    static func findStringSelection(for quote: String, on page: PDFPage) -> PDFSelection? {
         let needle = String(quote.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNeedleScalars))
         guard !needle.isEmpty, let pageText = page.string else { return nil }
         let range = (pageText as NSString).range(
@@ -143,20 +143,39 @@ final class PDFTeammateAnnotationRenderer {
         return range.location == NSNotFound ? nil : page.selection(for: range)
     }
 
-    /// A text folded for matching: NFKD, case-folded (so ß/SS, ligatures and width
-    /// variants agree), combining accents dropped. `owner[i]` is the index of the
-    /// normalised scalar that `scalars[i]` came from.
+    /// A text folded for matching, one combining sequence (a base scalar plus its
+    /// marks) at a time so canonical reordering of marks works: NFKD, case-folded
+    /// (ß/SS, ligatures, width variants agree), combining accents dropped.
+    /// `owner[i]` is the sequence that `scalars[i]` came from; `first`/`last` are that
+    /// sequence's first and last normalised-scalar indexes.
     private struct Folded {
         var scalars: [Unicode.Scalar] = []
         var owner: [Int] = []
+        var first: [Int] = []
+        var last: [Int] = []
         init(_ text: TeammateQuoteText, limit: Int = .max) {
-            for (index, scalar) in text.normalized.prefix(limit).enumerated() {
-                let pieces = String(scalar).decomposedStringWithCompatibilityMapping
+            let source = Array(text.normalized.prefix(limit))
+            var index = 0
+            while index < source.count {
+                var end = index + 1
+                while end < source.count, Self.isMark(source[end]) { end += 1 }
+                var view = String.UnicodeScalarView()
+                view.append(contentsOf: source[index..<end])
+                let pieces = String(view).decomposedStringWithCompatibilityMapping
                     .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil).unicodeScalars
                 for piece in pieces where !(0x0300...0x036F).contains(piece.value) {
                     scalars.append(piece)
-                    owner.append(index)
+                    owner.append(first.count)
                 }
+                first.append(index)
+                last.append(end - 1)
+                index = end
+            }
+        }
+        static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .spacingMark, .enclosingMark: true
+            default: scalar.properties.canonicalCombiningClass.rawValue != 0
             }
         }
     }
@@ -177,11 +196,11 @@ final class PDFTeammateAnnotationRenderer {
         }
         guard let begin = start else { return nil }
         let scalars = Array(text.unicodeScalars)
-        let first = page.origins[hay.owner[begin]]
-        var last = page.origins[hay.owner[begin + needle.scalars.count - 1]]
+        let first = page.origins[hay.first[hay.owner[begin]]]
+        var last = page.origins[hay.last[hay.owner[begin + needle.scalars.count - 1]]]
         guard first < scalars.count, last < scalars.count else { return nil }
-        // Keep accents that follow the last base character in the selection.
-        while last + 1 < scalars.count, (0x0300...0x036F).contains(scalars[last + 1].value) { last += 1 }
+        // Keep the marks that follow the last character in the selection.
+        while last + 1 < scalars.count, Folded.isMark(scalars[last + 1]) { last += 1 }
         var offsets: [Int] = [0]
         offsets.reserveCapacity(scalars.count + 1)
         for scalar in scalars { offsets.append(offsets[offsets.count - 1] + String(scalar).utf16.count) }

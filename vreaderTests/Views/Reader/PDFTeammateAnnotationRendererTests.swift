@@ -136,6 +136,10 @@ struct PDFTeammateQuoteAnchoringTests {
         r.pdfView = view
         r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 0, quote: "walrus")])
         #expect(r.annotationMap.isEmpty)
+        // Drawn on page 0 would put annotations there; a document-wide search that
+        // picks the page-1 hit must not leave one on page 0 or 1.
+        #expect(view.document?.page(at: 0)?.annotations.isEmpty == true)
+        #expect(view.document?.page(at: 1)?.annotations.isEmpty == true)
         r.setDisplays([PDFTeammateAnnotationRendererTests.item(page: 1, quote: "walrus")])
         #expect(highlightCount(r) >= 1)
     }
@@ -170,6 +174,24 @@ struct PDFTeammateQuoteAnchoringTests {
         let range = PDFTeammateAnnotationRenderer.matchRange(of: "office", in: text)
         #expect(range?.location == 9)
         #expect(matched("office", in: text) == "o\u{FB03}ce")
+    }
+
+    @Test func fallbackSearchStaysOnTheTargetPage() throws {
+        let doc = Self.pdf(pages: [["walrus on one"], ["walrus on two"], ["nothing"]])
+        for index in 0...1 {
+            let page = try #require(doc.page(at: index))
+            let found = try #require(PDFTeammateAnnotationRenderer.findStringSelection(for: "walrus", on: page))
+            #expect(found.pages.count == 1 && found.pages.first === page)
+            #expect((found.string ?? "").lowercased().contains("walrus"))
+        }
+        #expect(try PDFTeammateAnnotationRenderer.findStringSelection(for: "walrus", on: #require(doc.page(at: 2))) == nil)
+    }
+
+    @Test func reorderedCombiningMarksAreCanonicallyEquivalent() {
+        let quote = "\u{5E9}\u{5B8}\u{5C1}"
+        let text = "\u{5E9}\u{5C1}\u{5B8} word \u{5E9}\u{5B8}\u{5C1}"
+        let range = PDFTeammateAnnotationRenderer.matchRange(of: quote, in: text)
+        #expect(range == NSRange(location: 0, length: 3))
     }
 
     @Test func matchRangeMapsBackToUTF16Offsets() {
