@@ -1,7 +1,7 @@
 ---
 id: 0159
 title: Back/forward history for every jump (search, annotations, bookmarks, sync), persisted per book
-owner: claude-opus (coordinator t1b)
+owner: claude-opus-5.5 (worker vreader-0159)
 depends-on: none
 branch: task/0159-jump-history-everywhere
 ---
