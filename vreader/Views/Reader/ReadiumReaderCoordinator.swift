@@ -154,8 +154,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// is unit-testable without a rendered spine WebView. Returns the raw value
     /// Readium's `Result<Any, Error>.success` would carry (`nil` = JS undefined).
     var evaluatorForTests: ((String) async -> Any?)?
-    /// Test seam: a page script for which this is true never returns.
-    var scriptHangsForTests: (() -> Bool)?
+    /// Test seam: a page script (given its source) for which this is true
+    /// never returns.
+    var scriptHangsForTests: ((String) -> Bool)?
     /// Test seam: how long a page script may take before it counts as
     /// unanswered. A test that is not about stalls sets it high, so a loaded
     /// machine cannot trip the two-unanswered-scripts rule (task 0109).
