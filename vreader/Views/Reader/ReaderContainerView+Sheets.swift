@@ -64,6 +64,17 @@ extension ReaderContainerView {
             }
             let offset = candidates.lazy.compactMap { TTSStartOffset.offset(for: $0, in: bookText) }.first
                 ?? currentLocator?.charOffsetUTF16 ?? 0
+            #if DEBUG
+            // Task 0133: a phone log shows what the page started with and what is read.
+            let ns = bookText.text as NSString
+            let spoken = offset < ns.length
+                ? ns.substring(with: NSRange(location: offset, length: min(60, ns.length - offset))) : ""
+            AppLogger.tts.info("""
+                read aloud start: anchor=\(candidates.first?.href ?? "none", privacy: .public) \
+                quote="\(String((candidates.first?.quote ?? "").prefix(60)), privacy: .public)" \
+                offset=\(offset, privacy: .public) reads="\(spoken, privacy: .public)"
+                """)
+            #endif
             withAnimation(.easeInOut(duration: 0.2)) {
                 ttsService.startReading(text: bookText.text, fromOffset: offset)
             }

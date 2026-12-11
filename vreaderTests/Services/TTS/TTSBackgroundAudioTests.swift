@@ -194,22 +194,11 @@ struct TTSRemoteControllerTests {
     }
 }
 
-@Suite("TTS sentence navigator, bar clearance, keep-awake")
+@Suite("TTS sentence navigator, keep-awake")
 struct TTSMiscTests {
     @Test func previousWithinSentenceGoesToItsStart() {
         #expect(TTSSentenceNavigator.previousSentenceStart(in: sampleText, before: 45) == 21)
         #expect(TTSSentenceNavigator.previousSentenceStart(in: sampleText, before: 0) == 0)
-    }
-
-    @Test func barInsetKeepsSpokenLineClear() {
-        let inset = TTSBarClearance.contentBottomInset(barVisible: true, barHeight: 60)
-        #expect(inset == 60)
-        // A line at the bottom of the full page would sit under the bar...
-        #expect(TTSBarClearance.isLineCovered(lineBottom: 790, pageHeight: 800, inset: inset))
-        // ...but the inset page ends above the bar, so any line it shows is clear.
-        #expect(TTSBarClearance.visiblePageHeight(pageHeight: 800, inset: inset) == 740)
-        #expect(TTSBarClearance.contentBottomInset(barVisible: false, barHeight: 60) == 0)
-        #expect(TTSBarClearance.contentBottomInset(barVisible: true, barHeight: .nan) == 0)
     }
 
     @Test func screenNotHeldAwakeWhenBackgroundedWhileSpeaking() {

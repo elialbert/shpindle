@@ -57,9 +57,8 @@ final class ReadiumNavCommander {
     var visibleProgressions: (@MainActor () -> [String: ClosedRange<Double>]?)?
     /// Task 0126: the first text on the page on screen. Where read aloud starts.
     var firstVisibleText: (@MainActor () async -> ReadAloudVisibleText?)?
-    /// Task 0126 r2: read aloud's follow-along. Goes to the spoken text, or to
-    /// the fallback (progression) locator when that text can't be placed.
-    var onFollowSpoken: (@MainActor (ReadiumShared.Locator?, ReadiumShared.Locator) -> Void)?
+    /// Task 0133: read aloud's follow-along on the page on screen.
+    var readAloud: ReadAloudPageActions?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -108,16 +107,13 @@ final class ReadiumNavCommander {
         isTwoPageLayout = nil
         visibleProgressions = nil
         firstVisibleText = nil
-        onFollowSpoken = nil
+        readAloud = nil
         linkHistory.reset()
     }
 
     func nextPage() { onNextPage?() }
     func previousPage() { onPreviousPage?() }
     func navigate(to locator: ReadiumShared.Locator) { onNavigate?(locator) }
-    func followSpoken(_ spoken: ReadiumShared.Locator?, fallback: ReadiumShared.Locator) {
-        if let onFollowSpoken { onFollowSpoken(spoken, fallback) } else { navigate(to: fallback) }
-    }
     /// Reports a rejected jump so the scrubber can restore the current position.
     /// `willGo` runs right before Readium is asked to move (see `performNavigation`).
     func seek(
@@ -128,6 +124,23 @@ final class ReadiumNavCommander {
     }
 
     func clearSelection() { onClearSelection?() }
+}
+
+/// Task 0133: what read aloud's follow-along asks of the page on screen. Bound
+/// by the coordinator on `attach`. See `ReadiumReaderCoordinator+ReadAloudFollow`.
+struct ReadAloudPageActions {
+    /// Where Readium is now (updated as soon as a turn finishes).
+    let shown: @MainActor () -> ReadiumShared.Locator?
+    /// Where the spoken sentence is relative to the page (the read-aloud
+    /// bar's top in window points, if it is up).
+    let place: @MainActor (TTSFollowSpan?, CGFloat?) async -> ReadAloudPlacement?
+    /// Underlines a quote in the chapter of the given locator; nil clears.
+    let underline: @MainActor (ReadAloudPlacement.Quote?, ReadiumShared.Locator?) -> Void
+    /// One page forward, unless the check says the step is stale.
+    let turnForward: @MainActor (@escaping @MainActor () -> Bool) async -> Bool
+    /// Goes to a locator, else to the fallback; the check is asked again right
+    /// before Readium moves.
+    let jump: @MainActor (ReadiumShared.Locator?, ReadiumShared.Locator?, @escaping @MainActor () -> Bool) async -> Bool
 }
 
 // MARK: - Coordinator nav methods
@@ -252,7 +265,8 @@ extension ReadiumReaderCoordinator {
         origin: ReadiumShared.Locator? = nil,
         linkTap: ReadiumLinkTap? = nil,
         performance: ReaderPerformance? = nil,
-        willGo: (@MainActor () -> Void)? = nil
+        willGo: (@MainActor () -> Void)? = nil,
+        shouldGo: (@MainActor () -> Bool)? = nil
     ) async -> Bool {
         let trace = performance ?? ReaderPerformance(source.performanceOperation)
         var completed = false
@@ -268,6 +282,8 @@ extension ReadiumReaderCoordinator {
             guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
             trace.mark("queueEnd")
             guard let history = navCommander?.linkHistory else {
+                // Task 0133: a queued read-aloud catch-up may have gone stale.
+                guard shouldGo?() ?? true else { return false }
                 trace.mark("readiumStart")
                 bumpBridgeGeneration()
                 willGo?()
@@ -279,7 +295,8 @@ extension ReadiumReaderCoordinator {
             return await history.jump(
                 from: origin ?? navigator.currentLocation, to: target, source: source, tap: linkTap
             ) { [weak self] in
-                guard let self, boundNavigator === navigator, !Task.isCancelled else { return false }
+                guard let self, boundNavigator === navigator, !Task.isCancelled,
+                      shouldGo?() ?? true else { return false }
                 trace.mark("readiumStart")
                 bumpBridgeGeneration()
                 willGo?()

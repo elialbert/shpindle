@@ -98,8 +98,6 @@ struct ReaderContainerView: View {
     @State var currentLocator: Locator?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
     @State var ttsBookText: TTSBookText?
-    /// Task 0116: measured height of the TTS bar; the page is inset by it while the bar is up.
-    @State private var ttsBarHeight: CGFloat = 0
     /// Task 0101: the open Shpindex position offer for this book, if any.
     @State var positionOffer: ShpindexPositionOfferInfo?
     /// Task 0101: the offer rev the reader closed without answering (until next open).
@@ -158,10 +156,11 @@ struct ReaderContainerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Task 0133: nor on the read-aloud bar, which is drawn over the
+            // page. Insetting the page for it re-paginated the chapter, so the
+            // page jumped when reading started and jumped back on Stop.
             .padding(.top, ReaderMarginInfo.pageTopInset(
                 safeTop: outerGeometry.safeAreaInsets.top))
-            .padding(.bottom, TTSBarClearance.contentBottomInset(
-                barVisible: ttsService.state != .idle, barHeight: ttsBarHeight))
 
             // Drawn over the page.
             readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
@@ -170,14 +169,22 @@ struct ReaderContainerView: View {
                 .zIndex(1)
 
             // TTS control bar at the bottom (WI-B03)
-            if ttsService.state != .idle {
+            // Review r2/r3: tucked away (not stopped) while the spoken line is
+            // under it, even with the chrome up; back after the next page turn
+            // or when paused.
+            if ttsService.state != .idle, !ttsService.isReadAloudBarCollapsed || ttsService.state == .paused {
                 VStack {
                     Spacer()
                     TTSControlBar(
                         ttsService: ttsService,
                         settingsStore: settingsStore
                     )
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ttsBarHeight = $0 }
+                    // Task 0133: the follow-along turns the page before the
+                    // spoken line goes under the bar.
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                        ttsService.readAloudBarTop = $0
+                    }
+                    .onDisappear { ttsService.readAloudBarTop = nil }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(2)

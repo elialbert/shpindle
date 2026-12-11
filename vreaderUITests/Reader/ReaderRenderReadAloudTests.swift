@@ -46,10 +46,9 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         for spoken in started where spoken.event == "tts" && spoken.name == "spoken" {
             XCTAssertGreaterThanOrEqual(try XCTUnwrap(spoken.offset), offset)
         }
-        // The control bar coming up re-paginates the chapter (e.g. 18 → 20 pages
-        // on an iPhone 17 Pro). For a frame the old page index shows, then the
-        // reader re-places the same text. So a page passes if it keeps the index
-        // it opened on or shows the saved position; page 1 passes neither.
+        // A page passes if it keeps the index it opened on or shows the saved
+        // position; page 1 passes neither. (Task 0133: the control bar no
+        // longer re-paginates; see testStartingReadAloudLeavesThePageWhereItIs.)
         for page in started.compactMap(\.shownPage) where page.href == Self.chapter {
             XCTAssertTrue(
                 page.page >= shown.page || reachesSavedPosition(page),
@@ -60,6 +59,106 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         }
         let now = try XCTUnwrap(settled.compactMap(\.shownPage).last)
         XCTAssertEqual(now.href, shown.href, "starting read aloud moved the reader to \(now)")
+    }
+
+    /// Task 0133: on the phone the audio started at the right words but the page
+    /// moved elsewhere, then moved back on Stop. The control bar shrank the page,
+    /// so Readium re-paginated the chapter. Until the speech reaches the end of
+    /// the page, the page on screen (index and page count) must not change.
+    func testStartingReadAloudLeavesThePageWhereItIs() throws {
+        extraLaunchArguments = ["--tts-test-mode"]
+        launch(position: "plain")
+        openBook()
+        let shown = try currentPage()
+
+        let mark = events().count
+        startReadAloud()
+        let started = waitForEvents(after: mark, "read aloud to speak a few words") {
+            $0.filter { $0.event == "tts" && $0.name == "spoken" }.count >= 4
+        }
+        let beforeTurn = started.prefix { !($0.event == "tts" && $0.name == "follow") }
+        for page in beforeTurn.compactMap(\.shownPage) {
+            XCTAssertEqual(page, shown, "starting read aloud moved the page")
+        }
+        let underlined = waitForEvents(after: mark, "the spoken words to be underlined") {
+            $0.contains { $0.event == "tts" && $0.name == "underline" }
+        }
+        let underline = try XCTUnwrap(underlined.first { $0.event == "tts" && $0.name == "underline" })
+        XCTAssertEqual(underline.check, true, "the underline is not on the page: \(underline.detail ?? "")")
+    }
+
+    /// Task 0133: when the speech reaches the next page, the follow-along turns
+    /// one page (a plain page turn) and the underline is on the new page.
+    func testFollowAlongTurnsOnePageWhenTheSpeechLeavesIt() throws {
+        extraLaunchArguments = ["--tts-test-mode"]
+        launch(position: "plain")
+        openBook()
+        let shown = try currentPage()
+
+        let mark = events().count
+        startReadAloud()
+        let events = waitForEvents(after: mark, "the follow-along to turn the page", timeout: 120) {
+            $0.contains { $0.event == "tts" && $0.name == "followed" }
+        }
+        let follow = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "follow" })
+        XCTAssertEqual(follow.source, "turnForward", "the first move was not a page turn")
+        XCTAssertEqual(follow.check, true, "the page did not turn")
+        let followed = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "followed" })
+        XCTAssertEqual(followed.check, true, "the turned-to page does not show the spoken words")
+        XCTAssertEqual(try currentPage(), RenderPage(href: shown.href, page: shown.page + 1, pages: shown.pages))
+        // Review r2: speech that reached the lines under the bar tucked the bar
+        // away on that page (no early turn), and the spoken word then showed.
+        let beforeTurn = events.prefix { !($0.event == "tts" && $0.name == "follow") }
+        if beforeTurn.contains(where: { $0.event == "tts" && $0.name == "barCollapsed" }) {
+            let uncovered = beforeTurn.first { $0.event == "tts" && $0.name == "uncovered" }
+            XCTAssertNotEqual(uncovered?.check, false, "the covered word was not visible after the bar collapsed")
+        }
+        let turnedAt = try XCTUnwrap(events.firstIndex { $0.event == "tts" && $0.name == "follow" })
+        let underlined = waitForEvents(after: mark + turnedAt, "the next sentence to be underlined") {
+            $0.contains { $0.event == "tts" && $0.name == "underline" }
+        }
+        let underline = try XCTUnwrap(underlined.first { $0.event == "tts" && $0.name == "underline" })
+        XCTAssertEqual(underline.check, true, "the underline is not on the new page: \(underline.detail ?? "")")
+    }
+
+    /// Task 0133: Stop leaves the page where reading reached (after the
+    /// follow-along has turned away from the start); it does not return to
+    /// where reading started (and does not re-paginate).
+    func testStopLeavesThePageWhereReadingReached() throws {
+        extraLaunchArguments = ["--tts-test-mode"]
+        launch(position: "plain")
+        openBook()
+        let origin = try currentPage()
+
+        let mark = events().count
+        startReadAloud()
+        // Review r3: reading must have left the page it started on.
+        let moved = waitForEvents(after: mark, "the follow-along to turn the page", timeout: 120) {
+            $0.contains { $0.event == "tts" && $0.name == "follow" && $0.check == true }
+        }
+        XCTAssertTrue(moved.contains { $0.event == "tts" && $0.name == "follow" && $0.check == true })
+        waitForEvents(after: mark, "the page to leave where reading started") {
+            $0.compactMap(\.shownPage).last.map { $0 != origin } == true
+        }
+        let reading = try currentPage()
+        XCTAssertNotEqual(reading, origin, "reading never left the page it started on")
+        // By label: the bar's own identifier hides the button's.
+        let stop = app.buttons.matching(NSPredicate(format: "label == 'Stop reading'")).firstMatch
+        XCTAssertTrue(stop.waitForHittable(timeout: 10), "Stop button")
+        let stopMark = events().count
+        stop.tap()
+        // The `stopped` check polls the page until the underline is gone, by
+        // which time a re-pagination would have shown.
+        let after = waitForEvents(after: stopMark, "Stop to clear the underline") {
+            $0.contains { $0.event == "tts" && $0.name == "stopped" }
+        }
+        XCTAssertEqual(try currentPage(), reading, "Stop moved the page")
+        for page in after.compactMap(\.shownPage) {
+            XCTAssertEqual(page, reading, "Stop moved the page")
+            XCTAssertNotEqual(page, origin, "Stop returned to where reading started")
+        }
+        let cleared = try XCTUnwrap(after.last { $0.event == "tts" && $0.name == "stopped" })
+        XCTAssertEqual(cleared.check, true, "the underline is still drawn after Stop")
     }
 
     /// Review r2: the follow-along must land on the page that shows the spoken
@@ -83,7 +182,9 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         XCTAssertEqual(anchor.check, true, "read aloud did not start at the first words on the page: \(anchor.detail ?? "")")
         let followed = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "followed" })
         XCTAssertEqual(followed.check, true, "the follow-along page does not show the spoken words")
-        XCTAssertEqual(followed.source, "text", "the spoken text could not be placed on the page")
+        // Task 0133: a page turn (or a catch-up to the placed words), never the
+        // text-length progression.
+        XCTAssertNotEqual(followed.source, "progression", "the spoken text could not be placed on the page")
         // Never an earlier page (see the first test for the relayout rule).
         let after = waitForEvents(after: mark, "the follow-along page to settle") { lines in
             guard let followedAt = lines.firstIndex(where: { $0.event == "tts" && $0.name == "followed" })

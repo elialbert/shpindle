@@ -339,6 +339,7 @@ final class TTSService: NSObject {
 
         currentOffsetUTF16 = safeOffset
 
+        if currentText != text { followIndex = nil }
         currentText = text
         activeLanguage = Self.detectLanguage(of: text, fallback: activeLanguage)
         let resolution = TTSVoiceCatalog.resolve(
@@ -406,11 +407,39 @@ final class TTSService: NSObject {
         return TTSStartOffset.spokenQuote(in: currentText, at: offset, within: section)
     }
 
+    /// Task 0133 review r1: top of the read-aloud bar in window points while it
+    /// is up (set by the reader). The bar is drawn over the page, so words
+    /// under it are not visible: the follow-along turns the page before them.
+    @ObservationIgnored var readAloudBarTop: CGFloat?
+    /// Task 0133 review r2: the bar is tucked away so the spoken line under it
+    /// shows. Playback goes on; the bar comes back after the next page turn
+    /// or on pause.
+    var isReadAloudBarCollapsed = false
+
+    /// Task 0133: the chapter text the follow-along last searched, kept while
+    /// the same text and chapter are read.
+    @ObservationIgnored private var followIndex: TTSCompactText?
+
+    /// Task 0133: the spoken sentence at `offset`, inside `section`, for the
+    /// page to place and underline.
+    func followSpan(at offset: Int, within section: NSRange) -> TTSFollowSpan? {
+        guard let currentText else { return nil }
+        let ns = currentText as NSString
+        guard section.location >= 0, section.length > 0,
+              section.location + section.length <= ns.length else { return nil }
+        if followIndex?.section != section {
+            followIndex = TTSCompactText(text: ns, section: section)
+        }
+        guard let followIndex else { return nil }
+        return TTSFollowSpan.make(in: ns, compact: followIndex, at: offset)
+    }
+
     /// UTF-16 length of the text being read (0 when idle).
     var textLengthUTF16: Int { currentText?.utf16.count ?? 0 }
 
     /// Starts a user-requested read-aloud session at `fromOffset` of `text`.
     func startReading(text: String, fromOffset: Int) {
+        isReadAloudBarCollapsed = false
         startSpeaking(text: text, fromOffset: fromOffset)
         guard state == .speaking else { return }
         readingStartOffset = currentOffsetUTF16
@@ -451,6 +480,8 @@ final class TTSService: NSObject {
         currentOffsetUTF16 = 0
         baseOffsetUTF16 = 0
         currentText = nil
+        followIndex = nil
+        isReadAloudBarCollapsed = false
 
         // Release audio session so other audio resumes (bug #96 audit)
         deactivateSession()
