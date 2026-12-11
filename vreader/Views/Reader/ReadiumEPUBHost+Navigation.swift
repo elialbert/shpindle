@@ -55,6 +55,11 @@ final class ReadiumNavCommander {
     /// The navigator's visible progression range per resource href (Readium's
     /// viewport, updated together with each reported location).
     var visibleProgressions: (@MainActor () -> [String: ClosedRange<Double>]?)?
+    /// Task 0126: the first text on the page on screen. Where read aloud starts.
+    var firstVisibleText: (@MainActor () async -> ReadAloudVisibleText?)?
+    /// Task 0126 r2: read aloud's follow-along. Goes to the spoken text, or to
+    /// the fallback (progression) locator when that text can't be placed.
+    var onFollowSpoken: (@MainActor (ReadiumShared.Locator?, ReadiumShared.Locator) -> Void)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -102,12 +107,17 @@ final class ReadiumNavCommander {
         onRefreshInkPagination = nil
         isTwoPageLayout = nil
         visibleProgressions = nil
+        firstVisibleText = nil
+        onFollowSpoken = nil
         linkHistory.reset()
     }
 
     func nextPage() { onNextPage?() }
     func previousPage() { onPreviousPage?() }
     func navigate(to locator: ReadiumShared.Locator) { onNavigate?(locator) }
+    func followSpoken(_ spoken: ReadiumShared.Locator?, fallback: ReadiumShared.Locator) {
+        if let onFollowSpoken { onFollowSpoken(spoken, fallback) } else { navigate(to: fallback) }
+    }
     /// Reports a rejected jump so the scrubber can restore the current position.
     /// `willGo` runs right before Readium is asked to move (see `performNavigation`).
     func seek(

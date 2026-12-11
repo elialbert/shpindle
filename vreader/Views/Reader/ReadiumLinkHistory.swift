@@ -149,6 +149,12 @@ final class ReadiumLinkHistoryRouter {
         return true
     }
 
+    /// Task 0126: records a move made outside `jump` (read aloud's follow-along
+    /// leaving the page reading started on), so Back returns to `origin`.
+    func recordDeparture(from origin: ReadiumShared.Locator) {
+        history.recordJump(from: origin)
+    }
+
     /// Entries at `origin` itself are skipped (going there would not move the
     /// reader, and would push `origin` onto the other stack as a no-op entry).
     func move(

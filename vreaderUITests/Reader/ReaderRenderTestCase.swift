@@ -43,6 +43,18 @@ struct RenderEvent: Decodable, Equatable {
     let drag: [Double]?
     /// Screen x of the left and right edge of the link on the page.
     let linkEdges: [Double]?
+    /// A `tts` line's UTF-16 offset into the text read aloud (task 0126).
+    let offset: Int?
+    /// A `tts` `start` line's UTF-16 length of the text read aloud.
+    let length: Int?
+    /// A `tts` `anchor` line's source of the page text (`page`, `element`,
+    /// `none`), or a `followed` line's navigation (`text`, `progression`).
+    let source: String?
+    /// A `tts` check line's result: the start is the page's first words
+    /// (`anchor`), or the spoken words are on the page (`followed`).
+    let check: Bool?
+    /// A `tts` check line's evidence (the page's first words, the start text).
+    let detail: String?
 }
 
 /// A page as the reader shows it.
@@ -86,6 +98,8 @@ class ReaderRenderTestCase: XCTestCase {
     var app: XCUIApplication!
     /// Extra environment for the app, set by a subclass before `launch`.
     var launchEnvironment: [String: String] = [:]
+    /// Extra launch arguments for the app, set by a subclass before `launch`.
+    var extraLaunchArguments: [String] = []
     private var logURL: URL!
     /// The portrait screen size, asked once: each query costs a UI snapshot.
     private(set) lazy var screen: CGSize = app.frame.size
@@ -128,7 +142,7 @@ class ReaderRenderTestCase: XCTestCase {
 
     private func launch(arguments: [String]) {
         app = XCUIApplication()
-        app.launchArguments = ["--uitesting"] + arguments
+        app.launchArguments = ["--uitesting"] + arguments + extraLaunchArguments
         app.launchEnvironment["VREADER_RENDER_LOG"] = logURL.path
         for (key, value) in launchEnvironment { app.launchEnvironment[key] = value }
         app.launch()
@@ -191,7 +205,7 @@ class ReaderRenderTestCase: XCTestCase {
         return point(blank[0], blank[1])
     }
 
-    private func blankOffset() -> CGVector {
+    func blankOffset() -> CGVector {
         guard let blank = touchPoints()?.blank else {
             return CGVector(dx: 0.5, dy: 0.5)
         }

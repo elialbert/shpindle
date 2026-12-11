@@ -386,6 +386,37 @@ final class TTSService: NSObject {
         releaseSessionIfUnused()
     }
 
+    // MARK: - Read-aloud sessions (task 0126)
+
+    /// Set by the reader host: where read-aloud should start on the page shown
+    /// now (the first visible text). Nil when the host can't tell.
+    @ObservationIgnored var startAnchorProvider: (@MainActor () async -> TTSStartAnchor?)?
+
+    /// Bumped each time the user starts reading at a new place (Read aloud, or
+    /// Read on a selection). Skips and voice changes keep the same session. The
+    /// reader's follow-along restarts from the page on screen when it changes.
+    private(set) var readingStartRevision = 0
+    /// UTF-16 offset the current session started at (its follow-along floor).
+    @ObservationIgnored private(set) var readingStartOffset = 0
+
+    /// Task 0126 r2: the spoken text at `offset`, inside `section`, as a quote the
+    /// reader can place on the rendered page.
+    func spokenQuote(at offset: Int, within section: NSRange) -> TTSSpokenQuote? {
+        guard let currentText else { return nil }
+        return TTSStartOffset.spokenQuote(in: currentText, at: offset, within: section)
+    }
+
+    /// UTF-16 length of the text being read (0 when idle).
+    var textLengthUTF16: Int { currentText?.utf16.count ?? 0 }
+
+    /// Starts a user-requested read-aloud session at `fromOffset` of `text`.
+    func startReading(text: String, fromOffset: Int) {
+        startSpeaking(text: text, fromOffset: fromOffset)
+        guard state == .speaking else { return }
+        readingStartOffset = currentOffsetUTF16
+        readingStartRevision += 1
+    }
+
     /// Pauses speech. No-op if not currently speaking.
     func pause() {
         // A manual pause owns the paused state even if an interruption got there first.

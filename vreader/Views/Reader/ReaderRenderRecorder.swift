@@ -57,6 +57,24 @@ final class ReaderRenderRecorder: NSObject {
         current = nil
     }
 
+    static var isRecording: Bool { current != nil }
+
+    /// Task 0126: a read-aloud line (`start` with the start offset and text
+    /// length, `spoken` with each spoken offset). No-op when not recording.
+    static func readAloud(_ name: String, offset: Int, length: Int? = nil) {
+        var line: [String: Any] = ["event": "tts", "name": name, "offset": offset]
+        if let length { line["length"] = length }
+        current?.write(line)
+    }
+
+    /// Task 0126: a read-aloud check against the words on the page: `anchor`
+    /// (source of the start text; `check` = it is the page's first words) and
+    /// `followed` (`text` or `progression` navigation; `check` = the spoken words
+    /// are on the page).
+    static func readAloudCheck(_ name: String, source: String, passed: Bool, detail: String = "") {
+        current?.write(["event": "tts", "name": name, "source": source, "check": passed, "detail": detail])
+    }
+
     private init(coordinator: ReadiumReaderCoordinator, output: FileHandle) {
         self.coordinator = coordinator
         self.output = output

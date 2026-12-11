@@ -209,6 +209,23 @@ struct ReadiumLinkHistoryTests {
         #expect(!lone.canGoForward)
     }
 
+    /// Task 0126: read aloud's follow-along moving the reader records where
+    /// reading started, so Back returns there.
+    @Test func recordedDepartureOffersBackToTheOrigin() async {
+        let router = ReadiumLinkHistoryRouter()
+        let startedAt = locator("a.xhtml", progression: 0.4)
+        let followed = locator("b.xhtml", progression: 0.1)
+        router.recordDeparture(from: startedAt)
+        #expect(router.canGoBack)
+        var targets: [ReadiumShared.Locator] = []
+        await router.move(.back, from: followed, resourceExists: { _ in true }) { target in
+            targets.append(target)
+            return true
+        }
+        #expect(targets == [startedAt])
+        #expect(router.canGoForward)
+    }
+
     @Test func linkOriginIsCapturedBeforeTheTargetResolves() async {
         let start = locator("a.xhtml", progression: 0.1)
         let turned = locator("a.xhtml", progression: 0.2)

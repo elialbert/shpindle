@@ -145,7 +145,8 @@ struct ReadiumEPUBHost: View {
 
     /// Per-spine offset table (offset→href+fraction); throttle cursor. See `+TTSFollow`.
     @State var ttsFollowMapper: ReadiumTTSFollowMapper?
-    @State var lastFollowedTTSTarget: ReadiumTTSFollowMapper.Target?
+    /// Task 0126: the read-aloud follow-along session (floor, last move, Back).
+    @State var ttsFollowSession: ReadiumTTSFollowSession?
 
     // MARK: - Bug #299: bottom-chrome state
 

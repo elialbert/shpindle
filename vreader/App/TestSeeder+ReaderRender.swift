@@ -10,6 +10,9 @@
 // - The position is saved as a Readium envelope, the form the reader itself
 //   writes, so reopening goes through the real restore path.
 // - Fixed ink ids: deleting a book keeps its ink, so reseeding must upsert.
+// - Task 0126: `--render-book=uneven|rtl` seeds a read-aloud fixture instead
+//   (no highlights or ink): `reader-render-uneven.epub` (a page-tall plate after
+//   each of the first 30 lines) or `reader-render-rtl.epub` (Hebrew, rtl).
 //
 // @coordinates-with: VReaderApp.swift, ReaderRenderRecorder.swift,
 //   vreaderUITests/Reader/ReaderRenderTestCase.swift
@@ -29,7 +32,38 @@ extension TestSeeder {
 
     private static let renderPositions: [String: Double] = [
         "ink": 0.30, "highlight": 0.55, "link": 0.70, "plain": 0.85,
+        // Task 0126 read-aloud books (layout progressions).
+        "uneven": 0.85, "rtl": 0.50,
     ]
+
+    /// A book the render harness can seed.
+    private struct RenderBook {
+        let resource: String
+        let title: String
+        /// Fake content hash: each book its own fingerprint.
+        let sha: String
+        let decorated: Bool
+    }
+
+    private static var renderBook: RenderBook {
+        let name = ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix("--render-book=") }?
+            .split(separator: "=").last.map(String.init)
+        switch name {
+        case "uneven":
+            return RenderBook(
+                resource: "reader-render-uneven", title: "Reader Render Uneven",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01261", decorated: false)
+        case "rtl":
+            return RenderBook(
+                resource: "reader-render-rtl", title: "Reader Render RTL",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01262", decorated: false)
+        default:
+            return RenderBook(
+                resource: "reader-render", title: "Reader Render Fixture",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b00051", decorated: true)
+        }
+    }
 
     static func seedReaderRender(persistence: PersistenceActor) async {
         await clearAllBooks(persistence: persistence)
@@ -42,14 +76,15 @@ extension TestSeeder {
         }
         seedRenderPreferences()
 
+        let book = renderBook
         guard let url = Bundle.main.url(
-            forResource: "reader-render", withExtension: "epub", subdirectory: "DebugFixtures"
+            forResource: book.resource, withExtension: "epub", subdirectory: "DebugFixtures"
         ), let data = try? Data(contentsOf: url) else {
-            AppLogger.general.warning("reader-render.epub not found in DebugFixtures bundle")
+            AppLogger.general.warning("\(book.resource).epub not found in DebugFixtures bundle")
             return
         }
         let fingerprint = DocumentFingerprint(
-            contentSHA256: "00000000000000000000000000000000000000000000000000000000e9b00051",
+            contentSHA256: book.sha,
             fileByteCount: Int64(data.count),
             format: .epub
         )
@@ -64,7 +99,7 @@ extension TestSeeder {
                 .appendingPathExtension("epub"))
             _ = try await persistence.insertBook(BookRecord(
                 fingerprintKey: key,
-                title: "Reader Render Fixture",
+                title: book.title,
                 author: "VReader Tests",
                 coverImagePath: nil,
                 fingerprint: fingerprint,
@@ -73,8 +108,10 @@ extension TestSeeder {
                 ),
                 addedAt: Date()
             ))
-            try await seedRenderHighlights(persistence: persistence, fingerprint: fingerprint)
-            try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
+            if book.decorated {
+                try await seedRenderHighlights(persistence: persistence, fingerprint: fingerprint)
+                try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
+            }
             try await seedRenderPosition(persistence: persistence, fingerprint: fingerprint)
             if ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil {
                 try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: renderHref)
