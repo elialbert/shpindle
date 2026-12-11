@@ -1,7 +1,7 @@
 ---
 id: 0150
 title: Sync follow-ups from #150 and #151 reviews (ink baseline lookup, chunk/eviction/lifecycle tests, claim starvation)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0150)
 depends-on:
 branch: task/0150-sync-review-followups
 ---
