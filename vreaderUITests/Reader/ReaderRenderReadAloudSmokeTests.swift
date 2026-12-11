@@ -102,18 +102,34 @@ final class ReaderRenderReadAloudSmokeTests: ReaderRenderTestCase {
         events().last { $0.event == "tts" && $0.name == "utterance" }
     }
 
+    /// TTSService.utteranceRate(forSpeed:): linear to 0.5, then up to 1.0 at 1.67.
+    private func expectedEngineRate(forSpeed speed: Double) -> Double {
+        let limit = 0.5, top = 1.67
+        guard speed > limit else { return speed }
+        return min(1.0, limit + (speed - limit) / (top - limit) * (1.0 - limit))
+    }
+
     /// Moves the slider, then waits for the utterance the service restarts at the
-    /// final speed (matching speed setting), ignoring chunk changes and the
-    /// intermediate restarts of the drag.
+    /// final setting: its speed is the slider's final value and its engine rate is
+    /// the one that speed maps to, in the same event. Chunk changes and the
+    /// intermediate restarts of the drag do not match.
     private func setSpeed(position: CGFloat, after what: String) -> RenderEvent {
         XCTAssertTrue(slider.waitForHittable(timeout: 10), "speed slider")
         let mark = events().count
         slider.adjust(toNormalizedSliderPosition: position)
-        let target = Double(slider.normalizedSliderPosition) * 1.67
-        let lines = waitForEvents(after: mark, "an utterance at the new speed after \(what)", timeout: 30) {
-            $0.contains { $0.event == "tts" && $0.name == "utterance" && abs(($0.speed ?? -1) - target) < 0.06 }
+        // The slider's value is the speed setting itself (range 0...1.67, step 0.05).
+        let target = Double("\(slider.value ?? "")") ?? -1
+        XCTAssertGreaterThanOrEqual(target, 0, "slider value is not a speed")
+        let expectedRate = expectedEngineRate(forSpeed: target)
+        let matches: (RenderEvent) -> Bool = {
+            $0.event == "tts" && $0.name == "utterance"
+                && abs(($0.speed ?? -1) - target) < 0.01
+                && abs(($0.rate ?? -1) - expectedRate) < 0.01
         }
-        return lines.last { $0.event == "tts" && $0.name == "utterance" && abs(($0.speed ?? -1) - target) < 0.06 }!
+        let lines = waitForEvents(after: mark, "an utterance at speed \(target), rate \(expectedRate), after \(what)", timeout: 30) {
+            $0.contains(where: matches)
+        }
+        return lines.last(where: matches)!
     }
 
     private func startReadAloud(file: StaticString = #filePath, line: UInt = #line) {

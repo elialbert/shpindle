@@ -188,6 +188,12 @@ final class TTSRemoteController {
         case .paused: service.resume()
         case .idle: return .noActionableNowPlayingItem
         }
+        #if DEBUG
+        if debugLogNextToggle {
+            debugLogNextToggle = false
+            ReaderRenderRecorder.readAloudEngine("remote", source: "toggle", detail: "\(service.state)")
+        }
+        #endif
         return .success
     }
 
@@ -216,6 +222,10 @@ final class TTSRemoteController {
     }
 
     #if DEBUG
+    /// Task 0158: set by the probe so the real toggle handler records the state it
+    /// reached, in order, once it has run.
+    private var debugLogNextToggle = false
+
     /// Task 0158: logs the published info and calls its artwork closure from a
     /// background queue, as MediaPlayer does (a main-actor closure traps there, #130).
     private func debugRecordNowPlaying() {
@@ -243,15 +253,10 @@ final class TTSRemoteController {
         let event = (MPRemoteCommandEvent.perform(NSSelectorFromString("alloc"))?
             .takeUnretainedValue() as? MPRemoteCommandEvent)
         nonisolated(unsafe) let placeholder = event
+        debugLogNextToggle = true
         DispatchQueue.global().async {
             guard let placeholder else { return }
             _ = callback(placeholder)
-            Task { @MainActor [weak self] in
-                // Queued after the command's own main-actor hop.
-                ReaderRenderRecorder.readAloudEngine(
-                    "remote", source: "toggle",
-                    detail: self?.service.map { "\($0.state)" } ?? "gone")
-            }
         }
     }
     #endif
