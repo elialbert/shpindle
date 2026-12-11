@@ -10,7 +10,8 @@
 // Key decisions:
 // - The text is probed again a moment after the uncover: a page that reflows
 //   after it is shown keeps its index but not its text.
-// - Observes only. Never moves the page.
+// - Observes only. Never moves the page, and its scripts run through
+//   `evaluateWithoutNoting`, so they never count as unanswered for a restore.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+Restore.swift,
 //   ReaderFirstVisibleText.swift
@@ -123,13 +124,13 @@ extension ReadiumReaderCoordinator {
     }
 
     private func reopenFirstVisibleText(in navigator: EPUBNavigatorViewController) async -> String? {
-        guard case let .success(value) = await evaluate(ReaderFirstVisibleText.script, in: navigator)
+        guard case let .success(value)? = await evaluateWithoutNoting(ReaderFirstVisibleText.script, in: navigator)
         else { return nil }
         return value as? String
     }
 
     private func reopenShownPage(in navigator: EPUBNavigatorViewController) async -> String {
-        guard case let .success(value) = await evaluate(InkDisplayedPage.probeScript, in: navigator),
+        guard case let .success(value)? = await evaluateWithoutNoting(InkDisplayedPage.probeScript, in: navigator),
               let page = InkDisplayedPage.decode(
                 from: value, readingOrderHrefs: navigator.publication.readingOrder.map(\.href))
         else { return "?" }
