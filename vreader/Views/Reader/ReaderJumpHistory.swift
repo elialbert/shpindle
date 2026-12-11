@@ -181,6 +181,16 @@ struct ReaderJumpHistoryStore: Sendable {
         }
     }
 
+    #if DEBUG
+    /// UI tests start without saved history (`--reset-preferences`).
+    func removeAllForTesting() {
+        Self.queue.sync {
+            guard let directory else { return }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+    #endif
+
     /// Resolves once every write queued before it has landed.
     func flushed() async {
         await withCheckedContinuation { continuation in Self.queue.async { continuation.resume() } }

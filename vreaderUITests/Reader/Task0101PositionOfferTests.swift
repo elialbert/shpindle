@@ -46,10 +46,15 @@ final class Task0101PositionOfferTests: XCTestCase {
         XCTAssertTrue(charlie.waitForExistence(timeout: 10), "reader did not move to chapter 3")
 
         XCTAssertTrue(showReaderHUD(in: app))
+        // Task 0159: the other device's move is one Back away from undo.
+        let historyBack = app.buttons["readerLinkHistoryBack"]
+        XCTAssertTrue(historyBack.waitForHittable(timeout: 10), "Go left no Back")
         app.buttons[AccessibilityID.readerBackButton].firstMatch.tap()
         let reopened = openSeededBook(app)
         XCTAssertTrue(charlie.waitForExistence(timeout: 10), "chapter 3 not kept as the local position")
         XCTAssertFalse(reopened.waitForExistence(timeout: 3), "answered offer was asked again")
+        XCTAssertTrue(showReaderHUD(in: app))
+        XCTAssertTrue(historyBack.waitForHittable(timeout: 10), "Back did not survive reopening")
     }
 
     func testCloseKeepsOfferForNextOpen() throws {
