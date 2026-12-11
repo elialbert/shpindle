@@ -1,9 +1,9 @@
 ---
 id: 0145
 title: Position sync P3 hardening (#101 follow-ups)
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0145-position-sync-hardening
 ---
 
 # 0145 — Position sync hardening (#101 deferred P3s)
