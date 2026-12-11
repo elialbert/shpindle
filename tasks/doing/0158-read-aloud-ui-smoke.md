@@ -1,7 +1,7 @@
 ---
 id: 0158
 title: UI smoke test that drives read-aloud end to end (play, speed change, Now Playing)
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: none
 branch: task/0158-read-aloud-ui-smoke
 ---
