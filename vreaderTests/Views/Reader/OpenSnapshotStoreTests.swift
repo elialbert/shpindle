@@ -206,7 +206,10 @@ struct OpenSnapshotStoreTests {
         let written = OSAllocatedUnfairLock(initialState: [Int]())
         let entered = DispatchSemaphore(value: 0)
         let gate = DispatchSemaphore(value: 0)
-        let key = Self.key(size: CGSize(width: 200, height: 200))
+        // Saves queue per book for the whole process, and finishing one needs the main
+        // actor, which this test blocks below. A book of its own keeps it from waiting
+        // behind a save another test left pending.
+        let key = Self.key(book: "book:slow-first-save", size: CGSize(width: 200, height: 200))
         func model(side: CGFloat, slow: Bool) -> OpenSnapshotModel {
             let m = OpenSnapshotModel(store: makeStore())
             m.capture = { (self.image(side), CGSize(width: 200, height: 200)) }
