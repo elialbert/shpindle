@@ -85,7 +85,6 @@ extension PersistenceActor: ShpindexPositionPersisting {
             if ta != tb { return ta < tb }
             return (a.pendingClientTime ?? .distantPast) < (b.pendingClientTime ?? .distantPast)
         }
-        positionClaimSequence += 1
         for state in ordered {
             guard let opId = state.pendingOpId, let locator = state.pendingLocatorData else { continue }
             records.append(ShpindexPositionPushRecord(
@@ -94,11 +93,15 @@ extension PersistenceActor: ShpindexPositionPersisting {
                 clientTime: state.pendingClientTime ?? Date()
             ))
             state.pendingSent = true
-            positionLastClaimed[opId] = positionClaimSequence
             if records.count >= 500 { break }
         }
         if context.hasChanges { try context.save() }
         return records
+    }
+
+    func markPositionOpsAttempted(opIds: [UUID]) async {
+        positionClaimSequence += 1
+        for id in opIds { positionLastClaimed[id] = positionClaimSequence }
     }
 
     func applyPositionPushApplied(opId: UUID, bookId: String, rev: Int64) async throws {

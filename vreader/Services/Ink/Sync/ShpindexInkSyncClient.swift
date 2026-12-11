@@ -435,6 +435,7 @@ actor ShpindexInkSyncClient {
             guard !batch.selected.isEmpty else { return summary }
             let ops = batch.selected
             summary.sent += ops.count
+            await positions.markPositionOpsAttempted(opIds: ops.compactMap { byOpId[$0.opId]?.opId })
 
             let request = ShpindexHTTPRequest(
                 method: "POST", url: try buildURL(path: "/v1/sync/push"),
