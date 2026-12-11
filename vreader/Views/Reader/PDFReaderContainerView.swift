@@ -171,7 +171,9 @@ struct PDFReaderContainerView: View {
             theme: settingsStore?.theme ?? .default
         )
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: viewModel.bookFingerprint))
-        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [teammateRenderer, highlightRenderer] in
+        .modifier(TeammateAnnotationsPainter(
+            controller: teamPresence, isLowLight: (settingsStore?.theme ?? .default).supportsLowLight
+        ) { [teammateRenderer, highlightRenderer] in
             teammateRenderer.ownAnnotations = { highlightRenderer.annotationMap.values.flatMap { $0 } }
             teammateRenderer.setDisplays($0)
         })
@@ -311,6 +313,7 @@ struct PDFReaderContainerView: View {
         )
         .sheet(isPresented: $showNoteSheet) {
             pdfNoteInputSheet
+                .lowLightDimmed(.overlay, isActive: (settingsStore?.theme ?? .default).supportsLowLight)
         }
     }
 

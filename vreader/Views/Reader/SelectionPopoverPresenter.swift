@@ -391,6 +391,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             onAction: { perform($0, payload: payload) },
             onClose: { dismiss() }
         )
+        .lowLightDimmed(.multiply, isActive: theme.supportsLowLight)
         .frame(width: SelectionMenuPlacement.cardWidth(containerWidth: containerWidth))
         .fixedSize(horizontal: false, vertical: true)
         .background(

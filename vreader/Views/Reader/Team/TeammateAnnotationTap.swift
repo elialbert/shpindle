@@ -22,13 +22,15 @@ import SwiftUI
 /// the read-only card on a tap.
 struct TeammateAnnotationsPainter: ViewModifier {
     let controller: TeamPresenceController
+    /// Task 0157: the reader theme's `supportsLowLight`, for the card sheet.
+    var isLowLight = false
     let apply: ([TeammateAnnotationDisplay]) -> Void
     @AppStorage(TeamPresenceController.enabledKey) private var enabled = true
 
     func body(content: Content) -> some View {
         content
             .onChange(of: displays, initial: true) { _, items in apply(items) }
-            .teammateAnnotationCardPresenter(controller: controller)
+            .teammateAnnotationCardPresenter(controller: controller, isLowLight: isLowLight)
     }
 
     private var displays: [TeammateAnnotationDisplay] {
