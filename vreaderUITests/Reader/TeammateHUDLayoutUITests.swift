@@ -2,7 +2,7 @@
 // the bottom HUD rows (scrubber, status labels, toolbar) must not overlap and the
 // marker must not reach the book text. Screenshots go to $HUD_SHOTS_DIR (outside
 // the repo) when set; $HUD_SHOT_NAME names them. $READER_THEME / $HUD_DYNAMIC_TYPE
-// (xxxLarge | ax5) pick the variant.
+// (xxxLarge | ax5) pick the variant; $HUD_LONG_LABEL=1 uses a very long chapter label.
 //
 // @coordinates-with: ReaderBottomChrome.swift, TeammateMarkersView.swift, ShpindexFixtureServer.swift
 
@@ -18,7 +18,8 @@ final class TeammateHUDLayoutUITests: XCTestCase {
             : env["HUD_DYNAMIC_TYPE"] == "xxxLarge" ? .xxxLarge : .default
         let app = launchApp(
             seed: .empty, dynamicType: type,
-            extraLaunchArguments: ["--shpindex-fixture"] + theme)
+            extraLaunchArguments: ["--shpindex-fixture"] + theme
+                + (env["HUD_LONG_LABEL"] == "1" ? ["-hudLongLeadingLabel"] : []))
         let library = app.buttons[AccessibilityID.shpindexLibraryButton]
         XCTAssertTrue(library.waitForHittable(timeout: 10))
         library.tap()
@@ -74,12 +75,15 @@ final class TeammateHUDLayoutUITests: XCTestCase {
         // Row order, top to bottom: markers + scrubber, status labels, toolbar.
         XCTAssertLessThanOrEqual(markers.frame.maxY, label.frame.minY, "markers overlap the status row")
         XCTAssertLessThanOrEqual(label.frame.maxY, contents.frame.minY, "status row overlaps the toolbar")
-        for id in ["readerTimeLeft", "readerMetricsReadout"] {
-            let right = app.descendants(matching: .any)[id]
-            if right.exists {
-                XCTAssertLessThanOrEqual(right.frame.maxY, contents.frame.minY, "\(id) overlaps the toolbar")
-                XCTAssertGreaterThanOrEqual(right.frame.minX, label.frame.maxX, "\(id) collides with the leading label")
-            }
+        // The readouts must exist (not silently skipped) before their frames are checked.
+        let timeLeft = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier IN {'readerTimeLeft', 'readerTimeLeftEstimating'}")).firstMatch
+        let readout = app.descendants(matching: .any)["readerMetricsReadout"]
+        XCTAssertTrue(readout.waitForExistence(timeout: 10), "metrics readout missing")
+        for (id, right) in [("readerTimeLeft*", timeLeft), ("readerMetricsReadout", readout)]
+        where right.exists {
+            XCTAssertLessThanOrEqual(right.frame.maxY, contents.frame.minY, "\(id) overlaps the toolbar")
+            XCTAssertGreaterThanOrEqual(right.frame.minX, label.frame.maxX, "\(id) collides with the leading label")
         }
     }
 }

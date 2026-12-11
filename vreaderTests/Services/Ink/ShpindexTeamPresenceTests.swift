@@ -58,6 +58,17 @@ struct ShpindexTeamPresenceTests {
         #expect(apart.map(\.label) == ["S", "M"] && apart.map(\.fraction) == [0.30, 0.80])
     }
 
+    @Test func collapsedChipKeepsEachTeammatesExactTick() {
+        let snap = Self.snapshot([(Self.sara, 0.60, nil, nil), (Self.max, 0.62, nil, nil)])
+        let markers = TeammatePlacement.markers(for: snap, enabled: true)
+        #expect(markers.count == 1 && markers[0].label == "S+1")
+        #expect(markers[0].ticks.map(\.fraction) == [0.60, 0.62])
+        #expect(markers[0].ticks.map(\.colorSlot) == [4, 1])
+        // Each tick lands at its own exact x on a 300pt bar.
+        let xs = markers[0].ticks.map { TeammateTrackGeometry.tickX(fraction: $0.fraction, width: 300) }
+        #expect(abs(xs[0] - 180) <= 1 && abs(xs[1] - 186) <= 1)
+    }
+
     @Test func unknownUserHasNoMarker() {
         let snap = TeamPresenceSnapshot(
             members: [Self.sara],

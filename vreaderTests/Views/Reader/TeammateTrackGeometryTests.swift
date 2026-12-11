@@ -32,4 +32,12 @@ struct TeammateTrackGeometryTests {
         #expect(end == 292)
         #expect(TeammateTrackGeometry.chipCenterX(fraction: 0.5, width: 300, chipWidth: 16) == 150)
     }
+
+    @Test("a wide cluster chip stays inside the bar using its real width")
+    func wideChipInside() {
+        let right = TeammateTrackGeometry.chipCenterX(fraction: 1.0, width: 300, chipWidth: 40)
+        #expect(right == 280)
+        let left = TeammateTrackGeometry.chipCenterX(fraction: 0.0, width: 300, chipWidth: 40)
+        #expect(left == 20)
+    }
 }

@@ -63,26 +63,52 @@ struct TeammateTrackMarkers: View {
     var body: some View {
         GeometryReader { geo in
             ForEach(markers) { marker in
-                let color = Color(hex: TeammateColor.hex(forSlot: marker.members.first?.colorSlot ?? -1))
-                let tickX = TeammateTrackGeometry.tickX(fraction: marker.fraction, width: geo.size.width)
-                Rectangle()
-                    .fill(color)
-                    .frame(width: Self.tickWidth, height: tickHeight)
-                    .position(x: tickX, y: Self.chipRowHeight - 4 + tickHeight / 2)
-                TeammateChip(text: marker.label, colorSlot: marker.members.first?.colorSlot ?? -1)
-                    .fixedSize()
-                    .position(
-                        x: TeammateTrackGeometry.chipCenterX(
-                            fraction: marker.fraction, width: geo.size.width,
-                            chipWidth: marker.label.count > 1 ? 26 : 16),
-                        y: Self.chipRowHeight / 2)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Teammate \(marker.label) at \(Int((marker.fraction * 100).rounded())) percent")
+                // One exact tick per teammate, even when their chips collapse.
+                ForEach(Array(marker.ticks.enumerated()), id: \.offset) { _, tick in
+                    Rectangle()
+                        .fill(Color(hex: TeammateColor.hex(forSlot: tick.colorSlot)))
+                        .frame(width: Self.tickWidth, height: tickHeight)
+                        .position(
+                            x: TeammateTrackGeometry.tickX(fraction: tick.fraction, width: geo.size.width),
+                            y: Self.chipRowHeight - 4 + tickHeight / 2)
+                }
+                MeasuredChip(marker: marker, barWidth: geo.size.width)
+                    .frame(width: geo.size.width)
+                    .position(x: geo.size.width / 2, y: Self.chipRowHeight / 2)
             }
         }
         .frame(height: Self.chipRowHeight + barHeight)
         .allowsHitTesting(false)
         .accessibilityIdentifier("teammateTrackMarkers")
+    }
+}
+
+private struct ChipWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A marker chip that measures its real width (cluster labels like "S+63" are
+/// wider than a single initial) and keeps itself inside the bar.
+private struct MeasuredChip: View {
+    let marker: TeammateMarker
+    let barWidth: CGFloat
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let slot = marker.members.first?.colorSlot ?? -1
+        TeammateChip(text: marker.label, colorSlot: slot)
+            .fixedSize()
+            .background(GeometryReader { Color.clear.preference(key: ChipWidthKey.self, value: $0.size.width) })
+            .onPreferenceChange(ChipWidthKey.self) { width = $0 }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Teammate \(marker.label) at \(Int((marker.fraction * 100).rounded())) percent")
+            .offset(x: offsetX - barWidth / 2)
+            .frame(width: barWidth)
+    }
+
+    private var offsetX: CGFloat {
+        TeammateTrackGeometry.chipCenterX(fraction: marker.fraction, width: barWidth, chipWidth: width)
     }
 }
 

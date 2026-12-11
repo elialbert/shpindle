@@ -112,11 +112,26 @@ enum TeammateColor {
 
 // MARK: - Marker placement and same-page detection
 
+/// One exact-position tick on the progress track.
+struct TeammateTick: Equatable {
+    let fraction: Double
+    let colorSlot: Int
+}
+
 /// One chip on the progress track: one or more teammates at nearly the same place.
 struct TeammateMarker: Equatable, Identifiable {
     let members: [TeamMember]
     /// 0...1 along the track (position of the first member in the cluster).
     let fraction: Double
+    /// Every member's own exact position, so the track can draw one tick each
+    /// even when the chips collapse. Defaults to the cluster position.
+    let ticks: [TeammateTick]
+
+    init(members: [TeamMember], fraction: Double, ticks: [TeammateTick]? = nil) {
+        self.members = members
+        self.fraction = fraction
+        self.ticks = ticks ?? members.map { TeammateTick(fraction: fraction, colorSlot: $0.colorSlot) }
+    }
     var id: String { members.map(\.id).joined(separator: ",") }
     /// "S" for one teammate, "S+2" when markers collapsed.
     var label: String {
@@ -135,15 +150,17 @@ enum TeammatePlacement {
         let sorted = snapshot.visiblePositions
             .map { (member: $0.member, fraction: $0.position.totalProgression) }
             .sorted { ($0.fraction, $0.member.id) < ($1.fraction, $1.member.id) }
-        var clusters: [(start: Double, members: [TeamMember])] = []
+        var clusters: [(start: Double, members: [TeamMember], ticks: [TeammateTick])] = []
         for item in sorted {
+            let tick = TeammateTick(fraction: item.fraction, colorSlot: item.member.colorSlot)
             if let last = clusters.last, item.fraction - last.start < collapseDistance {
                 clusters[clusters.count - 1].members.append(item.member)
+                clusters[clusters.count - 1].ticks.append(tick)
             } else {
-                clusters.append((item.fraction, [item.member]))
+                clusters.append((item.fraction, [item.member], [tick]))
             }
         }
-        return clusters.map { TeammateMarker(members: $0.members, fraction: $0.start) }
+        return clusters.map { TeammateMarker(members: $0.members, fraction: $0.start, ticks: $0.ticks) }
     }
 
     /// Whole-book fallback tolerance when the page range is unknown (about one page).

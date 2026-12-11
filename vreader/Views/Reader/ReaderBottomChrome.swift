@@ -135,7 +135,7 @@ struct ReaderBottomChrome: View {
         HStack {
             leadingText
             if !teammates.onPage.isEmpty { TeammateOnPageChips(members: teammates.onPage) }
-            Spacer(minLength: 8)
+            Spacer(minLength: 16)
             if let timeLeftLabel {
                 Text(timeLeftLabel)
                     .lineLimit(1)
@@ -181,9 +181,20 @@ struct ReaderBottomChrome: View {
         .onChange(of: bookFingerprintKey) { resolvePersistedReadout() }
     }
 
+    /// Debug-only: `-hudLongLeadingLabel` swaps in a very long chapter label so the
+    /// UI tests can check truncation (task 0131). Release builds always use the real label.
+    private var displayedLeadingLabel: String {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-hudLongLeadingLabel") {
+            return "\(leadingLabel) · The Adventure of the Extraordinarily Long Chapter Title That Never Seems to End"
+        }
+        #endif
+        return leadingLabel
+    }
+
     @ViewBuilder
     private var leadingText: some View {
-        let label = Text(leadingLabel)
+        let label = Text(displayedLeadingLabel)
             .lineLimit(1)
             .truncationMode(.tail)
         if goToPageEnabled {
