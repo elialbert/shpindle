@@ -1,9 +1,9 @@
 ---
 id: 0130
 title: Manual-intent sync gate misses a pass scheduled before activePass is set
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0130-sync-gate-race
 ---
 
 # 0130 — Sync gate race in ShpindexDeviceLibrary (#132 follow-up)
