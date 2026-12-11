@@ -1,3 +1,11 @@
+---
+id: 0135
+title: UI-test follow-ups: chrome-audit hitRegion exemption + real-HTML teammate-quote test
+owner:
+depends-on:
+branch:
+---
+
 # 0135 — UI-test follow-ups: chrome-audit hitRegion exemption + real-HTML teammate-quote test
 
 Owner: Sonnet. Test-only (plus tiny accessibility tweaks if a test exposes a real gap). Small PR.
