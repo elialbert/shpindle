@@ -11,7 +11,8 @@
 //   writes, so reopening goes through the real restore path.
 // - Fixed ink ids: deleting a book keeps its ink, so reseeding must upsert.
 // - Task 0126: `--render-book=uneven|rtl` seeds a read-aloud fixture instead
-//   (no highlights or ink): `reader-render-uneven.epub` (a page-tall plate after
+//   (no highlights or ink): `reader-render-inline.epub` (task 0135: inline markup
+//   for teammate quotes), `reader-render-uneven.epub` (a page-tall plate after
 //   each of the first 30 lines) or `reader-render-rtl.epub` (Hebrew, rtl).
 //
 // @coordinates-with: VReaderApp.swift, ReaderRenderRecorder.swift,
@@ -33,7 +34,7 @@ extension TestSeeder {
     private static let renderPositions: [String: Double] = [
         "ink": 0.30, "highlight": 0.55, "link": 0.70, "plain": 0.85,
         // Task 0126 read-aloud books (layout progressions).
-        "uneven": 0.85, "rtl": 0.50,
+        "uneven": 0.85, "rtl": 0.50, "inline": 0.0,
     ]
 
     /// A book the render harness can seed.
@@ -54,6 +55,10 @@ extension TestSeeder {
             return RenderBook(
                 resource: "reader-render-uneven", title: "Reader Render Uneven",
                 sha: "00000000000000000000000000000000000000000000000000000000e9b01261", decorated: false)
+        case "inline":
+            return RenderBook(
+                resource: "reader-render-inline", title: "Reader Render Inline",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01263", decorated: false)
         case "rtl":
             return RenderBook(
                 resource: "reader-render-rtl", title: "Reader Render RTL",
@@ -64,6 +69,14 @@ extension TestSeeder {
                 sha: "00000000000000000000000000000000000000000000000000000000e9b00051", decorated: true)
         }
     }
+
+    /// Task 0135: teammate quotes for the `inline` book, worded as the server
+    /// reports them (plain text, no soft hyphen, line break as a space). Each
+    /// spans inline elements in `reader-render-inline.epub`.
+    static let renderTeammateQuotes: [(id: String, quote: String)] = [
+        ("inline-1", "The lighthouse keeper counts the tidemarks each evening"),
+        ("inline-2", "checks the rope and the lantern before dusk"),
+    ]
 
     static func seedReaderRender(persistence: PersistenceActor) async {
         await clearAllBooks(persistence: persistence)
