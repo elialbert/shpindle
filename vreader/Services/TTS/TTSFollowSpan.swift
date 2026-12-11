@@ -95,6 +95,10 @@ struct TTSFollowSpan: Sendable, Equatable, Codable {
     let wordQuote: String
     let wordShare: Double
 
+    /// What the underline shows: the sentence and the window of it. A new key
+    /// redraws the underline (review r2: a long sentence's window moves).
+    var underlineKey: String { "\(sentenceStart):\(underlineFrom)" }
+
     /// Kept units of the sentence used to find it.
     static let quoteLength = 32
     /// Kept units of the word used to find it on its own.
@@ -124,9 +128,12 @@ struct TTSFollowSpan: Sendable, Equatable, Codable {
         // capped sentence must not move it back).
         let wordIndex = min(max(compact.index(atOrAfter: TTSStartOffset.wordStart(
             in: whole, at: offset, floor: section.location)), first), last - 1)
-        // Only the underline is capped: a window of the sentence holding the word.
+        // Only the underline is capped: a window of the sentence holding the
+        // word, moved in half-window steps (so it is redrawn every 300 units,
+        // not every word), always with half a window still ahead of the word.
         let length = min(last - first, maxLength)
-        let underlineFrom = min(max(0, wordIndex - first - maxLength / 2), last - first - length)
+        let step = maxLength / 2
+        let underlineFrom = min((wordIndex - first) / step * step, last - first - length)
         var wordEnd = wordIndex
         while wordEnd < compact.count, wordEnd < last, wordEnd - wordIndex < maxWordLength,
               compact.offsets[wordEnd] - compact.offsets[wordIndex] == wordEnd - wordIndex {

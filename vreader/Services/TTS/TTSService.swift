@@ -411,6 +411,10 @@ final class TTSService: NSObject {
     /// is up (set by the reader). The bar is drawn over the page, so words
     /// under it are not visible: the follow-along turns the page before them.
     @ObservationIgnored var readAloudBarTop: CGFloat?
+    /// Task 0133 review r2: the bar is tucked away so the spoken line under it
+    /// shows. Playback goes on; the bar comes back after the next page turn,
+    /// on pause, or with the reader's chrome.
+    var isReadAloudBarCollapsed = false
 
     /// Task 0133: the chapter text the follow-along last searched, kept while
     /// the same text and chapter are read.
@@ -435,6 +439,7 @@ final class TTSService: NSObject {
 
     /// Starts a user-requested read-aloud session at `fromOffset` of `text`.
     func startReading(text: String, fromOffset: Int) {
+        isReadAloudBarCollapsed = false
         startSpeaking(text: text, fromOffset: fromOffset)
         guard state == .speaking else { return }
         readingStartOffset = currentOffsetUTF16
@@ -476,6 +481,7 @@ final class TTSService: NSObject {
         baseOffsetUTF16 = 0
         currentText = nil
         followIndex = nil
+        isReadAloudBarCollapsed = false
 
         // Release audio session so other audio resumes (bug #96 audit)
         deactivateSession()

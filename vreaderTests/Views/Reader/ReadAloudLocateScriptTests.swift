@@ -85,21 +85,45 @@ struct ReadAloudLocateScriptTests {
         #expect(occurrences(of: word.before + word.highlight + word.after, in: full).count == 1)
     }
 
-    /// Review r1 P1 (4): a spoken word under the bar is not on the page: the
-    /// follow-along turns before the line is covered.
-    @Test func wordUnderTheBar_countsAsTheNextPage() async throws {
+    /// Review r2 P1 (1): a spoken word under the bar is still on this page:
+    /// the placement says so (covered), and the step does not turn the page,
+    /// so the word stays on the page that is shown once the bar is tucked away.
+    @Test func wordUnderTheBar_staysOnThisPage_andIsVisibleOnceTheBarIsGone() async throws {
         let text = "Top line here. Bottom words here."
         let webView = await load("<p>Top line here.</p><p style=\"margin-top:700px\">Bottom words here.</p>")
         let bottom = (text as NSString).range(of: "Bottom").location
+        let covered = try await place(webView, text: text, at: bottom, covered: 0.2)
+        #expect(covered.position == .visible)
+        #expect(covered.covered == true)
+        #expect(ReadAloudFollowStep.decide(spoken: 0, shown: 0, placement: covered) == .stay)
+        // With the bar collapsed (nothing covered) the same word is visible.
         let open = try await place(webView, text: text, at: bottom)
         #expect(open.position == .visible)
-        let covered = try await place(webView, text: text, at: bottom, covered: 0.2)
-        #expect(covered.position == .after)
-        #expect(covered.pages == 1)
-        #expect(ReadAloudFollowStep.decide(spoken: 0, shown: 0, placement: covered) == .turnForward)
+        #expect(open.covered != true)
         // The top of the page is not under the bar.
         let top = try await place(webView, text: text, at: 0, covered: 0.2)
-        #expect(top.position == .visible)
+        #expect(top.covered != true)
+    }
+
+    /// Review r2 P1 (2): context growth stops at 8192 characters. A sentence in
+    /// the middle of a long run of copies is still not unique there: the quote
+    /// says so, its underline is not drawn and a catch-up never jumps by it.
+    @Test func contextCap_marksTheQuoteNotUnique() async throws {
+        let sentence = "The keeper counts the tide."
+        let paragraph = Array(repeating: sentence, count: 800).joined(separator: " ")
+        let webView = await load("<p id=\"p\">\(paragraph)</p>")
+        let middle = (sentence as NSString).length * 400 + 400
+        let placement = try await place(webView, text: paragraph, at: middle + 4)
+        let quote = try #require(placement.sentence)
+        #expect(quote.unique == false)
+        #expect(!quote.isUsable)
+        #expect((quote.before as NSString).length >= 8192)
+        let word = try #require(placement.word)
+        #expect(!word.isUsable)
+        // Speech three pages ahead with an unusable word locator: one page at a time.
+        let ahead = ReadAloudPlacement(
+            position: .after, pages: 3, atEnd: false, sentence: quote, word: word)
+        #expect(ReadAloudFollowStep.decide(spoken: 0, shown: 0, placement: ahead) == .turnForward)
     }
 
     @Test func coveredFraction_isTheShareOfThePageUnderTheBar() {

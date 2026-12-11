@@ -106,6 +106,13 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         let followed = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "followed" })
         XCTAssertEqual(followed.check, true, "the turned-to page does not show the spoken words")
         XCTAssertEqual(try currentPage(), RenderPage(href: shown.href, page: shown.page + 1, pages: shown.pages))
+        // Review r2: speech that reached the lines under the bar tucked the bar
+        // away on that page (no early turn), and the spoken word then showed.
+        let beforeTurn = events.prefix { !($0.event == "tts" && $0.name == "follow") }
+        if beforeTurn.contains(where: { $0.event == "tts" && $0.name == "barCollapsed" }) {
+            let uncovered = beforeTurn.first { $0.event == "tts" && $0.name == "uncovered" }
+            XCTAssertNotEqual(uncovered?.check, false, "the covered word was not visible after the bar collapsed")
+        }
         let turnedAt = try XCTUnwrap(events.firstIndex { $0.event == "tts" && $0.name == "follow" })
         let underlined = waitForEvents(after: mark + turnedAt, "the next sentence to be underlined") {
             $0.contains { $0.event == "tts" && $0.name == "underline" }

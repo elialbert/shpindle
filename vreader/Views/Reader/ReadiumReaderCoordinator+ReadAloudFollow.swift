@@ -29,6 +29,11 @@ struct ReadAloudPlacement: Sendable, Equatable, Decodable {
         let highlight: String
         let before: String
         let after: String
+        /// False when no context up to the cap made the quote occur once in its
+        /// element: Readium could place it on another copy, so it is not used.
+        var unique: Bool? = nil
+
+        var isUsable: Bool { unique != false }
     }
 
     let position: Position
@@ -38,6 +43,8 @@ struct ReadAloudPlacement: Sendable, Equatable, Decodable {
     let atEnd: Bool
     let sentence: Quote?
     let word: Quote?
+    /// The spoken word is on this page but under the read-aloud bar.
+    var covered: Bool? = nil
 
     static func parse(_ json: String) -> ReadAloudPlacement? {
         guard let data = json.data(using: .utf8) else { return nil }
@@ -62,7 +69,9 @@ enum ReadAloudFollowStep: Equatable {
             return spoken == shown + 1 && placement?.atEnd == true ? .turnForward : .jump
         }
         guard let placement, placement.position == .after else { return .stay }
-        return placement.pages <= 1 ? .turnForward : .jump
+        // Review r2: a word locator that may sit on another copy is never
+        // jumped to; one page forward at a time is always safe.
+        return placement.pages <= 1 || placement.word?.isUsable != true ? .turnForward : .jump
     }
 }
 
@@ -246,7 +255,7 @@ extension ReadiumReaderCoordinator {
           if (unique || (n >= head.length && n >= tail.length) || n >= 8192) { break; }
           n *= 2;
         }
-        return { selector: path(el), highlight: text, before: before, after: after };
+        return { selector: path(el), highlight: text, before: before, after: after, unique: unique };
       }
       var from = Math.min(size - 1, start + (s.underlineFrom || 0));
       out.sentence = quote(range(from, Math.min(size, from + s.length)));
@@ -257,9 +266,9 @@ extension ReadiumReaderCoordinator {
       if (!b) { return JSON.stringify(out); }
       var cx = b.left + b.width / 2, cy = b.top + b.height / 2;
       var pages = a.rtl ? Math.ceil((w - cx) / w) - 1 : Math.floor(cx / w);
-      // A word on this page under the read-aloud bar is not visible: the page
-      // turns before the spoken line is covered.
-      if (pages === 0 && a.covered > 0 && cy >= h * (1 - a.covered)) { pages = 1; }
+      // A word on this page under the read-aloud bar: still this page (the bar
+      // gets out of the way, the page does not turn).
+      if (pages === 0 && a.covered > 0 && cy >= h * (1 - a.covered)) { out.covered = true; }
       out.pages = pages;
       out.position = pages >= 1 ? "after" : (pages <= -1 ? "before" : "visible");
       return JSON.stringify(out);

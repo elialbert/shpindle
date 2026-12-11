@@ -169,7 +169,10 @@ struct ReaderContainerView: View {
                 .zIndex(1)
 
             // TTS control bar at the bottom (WI-B03)
-            if ttsService.state != .idle {
+            // Review r2: tucked away (not stopped) while the spoken line is
+            // under it; shown again when paused or with the chrome.
+            if ttsService.state != .idle, !ttsService.isReadAloudBarCollapsed
+                || ttsService.state == .paused || isChromeVisible {
                 VStack {
                     Spacer()
                     TTSControlBar(

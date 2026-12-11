@@ -125,7 +125,11 @@ struct TTSFollowSpanTests {
 
     @Test func step_nextPage_turnsForward_furtherAhead_jumps() {
         #expect(ReadAloudFollowStep.decide(spoken: 3, shown: 3, placement: placement(.after, pages: 1)) == .turnForward)
-        #expect(ReadAloudFollowStep.decide(spoken: 3, shown: 3, placement: placement(.after, pages: 4)) == .jump)
+        let word = ReadAloudPlacement.Quote(selector: "#p", highlight: "keeper", before: "The ", after: " counts", unique: true)
+        let ahead = ReadAloudPlacement(position: .after, pages: 4, atEnd: false, sentence: nil, word: word)
+        #expect(ReadAloudFollowStep.decide(spoken: 3, shown: 3, placement: ahead) == .jump)
+        // Review r2: with no usable word locator, one page at a time.
+        #expect(ReadAloudFollowStep.decide(spoken: 3, shown: 3, placement: placement(.after, pages: 4)) == .turnForward)
     }
 
     /// 0132 item 3: whatever the layout (image pages), never backwards.
