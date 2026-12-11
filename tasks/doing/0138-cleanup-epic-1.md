@@ -1,9 +1,9 @@
 ---
 id: 0138
 title: Cleanup epic 1 — dead code and stale leftovers
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0138-cleanup-epic-1
 ---
 
 # 0138 — Cleanup epic, part 1: dead code and stale leftovers
