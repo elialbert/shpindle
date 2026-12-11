@@ -33,6 +33,8 @@ extension TestSeeder {
 
     private static let renderPositions: [String: Double] = [
         "ink": 0.30, "highlight": 0.55, "link": 0.70, "plain": 0.85,
+        // Task 0152: the chapter's opening page, which holds the tide chart.
+        "image": 0.0,
         // Task 0126 read-aloud books (layout progressions).
         "uneven": 0.85, "rtl": 0.50, "inline": 0.0,
     ]

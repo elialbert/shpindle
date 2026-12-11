@@ -35,6 +35,8 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
         content
             .sheet(isPresented: $isPresented, onDismiss: openSelectedBook) {
                 sheetContent
+                    // Task 0152: dims with the screen in the dark appearance.
+                    .lowLightDimmed(.overlay)
             }
             .onChange(of: isPresented) { _, presented in
                 if presented { ensureModelIfSignedIn() }

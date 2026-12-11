@@ -107,22 +107,41 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
 
     var supportsEPUBTextDimming: Bool { self == .dark }
 
-    private static let nightTextAtFullBrightness: Double = 207
-    private static let nightTextAtMinimumBrightness: Double = 92
+    /// Task 0152: every low-light dimming (links, images, PDF, chrome) follows
+    /// the same theme gate as the body text.
+    var supportsLowLight: Bool { supportsEPUBTextDimming }
+
     private static let nightTextBrighteningScale: Double = 40
-    private static let nightTextDimmingScale = nightTextAtMinimumBrightness - 40
+    private static let nightTextDimmingScale = LowLight.minimumBrightnessShade - 40
 
     /// EPUB body ink is independent of the reader chrome palette.
     func epubTextColor(screenBrightness: Double, offset: Double) -> UIColor {
         guard supportsEPUBTextDimming else { return inkColor }
-        let brightness = screenBrightness.isFinite ? min(1, max(0, screenBrightness)) : 1
-        let range = Self.nightTextAtFullBrightness - Self.nightTextAtMinimumBrightness
-        let shade = Self.nightTextAtMinimumBrightness + range * brightness * (2 - brightness)
+        let channel = epubTextRGB(screenBrightness: screenBrightness, offset: offset).red
+        return Self.hex(channel, channel, channel)
+    }
+
+    /// 8-bit channels of `epubTextColor` (Dark only; other themes return their ink).
+    /// Task 0152: the shade is `LowLight.factor` of the full-brightness shade.
+    func epubTextRGB(screenBrightness: Double, offset: Double) -> (red: Int, green: Int, blue: Int) {
+        guard supportsEPUBTextDimming else {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            inkColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return (Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
+        }
+        let shade = LowLight.fullBrightnessShade * LowLight.factor(screenBrightness: screenBrightness)
         let offset = Self.clampedEPUBTextBrightnessOffset(offset)
         let scale = offset < 0 ? Self.nightTextDimmingScale : Self.nightTextBrighteningScale
         let adjusted = shade + scale * offset
         let channel = Int(min(255, max(0, adjusted)).rounded())
-        return Self.hex(channel, channel, channel)
+        return (channel, channel, channel)
+    }
+
+    /// Task 0152: link colours + image opacity for the EPUB page.
+    func epubLowLightStyle(screenBrightness: Double, offset: Double) -> EPUBLowLightStyle {
+        EPUBLowLightStyle.make(
+            isActive: supportsLowLight, screenBrightness: screenBrightness,
+            text: epubTextRGB(screenBrightness: screenBrightness, offset: offset))
     }
 
     static func clampedEPUBTextBrightnessOffset(_ offset: Double) -> Double {

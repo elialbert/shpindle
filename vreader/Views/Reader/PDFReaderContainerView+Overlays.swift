@@ -138,6 +138,8 @@ struct PDFBottomChromeOverlay: View {
             perBookBaseURL: ReaderContainerView.perBookSettingsBaseURL,
             goToPageEnabled: totalPages > 0
         )
+        // Task 0152: the bar dims with the page in the Dark theme.
+        .lowLightDimmed(.multiply, isActive: theme.supportsLowLight)
     }
 
     /// Feature #101: "N pages left in book" — the design's canonical pages

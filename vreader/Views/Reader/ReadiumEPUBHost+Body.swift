@@ -72,9 +72,6 @@ extension ReadiumEPUBHost {
             // decoration's `point`/`rect` are already in this view's space.
             hostViewProvider: { [weak highlightAdapter] in highlightAdapter?.hostView }
         )
-        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
-            screenBrightness = Double(UIScreen.main.brightness)
-        }
         .onChange(of: inkSession?.ownAnnotations) { _, _ in snapshotModel.contentChanged() }
         .onChange(of: inkSession?.teammateAnnotations) { _, _ in snapshotModel.contentChanged() }
         .onChange(of: openFailed) { _, failed in
@@ -84,7 +81,6 @@ extension ReadiumEPUBHost {
         // Bug #345 (Codex round-1 High): pause/resume the session with the
         // scene phase so backgrounded time never counts.
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active { screenBrightness = Double(UIScreen.main.brightness) }
             if newPhase != .active { navCommander.speedTracker.interrupt() }
             handleScenePhaseChange(newPhase)
         }
@@ -216,6 +212,9 @@ extension ReadiumEPUBHost {
             selectionAccentCSS: settingsStore.theme.selectionCSSColors.accent,
             selectionTextCSS: settingsStore.theme.selectionCSSColors.text,
             selectionTintColor: settingsStore.theme.accentColor,
+            // Task 0152: link colours + image opacity follow the body text.
+            lowLightStyle: settingsStore.theme.epubLowLightStyle(
+                screenBrightness: screenBrightness, offset: settingsStore.epubTextBrightnessOffset),
             isChromeVisible: isChromeVisible,
             isDrawModeActive: isDrawModeActive,
             settingsStore: settingsStore,

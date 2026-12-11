@@ -61,6 +61,9 @@ struct GoToPageSheet: View {
         .padding(20)
         .foregroundStyle(Color(theme.inkColor))
         .background(Color(theme.backgroundColor).ignoresSafeArea())
+        // Task 0152 r1 #6: dimmed in the sheet itself, so both presentations
+        // (reader chrome and the Contents sheet) follow the screen in Dark theme.
+        .lowLightDimmed(.overlay, isActive: theme.supportsLowLight)
         .onAppear { focused = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goToPageSheet")
