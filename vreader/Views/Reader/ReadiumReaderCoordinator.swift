@@ -83,8 +83,14 @@ final class ReadiumReaderCoordinator: NSObject {
     /// inset applied, detach).
     var lineFitGeneration = 0
     var lineFitTask: Task<Void, Never>?
+    /// Task 0149: which line-fit runs may start, and the one held back.
+    var lineFitGate = LineFitRefitGate()
     /// True while a delayed (rotation/prefs) refit is waiting to measure.
-    var lineFitDelayPending = false
+    var lineFitDelayPending: Bool { lineFitGate.delayedPending }
+    #if DEBUG
+    /// Refits run because the chapter changed under a delayed one.
+    var lineFitFollowUpsForTests = 0
+    #endif
     var lastFitPreferences: EPUBPreferences?
     /// Task 0081: the layout typography line fits are remembered under.
     var typographySignature: String?

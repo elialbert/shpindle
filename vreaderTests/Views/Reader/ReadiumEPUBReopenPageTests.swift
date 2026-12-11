@@ -402,6 +402,69 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         reader.close()
     }
 
+    /// Task 0149: a font-size change's line fit, start to measured. The
+    /// numbers go in the task report; the bridge sees the change well inside
+    /// the settings wait, so the fit must not sit out the old 2 s timeout.
+    func testFontSizeChangeLineFitIsMeasuredPromptly() async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: driftingHeights[0]),
+            initialLocation: nil)
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        await reader.turnForward(5)
+        _ = try await reader.settledPage()
+        // The last pass changes a layout preference to the value Readium
+        // already uses: no CSS changes, the bridge sees nothing, and the fit
+        // pulls after the short settings wait.
+        for fontSize: CGFloat? in [24, 20, 28, 20, nil] {
+            let trace = fontSize.map { reader.changeFontSize($0) } ?? reader.changeIgnoredLayoutPreference()
+            let fontSize = fontSize ?? 0
+            try await reader.waitUntil("font \(fontSize) line fit") {
+                trace.offset(for: "lineFitMeasured") != nil
+            }
+            try await reader.waitUntil("font \(fontSize) restore to finish") {
+                reader.restoreFinished && !reader.isCovered
+            }
+            let start = try XCTUnwrap(trace.offset(for: "lineFitStart"))
+            let measured = try XCTUnwrap(trace.offset(for: "lineFitMeasured"))
+            let applied = trace.offset(for: "lineFitApplied").map { String(format: "%.0f", $0 - start) } ?? "-"
+            let push = trace.offset(for: "lineFitPush") != nil
+            XCTContext.runActivity(named: String(
+                format: "LINEFIT-TIMING font=%.0f bridge=%@ startToMeasured=%.0fms startToApplied=%@ms",
+                fontSize, push ? "push" : "pull", measured - start, applied)) { _ in }
+            XCTAssertLessThan(measured - start, 1500, "font \(fontSize): the fit waited out the timeout")
+        }
+    }
+
+    /// Task 0149: a location in another chapter while a settings refit waits
+    /// for repagination used to be dropped, leaving the old chapter's fit.
+    /// It now runs once the delayed refit ends; a page in the same chapter
+    /// needs no second fit.
+    func testChapterTurnDuringADelayedRefitFitsTheNewChapter() async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: driftingHeights[0]),
+            initialLocation: nil)
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        _ = try await reader.settledPage()
+
+        // No layout change follows, so each refit waits on the bridge.
+        let chapter = try XCTUnwrap(reader.currentChapter)
+        reader.startSettingsRefit()
+        XCTAssertTrue(reader.isLineFitDelayed)
+        reader.reportLocation(inChapter: chapter)
+        try await reader.waitUntil("the delayed refit to end") { !reader.isLineFitDelayed }
+        XCTAssertEqual(reader.lineFitFollowUps, 0, "a page in the same chapter was fitted twice")
+
+        reader.startSettingsRefit()
+        XCTAssertTrue(reader.isLineFitDelayed)
+        reader.reportLocation(inChapter: "/OEBPS/another-chapter.xhtml")
+        try await reader.waitUntil("the second delayed refit to end") { !reader.isLineFitDelayed }
+        XCTAssertEqual(reader.lineFitFollowUps, 1, "the new chapter was never fitted")
+    }
+
     /// Task 0056: a turn under the rotation cover would start from whatever
     /// page Readium reloaded, so it is dropped.
     func testTurnWhileRotationCoversThePageIsIgnored() async throws {
@@ -682,14 +745,50 @@ private final class Reader {
         coordinator.coverPageUntilRestored(navigator)
     }
 
-    /// A font size picked in the Display sheet, applied as the representable does.
-    func changeFontSize(_ fontSize: CGFloat) {
+    /// A font size picked in the Display sheet, applied as the representable
+    /// does, with the trace it hands the coordinator.
+    @discardableResult
+    func changeFontSize(_ fontSize: CGFloat) -> ReaderPerformance {
         var typography = TypographySettings()
         typography.fontSize = fontSize
         let preferences = ReadiumEPUBReaderViewModel.epubPreferences(
             theme: .paper, typography: typography, calibratedFontSizePt: fontSize)
+        let trace = ReaderPerformance(.fontSize)
         navigator.submitPreferences(preferences)
         coordinator.preferencesChanged(preferences)
+        coordinator.layoutPerformance?.finish(completed: false)
+        coordinator.layoutPerformance = trace
+        return trace
+    }
+
+    /// A layout preference set to its default, at 20 pt: the CSS stays the same.
+    func changeIgnoredLayoutPreference() -> ReaderPerformance {
+        var typography = TypographySettings()
+        typography.fontSize = 20
+        var preferences = ReadiumEPUBReaderViewModel.epubPreferences(
+            theme: .paper, typography: typography, calibratedFontSizePt: 20)
+        preferences.textNormalization = !(preferences.textNormalization ?? true)
+        let trace = ReaderPerformance(.preferences)
+        navigator.submitPreferences(preferences)
+        coordinator.preferencesChanged(preferences)
+        coordinator.layoutPerformance?.finish(completed: false)
+        coordinator.layoutPerformance = trace
+        return trace
+    }
+
+    /// A settings refit as `preferencesChanged` starts it, without a change.
+    func startSettingsRefit() {
+        coordinator.refitLines(delay: 600_000_000, afterPreferences: true)
+    }
+
+    var isLineFitDelayed: Bool { coordinator.lineFitDelayPending }
+    var currentChapter: String? { coordinator.lastRenderedHref }
+    var lineFitFollowUps: Int { coordinator.lineFitFollowUpsForTests }
+
+    /// What `locationDidChange` does with a location in `href`.
+    func reportLocation(inChapter href: String) {
+        coordinator.lastRenderedHref = href
+        coordinator.refitLines()
     }
 
     func resize(to size: CGSize) {
