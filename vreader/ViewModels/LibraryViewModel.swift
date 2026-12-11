@@ -255,6 +255,13 @@ final class LibraryViewModel {
     /// A tap on a book. A readable book opens at once. A not-downloaded book downloads, then
     /// opens unless the user tapped another book or left the library meanwhile.
     func tapBook(_ book: LibraryBookItem, open: @MainActor (LibraryBookItem) -> Void) async {
+        // The importer marks the file `.local` and posts `.bookDidImport` before the download is
+        // verified and linked, so the row can look readable while the download still runs (and
+        // may roll back). A tap then waits for that download instead of opening early.
+        if downloadingKeys.contains(book.fingerprintKey) {
+            pendingOpenKey = book.fingerprintKey
+            return
+        }
         if book.isReadable {
             pendingOpenKey = nil
             open(book)

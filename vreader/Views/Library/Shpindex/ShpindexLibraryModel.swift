@@ -283,6 +283,13 @@ final class ShpindexLibraryModel: Identifiable {
     /// A tap on a server book: opens the phone's copy at once, otherwise queues a download.
     func select(_ book: ShpindexLibraryBook) async {
         guard book.hasFile else { return }
+        // A copy that is mid-download may already look readable (imported, not yet verified and
+        // linked): wait for the download rather than opening it early.
+        if let index = downloads.firstIndex(where: { $0.id == book.id }), isDownloading(book.id) {
+            openID = book.id
+            downloads[index].isManual = true
+            return
+        }
         if let local = readableCopy(of: book) {
             openID = nil
             await link(book, to: local)

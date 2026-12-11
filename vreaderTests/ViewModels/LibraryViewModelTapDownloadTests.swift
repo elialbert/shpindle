@@ -77,6 +77,23 @@ struct LibraryViewModelTapDownloadTests {
         #expect(h.opened.count == 1)
     }
 
+    @Test func repeatTapOnABookThatLooksReadableMidDownloadWaitsForTheDownload() async {
+        let (h, remote) = await make()
+        h.holdDownload = true
+        let first = Task { await h.tap(remote) }
+        await waitUntil { h.gate != nil }
+        // The importer has set .local and posted .bookDidImport; verify/link are still running.
+        let imported = LibraryBookItem.stub(fingerprintKey: Self.key)
+        await h.mock.seed(imported)
+        await h.vm.loadBooks()
+        await h.tap(imported)
+        #expect(h.opened.isEmpty)
+        #expect(h.downloads.count == 1)
+        h.gate?.resume()
+        await first.value
+        #expect(h.opened.count == 1)
+    }
+
     @Test func failureKeepsTheBookRemoteOnlyAndShowsFriendlyMessage() async {
         let (h, remote) = await make()
         h.outcome = .failed
