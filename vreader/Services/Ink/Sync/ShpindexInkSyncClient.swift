@@ -338,13 +338,30 @@ actor ShpindexInkSyncClient {
             return push
         } catch {
             logger.error(
-                "Ink push failed: pending \(pending, privacy: .public), error \(String(describing: error), privacy: .public)"
+                "Ink push failed: pending \(pending, privacy: .public), error \(error.shpindexLogSummary, privacy: .public)"
             )
             throw error
         }
     }
 
     // MARK: - Position Push (task 92, §7.3, §8, §16.5)
+
+    /// The longest prefix of `ops` whose encoded request fits `maxBytes` (always at
+    /// least one op, so a single oversize op cannot wedge the queue).
+    static func selectPositionBatch(
+        from ops: [ShpindexPositionPushOp], epoch: String?, maxBytes: Int, encoder: JSONEncoder
+    ) throws -> ([ShpindexPositionPushOp], Data) {
+        let limit = max(1, maxBytes)
+        var selected: [ShpindexPositionPushOp] = []
+        var running = try encoder.encode(ShpindexPositionPushRequest(epoch: epoch, ops: [])).count
+        for op in ops {
+            let size = try encoder.encode(op).count + (selected.isEmpty ? 0 : 1)
+            if !selected.isEmpty, running + size > limit { break }
+            selected.append(op)
+            running += size
+        }
+        return (selected, try encoder.encode(ShpindexPositionPushRequest(epoch: epoch, ops: selected)))
+    }
 
     /// Pushes pending reading positions. Each op is marked sent before the request
     /// (§16.2). Results: `applied` moves the baseline; `conflict` keeps the local
@@ -358,18 +375,21 @@ actor ShpindexInkSyncClient {
         let byOpId = Dictionary(
             records.map { ($0.opId.uuidString.lowercased(), $0) }, uniquingKeysWith: { first, _ in first }
         )
-        let ops = records.compactMap(ShpindexPositionPushOp.init)
-        if ops.count < records.count {
-            logger.error("Position push: \(records.count - ops.count, privacy: .public) ops could not be encoded")
+        let allOps = records.compactMap(ShpindexPositionPushOp.init)
+        if allOps.count < records.count {
+            logger.error("Position push: \(records.count - allOps.count, privacy: .public) ops could not be encoded")
         }
-        guard !ops.isEmpty else {
+        guard !allOps.isEmpty else {
             logger.notice("Position push: skipped, nothing pending")
             return summary
         }
-        summary.sent = ops.count
-
         let state = try await store.fetchInkSyncState()
-        let body = try compactEncoder().encode(ShpindexPositionPushRequest(epoch: state.syncEpoch, ops: ops))
+        // Task 0145: bound the request body. Ops that do not fit stay pending (their
+        // op ids are re-claimed next pass) and go out in a follow-up request below.
+        let (ops, body) = try Self.selectPositionBatch(
+            from: allOps, epoch: state.syncEpoch, maxBytes: maxPushRequestBytes, encoder: compactEncoder()
+        )
+        summary.sent = ops.count
         let request = ShpindexHTTPRequest(
             method: "POST", url: try buildURL(path: "/v1/sync/push"),
             headers: authHeaders(contentType: "application/json"), body: body
@@ -385,7 +405,7 @@ actor ShpindexInkSyncClient {
             }
             try validateOKResponse(response)
         } catch {
-            logger.error("Position push failed: sent \(ops.count, privacy: .public), error \(String(describing: error), privacy: .public)")
+            logger.error("Position push failed: sent \(ops.count, privacy: .public), error \(error.shpindexLogSummary, privacy: .public)")
             throw error
         }
         let decoded: ShpindexPushResponse
@@ -421,6 +441,12 @@ actor ShpindexInkSyncClient {
                 // `retry` (e.g. book_not_found) or unknown: retry with the same op id next sync (§16.2).
                 summary.retry += 1
             }
+        }
+        if ops.count < allOps.count, summary.applied + summary.conflict + summary.gone + summary.rejected > 0 {
+            // The batch was cut by the byte cap and made progress: send the rest.
+            let rest = try await pushPositions(allowRecovery: allowRecovery)
+            summary.sent += rest.sent; summary.applied += rest.applied; summary.conflict += rest.conflict
+            summary.gone += rest.gone; summary.rejected += rest.rejected; summary.retry += rest.retry
         }
         logger.notice(
             "Position push: sent \(summary.sent, privacy: .public), applied \(summary.applied, privacy: .public), conflict \(summary.conflict, privacy: .public), gone \(summary.gone, privacy: .public), rejected \(summary.rejected, privacy: .public), retry \(summary.retry, privacy: .public)"

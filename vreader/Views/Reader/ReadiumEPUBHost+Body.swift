@@ -45,6 +45,7 @@ extension ReadiumEPUBHost {
             }
         }
         .task { await openHostTask() }
+        .onAppear { shpindexSync?.registerBackgroundFlusher(flusherId) }
         // WI-8: highlight observers (selection-popover present + create,
         // decoration clear, import re-restore) are attached in `body`, OUTSIDE
         // the ZStack that layers the bottom chrome (task 0010 — see there).
@@ -356,7 +357,7 @@ extension ReadiumEPUBHost {
                 // Task 92 (booksync §16.5): push the just-saved position before
                 // iOS suspends the app, instead of waiting out the debounce.
                 if newPhase == .background {
-                    await sync?.flushPendingPush(reason: "app background", force: true)?.value
+                    await sync?.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: true)?.value
                 }
                 #if DEBUG
                 // Task 0127: the render tests kill the app only after this.
@@ -372,6 +373,7 @@ extension ReadiumEPUBHost {
     }
 
     func onHostDisappear() {
+        shpindexSync?.unregisterBackgroundFlusher(flusherId)
         snapshotModel.dismiss()
         snapshotModel.detach()
         ReaderOpenTrace.end(completed: false)

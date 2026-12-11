@@ -266,6 +266,7 @@ final class ShpindexSyncCoordinator {
         defaults.set(devices, forKey: Self.devicesKey)
         defaults.removeObject(forKey: Self.reLoginKey)
         if account?.tokenKey != saved.tokenKey {
+            clearRestoreIds()
             lastSync = nil
             defaults.removeObject(forKey: Self.lastSyncKey)
         }
@@ -311,6 +312,7 @@ final class ShpindexSyncCoordinator {
             try await tokens.delete(for: account.tokenKey)
             defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
+            clearRestoreIds()
             prefs?.accountDidSignOut()
             requiresSignIn = false
             serverName = nil
@@ -425,6 +427,9 @@ final class ShpindexSyncCoordinator {
     /// its final save, whose change notification may still be queued on main.
     @discardableResult
     func flushPendingPush(reason: String, force: Bool) -> Task<Void, Never>? {
+        // Task 0145: an open reader flushes itself (forced, after its final save) on
+        // background; the app-level flush would start a second cycle for the same move.
+        if !force, reason == Self.appBackgroundReason, backgroundFlushers > 0 { return nil }
         let pending = positionTimer != nil || editTimer != nil
         guard force || pending else { return nil }
         if let skip = skipReason {
@@ -437,6 +442,19 @@ final class ShpindexSyncCoordinator {
         editTimer = nil
         Self.logger.notice("Push flush: \(reason, privacy: .public), debounce pending \(pending, privacy: .public)")
         return requestInkSync()
+    }
+
+    static let appBackgroundReason = "app background"
+    /// Open readers that flush on background themselves.
+    private var flusherIds: Set<UUID> = []
+    var backgroundFlushers: Int { flusherIds.count }
+    func registerBackgroundFlusher(_ id: UUID) { flusherIds.insert(id) }
+    func unregisterBackgroundFlusher(_ id: UUID) { flusherIds.remove(id) }
+
+    /// Restore ids belong to the account that chose them.
+    private func clearRestoreIds() {
+        pendingRestoreBookIds = []
+        defaults.removeObject(forKey: Self.restorePendingIdsKey)
     }
 
     /// Hands the restore list to the library; later calls return [] until the next

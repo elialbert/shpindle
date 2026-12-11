@@ -1,7 +1,7 @@
 ---
 id: 0145
 title: Position sync P3 hardening (#101 follow-ups)
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0145)
 depends-on:
 branch: task/0145-position-sync-hardening
 ---

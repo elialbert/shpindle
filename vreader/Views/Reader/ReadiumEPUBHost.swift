@@ -169,6 +169,7 @@ struct ReadiumEPUBHost: View {
 
     @Environment(\.persistenceActor) var sharedInkPersistence
     @Environment(\.shpindexSync) var shpindexSync
+    @State var flusherId = UUID()
     @State var inkSession: InkDrawingSession?
     /// Task 0026: page state + rendering inputs of the ink layer mounted
     /// inside the navigator view (it holds the rendered pagination maps).

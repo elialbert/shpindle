@@ -51,7 +51,7 @@ extension ShpindexInkSyncClient {
                 try validateOKResponse(response)
             } catch {
                 logger.error(
-                    "Annotation push failed: sent \(summary.sent.logDescription, privacy: .public), error \(String(describing: error), privacy: .public)"
+                    "Annotation push failed: sent \(summary.sent.logDescription, privacy: .public), error \(error.shpindexLogSummary, privacy: .public)"
                 )
                 throw error
             }
