@@ -446,10 +446,19 @@ final class ShpindexSyncCoordinator {
 
     static let appBackgroundReason = "app background"
     /// Open readers that flush on background themselves.
-    private var flusherIds: Set<UUID> = []
-    var backgroundFlushers: Int { flusherIds.count }
-    func registerBackgroundFlusher(_ id: UUID) { flusherIds.insert(id) }
-    func unregisterBackgroundFlusher(_ id: UUID) { flusherIds.remove(id) }
+    /// A reader that goes away without unregistering (its view torn down before
+    /// `onDisappear`) must not keep the app-level flush standing down: when it names
+    /// an `owner`, its entry lapses once the owner is released.
+    private struct Flusher { weak var owner: AnyObject?; let hasOwner: Bool }
+    private var flushers: [UUID: Flusher] = [:]
+    var backgroundFlushers: Int {
+        flushers = flushers.filter { !$0.value.hasOwner || $0.value.owner != nil }
+        return flushers.count
+    }
+    func registerBackgroundFlusher(_ id: UUID, owner: AnyObject? = nil) {
+        flushers[id] = Flusher(owner: owner, hasOwner: owner != nil)
+    }
+    func unregisterBackgroundFlusher(_ id: UUID) { flushers[id] = nil }
 
     /// Restore ids belong to the account that chose them.
     private func clearRestoreIds() {

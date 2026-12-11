@@ -32,6 +32,7 @@ extension PersistenceActor {
                         from: ink,
                         forceBaselineRev: false,
                         tenantId: batch.tenantId,
+                        lookup: inkLookup,
                         in: context
                     )
                     continue
@@ -167,6 +168,7 @@ extension PersistenceActor {
                         from: ink,
                         forceBaselineRev: true,
                         tenantId: batch.tenantId,
+                        lookup: inkLookup,
                         in: context
                     )
                     continue
@@ -246,6 +248,7 @@ extension PersistenceActor {
                         forceBaselineRev: true,
                         rebaseRev: true,
                         tenantId: batch.tenantId,
+                        lookup: inkLookup,
                         in: context
                     )
                     continue
@@ -424,6 +427,7 @@ extension PersistenceActor {
                             forceBaselineRev: true,
                             rebaseRev: rebuildOutboxForEpochChange,
                             tenantId: batch.tenantId,
+                            lookup: inkLookup,
                             in: context
                         )
                         continue
