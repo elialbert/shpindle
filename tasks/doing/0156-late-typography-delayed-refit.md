@@ -1,7 +1,7 @@
 ---
 id: 0156
 title: Keep the late-typography watch through a delayed refit
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
 branch: task/0156-late-typography-delayed-refit
 ---
