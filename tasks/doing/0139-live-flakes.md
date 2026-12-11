@@ -1,9 +1,9 @@
 ---
 id: 0139
 title: Fix the two live order-dependent test flakes
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on:
-branch:
+branch: task/0139-live-flakes
 ---
 
 # 0139 — Fix the two live test flakes (order-dependent, not load)
