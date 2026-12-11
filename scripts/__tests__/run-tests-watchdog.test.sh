@@ -189,7 +189,7 @@ alive_pids() { # $1=tag -> live pids recorded for it
     printf '%s' "$out"
 }
 reap_tag() { local p; for p in $(cat "$PIDD/$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; rm -f "$PIDD/$1"; }
-wait_tag() { local i=0; until [ -s "$PIDD/$1" ] || [ $i -ge 100 ]; do sleep 0.05; i=$((i+1)); done; }
+wait_tag() { local i=0; until [ -s "$PIDD/$1" ] || [ $i -ge "${WAIT_TAG_MAX:-100}" ]; do sleep 0.05; i=$((i+1)); done; }
 cancel_case() { # $1=label $2=hang tag; stubs already set
     local label="$1" tag="$2" priv="$TMP/priv-$2"
     mkdir -p "$priv"; rm -f "$PIDD/$tag"
@@ -236,9 +236,14 @@ early_case() { # $1=label $2=hang tag $3=pin|nopin
         rm -rf "$priv"; mkdir -p "$priv"; rm -f "$PIDD/$tag"
         if [ "$3" = pin ]; then export TEST_UDID="FAKE-UDID-0000"; else unset TEST_UDID; fi
         env PATH="$BIN:$PATH" TMPDIR="$priv" TIMEOUT_SECS=60 BOOT_TIMEOUT_SECS=100 \
-            RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1 &
+            RUN_TESTS_SIBLING_CMD="$NONE" bash "${EARLY_RUN:-$RUN}" vreaderTests/Fake >/dev/null 2>&1 &
         rp=$!
-        if [ "$d" = sync ]; then wait_tag "$tag"; elif [ "$d" != 0 ]; then sleep "$d"; fi
+        if [ "$d" = sync ]; then
+            wait_tag "$tag"
+            # Synced iterations cancel right after the spawn: if the runner never
+            # spawned there is nothing to cancel, and "no debris" would pass vacuously.
+            if [ ! -s "$PIDD/$tag" ]; then bad="$bad sync(never-spawned)"; fi
+        elif [ "$d" != 0 ]; then sleep "$d"; fi
         kill -TERM "$rp" 2>/dev/null
         wait "$rp" 2>/dev/null
         sleep 0.3
@@ -259,6 +264,17 @@ early_case "first query" e1 nopin
 rm -f "$BIN/xcrun"
 stub_xcodebuild "exec $BIN/hang e2"
 early_case "main run spawn" e2 pin
+
+# 9c. negative check: a runner that never spawns must make early_case FAIL
+#     (the synced iterations used to pass vacuously when wait_tag timed out).
+NOSPAWN="$TMP/nospawn.sh"; printf '#!/usr/bin/env bash\nexit 0\n' > "$NOSPAWN"; chmod +x "$NOSPAWN"
+real_fails=$fails
+EARLY_RUN="$NOSPAWN" WAIT_TAG_MAX=5 early_case "never-spawning runner (negative)" e2 pin > "$TMP/neg.out" 2>&1
+if [ "$fails" -gt "$real_fails" ] && grep -q "never-spawned" "$TMP/neg.out"; then
+    fails=$real_fails; ok "early_case fails when the runner never spawns"
+else
+    fail "early_case passed although the runner never spawned: $(cat "$TMP/neg.out")"
+fi
 
 # 10. several booted sims and no TEST_UDID: refuse rather than guess
 cat > "$BIN/xcrun" <<STUB
