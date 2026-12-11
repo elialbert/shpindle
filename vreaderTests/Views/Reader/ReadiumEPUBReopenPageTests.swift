@@ -262,10 +262,25 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
 
     func testStaleLineFitOnFirstPageIsCorrectedWithPullProbes() async throws {
         // Supplying the script hook disables the debug bridge, as in a release build.
-        try await assertStaleLineFitIsCorrected(scriptHangs: { false })
+        try await assertStaleLineFitIsCorrected(scriptHangs: { _ in false })
     }
 
-    private func assertStaleLineFitIsCorrected(scriptHangs: (() -> Bool)?) async throws {
+    /// Task 0139: the open's first line-fit pull can go unanswered, when the
+    /// page is busy laying out the chapter or Readium replaces its view. The
+    /// stale fit must still be corrected while the page is covered, not by the
+    /// slow restore, which can show the stale layout first.
+    func testStaleLineFitIsCorrectedWhenTheFirstPullGoesUnanswered() async throws {
+        var lineFitPulls = 0
+        try await assertStaleLineFitIsCorrected(scriptHangs: { script in
+            guard script.contains("cs.lineHeight") else { return false }
+            lineFitPulls += 1
+            return lineFitPulls == 1
+        }, scriptLimit: 300_000_000)
+    }
+
+    private func assertStaleLineFitIsCorrected(
+        scriptHangs: ((String) -> Bool)?, scriptLimit: UInt64? = nil
+    ) async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
         let saved = locator(publication.readingOrder[0], progression: 0)
@@ -281,7 +296,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let start = ReaderOpenTrace.marks.count
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size, initialLocation: saved,
-            settle: false, scriptHangs: scriptHangs)
+            settle: false, scriptHangs: scriptHangs, scriptLimit: scriptLimit)
         defer { reader.close() }
         let page = try await reader.settledPage()
         XCTAssertEqual(reader.seededFit, fit + 23, accuracy: 0.001)
@@ -304,7 +319,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            scriptHangs: { scripts += 1; return scripts == 1 })
+            scriptHangs: { _ in scripts += 1; return scripts == 1 })
         try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
         let page = try await reader.settledPage()
         XCTAssertEqual(page.index, left.index)
@@ -321,7 +336,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            revealFallbackDelay: 4_000_000_000, scriptHangs: { true })
+            revealFallbackDelay: 4_000_000_000, scriptHangs: { _ in true })
         try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
         // The slow restore may start later and cover it once more, for no
         // longer than before. Once it runs (or has ended) nothing covers it
@@ -350,7 +365,7 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
             initialLocation: saved, settle: false,
-            scriptHangs: {
+            scriptHangs: { _ in
                 if oneAnswer.due { oneAnswer.due = false; return false }
                 return true
             })
@@ -793,7 +808,7 @@ private final class Reader {
         defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
         ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
-        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: (() -> Bool)? = nil,
+        revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: ((String) -> Bool)? = nil,
         scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil
     ) async throws {
         let box = self.box
