@@ -71,6 +71,13 @@ extension ReadiumReaderCoordinator {
         // read the bridge's latest sample, which may still be the old
         // typography: the watch stays until the new CSS shows or its window
         // ends. A new settings change, a rotation or another chapter measures afresh.
+        // A rotation measures afresh, then inherits what is left of the window
+        // with its own fit as the baseline (see below).
+        var inheritedWatch: (href: String?, deadline: ContinuousClock.Instant)?
+        if afterRotation, !afterPreferences, lineFitLateWatch != nil,
+           expectedLineFitHref == lineFitLateWatchHref, let deadline = lineFitLateWatchDeadline {
+            inheritedWatch = (lineFitLateWatchHref, deadline)
+        }
         if afterPreferences || afterRotation || expectedLineFitHref != lineFitLateWatchHref {
             cancelLateTypographyWatch()
         }
@@ -136,6 +143,9 @@ extension ReadiumReaderCoordinator {
             } else if delay > 0 {
                 try? await Task.sleep(nanoseconds: delay)
             }
+            #if DEBUG
+            await self.lineFitHoldForTests?()
+            #endif
             guard !Task.isCancelled, self.lineFitGeneration == generation,
                   self.boundNavigator === navigator else { return }
             if !usedBridge {
@@ -157,6 +167,10 @@ extension ReadiumReaderCoordinator {
             // reports it when it lands; refit then (see `watchLateTypography`).
             if pulledEarly, case let .measured(extra) = fit {
                 self.watchLateTypography(after: extra, href: measuredHref, in: navigator)
+            }
+            if let inheritedWatch, case let .measured(extra) = fit, measuredHref == inheritedWatch.href {
+                self.watchLateTypography(
+                    after: extra, href: measuredHref, until: inheritedWatch.deadline, in: navigator)
             }
             if isMeasured { trace?.mark("lineFitValid") }
             if usedBridge { trace?.mark("lineFitPush") }
@@ -186,19 +200,33 @@ extension ReadiumReaderCoordinator {
     /// the rest of the 2 s settings wait, a bridge sample in the same chapter
     /// whose fit differs from the pulled one starts a refit. Runs apart from
     /// `lineFitTask`, so a restore does not wait for it.
-    private func watchLateTypography(after extra: CGFloat, href: String?, in navigator: EPUBNavigatorViewController) {
+    private func watchLateTypography(
+        after extra: CGFloat, href: String?, until deadline: ContinuousClock.Instant? = nil,
+        in navigator: EPUBNavigatorViewController
+    ) {
         lineFitLateWatch?.cancel()
         lineFitLateWatchHref = href
+        var window = LineFitBridgeWait.preferencesRest
+        #if DEBUG
+        if let override = lateWatchWindowForTests { window = override }
+        #endif
+        let end = deadline ?? ContinuousClock.now + window
+        lineFitLateWatchDeadline = end
+        let remaining = ContinuousClock.now.duration(to: end)
+        guard remaining > .zero else { lineFitLateWatchHref = nil; lineFitLateWatchDeadline = nil; return }
         lineFitLateWatch = Task { @MainActor [weak self, weak navigator] in
             guard let self, let navigator else { return }
             let sample = await self.nextBridgeSample(
                 in: navigator, href: href, generation: self.readerBridge.generation,
-                timeout: LineFitBridgeWait.preferencesRest
+                timeout: remaining
             ) { [weak self, weak navigator] sample in
                 guard let self, let navigator, let fit = self.lineFit(of: sample, in: navigator) else { return false }
                 return abs(fit - extra) > 0.001
             }
             guard sample != nil, !Task.isCancelled, self.boundNavigator === navigator else { return }
+            #if DEBUG
+            self.lateTypographyRefitsForTests += 1
+            #endif
             // A generic delayed refit may be running: an immediate one would be
             // held and, in the same chapter, dropped. Let it finish first.
             if self.lineFitGate.delayedPending { await self.lineFitTask?.value }
@@ -206,9 +234,7 @@ extension ReadiumReaderCoordinator {
                   self.expectedLineFitHref == href else { return }
             self.lineFitLateWatch = nil
             self.lineFitLateWatchHref = nil
-            #if DEBUG
-            self.lateTypographyRefitsForTests += 1
-            #endif
+            self.lineFitLateWatchDeadline = nil
             self.refitLines()
         }
     }
@@ -217,6 +243,7 @@ extension ReadiumReaderCoordinator {
         lineFitLateWatch?.cancel()
         lineFitLateWatch = nil
         lineFitLateWatchHref = nil
+        lineFitLateWatchDeadline = nil
     }
 
     /// Task 0149: a delayed run measured the chapter shown when it started.
