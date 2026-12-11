@@ -24,6 +24,8 @@ struct BookCardView: View {
     let book: LibraryBookItem
     /// Bumped by parent when custom cover changes, to force reload.
     var coverVersion: Int = 0
+    /// A download started by tapping this not-downloaded book is running (task 0128).
+    var isDownloading: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: LibraryCardTokens.cardStackSpacing) {
@@ -79,6 +81,7 @@ struct BookCardView: View {
     /// "Missing" when the book's file isn't on this device (matches the list
     /// row's badge); nil for a local book.
     var missingBadgeTextForTesting: String? { missingBadgeText }
+    var missingBadgeSymbolForTesting: String { missingBadgeSymbol }
 
     /// Exposed so the WI-8 contract tests can assert which progress
     /// state the card derives — the strip / checkmark are otherwise
@@ -143,14 +146,19 @@ struct BookCardView: View {
     }
 
     private var missingBadgeText: String? {
-        book.fileState.isReadable ? nil : "Missing"
+        if isDownloading { return "Downloading…" }
+        return book.fileState.isReadable ? nil : book.fileState.unavailableBadgeText
+    }
+
+    private var missingBadgeSymbol: String {
+        isDownloading ? "arrow.down.circle" : book.fileState.unavailableBadgeSymbol
     }
 
     /// "Missing" chip over the cover's top-leading corner, like the list row's.
     @ViewBuilder
     private var missingBadge: some View {
         if let text = missingBadgeText {
-            Label(text, systemImage: "exclamationmark.triangle")
+            Label(text, systemImage: missingBadgeSymbol)
                 .font(.system(size: LibraryCardTokens.rowChipFontSize))
                 .fontWeight(.semibold)
                 .labelStyle(.titleAndIcon)
