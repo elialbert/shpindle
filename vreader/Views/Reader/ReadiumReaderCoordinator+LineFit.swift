@@ -66,6 +66,7 @@ extension ReadiumReaderCoordinator {
         // chapter changed meanwhile (task 0149).
         guard let run = lineFitGate.admit(delayed: delay > 0) else { return }
         lineFitTask?.cancel()
+        lineFitLateWatch?.cancel()
         lineFitGeneration += 1
         let generation = lineFitGeneration
         let expectedHref = expectedLineFitHref
@@ -75,12 +76,17 @@ extension ReadiumReaderCoordinator {
         let bridgeGeneration = delay > 0 ? bumpBridgeGeneration() : nil
         lineFitTask = Task { @MainActor [weak self, weak navigator] in
             var measuredFit = false
+            // The chapter the fit describes: the pull reads the one shown when it starts.
+            var measuredHref = expectedHref
             // Every way out ends the run, so a held refit is never lost.
-            defer { self?.endLineFitRun(run, measuredHref: expectedHref, measured: measuredFit) }
+            defer { self?.endLineFitRun(run, measuredHref: measuredHref, measured: measuredFit) }
             guard let self, let navigator, !Task.isCancelled, self.lineFitGeneration == generation else { return }
             let trace = delay > 0 ? self.layoutPerformance : nil
             var fit: PulledLineFit = .stale
             var usedBridge = false
+            var waits: [Duration] = []
+            // A settings change pulled before the bridge saw it apply.
+            var pulledEarly = false
             // A settings change without a baseline uses the delayed pull.
             if self.bridgeAvailable(in: navigator), !afterPreferences || beforePreferences != nil {
                 trace?.mark("lineFitStart")
@@ -92,12 +98,13 @@ extension ReadiumReaderCoordinator {
                             lineHeight: sample.message.lineHeight, fontSize: sample.message.fontSize) != nil
                 }
                 let bridgeGeneration = bridgeGeneration ?? self.readerBridge.generation
+                let first = LineFitBridgeWait.first(
+                    delayed: delay > 0, afterRotation: afterRotation,
+                    hasOutgoingInstance: outgoingInstance != nil, afterPreferences: afterPreferences)
+                waits.append(first)
                 var sample = await self.nextBridgeSample(
                     in: navigator, href: expectedHref, generation: bridgeGeneration,
-                    timeout: LineFitBridgeWait.first(
-                        delayed: delay > 0, afterRotation: afterRotation,
-                        hasOutgoingInstance: outgoingInstance != nil, afterPreferences: afterPreferences),
-                    matching: matches)
+                    timeout: first, matching: matches)
                 // Rotation: a reused spread still on screen gets the bounded
                 // pull, a loading replacement a longer deadline. Settings: no
                 // layout change seen yet means pull now (see LineFitBridgeWait).
@@ -108,9 +115,12 @@ extension ReadiumReaderCoordinator {
                         LineFitBridgeWait.Visible(
                             instance: $0.instance, changedSinceBaseline: $0.hasLayoutChange(since: beforePreferences))
                     }) {
+                    waits.append(rest)
                     sample = await self.nextBridgeSample(
                         in: navigator, href: expectedHref, generation: bridgeGeneration,
                         timeout: rest, matching: matches)
+                } else if sample == nil, afterPreferences {
+                    pulledEarly = true
                 }
                 if let sample, let extra = self.lineFit(of: sample, in: navigator) {
                     fit = .measured(extra)
@@ -123,6 +133,8 @@ extension ReadiumReaderCoordinator {
                   self.boundNavigator === navigator else { return }
             if !usedBridge {
                 trace?.mark("lineFitStart")
+                // `measureLineFit` reads the same href before it suspends.
+                measuredHref = self.expectedLineFitHref
                 fit = await self.measureLineFit(of: navigator)
             }
             guard !Task.isCancelled, self.lineFitGeneration == generation,
@@ -130,6 +142,15 @@ extension ReadiumReaderCoordinator {
             let isMeasured: Bool
             if case .measured = fit { isMeasured = true } else { isMeasured = false }
             measuredFit = isMeasured
+            #if DEBUG
+            self.lineFitRunsForTests.append(LineFitRunRecord(
+                afterPreferences: afterPreferences, waits: waits, usedBridge: usedBridge, measured: isMeasured))
+            #endif
+            // A pull can run before Readium has applied the new CSS. The bridge
+            // reports it when it lands; refit then (see `watchLateTypography`).
+            if pulledEarly, case let .measured(extra) = fit {
+                self.watchLateTypography(after: extra, href: measuredHref, in: navigator)
+            }
             if isMeasured { trace?.mark("lineFitValid") }
             if usedBridge { trace?.mark("lineFitPush") }
             trace?.mark("lineFitMeasured")
@@ -150,6 +171,30 @@ extension ReadiumReaderCoordinator {
             self.applyLineFit(extra, to: navigator)
             self.measureRenderedPagination(delay: 150_000_000)
             self.refreshLinkRects(after: .milliseconds(150))
+        }
+    }
+
+    /// Task 0149: a settings fit pulled at 0.6 s, with no layout change seen,
+    /// may have read the old typography if Readium applies the CSS later. For
+    /// the rest of the 2 s settings wait, a bridge sample in the same chapter
+    /// whose fit differs from the pulled one starts a refit. Runs apart from
+    /// `lineFitTask`, so a restore does not wait for it.
+    private func watchLateTypography(after extra: CGFloat, href: String?, in navigator: EPUBNavigatorViewController) {
+        lineFitLateWatch?.cancel()
+        lineFitLateWatch = Task { @MainActor [weak self, weak navigator] in
+            guard let self, let navigator else { return }
+            let sample = await self.nextBridgeSample(
+                in: navigator, href: href, generation: self.readerBridge.generation,
+                timeout: LineFitBridgeWait.preferencesRest
+            ) { [weak self, weak navigator] sample in
+                guard let self, let navigator, let fit = self.lineFit(of: sample, in: navigator) else { return false }
+                return abs(fit - extra) > 0.001
+            }
+            guard sample != nil, !Task.isCancelled, self.boundNavigator === navigator else { return }
+            #if DEBUG
+            self.lateTypographyRefitsForTests += 1
+            #endif
+            self.refitLines()
         }
     }
 
@@ -311,6 +356,8 @@ extension ReadiumReaderCoordinator {
     func resetLineFit() {
         lineFitTask?.cancel()
         lineFitTask = nil
+        lineFitLateWatch?.cancel()
+        lineFitLateWatch = nil
         lineFitGate.reset()
         lineFitGeneration += 1
         lineFitExtra = 0

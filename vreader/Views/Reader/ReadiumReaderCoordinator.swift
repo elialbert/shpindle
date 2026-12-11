@@ -87,9 +87,15 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitGate = LineFitRefitGate()
     /// True while a delayed (rotation/prefs) refit is waiting to measure.
     var lineFitDelayPending: Bool { lineFitGate.delayedPending }
+    /// Task 0149: waits for CSS that lands after an early settings pull.
+    var lineFitLateWatch: Task<Void, Never>?
     #if DEBUG
     /// Refits run because the chapter changed under a delayed one.
     var lineFitFollowUpsForTests = 0
+    /// Refits run because the typography changed after an early settings pull.
+    var lateTypographyRefitsForTests = 0
+    /// How each line-fit run that got to a result measured.
+    var lineFitRunsForTests: [LineFitRunRecord] = []
     #endif
     var lastFitPreferences: EPUBPreferences?
     /// Task 0081: the layout typography line fits are remembered under.

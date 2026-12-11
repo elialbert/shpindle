@@ -89,3 +89,14 @@ enum LineFitBridgeWait {
         return nil
     }
 }
+
+#if DEBUG
+/// How a line-fit run measured, for tests.
+struct LineFitRunRecord: Equatable {
+    let afterPreferences: Bool
+    /// The bridge waits it used, in order. Empty when it went straight to a pull.
+    let waits: [Duration]
+    let usedBridge: Bool
+    let measured: Bool
+}
+#endif
