@@ -65,7 +65,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.elialbert.shpindle
         CURRENT_PROJECT_VERSION: 1054
-        MARKETING_VERSION: 3.72.0
+        # Own numbering from 1.0.0 (3.72.0 was upstream VReader's). Keep this on its
+        # own unquoted line: the deploy script reads it, sets the patch to the merges
+        # since this line last changed, and sets the build number to the commit count.
+        MARKETING_VERSION: 1.0.0
       configs:
         # Debug alone declares the vreader-debug:// scheme.
         Debug:
