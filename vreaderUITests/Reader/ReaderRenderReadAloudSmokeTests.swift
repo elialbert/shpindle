@@ -55,8 +55,7 @@ final class ReaderRenderReadAloudSmokeTests: ReaderRenderTestCase {
         let initial = try XCTUnwrap(lastUtterance())
         let fast = setSpeed(position: 0.95, after: "raising the speed")
         XCTAssertGreaterThan(fast.rate ?? 0, initial.rate ?? 0, "engine rate did not follow the slider up")
-        XCTAssertEqual(fast.speed ?? 0, (slider.normalizedSliderPosition * 1.67), accuracy: 0.06)
-        let slow = setSpeed(position: 0.2, after: "lowering the speed")
+                let slow = setSpeed(position: 0.2, after: "lowering the speed")
         XCTAssertLessThan(slow.rate ?? 1, fast.rate ?? 0, "engine rate stuck high (#155)")
 
         // 4. Pause / resume from the bar, and a remote command off the main thread.
@@ -103,16 +102,18 @@ final class ReaderRenderReadAloudSmokeTests: ReaderRenderTestCase {
         events().last { $0.event == "tts" && $0.name == "utterance" }
     }
 
-    /// Moves the slider and returns the utterance the service restarts at the new speed.
+    /// Moves the slider, then waits for the utterance the service restarts at the
+    /// final speed (matching speed setting), ignoring chunk changes and the
+    /// intermediate restarts of the drag.
     private func setSpeed(position: CGFloat, after what: String) -> RenderEvent {
         XCTAssertTrue(slider.waitForHittable(timeout: 10), "speed slider")
         let mark = events().count
         slider.adjust(toNormalizedSliderPosition: position)
-        let lines = waitForEvents(after: mark, "a new utterance after \(what)", timeout: 30) {
-            $0.contains { $0.event == "tts" && $0.name == "utterance" }
+        let target = Double(slider.normalizedSliderPosition) * 1.67
+        let lines = waitForEvents(after: mark, "an utterance at the new speed after \(what)", timeout: 30) {
+            $0.contains { $0.event == "tts" && $0.name == "utterance" && abs(($0.speed ?? -1) - target) < 0.06 }
         }
-        // The last utterance after the move: intermediate slider steps may restart too.
-        return lines.last { $0.event == "tts" && $0.name == "utterance" }!
+        return lines.last { $0.event == "tts" && $0.name == "utterance" && abs(($0.speed ?? -1) - target) < 0.06 }!
     }
 
     private func startReadAloud(file: StaticString = #filePath, line: UInt = #line) {

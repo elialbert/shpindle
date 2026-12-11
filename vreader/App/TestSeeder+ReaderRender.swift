@@ -137,6 +137,8 @@ extension TestSeeder {
                     ctx.fill(CGRect(origin: .zero, size: size))
                 }
                 try CustomCoverStore.saveCover(cover, for: key)
+                // A known starting speed, whatever an earlier run persisted.
+                TTSPreferences().rate = 0.5
             }
             if ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil {
                 try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: renderHref)

@@ -54,6 +54,10 @@ protocol RemoteCommandRegistering: AnyObject {
 @MainActor
 final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
     private var targets: [(MPRemoteCommand, Any)] = []
+    #if DEBUG
+    /// Task 0158: the exact callback handed to MediaPlayer for the toggle command.
+    private(set) var debugToggleCallback: (@Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus)?
+    #endif
 
     func register(_ handlers: TTSRemoteHandlers) {
         unregister()
@@ -62,8 +66,12 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
             cmd.isEnabled = true
             // Hop to the main actor instead of assuming we are already on it;
             // the command is reported handled either way.
-            let token = cmd.addTarget(handler: Self.commandHandler(h))
+            let callback = Self.commandHandler(h)
+            let token = cmd.addTarget(handler: callback)
             targets.append((cmd, token))
+            #if DEBUG
+            if cmd === c.togglePlayPauseCommand { debugToggleCallback = callback }
+            #endif
         }
         add(c.playCommand, handlers.play)
         add(c.pauseCommand, handlers.pause)
@@ -90,6 +98,9 @@ final class SystemRemoteCommandRegistrar: RemoteCommandRegistering {
 
     func unregister() {
         for (cmd, token) in targets { cmd.removeTarget(token) }
+        #if DEBUG
+        debugToggleCallback = nil
+        #endif
         targets.removeAll()
     }
 }
@@ -214,23 +225,33 @@ final class TTSRemoteController {
         guard let artwork else { return }
         nonisolated(unsafe) let art = artwork
         DispatchQueue.global().async {
-            let image = art.image(at: CGSize(width: 64, height: 64))
-            ReaderRenderRecorder.readAloudEngine("artwork", check: image != nil)
+            let found = art.image(at: CGSize(width: 64, height: 64)) != nil
+            Task { @MainActor in ReaderRenderRecorder.readAloudEngine("artwork", check: found) }
         }
     }
 
-    /// Task 0158: runs the toggle remote command the way MediaPlayer does, from a
-    /// background queue through the real dispatch path.
+    /// Task 0158: invokes the callback registered with MediaPlayer for the toggle
+    /// command from a background queue, as MediaPlayer does, then records the
+    /// resulting service state once the main actor has run the command.
     func debugFireRemoteToggle() {
-        let toggle: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus = { [weak self] in
-            let status = self?.handleToggle() ?? .commandFailed
-            ReaderRenderRecorder.readAloudEngine(
-                "remote", source: "toggle",
-                detail: self?.service.map { "\($0.state)" } ?? "gone")
-            return status
+        guard let callback = (registrar as? SystemRemoteCommandRegistrar)?.debugToggleCallback else {
+            ReaderRenderRecorder.readAloudEngine("remote", source: "toggle", detail: "no callback")
+            return
         }
+        // MPRemoteCommandEvent.init() raises, and the callback ignores its event,
+        // so pass an allocated-only instance (nothing reads it).
+        let event = (MPRemoteCommandEvent.perform(NSSelectorFromString("alloc"))?
+            .takeUnretainedValue() as? MPRemoteCommandEvent)
+        nonisolated(unsafe) let placeholder = event
         DispatchQueue.global().async {
-            _ = SystemRemoteCommandRegistrar.dispatch(toggle)
+            guard let placeholder else { return }
+            _ = callback(placeholder)
+            Task { @MainActor [weak self] in
+                // Queued after the command's own main-actor hop.
+                ReaderRenderRecorder.readAloudEngine(
+                    "remote", source: "toggle",
+                    detail: self?.service.map { "\($0.state)" } ?? "gone")
+            }
         }
     }
     #endif
