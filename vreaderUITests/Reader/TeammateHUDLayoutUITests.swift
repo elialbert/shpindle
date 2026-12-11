@@ -18,7 +18,7 @@ final class TeammateHUDLayoutUITests: XCTestCase {
             : env["HUD_DYNAMIC_TYPE"] == "xxxLarge" ? .xxxLarge : .default
         let app = launchApp(
             seed: .empty, dynamicType: type,
-            extraLaunchArguments: ["--shpindex-fixture"] + theme
+            extraLaunchArguments: ["--shpindex-fixture", "-readerShowTimeLeft", "YES"] + theme
                 + (env["HUD_LONG_LABEL"] == "1" ? ["-hudLongLeadingLabel"] : []))
         let library = app.buttons[AccessibilityID.shpindexLibraryButton]
         XCTAssertTrue(library.waitForHittable(timeout: 10))
@@ -40,10 +40,8 @@ final class TeammateHUDLayoutUITests: XCTestCase {
 
         let markers = app.descendants(matching: .any).matching(
             NSPredicate(format: "label BEGINSWITH 'Teammate' AND label CONTAINS 'percent'")).firstMatch
-        // The HUD starts hidden: wait for the book, then tap the centre to show it.
-        _ = app.otherElements["readiumEPUBReader"].waitForExistence(timeout: 20)
-        sleep(6)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        // The HUD starts hidden: wait for the page, then tap until it shows.
+        XCTAssertTrue(showReaderHUD(in: app, at: CGVector(dx: 0.5, dy: 0.7)), "HUD never appeared")
         let found = markers.waitForExistence(timeout: 30)
         if !found {
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -61,7 +59,6 @@ final class TeammateHUDLayoutUITests: XCTestCase {
         XCTAssertTrue(label.waitForExistence(timeout: 10))
         XCTAssertTrue(contents.exists)
 
-        sleep(1)
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = env["HUD_SHOT_NAME"] ?? "hud"
@@ -80,8 +77,10 @@ final class TeammateHUDLayoutUITests: XCTestCase {
             NSPredicate(format: "identifier IN {'readerTimeLeft', 'readerTimeLeftEstimating'}")).firstMatch
         let readout = app.descendants(matching: .any)["readerMetricsReadout"]
         XCTAssertTrue(readout.waitForExistence(timeout: 10), "metrics readout missing")
-        for (id, right) in [("readerTimeLeft*", timeLeft), ("readerMetricsReadout", readout)]
-        where right.exists {
+        XCTAssertTrue(timeLeft.waitForExistence(timeout: 10), "time-left readout missing")
+        let screen = app.windows.firstMatch.frame
+        for (id, right) in [("readerTimeLeft*", timeLeft), ("readerMetricsReadout", readout)] {
+            XCTAssertTrue(screen.contains(right.frame), "\(id) is outside the screen: \(right.frame)")
             XCTAssertLessThanOrEqual(right.frame.maxY, contents.frame.minY, "\(id) overlaps the toolbar")
             XCTAssertGreaterThanOrEqual(right.frame.minX, label.frame.maxX, "\(id) collides with the leading label")
         }
