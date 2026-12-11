@@ -96,6 +96,9 @@ final class ShpindexPrefsSync {
     private let prefsDefaults: UserDefaults
     private let stateDefaults: UserDefaults
     private let durableFile: ShpindexPrefsDurableFile?
+    /// The in-memory state may be ahead of stable storage; cleared only by a successful
+    /// durable write. Starts true: a loaded state may have come from UserDefaults alone.
+    private var notYetDurable = true
     private let deviceType: ShpindexPrefDeviceType
     private let descriptors: [ShpindexPrefDescriptor]
     private let isBookOpen: @MainActor () -> Bool
@@ -333,9 +336,14 @@ final class ShpindexPrefsSync {
     func receiveFeed(_ rows: [ShpindexPulledPref], epoch: String) -> Bool {
         guard isEnabled, accountKey != nil else { return true }
         let applied = rows.reduce(0) { count, row in count + (state.applyPulled(row) ? 1 : 0) }
+        // Rows already in memory (an unchanged or retried page) may never have reached
+        // stable storage: a failed durable write, or a plain save. Write again until one
+        // succeeds, so the cursor never advances over unsaved state.
         var durable = true
         if state.epoch != epoch || applied > 0 {
             state.epoch = epoch
+            durable = saveState(durably: true)
+        } else if notYetDurable {
             durable = saveState(durably: true)
         }
         if applied > 0 { Self.logger.notice("Prefs pull: \(applied, privacy: .public) staged") }
@@ -568,14 +576,18 @@ final class ShpindexPrefsSync {
     private func saveState(durably: Bool = false) -> Bool {
         guard let accountKey else { return true }
         state.saveGeneration = (state.saveGeneration ?? 0) + 1
+        notYetDurable = true
         guard let data = try? JSONEncoder().encode(state) else { return false }
         stateDefaults.set(data, forKey: Self.stateKeyPrefix + accountKey)
         guard durably else { return true }
         guard let durableFile else {
             stateDefaults.synchronize()
+            notYetDurable = false
             return true
         }
-        return durableFile.write(data, account: accountKey)
+        let written = durableFile.write(data, account: accountKey)
+        notYetDurable = !written
+        return written
     }
 
     /// What pruning may remember: catalog keys, in the scopes this device edits or reads.

@@ -173,6 +173,34 @@ struct ShpindexPrefsDurabilityTests {
         #expect(await probe.prefsDurableAtCursorCommit == nil, "the cursor commit never ran")
     }
 
+    @Test func aRetriedUnchangedPageIsStillMadeDurableBeforeTheCursorMayAdvance() async throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("blocker-\(UUID().uuidString)")
+        try Data().write(to: blocker)
+        let file = ShpindexPrefsDurableFile(directory: blocker.appendingPathComponent("sub", isDirectory: true))
+        let server = ShpindexPrefsFakeServer()
+        let phone = Device(server: server, durableFile: file)
+        phone.engine.accountDidSignIn("acct")
+        let before = await server.headRev
+        await server.serverSet(clock, .bool(false))
+        let rows = await server.feedRows(since: before)
+        let epoch = await server.epoch
+
+        #expect(phone.engine.receiveFeed(rows, epoch: epoch) == false, "the first durable write fails")
+        // The disk problem clears; the same page comes again and changes nothing in memory.
+        try FileManager.default.removeItem(at: blocker)
+        #expect(phone.engine.receiveFeed(rows, epoch: epoch) == true)
+        let saved = try #require(file.read(account: "acct"))
+        let state = try JSONDecoder().decode(ShpindexPrefsState.self, from: saved)
+        #expect(state.entries[ShpindexPrefEntryID(scope: "global", key: clock)]?.value == .bool(false))
+    }
+
+    @Test func aVeryLongAccountKeyStillGetsADurableFile() {
+        let file = Self.temporaryFile()
+        let account = String(repeating: "a", count: 400)
+        #expect(file.write(Data("{}".utf8), account: account))
+        #expect(file.read(account: account) == Data("{}".utf8))
+    }
+
     // MARK: 3. An edit lost between the UserDefaults write and the pending entry
 
     @Test func aLocalEditThatNeverGotItsPendingEntryIsRequeuedAfterRelaunch() async throws {

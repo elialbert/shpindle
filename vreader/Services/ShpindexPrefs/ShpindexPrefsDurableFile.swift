@@ -9,6 +9,7 @@
 // - The state carries a save generation; on load the higher of this file and UserDefaults wins.
 // - Optional: with no directory the engine falls back to `UserDefaults.synchronize()`.
 
+import CryptoKit
 import Foundation
 
 struct ShpindexPrefsDurableFile: Sendable {
@@ -20,7 +21,8 @@ struct ShpindexPrefsDurableFile: Sendable {
     }
 
     private func url(for account: String) -> URL {
-        let name = account.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "account"
+        // A fixed-length digest: any account key fits the filename limit.
+        let name = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent("prefs-state-\(name).json")
     }
 
