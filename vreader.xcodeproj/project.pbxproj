@@ -669,6 +669,7 @@
 		B7E707FF29A482FF146EE09E /* ReaderPerformanceRingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D945A1EC7B9399B8F56E29 /* ReaderPerformanceRingTests.swift */; };
 		B8B529FEB01F674FC01A38F5 /* PageNavigator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6D19741098BC82E294F1E1 /* PageNavigator.swift */; };
 		B8FEB54CE43F9108DB15F66E /* SettingsSliderRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C4B680049F19F417D2B5179 /* SettingsSliderRow.swift */; };
+		B916B4B1C441F998A5E298EC /* SettingsChromeThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8211ACFBC9FC97DCC990535F /* SettingsChromeThemeTests.swift */; };
 		B93FB19EA3B1DC2970284189 /* DiagnosticsLogEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E60381876C9828C5504409 /* DiagnosticsLogEntryTests.swift */; };
 		B99C1F443E70925B3BB637BA /* ShpindexPositionOfferPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F023860450BA0FC6380C95AF /* ShpindexPositionOfferPromptTests.swift */; };
 		B9A1742F9FE4FE7C89894642 /* ReaderSheetChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765DA2396E1D41FEDF5652AD /* ReaderSheetChrome.swift */; };
@@ -1415,6 +1416,7 @@
 		815A2F870C4D8EC102254ACC /* PersistenceActor+Bookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PersistenceActor+Bookmarks.swift"; sourceTree = "<group>"; };
 		818F6161D2855C49A12AF5A6 /* TOCBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOCBuilder.swift; sourceTree = "<group>"; };
 		820C166494A63E2245B18252 /* ReadiumEPUBHost+Highlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReadiumEPUBHost+Highlights.swift"; sourceTree = "<group>"; };
+		8211ACFBC9FC97DCC990535F /* SettingsChromeThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsChromeThemeTests.swift; sourceTree = "<group>"; };
 		821752CAC35C732E476C669F /* PersistenceActor+ShpindexPosition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PersistenceActor+ShpindexPosition.swift"; sourceTree = "<group>"; };
 		82199531AD7036AB0F37C56C /* ReaderTopChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTopChrome.swift; sourceTree = "<group>"; };
 		8271FD51C6DF16B39F398C99 /* HighlightCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightCoordinator.swift; sourceTree = "<group>"; };
@@ -2054,6 +2056,7 @@
 				C9EA3D76ECCD1B0E7205FBC4 /* BookRowViewVisualTests.swift */,
 				2DFD5F34A970479121A8E224 /* EdgeBrightnessGestureTests.swift */,
 				963BA5B346A86B1447A26EF5 /* GenerativeCoverViewStyleTests.swift */,
+				8211ACFBC9FC97DCC990535F /* SettingsChromeThemeTests.swift */,
 				3C20894DFE22D83069C6D505 /* SheetReSkinSnapshotTests.swift */,
 				BDA2CABDFE8AC4CE645BAD05 /* Library */,
 				3FEBC4F34FA9A312FFFA1513 /* Reader */,
@@ -3998,6 +4001,7 @@
 				32D7C0D02816850ACA1BD3E9 /* SelectionPopoverActionTests.swift in Sources */,
 				8C4E8905FFFF8DB6C6CC5B13 /* SelectionPopoverPresenterTests.swift in Sources */,
 				4A87A6889CFFC099EE0AFBD6 /* SeriesTagPersistenceTests.swift in Sources */,
+				B916B4B1C441F998A5E298EC /* SettingsChromeThemeTests.swift in Sources */,
 				E6B53B4B1DCFAFB586DC9C2F /* SettingsDisplayStoreTests.swift in Sources */,
 				691280DF99A2E74DE49D6D94 /* SettingsIconRowTests.swift in Sources */,
 				5C73631E3B5708B83FB0FCDE /* SettingsSectionHeaderTests.swift in Sources */,

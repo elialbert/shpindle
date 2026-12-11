@@ -5,7 +5,6 @@ import UIKit
 struct SettingsView: View {
     @Environment(\.shpindexSync) private var shpindexSync
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
     /// Task 0134: hold-and-slide brightness on the page's right edge.
@@ -23,7 +22,13 @@ struct SettingsView: View {
     @State private var logsReset = CopyResetTimer()
     @State private var performanceReset = CopyResetTimer()
 
-    private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
+    /// Task 0144: follows the stored reader theme live. The environment colour
+    /// scheme did not reach an already-presented sheet until it was reopened.
+    private var theme: ReaderThemeV2 { Self.chromeTheme(forReaderTheme: displayStore.theme) }
+
+    static func chromeTheme(forReaderTheme readerTheme: ReaderThemeV2) -> ReaderThemeV2 {
+        .chromeTheme(for: readerTheme.preferredColorScheme)
+    }
 
     var body: some View {
         ReaderSheetChrome(
@@ -49,6 +54,7 @@ struct SettingsView: View {
                 .toolbar(.hidden, for: .navigationBar)
             }
         }
+        .preferredColorScheme(displayStore.theme.preferredColorScheme)
         .accessibilityIdentifier("settingsView")
     }
 
