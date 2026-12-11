@@ -72,7 +72,13 @@ extension PersistenceActor: ShpindexPositionPersisting {
         let context = ModelContext(modelContainer)
         let states = try context.fetch(FetchDescriptor<ShpindexPositionState>())
         var records: [ShpindexPositionPushRecord] = []
-        for state in states {
+        // Never-sent ops go first, then the longest-waiting retries, so 500 ops that
+        // keep failing cannot hold back fresh ones.
+        let ordered = states.sorted { a, b in
+            if a.pendingSent != b.pendingSent { return !a.pendingSent }
+            return (a.pendingClientTime ?? .distantPast) < (b.pendingClientTime ?? .distantPast)
+        }
+        for state in ordered {
             guard let opId = state.pendingOpId, let locator = state.pendingLocatorData else { continue }
             records.append(ShpindexPositionPushRecord(
                 opId: opId, bookId: state.bookId, baseRev: state.pendingBaseRev,
