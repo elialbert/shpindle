@@ -29,6 +29,7 @@
         "ReaderRenderGestureTests",
         "ReaderRenderLowLightTests",
         "ReaderRenderOpenTests",
+        "ReaderRenderReadAloudSmokeTests",
         "ReaderRenderReadAloudTests",
         "ReaderRenderReopenTests",
         "ReaderRenderTeammateQuoteTests"

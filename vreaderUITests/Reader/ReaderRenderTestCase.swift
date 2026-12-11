@@ -63,6 +63,9 @@ struct RenderEvent: Decodable, Equatable {
     let linkColor: String?
     /// A `lowLight` line's filter brightness of the page's first image (1 = none).
     let imageBrightness: Double?
+    /// A `tts` `utterance` line's `AVSpeechUtterance.rate` and the saved speed setting (task 0158).
+    let rate: Double?
+    let speed: Double?
     /// A `lowLight` line's document id: a reload gives the page a new one.
     let doc: String?
 }
