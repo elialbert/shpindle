@@ -26,6 +26,8 @@ struct BookRowView: View {
     let book: LibraryBookItem
     /// Bumped by parent when custom cover changes, to force reload.
     var coverVersion: Int = 0
+    /// A download started by tapping this not-downloaded book is running (task 0128).
+    var isDownloading: Bool = false
 
     var body: some View {
         HStack(spacing: LibraryCardTokens.rowContentSpacing) {
@@ -161,13 +163,15 @@ struct BookRowView: View {
 
     /// Badge text — the format badge, or "Missing" without a local file.
     private var fileStateBadgeText: String {
-        book.fileState.isReadable ? book.formatBadge : "Missing"
+        if isDownloading { return "Downloading…" }
+        return book.fileState.isReadable ? book.formatBadge : book.fileState.unavailableBadgeText
     }
 
     /// SF Symbol for a missing file; nil for `.local` (format badge is
     /// text-only).
     private var fileStateBadgeSymbol: String? {
-        book.fileState.isReadable ? nil : "exclamationmark.triangle"
+        if isDownloading { return "arrow.down.circle" }
+        return book.fileState.isReadable ? nil : book.fileState.unavailableBadgeSymbol
     }
 
     /// Chip fill — the design's warm wash for the format badge, a format

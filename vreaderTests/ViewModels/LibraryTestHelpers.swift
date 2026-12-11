@@ -70,7 +70,8 @@ extension LibraryBookItem {
         addedAt: Date = Date(),
         lastOpenedAt: Date? = nil,
         lastReadAt: Date? = nil,
-        progressFraction: Double? = nil
+        progressFraction: Double? = nil,
+        fileState: BookFileState = .local
     ) -> LibraryBookItem {
         LibraryBookItem(
             fingerprintKey: fingerprintKey,
@@ -83,6 +84,7 @@ extension LibraryBookItem {
             lastOpenedAt: lastOpenedAt,
             isFavorite: false,
             lastReadAt: lastReadAt,
+            fileState: fileState,
             progressFraction: progressFraction
         )
     }

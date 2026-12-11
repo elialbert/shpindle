@@ -55,7 +55,7 @@ final class ShpindexDeviceLibrary {
     static let maxDownloadBytes: Int64 = 1024 * 1024 * 1024
     static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "DeviceLibrary")
 
-    private weak var sync: ShpindexSyncCoordinator?
+    private(set) weak var sync: ShpindexSyncCoordinator?
     let store: PersistenceActor
     let importer: any BookImporting
     let stateRoot: URL?
