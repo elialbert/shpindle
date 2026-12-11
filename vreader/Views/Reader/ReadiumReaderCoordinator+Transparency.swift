@@ -137,6 +137,8 @@ extension ReadiumReaderCoordinator {
             """,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false
         ))
+        // Task 0152: low-light links / images, with the values in force now.
+        userContentController.addUserScript(lowLightUserScript())
         // Limit consecutive hyphenated lines in justified prose.
         userContentController.addUserScript(WKUserScript(
             source: Self.justifiedTypographyStyleJS,

@@ -167,6 +167,23 @@ struct OpenSnapshotStoreTests {
         #expect(k(0.2) == k(0.2001))
     }
 
+    /// Task 0152: a picture taken at another screen brightness (Dark theme) is
+    /// never shown, so the open never flashes an undimmed page.
+    @Test func lowLightInvalidates() {
+        func k(_ factor: Double) -> OpenSnapshotKey {
+            OpenSnapshotKey(
+                book: "b", href: "h", progression: 0.1, theme: "dark", fontFamily: "f",
+                fontSize: 17, lineSpacing: 1.5, cjkSpacing: false,
+                size: CGSize(width: 10, height: 10), scale: 3, sizeClass: 1, lowLightFactor: factor)
+        }
+        let store = makeStore()
+        #expect(store.save(image(), key: k(1)))
+        #expect(store.load(k(LowLight.factor(screenBrightness: 0))) == nil)
+        #expect(store.load(k(1)) != nil)
+        #expect(k(0.5) == k(0.51))
+        #expect(k(.nan) == k(1))
+    }
+
     @MainActor
     @Test func captureIsSkippedWithASelection() {
         let model = OpenSnapshotModel(store: makeStore())

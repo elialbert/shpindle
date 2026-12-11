@@ -66,6 +66,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     var selectionAccentCSS: String = ""
     var selectionTextCSS: String = ""
     var selectionTintColor: UIColor?
+    /// Task 0152: link colours + image opacity (Dark theme low light).
+    var lowLightStyle: EPUBLowLightStyle = .off
     var isChromeVisible: Bool
     /// Task 0023: when true, gates off Readium taps, page-turn pans, text selection,
     /// and link navigation so finger drags exclusively draw/erase translucent ink.
@@ -98,6 +100,8 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
         // the first spread's locationDidChange injects the themed wash.
         context.coordinator.selectionAccentCSS = selectionAccentCSS
         context.coordinator.selectionTextCSS = selectionTextCSS
+        // Task 0152: seeded before the first spine web view sets up its scripts.
+        context.coordinator.lowLightStyle = lowLightStyle
         context.coordinator.isChromeVisible = isChromeVisible
         context.coordinator.setDrawModeActive(isDrawModeActive)
         // Bug #339: `editingActions` defaults to the FULL system set
@@ -208,6 +212,9 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             context.coordinator.isChromeVisible = isChromeVisible
             context.coordinator.setDrawModeActive(isDrawModeActive)
             if selectionColorsChanged { context.coordinator.syncSelectionStyle() }
+            // Task 0152: a brightness change rewrites three CSS properties in
+            // every loaded spread — no reload, no re-layout. No-op when unchanged.
+            context.coordinator.setLowLightStyle(lowLightStyle)
             if let tint = selectionTintColor, navigator.view.tintColor != tint {
                 navigator.view.tintColor = tint
             }

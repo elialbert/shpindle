@@ -131,7 +131,10 @@ struct ReadiumEPUBHost: View {
     /// normal same-engine envelope restore.
     @State var pendingCrossEngineRestore: Locator?
 
-    @State var screenBrightness = Double(UIScreen.main.brightness)
+    /// Task 0152: the app-wide live level (notification, foreground, edge
+    /// gesture). Read in `body`, so a change re-submits the text colour and
+    /// pushes the link / image style without a reload.
+    var screenBrightness: Double { ScreenBrightness.shared.level }
 
     /// WI-7 photo/custom-background compositing: tracks whether a decorative
     /// background image is stored for the current theme. Reloaded on appear and
