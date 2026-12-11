@@ -1,9 +1,9 @@
 ---
 id: 0133
 title: Read aloud — underline the spoken text, start exactly where I am, Stop stays put (includes 0132)
-owner:
+owner: claude-opus (coordinator t1b)
 depends-on:
-branch:
+branch: task/0133-tts-underline-start-stop
 ---
 
 # 0133 — Read-aloud follow-up on the phone at 414eb799 (#133)
