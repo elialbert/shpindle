@@ -1,7 +1,7 @@
 ---
 id: 0155
 title: Read-aloud speed slider must change the speech while it is playing
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
 branch: task/0155-live-read-aloud-speed
 ---
