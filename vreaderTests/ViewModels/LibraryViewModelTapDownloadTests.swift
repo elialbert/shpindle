@@ -135,3 +135,26 @@ struct LibraryViewModelTapDownloadTests {
         #expect(h.opened.isEmpty)
     }
 }
+
+@Suite("ShpindexTransferGate")
+@MainActor
+struct ShpindexTransferGateTests {
+    @Test func secondCallerWaitsForTheFirst() async {
+        let gate = ShpindexTransferGate()
+        var events: [String] = []
+        await gate.acquire("book")
+        let second = Task { @MainActor in
+            await gate.acquire("book")
+            events.append("second")
+            gate.release("book")
+        }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(events.isEmpty)
+        gate.release("book")
+        await second.value
+        #expect(events == ["second"])
+        // Different books never wait on each other.
+        await gate.acquire("other")
+        gate.release("other")
+    }
+}

@@ -36,7 +36,21 @@ extension ShpindexDeviceLibrary {
         )
         await model.select(target)
         await model.waitForDownloads()
-        if model.downloads.contains(where: { $0.id == target.id }) { return .failed }
+        if model.downloads.contains(where: { $0.id == target.id }) {
+            await restoreRemoteOnly(fingerprintKey: key)
+            return .failed
+        }
         return .downloaded
+    }
+
+    /// The importer saves `.local` before the later link and verify steps, so a failure after
+    /// it must put the row back: the book stays `.remoteOnly` and no half-finished file is kept.
+    private func restoreRemoteOnly(fingerprintKey key: String) async {
+        guard !isBookOpen(key),
+              let book = try? await store.fetchAllLibraryBooks().first(where: { $0.fingerprintKey == key }),
+              book.fileState == .local else { return }
+        try? await store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
+        try? FileManager.default.removeItem(at: book.resolvedFileURL)
+        NotificationCenter.default.post(name: .bookDidImport, object: nil)
     }
 }

@@ -331,6 +331,27 @@ struct ShpindexDeviceLibraryTests {
         #expect(try fixture.report(for: a)?["outcome"] as? String == "observed")
     }
 
+    // MARK: - Tap download (task 0128)
+
+    @Test func tapDownloadFailureAfterImportRestoresRemoteOnly() async throws {
+        let fixture = try await LibraryFixture(importsWrongBytes: true)
+        defer { fixture.cleanUp() }
+        let a = Shelf(260)
+        try await fixture.holdLinked(a)
+        fixture.server.shelves = [a]
+        // The book is on the server only: no file here, so the tap has to download it.
+        try await fixture.store.setBookFileState(fingerprintKey: a.key, newState: .remoteOnly)
+        try? FileManager.default.removeItem(at: a.sandboxURL)
+
+        let outcome = await fixture.library.downloadBook(fingerprintKey: a.key)
+
+        #expect(outcome == .failed)
+        // The importer saved `.local` before the later steps failed; the row went back.
+        let book = try #require(try await fixture.store.fetchAllLibraryBooks().first { $0.fingerprintKey == a.key })
+        #expect(book.fileState == .remoteOnly)
+        #expect(!FileManager.default.fileExists(atPath: a.sandboxURL.path))
+    }
+
     // MARK: - Remove download (task 0125)
 
     @Test func removeDownloadKeepsReadingDataAndPostsEvicted() async throws {

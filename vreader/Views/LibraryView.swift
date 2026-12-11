@@ -92,6 +92,18 @@ struct LibraryView: View {
             .onChange(of: isShowingShpindexLibrary) { _, showing in
                 if showing { viewModel.cancelPendingOpen() }
             }
+            .onChange(of: isShowingSettings) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: isShowingImporter) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: bookForInfo?.id) { _, id in
+                if id != nil { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: bookToShare?.id) { _, id in
+                if id != nil { viewModel.cancelPendingOpen() }
+            }
             .onChange(of: viewModel.isEmpty) { _, isEmpty in
                 // When the last book is removed, the Search pill is
                 // dropped from the nav bar — clear any open search so
@@ -292,7 +304,7 @@ struct LibraryView: View {
                 ContinueReadingRail(
                     books: sortedContinueReading(inProgress),
                     coverVersion: coverPickCoordinator.coverVersion,
-                    onOpen: openBook
+                    onOpen: tapBook
                 )
             }
         }

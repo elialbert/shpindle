@@ -272,7 +272,9 @@ final class LibraryViewModel {
         let outcome = await downloadBookHandler(key)
         switch outcome {
         case .downloaded:
-            await refresh(force: true)
+            // Not `refresh(force:)`: it returns at once when a refresh is already running, which
+            // could leave the stale `.remoteOnly` row here. Wait for a fetch that has finished.
+            await loadBooks()
             if pendingOpenKey == key, let fresh = books.first(where: { $0.fingerprintKey == key }), fresh.isReadable {
                 pendingOpenKey = nil
                 open(fresh)
