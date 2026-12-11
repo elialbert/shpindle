@@ -93,12 +93,23 @@ struct ShpindexPositionHardeningTests {
         context.insert(fresh)
         try context.save()
 
-        let claimed = try await PersistenceActor(modelContainer: container).claimPositionOpsForPush()
-        #expect(claimed.count == 500)
-        #expect(claimed.contains { $0.bookId == "zz-fresh" })
-        // The longest-waiting retries follow it.
-        #expect(claimed.contains { $0.bookId == "old-0" })
-        #expect(!claimed.contains { $0.bookId == "old-599" })
+        let persistence = PersistenceActor(modelContainer: container)
+        let first = try await persistence.claimPositionOpsForPush()
+        #expect(first.count == 500)
+        #expect(first.contains { $0.bookId == "zz-fresh" })
+        // Every push fails, so every op stays sent. Retries rotate: within a few
+        // claims every op, the fresh one included, is tried again, and the fresh op
+        // is never stuck behind the 600 older ones.
+        var seen = Set(first.map(\.bookId))
+        var freshRetried = false
+        for _ in 0..<3 {
+            let claim = try await persistence.claimPositionOpsForPush()
+            #expect(claim.count == 500)
+            freshRetried = freshRetried || claim.contains { $0.bookId == "zz-fresh" }
+            seen.formUnion(claim.map(\.bookId))
+        }
+        #expect(freshRetried)
+        #expect(seen.count == 601)
     }
 
     @Test("Sign-out clears restore ids, memory and persisted")
