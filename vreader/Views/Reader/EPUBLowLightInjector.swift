@@ -10,7 +10,10 @@
 // - Links out-rank ReadiumCSS's night-mode link rules by specificity. Inline
 //   `color: … !important` on a link or inside one (which no stylesheet can beat)
 //   is rewritten to the link variable once per document, and put back when the
-//   rule turns off (review r1 #4).
+//   rule turns off (review r1 #4). The match ignores case (`!IMPORTANT`), and a
+//   scan that reaches a document still parsing does not count as its one scan:
+//   it runs again until the document has loaded. A saved original colour is
+//   never overwritten (review r2).
 // - Images: `filter: brightness()`, not `opacity`, so a publisher's own
 //   opacity is kept and multiplied (review r1 #3). Readium's gaiji / title-page
 //   invert keeps its invert. At full brightness the property is removed, so no
@@ -70,8 +73,9 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
             + "img:\(style.imageBrightnessCSS.map { "'\($0)'" } ?? "null")}"
         return """
         (function(v){\
-        function inline(d,on){if(d.__vrLLInline===on)return;d.__vrLLInline=on;\
-        var els=d.querySelectorAll('a[style*="important"],a [style*="important"]');\
+        function inline(d,on){if(d.__vrLLInline===on)return;\
+        if(d.readyState!=='loading'){d.__vrLLInline=on;}\
+        var els=d.querySelectorAll('a[style*="important" i],a [style*="important" i]');\
         for(var i=0;i<els.length;i++){var e=els[i];\
         if(on){if(e.style.getPropertyPriority('color')==='important'&&!e.hasAttribute('data-vr-ll-color')){\
         e.setAttribute('data-vr-ll-color',e.style.getPropertyValue('color'));\

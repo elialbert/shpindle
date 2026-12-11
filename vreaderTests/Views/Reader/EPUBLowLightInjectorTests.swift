@@ -147,6 +147,47 @@ struct EPUBLowLightInjectorTests {
         #expect(try await eventually(webView, anchor, equals: "rgb(255,255,255)") == "rgb(255,255,255)")
         #expect(try await string(webView, span) == "rgb(255,255,255)")
     }
+
+    // MARK: - r2
+
+    /// Review r2 #1: `!IMPORTANT` (any case) is still important.
+    @Test func upperCaseImportantLinkColoursFollowTheLinkColour() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, container) = makeWebView(injector)
+        await load(page(##"<a id="a" href="#x" style="color:white !IMPORTANT">Link</a>"##), into: webView)
+        let anchor = "getComputedStyle(document.getElementById('a')).color.replace(/ /g,'')"
+        let expected = compact(minimum.linkCSS)
+        #expect(try await eventually(webView, anchor, equals: expected) == expected)
+
+        injector.update(.off, in: container)
+        #expect(try await eventually(webView, anchor, equals: "rgb(255,255,255)") == "rgb(255,255,255)")
+    }
+
+    /// Review r2 #2: a scan that reaches a document while it is still parsing
+    /// (a parent's script or a live update into a loading iframe) must not stop
+    /// links parsed later from being dimmed, nor overwrite a saved colour.
+    @Test func linksParsedAfterAnEarlyScanAreStillDimmed() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, container) = makeWebView(injector)
+        let early = EPUBLowLightInjector.applyJS(minimum)
+        await load(page("""
+            <a id="a1" href="#x" style="color:white !important">first</a>
+            <script>\(early)</script>
+            <a id="a2" href="#y" style="color:white !important">second</a>
+            """), into: webView)
+        let expected = compact(minimum.linkCSS)
+        for id in ["a1", "a2"] {
+            let probe = "getComputedStyle(document.getElementById('\(id)')).color.replace(/ /g,'')"
+            #expect(try await eventually(webView, probe, equals: expected) == expected, "\(id)")
+        }
+        #expect(try await string(webView, "document.getElementById('a1').getAttribute('data-vr-ll-color')") == "white")
+
+        injector.update(.off, in: container)
+        for id in ["a1", "a2"] {
+            let probe = "getComputedStyle(document.getElementById('\(id)')).color.replace(/ /g,'')"
+            #expect(try await eventually(webView, probe, equals: "rgb(255,255,255)") == "rgb(255,255,255)", "\(id)")
+        }
+    }
 }
 
 private final class LowLightLoadWaiter: NSObject, WKNavigationDelegate {
