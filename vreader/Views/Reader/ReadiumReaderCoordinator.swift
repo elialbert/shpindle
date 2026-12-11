@@ -91,7 +91,13 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitLateWatch: Task<Void, Never>?
     /// The chapter that watch is for.
     var lineFitLateWatchHref: String?
+    /// When that watch's window ends.
+    var lineFitLateWatchDeadline: ContinuousClock.Instant?
     #if DEBUG
+    /// Test seam: the late watch's window, in place of the settings wait.
+    var lateWatchWindowForTests: Duration?
+    /// Test seam: a line-fit run waits here after its bridge wait, before it measures.
+    var lineFitHoldForTests: (@MainActor () async -> Void)?
     /// Refits run because the chapter changed under a delayed one.
     var lineFitFollowUpsForTests = 0
     /// Refits run because the typography changed after an early settings pull.
