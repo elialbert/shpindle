@@ -1,9 +1,9 @@
 ---
 id: 0136
 title: run-tests watchdog test hardening
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0136-watchdog-test-hardening
 ---
 
 # 0136 — run-tests watchdog test hardening (from #123 / 0112)
