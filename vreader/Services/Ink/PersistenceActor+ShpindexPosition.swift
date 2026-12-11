@@ -328,9 +328,22 @@ extension PersistenceActor: ShpindexPositionPersisting {
         }
         let serverTime = state.serverClientTime ?? state.serverUpdatedAt ?? .distantPast
         if let local = book.readingPosition, local.updatedAt >= serverTime { return false }
-        return try writeLocalPosition(
+        let written = try writeLocalPosition(
             book: book, locatorData: data, updatedAt: serverTime,
             deviceId: "shpindex:" + (state.serverDeviceName ?? "server"), in: context
         )
+        // Task 0127: the next open lands here, not where this device left off.
+        // Release names only the opaque book id and revision; where in the
+        // book, and from which device, stay private outside DEBUG.
+        if written, let place = ShpindexPositionLocator.summary(of: data) {
+            #if DEBUG
+            positionLogger.notice(
+                "Position adopted for \(state.bookId, privacy: .public) rev \(state.serverRev, privacy: .public) from \(state.serverDeviceName ?? "server", privacy: .public): \(place.href, privacy: .public) p=\(place.progression ?? -1, privacy: .public) total=\(place.totalProgression ?? -1, privacy: .public)")
+            #else
+            positionLogger.notice(
+                "Position adopted for \(state.bookId, privacy: .public) rev \(state.serverRev, privacy: .public) from \(state.serverDeviceName ?? "server", privacy: .private): \(place.href, privacy: .private) p=\(place.progression ?? -1, privacy: .private)")
+            #endif
+        }
+        return written
     }
 }

@@ -76,6 +76,8 @@ final class ReadiumReaderCoordinator: NSObject {
     #if DEBUG
     var openingPerformance: ReaderPerformance?
     let performanceDocuments = NSMapTable<WKWebView, NSURL>.weakToStrongObjects()
+    /// Task 0127: saved, restored and shown positions of a reopen, for the log.
+    var reopenDiagnostics = ReaderReopenDiagnostics()
     #endif
     /// Bumped whenever a pending measurement must be discarded (new refit,
     /// inset applied, detach).
@@ -196,6 +198,9 @@ final class ReadiumReaderCoordinator: NSObject {
     func deliver(_ locator: ReadiumShared.Locator) {
         lastDeliveredLocation = locator
         onLocationChange?(locator)
+        #if DEBUG
+        reopenDiagnosticsDelivered()
+        #endif
     }
 
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
@@ -210,6 +215,7 @@ final class ReadiumReaderCoordinator: NSObject {
         #if DEBUG
         openingPerformance = ReaderOpenTrace.performance
         ReaderRenderRecorder.start(self)
+        reopenDiagnosticsBegin(restoring: restoring)
         #endif
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
@@ -284,6 +290,7 @@ final class ReadiumReaderCoordinator: NSObject {
         webFrameProbeID = nil
         #if DEBUG
         ReaderRenderRecorder.stop(self)
+        reopenDiagnosticsClose()
         #endif
         restoreTask?.cancel()
         restoreTask = nil

@@ -68,6 +68,9 @@ extension ReadiumReaderCoordinator {
         revealFallbackAwaitsStall = false
         boundNavigator?.view.layer.mask = nil
         ReaderOpenTrace.mark("reveal")
+        #if DEBUG
+        reopenDiagnosticsRevealed()
+        #endif
         snapshotModel?.dismiss()
         ReaderOpenTrace.end()
         if let trace = layoutPerformance {

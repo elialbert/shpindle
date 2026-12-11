@@ -28,7 +28,8 @@
         "ReaderRenderFrameTests",
         "ReaderRenderGestureTests",
         "ReaderRenderOpenTests",
-        "ReaderRenderReadAloudTests"
+        "ReaderRenderReadAloudTests",
+        "ReaderRenderReopenTests"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",
