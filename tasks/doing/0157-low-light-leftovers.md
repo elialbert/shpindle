@@ -1,7 +1,7 @@
 ---
 id: 0157
 title: Dim highlights, ink and selection popovers in low light
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: 0152
 branch: task/0157-low-light-leftovers
 ---
