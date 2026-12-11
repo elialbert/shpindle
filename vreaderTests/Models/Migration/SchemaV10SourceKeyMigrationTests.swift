@@ -6,8 +6,7 @@
 // books grandfather — their source bytes were discarded).
 //
 // @coordinates-with: SchemaV10.swift, SchemaV1.swift (VReaderMigrationPlan),
-//   Book.swift, PersistenceActor.swift (BookRecord),
-//   (Kindle source-bytes identity key; plan removed in #112; see git history)
+//   Book.swift, PersistenceActor.swift (BookRecord)
 
 import Testing
 import Foundation

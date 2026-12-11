@@ -73,13 +73,12 @@ final class GlobalAccessibilityAuditTests: XCTestCase {
 
         // `.hitRegion` is ignored only for these static chrome ids (task 0071
         // precedent, same list as ReaderNavigationTests):
-        //  - readerTitleLabel, readerProgressLabel: static text that cannot be
-        //    acted on, so a 44 pt hit area is a false positive.
-        //  - readerMetricsReadout: compact readout under the scrubber; growing
-        //    it to 44 pt would cover the scrubber.
+        //  - readerTitleLabel: static text that cannot be acted on, so a 44 pt hit
+        //    area is a false positive. readerProgressLabel and readerMetricsReadout
+        //    are audited (task 0113).
         auditCurrentScreen(
             app: app,
-            ignoringHitRegionFor: ["readerTitleLabel", "readerProgressLabel", "readerMetricsReadout"]
+            ignoringHitRegionFor: ["readerTitleLabel"]
         )
     }
 

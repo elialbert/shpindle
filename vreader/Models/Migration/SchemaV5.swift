@@ -2,8 +2,7 @@
 // (remote backup restore, since removed). Optional String field defaults to nil for legacy
 // rows; lightweight migration applies automatically because the field is additive.
 //
-// @coordinates-with: SchemaV4.swift, Book.swift,
-//   (originalExtension supported the removed backup restore; plan removed in #112; see git history)
+// @coordinates-with: SchemaV4.swift, Book.swift
 
 import Foundation
 import SwiftData

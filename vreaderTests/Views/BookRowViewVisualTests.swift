@@ -122,6 +122,14 @@ struct BookRowViewVisualTests {
         #expect(view.accessibilityHintForTesting == "Double tap to open")
     }
 
+    @Test("Row label says the file is missing when it isn't on this device")
+    func rowLabelMentionsMissingFile() {
+        let local = BookRowView(book: makeBook()).accessibilityLabelForTesting
+        #expect(!local.contains("file missing"))
+        let missing = BookRowView(book: makeBook(fileState: .remoteOnly)).accessibilityLabelForTesting
+        #expect(missing.hasSuffix(", file missing"))
+    }
+
     @Test("Row builds for a book with no author")
     func rowBuildsWithoutAuthor() {
         let view = BookRowView(book: makeBook(author: nil))

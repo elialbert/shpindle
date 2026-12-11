@@ -142,6 +142,14 @@ struct BookCardViewVisualTests {
         #expect(view.accessibilityHintForTesting == "Double tap to open")
     }
 
+    @Test("Card label says the file is missing when it isn't on this device")
+    func cardLabelMentionsMissingFile() {
+        let local = BookCardView(book: makeBook()).accessibilityLabelForTesting
+        #expect(!local.contains("file missing"))
+        let missing = BookCardView(book: makeBook(fileState: .remoteOnly)).accessibilityLabelForTesting
+        #expect(missing.hasSuffix(", file missing"))
+    }
+
     @Test("Card builds for a book with no author")
     func cardBuildsWithoutAuthor() {
         let view = BookCardView(book: makeBook(author: nil))

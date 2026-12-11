@@ -30,7 +30,7 @@ verifier: <name or "claude">
 device_or_simulator: <e.g. "iPhone 17 Pro Simulator">
 os_version: <e.g. "iOS 26.3">
 build_configuration: Debug | Release
-backend: <e.g. "rclone WebDAV ~/vreader-webdav-data" or "n/a">
+backend: <e.g. "Shpindex fixture server" or "n/a">
 result: pass | partial | fail
 ---
 ```
@@ -71,9 +71,8 @@ sections to exist in the markdown:
 ## What counts as evidence?
 
 - Real device / real simulator runs (preferred).
-- Live integration tests against the actual backend (rclone WebDAV
-  is the current local default — see
-  `dev-docs/integration-tests/feature-47-webdav-rclone.md`).
+- Live runs against the actual backend (Shpindex, or the in-app
+  `ShpindexFixtureServer` for UI tests).
 - Unit + protocol tests alone are NOT verification — they cover the
   audit gate (Gate 4), not the integration gate (Gate 5). A purely
   unit-test-backed evidence file with `result: pass` will be flagged
@@ -81,10 +80,7 @@ sections to exist in the markdown:
 
 ## Examples
 
-- `feature-46-20260503.md` — first evidence file in this directory.
-  curl-driven verification against rclone because xcodebuild env-var
-  propagation was unreliable. `result: pass` covering all 6
-  acceptance criteria.
+Any file in this directory; `feature-165-20260806.md` is a recent one.
 
 ## When the hook blocks
 

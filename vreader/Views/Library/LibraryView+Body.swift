@@ -52,7 +52,8 @@ extension LibraryView {
                 .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
                     title: book.title,
                     author: book.author,
-                    format: book.format
+                    format: book.format,
+                    isFileMissing: !book.fileState.isReadable
                 ))
                 .accessibilityHint("Double tap to open")
             }
@@ -135,7 +136,8 @@ extension LibraryView {
         .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format
+            format: book.format,
+            isFileMissing: !book.fileState.isReadable
         ))
         .accessibilityHint("Double tap to open")
     }
