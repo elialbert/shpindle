@@ -46,3 +46,35 @@ final class ReaderRenderLowLightTests: ReaderRenderTestCase {
         XCTAssertEqual(try currentPage(), before, "the page did not move")
     }
 }
+
+/// Task 0157: the same live restyle reaches the highlight washes on the page.
+@MainActor
+final class ReaderRenderLowLightHighlightTests: ReaderRenderTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        launchEnvironment["EDGE_BRIGHTNESS_FAKE"] = "1.0"
+        launch(position: "highlight")
+        openBook()
+    }
+
+    private func edge(_ dy: Double) -> XCUICoordinate { point(screen.width * 0.97, screen.height * dy) }
+
+    func testBrightnessChangeDimsHighlightWithoutReloadOrMove() throws {
+        // The first probe may land before the washes are drawn; it fixes the document id.
+        let bright = waitForEvents(after: 0, "the page's first low-light probe") {
+            $0.contains { $0.event == "lowLight" }
+        }.first { $0.event == "lowLight" }
+        let before = try currentPage()
+        let mark = events().count
+
+        edge(0.3).press(forDuration: 1.0, thenDragTo: edge(0.9))
+
+        let dim = waitForEvents(after: mark, "the highlight wash to dim") {
+            $0.contains { $0.event == "lowLight" && ($0.highlightBrightness ?? 1) >= 0 && ($0.highlightBrightness ?? 1) < 0.6 }
+        }
+        let after = try XCTUnwrap(dim.last { $0.event == "lowLight" })
+        XCTAssertEqual(after.doc, bright?.doc, "the document was not reloaded")
+        XCTAssertFalse(dim.contains { $0.event == "open" }, "the reader did not reopen")
+        XCTAssertEqual(try currentPage(), before, "the page did not move")
+    }
+}

@@ -63,6 +63,8 @@ struct RenderEvent: Decodable, Equatable {
     let linkColor: String?
     /// A `lowLight` line's filter brightness of the page's first image (1 = none).
     let imageBrightness: Double?
+    /// A `lowLight` line's filter brightness of the page's first highlight wash (1 = none, -1 = no highlight).
+    let highlightBrightness: Double?
     /// A `lowLight` line's document id: a reload gives the page a new one.
     let doc: String?
 }

@@ -43,8 +43,10 @@ extension ReadiumReaderCoordinator {
     (function(){if(!window.__vrDocId){window.__vrDocId=String(Math.random()).slice(2);}\
     var a=document.querySelector('a[href]');var i=document.querySelector('img');\
     var m=i?/brightness\\(([0-9.]+)\\)/.exec(getComputedStyle(i).filter):null;\
+    var g=document.querySelector('[data-group] :not(:has(*))');\
+    var gm=g?/brightness\\(([0-9.]+)\\)/.exec(getComputedStyle(g).filter):null;\
     return JSON.stringify({link:a?getComputedStyle(a).color:'',\
-    image:i?(m?parseFloat(m[1]):1):-1,doc:window.__vrDocId});})()
+    image:i?(m?parseFloat(m[1]):1):-1,highlight:g?(gm?parseFloat(gm[1]):1):-1,doc:window.__vrDocId});})()
     """
 
     func recordLowLightForTests() {
@@ -56,6 +58,7 @@ extension ReadiumReaderCoordinator {
             ReaderRenderRecorder.lowLight(
                 link: probe["link"] as? String ?? "",
                 image: (probe["image"] as? NSNumber)?.doubleValue ?? -1,
+                highlight: (probe["highlight"] as? NSNumber)?.doubleValue ?? -1,
                 doc: probe["doc"] as? String ?? "")
         }
     }

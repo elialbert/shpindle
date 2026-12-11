@@ -27,6 +27,7 @@
       "selectedTests" : [
         "ReaderRenderFrameTests",
         "ReaderRenderGestureTests",
+        "ReaderRenderLowLightHighlightTests",
         "ReaderRenderLowLightTests",
         "ReaderRenderOpenTests",
         "ReaderRenderReadAloudTests",
