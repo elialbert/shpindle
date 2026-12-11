@@ -1,9 +1,9 @@
 ---
 id: 0151
 title: Tweaks from Eli QA: faster edge-brightness gesture, read-aloud speed up to 3x
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on:
-branch:
+branch: task/0151-qa-tweaks-brightness-tts
 ---
 
 ## Goal
