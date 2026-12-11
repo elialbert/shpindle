@@ -131,7 +131,8 @@ struct KeepAwakeTests {
         #expect(await gate.requested.last.map { $0 > 600 && $0 < 602 } == true)
         clock.t += 601
         await gate.fire()
-        await Task.yield(); await Task.yield()
+        // How many hops the expiry takes is up to the scheduler: wait for it, bounded.
+        for _ in 0..<200 where disabled { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(!disabled)
     }
 
@@ -168,7 +169,7 @@ struct KeepAwakeTests {
         c?.readerAppeared()
         #expect(own.ownerCount == 1)
         c = nil
-        await Task.yield(); await Task.yield()
+        for _ in 0..<200 where own.ownerCount > 0 { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(own.ownerCount == 0)
         #expect(applied.calls == [true, false])
     }
