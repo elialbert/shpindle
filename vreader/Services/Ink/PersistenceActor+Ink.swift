@@ -604,6 +604,7 @@ extension PersistenceActor: InkPersisting {
         forceBaselineRev: Bool,
         rebaseRev: Bool = false,
         tenantId: String? = nil,
+        lookup: InkPullLookup? = nil,
         in context: ModelContext
     ) {
         let normalizedTenantId = tenantId.flatMap { $0.isEmpty ? nil : $0 } ?? serverRecord.syncedTenantId
@@ -628,7 +629,8 @@ extension PersistenceActor: InkPersisting {
             in: context,
             existingKey: existing.bookFingerprintKey,
             bookId: serverRecord.bookId,
-            fileSha256: serverRecord.fileSha256 ?? existing.fileSha256
+            fileSha256: serverRecord.fileSha256 ?? existing.fileSha256,
+            lookup: lookup
         )
         if !resolvedFP.isEmpty {
             existing.bookFingerprintKey = resolvedFP
