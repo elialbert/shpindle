@@ -1,7 +1,7 @@
 ---
 id: 0149
 title: Line-fit refit races after chapter turn, settings change and rotation
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0149)
 depends-on:
 branch: task/0149-line-fit-refit-races
 ---
