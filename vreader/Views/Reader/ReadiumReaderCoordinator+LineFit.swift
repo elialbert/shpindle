@@ -66,10 +66,14 @@ extension ReadiumReaderCoordinator {
         // chapter changed meanwhile (task 0149).
         guard let run = lineFitGate.admit(delayed: delay > 0) else { return }
         lineFitTask?.cancel()
-        // An immediate refit in the watched chapter can only read the bridge's
-        // latest sample, which may still be the old typography: the watch
-        // stays until the new CSS shows. Anything else measures afresh.
-        if delay > 0 || expectedLineFitHref != lineFitLateWatchHref { cancelLateTypographyWatch() }
+        // A refit in the watched chapter that is not itself a settings change
+        // or a rotation (an immediate one, or a generic delayed one) can only
+        // read the bridge's latest sample, which may still be the old
+        // typography: the watch stays until the new CSS shows or its window
+        // ends. A new settings change, a rotation or another chapter measures afresh.
+        if afterPreferences || afterRotation || expectedLineFitHref != lineFitLateWatchHref {
+            cancelLateTypographyWatch()
+        }
         lineFitGeneration += 1
         let generation = lineFitGeneration
         let expectedHref = expectedLineFitHref
@@ -195,6 +199,11 @@ extension ReadiumReaderCoordinator {
                 return abs(fit - extra) > 0.001
             }
             guard sample != nil, !Task.isCancelled, self.boundNavigator === navigator else { return }
+            // A generic delayed refit may be running: an immediate one would be
+            // held and, in the same chapter, dropped. Let it finish first.
+            if self.lineFitGate.delayedPending { await self.lineFitTask?.value }
+            guard !Task.isCancelled, self.boundNavigator === navigator,
+                  self.expectedLineFitHref == href else { return }
             self.lineFitLateWatch = nil
             self.lineFitLateWatchHref = nil
             #if DEBUG

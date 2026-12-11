@@ -493,6 +493,14 @@ final class ReadiumEPUBReopenPageTests: XCTestCase {
         await reader.lineFitSettled()
         XCTAssertEqual(reader.lineFitExtra, before, accuracy: 0.001)
 
+        // An orientation notification without a width change: a generic
+        // delayed refit in the same chapter accepts the old sample and must
+        // leave the watch alive.
+        reader.startGenericDelayedRefit()
+        try await reader.waitUntil("the generic refit to end") { !reader.isLineFitDelayed }
+        await reader.lineFitSettled()
+        XCTAssertEqual(reader.lineFitExtra, before, accuracy: 0.001)
+
         try await reader.applyLateTypography()
         try await reader.waitUntil("the late typography to be refitted") { reader.lateTypographyRefits == 1 }
         await reader.lineFitSettled()
@@ -906,6 +914,11 @@ private final class Reader {
     /// A settings refit as `preferencesChanged` starts it, without a change.
     func startSettingsRefit() {
         coordinator.refitLines(delay: 600_000_000, afterPreferences: true)
+    }
+
+    /// A delayed refit that is neither a rotation nor a settings change.
+    func startGenericDelayedRefit() {
+        coordinator.refitLines(delay: 600_000_000)
     }
 
     var isLineFitDelayed: Bool { coordinator.lineFitDelayPending }
