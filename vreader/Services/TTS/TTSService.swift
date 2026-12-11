@@ -127,7 +127,9 @@ final class TTSService: NSObject {
     }
 
     var rate: Float {
-        get { _rate }
+        // The saved value wins so a change made on another screen (Settings vs the
+        // reader bar, each with its own service) is picked up; `_rate` keeps SwiftUI observing.
+        get { _ = _rate; return preferences.rate.map(Self.clampRate) ?? _rate }
         set {
             _rate = Self.clampRate(newValue)
             preferences.rate = _rate

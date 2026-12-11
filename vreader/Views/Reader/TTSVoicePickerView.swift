@@ -24,6 +24,18 @@ struct TTSVoicePickerView: View {
         let effective = ttsService.effectiveVoice(forLanguage: language)
 
         List {
+            Section("Speed") {
+                HStack {
+                    Text(TTSControlBar.speedLabel(for: ttsService.rate))
+                        .monospacedDigit()
+                        .frame(minWidth: 48, alignment: .leading)
+                        .accessibilityIdentifier("ttsSettingsSpeedLabel")
+                    Slider(value: $ttsService.rate, in: 0.0...TTSService.maxRate, step: 0.05)
+                        .accessibilityLabel("Speech speed")
+                        .accessibilityIdentifier("ttsSettingsSpeedSlider")
+                }
+            }
+
             Section {
                 Button {
                     ttsService.selectVoice(nil, forLanguage: language)

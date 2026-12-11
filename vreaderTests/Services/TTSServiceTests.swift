@@ -541,3 +541,30 @@ struct TTSRateMappingTests {
         #expect(s.rate == 1.67)
     }
 }
+
+@Suite("TTS speed shared between Settings and reader (0151)")
+struct TTSSharedSpeedTests {
+    @MainActor private func make(_ prefs: TTSPreferences) -> (TTSService, MockSpeechSynthesizer) {
+        let mock = MockSpeechSynthesizer()
+        return (TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock }), mock)
+    }
+
+    @MainActor @Test func settingsChangeShowsInReaderAndAppliesOnNextStart() {
+        let prefs = TTSPreferences.ephemeral()
+        let (reader, mock) = make(prefs)
+        let (settings, _) = make(prefs)
+        settings.rate = TTSService.maxRate
+        #expect(reader.rate == TTSService.maxRate)
+        reader.startSpeaking(text: "Hello there")
+        #expect(mock.lastUtteranceRate == 1.0)
+    }
+
+    @MainActor @Test func readerChangeShowsInSettings() {
+        let prefs = TTSPreferences.ephemeral()
+        let (reader, _) = make(prefs)
+        let (settings, _) = make(prefs)
+        reader.rate = 0.25
+        #expect(settings.rate == 0.25)
+        #expect(TTSControlBar.speedLabel(for: settings.rate) == TTSControlBar.speedLabel(for: reader.rate))
+    }
+}
