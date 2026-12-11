@@ -1,7 +1,7 @@
 ---
 id: 0130
 title: Manual-intent sync gate misses a pass scheduled before activePass is set
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0130)
 depends-on:
 branch: task/0130-sync-gate-race
 ---
