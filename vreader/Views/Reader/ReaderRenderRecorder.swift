@@ -37,7 +37,17 @@ final class ReaderRenderRecorder: NSObject {
     private var stableFrames = 0
     private var reportedSettled = false
     private var probing = false
+    /// Task 0127: the top-of-page text probe runs only for tests that read it,
+    /// so it never adds script traffic under the others.
+    private let probesText =
+        ProcessInfo.processInfo.environment["VREADER_RENDER_TEXT"] != nil
     private var probingText = false
+    /// Bumped whenever the page line changes. A text sample belongs to the
+    /// generation it was asked for; a reply that comes back under another one
+    /// may describe the page before a turn and is dropped (review round 2).
+    private var pageGeneration = 0
+    /// The generation of the newest completed text sample.
+    private var textGeneration = -1
     private var lastText = ""
     private var frames = 0
     /// Off for timing runs: a script per frame slows the open being timed.
@@ -134,6 +144,7 @@ final class ReaderRenderRecorder: NSObject {
         let signature = Self.encode(line)
         if signature != lastPage {
             lastPage = signature
+            pageGeneration += 1
             write(line)
             noteChange()
         }
@@ -141,10 +152,15 @@ final class ReaderRenderRecorder: NSObject {
         // Task 0127: re-read every few frames, so a reflow that keeps the page
         // index (fonts arriving, a late inset) still shows as a change.
         frames += 1
-        if let webView, probesDecorations, frames % 6 == 0 { probeText(webView, covered: covered) }
+        if let webView, probesText, frames % 6 == 0,
+           let href = line["href"] as? String, let page = line["page"] as? Int {
+            probeText(webView, covered: covered, href: href, page: page)
+        }
 
         stableFrames += 1
-        if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil,
+        // With text probing on, settled also means the page's text was read.
+        let textIsCurrent = !probesText || textGeneration == pageGeneration
+        if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil, textIsCurrent,
            stableFrames >= 30, CACurrentMediaTime() - changedAt >= 1.5 {
             reportedSettled = true
             write(["event": "settled"])
@@ -227,17 +243,19 @@ final class ReaderRenderRecorder: NSObject {
     }
 
     /// Task 0127: the text at the top of the page, written when it changes.
-    private func probeText(_ webView: WKWebView, covered: Bool) {
+    /// Labelled with the page it was asked for, and kept only if that page is
+    /// still the one on screen when the reply comes back.
+    private func probeText(_ webView: WKWebView, covered: Bool, href: String, page: Int) {
         guard !probingText else { return }
         probingText = true
-        webView.evaluateJavaScript(ReaderFirstVisibleText.script) { [weak self, weak webView] value, _ in
+        let generation = pageGeneration
+        webView.evaluateJavaScript(ReaderFirstVisibleText.script) { [weak self] value, _ in
             guard let self, self.link != nil else { return }
             self.probingText = false
-            guard let text = value as? String, let webView, webView.bounds.width > 0 else { return }
-            let page = Int((abs(webView.scrollView.contentOffset.x) / webView.bounds.width).rounded())
+            guard generation == self.pageGeneration, let text = value as? String else { return }
+            self.textGeneration = generation
             let line: [String: Any] = [
-                "event": "text", "covered": covered, "href": webView.url?.lastPathComponent ?? "",
-                "page": page, "text": text,
+                "event": "text", "covered": covered, "href": href, "page": page, "text": text,
             ]
             let signature = Self.encode(line)
             guard signature != self.lastText else { return }
