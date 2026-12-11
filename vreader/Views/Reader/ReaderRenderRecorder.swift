@@ -37,6 +37,9 @@ final class ReaderRenderRecorder: NSObject {
     private var stableFrames = 0
     private var reportedSettled = false
     private var probing = false
+    private var probingText = false
+    private var lastText = ""
+    private var frames = 0
     /// Off for timing runs: a script per frame slows the open being timed.
     private let probesDecorations =
         ProcessInfo.processInfo.environment["VREADER_RENDER_TIMING"] == nil
@@ -135,6 +138,10 @@ final class ReaderRenderRecorder: NSObject {
             noteChange()
         }
         if let webView, probesDecorations { probeDecorations(webView, covered: covered) }
+        // Task 0127: re-read every few frames, so a reflow that keeps the page
+        // index (fonts arriving, a late inset) still shows as a change.
+        frames += 1
+        if let webView, probesDecorations, frames % 6 == 0 { probeText(webView, covered: covered) }
 
         stableFrames += 1
         if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil,
@@ -214,6 +221,27 @@ final class ReaderRenderRecorder: NSObject {
             let signature = Self.encode(line)
             guard signature != self.lastDecorations else { return }
             self.lastDecorations = signature
+            self.write(line)
+            self.noteChange()
+        }
+    }
+
+    /// Task 0127: the text at the top of the page, written when it changes.
+    private func probeText(_ webView: WKWebView, covered: Bool) {
+        guard !probingText else { return }
+        probingText = true
+        webView.evaluateJavaScript(ReaderFirstVisibleText.script) { [weak self, weak webView] value, _ in
+            guard let self, self.link != nil else { return }
+            self.probingText = false
+            guard let text = value as? String, let webView, webView.bounds.width > 0 else { return }
+            let page = Int((abs(webView.scrollView.contentOffset.x) / webView.bounds.width).rounded())
+            let line: [String: Any] = [
+                "event": "text", "covered": covered, "href": webView.url?.lastPathComponent ?? "",
+                "page": page, "text": text,
+            ]
+            let signature = Self.encode(line)
+            guard signature != self.lastText else { return }
+            self.lastText = signature
             self.write(line)
             self.noteChange()
         }
