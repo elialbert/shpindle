@@ -364,6 +364,9 @@ struct ShpindexDeviceLibraryTests {
         let sheet = ShpindexLibraryModel(client: client, store: library.store, importer: library.importer)
 
         sheet.isVisible = true
+        await sheet.restore([])   // loads the sheet's local snapshot, queues nothing
+        // The transient copy looks readable to the sheet, so only the gate check keeps it from opening.
+        #expect(sheet.readableCopy(of: book) != nil)
         // The gate stands for the library tap's transfer, suspended before verify and link finish.
         await ShpindexTransferGate.shared.acquire(a.bookID)
         await sheet.select(book)
@@ -373,6 +376,34 @@ struct ShpindexDeviceLibraryTests {
         ShpindexTransferGate.shared.release(a.bookID)
         await sheet.waitForDownloads()
         #expect(sheet.bookToOpen?.fingerprintKey == a.key)
+    }
+
+    @Test func sheetTapQueuedBehindATapTransferThatRollsBackDownloadsForReal() async throws {
+        let fixture = try await LibraryFixture(importsWrongBytes: true)
+        defer { fixture.cleanUp() }
+        let a = Shelf(263)
+        try await fixture.holdLinked(a)
+        fixture.server.shelves = [a]
+        let library = fixture.library!
+        let client = ShpindexLibraryClient(sync: fixture.coordinator, cacheRoot: library.cacheRoot)
+        let book = try #require(try await client.book(id: a.id))
+        let sheet = ShpindexLibraryModel(client: client, store: library.store, importer: library.importer)
+        sheet.isVisible = true
+        await sheet.restore([])
+        #expect(sheet.readableCopy(of: book) != nil)
+
+        await ShpindexTransferGate.shared.acquire(a.bookID)
+        await sheet.select(book)
+        #expect(sheet.bookToOpen == nil)
+        // The tap's transfer fails: its rollback puts the row back to `.remoteOnly` and drops the file.
+        try await fixture.store.setBookFileState(fingerprintKey: a.key, newState: .remoteOnly)
+        try? FileManager.default.removeItem(at: a.sandboxURL)
+        ShpindexTransferGate.shared.release(a.bookID)
+        await sheet.waitForDownloads()
+
+        // The sheet never opened the rolled-back copy; it ran its own download (which fails on these bytes).
+        #expect(sheet.bookToOpen == nil)
+        #expect(sheet.downloads.contains { $0.id == a.id })
     }
 
     @Test func sheetDownloadWaitingOnAFailingTapDoesNotAcceptTheTransientCopy() async throws {
