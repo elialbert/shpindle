@@ -70,7 +70,11 @@ extension ReadiumReaderCoordinator {
             let measured = await measureLineFit(of: navigator, expectedHeight: height)
             guard !Task.isCancelled, isPageCovered, lineFitGeneration == generation else { return false }
             guard case let .measured(fit) = measured else {
-                guard nudged, measured == .stale else { return false }
+                // Task 0139: a stale pull (unanswered, or sent to a page view
+                // Readium has since replaced) says nothing about the fit, before
+                // a nudge as after one. Pull again rather than hand a page with
+                // a stale fit to the slow restore, which can show it first.
+                guard measured == .stale else { return false }
                 held = nil
                 try? await Task.sleep(for: .milliseconds(100))
                 continue
