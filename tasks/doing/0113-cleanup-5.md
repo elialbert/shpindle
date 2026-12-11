@@ -1,7 +1,7 @@
 ---
 id: 0113
 title: Cleanup 5 — stale docs, small P3s from #114–#116, pbxproj regen
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0113)
 depends-on:
 branch: task/0113-cleanup-5
 ---
