@@ -51,12 +51,18 @@ extension ReaderContainerView {
     func startReadAloud(at anchor: TTSStartAnchor?) {
         Task {
             guard let bookText = await loadTTSBookText() else { return }
-            var start = anchor
-            if start == nil { start = await ttsService.startAnchorProvider?() }
-            if start == nil, let locator = currentLocator, let href = locator.epubResourceHref {
-                start = TTSStartAnchor(href: href, progression: locator.progression)
+            // Each candidate is tried in turn: one whose href doesn't resolve to
+            // a spine with text falls through to the page on screen.
+            var candidates: [TTSStartAnchor] = []
+            if let anchor {
+                candidates.append(anchor)
+            } else if let shown = await ttsService.startAnchorProvider?() {
+                candidates.append(shown)
             }
-            let offset = start.flatMap { TTSStartOffset.offset(for: $0, in: bookText) }
+            if let locator = currentLocator, let href = locator.epubResourceHref {
+                candidates.append(TTSStartAnchor(href: href, progression: locator.progression))
+            }
+            let offset = candidates.lazy.compactMap { TTSStartOffset.offset(for: $0, in: bookText) }.first
                 ?? currentLocator?.charOffsetUTF16 ?? 0
             withAnimation(.easeInOut(duration: 0.2)) {
                 ttsService.startReading(text: bookText.text, fromOffset: offset)

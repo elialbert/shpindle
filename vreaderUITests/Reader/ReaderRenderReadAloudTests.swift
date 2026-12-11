@@ -32,6 +32,10 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         let started = waitForEvents(after: mark, "read aloud to start and speak") {
             $0.filter { $0.event == "tts" && $0.name == "spoken" }.count >= 8
         }
+        // The page's first text came from the caret hit-test (the first word on
+        // the page), not Readium's whole first block.
+        let anchor = try XCTUnwrap(started.first { $0.event == "tts" && $0.name == "anchor" })
+        XCTAssertEqual(anchor.source, "caret")
         let start = try XCTUnwrap(started.first { $0.event == "tts" && $0.name == "start" })
         let offset = try XCTUnwrap(start.offset)
         let length = try XCTUnwrap(start.length)

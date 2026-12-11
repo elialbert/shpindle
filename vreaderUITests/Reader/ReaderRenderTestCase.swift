@@ -47,6 +47,8 @@ struct RenderEvent: Decodable, Equatable {
     let offset: Int?
     /// A `tts` `start` line's UTF-16 length of the text read aloud.
     let length: Int?
+    /// A `tts` `anchor` line's source of the page text (`caret`, `element`, `none`).
+    let source: String?
 }
 
 /// A page as the reader shows it.

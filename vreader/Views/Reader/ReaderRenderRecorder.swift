@@ -57,11 +57,13 @@ final class ReaderRenderRecorder: NSObject {
         current = nil
     }
 
-    /// Task 0126: a read-aloud line (`start` with the start offset and text
-    /// length, `spoken` with each spoken offset). No-op when not recording.
-    static func readAloud(_ name: String, offset: Int, length: Int? = nil) {
+    /// Task 0126: a read-aloud line (`anchor` with where the page text came
+    /// from, `start` with the start offset and text length, `spoken` with each
+    /// spoken offset). No-op when not recording.
+    static func readAloud(_ name: String, offset: Int, length: Int? = nil, source: String? = nil) {
         var line: [String: Any] = ["event": "tts", "name": name, "offset": offset]
         if let length { line["length"] = length }
+        if let source { line["source"] = source }
         current?.write(line)
     }
 

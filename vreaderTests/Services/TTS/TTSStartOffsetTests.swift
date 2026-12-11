@@ -118,6 +118,52 @@ struct TTSStartOffsetTests {
         }
     }
 
+    // MARK: - A paragraph that spans pages (round 1 P2)
+
+    /// One long paragraph that runs over several pages: the page starts in the
+    /// middle of it, at "sentence 41".
+    private static let longParagraph: TTSBookText = {
+        let sentences = (1...80).map { "This is sentence \($0) of the long paragraph." }
+        return ReaderTTSTextLoader.book(fromSpineTexts: [
+            (href: "OEBPS/intro.xhtml", text: "A short intro."),
+            (href: "OEBPS/long.xhtml", text: "<Heading>\n" + sentences.joined(separator: " ")),
+        ])!
+    }()
+
+    /// The page's first text (caret hit-test) is mid-paragraph: reading starts
+    /// there, not at the paragraph's first word on the previous page.
+    @Test func pageStartingMidParagraph_startsAtTheFirstWordOnThePage() throws {
+        let anchor = TTSStartAnchor(
+            href: "OEBPS/long.xhtml", progression: 0.45,
+            quote: "sentence 41 of the long paragraph. This is sentence 42 of",
+            quoteBefore: "<Heading>\nThis is sentence 39 of the long paragraph. This is sentence 40 of the long paragraph. This is ")
+        let offset = try #require(TTSStartOffset.offset(for: anchor, in: Self.longParagraph))
+        let ns = Self.longParagraph.text as NSString
+        #expect(ns.substring(with: NSRange(location: offset, length: 11)) == "sentence 41")
+    }
+
+    /// Readium's element text (the whole paragraph) is the fallback: it starts
+    /// at the paragraph, which is what the caret result improves on.
+    @Test func elementTextFallback_startsAtTheParagraph() throws {
+        let anchor = TTSStartAnchor(
+            href: "OEBPS/long.xhtml", progression: 0.45,
+            quote: "This is sentence 1 of the long paragraph. This is sentence 2")
+        let offset = try #require(TTSStartOffset.offset(for: anchor, in: Self.longParagraph))
+        let ns = Self.longParagraph.text as NSString
+        #expect(ns.substring(with: NSRange(location: offset, length: 18)) == "This is sentence 1")
+    }
+
+    @Test func firstVisibleTextReply_isParsedAndBounded() throws {
+        let long = String(repeating: "word ", count: 200)
+        let json = #"{"text":"\#(long)","before":"tail of the previous page "}"#
+        let visible = try #require(ReadiumReaderCoordinator.parseFirstVisibleText(json))
+        #expect(visible.source == .caret)
+        #expect(visible.text.count == ReadiumReaderCoordinator.readAloudQuoteLength)
+        #expect(visible.before == "tail of the previous page ")
+        #expect(ReadiumReaderCoordinator.parseFirstVisibleText(#"{"text":"   "}"#) == nil)
+        #expect(ReadiumReaderCoordinator.parseFirstVisibleText("null") == nil)
+    }
+
     // MARK: - Chunks spoken from the start
 
     /// Mid-chapter start: the first utterance begins exactly at the start offset.
@@ -177,9 +223,11 @@ struct TTSStartOffsetTests {
             synthesizerFactory: { mock })
         service.startReading(text: Self.book.text, fromOffset: 100)
         #expect(service.readingStartRevision == 1)
+        #expect(service.readingStartOffset == 100)
         service.skipSentence(forward: true)
         #expect(service.readingStartRevision == 1)
         service.startReading(text: Self.book.text, fromOffset: 500)
         #expect(service.readingStartRevision == 2)
+        #expect(service.readingStartOffset == 500)
     }
 }
