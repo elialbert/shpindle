@@ -18,6 +18,7 @@ import Testing
 import Foundation
 import SwiftData
 import ReadiumShared
+import ReadiumNavigator
 @testable import Shpindle
 
 @Suite("ReadiumEPUBReaderViewModel position mapping (WI-6)")
@@ -429,5 +430,51 @@ struct PersistenceActorShpindleLocatorTests {
         let loaded = try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)
         #expect(loaded?.engine == .readium)
         #expect(loaded?.legacyLocator?.progression == 0.33)
+    }
+
+    /// Review 184 P2 (task 0173): a reported location with the same chapter
+    /// and content anchor as the last one saved is a relayout (fonts, a line
+    /// fit, rotation), not the reader moving: it is not saved again, so it
+    /// reaches neither the store nor sync. A new anchor is saved.
+    @MainActor
+    @Test func relayoutOfTheSavedAnchorIsNotSavedAgain() async throws {
+        let persistence = PersistenceActor(modelContainer: try makeContainer())
+        let fp = fingerprint()
+        try await insertBook(persistence, fp: fp)
+        func vm() -> ReadiumEPUBReaderViewModel {
+            ReadiumEPUBReaderViewModel(
+                fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fp,
+                persistence: persistence, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        }
+        func locator(_ progression: Double, anchorAt offset: Int) throws -> ReadiumShared.Locator {
+            let anchor = try #require(ContentAnchor(offset: offset, length: 9_000, prefix: "before ", suffix: "after"))
+            return anchor.attached(to: ReadiumShared.Locator(
+                href: RelativeURL(path: "ch3.xhtml")!, mediaType: .xhtml,
+                locations: ReadiumShared.Locator.Locations(progression: progression)))
+        }
+
+        let reader = vm()
+        reader.save(readiumLocator: try locator(0.33, anchorAt: 1200))
+        // Bigger type: the same text, a later page of more pages.
+        reader.save(readiumLocator: try locator(0.41, anchorAt: 1200))
+        await reader.closeAndFlush()
+        #expect(try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)?
+            .legacyLocator?.progression == 0.33)
+
+        // Reopened in another layout: the restored place is the saved one.
+        let reopened = vm()
+        _ = await reopened.restoredReadiumLocator()
+        reopened.save(readiumLocator: try locator(0.45, anchorAt: 1200))
+        await reopened.closeAndFlush()
+        #expect(try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)?
+            .legacyLocator?.progression == 0.33)
+
+        // The reader turns: a new anchor is saved.
+        let turned = vm()
+        _ = await turned.restoredReadiumLocator()
+        turned.save(readiumLocator: try locator(0.47, anchorAt: 1900))
+        await turned.closeAndFlush()
+        #expect(try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)?
+            .legacyLocator?.progression == 0.47)
     }
 }

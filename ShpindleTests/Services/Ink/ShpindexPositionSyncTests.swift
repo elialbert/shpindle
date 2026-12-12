@@ -189,3 +189,52 @@ struct ShpindexPositionSyncTests {
         #expect(try await store.pendingPositionOpCount() == 1)
     }
 }
+
+/// Review 184 P2: two positions with valid content anchors (task 0173) are the
+/// same place when their chapter and anchor match, whatever progression the
+/// layout they were saved in gave; and different when the anchors differ,
+/// even at the same progression. Without an anchor on both, the progression
+/// decides, as before.
+struct ShpindexPositionSamePlaceAnchorTests {
+    private func json(_ href: String, progression: Double, anchor: [String: Any]? = nil) throws -> Data {
+        var locations: [String: Any] = ["progression": progression]
+        if let anchor { locations["shpindleAnchor"] = anchor }
+        return try JSONSerialization.data(withJSONObject: [
+            "href": href, "type": "application/xhtml+xml", "locations": locations,
+        ])
+    }
+
+    private func anchor(_ offset: Int) -> [String: Any] {
+        ["v": 1, "offset": offset, "length": 90_000, "prefix": "the end of a ", "suffix": "sentence here"]
+    }
+
+    @Test func sameAnchorIsTheSamePlaceAcrossLayouts() throws {
+        #expect(ShpindexPositionLocator.samePlace(
+            try json("c1.xhtml", progression: 0.40, anchor: anchor(1234)),
+            try json("c1.xhtml", progression: 0.55, anchor: anchor(1234))))
+    }
+
+    @Test func differentAnchorsAreDifferentPlacesAtTheSameProgression() throws {
+        #expect(!ShpindexPositionLocator.samePlace(
+            try json("c1.xhtml", progression: 0.40, anchor: anchor(1234)),
+            try json("c1.xhtml", progression: 0.40, anchor: anchor(5678))))
+        #expect(!ShpindexPositionLocator.samePlace(
+            try json("c1.xhtml", progression: 0.40, anchor: anchor(1234)),
+            try json("c2.xhtml", progression: 0.40, anchor: anchor(1234))))
+    }
+
+    @Test func withoutAnAnchorOnBothTheProgressionDecides() throws {
+        #expect(ShpindexPositionLocator.samePlace(
+            try json("c1.xhtml", progression: 0.40, anchor: anchor(1234)),
+            try json("c1.xhtml", progression: 0.40)))
+        #expect(!ShpindexPositionLocator.samePlace(
+            try json("c1.xhtml", progression: 0.40, anchor: anchor(1234)),
+            try json("c1.xhtml", progression: 0.55)))
+        // An invalid anchor is no anchor.
+        var bad = anchor(1234)
+        bad["prefix"] = String(repeating: "x", count: 200)
+        #expect(!ShpindexPositionLocator.samePlace(
+            try json("c1.xhtml", progression: 0.40, anchor: bad),
+            try json("c1.xhtml", progression: 0.55, anchor: bad)))
+    }
+}

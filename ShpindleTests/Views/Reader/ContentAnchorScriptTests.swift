@@ -216,6 +216,146 @@ struct ContentAnchorScriptTests {
         #expect(ContinuousClock.now - started < .seconds(3))
     }
 
+    /// Review 184 P1: the context bound counts UTF-16 units, as the script
+    /// searches in them; one base letter with hundreds of combining marks is
+    /// one grapheme but not a small context.
+    @Test func contextIsBoundedInUTF16Units() {
+        let stacked = "e" + String(repeating: "\u{301}", count: 300)
+        #expect(stacked.count == 1)
+        #expect(ContentAnchor(offset: 1, length: 3, prefix: stacked, suffix: "") == nil)
+        #expect(ContentAnchor(offset: 1, length: 3, prefix: "", suffix: stacked) == nil)
+        #expect(ContentAnchor(json: ["v": 1, "offset": 1, "length": 3, "prefix": "", "suffix": stacked]) == nil)
+        #expect(ContentAnchor(offset: 1, length: 3, prefix: String(repeating: "😀", count: 33), suffix: "") == nil)
+        #expect(ContentAnchor(offset: 1, length: 3, prefix: String(repeating: "😀", count: 32), suffix: "") != nil)
+    }
+
+    /// Text with combining marks and emoji: a captured anchor is within the
+    /// Swift bounds, never splits a surrogate pair, and resolves exactly.
+    @Test func combiningMarksAndEmojiRoundTrip() async throws {
+        let body = (1...150).map { n in
+            "<p>Cafe\u{301} 😀 n\u{303}o\u{308} \(n) a\u{301}\u{302}\u{303}\u{304}\u{305} 👩‍👩‍👧 o\u{308}\u{301} text.</p>"
+        }.joined(separator: "\n")
+        let webView = try await load(body)
+        let count = try #require(try await call(webView,
+            "return Math.round(document.scrollingElement.scrollWidth / innerWidth)") as? Int)
+        #expect(count > 3)
+        for page in [1, count / 2, count - 1] {
+            try await scroll(webView, toPage: page)
+            let fields = try #require(try await call(webView, "return __vrAnchor.capture()") as? [String: Any])
+            let anchor = try #require(ContentAnchor(json: fields), "page \(page): \(fields)")
+            for context in [anchor.prefix, anchor.suffix] {
+                #expect(!context.unicodeScalars.contains { (0xD800...0xDFFF).contains($0.value) })
+                #expect(!context.contains("\u{FFFD}"))
+            }
+            try await scroll(webView, toPage: 0)
+            let resolved = try #require(try await call(webView,
+                "return __vrAnchor.resolve(a)", arguments: ["a": anchor.json]) as? [String: Any])
+            #expect(resolved["page"] as? Int == page)
+            #expect(resolved["mode"] as? String == "exact")
+        }
+    }
+
+    /// Review 184 P1: repairing an anchor in very repetitive text (every
+    /// position matches the context) takes one search each way, not one per
+    /// match.
+    @Test func repairSearchIsBoundedOnRepetitiveText() async throws {
+        let webView = try await load(paragraphs(4))
+        _ = try await call(webView, """
+            const d = document.createElement('div'); d.style.display = 'none';
+            d.textContent = 'a'.repeat(4000000); document.body.prepend(d); return 1
+            """)
+        // (Builds the index, outside the timing.)
+        let text = try #require(try await call(webView, "return __vrAnchor.text().length") as? Int)
+        let a32 = String(repeating: "a", count: 32)
+        let anchor = try #require(ContentAnchor(
+            offset: 2_000_000, length: text, prefix: a32, suffix: String(repeating: "a", count: 31) + "X"))
+        let result = try #require(try await call(webView, """
+            const t = performance.now(); const r = __vrAnchor.resolve(a);
+            return [performance.now() - t, r ? r.mode : null, r ? r.offset : null]
+            """, arguments: ["a": anchor.json]) as? [Any])
+        let ms = try #require(result[0] as? Double)
+        #expect(result[1] as? String == "prefix", "\(result)")
+        // The nearest match is the saved offset itself.
+        #expect(result[2] as? Int == anchor.offset, "\(result)")
+        // One match per position: a loop over the matches took ~200 ms here.
+        #expect(ms < 120, "resolve took \(ms) ms")
+    }
+
+    /// Review 184 P2: text that draws nothing (a hidden section) is skipped
+    /// when finding the first character on the page, not taken as "after it".
+    @Test func hiddenTextIsSkippedWhenSaving() async throws {
+        let visibleBefore = (1...8).map { "<p>Opening paragraph \($0) with a few words in it.</p>" }
+        let hidden = (1...80).map { "<p>Hidden paragraph \($0) that is never drawn on any page.</p>" }
+        let visibleAfter = (1...50).map { "<p>Visible paragraph \($0) says something about the quick fox.</p>" }
+        let webView = try await load(visibleBefore.joined() + "<div style=\"display:none\">"
+            + hidden.joined() + "</div>" + visibleAfter.joined())
+        let text = try #require(try await call(webView, "return __vrAnchor.text()") as? String)
+        let hiddenStart = try #require(text.range(of: "Hidden paragraph 1 ")).lowerBound.utf16Offset(in: text)
+        let hiddenEnd = try #require(text.range(of: "Visible paragraph 1 ")).lowerBound.utf16Offset(in: text)
+        // The binary search, as when the caret probe misses.
+        _ = try await call(webView,
+            "Object.defineProperty(document, 'caretRangeFromPoint', { value: () => null }); return 1")
+        let searches = try #require(try await call(webView, "return __vrAnchor.stats().searches") as? Int)
+        // The hidden section is the middle of the chapter's text, where the
+        // search looks first.
+        #expect(hiddenStart < text.utf16.count / 2 && text.utf16.count / 2 < hiddenEnd)
+        let count = try #require(try await call(webView,
+            "return Math.round(document.scrollingElement.scrollWidth / innerWidth)") as? Int)
+        #expect(count >= 4)
+        // (The last column holds only the body's bottom padding.)
+        for page in 1...2 {
+            try await scroll(webView, toPage: page)
+            let anchor = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.capture()")))
+            #expect(!(hiddenStart..<hiddenEnd).contains(anchor.offset),
+                    "page \(page): \(anchor.offset) is in the hidden section \(hiddenStart)..<\(hiddenEnd)")
+            #expect(!anchor.suffix.hasPrefix("Hidden"), "page \(page): \(anchor.suffix)")
+            let check = try #require(try await call(webView,
+                "return __vrAnchor.check(a)", arguments: ["a": anchor.json]) as? [String: Any])
+            #expect(check["visible"] as? Bool == true, "page \(page): \(check)")
+        }
+        #expect(try await call(webView, "return __vrAnchor.stats().searches") as? Int ?? 0 > searches)
+    }
+
+    /// Review 184 P2: dragging a selection handle to the page edge scrolls
+    /// the page natively, with no drag of the scroll view: that move unsticks
+    /// the anchor. A relayout during a selection still keeps the place.
+    @Test func selectionAutoscrollUnsticks() async throws {
+        let webView = try await load(paragraphs(120))
+        try await scroll(webView, toPage: 3)
+        _ = try await call(webView, "return __vrAnchor.current().anchor")
+        _ = try await call(webView, """
+            const r = document.createRange(); r.selectNodeContents(document.querySelectorAll('p')[20]);
+            getSelection().removeAllRanges(); getSelection().addRange(r); return 1
+            """)
+        _ = try await call(webView, "document.documentElement.style.fontSize = '22px'; return 1")
+        _ = try await call(webView, "await __vrAnchor.settle(); await __vrAnchor.settle(); return 1")
+        #expect(try await call(webView, "return __vrAnchor.sticky !== null") as? Bool == true)
+        let page = try #require(try await call(webView, "return Math.round(scrollX / innerWidth)") as? Int)
+        try await scroll(webView, toPage: page + 1)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(try await call(webView, "return __vrAnchor.sticky === null") as? Bool == true)
+    }
+
+    /// Review 184 P2: the settle ends by its deadline, not up to a timer
+    /// period after it (a web view off screen gets no frames).
+    @Test func settleNeverPassesItsBudget() async throws {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        let waiter = AnchorLoadWaiter()
+        webView.navigationDelegate = waiter
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            waiter.onFinish = { done.resume() }
+            webView.loadHTMLString("<html><body><p>Off screen.</p></body></html>", baseURL: nil)
+        }
+        _ = try await webView.evaluateJavaScript(ContentAnchor.scriptSource + ";1")
+        let ms = try #require(try await call(webView,
+            """
+            window.requestAnimationFrame = () => 0;
+            const t = performance.now(); await __vrAnchor.settle(125); return performance.now() - t
+            """) as? Double)
+        // Three 50 ms waits would end at 150 ms or later.
+        #expect(ms < 142, "settle(125) took \(ms) ms")
+    }
+
     /// The saved envelope and the synced position keep the anchor: the local
     /// store keeps the whole locator JSON, and sync normalizes only the
     /// numbers it knows (the server stores the JSON as it is).

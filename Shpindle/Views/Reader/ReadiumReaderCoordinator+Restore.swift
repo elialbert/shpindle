@@ -156,8 +156,9 @@ extension ReadiumReaderCoordinator {
             // location reported from here on carries an anchor).
             if Self.isProgressionOnly(target, in: navigator), let progression = target.locations.progression {
                 for _ in 0..<5 {
-                    let went = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
-                    guard let self, !Task.isCancelled else { return }
+                    guard let self else { return }
+                    let went = await self.goForRestore(to: target, in: navigator)
+                    guard !Task.isCancelled else { return }
                     if went, await self.isShowing(progression: progression, in: navigator) { break }
                     try? await Task.sleep(for: .milliseconds(100))
                 }
@@ -178,6 +179,22 @@ extension ReadiumReaderCoordinator {
             // may have been read mid-relayout (its progression lags a frame).
             self?.endRestore(reached: target)
         }
+    }
+
+    /// The restore's move, kept in `restoreGo` while it runs: Readium refuses
+    /// a turn or jump made during another move (it is `.jumping`), so those
+    /// wait for it. Its own task: cancelling the restore does not cut it
+    /// short, so the waiters always see it finish.
+    private func goForRestore(
+        to target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async -> Bool {
+        let go = Task { @MainActor in
+            await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+        }
+        restoreGo = go
+        let went = await go.value
+        if restoreGo == go { restoreGo = nil }
+        return went
     }
 
     /// Whether the page on screen is the one Readium snaps `progression` to.

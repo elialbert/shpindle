@@ -60,6 +60,8 @@ final class ReadiumEPUBReaderViewModel {
     private let persistence: (any ShpindleLocatorPersisting)?
     private let deviceId: String
     private let positionSaveDebounceNs: UInt64
+    /// The place last saved or restored (task 0173: see `save`).
+    private var lastSavedPlace: ReadiumShared.Locator?
     private let positionSaveSleep: DebounceSleep
 
     /// Debounced save task — coalesces rapid `locationDidChange` calls so only
@@ -273,6 +275,11 @@ final class ReadiumEPUBReaderViewModel {
     /// (render-only WI-5 init) or the VM is closed.
     func save(readiumLocator: ReadiumShared.Locator) {
         guard persistence != nil, !isClosed else { return }
+        // Task 0173: the same chapter and content anchor as the place last
+        // saved (or restored) is a relayout of it (fonts, a line fit, a
+        // rotation), not the reader moving: not saved, so not synced either.
+        if let lastSavedPlace, Self.isSamePlace(readiumLocator, lastSavedPlace) { return }
+        lastSavedPlace = readiumLocator
         pendingReadiumLocator = readiumLocator
 
         saveVersion &+= 1
@@ -299,7 +306,9 @@ final class ReadiumEPUBReaderViewModel {
             bookFingerprintKey: fingerprint.canonicalKey
         )
         guard let envelope else { return nil }
-        return ReadiumEPUBReaderViewModel.readiumLocator(from: envelope)
+        let locator = ReadiumEPUBReaderViewModel.readiumLocator(from: envelope)
+        if lastSavedPlace == nil { lastSavedPlace = locator }
+        return locator
     }
 
     /// Awaitable envelope dual-write. Maps the Readium locator → envelope +

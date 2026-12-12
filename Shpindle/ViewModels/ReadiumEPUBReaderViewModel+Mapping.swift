@@ -294,6 +294,14 @@ extension ReadiumEPUBReaderViewModel {
         )
     }
 
+    /// Task 0173: `a` and `b` are the same place in the text: the same chapter
+    /// and the same valid content anchor, whatever progression their layouts
+    /// gave. False when either has no anchor.
+    nonisolated static func isSamePlace(_ a: ReadiumShared.Locator, _ b: ReadiumShared.Locator) -> Bool {
+        guard let x = ContentAnchor(locator: a), let y = ContentAnchor(locator: b) else { return false }
+        return x == y && a.href.isEquivalentTo(b.href)
+    }
+
     /// Task 0173: `locator` with the content anchor of the server locator JSON
     /// `data`, when both name the same chapter. Untrusted: bounded by
     /// `ContentAnchor` and by the sync locator size limit.

@@ -18,7 +18,10 @@
     if (window.__vrAnchor) return;
 
     const OBJECT = "￼";
+    // Context either side, in UTF-16 units (as JS strings count); the Swift
+    // side accepts at most MAX_CONTEXT, and so does `locate`.
     const CONTEXT = 32;
+    const MAX_CONTEXT = 64;
     const REPLACED = new Set(["IMG", "SVG", "VIDEO", "AUDIO", "CANVAS", "IFRAME", "OBJECT", "EMBED", "MATH", "svg", "math"]);
     const SKIPPED = new Set(["SCRIPT", "STYLE", "HEAD", "TEMPLATE", "NOSCRIPT", "script", "style", "head", "template", "noscript"]);
     const WS = /[ \t\n\r\f]+/g;
@@ -110,15 +113,17 @@
         }
     }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
 
-    function entryAt(offset) {
+    function entryIndexAt(offset) {
         const entries = index.entries;
         let lo = 0, hi = entries.length - 1;
         while (lo < hi) {
             const mid = (lo + hi + 1) >> 1;
             if (entries[mid].start <= offset) lo = mid; else hi = mid - 1;
         }
-        return entries[lo];
+        return lo;
     }
+
+    function entryAt(offset) { return index.entries[entryIndexAt(offset)]; }
 
     // Raw offset in `entry.node` of the normalized character `k` of that node.
     function toRaw(entry, k) {
@@ -169,6 +174,77 @@
         return null;
     }
 
+    // Whether an entry's node draws anything at all (a hidden section's text
+    // draws nothing). Memoized for one capture/resolve/check: the layout does
+    // not change inside one.
+    let drawMemo = null;
+    function entryDraws(i) {
+        if (drawMemo && drawMemo.has(i)) return drawMemo.get(i);
+        const entry = index.entries[i];
+        let draws = false;
+        if (entry.object) {
+            const r = entry.node.getBoundingClientRect();
+            draws = !!(r.width || r.height);
+        } else {
+            scratch.selectNodeContents(entry.node);
+            for (const r of scratch.getClientRects()) if (r.width > 0 || r.height > 0) { draws = true; break; }
+        }
+        if (drawMemo) drawMemo.set(i, draws);
+        return draws;
+    }
+
+    function measured(fn) {
+        const outer = drawMemo === null;
+        if (outer) drawMemo = new Map();
+        try { return fn(); } finally { if (outer) drawMemo = null; }
+    }
+
+    // The first character at or after `offset` that draws, and its rect; whole
+    // nodes that draw nothing are skipped in one step.
+    function nextDrawing(offset) {
+        if (offset >= index.length) return null;
+        let i = entryIndexAt(offset);
+        let o = offset;
+        while (i < index.entries.length) {
+            const entry = index.entries[i];
+            const end = entry.start + entry.len;
+            // One character first: the whole node is measured only when it
+            // does not draw.
+            const r = o < end ? rectOf(o) : null;
+            if (r) return { offset: o, rect: r };
+            if (o < end && entryDraws(i)) {
+                for (o++; o < end; o++) {
+                    const r = rectOf(o);
+                    if (r) return { offset: o, rect: r };
+                }
+            }
+            i++;
+            if (i < index.entries.length) o = index.entries[i].start;
+        }
+        return null;
+    }
+
+    // The last character before `offset` that draws, and its rect.
+    function previousDrawing(offset) {
+        if (offset <= 0) return null;
+        let i = entryIndexAt(offset - 1);
+        let o = offset - 1;
+        while (i >= 0) {
+            const entry = index.entries[i];
+            const r = o >= entry.start ? rectOf(o) : null;
+            if (r) return { offset: o, rect: r };
+            if (o >= entry.start && entryDraws(i)) {
+                for (o--; o >= entry.start; o--) {
+                    const r = rectOf(o);
+                    if (r) return { offset: o, rect: r };
+                }
+            }
+            i--;
+            if (i >= 0) o = index.entries[i].start + index.entries[i].len - 1;
+        }
+        return null;
+    }
+
     // ----- Pages in the live layout ------------------------------------------
 
     function isScroll() {
@@ -198,25 +274,25 @@
         return L.rtl ? Math.floor((L.width - x) / L.width) : Math.floor(x / L.width);
     }
 
-    // The page of `offset`; a character that draws nothing takes the next one's.
+    // The page of `offset`; a character that draws nothing takes the next
+    // drawing one's (null when nothing after it draws).
     function pageOf(offset, L) {
-        for (let o = offset, end = Math.min(index.length, offset + 64); o < end; o++) {
-            const r = rectOf(o);
-            if (r) return pageOfRect(r, L);
-        }
-        return null;
+        const d = nextDrawing(offset);
+        return d ? pageOfRect(d.rect, L) : null;
     }
 
     // ----- Save ---------------------------------------------------------------
 
     // The first character on the visible page. A caret probe at the column's
-    // top-left answers in one step; it is accepted only if the character
-    // before it is on an earlier page. Otherwise a binary search over the
-    // text by page finds it in about log2(chapter length) rect reads.
+    // top-left answers in one step; it is accepted only if the drawing
+    // character before it is on an earlier page. Otherwise a binary search
+    // finds the first offset whose next drawing character is on this page or
+    // later (text that draws nothing, such as a hidden section, takes the page
+    // of the text after it), in about log2(chapter length) steps.
     function firstVisibleOffset(L) {
         if (index.length === 0) return 0;
         const probe = caretProbe(L);
-        if (probe !== null && pageOf(probe, L) === L.page && (probe === 0 || before(probe, L))) {
+        if (probe !== null && pageOf(probe, L) === L.page && before(probe, L)) {
             stats.caretHits++;
             return probe;
         }
@@ -227,16 +303,14 @@
             const p = pageOf(mid, L);
             if (p === null || p >= L.page) hi = mid; else lo = mid + 1;
         }
-        return lo;
+        const d = nextDrawing(lo);
+        return d ? d.offset : lo;
     }
 
-    // The character before `offset` is on an earlier page.
+    // The drawing character before `offset` is on an earlier page.
     function before(offset, L) {
-        for (let o = offset - 1, end = Math.max(0, offset - 64); o >= end; o--) {
-            const r = rectOf(o);
-            if (r) return pageOfRect(r, L) < L.page;
-        }
-        return true;
+        const d = previousDrawing(offset);
+        return !d || pageOfRect(d.rect, L) < L.page;
     }
 
     function caretProbe(L) {
@@ -258,52 +332,69 @@
         return entry.start + fromRaw(entry, range.startOffset);
     }
 
-    function capture() {
+    function isHigh(c) { return c >= 0xD800 && c <= 0xDBFF; }
+    function isLow(c) { return c >= 0xDC00 && c <= 0xDFFF; }
+
+    function capture() { return measured(captureNow); }
+
+    function captureNow() {
         const t0 = performance.now();
         if (!ensureIndex()) return null;
         const L = layout();
+        const text = index.text;
         let offset;
         if (L.scroll) {
-            // Scroll mode: the first character at or below the top edge.
+            // Scroll mode: the first drawing character at or below the top edge.
             let lo = 0, hi = Math.max(0, index.length - 1);
             while (lo < hi) {
                 const mid = (lo + hi) >> 1;
-                const r = rectOf(mid);
-                if (!r || r.bottom > 0) hi = mid; else lo = mid + 1;
+                const d = nextDrawing(mid);
+                if (!d || d.rect.bottom > 0) hi = mid; else lo = mid + 1;
             }
-            offset = lo;
+            const d = nextDrawing(lo);
+            offset = d ? d.offset : lo;
         } else {
             offset = firstVisibleOffset(L);
         }
-        const text = index.text;
+        // Never between the halves of a surrogate pair, at the anchor or at
+        // either end of its context (a lone half does not survive the trip
+        // through Swift strings).
+        if (offset > 0 && isLow(text.charCodeAt(offset)) && isHigh(text.charCodeAt(offset - 1))) offset--;
+        let from = Math.max(0, offset - CONTEXT);
+        if (from > 0 && isLow(text.charCodeAt(from))) from++;
+        let to = Math.min(text.length, offset + CONTEXT);
+        if (to < text.length && isHigh(text.charCodeAt(to - 1))) to--;
         stats.captures++;
         stats.lastCaptureMs = performance.now() - t0;
-        return {
-            v: 1, offset, length: index.length,
-            prefix: text.slice(Math.max(0, offset - CONTEXT), offset),
-            suffix: text.slice(offset, offset + CONTEXT),
-        };
+        return { v: 1, offset, length: index.length, prefix: text.slice(from, offset), suffix: text.slice(offset, to) };
     }
 
     // ----- Restore -------------------------------------------------------------
 
     // The offset the anchor points at in this chapter's text, repaired from its
     // context when the text no longer matches at the saved offset.
+    // The work is bounded: contexts are cut to MAX_CONTEXT units, and each
+    // repair is one search forward and one backward from the saved offset
+    // (native string searches), however often the context repeats.
     function locate(anchor) {
         const text = index.text;
         const offset = Math.max(0, Math.min(anchor.offset | 0, Math.max(0, index.length - 1)));
-        const prefix = anchor.prefix || "", suffix = anchor.suffix || "";
+        const prefix = String(anchor.prefix || "").slice(-MAX_CONTEXT);
+        const suffix = String(anchor.suffix || "").slice(0, MAX_CONTEXT);
         if (text.slice(offset - prefix.length, offset) === prefix && text.startsWith(suffix, offset)) {
             return { offset, mode: "exact" };
         }
+        // The occurrence of `needle` that puts the anchor (`shift` into it)
+        // nearest the saved offset.
         const nearest = (needle, shift) => {
             if (needle.length < 8) return null;
-            let best = null;
-            for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
-                const o = at + shift;
-                if (best === null || Math.abs(o - offset) < Math.abs(best - offset)) best = o;
-            }
-            return best;
+            const origin = Math.max(0, offset - shift);
+            const after = text.indexOf(needle, origin);
+            const before = origin > 0 ? text.lastIndexOf(needle, origin - 1) : -1;
+            if (after === -1 && before === -1) return null;
+            if (after === -1) return before + shift;
+            if (before === -1) return after + shift;
+            return (after - origin <= origin - before ? after : before) + shift;
         };
         let found = nearest(prefix + suffix, prefix.length);
         if (found !== null) return { offset: found, mode: "context" };
@@ -315,7 +406,9 @@
     }
 
     // Where the anchor is in the live layout.
-    function resolve(anchor) {
+    function resolve(anchor) { return measured(() => resolveNow(anchor)); }
+
+    function resolveNow(anchor) {
         const t0 = performance.now();
         if (!ensureIndex() || !anchor) return null;
         const L = layout();
@@ -336,7 +429,9 @@
         if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, timeout(maxMs)]);
         let last = "", same = 0;
         while (same < 2 && performance.now() < deadline) {
-            await Promise.race([new Promise((done) => requestAnimationFrame(() => done())), timeout(50)]);
+            // Each wait ends by the deadline, so the whole settle does.
+            const left = deadline - performance.now();
+            await Promise.race([new Promise((done) => requestAnimationFrame(() => done())), timeout(Math.min(50, left))]);
             const L = layout();
             const key = L.width + ":" + L.height + ":" + L.scrollWidth + ":" + L.scrollHeight;
             same = key === last ? same + 1 : 0;
@@ -357,6 +452,14 @@
     let pendingFrame = 0;
     const relayouts = { count: 0, moved: 0 };
 
+    // The layout and page the sticky anchor was last held on.
+    let held = { key: "", page: -1 };
+    function layoutKey(L) { return L.width + ":" + L.height + ":" + L.scrollWidth + ":" + L.scrollHeight; }
+    function hold() {
+        const L = layout();
+        held = { key: layoutKey(L), page: L.page };
+    }
+
     // Scrolls to the anchor's page if another one is on screen.
     function place(anchor) {
         const r = resolve(anchor);
@@ -364,8 +467,21 @@
         const L = layout();
         r.moved = r.page !== L.page;
         if (r.moved) { relayouts.moved++; scrollToPage(r.page, L); }
+        hold();
         return r;
     }
+
+    // A move made by WebKit itself, such as autoscroll while a selection
+    // handle is dragged to the page edge, comes with no turn or drag to
+    // unstick the anchor: a page change while text is selected, in the
+    // layout the anchor was held in, is the reader moving.
+    window.addEventListener("scroll", () => {
+        if (!sticky) return;
+        const selection = document.getSelection();
+        if (!selection || selection.isCollapsed) return;
+        const L = layout();
+        if (layoutKey(L) === held.key && L.page !== held.page) sticky = null;
+    }, { passive: true });
 
     // Tells the navigator where the anchor is now (its DEBUG invariant).
     function report(reason, anchor) {
@@ -409,7 +525,9 @@
     // ----- Debug invariant -----------------------------------------------------
 
     // Whether the anchor's character is on the page now on screen.
-    function check(anchor) {
+    function check(anchor) { return measured(() => checkNow(anchor)); }
+
+    function checkNow(anchor) {
         if (!ensureIndex() || !anchor) return null;
         const L = layout();
         const at = locate(anchor);
@@ -440,7 +558,7 @@
                 return { anchor: sticky, moved: !!(r && r.moved) };
             }
             const a = capture();
-            if (a) sticky = a;
+            if (a) { sticky = a; hold(); }
             return a && { anchor: a, moved: false };
         },
         // After layout has settled: the sticky anchor placed and checked.
@@ -450,7 +568,7 @@
             place(sticky);
             return check(sticky);
         },
-        stick(anchor) { sticky = anchor; },
+        stick(anchor) { sticky = anchor; hold(); },
         unstick() { sticky = null; },
         get sticky() { return sticky; },
         stats() { return Object.assign({}, stats, { relayouts: relayouts.count, relayoutMoves: relayouts.moved }); },

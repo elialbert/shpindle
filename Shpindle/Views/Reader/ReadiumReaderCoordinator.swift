@@ -119,6 +119,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// uncovered (see `+Restore`; Readium places it, task 0173).
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
+    /// The restore's own move while it runs: Readium refuses a turn or jump
+    /// made during another move, so those wait for it (see `goForRestore`).
+    var restoreGo: Task<Bool, Never>?
     /// How long a cover waits for a restore to end. Tests shorten it.
     var revealFallbackDelay: UInt64 = 10_000_000_000
     /// How many page scripts in a row have run out of time (see `+Script`).
@@ -464,7 +467,9 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         }
         // Task 0173: Readium attaches the content anchor to the locator; while
         // the reader has not moved it is the same anchor a relayout keeps on
-        // screen, so a relayout's location cannot move the saved place.
+        // screen. The page label and ink follow the new layout's progression;
+        // the view model saves (and syncs) only a new anchor, so a relayout
+        // writes nothing (`ReadiumEPUBReaderViewModel.save`).
         if restoreTarget == nil { deliver(locator) }
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)

@@ -173,6 +173,7 @@ extension ReadiumReaderCoordinator {
                 // Task 0056: under the cover Readium may be on any page.
                 if restoreTarget != nil, isPageCovered { return false }
                 abandonRestore()
+                _ = await restoreGo?.value
                 // Instant underneath; `PageTurnDriver` supplies the animation.
                 let trace = pageTurns?.navigationPerformance
                 let originalURL = Self.pageWebView(in: navigator.view)?.url
@@ -287,6 +288,7 @@ extension ReadiumReaderCoordinator {
         abandonRestore()
         completed = await afterPageTurns { [weak self] in
             // Re-checked: waiting for a turn in flight can outlive both.
+            _ = await self?.restoreGo?.value
             guard !Task.isCancelled, let self, boundNavigator === navigator else { return false }
             trace.mark("queueEnd")
             guard let history = navCommander?.linkHistory else {
@@ -340,6 +342,7 @@ extension ReadiumReaderCoordinator {
             let restoring = restoreTarget
             abandonRestore()
             await afterPageTurns { [weak self] in
+                _ = await self?.restoreGo?.value
                 guard self?.boundNavigator === navigator,
                       let origin = self?.jumpOrigin(in: navigator, restoring: restoring) else { return }
                 await history.move(direction, from: origin) { target in

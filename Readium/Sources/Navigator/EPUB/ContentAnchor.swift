@@ -22,6 +22,9 @@ public struct ContentAnchor: Equatable, Sendable {
     public static let version = 1
     /// Bounds for untrusted input (synced or imported locators).
     public static let maxOffset = 50_000_000
+    /// Context bound in UTF-16 code units, the units the page script counts
+    /// and searches in (a grapheme count would let one base character carry
+    /// thousands of combining marks).
     public static let maxContext = 64
 
     public let offset: Int
@@ -32,7 +35,7 @@ public struct ContentAnchor: Equatable, Sendable {
 
     public init?(offset: Int, length: Int, prefix: String, suffix: String) {
         guard (0 ... Self.maxOffset).contains(offset), (0 ... Self.maxOffset).contains(length),
-              prefix.count <= Self.maxContext, suffix.count <= Self.maxContext
+              prefix.utf16.count <= Self.maxContext, suffix.utf16.count <= Self.maxContext
         else { return nil }
         self.offset = offset
         self.length = length
