@@ -133,4 +133,96 @@ struct PaginationViewFrameReadyTests {
         let outcome = await FrameReadyWait.run(timeout: 10) { true }
         #expect(outcome == .frame)
     }
+
+    // MARK: - Probe bridge (review round 1: a never-answering probe must not
+    // keep the caller or the spread alive)
+
+    /// Stands in for the spread view the probe runs on.
+    private final class Spread {}
+
+    @MainActor
+    private final class Watch {
+        weak var spread: Spread?
+        var started = false
+    }
+
+    /// Stands in for WebKit: holds the completion handler, answers late or never.
+    @MainActor
+    private final class Bridge {
+        var pending: ((Bool) -> Void)?
+        func waitUntilCalled() async throws {
+            for _ in 0 ..< 1000 where pending == nil { await Task.yield() }
+            try #require(pending != nil)
+        }
+    }
+
+    @Test func probeThatIgnoresCancellationReturnsAtOnceAndReleasesTheSpread() async throws {
+        let bridge = Bridge()
+        let watch = Watch()
+        let task = Task { @MainActor () -> Bool in
+            let spread = Spread()
+            watch.spread = spread
+            return await CancellableCallback.value(default: false) { resume in
+                _ = spread
+                bridge.pending = resume
+            }
+        }
+        try await bridge.waitUntilCalled()
+        task.cancel()
+        let value = await task.value
+        #expect(value == false)
+        #expect(watch.spread == nil, "the abandoned completion must not keep the spread alive")
+        bridge.pending?(true) // late answer: ignored, no double resume
+    }
+
+    @Test func lateCompletionAfterTheTimeoutIsIgnored() async throws {
+        let bridge = Bridge()
+        let watch = Watch()
+        let outcome = await FrameReadyWait.run(timeout: 0.05) {
+            let spread = Spread()
+            watch.spread = spread
+            return await CancellableCallback.value(default: false) { resume in
+                _ = spread
+                bridge.pending = resume
+            }
+        }
+        #expect(outcome == .timedOut)
+        for _ in 0 ..< 1000 where watch.spread != nil { await Task.yield() }
+        #expect(watch.spread == nil, "the timed-out probe task must finish and release the spread")
+        bridge.pending?(true)
+        await Task.yield()
+    }
+
+    @Test func probeAnsweringInTimeReturnsItsValue() async throws {
+        let bridge = Bridge()
+        let task = Task { @MainActor () -> Bool in
+            await CancellableCallback.value(default: false) { resume in bridge.pending = resume }
+        }
+        try await bridge.waitUntilCalled()
+        bridge.pending?(true)
+        bridge.pending?(false) // a second answer is ignored
+        #expect(await task.value == true)
+    }
+
+    @Test func cancellingTheCallerEndsTheFrameWaitAtOnce() async throws {
+        let bridge = Bridge()
+        let task = Task { @MainActor in
+            await FrameReadyWait.run(timeout: 600) {
+                await CancellableCallback.value(default: false) { resume in bridge.pending = resume }
+            }
+        }
+        try await bridge.waitUntilCalled()
+        task.cancel()
+        #expect(await task.value == .timedOut)
+    }
+
+    @Test func alreadyCancelledCallerDoesNotStartTheProbe() async {
+        let watch = Watch()
+        let task = Task { @MainActor () -> Bool in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await CancellableCallback.value(default: false) { _ in watch.started = true }
+        }
+        #expect(await task.value == false)
+        #expect(!watch.started)
+    }
 }
