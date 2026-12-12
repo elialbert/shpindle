@@ -48,9 +48,9 @@ final class ReadingPerformanceTests: XCTestCase {
     }
 
     /// Task 0177: process-cold opens of the large fixture only, one per
-    /// launch, so "Readium positions" and "navigator → location" (and, with
-    /// scripts/perf-readium-open.patch applied, the WebView phases) are
-    /// sampled without the small book or same-process reopens in between.
+    /// launch, so "Readium positions", the WebView phases (DEBUG
+    /// `OpenBenchmark` marks in vendored Readium) and "navigator → location"
+    /// are sampled without the small book or same-process reopens in between.
     func testLargeColdOpens() throws {
         try start("cold-opens", position: "ink", large: true, seedSavedPosition: true)
         for _ in 0..<repetitions {
