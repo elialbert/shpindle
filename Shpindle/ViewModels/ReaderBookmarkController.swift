@@ -147,6 +147,11 @@ final class ReaderBookmarkController {
         epoch += 1
         let started = epoch
 
+        // Read the store, not the last load: a tap can come before the first
+        // load (or a sync pull's reload) has landed.
+        if let loaded = try? await store.fetchBookmarks(forBookWithKey: bookKey) {
+            bookmarks = loaded
+        }
         let visible = bookmarks.isEmpty ? [] : await page.visibleIds(bookmarks)
         let result: ToggleResult
         if !visible.isEmpty {
@@ -175,6 +180,16 @@ final class ReaderBookmarkController {
     }
 
     enum ToggleResult: Equatable { case added, removed }
+
+    #if DEBUG
+    /// Waits for the scheduled reload/refresh (tests).
+    func settledForTesting() async {
+        while let task = refreshTask {
+            await task.value
+            if refreshTask == task { return }
+        }
+    }
+    #endif
 
     // MARK: - Order
 
