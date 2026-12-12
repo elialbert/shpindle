@@ -23,12 +23,15 @@ struct TTSLiveRateTests {
 
     /// Finishes the debounce once `requests` speed changes have armed it (task 0167:
     /// no wall-clock wait). Stale, cancelled sleeps are fired too; they do nothing.
-    /// Then lets the main actor run the restart (or not) before the caller asserts.
-    private func elapse(_ clock: ManualSleeper, requests: Int = 1) async {
+    /// Then awaits the debounce task itself, so the caller asserts after the restart ran (or not).
+    private func elapse(
+        _ service: TTSService, _ clock: ManualSleeper, requests: Int = 1,
+        task armedTask: Task<Void, Never>? = nil
+    ) async {
         await clock.waitUntilRequested(count: requests)
+        let task = armedTask ?? service.rateApplyTaskForTests
         await clock.fireAll()
-        await pollUntil { await clock.pendingCount == 0 }
-        for _ in 0..<20 { await Task.yield() }
+        await task?.value   // the restart (or the decision not to) has run
     }
 
     @Test func speaking_restartsFromNextWordAtNewRate() async {
@@ -37,7 +40,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 4, length: 3, fromOffset: 0) // "two"
         service.rate = TTSService.maxRate
-        await elapse(clock)
+        await elapse(service, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(mock.spokenUtterances.count == 2)
         #expect(mock.spokenUtterances[1].speechString == "three four five six seven eight nine ten.")
@@ -52,7 +55,7 @@ struct TTSLiveRateTests {
         let revision = service.readingStartRevision
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.rate = 1.0
-        await elapse(clock)
+        await elapse(service, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(service.readingStartRevision == revision)
     }
@@ -65,7 +68,7 @@ struct TTSLiveRateTests {
             service.startSpeaking(text: text, fromOffset: 0)
             service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
             service.rate = setting
-            await elapse(clock)
+            await elapse(service, clock)
             await pollUntil { mock.spokenUtterances.count >= 2 }
             rates.append(mock.spokenUtterances.last?.rate ?? -1)
         }
@@ -74,7 +77,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.rate = 0.5
-        await elapse(clock)
+        await elapse(service, clock)
         #expect(mock.spokenUtterances.count == 1)
         #expect(rates.count == 2)
         #expect(Set(rates).count == 2)
@@ -87,11 +90,13 @@ struct TTSLiveRateTests {
     }
 
     @Test func paused_doesNotRestart_resumeSpeaksFromNextWordAtNewRate() async {
-        let (service, mock, _) = make()
+        let (service, mock, clock) = make()
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.pause()
         service.rate = TTSService.maxRate   // paused: nothing is armed
+        #expect(service.rateApplyTaskForTests == nil)
+        #expect(await clock.requested.isEmpty, "a paused change must not arm a debounce")
         #expect(service.state == .paused)
         #expect(mock.spokenUtterances.count == 1)
         service.resume()
@@ -102,12 +107,14 @@ struct TTSLiveRateTests {
     }
 
     @Test func repeatedPausedChanges_dontSkipWords() async {
-        let (service, mock, _) = make()
+        let (service, mock, clock) = make()
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.pause()
         service.rate = 1.0   // paused: nothing is armed
         service.rate = TTSService.maxRate
+        #expect(service.rateApplyTaskForTests == nil)
+        #expect(await clock.requested.isEmpty, "paused changes must not arm a debounce")
         #expect(service.currentOffsetUTF16 == 0)
         service.resume()
         #expect(mock.spokenUtterances.last?.speechString.hasPrefix("two") == true)
@@ -127,7 +134,7 @@ struct TTSLiveRateTests {
     }
 
     @Test func pausedWithoutSpeedChange_resumeContinuesSameUtterance() {
-        let (service, mock, clock) = make()
+        let (service, mock, _) = make()
         service.startSpeaking(text: text, fromOffset: 0)
         service.pause()
         service.resume()
@@ -140,8 +147,9 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.rate = TTSService.maxRate
+        let pendingRestart = service.rateApplyTaskForTests
         service.handleSessionEvent(.interruptionBegan)   // before the debounce fires
-        await elapse(clock)
+        await elapse(service, clock, task: pendingRestart)
         #expect(service.state == .paused)
         service.handleSessionEvent(.interruptionEnded(shouldResume: true))
         #expect(service.state == .speaking)
@@ -154,7 +162,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: t, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.rate = 1.2
-        await elapse(clock)
+        await elapse(service, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(mock.spokenUtterances.last?.speechString == "two three")
     }
@@ -177,15 +185,18 @@ struct TTSLiveRateTests {
         reader.startSpeaking(text: text, fromOffset: 0)
         reader.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         settings.rate = TTSService.maxRate
-        await elapse(clock)
+        await clock.waitUntilRequested(count: 1)
+        await elapse(reader, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(mock.spokenUtterances.last?.rate == 1.0)
         #expect(reader.state == .speaking)
     }
 
     @Test func idle_onlySavesTheValue() async {
-        let (service, mock, _) = make()
+        let (service, mock, clock) = make()
         service.rate = 1.2   // idle: nothing is armed
+        #expect(service.rateApplyTaskForTests == nil)
+        #expect(await clock.requested.isEmpty, "an idle change must not arm a debounce")
         #expect(mock.spokenUtterances.isEmpty)
         #expect(service.rate == 1.2)
         #expect(service.state == .idle)
@@ -196,7 +207,7 @@ struct TTSLiveRateTests {
         service.rate = 0.9
         service.startSpeaking(text: text, fromOffset: 0)
         service.rate = 0.9
-        await elapse(clock)
+        await elapse(service, clock)
         #expect(mock.spokenUtterances.count == 1)
     }
 
@@ -206,7 +217,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.rate = 1.2
         service.rate = 0.9
-        await elapse(clock, requests: 2)
+        await elapse(service, clock, requests: 2)
         #expect(mock.spokenUtterances.count == 1)
     }
 
@@ -215,7 +226,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         for step in 1...10 { service.rate = 0.5 + Float(step) * 0.1 }
-        await elapse(clock, requests: 10)
+        await elapse(service, clock, requests: 10)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(mock.spokenUtterances.count == 2)
         #expect(mock.spokenUtterances[1].rate == TTSService.utteranceRate(forSpeed: service.rate))
@@ -226,7 +237,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 45, length: 4, fromOffset: 0) // "ten"
         service.rate = 1.2
-        await elapse(clock)
+        await elapse(service, clock)
         #expect(mock.spokenUtterances.count == 1)
         #expect(service.state == .speaking)
     }
@@ -237,7 +248,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: t, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 5, fromOffset: 0)
         service.rate = 1.2
-        await elapse(clock)
+        await elapse(service, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(mock.spokenUtterances.last?.speechString == "world! Fine.")
     }
@@ -248,7 +259,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: t, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 1, fromOffset: 0)
         service.rate = 1.2
-        await elapse(clock)
+        await elapse(service, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         #expect(mock.spokenUtterances.count == 2)
         let spoken = mock.spokenUtterances[1].speechString
@@ -262,7 +273,7 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: long, fromOffset: 0)
         service.rate = TTSService.maxRate
         service.simulateWillSpeakRange(location: 0, length: 4, fromOffset: 0)
-        await elapse(clock)
+        await elapse(service, clock)
         await pollUntil { mock.spokenUtterances.count >= 2 }
         let current = mock.spokenUtterances.last!
         service.speechSynthesizer(AVSpeechSynthesizer(), didFinish: current)
@@ -275,10 +286,13 @@ struct TTSLiveRateTests {
         service.startSpeaking(text: text, fromOffset: 0)
         service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
         service.rate = 1.2
+        await clock.waitUntilRequested(count: 1)
+        let pendingRestart = service.rateApplyTaskForTests
         service.stop()
-        await pollUntil { await clock.cancelledCount == 1 }   // the pending restart was cancelled
+        await pendingRestart?.value   // the cancelled restart has finished
+        await pollUntil { await clock.cancelledCount >= 1 }   // and its wait was cancelled
+        #expect(await clock.cancelledCount >= 1)
         await clock.fireAll()
-        for _ in 0..<20 { await Task.yield() }
         #expect(mock.spokenUtterances.count == 1)
         #expect(service.state == .idle)
     }
@@ -318,9 +332,8 @@ struct TTSLiveRateTests {
         await pollUntil { await clock.cancelledCount >= 1 }
         #expect(await clock.cancelledCount >= 1, "the first change's wait was not reset")
         #expect(await clock.requested == [.milliseconds(300), .milliseconds(300)])
-        await clock.fireAll()
+        await elapse(reader, clock, requests: 2)
         await pollUntil { mock.spokenUtterances.count >= 2 }
-        await elapse(clock, requests: 2)
         #expect(mock.spokenUtterances.count == 2)
         #expect(mock.spokenUtterances[1].rate == 1.0)
     }

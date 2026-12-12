@@ -146,6 +146,10 @@ final class TTSService: NSObject {
     @ObservationIgnored private let rateApplyDelay: Duration
     @ObservationIgnored private let rateApplySleep: DebounceSleep
     @ObservationIgnored private var rateApplyTask: Task<Void, Never>?
+    #if DEBUG
+    /// The pending speed restart, for tests to await its completion.
+    var rateApplyTaskForTests: Task<Void, Never>? { rateApplyTask }
+    #endif
     /// `AVSpeechUtterance.rate` of the utterance now speaking.
     @ObservationIgnored private var activeUtteranceRate: Float?
     /// Length (UTF-16) of the word last reported by the synthesizer; 0 when unknown.

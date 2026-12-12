@@ -24,6 +24,10 @@ final class ReaderPositionService {
     private let sleep: DebounceSleep
 
     private var debounceTask: Task<Void, Never>?
+    #if DEBUG
+    /// The pending debounced save, for tests to await its completion.
+    var debounceTaskForTests: Task<Void, Never>? { debounceTask }
+    #endif
     /// Monotonic version counter to prevent stale debounced writes from overwriting saveNow.
     private var saveVersion: UInt64 = 0
     /// Task 0165: writes wait for this (the open's read of the saved place),
@@ -37,7 +41,7 @@ final class ReaderPositionService {
         deviceId: String,
         persistence: any ReadingPositionPersisting,
         debounceNanoseconds: UInt64 = 2_000_000_000,
-        sleep: @escaping DebounceSleep = DebounceSleeper.system
+        sleep: @escaping DebounceSleep = DebounceSleeper.uptime
     ) {
         self.bookFingerprintKey = bookFingerprintKey
         self.deviceId = deviceId

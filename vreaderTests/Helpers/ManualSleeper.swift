@@ -11,13 +11,18 @@
 // @coordinates-with DebounceSleep.swift
 
 import Foundation
+import Testing
 @testable import vreader
 
 actor ManualSleeper {
     private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
     private var cancelledBeforeArming: Set<Int> = []
     private var nextID = 0
-    private var arrivalWaiters: [(isReady: @Sendable (Int, Int) -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
+    private var nextWaiterID = 0
+    private var arrivalWaiters: [Int: (isReady: @Sendable (Int, Int) -> Bool,
+                                       continuation: CheckedContinuation<Bool, Never>,
+                                       timeout: Task<Void, Never>)] = [:]
+    private let arrivalTimeout: Duration = .seconds(20)
 
     /// Durations requested so far, in order. Lets a test assert the interval.
     private(set) var requested: [Duration] = []
@@ -65,23 +70,51 @@ actor ManualSleeper {
 
     private func wakeWaiters() {
         let (pendingNow, requestedNow) = (pending.count, requested.count)
-        let ready = arrivalWaiters.filter { $0.isReady(pendingNow, requestedNow) }
-        arrivalWaiters.removeAll { $0.isReady(pendingNow, requestedNow) }
-        for waiter in ready { waiter.continuation.resume() }
+        for (id, waiter) in arrivalWaiters where waiter.isReady(pendingNow, requestedNow) {
+            finishWaiter(id, arrived: true)
+        }
     }
 
-    /// Returns once `count` sleeps are pending.
+    private func finishWaiter(_ id: Int, arrived: Bool) {
+        guard let waiter = arrivalWaiters.removeValue(forKey: id) else { return }
+        waiter.timeout.cancel()
+        waiter.continuation.resume(returning: arrived)
+    }
+
+    /// Waits for `isReady`, but never forever: a test whose debouncer regressed
+    /// fails after `arrivalTimeout` (or when its task is cancelled) instead of
+    /// hanging until the watchdog.
+    private func waitForArrival(_ what: String, _ isReady: @escaping @Sendable (Int, Int) -> Bool) async {
+        if isReady(pending.count, requested.count) { return }
+        let id = nextWaiterID
+        nextWaiterID += 1
+        let arrived = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                if Task.isCancelled { continuation.resume(returning: false); return }
+                let timeout = Task { [arrivalTimeout] in
+                    try? await Task.sleep(for: arrivalTimeout)
+                    await self.finishWaiter(id, arrived: false)
+                }
+                arrivalWaiters[id] = (isReady, continuation, timeout)
+            }
+        } onCancel: {
+            Task { await self.finishWaiter(id, arrived: false) }
+        }
+        if !arrived && !Task.isCancelled {
+            Issue.record("ManualSleeper: timed out waiting for \(what)")
+        }
+    }
+
+    /// Returns once `count` sleeps are pending (records an issue on timeout).
     func waitUntilSleeping(count: Int = 1) async {
-        if pending.count >= count { return }
-        await withCheckedContinuation { arrivalWaiters.append(({ pending, _ in pending >= count }, $0)) }
+        await waitForArrival("\(count) pending sleep(s)") { pending, _ in pending >= count }
     }
 
     /// Returns once `count` sleeps have been requested in total (armed or already
     /// cancelled). Use it after a burst of changes, so no earlier sleep is
-    /// mistaken for the last one.
+    /// mistaken for the last one. Records an issue on timeout.
     func waitUntilRequested(count: Int) async {
-        if requested.count >= count { return }
-        await withCheckedContinuation { arrivalWaiters.append(({ _, requested in requested >= count }, $0)) }
+        await waitForArrival("\(count) requested sleep(s)") { _, requested in requested >= count }
     }
 
     /// Finishes every pending sleep, as if its duration had elapsed.

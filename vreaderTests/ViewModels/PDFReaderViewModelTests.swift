@@ -515,10 +515,17 @@ struct PDFReaderViewModelOpenSettlingTests {
         await seedPage(5, in: store)
         vm.documentDidLoad(totalPages: 10)
         vm.pageDidChange(to: 0)
+        // A debounced save would exist right now; keep it so we can finish it.
+        let stray = vm.pendingPositionSaveForTests
 
         await vm.onBackground()
-        await clock.fireAll()   // whatever debounce is still pending elapses
-        await pollUntil { await clock.pendingCount == 0 }
+        if let stray {
+            // Wait until it has armed (unless background already cancelled it),
+            // so fireAll can't miss it.
+            if !stray.isCancelled { await clock.waitUntilSleeping() }
+            await clock.fireAll()   // the debounce elapses...
+            await stray.value       // ...and its write completes before we read
+        }
 
         let saved = await store.position(forKey: pdfFingerprint.canonicalKey)
         #expect(saved?.page == 5)

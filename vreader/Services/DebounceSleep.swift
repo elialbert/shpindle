@@ -12,8 +12,16 @@ import Foundation
 typealias DebounceSleep = @Sendable (Duration) async throws -> Void
 
 enum DebounceSleeper {
-    /// The real clock.
+    /// The real clock for callers that used `Task.sleep(for:)` (ContinuousClock).
     static let system: DebounceSleep = { try await Task.sleep(for: $0) }
+
+    /// For callers that used `Task.sleep(nanoseconds:)` (position saves): the
+    /// same overload and clock as before, so a debounce does not count device sleep.
+    static let uptime: DebounceSleep = { duration in
+        let parts = duration.components
+        let ns = UInt64(clamping: parts.seconds) &* 1_000_000_000 &+ UInt64(clamping: parts.attoseconds / 1_000_000_000)
+        try await Task.sleep(nanoseconds: ns)
+    }
 }
 
 extension Duration {

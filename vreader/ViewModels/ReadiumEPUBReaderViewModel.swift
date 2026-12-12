@@ -80,7 +80,7 @@ final class ReadiumEPUBReaderViewModel {
         self.persistence = nil
         self.deviceId = ""
         self.positionSaveDebounceNs = 2_000_000_000
-        self.positionSaveSleep = DebounceSleeper.system
+        self.positionSaveSleep = DebounceSleeper.uptime
     }
 
     /// WI-6 init — wires reading-position save/restore through the injected
@@ -92,7 +92,7 @@ final class ReadiumEPUBReaderViewModel {
         persistence: any VReaderLocatorPersisting,
         deviceId: String,
         positionSaveDebounceNs: UInt64 = 2_000_000_000,
-        positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.system
+        positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.uptime
     ) {
         self.fileURL = fileURL
         self.fingerprint = fingerprint
