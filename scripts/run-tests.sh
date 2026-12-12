@@ -26,6 +26,9 @@
 #   TEST_UDID=<udid>  scripts/run-tests.sh ...        # pin a simulator
 #   DERIVED_DATA=<dir>                                # default: ./.derived (gitignored)
 #   PARALLEL=1|0                                      # override parallel XCTest workers
+#   WORKERS=<n>                                       # with PARALLEL=1: cap parallel workers
+#                                                     # (-parallel-testing-worker-count; each
+#                                                     # worker runs on its own simulator clone)
 #
 # Fast path (task 0019): `build-for-testing` into a FIXED derivedDataPath
 # (incremental: ~no-op when nothing changed), then `test-without-building`.
@@ -83,6 +86,11 @@ PAR=()
 if [ -n "${PARALLEL:-}" ]; then
   if [ "$PARALLEL" = "1" ]; then
     PAR=(-parallel-testing-enabled YES)
+    case "${WORKERS:-}" in
+      "") ;;
+      [1-9]|[1-9][0-9]) PAR+=(-parallel-testing-worker-count "$WORKERS") ;;
+      *) usage "WORKERS must be a number from 1 to 99, got '$WORKERS'" ;;
+    esac
   else
     PAR=(-parallel-testing-enabled NO)
   fi

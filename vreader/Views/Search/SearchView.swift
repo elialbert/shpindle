@@ -47,7 +47,10 @@ struct SearchView: View {
 
     /// Bundles the host callbacks for testable wiring (WI-1).
     private var actions: SearchViewActions {
-        Self.makeActions(onCancel: onDismiss, onNavigate: onNavigate)
+        Self.makeActions(onCancel: onDismiss, onNavigate: { locator in
+            viewModel.recordResultsQuery()
+            onNavigate(locator)
+        })
     }
 
     var body: some View {
@@ -109,7 +112,17 @@ struct SearchView: View {
         case .noResults:
             SearchNoResultsView(query: viewModel.query, theme: theme)
         case .prompt:
-            SearchPromptView(theme: theme)
+            if viewModel.recentSearches.isEmpty {
+                SearchPromptView(theme: theme)
+            } else {
+                SearchHistoryList(
+                    entries: viewModel.recentSearches,
+                    theme: theme,
+                    onSelect: { viewModel.useRecentSearch($0) },
+                    onDelete: { viewModel.removeRecentSearch($0) },
+                    onClear: { viewModel.clearRecentSearches() }
+                )
+            }
         case .results:
             resultsList
         }
