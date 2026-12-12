@@ -24,7 +24,8 @@ enum FrameReadyWait {
 
     /// Runs `frame` and returns as soon as it reports `true`, or after `timeout`, whichever comes
     /// first. `frame` returning `false` (the page could not tell) leaves the timeout in charge.
-    /// `frame` is not awaited past the return: a call that never finishes is left behind.
+    /// `frame` is cancelled when the wait ends and is not awaited past the return; it should
+    /// return promptly on cancellation (see `CancellableCallback`) so it releases what it holds.
     static func run(
         timeout: TimeInterval,
         frame: @escaping @MainActor () async -> Bool
@@ -62,7 +63,48 @@ enum FrameReadyWait {
             self.continuation = nil
             frameTask?.cancel()
             timeoutTask?.cancel()
+            frameTask = nil
+            timeoutTask = nil
             continuation.resume(returning: outcome)
+        }
+    }
+}
+
+/// Turns a completion-handler call into an async value that returns `fallback`
+/// as soon as the calling task is cancelled. Exactly one value is returned; a
+/// completion that arrives after that (or never) is ignored, and only the
+/// small resume box stays with it, not the caller.
+@MainActor
+enum CancellableCallback {
+    static func value<T>(
+        default fallback: T,
+        _ start: (_ resume: @escaping @MainActor (T) -> Void) -> Void
+    ) async -> T {
+        let once = Once<T>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
+                once.continuation = continuation
+                if Task.isCancelled {
+                    once.resume(fallback)
+                    return
+                }
+                start { [weak once] value in once?.resume(value) }
+            }
+        } onCancel: {
+            Task { @MainActor in once.resume(fallback) }
+        }
+    }
+
+    @MainActor
+    private final class Once<T> {
+        var continuation: CheckedContinuation<T, Never>?
+
+        func resume(_ value: T) {
+            guard let continuation else {
+                return
+            }
+            self.continuation = nil
+            continuation.resume(returning: value)
         }
     }
 }

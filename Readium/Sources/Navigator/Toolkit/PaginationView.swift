@@ -417,15 +417,23 @@ final class PaginationView: UIView, Loggable {
     #if DEBUG
         /// The last non-animated slide's release path, for tests.
         private(set) var lastSnapshotRelease: SnapshotRelease?
+        /// Called when a non-animated slide decides how to release its
+        /// snapshot, before waiting: the target page and whether it is probed
+        /// for a frame (else the fixed delay). For tests.
+        var onSnapshotDecision: ((_ target: (UIView & PageView)?, _ probesFrame: Bool) -> Void)?
     #endif
 
     /// Shpindle (task 0179): ends the post-slide wait when the target page has
     /// painted instead of after a flat 0.1 s.
     private func waitForPaint(of view: (UIView & PageView)?) async {
         let release: SnapshotRelease
-        if let view, view.canSignalFrame {
-            let outcome = await FrameReadyWait.run(timeout: Self.frameReadyTimeout) {
-                await view.nextFrame()
+        let probes = view?.canSignalFrame == true
+        #if DEBUG
+            onSnapshotDecision?(view, probes)
+        #endif
+        if let view, probes {
+            let outcome = await FrameReadyWait.run(timeout: Self.frameReadyTimeout) { [weak view] in
+                await view?.nextFrame() ?? false
             }
             release = (outcome == .frame) ? .frame : .timedOut
         } else {
