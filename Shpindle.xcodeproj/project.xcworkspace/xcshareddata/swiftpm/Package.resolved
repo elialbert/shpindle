@@ -1,5 +1,5 @@
 {
-  "originHash" : "23270f8ef23c776eff1a6fc9efd508cd849cbbdb4c250e4acbb3faa0ae922cf5",
+  "originHash" : "9dde1a4364534414979e00faa8208b0cc9eda4d9158895ce0ed83654e16b454f",
   "pins" : [
     {
       "identity" : "cryptoswift",
@@ -26,33 +26,6 @@
       "state" : {
         "revision" : "347aab158ff8894966ff80469b384bb5337928cd",
         "version" : "4.0.0"
-      }
-    },
-    {
-      "identity" : "gcdwebserver",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/readium/GCDWebServer.git",
-      "state" : {
-        "revision" : "584db89a4c3c3be27206cce6afde037b2b6e38d8",
-        "version" : "4.0.1"
-      }
-    },
-    {
-      "identity" : "sqlite.swift",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/stephencelis/SQLite.swift.git",
-      "state" : {
-        "revision" : "964c300fb0736699ce945c9edb56ecd62eba27a3",
-        "version" : "0.16.0"
-      }
-    },
-    {
-      "identity" : "swift-toolkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/readium/swift-toolkit",
-      "state" : {
-        "revision" : "de07026e9f825a5791f27a7ac4cd6bb1a784ab8d",
-        "version" : "3.9.0"
       }
     },
     {

@@ -1227,6 +1227,7 @@
 		436D2C0F1EDC853706229BEB /* DiagnosticsLogEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLogEntryTests.swift; sourceTree = "<group>"; };
 		4372D72F6BCB4D838F611B0B /* ReaderTopChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTopChrome.swift; sourceTree = "<group>"; };
 		438440F3FFD167339A207A5D /* ReaderSettingsSheetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettingsSheetTests.swift; sourceTree = "<group>"; };
+		4397B860309947742ED816A4 /* Readium */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Readium; path = Readium; sourceTree = SOURCE_ROOT; };
 		43A4EE2CFCDB96E578CA6702 /* SearchStateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchStateViews.swift; sourceTree = "<group>"; };
 		43AE8581859211F804F1A1FE /* Feature62AnnotationsSplitVerificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feature62AnnotationsSplitVerificationTests.swift; sourceTree = "<group>"; };
 		43CABB8887134884F1B54498 /* HighlightAnchorStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightAnchorStorageTests.swift; sourceTree = "<group>"; };
@@ -2041,6 +2042,14 @@
 				385362EF924BA40DADB8462E /* Migration */,
 			);
 			path = Models;
+			sourceTree = "<group>";
+		};
+		04D70F2228A807EB06F94E77 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				4397B860309947742ED816A4 /* Readium */,
+			);
+			name = Packages;
 			sourceTree = "<group>";
 		};
 		053B1B3538E064F09145B2BE /* Mocks */ = {
@@ -3324,6 +3333,7 @@
 			children = (
 				00AE8CD4B0B907A0DC82C8A2 /* DebugFixtures */,
 				236A786B1080072C83E94A57 /* THIRD_PARTY_NOTICES.md */,
+				04D70F2228A807EB06F94E77 /* Packages */,
 				374545E8551849CA45E34084 /* Shpindle */,
 				2AB8F945E21F5F5A4749C2B7 /* ShpindleTests */,
 				D9D037C80829605BBD4A472D /* ShpindleUITests */,
@@ -3842,7 +3852,7 @@
 			mainGroup = D75504C4F7600F44D4E5AAF4;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */,
+				F513354BE120DF8FD86876C9 /* XCLocalSwiftPackageReference "Readium" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1CB92E8D510EEE294212A9F1 /* Products */;
@@ -5149,46 +5159,36 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/readium/swift-toolkit";
-			requirement = {
-				kind = exactVersion;
-				version = 3.9.0;
-			};
+/* Begin XCLocalSwiftPackageReference section */
+		F513354BE120DF8FD86876C9 /* XCLocalSwiftPackageReference "Readium" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Readium;
 		};
-/* End XCRemoteSwiftPackageReference section */
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		4A86BCBD2DEBBC461BB02478 /* ReadiumNavigator */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumNavigator;
 		};
 		9DE92A078718C20DE05DD706 /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumShared;
 		};
 		C73BDD6239454E66CA4E2A94 /* ReadiumNavigator */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumNavigator;
 		};
 		CDEA6CD2BED7E5727D3566A8 /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumShared;
 		};
 		DEB3EC6437BD22EB96F174B8 /* ReadiumStreamer */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumStreamer;
 		};
 		FD65426F1C9C4D6707E2B1CC /* ReadiumStreamer */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D3FFED804871EFCB269AED7D /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumStreamer;
 		};
 /* End XCSwiftPackageProductDependency section */
