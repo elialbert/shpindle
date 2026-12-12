@@ -1,7 +1,7 @@
 ---
 id: 0172
 title: Annotation-sync perf and device-library race leftovers
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: 0117
 branch: task/0172-sync-perf-races
 ---
