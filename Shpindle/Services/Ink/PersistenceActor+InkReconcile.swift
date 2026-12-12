@@ -529,7 +529,7 @@ extension PersistenceActor {
         if rebuildOutboxForEpochChange { try rebasePositionStatesForEpochChange(in: context) }
         try applyPulledPositions(batch.positions, snapshot: true, in: context)
         let seenAnnotations = Set(batch.annotations.map(\.id)).union(batch.unparsedAnnotationIds)
-        try evictAnnotationStates(bookIds: evictedBookIds, seen: seenAnnotations, in: context)
+        let evictedLocalAnnotations = try evictAnnotationStates(bookIds: evictedBookIds, seen: seenAnnotations, in: context)
         if rebuildOutboxForEpochChange {
             try rebaseAnnotationStatesForEpochChange(seen: seenAnnotations, in: context)
         }
@@ -543,7 +543,7 @@ extension PersistenceActor {
 
         try context.save()
         postAnnotationsDidChange()
-        if annotationsChanged { postPulledAnnotationChanges() }
+        if annotationsChanged || evictedLocalAnnotations { postPulledAnnotationChanges() }
     }
 
     private func upsertTeammateInkRow(

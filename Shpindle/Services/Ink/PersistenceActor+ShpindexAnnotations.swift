@@ -16,6 +16,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
 
     private static let fullCreate = "*"
     private static let deleteMarker = "-"
+    /// In `dirtyFields`: the next op for this row is sent with `base_rev` 0 (§9
+    /// `epoch_changed`: the restored server's revisions mean nothing to old edits).
+    /// One-shot: cleared with the dirty fields when the op is built. Never a field name.
+    static let baseRevZeroMarker = "^0"
 
     var annotationSyncLogger: Logger {
         Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
@@ -61,7 +65,8 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 return
             }
             state.pendingDelete = true
-            state.dirtyFields = ""
+            // Keep a pending epoch rebase: the delete must still go with base_rev 0.
+            state.dirtyFields = Self.split(state.dirtyFields).contains(Self.baseRevZeroMarker) ? Self.baseRevZeroMarker : ""
         } catch {
             annotationSyncLogger.error("Annotation delete queue failed: \(String(describing: error), privacy: .public)")
         }
@@ -271,9 +276,11 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         containers: [String: ShpindexEPUBContainerInfo?], lookup: ShpindexAnnotationBatchLookup
     ) -> BuildResult {
         let opId = UUID()
+        let dirty = Self.split(state.dirtyFields)
+        let baseRev = dirty.contains(Self.baseRevZeroMarker) ? 0 : state.serverRev
         var op: [String: Any] = [
             "op_id": opId.uuidString.lowercased(), "type": "annotation",
-            "id": state.annotationId.uuidString.lowercased(), "base_rev": state.serverRev,
+            "id": state.annotationId.uuidString.lowercased(), "base_rev": baseRev,
         ]
         if state.pendingDelete {
             op["action"] = "delete"
@@ -296,7 +303,6 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         }
         // A full create, or an edit made while the create was still in flight ("*"),
         // sends every mutable field.
-        let dirty = Self.split(state.dirtyFields)
         let names = create || dirty.contains(Self.fullCreate) ? Set(kind.mutableFields) : dirty
         var fields: [String: Any] = [:]
         for name in names where kind.mutableFields.contains(name) {
@@ -592,6 +598,8 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
 
     /// `epoch_changed`: old op ids are dropped and their changes re-queued with fresh
     /// ids; rows the restored server lost are pushed again as creates (base_rev 0).
+    /// Seen rows with pending edits or deletes are re-queued with base_rev 0 too (§9),
+    /// carrying only the changed fields (task 0172).
     func rebaseAnnotationStatesForEpochChange(seen: Set<UUID>, in context: ModelContext) throws {
         let states = try context.fetch(FetchDescriptor<ShpindexAnnotationState>())
         let lookup = try ShpindexAnnotationBatchLookup(
@@ -607,7 +615,12 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                     state.dirtyFields = Self.join(Self.split(state.dirtyFields).union(Self.split(fields)))
                 }
             }
-            guard !seen.contains(state.annotationId) else { continue }
+            guard !seen.contains(state.annotationId) else {
+                if state.pendingDelete || !state.dirtyFields.isEmpty {
+                    state.dirtyFields = Self.join(Self.split(state.dirtyFields).union([Self.baseRevZeroMarker]))
+                }
+                continue
+            }
             state.serverRev = 0
             state.serverDeleted = false
             if state.pendingDelete {
@@ -620,14 +633,25 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         }
     }
 
-    /// Tenant change: forget sync state for evicted books and for rows the new tenant
-    /// does not have, so they are never uploaded into the new tenant. Local rows stay.
-    func evictAnnotationStates(bookIds: Set<String>, seen: Set<UUID>, in context: ModelContext) throws {
+    /// Tenant change (§9): forget sync state for evicted books and for rows the new
+    /// tenant does not have, so they are never uploaded into the new tenant, and
+    /// delete the local copies of those rows that were synced (task 0172). Rows this
+    /// device never pushed keep their local copy. Returns true when a local row went.
+    @discardableResult
+    func evictAnnotationStates(bookIds: Set<String>, seen: Set<UUID>, in context: ModelContext) throws -> Bool {
+        var doomed: [ShpindexAnnotationState] = []
         for state in try context.fetch(FetchDescriptor<ShpindexAnnotationState>()) {
             let evictedBook = state.serverBookId.map { bookIds.contains($0) } ?? false
             let unseenSynced = state.serverRev > 0 && !seen.contains(state.annotationId)
-            if evictedBook || unseenSynced { context.delete(state) }
+            if evictedBook || unseenSynced { doomed.append(state) }
         }
+        let synced = doomed.filter { $0.serverRev > 0 || $0.serverDeleted }.map(\.annotationId)
+        let lookup = ShpindexAnnotationBatchLookup()
+        try lookup.loadLocalRows(ids: synced, in: context)
+        var changed = false
+        for id in synced { changed = lookup.deleteLocal(id, in: context) || changed }
+        for state in doomed { context.delete(state) }
+        return changed
     }
 
     func deleteAllAnnotationSyncState(in context: ModelContext) throws {
