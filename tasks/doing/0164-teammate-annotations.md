@@ -1,7 +1,7 @@
 ---
 id: 0164
 title: Teammate notes in the Highlights list, and every overlapping note reachable from the page
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0164-teammate-annotations
 ---
