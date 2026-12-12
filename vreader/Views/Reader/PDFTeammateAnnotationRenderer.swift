@@ -14,7 +14,7 @@ import UIKit
 final class PDFTeammateAnnotationRenderer {
     /// Annotation id -> the PDFKit annotations drawn for it.
     private(set) var annotationMap: [String: [PDFAnnotation]] = [:]
-    private var displays: [TeammateAnnotationDisplay] = []
+    private(set) var displays: [TeammateAnnotationDisplay] = []
     weak var pdfView: PDFView?
     /// The user's own highlight annotations. After every redraw they are re-added so
     /// they keep drawing on top of the teammate ones (PDFKit paints in add order).
@@ -82,6 +82,16 @@ final class PDFTeammateAnnotationRenderer {
             }
         }
         return nil
+    }
+
+    /// Every teammate annotation under a page point, badges included (task 0164: a
+    /// badge under the user's own highlight must stay reachable). Sorted by id.
+    func annotationIds(atPagePoint point: CGPoint, onPage page: PDFPage) -> [String] {
+        annotationMap.compactMap { id, annotations -> String? in
+            annotations.contains {
+                $0.page === page && $0.bounds.insetBy(dx: -Self.tapSlop, dy: -Self.tapSlop).contains(point)
+            } ? id : nil
+        }.sorted()
     }
 
     // MARK: Drawing

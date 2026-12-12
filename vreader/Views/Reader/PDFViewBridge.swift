@@ -545,6 +545,10 @@ struct PDFViewBridge: UIViewRepresentable {
             // `.readerContentTapped`. WI-7 removed feature #53's long-press
             // delete `UIMenu` and feature #55's read-only note preview — a tap
             // now opens the unified popover.
+            // Task 0164: more than one annotation at the point (yours and/or
+            // teammates') opens one popover listing every one of them.
+            if postOverlapIfAny(at: gesture.location(in: pdfView ?? UIView())) { return }
+
             if let event = resolveHighlightTapEvent(at: gesture.location(in: pdfView ?? UIView())) {
                 NotificationCenter.default.post(
                     name: .readerHighlightTapped, object: event
@@ -578,6 +582,39 @@ struct PDFViewBridge: UIViewRepresentable {
             } else {
                 NotificationCenter.default.post(name: .readerContentTapped, object: nil)
             }
+        }
+
+        /// Task 0164: posts `.annotationOverlapTapped` when two or more annotations
+        /// (own and teammate) sit under `location`. False leaves the tap to the
+        /// single-annotation paths.
+        private func postOverlapIfAny(at location: CGPoint) -> Bool {
+            guard let pdfView, let page = pdfView.page(for: location, nearest: false) else { return false }
+            let point = pdfView.convert(location, to: page)
+            let ownIds = highlightRenderer.map {
+                PDFHighlightTapResolver.allHighlightIDs(atPagePoint: point, onPage: page, annotationMap: $0.annotationMap)
+            } ?? []
+            let teamIds = teammateRenderer?.annotationIds(atPagePoint: point, onPage: page) ?? []
+            guard ownIds.count + teamIds.count > 1 else { return false }
+            let own = ownIds.compactMap { highlightRenderer?.records[$0] }
+            let displays = teamIds.compactMap { id in teammateRenderer?.displays.first { $0.id == id } }
+            let pageName = document(page: page)
+            let candidates = own.map { AnnotationOverlap.candidate(own: $0, location: pageName) }
+                + displays.map { AnnotationOverlap.candidate(teammate: $0, location: pageName) }
+            let refs = AnnotationOverlap.order(candidates).prefix(AnnotationOverlap.maxListed).map(\.ref)
+            let entries = AnnotationOverlap.entries(for: Array(refs), own: own, teammates: displays)
+            guard entries.count > 1 else { return false }
+            var rect = pdfView.convert(CGRect(origin: point, size: .zero), from: page)
+            rect = rect.insetBy(dx: -8, dy: -8)
+            NotificationCenter.default.post(
+                name: .annotationOverlapTapped,
+                object: AnnotationOverlapEvent(entries: entries, sourceRect: rect))
+            return true
+        }
+
+        private func document(page: PDFPage) -> String? {
+            guard let doc = page.document else { return nil }
+            let index = doc.index(for: page)
+            return index == NSNotFound ? nil : "page-\(index)"
         }
 
         /// Task 0159: the internal link annotation under a point (a GoTo action
