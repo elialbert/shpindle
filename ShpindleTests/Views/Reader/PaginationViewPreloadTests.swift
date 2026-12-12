@@ -1,0 +1,374 @@
+// Purpose: Task 0178 — the order in which Readium's `PaginationView` loads
+// spreads: the current one first, then the following, then the preceding ones,
+// one at a time; with a hold, only the current one until the host releases the
+// neighbours. A turn that outruns the preload waits for its page (no slide to a
+// blank one), and a reload while it waits voids the turn.
+//
+// Stand-in pages finish loading only when a test says so, so each step is
+// checked in order without timing anything.
+//
+// @coordinates-with: Readium/Sources/Navigator/Toolkit/PaginationView.swift,
+//   Readium/Sources/Navigator/Toolkit/SpreadLoadQueue.swift
+
+#if canImport(UIKit)
+import Testing
+import UIKit
+@_spi(ShpindleTesting) import ReadiumNavigator
+
+@MainActor
+@Suite("PaginationView neighbour preload (task 0178)", .serialized)
+struct PaginationViewPreloadTests {
+    /// A page that is "loading" until `finishLoading()`. With `showsLater`, it
+    /// is moved then but shown only on `show()`, as a reflowable spread settles
+    /// its layout after the move.
+    final class StubPage: UIView, @preconcurrency PageView {
+        let index: Int
+        private(set) var goCalls: [PageLocation] = []
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private(set) var isLoaded = false
+        var showsLater = false
+        private var waitingForShow: [CheckedContinuation<Void, Never>] = []
+        private(set) var isShown = false
+
+        init(index: Int) {
+            self.index = index
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        var isAwaitingLoad: Bool { !waiting.isEmpty }
+
+        func go(to location: PageLocation, animated: Bool) async {
+            goCalls.append(location)
+            guard !isLoaded else { return }
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func waitUntilShown() async {
+            guard !isShown else { return }
+            await withCheckedContinuation { waitingForShow.append($0) }
+        }
+
+        var isAwaitingShow: Bool { !waitingForShow.isEmpty }
+
+        func finishLoading() {
+            isLoaded = true
+            let waiting = waiting
+            self.waiting = []
+            waiting.forEach { $0.resume() }
+            if !showsLater { show() }
+        }
+
+        func show() {
+            isShown = true
+            let waiting = waitingForShow
+            waitingForShow = []
+            waiting.forEach { $0.resume() }
+        }
+    }
+
+    final class StubDelegate: @preconcurrency PaginationViewDelegate {
+        var pages: [Int: StubPage] = [:]
+        /// Indices in the order their page views were asked for.
+        var created: [Int] = []
+        var positionsPerSpread = 1
+        var updates = 0
+
+        func paginationView(_ paginationView: PaginationView, pageViewAtIndex index: Int) -> (UIView & PageView)? {
+            created.append(index)
+            let page = StubPage(index: index)
+            pages[index] = page
+            return page
+        }
+
+        func paginationViewDidUpdateViews(_ paginationView: PaginationView) {
+            updates += 1
+        }
+
+        func paginationView(_ paginationView: PaginationView, positionCountAtIndex index: Int) -> Int {
+            positionsPerSpread
+        }
+    }
+
+    /// The window of the test before, hidden when the next one starts.
+    private static var window: UIWindow?
+
+    private let delegate = StubDelegate()
+
+    private func makePagination(
+        holds: Bool, previous: Int = 2, next: Int = 2, positionsPerSpread: Int = 1
+    ) throws -> PaginationView {
+        delegate.positionsPerSpread = positionsPerSpread
+        let pagination = PaginationView(
+            frame: CGRect(x: 0, y: 0, width: 390, height: 600),
+            preloadPreviousPositionCount: previous,
+            preloadNextPositionCount: next,
+            isScrollEnabled: true,
+            holdsNeighbourPreload: holds
+        )
+        pagination.delegate = delegate
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        Self.window?.isHidden = true
+        let window = UIWindow(windowScene: scene)
+        window.frame = pagination.frame
+        window.addSubview(pagination)
+        window.isHidden = false
+        Self.window = window
+        return pagination
+    }
+
+    /// Lets the pagination's main-actor tasks run until `condition` holds.
+    private func settle(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0 ..< 2000 {
+            if condition() { return }
+            await Task.yield()
+        }
+        Issue.record("never happened: \(what)")
+        throw CancellationError()
+    }
+
+    private func page(_ index: Int) throws -> StubPage {
+        try #require(delegate.pages[index], "page \(index) was never created")
+    }
+
+    /// Delegate updates so far, once the current page was asked for. Adding the
+    /// view to its window runs an (empty) load loop that also reports, before it.
+    private func updatesOnceLoading() async throws -> Int {
+        try await settle("current page asked for") { !delegate.created.isEmpty }
+        return delegate.updates
+    }
+
+    /// Finishes each page in turn as it is asked for.
+    private func loadAll(expecting count: Int, from first: Int = 0) async throws {
+        for step in first ..< count {
+            try await settle("page \(step + 1) of \(count) asked for") {
+                delegate.created.count > step && delegate.pages[delegate.created[step]]?.isAwaitingLoad == true
+            }
+            delegate.pages[delegate.created[step]]?.finishLoading()
+        }
+    }
+
+    // MARK: - Load order
+
+    @Test func loadsCurrentThenFollowingThenPrecedingOneAtATime() async throws {
+        let pagination = try makePagination(holds: false)
+        pagination.reloadAtIndex(5, location: .end, pageCount: 10, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        // One at a time: nothing else starts while the current page loads.
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(delegate.created == [5])
+
+        try await loadAll(expecting: 5)
+        try await settle("delegate told") { delegate.updates == updates + 1 }
+        #expect(delegate.created == [5, 6, 7, 4, 3])
+        #expect(try page(5).goCalls == [.end])
+        #expect(try page(6).goCalls == [.start])
+        #expect(try page(7).goCalls == [.start])
+        #expect(try page(4).goCalls == [.end])
+        #expect(try page(3).goCalls == [.end])
+    }
+
+    @Test func preloadCountsAreInPositions() async throws {
+        // 3 positions a spread: 6 ahead is two spreads, 2 behind is one.
+        let pagination = try makePagination(holds: false, previous: 2, next: 6, positionsPerSpread: 3)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        try await loadAll(expecting: 4)
+        try await settle("delegate told") { delegate.updates == updates + 1 }
+        #expect(delegate.created == [5, 6, 7, 4])
+    }
+
+    @Test func zeroCountsLoadOnlyTheCurrentSpread() async throws {
+        let pagination = try makePagination(holds: false, previous: 0, next: 0)
+        pagination.reloadAtIndex(0, location: .start, pageCount: 3, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        try await loadAll(expecting: 1)
+        try await settle("delegate told") { delegate.updates == updates + 1 }
+        #expect(delegate.created == [0])
+    }
+
+    // MARK: - Hold
+
+    @Test func holdLoadsOnlyTheCurrentSpreadUntilReleased() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        try await loadAll(expecting: 1)
+
+        // The loop ends after the current page, so the navigator still reports
+        // its location (the host shows the page, then releases).
+        try await settle("delegate told") { delegate.updates == updates + 1 }
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(delegate.created == [5])
+        #expect(pagination.loadedViews.keys.sorted() == [5])
+
+        pagination.releaseNeighbourPreload()
+        try await loadAll(expecting: 5, from: 1)
+        try await settle("delegate told again") { delegate.updates == updates + 2 }
+        #expect(delegate.created == [5, 6, 7, 4, 3])
+        #expect(pagination.loadedViews.keys.sorted() == [3, 4, 5, 6, 7])
+    }
+
+    @Test func releaseWhileTheCurrentSpreadLoadsContinuesInTheSameLoop() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        try await settle("current loading") { delegate.pages[5]?.isAwaitingLoad == true }
+
+        pagination.releaseNeighbourPreload()
+        pagination.releaseNeighbourPreload() // idempotent
+        try await loadAll(expecting: 5)
+        // One loop, so one report.
+        try await settle("delegate told") { delegate.updates == updates + 1 }
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(delegate.updates == updates + 1)
+        #expect(delegate.created == [5, 6, 7, 4, 3])
+        // No second loop asked any page to load twice.
+        for index in delegate.created {
+            #expect(try page(index).goCalls.count == 1, "page \(index)")
+        }
+    }
+
+    // MARK: - Turns that outrun the preload
+
+    @Test func forwardTurnBeforeTheNeighbourLoadedWaitsForIt() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        var result: Bool?
+        let turn = Task { @MainActor in
+            result = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        }
+        try await settle("next page loads on demand") { delegate.pages[6]?.isAwaitingLoad == true }
+        for _ in 0 ..< 50 { await Task.yield() }
+        // Still on the loaded page: no slide to one that is not laid out.
+        #expect(result == nil)
+        #expect(pagination.currentIndex == 5)
+
+        try page(6).finishLoading()
+        await turn.value
+        #expect(result == true)
+        #expect(pagination.currentIndex == 6)
+        #expect(try page(6).goCalls.first == .start)
+    }
+
+    @Test func backwardTurnBeforeTheNeighbourLoadedOpensItAtTheEnd() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        var result: Bool?
+        let turn = Task { @MainActor in
+            result = await pagination.goToIndex(4, location: .end, options: .init(animated: false))
+        }
+        try await settle("previous page loads on demand") { delegate.pages[4]?.isAwaitingLoad == true }
+        #expect(pagination.currentIndex == 5)
+        try page(4).finishLoading()
+        await turn.value
+        #expect(result == true)
+        #expect(pagination.currentIndex == 4)
+        #expect(try page(4).goCalls.first == .end)
+    }
+
+    @Test func turnWaitsUntilThePageIsShownNotJustMoved() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        var result: Bool?
+        let turn = Task { @MainActor in
+            result = await pagination.goToIndex(4, location: .end, options: .init(animated: false))
+        }
+        try await settle("previous page loads on demand") { delegate.pages[4]?.isAwaitingLoad == true }
+        let previous = try page(4)
+        previous.showsLater = true
+        previous.finishLoading()
+        try await settle("moved, waiting to be shown") { previous.isAwaitingShow }
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(result == nil)
+        #expect(pagination.currentIndex == 5)
+
+        previous.show()
+        await turn.value
+        #expect(result == true)
+        #expect(pagination.currentIndex == 4)
+    }
+
+    @Test func turnToAPreloadedNeighbourDoesNotLoadItAgainFirst() async throws {
+        let pagination = try makePagination(holds: false)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        try await loadAll(expecting: 5)
+        try await settle("delegate told") { delegate.updates == updates + 1 }
+
+        let turned = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        #expect(turned)
+        #expect(pagination.currentIndex == 6)
+        // The turn reused the loaded page (its queue re-`go` is the only extra call).
+        #expect(delegate.created.filter { $0 == 6 }.count == 1)
+    }
+
+    @Test func turnWhileTheNeighbourIsStillPreloadingWaitsForThatLoad() async throws {
+        let pagination = try makePagination(holds: false)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+        try await settle("next page preloading") { delegate.pages[6]?.isAwaitingLoad == true }
+
+        var result: Bool?
+        let turn = Task { @MainActor in
+            result = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        }
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(result == nil)
+        #expect(pagination.currentIndex == 5)
+        try page(6).finishLoading()
+        await turn.value
+        #expect(result == true)
+        #expect(delegate.created.filter { $0 == 6 }.count == 1)
+    }
+
+    @Test func reloadWhileATurnWaitsVoidsTheTurn() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        var result: Bool?
+        let turn = Task { @MainActor in
+            result = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        }
+        try await settle("next page loads on demand") { delegate.pages[6]?.isAwaitingLoad == true }
+        let stale = try page(6)
+
+        // A settings change reloads the spreads while the turn waits.
+        pagination.reloadAtIndex(2, location: .start, pageCount: 10, readingProgression: .ltr)
+        stale.finishLoading()
+        await turn.value
+        #expect(result == false)
+        #expect(pagination.currentIndex == 2)
+        #expect(pagination.loadedViews[6] == nil)
+    }
+
+    @Test func removalWhileATurnWaitsVoidsTheTurn() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        var result: Bool?
+        let turn = Task { @MainActor in
+            result = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        }
+        try await settle("next page loads on demand") { delegate.pages[6]?.isAwaitingLoad == true }
+
+        // The reader closes while the turn waits.
+        pagination.removeFromSuperview()
+        try page(6).finishLoading()
+        await turn.value
+        #expect(result == false)
+        #expect(pagination.currentIndex == 5)
+        #expect(pagination.loadedViews.isEmpty)
+    }
+}
+#endif

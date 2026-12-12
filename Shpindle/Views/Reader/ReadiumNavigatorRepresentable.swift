@@ -118,6 +118,9 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             editingActions: [],
             fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
+        // Task 0178: the neighbouring spreads load once the page is on screen
+        // (the coordinator releases them), not alongside the open.
+        config.holdsNeighbourPreloadUntilReleased = true
         config.decorationTemplates[ReadiumTeammateBadge.styleId] = ReadiumTeammateBadge.template
         config.decorationTemplates[ReadiumTeammateHighlight.styleId] = ReadiumTeammateHighlight.template
         do {
