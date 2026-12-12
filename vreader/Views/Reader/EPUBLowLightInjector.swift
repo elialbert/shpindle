@@ -126,16 +126,19 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         e.style.setProperty('color',e.getAttribute('data-vr-ll-color'),'important');\
         e.removeAttribute('data-vr-ll-color');}}}\
         function sample(d,r){var done=d.readyState==='complete';\
-        var w=d.defaultView;w.__vrLLv=v;\
+        var w=d.defaultView;\
         if(!done&&!d.__vrLLLoad){d.__vrLLLoad=1;w.addEventListener('load',function(){apply(d,w.__vrLLv);},{once:true});}\
         var had=r.style.getPropertyValue('--vr-ll-img');\
         if(had)r.style.removeProperty('--vr-ll-img');\
         var els=d.querySelectorAll('img,video,svg');\
         for(var i=0;i<els.length;i++){var e=els[i];if(e.__vrLLPub)continue;if(done)e.__vrLLPub=1;\
         var f=d.defaultView.getComputedStyle(e).filter;\
-        if(f&&f!=='none')e.style.setProperty('--vr-ll-pub',f);}\
+        if(f&&f!=='none')e.style.setProperty('--vr-ll-pub',f);\
+        else{var pe=e.parentElement,pv=pe?d.defaultView.getComputedStyle(pe).getPropertyValue('--vr-ll-pub').trim():'';\
+        if(pv)e.style.setProperty('--vr-ll-pub',' ');else e.style.removeProperty('--vr-ll-pub');}}\
         if(had)r.style.setProperty('--vr-ll-img',had);}\
         function apply(d,v){try{var r=d&&d.documentElement;if(!r)return;\
+        if(d.defaultView)d.defaultView.__vrLLv=v;\
         if(v.img&&d.body)sample(d,r);\
         if(!d.getElementById('\(styleID)')){var el=d.createElement('style');el.id='\(styleID)';\
         el.textContent='\(css)';r.appendChild(el);}var s=r.style;\

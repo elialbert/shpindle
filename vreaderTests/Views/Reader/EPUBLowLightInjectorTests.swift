@@ -142,6 +142,15 @@ struct EPUBLowLightInjectorTests {
                 == "brightness(0.2) brightness(0.444)")
     }
 
+    @Test func unfilteredImageInsideAFilteredParentDoesNotInheritItsFilter() async throws {
+        let injector = EPUBLowLightInjector(style: full)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<div style="--vr-ll-pub: grayscale(1)"><img id="i" width="40" height="40"></div>"#), into: webView)
+        injector.update(minimum, in: container)
+        let filter = "getComputedStyle(document.getElementById('i')).filter"
+        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+    }
+
     @Test func readiumInvertedImagesStayInverted() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
         let (webView, _) = makeWebView(injector)
