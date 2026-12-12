@@ -58,22 +58,27 @@ struct TTSLiveRateTests {
     }
 
     @Test func ratesDifferAcross1_25x_2x_3x() async {
-        let (service, mock, clock) = make()
-        service.startSpeaking(text: text, fromOffset: 0)
+        // A fresh service per setting, so one restart can't affect the next.
         var rates: [Float] = []
-        for setting in [Float(0.5), Float(1.0), TTSService.maxRate] {
-            let before = mock.spokenUtterances.count
-            let armed = await clock.requested.count
+        for setting in [Float(1.0), TTSService.maxRate] {
+            let (service, mock, clock) = make()
+            service.startSpeaking(text: text, fromOffset: 0)
             service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
             service.rate = setting
-            await elapse(clock, requests: armed + 1)
-            await pollUntil { mock.spokenUtterances.count > before }
+            await elapse(clock)
+            await pollUntil { mock.spokenUtterances.count >= 2 }
             rates.append(mock.spokenUtterances.last?.rate ?? -1)
         }
-        // First change 0.5 -> 0.5 is the unchanged default, so it speaks no new utterance.
-        #expect(rates.count == 3)
-        #expect(Set(rates).count >= 2)
-        #expect(mock.spokenUtterances.last?.rate == 1.0)
+        // The unchanged default (0.5) speaks no new utterance.
+        let (service, mock, clock) = make()
+        service.startSpeaking(text: text, fromOffset: 0)
+        service.simulateWillSpeakRange(location: 0, length: 3, fromOffset: 0)
+        service.rate = 0.5
+        await elapse(clock)
+        #expect(mock.spokenUtterances.count == 1)
+        #expect(rates.count == 2)
+        #expect(Set(rates).count == 2)
+        #expect(rates.last == 1.0)
     }
 
     @Test func slowAndFastDistinctRates() {
