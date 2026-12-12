@@ -41,7 +41,7 @@ struct ThirdPartyNoticesTests {
     }
 
     @Test(arguments: [
-        "Shpindle", "Readium Swift Toolkit", "ReadiumCSS", "CryptoSwift", "BigInt",
+        "VReader", "Readium Swift Toolkit", "ReadiumCSS", "CryptoSwift", "BigInt",
         "SwiftSoup", "LRUCache", "Fuzi", "ZIPFoundation", "Zip", "MiniZip",
         "Info-ZIP encryption code", "DifferenceKit", "DataCompression",
         "OpenDyslexic", "AccessibleDfA", "iA Writer Duospace", "Thorium Locales",
