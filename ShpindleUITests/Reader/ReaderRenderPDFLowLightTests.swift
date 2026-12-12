@@ -8,17 +8,44 @@ import XCTest
 @MainActor
 final class ReaderRenderPDFLowLightTests: XCTestCase {
     private var app: XCUIApplication!
+    private var logURL: URL!
 
     override func setUp() async throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
+        logURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pdf-low-light-\(UUID().uuidString).jsonl")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
         app = XCUIApplication()
+        app.launchEnvironment["SHPINDLE_RENDER_LOG"] = logURL.path
         app.launchArguments = ["--uitesting", "--seed-reader-render", "--perf-seed-pdf"]
         app.launchEnvironment["EDGE_BRIGHTNESS_FAKE"] = "1.0"
         app.launch()
     }
 
-    override func tearDown() async throws { app?.terminate() }
+    override func tearDown() async throws {
+        app?.terminate()
+        if let logURL { try? FileManager.default.removeItem(at: logURL) }
+    }
+
+    /// What the app reported about the PDF view (`PDFRenderRecorder`): the document
+    /// (1 = the first one loaded; a reload makes it 2), the page index, the scroll
+    /// offset and the zoom. A line is written only when one of them changes.
+    private struct PDFState: Equatable {
+        let doc: Int, page: Int, offsetY: Double, scale: Double
+    }
+
+    private func states() -> [PDFState] {
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap { line in
+            guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  json["event"] as? String == "pdf",
+                  let doc = json["doc"] as? Int, let page = json["page"] as? Int,
+                  let offsetY = json["offsetY"] as? Double, let scale = json["scale"] as? Double
+            else { return nil }
+            return PDFState(doc: doc, page: page, offsetY: offsetY, scale: scale)
+        }
+    }
 
     private func edge(_ dy: Double) -> XCUICoordinate {
         let size = app.frame.size
@@ -57,6 +84,18 @@ final class ReaderRenderPDFLowLightTests: XCTestCase {
         let loading = app.descendants(matching: .any)["pdfReaderLoading"].firstMatch
         XCTAssertTrue(loading.waitForNonExistence(timeout: 30), "the document finished loading")
 
+        // The view has settled once the recorder stops reporting changes.
+        var settled = states()
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.25)
+            let now = states()
+            if !now.isEmpty, now.count == settled.count { break }
+            settled = now
+        }
+        let baseline = try XCTUnwrap(states().last, "the app reported the PDF view's state")
+        let linesBefore = states().count
+        XCTAssertEqual(baseline.doc, 1, "one document loaded so far")
+
         let bright = try lumaGrid()
         XCTAssertGreaterThan(paper(bright), 230, "the page is white at full brightness")
 
@@ -70,6 +109,16 @@ final class ReaderRenderPDFLowLightTests: XCTestCase {
         XCTAssertGreaterThan(paper(dim), 60, "the page is dim, not black")
         XCTAssertGreaterThan(sameLayout(bright, dim), 0.95, "the page did not move")
         XCTAssertFalse(loading.exists, "the document did not load again")
+
+        // Across the whole gesture the app reported the same document (so no reload),
+        // the same page and zoom, and a scroll offset within a few points (a
+        // layout pass may nudge it by a few points; moving a page is hundreds).
+        for state in states().dropFirst(linesBefore) {
+            XCTAssertEqual(state.doc, baseline.doc, "no reload: \(state) vs \(baseline)")
+            XCTAssertEqual(state.page, baseline.page, "same page: \(state) vs \(baseline)")
+            XCTAssertEqual(state.scale, baseline.scale, accuracy: 0.001, "same zoom: \(state) vs \(baseline)")
+            XCTAssertEqual(state.offsetY, baseline.offsetY, accuracy: 10, "same viewport: \(state) vs \(baseline)")
+        }
         XCTAssertTrue(container.exists)
     }
 }
