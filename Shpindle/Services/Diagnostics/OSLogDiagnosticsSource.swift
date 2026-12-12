@@ -40,28 +40,37 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
         entries.count > limit ? Array(entries.suffix(limit)) : entries
     }
 
+    /// Takes entries NEWEST-first and returns up to `limit` of them, oldest→newest.
+    /// Stops at `limit`, at the first entry older than `since`, or when `expired`
+    /// turns true; because the input is newest-first, an early stop keeps the tail.
+    static func collectNewest<S: Sequence>(
+        _ newestFirst: S, limit: Int, since: Date?, expired: () -> Bool
+    ) -> [DiagnosticsLogEntry] where S.Element == DiagnosticsLogEntry {
+        var out: [DiagnosticsLogEntry] = []
+        for entry in newestFirst {
+            if let since, entry.date < since { break }
+            out.append(entry)
+            if out.count >= limit || expired() { break }
+        }
+        return out.reversed()
+    }
+
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {
         guard limit > 0 else { return [] }   // defensive — never `suffix(<0)` downstream
         // Hop off any caller actor — the enumeration below is blocking.
         return try await Task.detached(priority: .userInitiated) {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
-            let position = since.map { store.position(date: $0) }
+            // Newest first, so the time budget can only cost the OLDEST lines.
             let entries = try store.getEntries(
-                with: [], at: position, matching: Self.predicate())
-            // Trim in batches (not per append) and stop at the time budget, so a
-            // long-running process can't make the tap look dead.
+                with: .reverse, at: nil, matching: Self.predicate())
             let deadline = Date().addingTimeInterval(Self.enumerationBudget)
-            var window: [DiagnosticsLogEntry] = []
-            for case let log as OSLogEntryLog in entries {
-                window.append(DiagnosticsLogEntry(
-                    date: log.date,
-                    level: DiagnosticsLevel(log.level),
-                    category: log.category,
-                    message: log.composedMessage))
-                if window.count >= limit * 2 { window = Self.keepNewest(window, limit: limit) }
-                if Date() > deadline { break }
+            let mapped = entries.lazy.compactMap { $0 as? OSLogEntryLog }.map {
+                DiagnosticsLogEntry(
+                    date: $0.date, level: DiagnosticsLevel($0.level),
+                    category: $0.category, message: $0.composedMessage)
             }
-            return Self.keepNewest(window, limit: limit)
+            return Self.collectNewest(
+                mapped, limit: limit, since: since, expired: { Date() > deadline })
         }.value
     }
 }

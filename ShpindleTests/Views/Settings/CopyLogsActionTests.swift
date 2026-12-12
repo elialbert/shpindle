@@ -88,4 +88,26 @@ struct CopyLogsActionTests {
         let kept = OSLogDiagnosticsSource.keepNewest((0..<10).map { line("m\($0)") }, limit: 3)
         #expect(kept.map(\.message) == ["m7", "m8", "m9"])
     }
+
+    @Test func budgetExhaustion_keepsTheNewestEntries() {
+        let newestFirst = (0..<10).reversed().map { line("m\($0)") }   // m9 … m0
+        var checks = 0
+        let kept = OSLogDiagnosticsSource.collectNewest(
+            newestFirst, limit: 100, since: nil, expired: { checks += 1; return checks >= 3 })
+        #expect(kept.map(\.message) == ["m7", "m8", "m9"])
+    }
+
+    @Test func limitAndSince_boundTheResult() {
+        func at(_ m: String, _ t: TimeInterval) -> DiagnosticsLogEntry {
+            DiagnosticsLogEntry(date: Date(timeIntervalSince1970: t), level: .info,
+                                category: "", message: m)
+        }
+        let newestFirst = [at("d", 40), at("c", 30), at("b", 20), at("a", 10)]
+        let limited = OSLogDiagnosticsSource.collectNewest(
+            newestFirst, limit: 2, since: nil, expired: { false })
+        #expect(limited.map(\.message) == ["c", "d"])
+        let since = OSLogDiagnosticsSource.collectNewest(
+            newestFirst, limit: 10, since: Date(timeIntervalSince1970: 25), expired: { false })
+        #expect(since.map(\.message) == ["c", "d"])
+    }
 }
