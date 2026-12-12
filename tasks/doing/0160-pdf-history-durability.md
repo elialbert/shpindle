@@ -1,7 +1,7 @@
 ---
 id: 0160
 title: PDF jump history durability and open races
-owner: claude-opus (coordinator t1b)
+owner: claude-opus-5-5 (worker vreader-0160)
 depends-on: none
 branch: task/0160-pdf-history-durability
 ---
