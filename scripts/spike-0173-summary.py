@@ -20,7 +20,8 @@ def load(paths):
             if line.startswith("SPIKE0173 "):
                 line = line[len("SPIKE0173 "):]
             row = json.loads(line)
-            row["build"] = "patched" if row.get("readiumPatched") else "stock"
+            # The file names the build: chapter-load rows run before any reopen sets the flag.
+            row["build"] = "patched" if ("patched" in path or row.get("readiumPatched")) else "stock"
             rows.append(row)
     return rows
 
