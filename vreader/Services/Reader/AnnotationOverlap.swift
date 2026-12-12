@@ -59,3 +59,110 @@ enum AnnotationOverlap {
         return items.sorted { key($0) < key($1) }
     }
 }
+
+// MARK: - What the popover lists
+
+/// One line of the overlap popover: who, what text, what note.
+struct AnnotationOverlapEntry: Identifiable, Equatable, Sendable {
+    enum Source: Equatable, Sendable {
+        case own(UUID)
+        case teammate(String)
+    }
+    let source: Source
+    let quote: String
+    let note: String?
+    /// "You", or the teammate's name.
+    let authorLabel: String
+    /// The teammate's badge letter and colour; nil for yours.
+    let initial: String?
+    let colorSlot: Int?
+
+    var id: String {
+        switch source {
+        case .own(let id): return "own:\(id.uuidString)"
+        case .teammate(let id): return "team:\(id)"
+        }
+    }
+
+    var isOwn: Bool { if case .own = source { return true } else { return false } }
+}
+
+/// Posted by a reader bridge when a tap lands on more than one annotation.
+/// `object` is an `AnnotationOverlapEvent`.
+struct AnnotationOverlapEvent: Sendable, Equatable {
+    let entries: [AnnotationOverlapEntry]
+    let sourceRect: CGRect
+}
+
+extension Notification.Name {
+    static let annotationOverlapTapped = Notification.Name("vreader.annotationOverlapTapped")
+}
+
+extension AnnotationOverlap {
+    static func candidate(own record: HighlightRecord, location: String?) -> OverlapCandidate {
+        OverlapCandidate(
+            ref: .own(record.highlightId), location: location, quote: record.selectedText,
+            position: position(page: record.locator.page, total: record.locator.totalProgression,
+                               progression: record.locator.progression))
+    }
+
+    static func candidate(teammate display: TeammateAnnotationDisplay, location: String?) -> OverlapCandidate {
+        let a = display.annotation
+        return OverlapCandidate(
+            ref: .teammate(a.id), location: location, quote: a.quote,
+            position: position(page: a.page, total: a.totalProgression, progression: a.progression))
+    }
+
+    /// One comparable number per annotation; PDF by page, EPUB by book progress.
+    private static func position(page: Int?, total: Double?, progression: Double?) -> Double? {
+        if let page { return Double(page) + (progression ?? 0) }
+        if let total, total.isFinite { return total }
+        return nil
+    }
+
+    /// The popover entries for `refs`. A ref that no longer resolves is skipped.
+    static func entries(
+        for refs: [AnnotationRef],
+        own: [HighlightRecord],
+        teammates: [TeammateAnnotationDisplay]
+    ) -> [AnnotationOverlapEntry] {
+        refs.compactMap { ref in
+            switch ref {
+            case .own(let id):
+                guard let record = own.first(where: { $0.highlightId == id }) else { return nil }
+                return AnnotationOverlapEntry(
+                    source: .own(id), quote: record.selectedText,
+                    note: record.note?.isEmpty == false ? record.note : nil,
+                    authorLabel: "You", initial: nil, colorSlot: nil)
+            case .teammate(let id):
+                guard let display = teammates.first(where: { $0.annotation.id == id }) else { return nil }
+                let content = TeammateAnnotationCardContent(display)
+                return AnnotationOverlapEntry(
+                    source: .teammate(id), quote: display.annotation.quote,
+                    note: display.annotation.note?.isEmpty == false ? display.annotation.note : nil,
+                    authorLabel: content.authorLabel, initial: content.initial,
+                    colorSlot: content.colorSlot)
+            }
+        }
+    }
+
+    /// Posts the popover event when more than one annotation shares the tap;
+    /// returns false when the tap is for a single annotation (today's direct path).
+    @MainActor
+    @discardableResult
+    static func postIfOverlapping(
+        tapped: AnnotationRef,
+        candidates: [OverlapCandidate],
+        own: [HighlightRecord],
+        teammates: [TeammateAnnotationDisplay],
+        rect: CGRect
+    ) -> Bool {
+        let refs = refs(tapped: tapped, in: candidates)
+        let listed = entries(for: refs, own: own, teammates: teammates)
+        guard listed.count > 1 else { return false }
+        NotificationCenter.default.post(
+            name: .annotationOverlapTapped,
+            object: AnnotationOverlapEvent(entries: listed, sourceRect: rect))
+        return true
+    }
+}

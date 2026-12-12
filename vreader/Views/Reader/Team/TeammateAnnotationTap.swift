@@ -37,6 +37,7 @@ struct TeammateAnnotationsPainter: ViewModifier {
             }
             .onDisappear { feed.clear(owner: ObjectIdentifier(controller)) }
             .teammateAnnotationCardPresenter(controller: controller, isLowLight: isLowLight)
+            .annotationOverlapPresenter(controller: controller, isLowLight: isLowLight)
     }
 
     private var displays: [TeammateAnnotationDisplay] {
