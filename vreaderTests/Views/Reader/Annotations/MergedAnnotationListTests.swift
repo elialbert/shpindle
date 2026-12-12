@@ -7,7 +7,7 @@ struct MergedAnnotationListTests {
     private let fp = DocumentFingerprint(
         contentSHA256: String(repeating: "b", count: 64), fileByteCount: 10, format: .epub)
 
-    private func locator(total: Double?, page: Int? = nil, href: String = "ch1.xhtml", progression: Double = 0.1) -> Locator {
+    private func locator(total: Double?, page: Int? = nil, href: String = "ch1.xhtml", progression: Double? = 0.1) -> Locator {
         Locator(bookFingerprint: fp, href: href, progression: progression, totalProgression: total,
                 cfi: nil, page: page, charOffsetUTF16: nil, charRangeStartUTF16: nil,
                 charRangeEndUTF16: nil, textQuote: nil, textContextBefore: nil, textContextAfter: nil)
@@ -21,7 +21,7 @@ struct MergedAnnotationListTests {
 
     private func theirs(_ id: String, user: String = "u1", kind: TeammateAnnotation.Kind = .highlight,
                         note: String? = nil, total: Double?, page: Int? = nil,
-                        href: String = "ch1.xhtml", progression: Double = 0.1)
+                        href: String = "ch1.xhtml", progression: Double? = 0.1)
         -> TeammateAnnotationDisplay {
         let member = TeamMember(id: user, initial: String(user.prefix(1)).uppercased(), colorSlot: 1,
                                 username: user)
@@ -65,15 +65,99 @@ struct MergedAnnotationListTests {
         #expect(ids(result) == ["x", "own"])
     }
 
-    @Test func missingBookProgressFallsBackToItsChapterPlace() {
-        // Chapter 1 spans 0...0.5, chapter 2 starts at 0.5. Yours has no book progress.
-        let early = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.9))
-        let late = makeHighlightRecord(locator: locator(total: nil, href: "ch2.xhtml", progression: 0.1))
-        let result = rows([late, early], [
-            theirs("a", total: 0.45), theirs("b", total: 0.55, href: "ch2.xhtml", progression: 0.2),
-            theirs("c", total: 0.05)])
-        #expect(ids(result) == ["c", "own", "a", "own", "b"])
-        #expect(result[1] == .own(.highlight(early)) && result[3] == .own(.highlight(late)))
+    // MARK: Spine order (task 0166)
+
+    private func mineAt(_ href: String, _ progression: Double, total: Double? = nil) -> HighlightRecord {
+        makeHighlightRecord(locator: locator(total: total, href: href, progression: progression))
+    }
+
+    @Test func withoutBookProgressRowsFollowTheSpineAndTheirPlaceInTheChapter() {
+        // Yours are stored OPF-relative, teammates' container-relative; nobody has book progress.
+        let spine = ["OEBPS/front.xhtml", "OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml"]
+        let front = mineAt("front.xhtml", 0.5), lateCh2 = mineAt("text/ch2.xhtml", 0.1)
+        let result = MergedAnnotationList.rows(
+            highlights: [lateCh2, front], annotations: [],
+            teammates: [theirs("ch2", total: nil, href: "OEBPS/text/ch2.xhtml", progression: 0.5),
+                        theirs("ch1", total: nil, href: "OEBPS/text/ch1.xhtml", progression: 0.9)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(result == [.own(.highlight(front)), .teammate(theirs("ch1", total: nil, href: "OEBPS/text/ch1.xhtml", progression: 0.9)),
+                           .own(.highlight(lateCh2)),
+                           .teammate(theirs("ch2", total: nil, href: "OEBPS/text/ch2.xhtml", progression: 0.5))])
+    }
+
+    @Test func aLongChapterIsNotSquashedIntoAGuess() {
+        // Chapter 1 is most of the book: chapter 2 starts at 0.9. Yours is late in
+        // chapter 1 with no book progress; it still comes before chapter 2.
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]
+        let mine = mineAt("ch1.xhtml", 0.95)
+        let result = MergedAnnotationList.rows(
+            highlights: [mine], annotations: [],
+            teammates: [theirs("a", total: 0.91, href: "OEBPS/ch2.xhtml", progression: 0.1),
+                        theirs("b", total: 0.45, href: "OEBPS/ch1.xhtml", progression: 0.5),
+                        theirs("d", total: 0.54, href: "OEBPS/ch1.xhtml", progression: 0.6)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["b", "d", "own", "a"])
+    }
+
+    @Test func sameFileNameInTwoFoldersIsNotOneChapter() {
+        let spine = ["OEBPS/a/ch.xhtml", "OEBPS/b/ch.xhtml"]
+        let result = MergedAnnotationList.rows(
+            highlights: [], annotations: [],
+            teammates: [theirs("first", total: nil, href: "OEBPS/b/ch.xhtml", progression: 0.1),
+                        theirs("second", total: nil, href: "OEBPS/a/ch.xhtml", progression: 0.9)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["second", "first"])
+    }
+
+    @Test func encodedHrefsAndFragmentsFindTheirChapter() {
+        let spine = ["OEBPS/chapter%201.xhtml", "OEBPS/chapter%202.xhtml"]
+        let index = MergedAnnotationList.SpineIndex(spine)
+        #expect(index.index(of: "chapter 2.xhtml#p4") == 1)
+        #expect(index.index(of: "OEBPS/chapter%201.xhtml") == 0)
+        #expect(index.index(of: "missing.xhtml") == nil)
+        #expect(MergedAnnotationList.SpineIndex(["a/ch.xhtml", "b/ch.xhtml"]).index(of: "ch.xhtml") == nil)
+    }
+
+    @Test func aChapterOutsideTheSpineUsesBookProgressOnTheSpineScale() {
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml", "OEBPS/ch3.xhtml", "OEBPS/ch4.xhtml"]
+        let mine = mineAt("ch3.xhtml", 0.5)
+        let result = MergedAnnotationList.rows(
+            highlights: [mine], annotations: [],
+            teammates: [theirs("late", total: 0.9, href: "OEBPS/unknown.xhtml"),
+                        theirs("early", total: 0.3, href: "OEBPS/unknown.xhtml")],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["early", "own", "late"])
+    }
+
+    @Test func aRowWithOnlyBookProgressKeepsItsBookOrder() {
+        // Review round 1: no place in the chapter must not mean "chapter start".
+        let spine = ["OEBPS/ch1.xhtml"]
+        let onlyTotal = makeHighlightRecord(locator: locator(total: 0.8, href: "ch1.xhtml", progression: nil))
+        let result = MergedAnnotationList.rows(
+            highlights: [onlyTotal], annotations: [],
+            teammates: [theirs("both", total: 0.2, href: "OEBPS/ch1.xhtml", progression: 0.2),
+                        theirs("late", total: 0.9, href: "OEBPS/ch1.xhtml", progression: 0.9)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["both", "own", "late"])
+        let noSpine = rows([onlyTotal], [theirs("both", total: 0.2, progression: 0.2)])
+        #expect(ids(noSpine) == ["both", "own"])
+    }
+
+    @Test func onlyBookProgressStaysInsideItsChapter() {
+        // Book progress says chapter 1, the href says chapter 2: the href wins.
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]
+        let result = MergedAnnotationList.rows(
+            highlights: [], annotations: [],
+            teammates: [theirs("ch2", total: 0.1, href: "OEBPS/ch2.xhtml", progression: nil),
+                        theirs("ch1", total: 0.4, href: "OEBPS/ch1.xhtml", progression: 0.9)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["ch1", "ch2"])
+    }
+
+    @Test func withoutASpineMissingBookProgressSortsLast() {
+        let noProgress = mineAt("ch1.xhtml", 0.1)
+        let result = rows([noProgress], [theirs("a", total: 0.45), theirs("c", total: 0.05)])
+        #expect(ids(result) == ["c", "a", "own"])
     }
 
     @Test func pdfOrdersByPage() {

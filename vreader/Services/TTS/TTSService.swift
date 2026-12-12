@@ -188,18 +188,18 @@ final class TTSService: NSObject {
     /// The speed can also change behind this service's back (Settings has its own
     /// service; sync writes the saved value): notice a different saved speed.
     private func observeSavedRate(_ center: NotificationCenter) {
-        rateObserver = center.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                // Only an actual change of the saved speed counts, and each one
-                // restarts the debounce (a drag settles into one restart).
-                let saved = self.savedRateSnapshot()
-                guard saved != self.observedRate else { return }
-                self.observedRate = saved
-                self.scheduleRateApply()
-            }
+        // Never `queue: .main`: that makes every off-main defaults write wait
+        // for the main thread (task 0163).
+        rateObserver = center.addMainActorObserver(
+            forName: UserDefaults.didChangeNotification
+        ) { [weak self] in
+            guard let self else { return }
+            // Only an actual change of the saved speed counts, and each one
+            // restarts the debounce (a drag settles into one restart).
+            let saved = self.savedRateSnapshot()
+            guard saved != self.observedRate else { return }
+            self.observedRate = saved
+            self.scheduleRateApply()
         }
     }
     @ObservationIgnored private var rateObserver: NSObjectProtocol?

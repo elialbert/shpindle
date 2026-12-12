@@ -133,10 +133,11 @@ final class ShpindexPrefsSync {
         lastSeen = snapshot()
         wasEnabled = isEnabled
         if observeDefaults {
-            observer = NotificationCenter.default.addObserver(
-                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.localDefaultsDidChange() }
+            // Not `queue: .main`, which makes off-main defaults writes wait (0163).
+            observer = NotificationCenter.default.addMainActorObserver(
+                forName: UserDefaults.didChangeNotification
+            ) { [weak self] in
+                self?.localDefaultsDidChange()
             }
         }
     }

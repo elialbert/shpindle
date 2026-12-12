@@ -25,10 +25,11 @@
 #   BOOT_TIMEOUT_SECS=<n>                             # fallback sim boot (default 120)
 #   TEST_UDID=<udid>  scripts/run-tests.sh ...        # pin a simulator
 #   DERIVED_DATA=<dir>                                # default: ./.derived (gitignored)
-#   PARALLEL=1|0                                      # override parallel XCTest workers
-#   WORKERS=<n>                                       # with PARALLEL=1: cap parallel workers
-#                                                     # (-parallel-testing-worker-count; each
-#                                                     # worker runs on its own simulator clone)
+#   PARALLEL=1|0                                      # parallel XCTest workers; default 1 for
+#                                                     # --plan Fast|ReaderRender, else 0 (0163)
+#   WORKERS=<n>                                       # parallel workers (default 3; each runs
+#                                                     # on its own simulator clone, made and
+#                                                     # removed by xcodebuild for the run)
 #
 # Fast path (task 0019): `build-for-testing` into a FIXED derivedDataPath
 # (incremental: ~no-op when nothing changed), then `test-without-building`.
@@ -82,19 +83,28 @@ if [ "$BUILD_ONLY" -eq 0 ] && [ "${#ONLY_ARGS[@]}" -eq 0 ] && [ "${#PLAN_ARGS[@]
 fi
 
 DERIVED_DATA="${DERIVED_DATA:-.derived}"
-PAR=()
-if [ -n "${PARALLEL:-}" ]; then
-  if [ "$PARALLEL" = "1" ]; then
-    PAR=(-parallel-testing-enabled YES)
-    case "${WORKERS:-}" in
-      "") ;;
-      [1-9]|[1-9][0-9]) PAR+=(-parallel-testing-worker-count "$WORKERS") ;;
-      *) usage "WORKERS must be a number from 1 to 99, got '$WORKERS'" ;;
+# Parallel defaults (task 0163): the Fast and ReaderRender plans run on WORKERS
+# simulator clones (default 3, measured on the shared mini: Fast 500 s -> ~310 s,
+# ReaderRender 1000 s -> ~450 s). Other plans and --only runs stay serial: the
+# UI plan gained little and clone setup costs more than a few classes take
+# (so --only stays serial even with --plan).
+# PARALLEL=0|1 overrides either way.
+if [ -z "${PARALLEL:-}" ]; then
+  PARALLEL=0
+  # A targeted run inside a plan (--plan Fast --only X) is still targeted.
+  if [ "${#ONLY_ARGS[@]}" -eq 0 ]; then
+    case "$PLAN_NAME" in
+      Fast|ReaderRender) PARALLEL=1 ;;
     esac
-  else
-    PAR=(-parallel-testing-enabled NO)
   fi
-elif [ -z "$PLAN_NAME" ]; then
+fi
+PAR=()
+if [ "$PARALLEL" = "1" ]; then
+  case "${WORKERS:-3}" in
+    [1-9]|[1-9][0-9]) PAR=(-parallel-testing-enabled YES -parallel-testing-worker-count "${WORKERS:-3}") ;;
+    *) usage "WORKERS must be a number from 1 to 99, got '$WORKERS'" ;;
+  esac
+else
   PAR=(-parallel-testing-enabled NO)
 fi
 

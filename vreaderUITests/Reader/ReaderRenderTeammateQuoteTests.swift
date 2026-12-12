@@ -68,4 +68,68 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["teammateAnnotationNote"].waitForExistence(timeout: 10),
                       "the teammate's note opens read-only")
     }
+
+    /// Task 0166: what a tap lists is what is drawn under it. The sentence appears
+    /// twice; you highlighted both copies, a teammate only the second. A tap on the
+    /// first copy is yours alone; on the second it lists both. A 3-character
+    /// overlap ("low") lists both; the rest of your highlight ("dog") does not.
+    func testOverlapListIsWhatIsUnderTheTap() throws {
+        launchEnvironment["VREADER_RENDER_TEAMMATES"] = "1"
+        launchEnvironment["VREADER_RENDER_AIMS"] = "rings|low|dog"
+        extraLaunchArguments = ["--render-book=repeat", "--render-teammate-quotes"]
+        launch(position: "repeat")
+        openBook()
+
+        let ready = waitForEvents(after: 0, "both copies, the overlap and every highlight drawn") { lines in
+            let teammates = lines.last { $0.event == "teammates" }?.texts
+            let aims = lines.last { $0.event == "aims" }?.aims
+            return teammates?.count == 2 && teammates?.allSatisfy { !$0.isEmpty } == true
+                && (lines.last { $0.event == "decorations" }?.drawn ?? 0) >= 3
+                && aims?["rings"]?.count == 2 && aims?["low"]?.count == 1 && aims?["dog"]?.count == 1
+        }
+        let aims = try XCTUnwrap(ready.last { $0.event == "aims" }?.aims)
+        let firstCopy = try XCTUnwrap(aims["rings"]?.first)
+        let secondCopy = try XCTUnwrap(aims["rings"]?.last)
+        let shared = try XCTUnwrap(aims["low"]?.first)
+        let yoursOnly = try XCTUnwrap(aims["dog"]?.first)
+
+        assertOnlyYourCard(at: firstCopy, "the copy nobody else highlighted")
+        assertOverlapList(at: secondCopy, lists: "team:repeat-shared", "the shared copy")
+        assertOverlapList(at: shared, lists: "team:repeat-short", "a 3-character overlap")
+        assertOnlyYourCard(at: yoursOnly, "your text outside the short overlap")
+    }
+
+    private var overlapRows: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'annotationOverlapRow-'"))
+    }
+
+    private func assertOnlyYourCard(at aim: [Double], _ what: String) {
+        point(aim[0], aim[1]).tap()
+        let close = app.buttons["highlightPopoverClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "a tap on \(what) opens your highlight's card")
+        XCTAssertFalse(app.descendants(matching: .any)["annotationOverlapList"].exists,
+                       "a tap on \(what) lists nobody else")
+        close.tap()
+        XCTAssertTrue(close.waitForDisappearance(timeout: 10), "the card closes")
+    }
+
+    private func assertOverlapList(at aim: [Double], lists teammateRow: String, _ what: String) {
+        point(aim[0], aim[1]).tap()
+        let list = app.descendants(matching: .any)["annotationOverlapList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "a tap on \(what) opens the overlap list")
+        XCTAssertEqual(overlapRows.count, 2, "\(what): yours and the teammate's")
+        XCTAssertTrue(app.descendants(matching: .any)["annotationOverlapRow-\(teammateRow)"].exists,
+                      "\(what): the teammate's entry is listed")
+        // Your row closes the list and opens your card; close that too.
+        let yours = overlapRows.matching(NSPredicate(format: "identifier BEGINSWITH 'annotationOverlapRow-own:'")).firstMatch
+        XCTAssertTrue(yours.exists, "\(what): your entry is listed")
+        yours.tap()
+        XCTAssertTrue(list.waitForDisappearance(timeout: 10), "the list closes")
+        let close = app.buttons["highlightPopoverClose"]
+        if close.waitForExistence(timeout: 10) {
+            close.tap()
+            XCTAssertTrue(close.waitForDisappearance(timeout: 10), "the card closes")
+        }
+    }
 }
+

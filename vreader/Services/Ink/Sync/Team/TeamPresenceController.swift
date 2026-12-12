@@ -79,9 +79,9 @@ final class TeamPresenceController {
                 TeammateAnnotationDisplay(
                     annotation: TeammateAnnotation(
                         id: row.id, userId: member.id, kind: .highlight, quote: row.quote,
-                        note: noted && index == 0 ? "Teammate note on the shared line" : nil,
+                        note: row.note ?? (noted && index == 0 ? "Teammate note on the shared line" : nil),
                         href: "OEBPS/chapter1.xhtml", progression: nil, totalProgression: nil, page: nil,
-                        textBefore: nil, textAfter: nil),
+                        textBefore: row.before, textAfter: row.after),
                     member: member)
             }
         }

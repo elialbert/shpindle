@@ -3,8 +3,10 @@
 // list every one of them. Pure values: the EPUB and PDF hosts feed in what they
 // know and get back the ordered list of annotations to show.
 //
-// Overlap is by quoted text (`TeammateQuoteText`, the same rule that decides
-// which teammate highlight segments are passive), so it holds for any reflow.
+// PDF and the EPUB page hit-test the tap point against what is drawn (task 0166:
+// `refs(hit:tapped:in:)`). Quote-text overlap (`refs(tapped:in:)`, the rule that
+// decides which teammate segments are passive) is only the EPUB fallback when the
+// page cannot be asked.
 //
 // @coordinates-with: ReadiumDecorationHighlightAdapter+Teammates.swift,
 //   AnnotationOverlapSheet.swift, PDFViewBridge.swift
@@ -43,6 +45,19 @@ enum AnnotationOverlap {
             }
         }
         return order(hits).map(\.ref)
+    }
+
+    /// Task 0166: the annotations whose rendered text is under the tap (`hit`, from
+    /// the page's own layout), plus the tapped one, ordered for the popover. Refs
+    /// that are not candidates (a decoration from elsewhere) are dropped; an unknown
+    /// tapped ref comes back alone.
+    static func refs(hit: [AnnotationRef], tapped: AnnotationRef, in candidates: [OverlapCandidate]) -> [AnnotationRef] {
+        var wanted = Set(hit)
+        wanted.insert(tapped)
+        var seen = Set<AnnotationRef>()
+        let found = candidates.filter { wanted.contains($0.ref) && seen.insert($0.ref).inserted }
+        guard found.contains(where: { $0.ref == tapped }) else { return [tapped] }
+        return order(found).map(\.ref)
     }
 
     /// Yours first (by position), then teammates by position, ties by id.
@@ -145,16 +160,18 @@ extension AnnotationOverlap {
 
     /// Posts the popover event when more than one annotation shares the tap;
     /// returns false when the tap is for a single annotation (today's direct path).
+    /// `hit` is what the page found under the tap; nil falls back to quote overlap.
     @MainActor
     @discardableResult
     static func postIfOverlapping(
         tapped: AnnotationRef,
+        hit: [AnnotationRef]? = nil,
         candidates: [OverlapCandidate],
         own: [HighlightRecord],
         teammates: [TeammateAnnotationDisplay],
         rect: CGRect
     ) -> Bool {
-        let refs = refs(tapped: tapped, in: candidates)
+        let refs = hit.map { refs(hit: $0, tapped: tapped, in: candidates) } ?? refs(tapped: tapped, in: candidates)
         let listed = entries(for: refs, own: own, teammates: teammates)
         guard listed.count > 1 else { return false }
         NotificationCenter.default.post(
