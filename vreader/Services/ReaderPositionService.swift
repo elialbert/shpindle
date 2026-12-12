@@ -21,8 +21,13 @@ final class ReaderPositionService {
     private let deviceId: String
     private let persistence: any ReadingPositionPersisting
     private let debounceNanoseconds: UInt64
+    private let sleep: DebounceSleep
 
     private var debounceTask: Task<Void, Never>?
+    #if DEBUG
+    /// The pending debounced save, for tests to await its completion.
+    var debounceTaskForTests: Task<Void, Never>? { debounceTask }
+    #endif
     /// Monotonic version counter to prevent stale debounced writes from overwriting saveNow.
     private var saveVersion: UInt64 = 0
     /// Task 0165: writes wait for this (the open's read of the saved place),
@@ -35,12 +40,14 @@ final class ReaderPositionService {
         bookFingerprintKey: String,
         deviceId: String,
         persistence: any ReadingPositionPersisting,
-        debounceNanoseconds: UInt64 = 2_000_000_000
+        debounceNanoseconds: UInt64 = 2_000_000_000,
+        sleep: @escaping DebounceSleep = DebounceSleeper.uptime
     ) {
         self.bookFingerprintKey = bookFingerprintKey
         self.deviceId = deviceId
         self.persistence = persistence
         self.debounceNanoseconds = debounceNanoseconds
+        self.sleep = sleep
     }
 
     deinit {
@@ -68,9 +75,9 @@ final class ReaderPositionService {
         saveVersion &+= 1
         let capturedVersion = saveVersion
         debounceTask?.cancel()
-        debounceTask = Task { [weak self, bookFingerprintKey, deviceId, persistence, debounceNanoseconds] in
+        debounceTask = Task { [weak self, bookFingerprintKey, deviceId, persistence, debounceNanoseconds, sleep] in
             do {
-                try await Task.sleep(nanoseconds: debounceNanoseconds)
+                try await sleep(.nanoseconds(clamping: debounceNanoseconds))
                 if let pending = self?.pendingWrites { await pending.value }
                 // Drop stale write if saveNow or another scheduleSave bumped the version
                 guard !Task.isCancelled, self?.saveVersion == capturedVersion else { return }

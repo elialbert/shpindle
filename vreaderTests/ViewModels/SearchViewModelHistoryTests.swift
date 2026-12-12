@@ -50,10 +50,14 @@ struct SearchViewModelHistoryTests {
     /// `bar` (inside the debounce) must record `foo`, not `bar`.
     @Test func openingResultRecordsQueryThatProducedIt() async throws {
         let d = defaults()
+        let clock = ManualSleeper()
         let vm = SearchViewModel(searchService: StubSearchService(), bookFingerprint: Self.fp,
-                                 debounceInterval: .milliseconds(200), historyDefaults: d)
+                                 debounceInterval: .milliseconds(200), historyDefaults: d,
+                                 sleep: clock.sleep)
         vm.query = "foo"
-        try await Task.sleep(for: .milliseconds(600))
+        await clock.waitUntilSleeping()
+        await clock.fireAll()
+        await pollUntil { vm.resultsQuery == "foo" }
         #expect(vm.resultsQuery == "foo")
         vm.query = "bar"          // still within debounce; foo results remain displayed
         vm.recordResultsQuery()

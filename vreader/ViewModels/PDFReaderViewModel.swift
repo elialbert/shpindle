@@ -91,7 +91,8 @@ final class PDFReaderViewModel {
         bookFingerprint: DocumentFingerprint,
         positionStore: any ReadingPositionPersisting,
         deviceId: String,
-        positionSaveDebounceNs: UInt64 = 2_000_000_000
+        positionSaveDebounceNs: UInt64 = 2_000_000_000,
+        positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.uptime
     ) {
         self.bookFingerprint = bookFingerprint
         self.bookFingerprintKey = bookFingerprint.canonicalKey
@@ -100,7 +101,8 @@ final class PDFReaderViewModel {
             bookFingerprintKey: bookFingerprint.canonicalKey,
             deviceId: deviceId,
             persistence: positionStore,
-            debounceNanoseconds: positionSaveDebounceNs
+            debounceNanoseconds: positionSaveDebounceNs,
+            sleep: positionSaveSleep
         )
         self.lifecycle = ReaderLifecycleHelper(
             bookFingerprint: bookFingerprint,
@@ -108,6 +110,11 @@ final class PDFReaderViewModel {
             positionStore: positionStore
         )
     }
+
+    #if DEBUG
+    /// The pending debounced position save, for tests to await.
+    var pendingPositionSaveForTests: Task<Void, Never>? { lifecycle.pendingPositionSaveForTests }
+    #endif
 
     // MARK: - Document Lifecycle (called by bridge)
 

@@ -95,8 +95,8 @@ struct SearchViewReskinTests {
             debounceInterval: .zero
         )
         viewModel.query = "bingley"
-        // Allow the debounced search to complete.
-        try? await Task.sleep(for: .milliseconds(50))
+        // Wait for the debounced search to complete.
+        await pollUntil { !viewModel.results.isEmpty }
         #expect(!viewModel.results.isEmpty)
 
         SearchBar.clear(viewModel)
