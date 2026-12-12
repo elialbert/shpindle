@@ -868,6 +868,213 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
 }
 
 
+/// Task 0173: cold-reopen stress. A position is saved mid-chapter, then the
+/// layout changes between the save and the reopen (or just after it) the way
+/// the 0127 reports suggest: a shorter viewport (time-left bar, safe area),
+/// rotation, another font size, a position synced from a tablet, typography
+/// or a web font landing late. The text that was at the top of the page must
+/// still be on the page. The probe is the test's own: it does not use the
+/// reader's anchor code.
+@MainActor
+class ReadiumEPUBReopenStressTestCase: ReadiumEPUBReopenPageTestCase {
+    struct Saved {
+        let locator: ReadiumShared.Locator
+        /// Character offset of the first visible character, in the chapter's
+        /// text nodes joined as they are, and the text from there.
+        let offset: Int
+        let text: String
+    }
+
+    /// Opens at `size`, turns to about 40% of the chapter, and returns what the
+    /// host would have saved and the text at the top of that page.
+    func save(
+        _ publication: Publication, size: CGSize, fontSize: CGFloat? = nil
+    ) async throws -> Saved {
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size, initialLocation: nil, fontSize: fontSize)
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        let start = try await reader.settledPage()
+        await reader.turnForward(max(1, start.count * 2 / 5))
+        _ = try await reader.settledPage()
+        let probe = try await reader.topOfPage(saved: nil)
+        let locator = try XCTUnwrap(reader.locators.last)
+        return Saved(locator: locator, offset: probe.first, text: probe.firstText)
+    }
+
+    /// Reopens `saved` and checks the saved text is on the page shown, once it
+    /// has settled and after `perturb` (late layout changes) has run.
+    @discardableResult
+    fileprivate func assertReopenKeepsTheText(
+        _ saved: Saved, publication: Publication, size: CGSize, fontSize: CGFloat? = nil,
+        sameLayout: Bool = false, _ scenario: String,
+        perturb: ((Reader) async throws -> Void)? = nil
+    ) async throws -> Reader.TopOfPage {
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: size,
+            initialLocation: saved.locator, fontSize: fontSize)
+        defer { reader.close() }
+        var probe = try await reader.topOfPage(saved: saved.offset)
+        XCTAssertEqual(probe.savedText, saved.text, "\(scenario): the chapter text moved under the probe")
+        XCTAssertTrue(
+            probe.savedOnPage,
+            "\(scenario): saved \"\(saved.text)\" is not on the page; top is \"\(probe.firstText)\"")
+        if sameLayout {
+            XCTAssertEqual(probe.first, saved.offset, "\(scenario): top \"\(probe.firstText)\", saved \"\(saved.text)\"")
+        }
+        if let perturb {
+            try await perturb(reader)
+            _ = try await reader.settledPage()
+            probe = try await reader.topOfPage(saved: saved.offset)
+            XCTAssertTrue(
+                probe.savedOnPage,
+                "\(scenario), after the late change: saved \"\(saved.text)\" is not on the page; "
+                    + "top is \"\(probe.firstText)\"")
+        }
+        return probe
+    }
+
+    func xhtmlBook(id: String, rtl: Bool = false, body: String) throws -> URL {
+        let entries: [ZIPWriter.Entry] = [
+            .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
+            .init(name: "META-INF/container.xml", data: Data("""
+            <?xml version="1.0"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.utf8)),
+            .init(name: "content.opf", data: Data("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="id">\(id)</dc:identifier><dc:title>\(id)</dc:title>
+                <dc:language>\(rtl ? "he" : "en")</dc:language>
+              </metadata>
+              <manifest>
+                <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="img" href="img.png" media-type="image/png"/>
+                <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine\(rtl ? " page-progression-direction=\"rtl\"" : "")><itemref idref="c1"/></spine>
+            </package>
+            """.utf8)),
+            .init(name: "nav.xhtml", data: Data("""
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+              <head><title>Nav</title></head>
+              <body><nav epub:type="toc"><ol><li><a href="c1.xhtml">Start</a></li></ol></nav></body>
+            </html>
+            """.utf8)),
+            // A 1x1 PNG.
+            .init(name: "img.png", data: try XCTUnwrap(Data(base64Encoded:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))),
+            .init(name: "c1.xhtml", data: Data("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"\(rtl ? " dir=\"rtl\" xml:lang=\"he\" lang=\"he\"" : "")>
+            <head><title>\(id)</title></head><body>\(body)</body></html>
+            """.utf8)),
+        ]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(id)-\(UUID().uuidString).epub")
+        try ZIPWriter.createArchive(entries: entries).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    /// Three tall images, then numbered paragraphs.
+    func imagesFirstBook() throws -> URL {
+        let sentence = "The quick brown fox jumps over the lazy dog, and then it rests a while. "
+        let images = (1...3).map { _ in "<p><img src=\"img.png\" alt=\"\" style=\"width:100%;height:300px\"/></p>" }
+        let text = (1...60).map { "<p>\($0). \(String(repeating: sentence, count: 6))</p>" }
+        return try xhtmlBook(id: "task0173-images", body: (images + text).joined())
+    }
+
+    /// Right-to-left (Hebrew) text, paged right to left.
+    func rtlBook() throws -> URL {
+        let sentence = "השועל החום המהיר קופץ מעל הכלב העצלן, ואז הוא נח קצת. "
+        let text = (1...60).map { "<p>\($0). \(String(repeating: sentence, count: 6))</p>" }
+        return try xhtmlBook(id: "task0173-rtl", rtl: true, body: text.joined())
+    }
+}
+
+/// Task 0173: the layout changes between the save and the reopen.
+@MainActor
+final class ReadiumEPUBReopenAnchorTests: ReadiumEPUBReopenStressTestCase {
+    private let phone = CGSize(width: 402, height: 874)
+
+    func testSameLayoutKeepsTheTopLine() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, sameLayout: true, "same")
+    }
+
+    /// The time-left bar or a safe-area change takes 34 pt from the page.
+    func testShorterViewportKeepsTheText() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(
+            saved, publication: publication, size: CGSize(width: phone.width, height: phone.height - 34), "shorter")
+    }
+
+    func testRotatedReopenKeepsTheText() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(
+            saved, publication: publication, size: CGSize(width: phone.height, height: phone.width), "rotated")
+    }
+
+    func testOtherFontSizeAtOpenKeepsTheText() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone, fontSize: 20)
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, fontSize: 24, "font 20 to 24")
+    }
+
+    /// A position adopted from sync, saved on a tablet-sized page.
+    func testPositionSyncedFromATabletKeepsTheText() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: CGSize(width: 820, height: 1180))
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, "synced from a tablet")
+    }
+}
+
+/// Task 0173: layout that lands after the reopen, other books, and old positions.
+@MainActor
+final class ReadiumEPUBReopenLateLayoutTests: ReadiumEPUBReopenStressTestCase {
+    private let phone = CGSize(width: 402, height: 874)
+
+    /// Settings applied after the page is up (taller lines, as a late Readium
+    /// CSS commit makes).
+    func testTypographyAppliedLateKeepsTheText() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, "late typography") {
+            try await $0.applyLateTypography()
+        }
+    }
+
+    /// A web font that loads after the page is up: wider glyphs, more pages.
+    func testSlowFontLoadKeepsTheText() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, "late font") {
+            try await $0.applyLateFontMetrics()
+        }
+    }
+
+    func testChapterStartingWithImagesKeepsTheText() async throws {
+        let publication = try await open(try imagesFirstBook())
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, sameLayout: true, "images same")
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, fontSize: 24, "images font 24")
+    }
+
+    func testRightToLeftKeepsTheText() async throws {
+        let publication = try await open(try rtlBook())
+        XCTAssertEqual(publication.metadata.readingProgression, .rtl)
+        let saved = try await save(publication, size: phone)
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, sameLayout: true, "rtl same")
+        try await assertReopenKeepsTheText(saved, publication: publication, size: phone, fontSize: 24, "rtl font 24")
+    }
+}
+
 /// What one display frame held.
 private struct Frame {
     struct Page: Equatable { let index: Int; let count: Int }
@@ -1101,6 +1308,88 @@ private final class Reader {
             (function(){document.querySelectorAll('p').forEach(function(p){
             p.style.setProperty('line-height','2.3','important')});
             document.documentElement.style.setProperty('--vr-late-typography','1');return 1})()
+            """)
+        if case let .failure(error) = result { throw error }
+    }
+
+    /// The page on screen in text terms (task 0173). Offsets count the
+    /// characters of the chapter's text nodes joined as they are.
+    struct TopOfPage {
+        /// The first character drawn on the page.
+        let first: Int
+        let firstText: String
+        /// Whether the character at the saved offset is on the page.
+        let savedOnPage: Bool
+        let savedText: String
+    }
+
+    func topOfPage(saved: Int?) async throws -> TopOfPage {
+        let result = await navigator.evaluateJavaScript("""
+            (() => {
+                const vw = window.innerWidth;
+                const skipped = n => {
+                    for (let e = n.parentElement; e; e = e.parentElement) {
+                        if (['SCRIPT', 'STYLE', 'HEAD'].includes(e.tagName.toUpperCase())) return true;
+                    }
+                    return false;
+                };
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                const nodes = [], starts = [];
+                let total = 0, node;
+                while ((node = walker.nextNode())) {
+                    if (skipped(node)) continue;
+                    nodes.push(node); starts.push(total); total += node.data.length;
+                }
+                const range = document.createRange();
+                const box = (n, i) => {
+                    range.setStart(n, i); range.setEnd(n, i + 1);
+                    for (const r of range.getClientRects()) if (r.width > 0 || r.height > 0) return r;
+                    return null;
+                };
+                const onPage = r => { const x = (r.left + r.right) / 2; return x >= 0 && x < vw; };
+                const text = nodes.map(n => n.data).join('');
+                const at = o => {
+                    let k = 0;
+                    while (k + 1 < nodes.length && starts[k + 1] <= o) k++;
+                    return [nodes[k], o - starts[k]];
+                };
+                // The first non-space character drawn inside the viewport.
+                let first = -1;
+                for (let k = 0; k < nodes.length && first < 0; k++) {
+                    range.selectNodeContents(nodes[k]);
+                    if (!Array.from(range.getClientRects()).some(onPage)) continue;
+                    for (let i = 0; i < nodes[k].length; i++) {
+                        if (/\\s/.test(nodes[k].data[i])) continue;
+                        const r = box(nodes[k], i);
+                        if (r && onPage(r)) { first = starts[k] + i; break; }
+                    }
+                }
+                const snippet = o => o < 0 ? '' : text.slice(o, o + 40).replace(/\\s+/g, ' ');
+                const saved = \(saved.map(String.init) ?? "null");
+                let savedOnPage = false;
+                if (saved !== null && saved < total) {
+                    let o = saved;
+                    while (o < total && /\\s/.test(text[o])) o++;
+                    const [n, i] = at(o);
+                    const r = box(n, i);
+                    savedOnPage = !!r && onPage(r);
+                }
+                return [first, snippet(first), savedOnPage, saved === null ? '' : snippet(saved)];
+            })()
+            """)
+        guard case let .success(value) = result, let fields = value as? [Any], fields.count == 4,
+              let first = (fields[0] as? NSNumber)?.intValue, first >= 0,
+              let firstText = fields[1] as? String, let savedOnPage = fields[2] as? Bool,
+              let savedText = fields[3] as? String
+        else { throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "top-of-page probe: \(result)"]) }
+        return TopOfPage(first: first, firstText: firstText, savedOnPage: savedOnPage, savedText: savedText)
+    }
+
+    /// Wider glyphs, as when a web font replaces its fallback after the page
+    /// is up. Inline and important to outrank ReadiumCSS.
+    func applyLateFontMetrics() async throws {
+        let result = await navigator.evaluateJavaScript("""
+            (function(){document.body.style.setProperty('letter-spacing','0.12em','important');return 1})()
             """)
         if case let .failure(error) = result { throw error }
     }
