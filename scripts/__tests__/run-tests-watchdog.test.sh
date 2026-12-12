@@ -323,6 +323,8 @@ expect_par "--plan Fast, PARALLEL=0" "-parallel-testing-enabled NO" PARALLEL=0
 expect_par "--plan Fast, PARALLEL=1 WORKERS=4" "-parallel-testing-enabled YES -parallel-testing-worker-count 4" PARALLEL=1 WORKERS=4
 ARGS=(--plan ReaderRender)
 expect_par "--plan ReaderRender, defaults" "-parallel-testing-enabled YES -parallel-testing-worker-count 3"
+ARGS=(--plan ReaderIntegration)
+expect_par "--plan ReaderIntegration, defaults (serial: 3 workers saved ~5%, 0171)" "-parallel-testing-enabled NO"
 ARGS=(--plan Verification)
 expect_par "--plan Verification, defaults" "-parallel-testing-enabled NO"
 expect_par "--plan Verification, PARALLEL=1" "-parallel-testing-enabled YES -parallel-testing-worker-count 3" PARALLEL=1

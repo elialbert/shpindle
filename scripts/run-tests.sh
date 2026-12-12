@@ -17,7 +17,7 @@
 # Usage:
 #   scripts/run-tests.sh                              # unit tests (ShpindleTests)
 #   scripts/run-tests.sh --build-only                 # build app for iOS Simulator
-#   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|CI|All|Verification|ReaderRender)
+#   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|CI|All|Verification|ReaderRender|ReaderIntegration)
 #   scripts/run-tests.sh --only ShpindleTests/DocumentFingerprintTests [--only ...]
 #   scripts/run-tests.sh ShpindleTests/Foo             # positional == --only (back-compat)
 #   scripts/run-tests.sh --no-build --only X          # rerun WITHOUT rebuilding
@@ -86,7 +86,8 @@ DERIVED_DATA="${DERIVED_DATA:-.derived}"
 # Parallel defaults (task 0163): the Fast and ReaderRender plans run on WORKERS
 # simulator clones (default 3, measured on the shared mini: Fast 500 s -> ~310 s,
 # ReaderRender 1000 s -> ~450 s). Other plans and --only runs stay serial: the
-# UI plan gained little and clone setup costs more than a few classes take
+# UI plan gained little and clone setup costs more than a few classes take;
+# ReaderIntegration (0171) measured ~430 s on 3 workers vs ~453 s serial
 # (so --only stays serial even with --plan).
 # PARALLEL=0|1 overrides either way.
 if [ -z "${PARALLEL:-}" ]; then
