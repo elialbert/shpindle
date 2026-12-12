@@ -417,7 +417,10 @@ import UIKit
         if currentIndex == index {
             await scrollToView(at: index, location: location, animated: shouldAnimate)
         } else if abs(currentIndex - index) == 1 {
-            guard await loadOnDemand(at: index, location: location) else {
+            let from = currentIndex
+            guard await loadOnDemand(at: index, location: location), currentIndex == from else {
+                // Reloaded, removed or moved elsewhere while waiting: a slide
+                // from here would start from a stale page.
                 return false
             }
             await slideToView(at: index, location: location, animated: shouldAnimate)

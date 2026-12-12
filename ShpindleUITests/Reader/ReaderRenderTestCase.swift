@@ -238,6 +238,24 @@ class ReaderRenderTestCase: XCTestCase {
         return CGVector(dx: blank[0] / screen.width, dy: blank[1] / screen.height)
     }
 
+    /// Scrolls the Display sheet until the font size track can be touched.
+    func scrollToFontSize() -> XCUIElement {
+        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
+        XCTAssertTrue(panel.waitForExistence(timeout: 20), "Display sheet")
+        let slider = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Font size")).firstMatch
+        for _ in 0..<10 where !(slider.exists && slider.isHittable) {
+            // Hold before lifting, so the list does not fling past the row.
+            panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(
+                forDuration: 0.05,
+                thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+                withVelocity: .slow, thenHoldForDuration: 0.2
+            )
+        }
+        XCTAssertTrue(slider.waitForHittable(timeout: 10), "font size slider")
+        return slider
+    }
+
     // MARK: - Reading the log
 
     /// Task 0060: a paged page taller than its web view scrolls by the
