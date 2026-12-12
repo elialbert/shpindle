@@ -301,8 +301,9 @@ stub_xcodebuild "exit 65"
 env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1
 if [ "$(find "$priv" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" -eq 1 ]; then ok "failed run keeps its log"; else fail "failed run files: $(ls "$priv")"; fi
 
-# 12. parallel defaults (task 0163): whole-plan runs spread over 3 simulator
-#     clones; targeted --only runs stay serial; PARALLEL/WORKERS override.
+# 12. parallel defaults (task 0163): the Fast and ReaderRender plans spread over
+#     3 simulator clones; other plans and --only runs stay serial;
+#     PARALLEL/WORKERS override.
 stub_xcodebuild "[ \"\$1\" = test-without-building ] && echo \"\$*\" >> '$XB_LOG'; exit 0"
 par_args() { # prints the parallel flags test-without-building got
     : > "$XB_LOG"
@@ -322,6 +323,11 @@ expect_par "--plan Fast, PARALLEL=0" "-parallel-testing-enabled NO" PARALLEL=0
 expect_par "--plan Fast, PARALLEL=1 WORKERS=4" "-parallel-testing-enabled YES -parallel-testing-worker-count 4" PARALLEL=1 WORKERS=4
 ARGS=(--plan ReaderRender)
 expect_par "--plan ReaderRender, defaults" "-parallel-testing-enabled YES -parallel-testing-worker-count 3"
+ARGS=(--plan Verification)
+expect_par "--plan Verification, defaults" "-parallel-testing-enabled NO"
+expect_par "--plan Verification, PARALLEL=1" "-parallel-testing-enabled YES -parallel-testing-worker-count 3" PARALLEL=1
+ARGS=(--plan All)
+expect_par "--plan All, defaults" "-parallel-testing-enabled NO"
 ARGS=(--only vreaderTests/Fake)
 expect_par "--only, defaults" "-parallel-testing-enabled NO"
 expect_par "--only, PARALLEL=1 WORKERS=2" "-parallel-testing-enabled YES -parallel-testing-worker-count 2" PARALLEL=1 WORKERS=2

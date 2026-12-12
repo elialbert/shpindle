@@ -26,7 +26,7 @@
 #   TEST_UDID=<udid>  scripts/run-tests.sh ...        # pin a simulator
 #   DERIVED_DATA=<dir>                                # default: ./.derived (gitignored)
 #   PARALLEL=1|0                                      # parallel XCTest workers; default 1 for
-#                                                     # --plan runs, 0 for --only runs (0163)
+#                                                     # --plan Fast|ReaderRender, else 0 (0163)
 #   WORKERS=<n>                                       # parallel workers (default 3; each runs
 #                                                     # on its own simulator clone, made and
 #                                                     # removed by xcodebuild for the run)
@@ -83,12 +83,16 @@ if [ "$BUILD_ONLY" -eq 0 ] && [ "${#ONLY_ARGS[@]}" -eq 0 ] && [ "${#PLAN_ARGS[@]
 fi
 
 DERIVED_DATA="${DERIVED_DATA:-.derived}"
-# Parallel defaults (task 0163): a whole plan runs on WORKERS simulator clones
-# (default 3; measured best on the shared mini, see tasks/done/0163). Targeted
-# --only runs stay serial: clone setup costs more than a few classes take.
+# Parallel defaults (task 0163): the Fast and ReaderRender plans run on WORKERS
+# simulator clones (default 3, measured on the shared mini: Fast 500 s -> ~310 s,
+# ReaderRender 1000 s -> ~450 s). Other plans and --only runs stay serial: the
+# UI plan gained little and clone setup costs more than a few classes take.
 # PARALLEL=0|1 overrides either way.
 if [ -z "${PARALLEL:-}" ]; then
-  if [ -n "$PLAN_NAME" ]; then PARALLEL=1; else PARALLEL=0; fi
+  case "$PLAN_NAME" in
+    Fast|ReaderRender) PARALLEL=1 ;;
+    *) PARALLEL=0 ;;
+  esac
 fi
 PAR=()
 if [ "$PARALLEL" = "1" ]; then
