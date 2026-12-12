@@ -40,19 +40,38 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
         entries.count > limit ? Array(entries.suffix(limit)) : entries
     }
 
-    /// Takes entries NEWEST-first and returns up to `limit` of them, oldest→newest.
-    /// Stops at `limit`, at the first entry older than `since`, or when `expired`
-    /// turns true; because the input is newest-first, an early stop keeps the tail.
+    /// Returns up to `limit` of the newest entries, oldest→newest, whichever order
+    /// the input arrives in (`.reverse` is ignored for the current-process scope).
+    /// Direction comes from the first two entries: later second = ascending.
+    /// Descending stops early at `limit`, at the first entry older than `since`, or
+    /// when `expired` turns true (the tail is already kept). Ascending keeps a
+    /// trimmed sliding window, skips entries older than `since`, and stops when
+    /// `expired` turns true.
     static func collectNewest<S: Sequence>(
-        _ newestFirst: S, limit: Int, since: Date?, expired: () -> Bool
+        _ entries: S, limit: Int, since: Date?, expired: () -> Bool
     ) -> [DiagnosticsLogEntry] where S.Element == DiagnosticsLogEntry {
+        guard limit > 0 else { return [] }
+        var iterator = entries.makeIterator()
+        guard let first = iterator.next() else { return [] }
+        var pending = [first]
+        if let second = iterator.next() { pending.append(second) }
+        let ascending = pending.count == 2 && pending[1].date > pending[0].date
+
         var out: [DiagnosticsLogEntry] = []
-        for entry in newestFirst {
-            if let since, entry.date < since { break }
+        func visit(_ entry: DiagnosticsLogEntry) -> Bool {   // false = stop
+            if let since, entry.date < since { return ascending }   // skip vs stop
             out.append(entry)
-            if out.count >= limit || expired() { break }
+            if ascending {
+                if out.count >= limit * 2 { out = keepNewest(out, limit: limit) }
+            } else if out.count >= limit {
+                return false
+            }
+            return !expired()
         }
-        return out.reversed()
+        var go = true
+        for entry in pending where go { go = visit(entry) }
+        while go, let entry = iterator.next() { go = visit(entry) }
+        return ascending ? keepNewest(out, limit: limit) : out.reversed()
     }
 
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {

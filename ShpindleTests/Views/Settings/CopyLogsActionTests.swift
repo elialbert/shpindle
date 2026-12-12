@@ -98,10 +98,6 @@ struct CopyLogsActionTests {
     }
 
     @Test func limitAndSince_boundTheResult() {
-        func at(_ m: String, _ t: TimeInterval) -> DiagnosticsLogEntry {
-            DiagnosticsLogEntry(date: Date(timeIntervalSince1970: t), level: .info,
-                                category: "", message: m)
-        }
         let newestFirst = [at("d", 40), at("c", 30), at("b", 20), at("a", 10)]
         let limited = OSLogDiagnosticsSource.collectNewest(
             newestFirst, limit: 2, since: nil, expired: { false })
@@ -109,5 +105,41 @@ struct CopyLogsActionTests {
         let since = OSLogDiagnosticsSource.collectNewest(
             newestFirst, limit: 10, since: Date(timeIntervalSince1970: 25), expired: { false })
         #expect(since.map(\.message) == ["c", "d"])
+    }
+
+    // MARK: ascending input (`.reverse` is ignored for the current-process scope)
+
+    private func at(_ m: String, _ t: TimeInterval) -> DiagnosticsLogEntry {
+        DiagnosticsLogEntry(date: Date(timeIntervalSince1970: t), level: .info,
+                            category: "", message: m)
+    }
+
+    @Test func ascending_limitTrimKeepsTheNewest() {
+        let oldestFirst = (0..<10).map { at("m\($0)", TimeInterval($0)) }
+        let kept = OSLogDiagnosticsSource.collectNewest(
+            oldestFirst, limit: 3, since: nil, expired: { false })
+        #expect(kept.map(\.message) == ["m7", "m8", "m9"])
+    }
+
+    @Test func ascending_sinceSkipsOlderEntries() {
+        let oldestFirst = [at("a", 10), at("b", 20), at("c", 30), at("d", 40)]
+        let kept = OSLogDiagnosticsSource.collectNewest(
+            oldestFirst, limit: 10, since: Date(timeIntervalSince1970: 25), expired: { false })
+        #expect(kept.map(\.message) == ["c", "d"])
+    }
+
+    @Test func ascending_budgetExpiryReturnsWhatItHas_oldestToNewest() {
+        let oldestFirst = (0..<10).map { at("m\($0)", TimeInterval($0)) }
+        var checks = 0
+        let kept = OSLogDiagnosticsSource.collectNewest(
+            oldestFirst, limit: 100, since: nil, expired: { checks += 1; return checks >= 4 })
+        #expect(kept.map(\.message) == ["m0", "m1", "m2", "m3"])
+    }
+
+    @Test func singleEntryAndEmptyInput() {
+        #expect(OSLogDiagnosticsSource.collectNewest(
+            [DiagnosticsLogEntry](), limit: 3, since: nil, expired: { false }).isEmpty)
+        #expect(OSLogDiagnosticsSource.collectNewest(
+            [at("only", 1)], limit: 3, since: nil, expired: { false }).map(\.message) == ["only"])
     }
 }
