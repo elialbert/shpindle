@@ -1,6 +1,6 @@
 // Purpose: DEBUG-only helper that turns a live reader `Locator` into the
 // position string surfaced by `DebugSnapshot.position` (Bug #257). Mirrors the
-// `vreader-debug://open?position=` URL grammar per format so a round-trip
+// `shpindle-debug://open?position=` URL grammar per format so a round-trip
 // (seek via `open?position=N` → read back via `snapshot`) is symmetric for the
 // fully-wired formats (TXT / MD). Compiled out of Release via `#if DEBUG`.
 //

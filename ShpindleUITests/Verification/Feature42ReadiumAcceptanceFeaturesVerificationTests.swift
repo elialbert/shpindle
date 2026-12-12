@@ -13,7 +13,7 @@
 // pass):
 //   • Highlight CREATE — under Readium, a highlight is created from a finalized
 //     WKWebView text selection (`.readerHighlightRequested`); the
-//     `vreader-debug://highlight` command and its observer were removed, and
+//     `shpindle-debug://highlight` command and its observer were removed, and
 //     XCUITest cannot synthesize a WKWebView text-selection drag on iOS 26.
 //     The create→persist→decoration pipeline (incl. RESTORE) is unit-covered by
 //     `ReadiumSelectionHighlightBuilderTests` + `ReadiumDecorationHighlight
@@ -178,7 +178,7 @@ final class Feature42ReadiumAcceptanceFeaturesVerificationTests: XCTestCase {
     /// Audit M4 fix: this is HONESTLY a snapshot-wiring check, NOT an end-to-end
     /// restore proof. Under the Readium engine a highlight is CREATED from a
     /// finalized WKWebView text selection (`.readerHighlightRequested`) — there
-    /// is no debug-bridge highlight command (the `vreader-debug://highlight`
+    /// is no debug-bridge highlight command (the `shpindle-debug://highlight`
     /// observer was removed), and XCUITest cannot synthesize a WKWebView
     /// selection drag on iOS 26 — so neither CREATE nor a
     /// seeded persisted EPUB highlight is reachable CU-free here. The

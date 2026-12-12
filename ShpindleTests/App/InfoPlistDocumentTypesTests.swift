@@ -2,7 +2,7 @@ import Testing
 import Foundation
 
 /// Feature #59 WI-1: regression guard for the Info.plist document-type
-/// registration that makes vreader appear in iOS Share Sheet / "Open in…"
+/// registration that makes Shpindle appear in iOS Share Sheet / "Open in…"
 /// for the 5 supported book formats.
 ///
 /// These assertions catch accidental removal of `CFBundleDocumentTypes`,
@@ -23,7 +23,7 @@ struct InfoPlistDocumentTypesTests {
     @Test func lsSupportsOpeningDocumentsInPlaceIsTrue() throws {
         let info = try mainInfoPlist()
         #expect(info["LSSupportsOpeningDocumentsInPlace"] as? Bool == true,
-                "LSSupportsOpeningDocumentsInPlace must be true so iOS hands incoming URLs to vreader in-place rather than copying first")
+                "LSSupportsOpeningDocumentsInPlace must be true so iOS hands incoming URLs to Shpindle in-place rather than copying first")
     }
 
     @Test func cfBundleDocumentTypesContainsSupportedFamiliesOnly() throws {
@@ -48,7 +48,7 @@ struct InfoPlistDocumentTypesTests {
         for entry in types {
             let rank = entry["LSHandlerRank"] as? String
             #expect(rank == "Alternate",
-                    "Every CFBundleDocumentTypes entry must declare LSHandlerRank=Alternate so vreader is a polite alternative, not the default opener. Found: \(rank ?? "nil") for \(entry["CFBundleTypeName"] ?? "<unnamed>")")
+                    "Every CFBundleDocumentTypes entry must declare LSHandlerRank=Alternate so Shpindle is a polite alternative, not the default opener. Found: \(rank ?? "nil") for \(entry["CFBundleTypeName"] ?? "<unnamed>")")
         }
     }
 

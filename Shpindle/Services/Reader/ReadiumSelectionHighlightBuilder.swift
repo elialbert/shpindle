@@ -2,8 +2,8 @@
 // live Readium text selection to the inputs `HighlightCoordinator.create` needs.
 // The Readium `Selection` carries a `Locator` whose `text` (highlight / before /
 // after quote) + container-relative `href` + `progression` are exactly the
-// anchors vreader's text-quote highlight model stores. This builder decomposes
-// that into `(selectedText, AnnotationAnchor, vreader.Locator)` so the host's
+// anchors Shpindle's text-quote highlight model stores. This builder decomposes
+// that into `(selectedText, AnnotationAnchor, Shpindle.Locator)` so the host's
 // `ReadiumDecorationHighlightAdapter` can re-anchor and render the new
 // decoration by the same text-quote path it uses for restore.
 //

@@ -1,7 +1,7 @@
 // Purpose: Bug #249 / GH #1080 — the inline confirm strip, error chip, and
 // swipe drawer for `HighlightsSheet`'s delete affordance, translated from the
-// committed design `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-notes-delete.jsx`.
+// committed design `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-notes-delete.jsx`.
 //
 // Split out of `NotesActionMenu.swift` to keep both files under the ~300-line
 // guideline (`.claude/rules/50-codebase-conventions.md` §9). The ⋯ button +
@@ -14,7 +14,7 @@
 // @coordinates-with: NotesActionMenu.swift, NotesDeleteRow.swift,
 //   HighlightsSheet+Delete.swift, HighlightPopoverDeleteConfirm.swift,
 //   ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
 
 #if canImport(UIKit)
 import SwiftUI

@@ -4,8 +4,8 @@
 // card view reads from `LibraryCardTokens` and confirm the card's
 // accessibility contract is preserved across the re-skin.
 //
-// Design source: `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-library.jsx` (`GridView`) + `vreader-cover.jsx` (`BookCover`).
+// Design source: `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-library.jsx` (`GridView`) + `shpindle-cover.jsx` (`BookCover`).
 //
 // @coordinates-with: BookCardView.swift, LibraryCardTokens.swift,
 //   LibraryBookItem.swift, AccessibilityFormatters.swift

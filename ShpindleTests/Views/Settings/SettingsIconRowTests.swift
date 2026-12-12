@@ -1,5 +1,5 @@
 // Purpose: Composition tests for SettingsIconRow — the design's 30pt
-// colored-icon settings row (`vreader-panels.jsx` `SettingsSheet`
+// colored-icon settings row (`shpindle-panels.jsx` `SettingsSheet`
 // `Row`). Feature #67 WI-2.
 //
 // These are COMPOSITION assertions, not pixel snapshots: every variant
@@ -122,7 +122,7 @@ struct SettingsIconRowTests {
         _ = row.body
     }
 
-    // MARK: - Layout metrics (design `vreader-panels.jsx` `Row`)
+    // MARK: - Layout metrics (design `shpindle-panels.jsx` `Row`)
 
     @Test func rowMetricsMatchTheDesignRow() {
         // The design `Row`: 30pt tile, `borderRadius: 8`, `size={17}`
@@ -168,7 +168,7 @@ struct SettingsIconRowTests {
 
 /// Composition tests for `SettingsToggleRow` — the colored-tile peer of
 /// `SettingsIconRow` whose trailing slot is a `PillSwitch` instead of a
-/// value+chevron (`vreader-ai-toggles.jsx` `SettingsToggleRow`).
+/// value+chevron (`shpindle-ai-toggles.jsx` `SettingsToggleRow`).
 @Suite("SettingsToggleRow composition — feature #67 WI-6")
 @MainActor
 struct SettingsToggleRowTests {
@@ -239,9 +239,9 @@ struct SettingsToggleRowTests {
     }
 
     /// The toggle row's detail subline uses the design's own spacing
-    /// (`vreader-ai-toggles.jsx` `SettingsToggleRow`: `marginTop: 2`,
+    /// (`shpindle-ai-toggles.jsx` `SettingsToggleRow`: `marginTop: 2`,
     /// `lineHeight: 1.35`) — distinct from `SettingsIconRow`'s
-    /// `marginTop: 1` (which sources `vreader-panels.jsx`).
+    /// `marginTop: 1` (which sources `shpindle-panels.jsx`).
     @Test func detailSublineUsesToggleRowDesignSpacing() {
         #expect(SettingsToggleRowMetrics.titleToDetailSpacing == 2)
         #expect(SettingsToggleRowMetrics.titleToDetailSpacing != SettingsRowMetrics.titleToDetailSpacing)

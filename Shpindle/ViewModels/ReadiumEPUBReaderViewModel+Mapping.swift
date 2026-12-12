@@ -1,5 +1,5 @@
 // Purpose: Feature #42 Phase 1 WI-6 — the pure, nonisolated Readium `Locator` ↔
-// `VReaderLocator` envelope mapping pair for the Readium EPUB reader. Extracted
+// `ShpindleLocator` envelope mapping pair for the Readium EPUB reader. Extracted
 // from `ReadiumEPUBReaderViewModel.swift` to keep that file focused on the open
 // lifecycle + debounced save/restore wiring; the mapping is a side-effect-free
 // translation that unit-tests without a render.
@@ -12,22 +12,22 @@
 //   it exists so readers of `loadPosition` (backup, sync, mode handoff) can
 //   resume at an approximate position. Full fidelity lives in the Readium leg.
 // - `try?` everywhere — a serialization/decode failure degrades to nil, never
-//   throws (the SwiftData-safe posture documented on `VReaderLocator`).
+//   throws (the SwiftData-safe posture documented on `ShpindleLocator`).
 //
 // WI-7 (preferences): adds the FULL `EPUBPreferences` mapping that translates
-// vreader's existing reader settings — `ReaderThemeV2` + `TypographySettings`
+// Shpindle's existing reader settings — `ReaderThemeV2` + `TypographySettings`
 // — into the preferences the Readium navigator applies live (always paged,
 // task 0001). Key decisions:
-// - Theme: vreader's 4 themes collapse onto Readium's 3 bases (`paper → .light`,
-//   `sepia → .sepia`, `dark`/`oled`/`photo → .dark`) AND each carries vreader's
+// - Theme: Shpindle's 4 themes collapse onto Readium's 3 bases (`paper → .light`,
+//   `sepia → .sepia`, `dark`/`oled`/`photo → .dark`) AND each carries Shpindle's
 //   theme background and EPUB-specific body ink as explicit `Color` overrides.
 //   `EPUBSettings.effectiveBackgroundColor` is `backgroundColor ?? theme.bg`, so
 //   the explicit color WINS over the base swatch — the base theme only seeds the
-//   CSS class (selection/link tinting, image filter) while vreader's warm paper /
+//   CSS class (selection/link tinting, image filter) while Shpindle's warm paper /
 //   pure-black oled / photo overlay render faithfully. (`Color(uiColor:)` drops
 //   alpha; bg/ink tokens are all alpha 1.0 so no loss.)
 // - fontSize: Readium's `fontSize` is a MULTIPLIER (1.0 = 100% of the publisher
-//   base), not an absolute pt. vreader's `TypographySettings.fontSize` default is
+//   base), not an absolute pt. Shpindle's `TypographySettings.fontSize` default is
 //   18pt, so we map `pt / 18 → multiplier` (18 → 1.0, 36 → 2.0, 12 → 0.66, 64 →
 //   3.55). This is independent of the legacy engine's calibrated-px CSS injection
 //   (a different model); a Phase-1 approximation refined by device verification.
@@ -37,7 +37,7 @@
 //   generic (`.sourceSerif4 → .serif`, `.inter → .sansSerif`) — registering the
 //   .otf with the navigator's `fontFamilyDeclarations` (a file-serving
 //   `CSSFontFamilyDeclaration`) is a documented Phase-1 follow-up.
-// - publisherStyles = false so vreader's font/theme overrides actually apply over
+// - publisherStyles = false so Shpindle's font/theme overrides actually apply over
 //   the book's own CSS (Readium ignores most overrides when publisherStyles on).
 // - pageMargins = 1.2 times the Readium gutter. The host handles vertical insets.
 //
@@ -54,7 +54,7 @@
 // legibility. Normal themes (no custom background, or enabled-but-no-image)
 // keep the unchanged opaque theme-color path — no regression.
 //
-// @coordinates-with ReadiumEPUBReaderViewModel.swift, VReaderLocator.swift,
+// @coordinates-with ReadiumEPUBReaderViewModel.swift, ShpindleLocator.swift,
 //   Locator.swift, ReaderThemeV2.swift, TypographySettings.swift
 
 import Foundation
@@ -72,7 +72,7 @@ extension ReadiumEPUBReaderViewModel {
     // MARK: - Full preferences mapping (WI-7)
 
     /// The font-size pt that anchors the Readium multiplier at 1.0 (= 100% of
-    /// the publisher base). vreader's unified `TypographySettings.fontSize`
+    /// the publisher base). Shpindle's unified `TypographySettings.fontSize`
     /// default is 18pt, so a CALIBRATED `.epub` size equal to this base maps to
     /// 1.0. (Gate-4 round-1: the multiplier is computed from the calibrated
     /// `.epub` size, not the raw unified pt — see `epubPreferences`.)
@@ -86,7 +86,7 @@ extension ReadiumEPUBReaderViewModel {
     nonisolated static var hyphenateLimitAfter: Int { 3 }
     nonisolated static var hyphenateLimitLines: Int { 2 }
 
-    /// Translates vreader's reader settings into a full Readium `EPUBPreferences`
+    /// Translates Shpindle's reader settings into a full Readium `EPUBPreferences`
     /// the navigator applies live. Pure + `nonisolated static` so the mapping is
     /// unit-testable without a render. See the file header for every decision.
     ///
@@ -189,9 +189,9 @@ extension ReadiumEPUBReaderViewModel {
         useCustomBackground && hasBackgroundImage
     }
 
-    /// Collapses vreader's 4 themes onto Readium's 3 base themes. The base seeds
+    /// Collapses Shpindle's 4 themes onto Readium's 3 base themes. The base seeds
     /// the CSS class; the explicit bg/ink colors (set alongside) carry the exact
-    /// vreader shade and win via `effectiveBackgroundColor`.
+    /// Shpindle shade and win via `effectiveBackgroundColor`.
     nonisolated static func readiumTheme(for theme: ReaderThemeV2) -> ReadiumNavigator.Theme {
         switch theme {
         case .paper: return .light
@@ -200,12 +200,12 @@ extension ReadiumEPUBReaderViewModel {
         }
     }
 
-    /// Maps vreader's `ReaderFontFamily` to a Readium `FontFamily`.
+    /// Maps Shpindle's `ReaderFontFamily` to a Readium `FontFamily`.
     ///
     /// Gate-4 round-1 Medium: `.system` maps to `.sansSerif`, NOT nil. Because
     /// these preferences set `publisherStyles = false`, a nil `fontFamily` makes
     /// Readium fall back to its OWN base stack (an old-style serif), not the
-    /// platform/system sans-serif vreader's `.system` means everywhere else
+    /// platform/system sans-serif Shpindle's `.system` means everywhere else
     /// (`UIFont.systemFont` → San Francisco). `.sansSerif` is the closest Readium
     /// generic to SF (Readium has no SF face). Bundled custom faces map to the
     /// closest generic class — registering the .otf via the navigator's
@@ -258,7 +258,7 @@ extension ReadiumEPUBReaderViewModel {
         ]
     }
 
-    /// Wraps a Readium `Locator` in a durable `VReaderLocator` envelope tagged
+    /// Wraps a Readium `Locator` in a durable `ShpindleLocator` envelope tagged
     /// `engine: .readium`. The authoritative leg is `readiumLocatorJSON` —
     /// Readium's own deterministic `jsonString()` serialization (sorted keys,
     /// preserves `href`/`type`/`locations`). A best-effort, intentionally lossy
@@ -266,12 +266,12 @@ extension ReadiumEPUBReaderViewModel {
     /// `loadPosition` reader can resume at an approximate position. Returns nil only
     /// if Readium fails to serialize the locator (it never should — logged by
     /// the caller).
-    nonisolated static func makeVReaderLocator(
+    nonisolated static func makeShpindleLocator(
         from readiumLocator: ReadiumShared.Locator,
         fingerprintKey: String,
         fingerprint: DocumentFingerprint,
         originalFormat: BookFormat
-    ) -> VReaderLocator? {
+    ) -> ShpindleLocator? {
         guard let json = try? readiumLocator.jsonString() else { return nil }
         // #109 WI-2: Readium can hand back a non-finite progression on some
         // resources — repair the legacy fallback so the persisted envelope's
@@ -285,7 +285,7 @@ extension ReadiumEPUBReaderViewModel {
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         ).repairedForCanonicalization()
-        return VReaderLocator(
+        return ShpindleLocator(
             fingerprintKey: fingerprintKey,
             originalFormat: originalFormat,
             engine: .readium,
@@ -298,7 +298,7 @@ extension ReadiumEPUBReaderViewModel {
     /// nil for a non-Readium envelope, a nil/malformed `readiumLocatorJSON`, or
     /// any decode failure — `try?`, never throws (SwiftData-safe posture).
     nonisolated static func readiumLocator(
-        from envelope: VReaderLocator
+        from envelope: ShpindleLocator
     ) -> ReadiumShared.Locator? {
         guard envelope.engine == .readium, let json = envelope.readiumLocatorJSON else {
             return nil

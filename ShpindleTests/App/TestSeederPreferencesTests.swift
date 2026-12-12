@@ -12,7 +12,7 @@ struct TestSeederPreferencesTests {
 
     /// A purpose-built `UserDefaults` suite that doesn't touch the
     /// host's real preferences.
-    private func makeSuite(_ name: String = "vreader.tests.\(UUID().uuidString)") -> UserDefaults {
+    private func makeSuite(_ name: String = "shpindle.tests.\(UUID().uuidString)") -> UserDefaults {
         let defaults = UserDefaults(suiteName: name)!
         // Defensive: a previous run might have left state if the
         // suite name collided. Wipe before populating.

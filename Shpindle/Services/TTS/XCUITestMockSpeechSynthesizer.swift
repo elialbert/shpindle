@@ -8,7 +8,7 @@
 // on iPhone 17 Pro Simulator).
 //
 // Feature #45 WI-4e. Wired via `TTSTestOverride.useMockSynthesizer`
-// (set by `--tts-test-mode` launch arg in VReaderApp.init).
+// (set by `--tts-test-mode` launch arg in ShpindleApp.init).
 //
 // Key decisions:
 // - Owns an `AVSpeechSynthesizer` instance solely as a typing tag for
@@ -38,7 +38,7 @@
 // implicit main-queue happens-before with `DispatchQueue.main.async`.
 //
 // @coordinates-with: SpeechSynthesizing.swift, TTSService.swift,
-//   VReaderApp.swift (TestLaunchConfig.ttsTestMode)
+//   ShpindleApp.swift (TestLaunchConfig.ttsTestMode)
 
 import AVFoundation
 import Foundation

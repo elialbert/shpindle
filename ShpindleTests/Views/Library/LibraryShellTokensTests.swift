@@ -3,8 +3,8 @@
 // filter-chip palette added to `LibraryCardTokens` for the container
 // re-skin. Structural / token assertions only, not pixel snapshots.
 //
-// Design source: `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-library.jsx` — `LibraryScreen` (`#f7f4ee` shell, `pillBtn`),
+// Design source: `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-library.jsx` — `LibraryScreen` (`#f7f4ee` shell, `pillBtn`),
 // filter-chip block, search-bar block.
 //
 // @coordinates-with: LibraryCardTokens.swift, LibraryNavBar.swift,

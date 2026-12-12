@@ -14,7 +14,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
         renderLog = url
         return launchApp(
             seed: seed, resetPreferences: true, extraLaunchArguments: extraLaunchArguments,
-            extraLaunchEnvironment: ["VREADER_RENDER_LOG": url.path]
+            extraLaunchEnvironment: ["SHPINDLE_RENDER_LOG": url.path]
         )
     }
 
@@ -170,7 +170,7 @@ final class Task0022OverlayDismissTests: XCTestCase {
     func testPDFOpensWithHUDHidden() throws {
         continueAfterFailure = false
         let app = launchApp(seed: .empty, resetPreferences: true)
-        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=multi-page-pdf")))
         let card = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
         ).firstMatch

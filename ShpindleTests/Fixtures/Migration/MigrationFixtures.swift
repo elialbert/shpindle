@@ -3,8 +3,8 @@
 // that exercises all model fields and relationships.
 //
 // Layout:
-// - vreaderTests/Fixtures/Migration/MigrationFixtures.swift — fixture factory
-// - Future: vreaderTests/Fixtures/Migration/V1toV2/ — migration test data
+// - ShpindleTests/Fixtures/Migration/MigrationFixtures.swift — fixture factory
+// - Future: ShpindleTests/Fixtures/Migration/V1toV2/ — migration test data
 
 import Foundation
 @testable import Shpindle

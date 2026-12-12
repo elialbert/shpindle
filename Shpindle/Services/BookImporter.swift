@@ -27,7 +27,7 @@ extension Notification.Name {
     /// change. Posting this from the importer gives every import path —
     /// in-app Files-picker, Share Sheet, future flows — a free refresh
     /// signal without coupling the router to the view layer.
-    static let bookDidImport = Notification.Name("vreader.import.bookDidImport")
+    static let bookDidImport = Notification.Name("shpindle.import.bookDidImport")
 }
 
 /// Result of a successful import operation.

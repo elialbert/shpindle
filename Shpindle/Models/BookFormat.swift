@@ -50,8 +50,8 @@ enum BookFormat: String, Codable, Hashable, Sendable, CaseIterable {
     /// match). Returns false for empty input or any extension we don't handle.
     ///
     /// Used by `FileURLImportRouter` (Feature #59 WI-2) to decide whether an
-    /// incoming `file://` URL from the system Share Sheet / "Open in vreader"
-    /// flow corresponds to a format vreader can import.
+    /// incoming `file://` URL from the system Share Sheet / "Open in Shpindle"
+    /// flow corresponds to a format Shpindle can import.
     static func isSupportedExtension(_ ext: String) -> Bool {
         let normalized = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard !normalized.isEmpty else { return false }

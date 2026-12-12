@@ -107,7 +107,7 @@ struct AnnotationOverlapEvent: Sendable, Equatable {
 }
 
 extension Notification.Name {
-    static let annotationOverlapTapped = Notification.Name("vreader.annotationOverlapTapped")
+    static let annotationOverlapTapped = Notification.Name("shpindle.annotationOverlapTapped")
 }
 
 extension AnnotationOverlap {

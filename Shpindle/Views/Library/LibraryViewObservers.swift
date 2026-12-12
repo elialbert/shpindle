@@ -72,7 +72,7 @@ private struct LibraryDebugBridgeObservers: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Feature #44 DebugBridge — vreader-debug://open posts this
+            // Feature #44 DebugBridge — shpindle-debug://open posts this
             // so automated tests can navigate without tapping. Refresh
             // viewModel.books FIRST so a rapid seed → open finds the
             // freshly-imported book.

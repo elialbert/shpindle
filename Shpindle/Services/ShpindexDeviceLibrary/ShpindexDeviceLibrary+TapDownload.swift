@@ -6,7 +6,7 @@
 // - The download is a manual choice, so it is recorded as a pin like a sheet download (§21.2).
 // - A failure leaves the Book row `.remoteOnly`; the caller words the message.
 //
-// @coordinates-with: ShpindexLibraryModel.swift, LibraryViewModel.swift, VReaderApp.swift
+// @coordinates-with: ShpindexLibraryModel.swift, LibraryViewModel.swift, ShpindleApp.swift
 
 import Foundation
 

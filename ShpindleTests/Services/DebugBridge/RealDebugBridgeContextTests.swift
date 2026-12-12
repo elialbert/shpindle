@@ -1,5 +1,5 @@
 // Purpose: Tests for RealDebugBridgeContext — the production handler set
-// behind the vreader-debug:// URL scheme (feature #44 DebugBridge, WI-5).
+// behind the shpindle-debug:// URL scheme (feature #44 DebugBridge, WI-5).
 // Verifies that real handlers mutate real subsystems: SwiftData wipes for
 // reset, fixture import for seed, etc.
 
@@ -64,7 +64,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
     /// Writes a fake fixture file into a temp directory and returns a Bundle
     /// rooted at that directory. The file is placed inside the
     /// `RealDebugBridgeContext.fixtureBundleSubdirectory` subdirectory so the
-    /// test mirrors the real `vreader.app/<subdir>/<name>.<ext>` layout that
+    /// test mirrors the real `Shpindle.app/<subdir>/<name>.<ext>` layout that
     /// the `DebugFixtures` folder reference in `project.yml`
     /// produces. Reusing the prod constant keeps the writer (this helper) and
     /// the reader (`RealDebugBridgeContext.seed`) in sync — change the constant
@@ -220,7 +220,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://seed?fixture=missing")!)
+        await bridge.handle(URL(string: "shpindle-debug://seed?fixture=missing")!)
 
         guard case DebugBridgeContextError.unknownFixture? = bridge.lastError as? DebugBridgeContextError else {
             XCTFail("expected unknownFixture in lastError, got \(String(describing: bridge.lastError))")
@@ -233,10 +233,10 @@ final class RealDebugBridgeContextTests: XCTestCase {
         let context = RealDebugBridgeContext(persistence: persistence, importer: importer)
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://seed?fixture=missing")!)
+        await bridge.handle(URL(string: "shpindle-debug://seed?fixture=missing")!)
         XCTAssertNotNil(bridge.lastError)
 
-        await bridge.handle(URL(string: "vreader-debug://reset")!)
+        await bridge.handle(URL(string: "shpindle-debug://reset")!)
         XCTAssertNil(bridge.lastError, "successful dispatch must clear lastError")
     }
 
@@ -602,11 +602,11 @@ final class RealDebugBridgeContextTests: XCTestCase {
         )
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://seed?fixture=missing")!)
+        await bridge.handle(URL(string: "shpindle-debug://seed?fixture=missing")!)
         XCTAssertNotNil(bridge.lastError)
 
         let dest = "snapshot-bridge-\(UUID().uuidString).json"
-        await bridge.handle(URL(string: "vreader-debug://snapshot?dest=\(dest)")!)
+        await bridge.handle(URL(string: "shpindle-debug://snapshot?dest=\(dest)")!)
 
         let url = try RealDebugBridgeContext.snapshotsDirectory().appendingPathComponent(dest)
         let snap = try JSONDecoder().decode(DebugSnapshot.self, from: Data(contentsOf: url))
@@ -1223,7 +1223,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
     /// no EPUB WebView has been registered with the registry — settle's
     /// contract for the WebView-backed formats is "render-complete AND
     /// WebView registered". Without the fix, the harness's downstream
-    /// `vreader-debug://highlight-create` URL fires before the WebView
+    /// `shpindle-debug://highlight-create` URL fires before the WebView
     /// registry slot is populated, and the highlight observer logs
     /// `no active EPUB WebView registered` instead of creating a highlight.
     @MainActor
@@ -1342,7 +1342,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
     /// incoming reader B's lifetime (same `fingerprintKey`, B's token is
     /// the new `expectedReaderToken`). A token-agnostic gate would falsely
     /// report "registered" because the slot's KEY matches; downstream
-    /// `vreader-debug://highlight-create` would still fail because
+    /// `shpindle-debug://highlight-create` would still fail because
     /// `epubWebView(for:token:)` (the production accessor) is token-keyed.
     /// This test pins that settle correctly surfaces `webview not
     /// registered` when the slot's stored token doesn't match the
@@ -1665,7 +1665,7 @@ final class RealDebugBridgeContextTests: XCTestCase {
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
-        await bridge.handle(URL(string: "vreader-debug://search?query=white%20rabbit&index=1")!)
+        await bridge.handle(URL(string: "shpindle-debug://search?query=white%20rabbit&index=1")!)
         await fulfillment(of: [exp], timeout: 2.0)
 
         XCTAssertEqual(receivedQuery, "white rabbit",

@@ -39,7 +39,7 @@ struct SelectionPopoverPresenterTests {
         // presenter + future XCUITest harnesses) match on the raw
         // string without importing Foundation.
         #expect(Notification.Name.readerSelectionPopoverRequested.rawValue
-                == "vreader.readerSelectionPopoverRequested")
+                == "shpindle.readerSelectionPopoverRequested")
     }
 
     // MARK: - Parse helper

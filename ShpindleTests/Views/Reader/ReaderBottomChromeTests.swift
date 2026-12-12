@@ -61,11 +61,11 @@ struct ReaderBottomChromeTests {
         #expect(Set(names).count == ReaderBottomChromeButton.allCases.count)
     }
 
-    @Test("Toolbar notifications are namespaced under vreader.")
+    @Test("Toolbar notifications are namespaced under shpindle.")
     func notificationsAreNamespaced() {
         for button in ReaderBottomChromeButton.allCases {
             let raw = ReaderBottomChrome.notification(for: button).rawValue
-            #expect(raw.hasPrefix("vreader."))
+            #expect(raw.hasPrefix("shpindle."))
         }
     }
 

@@ -2,7 +2,7 @@
 // for the search sheet. Extracted from `SearchView` so that file stays
 // under the ~300-line guideline. Mirrors the design bundle's
 // `SearchEmptyState` and `NoResults` from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`.
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`.
 //
 // Scope reconciliation:
 // - **`SearchNoResultsView`** — the design's circular search-glyph
@@ -25,13 +25,13 @@
 //
 // @coordinates-with: SearchView.swift, ReaderThemeV2.swift,
 //   ReaderTypography.swift, SearchTokenizer.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`
 
 import SwiftUI
 
 // MARK: - No results
 
-/// The "no matches" state — design `vreader-search.jsx` `NoResults`.
+/// The "no matches" state — design `shpindle-search.jsx` `NoResults`.
 struct SearchNoResultsView: View {
     /// The query that produced no results — shown in the headline.
     let query: String
@@ -76,7 +76,7 @@ struct SearchNoResultsView: View {
 
 // MARK: - Empty prompt
 
-/// The empty-query state — design `vreader-search.jsx`
+/// The empty-query state — design `shpindle-search.jsx`
 /// `SearchEmptyState`, trimmed to the in-scope content (no "Recent"
 /// block, no syntax-hint chips — see the file header).
 struct SearchPromptView: View {

@@ -1,14 +1,14 @@
 // Purpose: Feature #61 WI-3 — one row of the Book Details sheet's
 // Actions card: a leading icon chip, a label with an optional
 // secondary line, and a trailing chevron. Pinned to
-// `vreader-book-details.jsx`'s `ActionList` row.
+// `shpindle-book-details.jsx`'s `ActionList` row.
 //
 // The row's tap is wired in WI-4 (cover-swap via the WI-2
 // CoverPickCoordinator / share / export annotations); WI-3 ships the
 // rendered control with an inert handler.
 //
 // @coordinates-with: BookDetailsSheet.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-book-details.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-book-details.jsx`
 
 #if canImport(UIKit)
 import SwiftUI

@@ -1,6 +1,6 @@
 // Purpose: Shared top reader chrome, drawn over the page (task 0042).
 //
-// Layout mirrors `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
+// Layout mirrors `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx`
 // `ReaderTopChrome` + the #760 design supplement
 // (`design-notes/reader-search-and-more-menu.md`):
 //

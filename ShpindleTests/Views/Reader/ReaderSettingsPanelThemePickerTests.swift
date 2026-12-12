@@ -14,8 +14,8 @@
 // pixel-tested; the contract is "the picker offers exactly these 5
 // themes, in the design's order".
 //
-// @coordinates-with: vreader/Views/Reader/ReaderSettingsPanel.swift,
-//   vreader/Models/ReaderThemeV2.swift
+// @coordinates-with: Shpindle/Views/Reader/ReaderSettingsPanel.swift,
+//   Shpindle/Models/ReaderThemeV2.swift
 
 import Testing
 import Foundation
@@ -41,7 +41,7 @@ struct ReaderSettingsPanelThemePickerTests {
     }
 
     /// Picker order tracks the design bundle's `THEMES` declaration
-    /// order (`vreader-themes.jsx`): paper, sepia, dark, oled, photo —
+    /// order (`shpindle-themes.jsx`): paper, sepia, dark, oled, photo —
     /// which is exactly `ReaderThemeV2.allCases`.
     @Test func picker_orderMatchesDesignBundle() {
         #expect(

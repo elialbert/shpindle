@@ -164,10 +164,10 @@ extension SchemaV11 {
         /// Mutate via `updateLocator(_:)` — SwiftData `didSet` is unreliable.
         private(set) var locator: Locator
 
-        /// Raw JSON bytes of the engine-agnostic `VReaderLocator` envelope (SchemaV8,
+        /// Raw JSON bytes of the engine-agnostic `ShpindleLocator` envelope (SchemaV8,
         /// Feature #42). Stored as a simple Data? column — like Highlight.anchorData —
         /// so legacy rows that predate the column read back as nil instead of
-        /// crashing. Decode with `VReaderLocator` for typed access. nil until a save
+        /// crashing. Decode with `ShpindleLocator` for typed access. nil until a save
         /// populates it (lazy dual-write; the legacy `locator` is always written too).
         var vreaderLocatorData: Data?
 
@@ -642,7 +642,7 @@ extension SchemaV11 {
 
         // MARK: - Compatibility
 
-        /// Compatibility level with VReader's rule engine: "Full", "Limited", "Unsupported".
+        /// Compatibility level with Shpindle's rule engine: "Full", "Limited", "Unsupported".
         /// - Full: CSS selectors + regex only (all rules supported).
         /// - Limited: Contains XPath-only rules (deferred; source imported but flagged).
         /// - Unsupported: Requires JS execution (imported but marked non-functional).

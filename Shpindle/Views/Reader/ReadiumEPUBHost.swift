@@ -114,7 +114,7 @@ struct ReadiumEPUBHost: View {
 
     // MARK: - EPUB parser (spine hrefs for TTS follow + position broadcast)
 
-    /// vreader's own EPUB parser, opened alongside the Readium open (see `+SpineParser`).
+    /// Shpindle's own EPUB parser, opened alongside the Readium open (see `+SpineParser`).
     @State var epubParser: EPUBParser?
     /// OPF-relative spine hrefs captured at parser open.
     @State var epubSpineHrefs: [String] = []

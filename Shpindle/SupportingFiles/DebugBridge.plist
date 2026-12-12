@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  The vreader-debug:// URL scheme (DebugBridge), Debug builds only.
+  The shpindle-debug:// URL scheme (DebugBridge), Debug builds only.
   `scripts/make-debug-plist.py` (XcodeGen postGenCommand) merges it into
   Info-Debug.plist; run `xcodegen` after editing. CFBundleURLTypes must stay
   the only top-level key. Checked by scripts/verify-debug-has-debugbridge.sh
@@ -15,10 +15,10 @@
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLName</key>
-            <string>vreader.debug-bridge</string>
+            <string>shpindle.debug-bridge</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>vreader-debug</string>
+                <string>shpindle-debug</string>
             </array>
         </dict>
     </array>

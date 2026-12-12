@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pre-grant the iOS Simulator's LaunchServices approval for the
-# `vreader-debug://` URL scheme opened by `simctl openurl`, so the
-# system "Open in 'vreader'?" prompt does not block the first call.
+# `shpindle-debug://` URL scheme opened by `simctl openurl`, so the
+# system "Open in 'Shpindle'?" prompt does not block the first call.
 #
 # Why this exists (bug #123): when CoreSimulatorBridge opens a custom
 # URL scheme, iOS LaunchServices presents a one-shot approval alert
@@ -14,10 +14,10 @@
 # The approval is persisted at:
 #   <device-data>/Library/Preferences/com.apple.launchservices.schemeapproval.plist
 # with key:
-#   "com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug" = com.elialbert.shpindle
+#   "com.apple.CoreSimulator.CoreSimulatorBridge-->shpindle-debug" = com.elialbert.shpindle
 #
 # Scope: this approval is for `CoreSimulatorBridge` (i.e. `simctl openurl`)
-# opening `vreader-debug://` on the named simulator. Other source apps
+# opening `shpindle-debug://` on the named simulator. Other source apps
 # would have their own approval entries.
 #
 # Usage:
@@ -31,7 +31,7 @@
 
 set -euo pipefail
 
-SCHEME="vreader-debug"
+SCHEME="shpindle-debug"
 TARGET_BUNDLE="com.elialbert.shpindle"
 APPROVAL_KEY="com.apple.CoreSimulator.CoreSimulatorBridge-->${SCHEME}"
 

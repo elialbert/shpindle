@@ -6,7 +6,7 @@
 // pinned here before any SwiftUI render path runs.
 //
 // Design source:
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-more.jsx`
 // + `design-notes/reader-search-and-more-menu.md` §2
 //
 // @coordinates-with: ReaderMoreMenuRow.swift, ReaderMorePopover.swift,
@@ -27,7 +27,7 @@ struct ReaderMoreMenuRowTests {
         #expect(ReaderMoreMenuRow.allCases.count == 4)
     }
 
-    @Test("Row order matches the design bundle (vreader-more.jsx + feature-60-followups §2.3)")
+    @Test("Row order matches the design bundle (shpindle-more.jsx + feature-60-followups §2.3)")
     func rowOrder() {
         // Top → bottom: Read aloud / (divider) /
         // Book details / Share book / Export annotations.
@@ -79,10 +79,10 @@ struct ReaderMoreMenuRowTests {
         #expect(Set(names).count == ReaderMoreMenuRow.allCases.count)
     }
 
-    @Test("All More-menu notifications are namespaced under vreader.")
+    @Test("All More-menu notifications are namespaced under shpindle.")
     func notificationsAreNamespaced() {
         for row in ReaderMoreMenuRow.allCases {
-            #expect(row.notification.rawValue.hasPrefix("vreader."))
+            #expect(row.notification.rawValue.hasPrefix("shpindle."))
         }
     }
 
@@ -105,7 +105,7 @@ struct ReaderMoreMenuRowTests {
         // rows. A non-More notification (or a typo'd name) must not
         // resolve to a row.
         #expect(ReaderMoreMenuRow(notification: .readerOpenContents) == nil)
-        #expect(ReaderMoreMenuRow(notification: Notification.Name("vreader.bogus")) == nil)
+        #expect(ReaderMoreMenuRow(notification: Notification.Name("shpindle.bogus")) == nil)
     }
 
     // MARK: - Display strings

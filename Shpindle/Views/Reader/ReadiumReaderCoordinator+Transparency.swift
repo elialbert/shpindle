@@ -26,9 +26,9 @@ import ReadiumNavigator
 extension ReadiumReaderCoordinator {
 
     /// Element id for the injected transparent-background `<style>`. Fixed.
-    static var transparentStyleID: String { "vreader-transparent-bg" }
+    static var transparentStyleID: String { "shpindle-transparent-bg" }
     /// localStorage key the applier reads + Swift writes authoritatively. Fixed.
-    static var transparentStateKey: String { "vreaderTransparentBG" }
+    static var transparentStateKey: String { "shpindleTransparentBG" }
     /// CSS the applier installs when transparency is wanted. Fixed.
     ///
     /// `html:root` (specificity 0,1,1) beats ReadiumCSS's `:root` (0,1,0) rule
@@ -63,7 +63,7 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Element id for the Task 0020 justified-text readability `<style>`.
-    nonisolated static var justifiedTypographyStyleID: String { "vreader-justified-typography" }
+    nonisolated static var justifiedTypographyStyleID: String { "shpindle-justified-typography" }
 
     /// Limits hyphenation in justified prose and keeps headings and code unhyphenated.
     nonisolated static var justifiedTypographyCSS: String {
@@ -130,7 +130,7 @@ extension ReadiumReaderCoordinator {
         // publisherStyles:false default).
         userContentController.addUserScript(WKUserScript(
             source: """
-            (function(){var id='vreader-heading-align';if(document.getElementById(id))return;\
+            (function(){var id='shpindle-heading-align';if(document.getElementById(id))return;\
             var el=document.createElement('style');el.id=id;\
             el.textContent='h1,h2,h3,h4,h5,h6{text-align:initial !important;}';\
             document.documentElement.appendChild(el);})();

@@ -7,7 +7,7 @@
 // - WI-2: the plain `List` replaced by `SearchResultsGroupedList`
 //   (results grouped by `sourceContext`); the loading / no-results /
 //   empty-prompt states restyled to the design bundle's
-//   `vreader-search.jsx`.
+//   `shpindle-search.jsx`.
 // Behavior is preserved — `SearchViewModel`, `SearchResult`, the FTS5
 // query / debounce / pagination, and the result-tap → `Locator`
 // navigation are all unchanged.

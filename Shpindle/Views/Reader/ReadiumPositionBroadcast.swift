@@ -6,11 +6,11 @@
 // `ReaderContainerView.currentLocator` stayed nil for Readium EPUBs and the
 // TOC sheet could neither highlight nor scroll to the current chapter. The host's `onLocationChange` closure now
 // delegates to this seam, resolving the relocate to the host's existing
-// vreader `Locator` (`currentVReaderLocator(from:)`).
+// Shpindle `Locator` (`currentShpindleLocator(from:)`).
 //
 // Key decisions:
 // - `spineResolved` gates the post on the locator's href being a known spine
-//   href. `currentVReaderLocator(from:)` can fall back to a stale enumerated
+//   href. `currentShpindleLocator(from:)` can fall back to a stale enumerated
 //   href, and `normalized(_:toSpineHrefs:)` keeps the raw
 //   Readium container-relative href when it can't resolve against the spine —
 //   either would post an href that matches no TOC entry (`TOCSheet` matches by
@@ -35,7 +35,7 @@
 //   `.default`, where `ReaderContainerView` observes.
 //
 // @coordinates-with: ReadiumEPUBHost+Body.swift (caller),
-//   ReadiumEPUBHost+SpineParser.swift (currentVReaderLocator),
+//   ReadiumEPUBHost+SpineParser.swift (currentShpindleLocator),
 //   ReadiumEPUBHost+SpineParser.swift (epubSpineHrefs),
 //   ReaderNotifications.swift (.readerPositionDidChange),
 //   ReaderContainerView.swift (consumer), TOCSheet+Support.swift (href match)

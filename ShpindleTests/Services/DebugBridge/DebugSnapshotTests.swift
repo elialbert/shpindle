@@ -1,5 +1,5 @@
 // Purpose: Tests for DebugSnapshot — semantic state JSON written by the
-// vreader-debug://snapshot command (feature #44 DebugBridge). Verifies the
+// shpindle-debug://snapshot command (feature #44 DebugBridge). Verifies the
 // stable JSON shape that automated tests and AI agents read back from the
 // app container.
 

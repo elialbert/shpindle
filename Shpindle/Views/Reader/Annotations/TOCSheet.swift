@@ -25,7 +25,7 @@
 // @coordinates-with: TOCSheetRows.swift, AnnotationsEmptyStateView.swift,
 //   AnnotationsEmptyStateArt.swift, AnnotationsSheetRoute.swift,
 //   ReaderSheetChrome.swift, BookmarkListViewModel.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-annotations.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-annotations.jsx`
 
 import SwiftUI
 import SwiftData

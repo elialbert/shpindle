@@ -1,6 +1,6 @@
 // Purpose: DEBUG-only recorder of what the Readium reader actually puts on
 // screen, for the render regression harness (task 0051). XCUITest sets
-// `VREADER_RENDER_LOG` to a file path and reads the JSON lines back.
+// `SHPINDLE_RENDER_LOG` to a file path and reads the JSON lines back.
 //
 // Key decisions:
 // - Samples the view hierarchy once per screen frame (CADisplayLink) instead of
@@ -14,7 +14,7 @@
 // - Observes only. Never moves the page, the ink or the decorations.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift (start/stop),
-//   vreaderUITests/Reader/ReaderRenderTestCase.swift
+//   ShpindleUITests/Reader/ReaderRenderTestCase.swift
 
 #if DEBUG
 
@@ -40,15 +40,15 @@ final class ReaderRenderRecorder: NSObject {
     /// Task 0127: the top-of-page text probe runs only for tests that read it,
     /// so it never adds script traffic under the others.
     private let probesText =
-        ProcessInfo.processInfo.environment["VREADER_RENDER_TEXT"] != nil
+        ProcessInfo.processInfo.environment["SHPINDLE_RENDER_TEXT"] != nil
     private var probingText = false
     /// Task 0135: the teammate-highlight text probe, only for tests that read it.
     private let probesTeammates =
-        ProcessInfo.processInfo.environment["VREADER_RENDER_TEAMMATES"] != nil
+        ProcessInfo.processInfo.environment["SHPINDLE_RENDER_TEAMMATES"] != nil
     private var probingTeammates = false
     private var lastTeammates = ""
     /// Task 0166: words a test wants to tap (`|`-separated), found on the page.
-    private let aimWords = ProcessInfo.processInfo.environment["VREADER_RENDER_AIMS"]?
+    private let aimWords = ProcessInfo.processInfo.environment["SHPINDLE_RENDER_AIMS"]?
         .split(separator: "|").map(String.init).filter { !$0.isEmpty } ?? []
     private var probingAims = false
     private var lastAims = ""
@@ -62,10 +62,10 @@ final class ReaderRenderRecorder: NSObject {
     private var frames = 0
     /// Off for timing runs: a script per frame slows the open being timed.
     private let probesDecorations =
-        ProcessInfo.processInfo.environment["VREADER_RENDER_TIMING"] == nil
+        ProcessInfo.processInfo.environment["SHPINDLE_RENDER_TIMING"] == nil
 
     static func start(_ coordinator: ReadiumReaderCoordinator) {
-        guard let path = ProcessInfo.processInfo.environment["VREADER_RENDER_LOG"] else { return }
+        guard let path = ProcessInfo.processInfo.environment["SHPINDLE_RENDER_LOG"] else { return }
         current?.finish()
         if !FileManager.default.fileExists(atPath: path) {
             FileManager.default.createFile(atPath: path, contents: nil)
@@ -450,13 +450,13 @@ final class ReaderRenderRecorder: NSObject {
     private static let decorationScript = """
     (function() {
         var selector = '[data-style="highlight"]';
-        if (window.__vreaderRemoved === undefined) {
-            window.__vreaderRemoved = 0;
+        if (window.__shpindleRemoved === undefined) {
+            window.__shpindleRemoved = 0;
             new MutationObserver(function(changes) {
                 changes.forEach(function(change) {
                     change.removedNodes.forEach(function(node) {
                         if (node.nodeType !== 1) { return; }
-                        window.__vreaderRemoved += (node.matches(selector) ? 1 : 0)
+                        window.__shpindleRemoved += (node.matches(selector) ? 1 : 0)
                             + node.querySelectorAll(selector).length;
                     });
                 });
@@ -517,7 +517,7 @@ final class ReaderRenderRecorder: NSObject {
             });
         });
         var link = links.filter(onScreen)[0];
-        return [drawn.length, visible, window.__vreaderRemoved]
+        return [drawn.length, visible, window.__shpindleRemoved]
             .concat(highlight, centre(links), blank, drag, link ? [link.left, link.right] : [-1, -1]);
     })();
     """

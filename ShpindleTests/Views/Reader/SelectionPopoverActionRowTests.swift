@@ -1,7 +1,7 @@
 // Purpose: Feature #60 WI-7a — pins the visible-action contract for
 // the new `SelectionPopoverView` against the committed design bundle.
 //
-// The popover's bottom toolbar in `vreader-reader.jsx:475-491` lays
+// The popover's bottom toolbar in `shpindle-reader.jsx:475-491` lays
 // out four actions in a fixed order: Note / Translate / Ask AI /
 // Read. "Ask AI" carries the `primary: true` flag — it's the only
 // accent slot in the toolbar.

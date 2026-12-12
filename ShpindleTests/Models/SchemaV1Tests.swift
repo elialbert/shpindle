@@ -62,13 +62,13 @@ struct SchemaV1Tests {
     @Test func migrationPlanHasSchemas() {
         // Pin V1's presence; the count grows over time as new schema versions
         // ship (V3, V4, V5, V6, …), so a hardcoded literal would drift.
-        let schemaNames = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let schemaNames = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         #expect(!schemaNames.isEmpty)
         #expect(schemaNames.contains("SchemaV1"))
     }
 
     @Test func migrationPlanHasExplicitStages() {
         // Explicit lightweight stages connect V10 through V16.
-        #expect(VReaderMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 6)
     }
 }

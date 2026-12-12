@@ -157,7 +157,7 @@ extension ReadiumEPUBHost {
                     }
                 }
                 viewModel?.save(readiumLocator: locator)  // WI-6 save
-                // Remember the live locator (see `currentVReaderLocator`).
+                // Remember the live locator (see `currentShpindleLocator`).
                 // Compose — the WI-6 save above still runs.
                 lastKnownReadiumLocator = locator
                 navCommander.historyPersister?.noteLocation(locator)
@@ -167,7 +167,7 @@ extension ReadiumEPUBHost {
                 inkSession?.notifyPageChanged()
                 // Feature #85 WI-1: record the freshest engine-neutral position
                 // for the next host to read on a mode toggle / reopen.
-                if let neutral = ReadiumEPUBReaderViewModel.makeVReaderLocator(
+                if let neutral = ReadiumEPUBReaderViewModel.makeShpindleLocator(
                     from: locator, fingerprintKey: fingerprint.canonicalKey,
                     fingerprint: fingerprint, originalFormat: fingerprint.format
                 )?.legacyLocator {
@@ -179,13 +179,13 @@ extension ReadiumEPUBHost {
                 // Bug #313: the Readium host was the only format host that never
                 // posted `.readerPositionDidChange`, so `currentLocator` stayed
                 // nil → the TOC couldn't focus the current chapter. Post the
-                // relocate's vreader locator — but only when its href resolves to
+                // relocate's Shpindle locator — but only when its href resolves to
                 // a known spine href (Codex Gate-4 MED), so an unresolved href
                 // never overwrites a good `currentLocator` with a non-TOC-matchable
                 // position.
                 ReadiumPositionBroadcast.post(
                     ReadiumPositionBroadcast.spineResolved(
-                        currentVReaderLocator(from: locator),
+                        currentShpindleLocator(from: locator),
                         spineHrefs: epubSpineHrefs,
                         // Bug #318: the Readium reading-order hrefs, parallel to the
                         // parser's `epubSpineHrefs`, let a duplicate-basename
@@ -223,7 +223,7 @@ extension ReadiumEPUBHost {
             inkLayer: inkLayer,
             snapshotModel: snapshotModel
         )
-        // WI-9a: the jump observer resolves a (legacy, OPF-relative) vreader
+        // WI-9a: the jump observer resolves a (legacy, OPF-relative) Shpindle
         // `Locator` href against the publication's reading-order.
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
             guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
@@ -241,7 +241,7 @@ extension ReadiumEPUBHost {
             let trace = ReaderPerformance(operation)
             guard let vLocator = notification.object as? Locator,
                   let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
-                    fromVReader: vLocator,
+                    fromShpindle: vLocator,
                     spineHrefs: publication.readingOrder.map(\.href)
                   ) else {
                 trace.finish(completed: false)

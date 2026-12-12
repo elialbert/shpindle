@@ -1,10 +1,10 @@
-// Purpose: Production handler set behind the vreader-debug:// URL scheme
+// Purpose: Production handler set behind the shpindle-debug:// URL scheme
 // (feature #44 DebugBridge, WI-5). Owns dependencies on real app subsystems
 // (PersistenceActor, BookImporting, plus active-reader hooks added in later
 // WI-5 commits) so each command performs real work rather than logging.
 // DEBUG-only.
 //
-// Composition: VReaderApp builds one of these with the same dependencies
+// Composition: ShpindleApp builds one of these with the same dependencies
 // it injects into LibraryViewModel and stores it as a `let debugBridge`
 // property. .onOpenURL captures the bridge by value and dispatches to
 // it. There is no global indirection — the bridge is owned by the App.
@@ -122,7 +122,7 @@ final class RealDebugBridgeContext: DebugBridgeContext {
             throw DebugBridgeContextError.unknownFixture(fixture)
         }
         // Bug #124: the DebugFixtures folder reference in `project.yml` lands
-        // fixtures at `vreader.app/DebugFixtures/<name>.<ext>`. `Bundle.url(forResource:
+        // fixtures at `Shpindle.app/DebugFixtures/<name>.<ext>`. `Bundle.url(forResource:
         // withExtension:)` only searches the bundle root, so we must point it at
         // the subdirectory explicitly (`Self.fixtureBundleSubdirectory`).
         guard let url = fixtureBundle.url(

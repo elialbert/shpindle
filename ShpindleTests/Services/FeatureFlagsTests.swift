@@ -106,7 +106,7 @@ struct FeatureFlagsTests {
     }
 
     @Test func nonPersistedFlagDoesNotWriteToDefaults() {
-        let suiteName = "com.vreader.test.featureflags.\(UUID().uuidString)"
+        let suiteName = "com.shpindle.test.featureflags.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
 
         let flags = FeatureFlags(environment: .prod, persistenceDefaults: defaults)

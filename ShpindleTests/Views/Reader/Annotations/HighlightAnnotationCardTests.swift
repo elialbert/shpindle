@@ -4,7 +4,7 @@
 // `HighlightCardV3` is the passage card (a quoted highlight, optional
 // note block) and `StandaloneNoteCard` is the NEW standalone-note card
 // (the note body is the hero; no quoted passage) — both from the
-// committed #860 design `vreader-notes-unified.jsx`. They are the two
+// committed #860 design `shpindle-notes-unified.jsx`. They are the two
 // card kinds `HighlightsSheet`'s unified stream interleaves.
 //
 // The contracts these tests guard: both build for every theme;

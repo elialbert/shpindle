@@ -10,7 +10,7 @@
 // Strategy (Gate-2 Medium): CONTEXT-DRIVEN — redact known auth contexts +
 // well-known secret shapes + filesystem paths. It deliberately does NOT
 // blanket-redact long hex/base64 runs (that over-redacts hashes / ids), and a
-// keychain ACCOUNT LABEL (`com.vreader.<service>.<UUID>`) is an identifier, not
+// keychain ACCOUNT LABEL (`<service>.<UUID>`) is an identifier, not
 // the secret, so it is left intact.
 //
 // @coordinates-with: DiagnosticsLogStore.swift

@@ -55,8 +55,8 @@ else
     for test in "$@"; do targets+=(--only "ShpindleUITests/ReadingPerformanceTests/$test"); done
 fi
 status=0
-TEST_RUNNER_VREADER_PERF_DIR="$out" TEST_RUNNER_VREADER_PERF_RUNS="$PERF_RUNS" \
-    TEST_RUNNER_VREADER_PERF_FIXTURE_KIND="${PERF_FIXTURE:-small}" \
+TEST_RUNNER_SHPINDLE_PERF_DIR="$out" TEST_RUNNER_SHPINDLE_PERF_RUNS="$PERF_RUNS" \
+    TEST_RUNNER_SHPINDLE_PERF_FIXTURE_KIND="${PERF_FIXTURE:-small}" \
     DERIVED_DATA="$DERIVED_DATA" PARALLEL=0 TIMEOUT_SECS="${TIMEOUT_SECS:-1800}" \
     scripts/run-tests.sh "${targets[@]}" || status=$?
 python3 scripts/perf-summary.py "$out" | tee "$out/summary.md"

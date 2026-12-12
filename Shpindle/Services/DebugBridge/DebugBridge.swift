@@ -1,4 +1,4 @@
-// Purpose: Orchestrator for the vreader-debug:// URL scheme (feature #44).
+// Purpose: Orchestrator for the shpindle-debug:// URL scheme (feature #44).
 // Parses incoming URLs via DebugCommand, dispatches to a DebugBridgeContext
 // implementation. Pure routing — does not own state or side effects so it can
 // be unit-tested with mock contexts. DEBUG-only.

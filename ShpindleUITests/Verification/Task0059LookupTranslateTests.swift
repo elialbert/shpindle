@@ -161,7 +161,7 @@ final class Task0059LookupTranslateTests: XCTestCase {
 
     func test_pdf_lookUpAndTranslate_presentSystemUI() throws {
         app = launchApp(seed: .empty, resetPreferences: true)
-        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=multi-page-pdf")))
         openFirstBook()
         let page = app.descendants(matching: .any)["pdfReaderContainer"].firstMatch
         XCTAssertTrue(page.waitForHittable(timeout: 20))

@@ -1,6 +1,6 @@
 // Purpose: Feature #60 WI-9 — the "Continue reading" horizontal rail.
 // Mirrors the design `LibraryScreen`'s continue-reading block from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
 // an 18pt Source Serif 4 section header with a trailing "See all"
 // label, then a horizontally-scrolling row of `LibraryContinueCard`s.
 //
@@ -20,7 +20,7 @@
 //
 // @coordinates-with: LibraryView.swift, LibraryContinueCard.swift,
 //   LibraryContainerModel.swift, LibraryCardTokens.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
 
 import SwiftUI
 

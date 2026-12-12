@@ -9,7 +9,7 @@
 // - iPad: only iPad Pro M4 and later are OLED. Unknown iPad identifiers
 //   default to LCD.
 // - Anything else (iPod, Mac, unparseable) is LCD.
-// - A forced override (tests, DEBUG env `VREADER_FORCE_PALETTE=oled|lcd`)
+// - A forced override (tests, DEBUG env `SHPINDLE_FORCE_PALETTE=oled|lcd`)
 //   wins over detection.
 //
 // @coordinates-with: ReaderThemeV2.swift (Dark palette resolution)
@@ -76,7 +76,7 @@ enum DisplayTechnology {
 
     private static let detected: Bool = {
         #if DEBUG
-        switch ProcessInfo.processInfo.environment["VREADER_FORCE_PALETTE"] {
+        switch ProcessInfo.processInfo.environment["SHPINDLE_FORCE_PALETTE"] {
         case "oled": return true
         case "lcd": return false
         default: break

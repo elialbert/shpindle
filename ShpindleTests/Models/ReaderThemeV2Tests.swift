@@ -6,7 +6,7 @@
 // `usesBackgroundImage`).
 //
 // Token values are pinned to the committed design bundle at
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-themes.jsx`.
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-themes.jsx`.
 // Drift in any one of those values breaks the visual contract against
 // the design — these tests catch it at unit-test time, before the
 // behavioral WIs (4/5/6) start reading the tokens.
@@ -45,10 +45,10 @@ struct ReaderThemeV2Tests {
         #expect(ReaderThemeV2.photo.rawValue == "photo")
     }
 
-    // MARK: - Color tokens (pinned to vreader-themes.jsx)
+    // MARK: - Color tokens (pinned to shpindle-themes.jsx)
 
     /// Pins the design-bundle hex values via UIColor RGB component checks.
-    /// `dev-docs/designs/vreader-fidelity-v1/project/vreader-themes.jsx`.
+    /// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-themes.jsx`.
     @Test
     func paper_backgroundColor_matchesDesign() {
         let (r, g, b, a) = rgba(ReaderThemeV2.paper.backgroundColor)
@@ -199,7 +199,7 @@ struct ReaderThemeV2Tests {
     /// `chromeColor` or OLED's `paperColor` — would ship unnoticed.
     /// This matrix walks every theme × every color token and pins each
     /// to the committed design bundle values from
-    /// `dev-docs/designs/vreader-fidelity-v1/project/vreader-themes.jsx` —
+    /// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-themes.jsx` —
     /// EXCEPT the light-family `sub` alpha (Paper/Sepia ink@0.68), governed by
     /// the later `design-notes/secondary-text-sub-token.md` (Feature #84 / #1292,
     /// WCAG-AA bump from the bundle's 0.55).

@@ -3,8 +3,8 @@
 // Annotations / AI / App Settings). Mirrors the design bundle's `Sheet`
 // wrapper component.
 //
-// Layout pinned to `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-panels.jsx` (`Sheet`):
+// Layout pinned to `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-panels.jsx` (`Sheet`):
 //   - 22pt rounded top corners.
 //   - theme-aware surface — `#222020` for dark-family themes, `#fcf8f0`
 //     for light-family themes (design's `t.isDark ? '#222020' :
@@ -33,7 +33,7 @@
 // @coordinates-with: ReaderSettingsPanel.swift, TOCSheet.swift,
 //   HighlightsSheet.swift, AIReaderPanel.swift, SettingsView.swift,
 //   ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx`
 
 import SwiftUI
 
@@ -52,7 +52,7 @@ struct ReaderSheetChrome<Body: View, Leading: View, Trailing: View>: View {
     /// Trailing title-bar slot — a 50pt-wide region (e.g. a Done or
     /// Share button). Defaults to empty — and when empty, if `onClose`
     /// is provided, the design's default circular close button fills
-    /// the slot (`vreader-panels.jsx` `Sheet`'s `trailing || <button>`).
+    /// the slot (`shpindle-panels.jsx` `Sheet`'s `trailing || <button>`).
     let trailing: Trailing
     /// Optional explicit-close action. When set and `trailing` is the
     /// empty default, the title bar shows the design's circular close
@@ -133,7 +133,7 @@ struct ReaderSheetChrome<Body: View, Leading: View, Trailing: View>: View {
     }
 
     /// The design's default sheet close button — a 28pt circular
-    /// faint-wash disc with an `xmark` glyph (`vreader-panels.jsx`
+    /// faint-wash disc with an `xmark` glyph (`shpindle-panels.jsx`
     /// `Sheet`).
     private func closeButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -159,7 +159,7 @@ struct ReaderSheetChrome<Body: View, Leading: View, Trailing: View>: View {
 extension ReaderThemeV2 {
     /// Sheet surface fill — the design's `Sheet` uses a hardcoded
     /// `#222020` for the dark-family themes and `#fcf8f0` for the
-    /// light-family themes (`vreader-panels.jsx`: `t.isDark ?
+    /// light-family themes (`shpindle-panels.jsx`: `t.isDark ?
     /// '#222020' : '#fcf8f0'`). Distinct from `paperColor` /
     /// `chromeColor` because a sheet floats above everything and the
     /// design gives it its own elevation tint.
@@ -171,7 +171,7 @@ extension ReaderThemeV2 {
 
     /// Grouped-section card fill — the surface the design's `SettingsSheet`
     /// draws BEHIND each group of rows, elevated above `sheetSurfaceColor`
-    /// (`vreader-panels.jsx`: card `background: t.isDark ?
+    /// (`shpindle-panels.jsx`: card `background: t.isDark ?
     /// 'rgba(255,255,255,0.04)' : '#fff'`). App Settings pins the light
     /// `.paper` theme, so without this the grouped `Section` rows fall
     /// through to the appearance-aware system

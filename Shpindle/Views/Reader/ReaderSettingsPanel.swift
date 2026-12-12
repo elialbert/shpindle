@@ -16,7 +16,7 @@
 // - Preview text updates live as settings change.
 // - Theme picker (feature #60 WI-11) shows all 4 `ReaderThemeV2`
 //   themes (Paper / Sepia / Dark / Photo) as rounded-square
-//   swatches per `vreader-panels.jsx`'s `ReaderSettingsSheet`.
+//   swatches per `shpindle-panels.jsx`'s `ReaderSettingsSheet`.
 // - Compact layout suitable for half-sheet presentation.
 //
 // @coordinates-with: ReaderSettingsStore.swift, ReaderContainerView.swift,
@@ -70,7 +70,7 @@ struct ReaderSettingsPanel: View {
     /// never theme-tinted — it stayed on the system `label` /
     /// `secondaryLabel` colours, which wash out against the fixed cream
     /// sheet surface in the light-family themes (worst in Sepia). The
-    /// committed design `vreader-panels.jsx` colours every label from
+    /// committed design `shpindle-panels.jsx` colours every label from
     /// theme tokens (`SectionLabel` → `t.sub`; primary control labels →
     /// `t.ink`). This palette routes the native chrome through the
     /// active theme's tokens to restore that designed colouring.
@@ -90,7 +90,7 @@ struct ReaderSettingsPanel: View {
         /// `.foregroundStyle(primary)` would otherwise repaint the
         /// destructive "Remove Background" button's system red in the
         /// theme ink (Gate-4 round-1 Medium). The design's `SettingsSheet`
-        /// renders danger rows as `#c44` (`vreader-panels.jsx`:
+        /// renders danger rows as `#c44` (`shpindle-panels.jsx`:
         /// `danger ? '#c44' : t.ink`) — a documented design value that
         /// also clears 4.43:1 over the cream sheet (vs. ~3.35:1 for the
         /// system red it replaces). Theme-independent, matching the design.
@@ -241,7 +241,7 @@ struct ReaderSettingsPanel: View {
     static var themePickerThemes: [ReaderThemeV2] { ReaderThemeV2.allCases }
 
     /// Human label for a theme swatch caption — matches the design
-    /// bundle's `name` field (`vreader-themes.jsx`).
+    /// bundle's `name` field (`shpindle-themes.jsx`).
     static func themeDisplayName(_ theme: ReaderThemeV2) -> String {
         switch theme {
         case .paper: return "Paper"
@@ -372,7 +372,7 @@ struct ReaderSettingsPanel: View {
     }
 
     /// The Photo swatch's preview fill — the design renders the Photo
-    /// theme's chip as a 135° diagonal gradient (`vreader-panels.jsx`:
+    /// theme's chip as a 135° diagonal gradient (`shpindle-panels.jsx`:
     /// `linear-gradient(135deg, #3a2818, #1a1410)`) rather than a flat
     /// color, since the real Photo theme shows a user image.
     private static let photoSwatchGradient = LinearGradient(
@@ -385,7 +385,7 @@ struct ReaderSettingsPanel: View {
     )
 
     /// One theme swatch — the design's rounded-square chip
-    /// (`vreader-panels.jsx` `ReaderSettingsSheet` theme selector):
+    /// (`shpindle-panels.jsx` `ReaderSettingsSheet` theme selector):
     /// a 12pt-radius tile filled with the theme background (a diagonal
     /// gradient for the Photo theme), an `Aa` glyph (or a photo glyph
     /// for the Photo theme), the theme name below, and — on the
@@ -682,7 +682,7 @@ struct ReaderSettingsPanel: View {
     // MARK: - Font Family
 
     /// Feature #66 WI-2: the design's `TypefacePillToggle`
-    /// (`vreader-panels.jsx` "Font" pill) replaces the native segmented
+    /// (`shpindle-panels.jsx` "Font" pill) replaces the native segmented
     /// `Picker`. Behavior-preserving re-skin — it presents the same three
     /// `ReaderFontFamily` options this picker offered (System / Serif /
     /// Monospace), not the design's 2-option reduction (plan §2).

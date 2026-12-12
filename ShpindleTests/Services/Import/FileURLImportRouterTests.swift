@@ -61,10 +61,10 @@ struct FileURLImportRouterTests {
         #expect(urls.isEmpty)
     }
 
-    @Test("vreader-debug:// URL → router returns false (debug bridge handled upstream)")
+    @Test("shpindle-debug:// URL → router returns false (debug bridge handled upstream)")
     func dispatch_debugSchemeURL_returnsFalse() async {
         let (router, importer, spy) = makeRouter()
-        let url = URL(string: "vreader-debug://seed?fixture=test")!
+        let url = URL(string: "shpindle-debug://seed?fixture=test")!
 
         let consumed = router.dispatch(url)
 

@@ -5,7 +5,7 @@
 // on SwiftUI render machinery.
 //
 // Design source:
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx`
 // — `ReaderTopChrome` + `ReaderBottomChrome` layouts.
 
 import Foundation

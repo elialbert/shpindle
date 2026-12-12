@@ -1,4 +1,4 @@
-// Purpose: Semantic state snapshot written by the vreader-debug://snapshot
+// Purpose: Semantic state snapshot written by the shpindle-debug://snapshot
 // command (feature #44 DebugBridge). Stable JSON shape that automated tests
 // and AI agents read back from the app container to assert on app state
 // instead of pixels. DEBUG-only.

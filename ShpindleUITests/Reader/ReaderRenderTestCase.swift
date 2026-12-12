@@ -169,7 +169,7 @@ class ReaderRenderTestCase: XCTestCase {
     private func launch(arguments: [String]) {
         app = XCUIApplication()
         app.launchArguments = ["--uitesting"] + arguments + extraLaunchArguments
-        app.launchEnvironment["VREADER_RENDER_LOG"] = logURL.path
+        app.launchEnvironment["SHPINDLE_RENDER_LOG"] = logURL.path
         for (key, value) in launchEnvironment { app.launchEnvironment[key] = value }
         app.launch()
     }

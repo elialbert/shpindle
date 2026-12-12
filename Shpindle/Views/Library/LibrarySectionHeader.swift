@@ -1,6 +1,6 @@
 // Purpose: Feature #60 WI-9 — the "All books" section header with its
 // sort-order dropdown. Mirrors the design `GridView`'s header block in
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
 // an 18pt Source Serif 4 "All books" title with a trailing
 // label-plus-chevron sort affordance.
 //
@@ -16,7 +16,7 @@
 //
 // @coordinates-with: LibraryView.swift, LibrarySortOrder.swift,
 //   LibraryViewModel.swift, LibraryCardTokens.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
 
 import SwiftUI
 

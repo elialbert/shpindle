@@ -1,8 +1,8 @@
-// Purpose: Imports VReader JSON annotation exports into the persistence layer.
+// Purpose: Imports Shpindle JSON annotation exports into the persistence layer.
 // Deduplicates by annotation ID, dispatches to mock-injectable stores,
 // and reports progress via callback.
 //
-// @coordinates-with: VReaderAnnotationParser.swift, HighlightPersisting.swift,
+// @coordinates-with: ShpindleAnnotationParser.swift, HighlightPersisting.swift,
 //   BookmarkPersisting.swift, AnnotationPersisting.swift
 
 import Foundation
@@ -13,7 +13,7 @@ struct AnnotationImportResult: Sendable, Equatable {
     let skippedCount: Int
 }
 
-/// Imports VReader JSON annotation exports into the persistence layer.
+/// Imports Shpindle JSON annotation exports into the persistence layer.
 struct AnnotationImporter: Sendable {
     private let highlightStore: any HighlightPersisting
     private let bookmarkStore: any BookmarkPersisting
@@ -32,9 +32,9 @@ struct AnnotationImporter: Sendable {
         self.existingAnnotationIds = existingAnnotationIds
     }
 
-    /// Imports annotations from VReader JSON data.
+    /// Imports annotations from Shpindle JSON data.
     /// - Parameters:
-    ///   - data: JSON data in VReader export format.
+    ///   - data: JSON data in Shpindle export format.
     ///   - bookFingerprintKey: The canonical key of the book to import into.
     ///   - onProgress: Optional progress callback (0.0 to 1.0).
     /// - Returns: Import result with counts.
@@ -44,7 +44,7 @@ struct AnnotationImporter: Sendable {
         bookFingerprintKey: String,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> AnnotationImportResult {
-        let payload = try VReaderAnnotationParser.parse(data: data)
+        let payload = try ShpindleAnnotationParser.parse(data: data)
         let annotations = payload.annotations
         let total = annotations.count
 

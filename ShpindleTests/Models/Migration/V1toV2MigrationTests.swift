@@ -25,7 +25,7 @@ struct V1toV2MigrationTests {
     @Test func migrationPlanIncludesBothSchemas() {
         // Assertion checks what the test name claims — V1 AND V2 are present —
         // not a hardcoded count, which drifts as later schema versions ship.
-        let schemaNames = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let schemaNames = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         #expect(schemaNames.contains("SchemaV1"))
         #expect(schemaNames.contains("SchemaV2"))
     }
@@ -34,7 +34,7 @@ struct V1toV2MigrationTests {
         // V1→V2 is a lightweight additive migration (optional field).
         // SwiftData infers it automatically — no explicit stages needed.
         // Explicit lightweight stages run from V10→V11 through V15→V16 (task 0101).
-        #expect(VReaderMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 6)
     }
 
     // MARK: - Highlight with Anchor

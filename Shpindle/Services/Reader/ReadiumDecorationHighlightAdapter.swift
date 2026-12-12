@@ -1,5 +1,5 @@
 // Purpose: Feature #42 Phase 1 WI-8 — `HighlightRenderer` adapter for the
-// Readium EPUB engine. Translates vreader's stored `HighlightRecord`s into
+// Readium EPUB engine. Translates Shpindle's stored `HighlightRecord`s into
 // Readium `Decoration`s and submits them to the live `EPUBNavigatorViewController`
 // (a `DecorableNavigator`) via `apply(decorations:in:"highlights")`. Counterpart
 // of the legacy `EPUBHighlightRenderer` (which emits CSS-Highlight-API JS).
@@ -37,13 +37,13 @@ import UIKit
 import ReadiumShared
 import ReadiumNavigator
 
-/// Renders vreader highlights in the Readium EPUB navigator via Readium
+/// Renders Shpindle highlights in the Readium EPUB navigator via Readium
 /// Decorations. Conforms to the shared `HighlightRenderer` lifecycle
 /// (apply / remove / restore), the Readium counterpart of `EPUBHighlightRenderer`.
 @MainActor
 final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
 
-    /// The decoration group all vreader highlights live in. Readium replaces the
+    /// The decoration group all Shpindle highlights live in. Readium replaces the
     /// whole group on each `apply(decorations:in:)`.
     static let group: DecorationGroup = "highlights"
 

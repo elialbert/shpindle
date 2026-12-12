@@ -25,25 +25,25 @@ protocol ReadingPositionPersisting: Sendable {
 
 // MARK: - Engine-agnostic envelope (Feature #42 WI-6)
 
-/// Persistence boundary for the engine-agnostic `VReaderLocator` envelope.
+/// Persistence boundary for the engine-agnostic `ShpindleLocator` envelope.
 /// Kept SEPARATE from `ReadingPositionPersisting` (Gate-4 round-1 Medium): a
 /// default no-op/nil on the broad protocol would let a non-`PersistenceActor`
 /// conformer silently drop Readium position writes — a hidden data-loss mode.
 /// A dedicated protocol makes envelope persistence a hard requirement, so the
 /// only thing that can be injected into `ReadiumEPUBReaderViewModel` is a real
 /// envelope store (`PersistenceActor`), and the compiler enforces it.
-protocol VReaderLocatorPersisting: Sendable {
-    /// Saves the engine-agnostic `VReaderLocator` envelope AND the back-compat
+protocol ShpindleLocatorPersisting: Sendable {
+    /// Saves the engine-agnostic `ShpindleLocator` envelope AND the back-compat
     /// legacy `Locator` in one transaction (dual-write). Used by the Readium
     /// engine so a `loadPosition` reader still finds an approximate legacy position.
-    func saveVReaderLocator(
+    func saveShpindleLocator(
         bookFingerprintKey: String,
-        vreaderLocator: VReaderLocator,
+        shpindleLocator: ShpindleLocator,
         legacyLocator: Locator,
         deviceId: String
     ) async throws
 
-    /// Loads the engine-agnostic `VReaderLocator` envelope for a book, or nil
+    /// Loads the engine-agnostic `ShpindleLocator` envelope for a book, or nil
     /// when none exists / the row predates the column / the blob fails to decode.
-    func loadVReaderLocator(bookFingerprintKey: String) async throws -> VReaderLocator?
+    func loadShpindleLocator(bookFingerprintKey: String) async throws -> ShpindleLocator?
 }

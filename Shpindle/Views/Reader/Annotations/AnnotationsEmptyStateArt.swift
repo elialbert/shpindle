@@ -1,8 +1,8 @@
 // Purpose: Feature #62 WI-2 — the three annotations empty-state SVG
 // illustrations, reproduced as SwiftUI shape views.
 //
-// The committed design (`dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-annotations.jsx` — `EmptyTOCArt` / `EmptyBookmarkArt` /
+// The committed design (`dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-annotations.jsx` — `EmptyTOCArt` / `EmptyBookmarkArt` /
 // `EmptyHighlightsArt`) draws each empty state as a 96×96 SVG built
 // from abstracted in-app objects (a page, a bookmarked book, a
 // highlighted passage). Rule 51 requires the designed surface — these
@@ -17,7 +17,7 @@
 // the size; `AnnotationsEmptyStateView` frames it).
 //
 // @coordinates-with: AnnotationsEmptyStateView.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-annotations.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-annotations.jsx`
 
 import SwiftUI
 

@@ -6,7 +6,7 @@
 // `TOCListView` renders only indented titles — no chapter ordinal, no
 // page number; `BookmarkListView` renders a plain title/date `List`
 // row — no italic preview, no chapter, no chevron. So `TOCSheet` ships
-// its own rows, transcribed from `vreader-annotations.jsx`'s
+// its own rows, transcribed from `shpindle-annotations.jsx`'s
 // `TOCSheetV2`.
 //
 // Both are pure `View`s taking a `ReaderThemeV2`; tapping calls the
@@ -14,7 +14,7 @@
 //
 // @coordinates-with: TOCSheet.swift, ReaderThemeV2.swift, TOCEntry.swift,
 //   BookmarkRecord.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-annotations.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-annotations.jsx`
 
 import SwiftUI
 
@@ -62,7 +62,7 @@ struct TOCContentsRow: View {
     /// `isCurrent` so the highlight decision is a single named value the
     /// body reads and the tests pin (Bug #248: the user reported the
     /// current-chapter title "isn't highlighted"). Mirrors the design
-    /// `vreader-panels.jsx` TOCSheet: the current row's title is the accent
+    /// `shpindle-panels.jsx` TOCSheet: the current row's title is the accent
     /// colour at weight 600 with an accent-tinted background; every other
     /// row is the ink colour at weight 400 with a clear background.
     struct Style: Equatable {

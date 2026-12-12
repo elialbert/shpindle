@@ -1,14 +1,14 @@
 // Purpose: Feature #61 WI-3 — one row of the Book Details sheet's
 // Metadata card: a fixed-width label, a monospaced value, and an
 // optional trailing mini-action (copy the fingerprint / reveal the
-// file location). Pinned to `vreader-book-details.jsx`'s `MetaList`
+// file location). Pinned to `shpindle-book-details.jsx`'s `MetaList`
 // row.
 //
 // The mini-action's tap is wired in WI-4 (fingerprint copy / location
 // reveal); WI-3 ships the rendered control with an inert handler.
 //
 // @coordinates-with: BookDetailsSheet.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-book-details.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-book-details.jsx`
 
 #if canImport(UIKit)
 import SwiftUI

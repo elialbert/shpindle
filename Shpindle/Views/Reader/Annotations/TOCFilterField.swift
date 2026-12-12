@@ -2,7 +2,7 @@
 // Contents tab, plus its live result-count line.
 //
 // Transcribed from the committed design
-// (`dev-docs/designs/vreader-fidelity-v1/project/toc-filter-artboards.jsx`
+// (`dev-docs/designs/shpindle-fidelity-v1/project/toc-filter-artboards.jsx`
 // → `TOCFilterField`): an inline filled pill (38pt tall, 11pt radius) with
 // a leading magnifier glyph, a "Filter chapters" placeholder, a `TextField`
 // bound to the query, and a trailing clear (✕) button shown only when

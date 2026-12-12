@@ -105,7 +105,7 @@ enum ReaderTheme: String, Codable, CaseIterable, Sendable {
         let linkColor = self == .dark ? "rgb(120,170,255)" : "rgb(0,90,180)"
         let fontStack = Self.cssFontStack(for: fontFamily)
         return """
-        <style id="vreader-theme">\
+        <style id="shpindle-theme">\
         html, body { \
           background-color: \(bg) !important; \
           color: \(fg) !important; \

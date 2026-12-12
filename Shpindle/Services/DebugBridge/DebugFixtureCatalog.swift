@@ -1,8 +1,8 @@
 // Purpose: Static catalog of fixture books bundled with DEBUG builds, used by
-// vreader-debug://seed (feature #44 DebugBridge). Each entry maps a stable
+// shpindle-debug://seed (feature #44 DebugBridge). Each entry maps a stable
 // fixture name to a bundle resource so automated tests have deterministic
 // content to load. Adding a new fixture: drop the file into
-// vreader/Resources/DebugFixtures/ and add a catalog entry here.
+// Shpindle/Resources/DebugFixtures/ and add a catalog entry here.
 // DEBUG-only.
 
 #if DEBUG
@@ -11,7 +11,7 @@ import Foundation
 
 /// A bundled fixture book.
 struct DebugFixture: Equatable {
-    /// Stable identifier passed to `vreader-debug://seed?fixture=<name>`.
+    /// Stable identifier passed to `shpindle-debug://seed?fixture=<name>`.
     let name: String
     /// Source format. Drives the importer/reader path the seeded book uses.
     let format: Format
@@ -31,7 +31,7 @@ enum DebugFixtureCatalog {
 
     /// Catalog tracks fixtures that actually ship in the DEBUG bundle.
     /// Adding a new fixture requires both (a) dropping the file in
-    /// `vreader/Resources/DebugFixtures/` and registering it as a Resource,
+    /// `Shpindle/Resources/DebugFixtures/` and registering it as a Resource,
     /// and (b) adding a row here. The bundle-existence test in
     /// `DebugFixtureCatalogTests` enforces (a).
     private static let entries: [DebugFixture] = [

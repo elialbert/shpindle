@@ -13,7 +13,7 @@
 //   arc; callers should only mount the ring for in-progress books.
 //
 // @coordinates-with: BookRowView.swift, LibraryCardTokens.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
 
 import SwiftUI
 

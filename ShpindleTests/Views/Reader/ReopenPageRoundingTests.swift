@@ -11,8 +11,8 @@
 //   other layout's pages are much longer), never a later one, so alone it
 //   cannot explain Eli's "one after".
 //
-// @coordinates-with: vreader/Views/Reader/ReadiumRestoreCheck.swift,
-//   vreaderUITests/Reader/ReaderRenderReopenTests.swift
+// @coordinates-with: Shpindle/Views/Reader/ReadiumRestoreCheck.swift,
+//   ShpindleUITests/Reader/ReaderRenderReopenTests.swift
 
 import Foundation
 import Testing

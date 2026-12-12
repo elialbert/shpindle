@@ -106,7 +106,7 @@ private struct TempDevice {
     static func login(server: URL, user: String, password: String) async throws -> TempDevice {
         let body = try JSONSerialization.data(withJSONObject: [
             "username": user, "password": password,
-            "device": ["id": NSNull(), "name": "vreader-0111 e2e tablet", "platform": "ios", "client_version": "e2e"],
+            "device": ["id": NSNull(), "name": "shpindle-0111 e2e tablet", "platform": "ios", "client_version": "e2e"],
         ])
         let url = server.appendingPathComponent("v1/auth/login")
         let response = try await URLSessionShpindexTransport().send(ShpindexHTTPRequest(

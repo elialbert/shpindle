@@ -2,7 +2,7 @@
 // new-selection popover that will replace the legacy 4-item
 // UIMenu (Highlight / Add Note / Define / Translate) in the
 // long-press flow. Visual layout pinned to
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx:438-495`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx:438-495`:
 //
 //   ┌──────────────────────────────────────────┐
 //   │ "<selection preview>"                    │  ← italic serif, sub, 2-line clamp

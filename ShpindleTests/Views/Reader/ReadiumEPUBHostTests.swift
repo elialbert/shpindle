@@ -8,9 +8,9 @@
 // The render itself (UIViewControllerRepresentable hosting
 // EPUBNavigatorViewController) is exercised by device verification, not here.
 //
-// @coordinates-with vreader/Views/Reader/ReadiumEPUBHost.swift,
-//   vreader/ViewModels/ReadiumEPUBReaderViewModel.swift,
-//   vreader/Models/ReaderEngine.swift
+// @coordinates-with Shpindle/Views/Reader/ReadiumEPUBHost.swift,
+//   Shpindle/ViewModels/ReadiumEPUBReaderViewModel.swift,
+//   Shpindle/Models/ReaderEngine.swift
 
 import Testing
 import Foundation
@@ -254,7 +254,7 @@ struct ReadiumEPUBHostTests {
 /// nil for Readium EPUBs → the TOC sheet couldn't highlight/scroll to the
 /// current chapter (and the AI-panel locator was stale). `ReadiumPositionBroadcast`
 /// is the testable seam the host's `onLocationChange` now delegates to — it
-/// posts the spine-href-carrying vreader `Locator`, and is a no-op when the
+/// posts the spine-href-carrying Shpindle `Locator`, and is a no-op when the
 /// relocate can't be resolved to a locator (so nothing clobbers a good
 /// `currentLocator` with garbage).
 @Suite("ReadiumPositionBroadcast (Bug #313)")

@@ -15,7 +15,7 @@ struct LegacyWebDAVCleanupTests {
 
     @Test func undecodableProfilesStillRemovesProfilePasswords() throws {
         let defaults = makeDefaults()
-        let keychain = KeychainService(serviceIdentifier: "com.vreader.test.\(UUID().uuidString)")
+        let keychain = KeychainService(serviceIdentifier: "com.shpindle.test.\(UUID().uuidString)")
         let orphan = prefix + "profile.\(UUID().uuidString).password"
         try keychain.saveString("pw", forAccount: orphan)
         try keychain.saveString("keep", forAccount: "unrelated")
@@ -32,7 +32,7 @@ struct LegacyWebDAVCleanupTests {
 
     @Test func decodableProfilesRemovePasswords() throws {
         let defaults = makeDefaults()
-        let keychain = KeychainService(serviceIdentifier: "com.vreader.test.\(UUID().uuidString)")
+        let keychain = KeychainService(serviceIdentifier: "com.shpindle.test.\(UUID().uuidString)")
         let id = UUID()
         let account = prefix + "profile.\(id.uuidString).password"
         try keychain.saveString("pw", forAccount: account)

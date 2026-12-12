@@ -26,20 +26,20 @@ struct V5toV6MigrationTests {
 
     @Test func migrationPlanIncludesV6() {
         // V6 is in the plan; SchemaV7 (feature #56) is now the tail.
-        let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let names = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         #expect(names.contains(String(describing: SchemaV6.self)))
     }
 
     @Test func migrationPlanLength() {
         // V1…V16, including the schema cleanup.
-        #expect(VReaderMigrationPlan.schemas.count == 16)
+        #expect(ShpindleMigrationPlan.schemas.count == 16)
     }
 
     @Test func migrationPlanIncludesFourExplicitStages() {
         // V5→V6 is a lightweight additive migration (default String + optional String).
         // SwiftData infers V5→V6 automatically; explicit lightweight stages are
         // V10→V11 through V15→V16.
-        #expect(VReaderMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 6)
     }
 
     // MARK: - Book defaults under V6
@@ -85,12 +85,12 @@ struct V5toV6MigrationTests {
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)
         )
         book.fileState = "remoteOnly"
-        book.blobPath = "VReader/books/epub/abc_2048.epub"
+        book.blobPath = "Shpindle/books/epub/abc_2048.epub"
         context.insert(book)
         try context.save()
 
         #expect(book.fileState == "remoteOnly")
-        #expect(book.blobPath == "VReader/books/epub/abc_2048.epub")
+        #expect(book.blobPath == "Shpindle/books/epub/abc_2048.epub")
     }
 
     @Test func fetchedBookRetainsFileState() throws {
@@ -110,7 +110,7 @@ struct V5toV6MigrationTests {
             provenance: ImportProvenance(source: .filesApp, importedAt: Date(), originalURLBookmarkData: nil)
         )
         book.fileState = "downloading"
-        book.blobPath = "VReader/books/pdf/c_4096.pdf"
+        book.blobPath = "Shpindle/books/pdf/c_4096.pdf"
         context.insert(book)
         try context.save()
 
@@ -120,6 +120,6 @@ struct V5toV6MigrationTests {
         let fetched = try context.fetch(descriptor).first
         #expect(fetched != nil)
         #expect(fetched?.fileState == "downloading")
-        #expect(fetched?.blobPath == "VReader/books/pdf/c_4096.pdf")
+        #expect(fetched?.blobPath == "Shpindle/books/pdf/c_4096.pdf")
     }
 }

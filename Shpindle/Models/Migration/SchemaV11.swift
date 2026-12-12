@@ -12,8 +12,8 @@
 // store written by any older build still matches a source schema.
 //
 // @coordinates-with: SchemaV10.swift, Legacy/SchemaV10+Models.swift,
-//   Legacy/SchemaV10+AIModels.swift, SchemaV1.swift (VReaderMigrationPlan),
-//   VReaderApp.swift
+//   Legacy/SchemaV10+AIModels.swift, SchemaV1.swift (ShpindleMigrationPlan),
+//   ShpindleApp.swift
 
 import Foundation
 import SwiftData

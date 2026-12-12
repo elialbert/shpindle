@@ -6,7 +6,7 @@
 // card (replace cover / share book / export annotations).
 //
 // Layout pinned to the committed design bundle:
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-book-details.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-book-details.jsx`
 // (`DetailsStacked`). Out of scope (plan §2):
 //  - the "split" (cover-left) layout — a Tweak, not the canonical surface;
 //  - the "missing file" state — the reader only opens local readable books;

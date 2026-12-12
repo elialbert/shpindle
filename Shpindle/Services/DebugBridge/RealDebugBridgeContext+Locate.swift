@@ -1,4 +1,4 @@
-// Purpose: `locate` command handler for the vreader-debug:// scheme (feature
+// Purpose: `locate` command handler for the shpindle-debug:// scheme (feature
 // #74): jumps the active reader to its Nth saved highlight, CU-free.
 //
 // The handler resolves the active book's fingerprintKey from the reader

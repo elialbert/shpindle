@@ -12,13 +12,13 @@ import SwiftData
 
 extension PersistenceActor: ShpindexPositionPersisting {
 
-    // MARK: - Enqueue (called inside saveVReaderLocator's context)
+    // MARK: - Enqueue (called inside saveShpindleLocator's context)
 
     /// Queues a push for `book`'s new Readium position when the device is signed
     /// in and the book is linked to a Shpindex book. Returns true when an op was
     /// created or updated. The caller saves the context.
     func enqueueShpindexPosition(
-        book: Book, envelope: VReaderLocator, legacy: Locator, in context: ModelContext
+        book: Book, envelope: ShpindleLocator, legacy: Locator, in context: ModelContext
     ) throws -> Bool {
         guard envelope.engine == .readium, let json = envelope.readiumLocatorJSON,
               let locator = ShpindexPositionLocator.normalize(

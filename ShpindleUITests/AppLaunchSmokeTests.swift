@@ -6,7 +6,7 @@
 import XCTest
 
 @MainActor
-final class VReaderUITests: XCTestCase {
+final class AppLaunchSmokeTests: XCTestCase {
     var app: XCUIApplication!
 
     override func setUpWithError() throws {

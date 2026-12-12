@@ -1,5 +1,5 @@
 // Purpose: Render-settled signal for DebugReaderRegistry (bug #141). Lets
-// `vreader-debug://settle` block until a reader has reached a real
+// `shpindle-debug://settle` block until a reader has reached a real
 // render-complete state instead of the 100ms `Task.sleep` placeholder in
 // `DebugReaderProbeAdapter.awaitSettle`.
 //

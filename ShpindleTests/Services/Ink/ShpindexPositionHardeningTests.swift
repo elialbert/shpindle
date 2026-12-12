@@ -306,13 +306,13 @@ struct ShpindexPositionHardeningTests {
                 page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
                 textQuote: nil, textContextBefore: nil, textContextAfter: nil
             )
-            let envelope = VReaderLocator(
+            let envelope = ShpindleLocator(
                 fingerprintKey: fp.canonicalKey, originalFormat: .epub, engine: .readium,
                 readiumLocatorJSON: #"{"href":"/ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.55,"position":9}}"#,
                 legacyLocator: legacy
             )
-            try await persistence.saveVReaderLocator(
-                bookFingerprintKey: fp.canonicalKey, vreaderLocator: envelope, legacyLocator: legacy, deviceId: "d"
+            try await persistence.saveShpindleLocator(
+                bookFingerprintKey: fp.canonicalKey, shpindleLocator: envelope, legacyLocator: legacy, deviceId: "d"
             )
         }
         return persistence

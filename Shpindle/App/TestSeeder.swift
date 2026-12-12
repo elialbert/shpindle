@@ -8,7 +8,7 @@
 // - File URLs use placeholder paths since readers are placeholders anyway.
 // - Covers all 4 formats plus edge cases (long title, nil author, CJK).
 //
-// @coordinates-with: VReaderApp.swift, PersistenceActor.swift, BookRecord.swift
+// @coordinates-with: ShpindleApp.swift, PersistenceActor.swift, BookRecord.swift
 
 #if DEBUG
 

@@ -1,7 +1,7 @@
 # DebugFixtures — provenance and licensing
 
 These fixtures are bundled into Debug builds only (this folder is a folder
-reference that Release drops via `EXCLUDED_SOURCE_FILE_NAMES`). They drive `vreader-debug://seed?fixture=<name>` for
+reference that Release drops via `EXCLUDED_SOURCE_FILE_NAMES`). They drive `shpindle-debug://seed?fixture=<name>` for
 deterministic on-device test setup.
 
 | Fixture | Source | Variant | Bytes (file) | Bytes (uncompressed) | License | Retrieval |
@@ -18,7 +18,7 @@ deterministic on-device test setup.
 ## Adding a new fixture
 
 1. Drop the file in this directory (any extension; the whole folder is copied).
-2. Add a row to `vreader/Services/DebugBridge/DebugFixtureCatalog.swift`'s
+2. Add a row to `Shpindle/Services/DebugBridge/DebugFixtureCatalog.swift`'s
    `entries` array.
 3. Add a row to the table above with provenance + licensing.
 4. Update `DebugFixtureCatalogTests` (set assertion + per-fixture test).

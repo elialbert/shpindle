@@ -2,7 +2,7 @@
 // `HighlightsSheet`'s unified card stream, plus the shared `HighlightSwatch`
 // colour map and `AnnotationCardDateFormatter`.
 //
-// The committed #860 design (`vreader-notes-unified.jsx`) renders two card
+// The committed #860 design (`shpindle-notes-unified.jsx`) renders two card
 // kinds: `HighlightCardV3` here (a quoted highlight with an optional note
 // block, visually identical to the v2 design) and `StandaloneNoteCard` (the
 // note body is the hero), which lives in `StandaloneNoteCard.swift` (split
@@ -18,14 +18,14 @@
 // @coordinates-with: HighlightsSheet.swift, StandaloneNoteCard.swift,
 //   HighlightsSheet+Delete.swift, AnnotationStreamItem.swift,
 //   ReaderThemeV2.swift, HighlightRecord.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-unified.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-unified.jsx`
 
 import SwiftUI
 
 /// The highlight-colour → swatch-colour map for `HighlightsSheet`'s
 /// cards.
 ///
-/// The committed #860 design (`vreader-notes-unified.jsx` `colorMap`)
+/// The committed #860 design (`shpindle-notes-unified.jsx` `colorMap`)
 /// depicts four swatch colours (yellow/green/blue/pink) with exact hex
 /// stops. But the REAL stored highlight palette is broader —
 /// red/orange/purple are also valid stored colour names. Mapping every

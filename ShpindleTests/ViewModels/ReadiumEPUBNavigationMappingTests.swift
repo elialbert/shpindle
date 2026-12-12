@@ -1,4 +1,4 @@
-// Purpose: Feature #42 Phase 1 WI-9a — unit tests for the pure vreader-`Locator`
+// Purpose: Feature #42 Phase 1 WI-9a — unit tests for the pure Shpindle-`Locator`
 // → Readium-`Locator` navigation mapping that drives search/TOC/bookmark jumps
 // in the Readium EPUB host. Pure mapping — no render — so it pins href
 // resolution against the publication spine (reusing WI-8's `resolveHref`),
@@ -9,9 +9,9 @@
 // here — `EPUBNavigatorViewController` is concrete and has no protocol seam, so
 // the nav call is verified end-to-end. This file pins the deterministic seam.
 //
-// @coordinates-with vreader/ViewModels/ReadiumEPUBReaderViewModel+Navigation.swift,
-//   vreader/Services/Reader/ReadiumDecorationHighlightAdapter.swift,
-//   vreader/Models/Locator.swift
+// @coordinates-with Shpindle/ViewModels/ReadiumEPUBReaderViewModel+Navigation.swift,
+//   Shpindle/Services/Reader/ReadiumDecorationHighlightAdapter.swift,
+//   Shpindle/Models/Locator.swift
 
 import Testing
 import Foundation
@@ -52,7 +52,7 @@ struct ReadiumEPUBNavigationMappingTests {
     @Test func maps_href_progression_andExactSpineMatch() throws {
         let loc = vLocator(href: "OEBPS/chapter1.xhtml", progression: 0.42)
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml"]
+            fromShpindle: loc, spineHrefs: ["OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml"]
         ))
         #expect(r.href.string == "OEBPS/chapter1.xhtml")
         #expect(r.locations.progression == 0.42)
@@ -64,7 +64,7 @@ struct ReadiumEPUBNavigationMappingTests {
         // concern WI-8 handles for highlights.
         let loc = vLocator(href: "chapter1.xhtml", progression: 0.1)
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml"]
+            fromShpindle: loc, spineHrefs: ["OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml"]
         ))
         #expect(r.href.string == "OEBPS/chapter1.xhtml")
     }
@@ -76,7 +76,7 @@ struct ReadiumEPUBNavigationMappingTests {
             before: "before ", after: " after"
         )
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["ch3.xhtml"]
+            fromShpindle: loc, spineHrefs: ["ch3.xhtml"]
         ))
         #expect(r.text.highlight == "the matched phrase")
         #expect(r.text.before == "before ")
@@ -86,7 +86,7 @@ struct ReadiumEPUBNavigationMappingTests {
     @Test func cjkTextQuote_survivesMapping() throws {
         let loc = vLocator(href: "ch1.xhtml", progression: 0.3, quote: "被讨厌的勇气")
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["ch1.xhtml"]
+            fromShpindle: loc, spineHrefs: ["ch1.xhtml"]
         ))
         #expect(r.text.highlight == "被讨厌的勇气")
     }
@@ -94,7 +94,7 @@ struct ReadiumEPUBNavigationMappingTests {
     @Test func nilProgression_mapsToNilLocations() throws {
         let loc = vLocator(href: "ch1.xhtml", progression: nil)
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["ch1.xhtml"]
+            fromShpindle: loc, spineHrefs: ["ch1.xhtml"]
         ))
         #expect(r.locations.progression == nil)
     }
@@ -102,14 +102,14 @@ struct ReadiumEPUBNavigationMappingTests {
     @Test func nilHref_returnsNil() {
         let loc = vLocator(href: nil, progression: 0.5)
         #expect(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["ch1.xhtml"]
+            fromShpindle: loc, spineHrefs: ["ch1.xhtml"]
         ) == nil)
     }
 
     @Test func emptyHref_returnsNil() {
         let loc = vLocator(href: "", progression: 0.5)
         #expect(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["ch1.xhtml"]
+            fromShpindle: loc, spineHrefs: ["ch1.xhtml"]
         ) == nil)
     }
 
@@ -120,7 +120,7 @@ struct ReadiumEPUBNavigationMappingTests {
         // builds a usable locator rather than dropping the jump.
         let loc = vLocator(href: "unknown.xhtml", progression: 0.2)
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: ["OEBPS/chapter1.xhtml"]
+            fromShpindle: loc, spineHrefs: ["OEBPS/chapter1.xhtml"]
         ))
         #expect(r.href.string == "unknown.xhtml")
     }
@@ -128,7 +128,7 @@ struct ReadiumEPUBNavigationMappingTests {
     @Test func emptySpine_keepsRawHref() throws {
         let loc = vLocator(href: "chapter1.xhtml", progression: 0.9)
         let r = try #require(ReadiumEPUBReaderViewModel.readiumLocator(
-            fromVReader: loc, spineHrefs: []
+            fromShpindle: loc, spineHrefs: []
         ))
         #expect(r.href.string == "chapter1.xhtml")
     }

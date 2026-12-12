@@ -1,7 +1,7 @@
 // Purpose: Feature #62 WI-2 — the shared annotations empty-state view.
 //
 // Reproduces the committed design's `EmptyState` component
-// (`dev-docs/designs/vreader-fidelity-v1/project/vreader-annotations.jsx`):
+// (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-annotations.jsx`):
 // a centred 96×96 art illustration, a serif title, a body paragraph,
 // and an OPTIONAL accent-pill CTA button. The four annotations list
 // surfaces — `TOCSheet`'s Contents/Bookmarks tabs and `HighlightsSheet`'s
@@ -15,7 +15,7 @@
 //
 // @coordinates-with: AnnotationsEmptyStateArt.swift, TOCSheet.swift,
 //   HighlightsSheet.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-annotations.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-annotations.jsx`
 
 import SwiftUI
 

@@ -5,8 +5,8 @@
 // the expected sections in the expected order" without a SwiftUI
 // render path.
 //
-// Section sets are pinned to `dev-docs/designs/vreader-fidelity-v1/
-// project/vreader-panels.jsx`:
+// Section sets are pinned to `dev-docs/designs/shpindle-fidelity-v1/
+// project/shpindle-panels.jsx`:
 //   - `ReaderSettingsSheet` ("Display")
 //   - `TOCSheet`
 //   - `HighlightsSheet` ("Annotations")
@@ -24,7 +24,7 @@
 // @coordinates-with: ReaderSettingsPanel.swift, TOCSheet.swift,
 //   HighlightsSheet.swift, AIReaderPanel.swift, SettingsView.swift,
 //   SheetReSkinSnapshotTests.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx`
 
 import Foundation
 

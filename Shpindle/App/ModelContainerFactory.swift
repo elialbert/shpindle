@@ -1,7 +1,7 @@
 // Purpose: Builds the app's SwiftData `ModelContainer`, deciding whether the
-// 6-stage `VReaderMigrationPlan` is actually needed.
+// 6-stage `ShpindleMigrationPlan` is actually needed.
 //
-// Bug #186 / GH #633: `VReaderApp.init()` constructs the container
+// Bug #186 / GH #633: `ShpindleApp.init()` constructs the container
 // synchronously on `@MainActor`. Passing `migrationPlan:` forces SwiftData
 // to materialize and validate every schema the plan references (SchemaV1
 // through SchemaV6) while building the migration graph — even on a fresh
@@ -13,16 +13,16 @@
 // plan in that case removes the wasted SchemaV1–V5 materialization while
 // keeping the plan for genuine upgrades of a pre-existing store.
 //
-// @coordinates-with: VReaderApp.swift, VReaderMigrationPlan.swift
+// @coordinates-with: ShpindleApp.swift, ShpindleMigrationPlan.swift
 
 import Foundation
 import SwiftData
 
-/// Constructs the SwiftData `ModelContainer`, applying `VReaderMigrationPlan`
+/// Constructs the SwiftData `ModelContainer`, applying `ShpindleMigrationPlan`
 /// only when an existing on-disk store actually needs upgrading.
 enum ModelContainerFactory {
 
-    /// Whether to apply `VReaderMigrationPlan` when constructing the
+    /// Whether to apply `ShpindleMigrationPlan` when constructing the
     /// container.
     ///
     /// The plan is only meaningful when an existing store must be upgraded.
@@ -39,7 +39,7 @@ enum ModelContainerFactory {
     }
 
     /// Builds the `ModelContainer` for `schema`, applying
-    /// `VReaderMigrationPlan` only when `configuration`'s store already
+    /// `ShpindleMigrationPlan` only when `configuration`'s store already
     /// exists on disk (see `shouldApplyMigrationPlan`).
     static func makeContainer(
         schema: Schema,
@@ -48,7 +48,7 @@ enum ModelContainerFactory {
         if shouldApplyMigrationPlan(storeURL: configuration.url) {
             return try ModelContainer(
                 for: schema,
-                migrationPlan: VReaderMigrationPlan.self,
+                migrationPlan: ShpindleMigrationPlan.self,
                 configurations: [configuration]
             )
         }

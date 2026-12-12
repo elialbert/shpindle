@@ -2,7 +2,7 @@
 // results list. Extracted from `SearchView` so that file stays under
 // the ~300-line guideline. Mirrors the design bundle's
 // `SearchResultsList` from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`:
 // a top "{N} matches in {M} sections" count line, then per group a
 // serif header with a right-aligned per-group match count and a
 // rounded faint-wash card holding hairline-divided result rows.
@@ -24,7 +24,7 @@
 //
 // @coordinates-with: SearchView.swift, SearchResultGrouping.swift,
 //   SearchResultRow.swift, ReaderThemeV2.swift, ReaderTypography.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`
 
 import SwiftUI
 

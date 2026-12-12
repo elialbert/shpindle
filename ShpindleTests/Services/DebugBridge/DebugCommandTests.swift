@@ -1,4 +1,4 @@
-// Purpose: Tests for DebugCommand parser — URL grammar for the vreader-debug://
+// Purpose: Tests for DebugCommand parser — URL grammar for the shpindle-debug://
 // scheme used by feature #44 DebugBridge. Pure value-type parsing, no OS deps.
 
 #if DEBUG
@@ -11,7 +11,7 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - reset
 
     func test_parse_reset_returnsResetCommand() throws {
-        let url = URL(string: "vreader-debug://reset")!
+        let url = URL(string: "shpindle-debug://reset")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .reset)
     }
@@ -19,13 +19,13 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - seed
 
     func test_parse_seedWithFixture_returnsSeed() throws {
-        let url = URL(string: "vreader-debug://seed?fixture=alice")!
+        let url = URL(string: "shpindle-debug://seed?fixture=alice")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .seed(fixture: "alice"))
     }
 
     func test_parse_seedMissingFixture_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://seed")!
+        let url = URL(string: "shpindle-debug://seed")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -36,7 +36,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_seedEmptyFixtureValue_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://seed?fixture=")!
+        let url = URL(string: "shpindle-debug://seed?fixture=")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -52,14 +52,14 @@ final class DebugCommandTests: XCTestCase {
         let bookId = "550e8400-e29b-41d4-a716-446655440000"
         let cfi = "epubcfi(/6/4!/4/1:0)"
         let encodedCFI = cfi.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-        let url = URL(string: "vreader-debug://open?bookId=\(bookId)&position=\(encodedCFI)")!
+        let url = URL(string: "shpindle-debug://open?bookId=\(bookId)&position=\(encodedCFI)")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .open(bookId: bookId, position: cfi))
     }
 
     func test_parse_openWithBookIdOnly_returnsOpenWithNilPosition() throws {
         let bookId = "550e8400-e29b-41d4-a716-446655440000"
-        let url = URL(string: "vreader-debug://open?bookId=\(bookId)")!
+        let url = URL(string: "shpindle-debug://open?bookId=\(bookId)")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .open(bookId: bookId, position: nil))
     }
@@ -73,7 +73,7 @@ final class DebugCommandTests: XCTestCase {
         // otherwise verification flows that pass `cfi=...` would think the
         // open succeeded when actually the position was dropped.
         let bookId = "550e8400-e29b-41d4-a716-446655440000"
-        let url = URL(string: "vreader-debug://open?bookId=\(bookId)&cfi=foo")!
+        let url = URL(string: "shpindle-debug://open?bookId=\(bookId)&cfi=foo")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -87,7 +87,7 @@ final class DebugCommandTests: XCTestCase {
         // If both `cfi` and `position` are supplied, the legacy `cfi` still
         // takes precedence as the rejection — caller must remove `cfi`.
         let bookId = "550e8400-e29b-41d4-a716-446655440000"
-        let url = URL(string: "vreader-debug://open?bookId=\(bookId)&cfi=foo&position=bar")!
+        let url = URL(string: "shpindle-debug://open?bookId=\(bookId)&cfi=foo&position=bar")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -98,7 +98,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_openMissingBookId_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://open")!
+        let url = URL(string: "shpindle-debug://open")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -111,19 +111,19 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - theme
 
     func test_parse_themeDarkWithFontSize_returnsTheme() throws {
-        let url = URL(string: "vreader-debug://theme?mode=dark&fontSize=18")!
+        let url = URL(string: "shpindle-debug://theme?mode=dark&fontSize=18")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .theme(mode: .dark, fontSize: 18))
     }
 
     func test_parse_themeLightModeOnly_returnsThemeWithNilFontSize() throws {
-        let url = URL(string: "vreader-debug://theme?mode=light")!
+        let url = URL(string: "shpindle-debug://theme?mode=light")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .theme(mode: .light, fontSize: nil))
     }
 
     func test_parse_themeUnknownMode_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://theme?mode=neon")!
+        let url = URL(string: "shpindle-debug://theme?mode=neon")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -134,7 +134,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_themeNonNumericFontSize_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://theme?mode=dark&fontSize=huge")!
+        let url = URL(string: "shpindle-debug://theme?mode=dark&fontSize=huge")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -151,7 +151,7 @@ final class DebugCommandTests: XCTestCase {
         // verify slices got `parse.invalidParam` and silently fell back
         // to UI gestures. (`dark` + `light` are covered above.)
         for raw in ["paper", "sepia", "oled", "photo"] {
-            let url = URL(string: "vreader-debug://theme?mode=\(raw)")!
+            let url = URL(string: "shpindle-debug://theme?mode=\(raw)")!
             let cmd = try DebugCommand.parse(url)
             guard case .theme(let mode, let fontSize) = cmd else {
                 XCTFail("mode=\(raw): expected .theme, got \(cmd)")
@@ -165,13 +165,13 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - settle
 
     func test_parse_settleWithToken_returnsSettle() throws {
-        let url = URL(string: "vreader-debug://settle?token=abc-123")!
+        let url = URL(string: "shpindle-debug://settle?token=abc-123")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .settle(token: "abc-123"))
     }
 
     func test_parse_settleMissingToken_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://settle")!
+        let url = URL(string: "shpindle-debug://settle")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -184,13 +184,13 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - snapshot
 
     func test_parse_snapshotWithDest_returnsSnapshot() throws {
-        let url = URL(string: "vreader-debug://snapshot?dest=state.json")!
+        let url = URL(string: "shpindle-debug://snapshot?dest=state.json")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .snapshot(dest: "state.json"))
     }
 
     func test_parse_snapshotMissingDest_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://snapshot")!
+        let url = URL(string: "shpindle-debug://snapshot")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -206,13 +206,13 @@ final class DebugCommandTests: XCTestCase {
         let js = "document.querySelectorAll('.foliate-highlight').length"
         let encoded = Data(js.utf8).base64EncodedString()
         let urlEncoded = encoded.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-        let url = URL(string: "vreader-debug://eval?bridge=foliate&js=\(urlEncoded)")!
+        let url = URL(string: "shpindle-debug://eval?bridge=foliate&js=\(urlEncoded)")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .eval(bridge: "foliate", js: js))
     }
 
     func test_parse_evalInvalidBase64_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://eval?bridge=foliate&js=not-valid-base64!!!")!
+        let url = URL(string: "shpindle-debug://eval?bridge=foliate&js=not-valid-base64!!!")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -224,7 +224,7 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_evalWithSlashInBridge_throwsInvalidParam() {
         let js = Data("foo".utf8).base64EncodedString()
-        let url = URL(string: "vreader-debug://eval?bridge=foo/bar&js=\(js)")!
+        let url = URL(string: "shpindle-debug://eval?bridge=foo/bar&js=\(js)")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -236,7 +236,7 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_evalWithDotDotBridge_throwsInvalidParam() {
         let js = Data("foo".utf8).base64EncodedString()
-        let url = URL(string: "vreader-debug://eval?bridge=..&js=\(js)")!
+        let url = URL(string: "shpindle-debug://eval?bridge=..&js=\(js)")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -248,7 +248,7 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_evalMissingBridge_throwsMissingParam() {
         let js = Data("foo".utf8).base64EncodedString()
-        let url = URL(string: "vreader-debug://eval?js=\(js)")!
+        let url = URL(string: "shpindle-debug://eval?js=\(js)")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -271,7 +271,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_unknownHost_throwsUnknownCommand() {
-        let url = URL(string: "vreader-debug://teleport")!
+        let url = URL(string: "shpindle-debug://teleport")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.unknownCommand(let name) = error else {
                 XCTFail("expected unknownCommand, got \(error)")
@@ -282,7 +282,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_missingHost_throwsUnknownCommand() {
-        let url = URL(string: "vreader-debug://")!
+        let url = URL(string: "shpindle-debug://")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.unknownCommand = error else {
                 XCTFail("expected unknownCommand, got \(error)")
@@ -294,7 +294,7 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - path rejection (extra path segments)
 
     func test_parse_settleWithExtraPath_throwsUnknownCommand() {
-        let url = URL(string: "vreader-debug://settle/extra/path?token=abc")!
+        let url = URL(string: "shpindle-debug://settle/extra/path?token=abc")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.unknownCommand = error else {
                 XCTFail("expected unknownCommand for path-bearing URL, got \(error)")
@@ -305,14 +305,14 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_resetWithSlashOnly_returnsResetCommand() throws {
         // Already covered, but kept here to assert "/" is the upper bound of accepted paths
-        let url = URL(string: "vreader-debug://reset/")!
+        let url = URL(string: "shpindle-debug://reset/")!
         XCTAssertEqual(try DebugCommand.parse(url), .reset)
     }
 
     // MARK: - duplicate query params
 
     func test_parse_seedWithDuplicateFixtureParam_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://seed?fixture=alice&fixture=bad")!
+        let url = URL(string: "shpindle-debug://seed?fixture=alice&fixture=bad")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -325,7 +325,7 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - basename validation for token/dest
 
     func test_parse_settleWithSlashInToken_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://settle?token=foo/bar")!
+        let url = URL(string: "shpindle-debug://settle?token=foo/bar")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -339,7 +339,7 @@ final class DebugCommandTests: XCTestCase {
         // Path traversal: ".." passes the character-class check but is rejected
         // explicitly to stop `base.appendingPathComponent("..")` foot-guns in
         // future handlers.
-        let url = URL(string: "vreader-debug://settle?token=..")!
+        let url = URL(string: "shpindle-debug://settle?token=..")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -350,7 +350,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_settleWithSingleDotToken_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://settle?token=.")!
+        let url = URL(string: "shpindle-debug://settle?token=.")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam = error else {
                 XCTFail("expected invalidParam for `.`, got \(error)")
@@ -360,7 +360,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_snapshotWithTripleDotDest_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://snapshot?dest=...")!
+        let url = URL(string: "shpindle-debug://snapshot?dest=...")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -371,7 +371,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_snapshotWithSpaceInDest_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://snapshot?dest=hello%20world.json")!
+        let url = URL(string: "shpindle-debug://snapshot?dest=hello%20world.json")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -383,7 +383,7 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_snapshotWithLongDest_throwsInvalidParam() {
         let dest = String(repeating: "a", count: DebugCommand.basenameMaxLength + 1)
-        let url = URL(string: "vreader-debug://snapshot?dest=\(dest)")!
+        let url = URL(string: "shpindle-debug://snapshot?dest=\(dest)")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -394,7 +394,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_snapshotWithValidDestUnderscoreDotHyphen_returnsSnapshot() throws {
-        let url = URL(string: "vreader-debug://snapshot?dest=state-1_v2.json")!
+        let url = URL(string: "shpindle-debug://snapshot?dest=state-1_v2.json")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .snapshot(dest: "state-1_v2.json"))
     }
@@ -402,19 +402,19 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - tts (WI-4c-b — Feature #45 verification harness)
 
     func test_parse_ttsStartAction_returnsTtsStart() throws {
-        let url = URL(string: "vreader-debug://tts?action=start")!
+        let url = URL(string: "shpindle-debug://tts?action=start")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .tts(action: "start"))
     }
 
     func test_parse_ttsStopAction_returnsTtsStop() throws {
-        let url = URL(string: "vreader-debug://tts?action=stop")!
+        let url = URL(string: "shpindle-debug://tts?action=stop")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .tts(action: "stop"))
     }
 
     func test_parse_ttsMissingAction_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://tts")!
+        let url = URL(string: "shpindle-debug://tts")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -425,7 +425,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_ttsInvalidAction_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://tts?action=garbage")!
+        let url = URL(string: "shpindle-debug://tts?action=garbage")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -438,20 +438,20 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - search (Bug #238 — verification harness search-driver)
 
     func test_parse_searchWithQueryOnly_returnsSearchWithNilIndex() throws {
-        let url = URL(string: "vreader-debug://search?query=alice")!
+        let url = URL(string: "shpindle-debug://search?query=alice")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .search(query: "alice", index: nil))
     }
 
     func test_parse_searchWithQueryAndIndex_returnsSearchWithIndex() throws {
-        let url = URL(string: "vreader-debug://search?query=alice&index=2")!
+        let url = URL(string: "shpindle-debug://search?query=alice&index=2")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .search(query: "alice", index: 2))
     }
 
     func test_parse_searchWithIndexZero_returnsSearchWithIndexZero() throws {
         // Index 0 is valid — taps the first result.
-        let url = URL(string: "vreader-debug://search?query=alice&index=0")!
+        let url = URL(string: "shpindle-debug://search?query=alice&index=0")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .search(query: "alice", index: 0))
     }
@@ -460,7 +460,7 @@ final class DebugCommandTests: XCTestCase {
         // The percent-encoded query reaches the parser as URLComponents already
         // decodes %20 → space, %2B → '+', etc. Verifies the harness can pass a
         // multi-word query through the URL safely.
-        let url = URL(string: "vreader-debug://search?query=white%20rabbit&index=1")!
+        let url = URL(string: "shpindle-debug://search?query=white%20rabbit&index=1")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .search(query: "white rabbit", index: 1))
     }
@@ -471,13 +471,13 @@ final class DebugCommandTests: XCTestCase {
         // (Bug #182 cross-chapter EPUB search uses CJK text).
         let cjk = "白兔"
         let encoded = cjk.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-        let url = URL(string: "vreader-debug://search?query=\(encoded)")!
+        let url = URL(string: "shpindle-debug://search?query=\(encoded)")!
         let cmd = try DebugCommand.parse(url)
         XCTAssertEqual(cmd, .search(query: cjk, index: nil))
     }
 
     func test_parse_searchMissingQuery_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://search")!
+        let url = URL(string: "shpindle-debug://search")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -488,7 +488,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_searchEmptyQuery_throwsMissingParam() {
-        let url = URL(string: "vreader-debug://search?query=")!
+        let url = URL(string: "shpindle-debug://search?query=")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -501,7 +501,7 @@ final class DebugCommandTests: XCTestCase {
     func test_parse_searchIndexOnly_throwsMissingParam() {
         // index without query is an error — they go together. The harness
         // cannot meaningfully tap a result without first running a query.
-        let url = URL(string: "vreader-debug://search?index=0")!
+        let url = URL(string: "shpindle-debug://search?index=0")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
@@ -512,7 +512,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_searchNonIntegerIndex_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://search?query=alice&index=notanint")!
+        let url = URL(string: "shpindle-debug://search?query=alice&index=notanint")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -523,7 +523,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_searchNegativeIndex_throwsInvalidParam() {
-        let url = URL(string: "vreader-debug://search?query=alice&index=-1")!
+        let url = URL(string: "shpindle-debug://search?query=alice&index=-1")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -535,7 +535,7 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_searchEmptyIndexValue_throwsInvalidParam() {
         // `index=` (empty value) is malformed — should not parse as 0 silently.
-        let url = URL(string: "vreader-debug://search?query=alice&index=")!
+        let url = URL(string: "shpindle-debug://search?query=alice&index=")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -547,7 +547,7 @@ final class DebugCommandTests: XCTestCase {
 
     func test_parse_searchDuplicateQuery_throwsInvalidParam() {
         // Duplicate keys are rejected by the parser's queryParams helper.
-        let url = URL(string: "vreader-debug://search?query=alice&query=bob")!
+        let url = URL(string: "shpindle-debug://search?query=alice&query=bob")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
@@ -559,11 +559,11 @@ final class DebugCommandTests: XCTestCase {
 
     // MARK: - highlight (removed, task 0102)
     //
-    // No reader observed `vreader-debug://highlight`, so the command was
+    // No reader observed `shpindle-debug://highlight`, so the command was
     // removed; the URL now reads as any other unknown command.
 
     func test_parse_highlightHost_isUnknownCommand() {
-        let url = URL(string: "vreader-debug://highlight?start=0&end=5")!
+        let url = URL(string: "shpindle-debug://highlight?start=0&end=5")!
         XCTAssertThrowsError(try DebugCommand.parse(url)) { error in
             guard case DebugCommandError.unknownCommand(let name) = error else {
                 XCTFail("expected unknownCommand, got \(error)")
@@ -574,20 +574,20 @@ final class DebugCommandTests: XCTestCase {
     }
 
     // MARK: - locate (feature #74 — jump to the Nth saved highlight)
-    //   `vreader-debug://locate?highlight=<N>`
+    //   `shpindle-debug://locate?highlight=<N>`
 
     func test_parse_locateHighlightZero_returnsCommand() throws {
-        let cmd = try DebugCommand.parse(URL(string: "vreader-debug://locate?highlight=0")!)
+        let cmd = try DebugCommand.parse(URL(string: "shpindle-debug://locate?highlight=0")!)
         XCTAssertEqual(cmd, .locate(highlightIndex: 0))
     }
 
     func test_parse_locateHighlightPositive_returnsCommand() throws {
-        let cmd = try DebugCommand.parse(URL(string: "vreader-debug://locate?highlight=3")!)
+        let cmd = try DebugCommand.parse(URL(string: "shpindle-debug://locate?highlight=3")!)
         XCTAssertEqual(cmd, .locate(highlightIndex: 3))
     }
 
     func test_parse_locateMissingHighlight_throwsMissingParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://locate")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://locate")!)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
                 return
@@ -599,7 +599,7 @@ final class DebugCommandTests: XCTestCase {
     func test_parse_locateEmptyHighlight_throwsMissingParam() {
         // Empty value is treated as missing by requireParam — same posture as
         // every other command's required param.
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://locate?highlight=")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://locate?highlight=")!)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
                 return
@@ -609,7 +609,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_locateNegativeHighlight_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://locate?highlight=-1")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://locate?highlight=-1")!)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
                 return
@@ -619,7 +619,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_locateNonIntegerHighlight_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://locate?highlight=two")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://locate?highlight=two")!)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
                 return
@@ -644,7 +644,7 @@ final class DebugCommandTests: XCTestCase {
         ]
         for tail in urls {
             XCTAssertThrowsError(
-                try DebugCommand.parse(URL(string: "vreader-debug://\(tail)")!), tail
+                try DebugCommand.parse(URL(string: "shpindle-debug://\(tail)")!), tail
             ) { error in
                 guard case DebugCommandError.unknownCommand = error else {
                     XCTFail("\(tail): expected unknownCommand, got \(error)")
@@ -657,18 +657,18 @@ final class DebugCommandTests: XCTestCase {
     // MARK: - page (feature #42/#75 — CU-free page-turn driver via the shared
     //   .readerNextPage / .readerPreviousPage bus; reliable where synthetic
     //   swipes can't drive Readium's gesture recognizers)
-    //   `vreader-debug://page?dir=<next|prev>`
+    //   `shpindle-debug://page?dir=<next|prev>`
 
     func test_parse_pageNext_returnsCommand() throws {
-        XCTAssertEqual(try DebugCommand.parse(URL(string: "vreader-debug://page?dir=next")!), .page(direction: .next))
+        XCTAssertEqual(try DebugCommand.parse(URL(string: "shpindle-debug://page?dir=next")!), .page(direction: .next))
     }
 
     func test_parse_pagePrev_returnsCommand() throws {
-        XCTAssertEqual(try DebugCommand.parse(URL(string: "vreader-debug://page?dir=prev")!), .page(direction: .prev))
+        XCTAssertEqual(try DebugCommand.parse(URL(string: "shpindle-debug://page?dir=prev")!), .page(direction: .prev))
     }
 
     func test_parse_pageMissingDir_throwsMissingParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://page")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://page")!)) { error in
             guard case DebugCommandError.missingParam(let name) = error else {
                 XCTFail("expected missingParam, got \(error)")
                 return
@@ -678,7 +678,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_pageInvalidDir_throwsInvalidParam() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://page?dir=forward")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://page?dir=forward")!)) { error in
             guard case DebugCommandError.invalidParam(let name, _) = error else {
                 XCTFail("expected invalidParam, got \(error)")
                 return
@@ -688,7 +688,7 @@ final class DebugCommandTests: XCTestCase {
     }
 
     func test_parse_pageDeepPath_throwsUnknownCommand() {
-        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "vreader-debug://page/extra?dir=next")!)) { error in
+        XCTAssertThrowsError(try DebugCommand.parse(URL(string: "shpindle-debug://page/extra?dir=next")!)) { error in
             guard case DebugCommandError.unknownCommand = error else {
                 XCTFail("expected unknownCommand, got \(error)")
                 return

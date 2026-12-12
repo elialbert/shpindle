@@ -5,8 +5,8 @@
 // preserved, and confirm the feature-#47 file-state badge logic
 // survives the re-skin (remote / downloading / failed / missing).
 //
-// Design source: `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-library.jsx` (`ListView`) + `vreader-cover.jsx` (`BookCover`).
+// Design source: `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-library.jsx` (`ListView`) + `shpindle-cover.jsx` (`BookCover`).
 //
 // @coordinates-with: BookRowView.swift, LibraryCardTokens.swift,
 //   LibraryBookItem.swift, BookFileState.swift, AccessibilityFormatters.swift

@@ -72,7 +72,7 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
 
     /// Three-way reading-progress state the Library card + row render,
     /// mirroring the design's `progress === 0 / 0 < p < 1 / p === 1`
-    /// branches in `vreader-library.jsx`. Centralised here so the grid
+    /// branches in `shpindle-library.jsx`. Centralised here so the grid
     /// card and the list row agree on the boundary rules and the
     /// classification is unit-testable without a SwiftUI render.
     enum ReadingProgressState: Sendable, Equatable {

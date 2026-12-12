@@ -2,7 +2,7 @@
 // `ChapterTranslation`) and `Book.chatSessions`. These tests upgrade a REAL
 // disk-backed store written with the frozen pre-0009 shape (SchemaV10 and
 // SchemaV9, both built from `SchemaV10.*` legacy types) and reopen it the way
-// the app does (`ModelContainerFactory` + `VReaderMigrationPlan`). The library
+// the app does (`ModelContainerFactory` + `ShpindleMigrationPlan`). The library
 // must open and books, positions and annotations must survive.
 //
 // Why: the first cut of task 0009 edited the historical schemas in place, so no
@@ -11,7 +11,7 @@
 // see it; these seed with the frozen legacy types instead.
 //
 // @coordinates-with: SchemaV11.swift, Legacy/SchemaV10+Models.swift,
-//   Legacy/SchemaV10+AIModels.swift, SchemaV1.swift (VReaderMigrationPlan),
+//   Legacy/SchemaV10+AIModels.swift, SchemaV1.swift (ShpindleMigrationPlan),
 //   ModelContainerFactory.swift
 
 import Foundation
@@ -77,7 +77,7 @@ struct SchemaV11AIRemovalMigrationTests {
     }
 
     /// Opens the store the way the app does: the store file exists, so the
-    /// factory applies `VReaderMigrationPlan`.
+    /// factory applies `ShpindleMigrationPlan`.
     private func openAsApp(_ url: URL) throws -> ModelContainer {
         let config = ModelConfiguration(url: url)
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: config.url))
@@ -120,13 +120,13 @@ struct SchemaV11AIRemovalMigrationTests {
     // MARK: - Structure
 
     @Test func v11FollowsV10WithOneLightweightStage() throws {
-        let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let names = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         let v10 = try #require(names.firstIndex(of: String(describing: SchemaV10.self)))
         let v11 = try #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
         #expect(names.last == String(describing: SchemaV16.self))
         #expect(SchemaV11.versionIdentifier == Schema.Version(11, 0, 0))
-        #expect(VReaderMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 6)
     }
 
     @Test func legacyV10StillDescribesTheAIEntitiesAndBookChatSessions() throws {

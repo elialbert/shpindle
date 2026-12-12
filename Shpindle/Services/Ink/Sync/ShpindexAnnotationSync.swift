@@ -34,6 +34,9 @@ enum ShpindexAnnotationLocator {
     static let maxLocatorBytes = 16 * 1024
     static let maxTextBytes = 4 * 1024
     static let maxClientDataBytes = 16 * 1024
+    /// Key of this app's entry in `client_data`. Annotations already on Shpindex
+    /// carry it, so it keeps the pre-rebrand name (task 0117).
+    static let clientDataKey = "vreader"
     /// The most a client pushes (booksync §5).
     static let maxNoteBytes = 64 * 1024
     /// The most a server-merged note may hold (§8): two devices' notes joined can
@@ -176,14 +179,14 @@ enum ShpindexAnnotationLocator {
     static func clientData(anchor: AnnotationAnchor?) -> Any? {
         guard let anchor, let data = try? JSONEncoder().encode(anchor),
               let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
-        let object: [String: Any] = ["vreader": ["anchor": json]]
+        let object: [String: Any] = [clientDataKey: ["anchor": json]]
         guard let encoded = serialize(object), encoded.count <= maxClientDataBytes else { return nil }
         return object
     }
 
     static func anchor(fromClientData value: Any?) -> AnnotationAnchor? {
-        guard let object = value as? [String: Any], let vreader = object["vreader"] as? [String: Any],
-              let anchor = vreader["anchor"],
+        guard let object = value as? [String: Any], let ours = object[clientDataKey] as? [String: Any],
+              let anchor = ours["anchor"],
               let data = try? JSONSerialization.data(withJSONObject: anchor),
               data.count <= maxClientDataBytes else { return nil }
         return try? JSONDecoder().decode(AnnotationAnchor.self, from: data)

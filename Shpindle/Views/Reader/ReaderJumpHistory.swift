@@ -142,7 +142,7 @@ struct ReaderJumpHistoryStore: Sendable {
         directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("JumpHistory", isDirectory: true))
 
-    private static let queue = DispatchQueue(label: "vreader.jumpHistory", qos: .utility)
+    private static let queue = DispatchQueue(label: "shpindle.jumpHistory", qos: .utility)
     private static let maxFileBytes = 4_000_000
 
     let directory: URL?

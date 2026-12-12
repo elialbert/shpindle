@@ -1,6 +1,6 @@
 // Purpose: Dispatches incoming `file://` URLs from iOS Share Sheet / "Open in"
-// to the BookImporter. Used by VReaderApp's production `.onOpenURL` handler
-// (Feature #59 WI-2). Debug-bridge URLs (vreader-debug://) are handled
+// to the BookImporter. Used by ShpindleApp's production `.onOpenURL` handler
+// (Feature #59 WI-2). Debug-bridge URLs (shpindle-debug://) are handled
 // upstream by the App's existing scheme guard and never reach this router.
 //
 // Design:
@@ -15,7 +15,7 @@
 //     BookImporter.swift). The router does NOT re-scope; doing so would
 //     double-balance the access counter.
 //
-// @coordinates-with: VReaderApp.swift (onOpenURL wiring), BookImporting.swift
+// @coordinates-with: ShpindleApp.swift (onOpenURL wiring), BookImporting.swift
 //   (the protocol surface), BookFormat.swift (isSupportedExtension)
 
 import Foundation
@@ -41,7 +41,7 @@ final class FileURLImportRouter {
     /// Dispatches an incoming URL. Returns true iff this router consumed it
     /// (either started an import or reported an unsupported extension to the
     /// user). Returns false for non-file URLs so the caller can fall through
-    /// to any other handler (e.g., the Debug `vreader-debug://` scheme — but
+    /// to any other handler (e.g., the Debug `shpindle-debug://` scheme — but
     /// in practice the App layer routes those first, so they never reach here).
     ///
     /// Discardable because the App-layer caller may not always need the result;
@@ -77,7 +77,7 @@ final class FileURLImportRouter {
             } catch {
                 // Surfacing import errors to the UI is the App-layer's job; the
                 // router only logs. The user already sees the system's "Open in
-                // vreader" launch state — a follow-up toast / alert would be a
+                // Shpindle" launch state — a follow-up toast / alert would be a
                 // separate iteration's polish.
                 logger.error("Import failed for incoming URL: \(String(describing: error), privacy: .public)")
             }

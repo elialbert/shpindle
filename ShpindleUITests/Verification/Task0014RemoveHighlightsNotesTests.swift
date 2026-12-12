@@ -120,7 +120,7 @@ final class Task0014RemoveHighlightsNotesTests: XCTestCase {
     private func saveTaskScreenshot(_ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "task0014-\(name)"; shot.lifetime = .keepAlways; add(shot)
-        let dir = URL(fileURLWithPath: "/Users/elialbert/factory-wt/vreader-0014/.task-screens")
+        let dir = URL(fileURLWithPath: "/Users/elialbert/factory-wt/shpindle-0014/.task-screens")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("\(name).png"))
     }

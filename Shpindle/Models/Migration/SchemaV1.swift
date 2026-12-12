@@ -12,7 +12,7 @@
 import Foundation
 import SwiftData
 
-/// Schema version 1: baseline schema for vreader.
+/// Schema version 1: baseline schema for Shpindle.
 /// All models defined in this version.
 enum SchemaV1: VersionedSchema {
     static let versionIdentifier = Schema.Version(1, 0, 0)
@@ -30,14 +30,14 @@ enum SchemaV1: VersionedSchema {
     }
 }
 
-/// Migration plan for vreader schema evolution.
+/// Migration plan for Shpindle schema evolution.
 /// Schemas listed oldest-to-newest; stages define how to migrate between them.
 ///
 /// NOTE: SchemaV1–V10 reference the FROZEN pre-0009 model types
 /// (`SchemaV10.Book` etc., see `Legacy/`), which is what they all resolved to
 /// before task 0009 removed the AI models. V11 and V12 use frozen
 /// library types, and V12 keeps the original ink annotation shape.
-enum VReaderMigrationPlan: SchemaMigrationPlan {
+enum ShpindleMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
         [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self, SchemaV11.self, SchemaV12.self, SchemaV13.self, SchemaV14.self, SchemaV15.self, SchemaV16.self]
     }

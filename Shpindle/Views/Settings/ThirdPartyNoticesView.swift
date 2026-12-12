@@ -75,7 +75,7 @@ struct ThirdPartyNotice: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Lists third-party fonts and libraries bundled with vreader.
+/// Lists third-party fonts and libraries bundled with Shpindle.
 struct ThirdPartyNoticesView: View {
     let theme: ReaderThemeV2
 

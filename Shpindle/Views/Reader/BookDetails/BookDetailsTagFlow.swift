@@ -3,7 +3,7 @@
 // built-in flow layout, and an `HStack` overflows when a book belongs
 // to many collections; this `Layout` wraps the chips onto as many
 // centered rows as the proposed width needs. Pinned to
-// `vreader-book-details.jsx`'s `DetailsStacked` tag row
+// `shpindle-book-details.jsx`'s `DetailsStacked` tag row
 // (`flexWrap: wrap, justifyContent: center`).
 //
 // Split into its own file so `BookDetailsSheet.swift` stays under the

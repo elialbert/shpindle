@@ -1,5 +1,5 @@
 // Purpose: Tests for DebugFixtureCatalog — the static list of fixture books
-// available to the vreader-debug://seed command (feature #44 DebugBridge).
+// available to the shpindle-debug://seed command (feature #44 DebugBridge).
 // Verifies catalog entries by name, format, unknown-name behavior, and that
 // every catalog row resolves to a real bundle resource.
 

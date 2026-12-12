@@ -1,8 +1,8 @@
 // Purpose: Feature #42 Phase 1 WI-6 — unit tests for the Readium EPUB reader's
 // reading-position save/restore mapping + the PersistenceActor envelope-aware
-// dual-write/read. Covers (1) the pure `VReaderLocator` ↔ Readium `Locator`
+// dual-write/read. Covers (1) the pure `ShpindleLocator` ↔ Readium `Locator`
 // mapping pair (round-trip, engine tag, lossy legacy leg, edge cases, malformed
-// JSON) and (2) the `saveVReaderLocator` / `loadVReaderLocator` round-trip
+// JSON) and (2) the `saveShpindleLocator` / `loadShpindleLocator` round-trip
 // through a REAL in-memory `PersistenceActor` (SchemaV8), including the legacy
 // `locator` dual-write and the legacy-row (`vreaderLocatorData == nil`) read.
 //
@@ -10,9 +10,9 @@
 // EPUBNavigatorViewController + the locationDidChange→save wiring) is exercised
 // by device verification, not here — these tests pin the testable seams.
 //
-// @coordinates-with vreader/ViewModels/ReadiumEPUBReaderViewModel.swift,
-//   vreader/Models/VReaderLocator.swift,
-//   vreader/Services/PersistenceActor+ReadingPosition.swift
+// @coordinates-with Shpindle/ViewModels/ReadiumEPUBReaderViewModel.swift,
+//   Shpindle/Models/ShpindleLocator.swift,
+//   Shpindle/Services/PersistenceActor+ReadingPosition.swift
 
 import Testing
 import Foundation
@@ -48,14 +48,14 @@ struct ReadiumEPUBReaderViewModelTests {
         )
     }
 
-    // MARK: - makeVReaderLocator → readiumLocator round-trip
+    // MARK: - makeShpindleLocator → readiumLocator round-trip
 
-    @Test func makeVReaderLocator_roundTrips_preservesHrefAndProgression() throws {
+    @Test func makeShpindleLocator_roundTrips_preservesHrefAndProgression() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "chapter1.xhtml", progression: 0.42)
 
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -66,12 +66,12 @@ struct ReadiumEPUBReaderViewModelTests {
         #expect(restored.locations.progression == 0.42)
     }
 
-    @Test func makeVReaderLocator_setsReadiumEngineAndJSON() throws {
+    @Test func makeShpindleLocator_setsReadiumEngineAndJSON() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "ch.xhtml", progression: 0.1)
 
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -81,17 +81,17 @@ struct ReadiumEPUBReaderViewModelTests {
         #expect(envelope.readiumLocatorJSON != nil)
         #expect(envelope.fingerprintKey == fp.canonicalKey)
         #expect(envelope.originalFormat == .epub)
-        #expect(envelope.schemaVersion == VReaderLocator.currentSchemaVersion)
+        #expect(envelope.schemaVersion == ShpindleLocator.currentSchemaVersion)
     }
 
     /// The legacy leg is a best-effort back-compat copy so the flag can flip OFF
     /// without total loss: href + progression are carried into the legacy Locator.
-    @Test func makeVReaderLocator_carriesLossyLegacyLocator() throws {
+    @Test func makeShpindleLocator_carriesLossyLegacyLocator() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "part2/ch3.xhtml", progression: 0.75)
 
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -114,14 +114,14 @@ struct ReadiumEPUBReaderViewModelTests {
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        let envelope = VReaderLocator(legacyLocator: legacy)
+        let envelope = ShpindleLocator(legacyLocator: legacy)
         #expect(envelope.engine == .epubWKWebView)
         #expect(ReadiumEPUBReaderViewModel.readiumLocator(from: envelope) == nil)
     }
 
     @Test func readiumLocator_returnsNil_forMalformedReadiumJSON() {
         let fp = fingerprint()
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: "{not valid json",
             legacyLocator: nil
@@ -132,7 +132,7 @@ struct ReadiumEPUBReaderViewModelTests {
 
     @Test func readiumLocator_returnsNil_forNilReadiumJSON() {
         let fp = fingerprint()
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: nil, legacyLocator: nil
         )
@@ -141,11 +141,11 @@ struct ReadiumEPUBReaderViewModelTests {
 
     // MARK: - Edge cases
 
-    @Test func makeVReaderLocator_zeroProgression_roundTrips() throws {
+    @Test func makeShpindleLocator_zeroProgression_roundTrips() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "start.xhtml", progression: 0.0)
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -157,11 +157,11 @@ struct ReadiumEPUBReaderViewModelTests {
 
     /// Missing progression (nil) — Readium emits no `progression` key; the
     /// legacy leg carries nil and the round-trip preserves the absence.
-    @Test func makeVReaderLocator_missingProgression_roundTrips() throws {
+    @Test func makeShpindleLocator_missingProgression_roundTrips() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "ch.xhtml", progression: nil)
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -173,11 +173,11 @@ struct ReadiumEPUBReaderViewModelTests {
     }
 
     /// CJK href round-trips through UTF-8 JSON without mojibake.
-    @Test func makeVReaderLocator_cjkHref_roundTrips() throws {
+    @Test func makeShpindleLocator_cjkHref_roundTrips() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "第一章.xhtml", progression: 0.5)
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -191,11 +191,11 @@ struct ReadiumEPUBReaderViewModelTests {
     }
 
     /// A percent-encoded / fragment-bearing href (RTL-ish + special chars) survives.
-    @Test func makeVReaderLocator_specialCharHref_roundTrips() throws {
+    @Test func makeShpindleLocator_specialCharHref_roundTrips() throws {
         let fp = fingerprint()
         let source = readiumLocator(href: "OEBPS/مرحبا%20بالعالم.xhtml", progression: 0.9)
         let envelope = try #require(
-            ReadiumEPUBReaderViewModel.makeVReaderLocator(
+            ReadiumEPUBReaderViewModel.makeShpindleLocator(
                 from: source, fingerprintKey: fp.canonicalKey,
                 fingerprint: fp, originalFormat: .epub
             )
@@ -207,8 +207,8 @@ struct ReadiumEPUBReaderViewModelTests {
 
 // MARK: - PersistenceActor envelope dual-write/read (WI-6)
 
-@Suite("PersistenceActor VReaderLocator dual-write (WI-6)")
-struct PersistenceActorVReaderLocatorTests {
+@Suite("PersistenceActor ShpindleLocator dual-write (WI-6)")
+struct PersistenceActorShpindleLocatorTests {
 
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema(SchemaV16.models)
@@ -235,14 +235,14 @@ struct PersistenceActorVReaderLocatorTests {
         _ = try await persistence.insertBook(record)
     }
 
-    private func makeEnvelope(_ fp: DocumentFingerprint) -> (VReaderLocator, Shpindle.Locator) {
+    private func makeEnvelope(_ fp: DocumentFingerprint) -> (ShpindleLocator, Shpindle.Locator) {
         let legacy = Shpindle.Locator(
             bookFingerprint: fp, href: "ch5.xhtml", progression: 0.55,
             totalProgression: nil, cfi: nil, page: nil,
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium,
             readiumLocatorJSON: #"{"href":"ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.55}}"#,
@@ -257,12 +257,12 @@ struct PersistenceActorVReaderLocatorTests {
         try await insertBook(persistence, fp: fp)
         let (envelope, legacy) = makeEnvelope(fp)
 
-        try await persistence.saveVReaderLocator(
+        try await persistence.saveShpindleLocator(
             bookFingerprintKey: fp.canonicalKey,
-            vreaderLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
+            shpindleLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
         )
 
-        let loaded = try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey)
+        let loaded = try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)
         #expect(loaded == envelope)
     }
 
@@ -274,9 +274,9 @@ struct PersistenceActorVReaderLocatorTests {
         try await insertBook(persistence, fp: fp)
         let (envelope, legacy) = makeEnvelope(fp)
 
-        try await persistence.saveVReaderLocator(
+        try await persistence.saveShpindleLocator(
             bookFingerprintKey: fp.canonicalKey,
-            vreaderLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
+            shpindleLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
         )
 
         let legacyLoaded = try await persistence.loadPosition(bookFingerprintKey: fp.canonicalKey)
@@ -286,7 +286,7 @@ struct PersistenceActorVReaderLocatorTests {
 
     /// A pre-existing row that predates the column (vreaderLocatorData == nil)
     /// loads back as nil cleanly — no decode crash.
-    @Test func loadVReaderLocator_legacyRowWithoutEnvelope_returnsNil() async throws {
+    @Test func loadShpindleLocator_legacyRowWithoutEnvelope_returnsNil() async throws {
         let persistence = PersistenceActor(modelContainer: try makeContainer())
         let fp = fingerprint()
         try await insertBook(persistence, fp: fp)
@@ -302,30 +302,30 @@ struct PersistenceActorVReaderLocatorTests {
             bookFingerprintKey: fp.canonicalKey, locator: legacy, deviceId: "dev-1"
         )
 
-        let loaded = try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey)
+        let loaded = try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)
         #expect(loaded == nil)
     }
 
     /// No row at all → nil (not a throw).
-    @Test func loadVReaderLocator_noPosition_returnsNil() async throws {
+    @Test func loadShpindleLocator_noPosition_returnsNil() async throws {
         let persistence = PersistenceActor(modelContainer: try makeContainer())
         let fp = fingerprint()
         try await insertBook(persistence, fp: fp)
 
-        let loaded = try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey)
+        let loaded = try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)
         #expect(loaded == nil)
     }
 
     /// Saving twice overwrites the existing row's envelope (no duplicate rows).
-    @Test func saveVReaderLocator_isIdempotentOnReSave() async throws {
+    @Test func saveShpindleLocator_isIdempotentOnReSave() async throws {
         let persistence = PersistenceActor(modelContainer: try makeContainer())
         let fp = fingerprint()
         try await insertBook(persistence, fp: fp)
         let (envelope1, legacy1) = makeEnvelope(fp)
 
-        try await persistence.saveVReaderLocator(
+        try await persistence.saveShpindleLocator(
             bookFingerprintKey: fp.canonicalKey,
-            vreaderLocator: envelope1, legacyLocator: legacy1, deviceId: "dev-1"
+            shpindleLocator: envelope1, legacyLocator: legacy1, deviceId: "dev-1"
         )
 
         let legacy2 = Shpindle.Locator(
@@ -334,18 +334,18 @@ struct PersistenceActorVReaderLocatorTests {
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        let envelope2 = VReaderLocator(
+        let envelope2 = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium,
             readiumLocatorJSON: #"{"href":"ch9.xhtml","type":"application/xhtml+xml","locations":{"progression":0.95}}"#,
             legacyLocator: legacy2
         )
-        try await persistence.saveVReaderLocator(
+        try await persistence.saveShpindleLocator(
             bookFingerprintKey: fp.canonicalKey,
-            vreaderLocator: envelope2, legacyLocator: legacy2, deviceId: "dev-1"
+            shpindleLocator: envelope2, legacyLocator: legacy2, deviceId: "dev-1"
         )
 
-        let loaded = try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey)
+        let loaded = try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)
         #expect(loaded == envelope2)
         let legacyLoaded = try await persistence.loadPosition(bookFingerprintKey: fp.canonicalKey)
         #expect(legacyLoaded?.href == "ch9.xhtml")
@@ -361,11 +361,11 @@ struct PersistenceActorVReaderLocatorTests {
         try await insertBook(persistence, fp: fp)
         let (envelope, legacy) = makeEnvelope(fp)
 
-        try await persistence.saveVReaderLocator(
+        try await persistence.saveShpindleLocator(
             bookFingerprintKey: fp.canonicalKey,
-            vreaderLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
+            shpindleLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
         )
-        #expect(try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey) != nil)
+        #expect(try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey) != nil)
 
         // Legacy engine writes a newer position.
         let newer = Shpindle.Locator(
@@ -379,7 +379,7 @@ struct PersistenceActorVReaderLocatorTests {
         )
 
         // Envelope cleared → flag-ON restore won't resurrect the stale position.
-        #expect(try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey) == nil)
+        #expect(try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey) == nil)
         // The legacy position is the newer one.
         let legacyLoaded = try await persistence.loadPosition(bookFingerprintKey: fp.canonicalKey)
         #expect(legacyLoaded?.href == "ch7.xhtml")
@@ -387,16 +387,16 @@ struct PersistenceActorVReaderLocatorTests {
 
     /// Gate-4 round-1 Medium: a fingerprint mismatch (book X's envelope written
     /// to book Y) is rejected, mirroring `savePosition`'s guard.
-    @Test func saveVReaderLocator_mismatchedFingerprint_throws() async throws {
+    @Test func saveShpindleLocator_mismatchedFingerprint_throws() async throws {
         let persistence = PersistenceActor(modelContainer: try makeContainer())
         let fp = fingerprint()
         try await insertBook(persistence, fp: fp)
         let (envelope, legacy) = makeEnvelope(fp)
 
         await #expect(throws: (any Error).self) {
-            try await persistence.saveVReaderLocator(
+            try await persistence.saveShpindleLocator(
                 bookFingerprintKey: "epub:\(String(repeating: "f", count: 64)):99",
-                vreaderLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
+                shpindleLocator: envelope, legacyLocator: legacy, deviceId: "dev-1"
             )
         }
     }
@@ -426,7 +426,7 @@ struct PersistenceActorVReaderLocatorTests {
         vm.save(readiumLocator: loc)  // schedules the (60s) debounce; pending set
         await vm.closeAndFlush()      // must flush the pending save immediately
 
-        let loaded = try await persistence.loadVReaderLocator(bookFingerprintKey: fp.canonicalKey)
+        let loaded = try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)
         #expect(loaded?.engine == .readium)
         #expect(loaded?.legacyLocator?.progression == 0.33)
     }

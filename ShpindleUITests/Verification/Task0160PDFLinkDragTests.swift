@@ -7,7 +7,7 @@ final class Task0160PDFLinkDragTests: XCTestCase {
     func testDragFromLinkRecordsNoBack() throws {
         continueAfterFailure = false
         let app = launchApp(seed: .empty, resetPreferences: true)
-        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=pdf-links")))
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=pdf-links")))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")).firstMatch
         XCTAssertTrue(card.waitForHittable(timeout: 20))
         card.tap()

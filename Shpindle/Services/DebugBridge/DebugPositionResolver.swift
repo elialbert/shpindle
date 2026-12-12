@@ -1,5 +1,5 @@
 // Purpose: Pure value-type parser that turns the `?position=<value>` URL
-// parameter from `vreader-debug://open` into a typed `DebugPosition` per
+// parameter from `shpindle-debug://open` into a typed `DebugPosition` per
 // book format. Native-mode-only — unified-renderer mode is rejected at the
 // call site (RealDebugBridgeContext.open).
 //

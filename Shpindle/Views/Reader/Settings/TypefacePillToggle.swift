@@ -1,7 +1,7 @@
 // Purpose: Custom typeface-preview pill toggle for the Reader Settings
 // panel (feature #66 WI-2). Replaces the native segmented `Picker` in
 // the panel's font-family section with the design bundle's segmented
-// pill (`dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`,
+// pill (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx`,
 // "Font" section): a 12 pt-radius tinted track holding equal-width
 // 10 pt-radius option buttons, each rendered in its own typeface, with
 // the selected button raised on a white (light) / `#3a3530` (dark)
@@ -28,8 +28,8 @@
 //   `ReaderThemeV2` so contrast holds across all 5 sheet surfaces
 //   (feature #66 plan risk 3).
 //
-// @coordinates-with: vreader/Views/Reader/ReaderSettingsPanel.swift,
-//   vreader/Models/TypographySettings.swift, vreader/Models/ReaderThemeV2.swift
+// @coordinates-with: Shpindle/Views/Reader/ReaderSettingsPanel.swift,
+//   Shpindle/Models/TypographySettings.swift, Shpindle/Models/ReaderThemeV2.swift
 
 import SwiftUI
 

@@ -190,11 +190,11 @@ final class Feature42ReadiumAcceptanceRenderVerificationTests: XCTestCase {
                        "search-nav should land on chapter 2 before the reopen")
         _ = bridgeHelper.settleApp(token: "save-settle", timeout: 8)
 
-        // Reopen the SAME book (no reset → the persisted VReaderLocator survives).
+        // Reopen the SAME book (no reset → the persisted ShpindleLocator survives).
         bridgeHelper.open(bookId: Corpus.epub2)
         XCTAssertTrue(bridgeHelper.settleApp(token: "reopen", timeout: 20))
         XCTAssertEqual(hrefSpine(evalHref()), "chapter2.xhtml",
-                       "reopened position should restore to the saved chapter 2 (VReaderLocator round-trip)")
+                       "reopened position should restore to the saved chapter 2 (ShpindleLocator round-trip)")
     }
 
     // MARK: - Criterion 8 — Photo background renders transparent

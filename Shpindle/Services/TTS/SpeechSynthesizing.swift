@@ -61,7 +61,7 @@ extension AVSpeechUtterance: SpeechUtteranceProtocol {
 // MARK: - XCUITest override flag
 
 #if DEBUG
-/// Feature #45 WI-4e. Set to `true` by `VReaderApp.init` when the
+/// Feature #45 WI-4e. Set to `true` by `ShpindleApp.init` when the
 /// `--tts-test-mode` launch arg is present. Read by `TTSService` at
 /// construction time to choose between `SystemSpeechSynthesizer` and
 /// `XCUITestMockSpeechSynthesizer`. The flag is written exactly once per

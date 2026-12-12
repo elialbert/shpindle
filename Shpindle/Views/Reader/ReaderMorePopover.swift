@@ -5,7 +5,7 @@
 // Book details / Share book / Export annotations.
 //
 // Layout pinned to the committed design bundle:
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-more.jsx`
 // (`MorePopover`) and `design-notes/reader-search-and-more-menu.md`
 // §2 (width 268, radius 16, notch pointing to the trigger, per-theme
 // rendering for all 4 themes).
@@ -52,10 +52,10 @@ struct ReaderMorePopover: View {
     /// after any row tap. The host clears its presentation flag.
     let onClose: () -> Void
 
-    /// Design popover width (`vreader-more.jsx`: `width: 268`).
+    /// Design popover width (`shpindle-more.jsx`: `width: 268`).
     private let popoverWidth: CGFloat = 268
     /// Edge length of the design's rotated-square notch
-    /// (`vreader-more.jsx`: `width: 12, height: 12`).
+    /// (`shpindle-more.jsx`: `width: 12, height: 12`).
     private let notchSize: CGFloat = 12
 
     init(
@@ -134,7 +134,7 @@ struct ReaderMorePopover: View {
     }
 
     /// The rotated-square notch that points up toward the `⋯` trigger.
-    /// `vreader-more.jsx`: a 12×12 square, `transform: rotate(45deg)`,
+    /// `shpindle-more.jsx`: a 12×12 square, `transform: rotate(45deg)`,
     /// `top: -6, right: 24`.
     private var notch: some View {
         Rectangle()

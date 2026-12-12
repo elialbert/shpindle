@@ -7,7 +7,7 @@ import CoreGraphics
 
 extension Notification.Name {
     /// `object` is a `TeammateAnnotationTapEvent`.
-    static let teammateAnnotationTapped = Notification.Name("vreader.teammateAnnotationTapped")
+    static let teammateAnnotationTapped = Notification.Name("shpindle.teammateAnnotationTapped")
 }
 
 struct TeammateAnnotationTapEvent: Sendable, Equatable {

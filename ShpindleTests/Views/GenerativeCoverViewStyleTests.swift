@@ -3,13 +3,13 @@
 // assignment policy) and `BookCoverArtView`'s fallback-decision logic.
 //
 // These are structural / token assertions, NOT pixel snapshots: they pin
-// the design's 5 style families (`vreader-cover.jsx` `CoverArt`), confirm
+// the design's 5 style families (`shpindle-cover.jsx` `CoverArt`), confirm
 // the style/palette assignment is deterministic for a given
 // `fingerprintKey`, and confirm the cover view picks the generative
 // cover exactly when the book has no cover image.
 //
-// Design source: `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-cover.jsx` (`BookCover`, `CoverArt`).
+// Design source: `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-cover.jsx` (`BookCover`, `CoverArt`).
 //
 // @coordinates-with: GenerativeCoverStyle.swift, GenerativeCoverView.swift,
 //   BookCoverArtView.swift
@@ -109,7 +109,7 @@ struct GenerativeCoverViewStyleTests {
     func exhaustiveStyleSwitch() {
         // The design assigns serif vs sans per style; a non-exhaustive
         // switch would fail to compile. This pins the per-style title
-        // typeface choice from `vreader-cover.jsx`.
+        // typeface choice from `shpindle-cover.jsx`.
         for style in GenerativeCoverStyle.allCases {
             switch style {
             case .classic, .animal, .editorial, .minimal:

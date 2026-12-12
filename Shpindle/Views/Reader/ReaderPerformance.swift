@@ -174,7 +174,7 @@ final class ReaderPerformance {
     }
 
     #if DEBUG
-    private static let benchmarkURL = ProcessInfo.processInfo.environment["VREADER_PERF_LOG"]
+    private static let benchmarkURL = ProcessInfo.processInfo.environment["SHPINDLE_PERF_LOG"]
         .map { URL(fileURLWithPath: $0) }
 
     static var isBenchmarking: Bool { benchmarkURL != nil }

@@ -1,16 +1,16 @@
-// Purpose: Tests for VReaderLocator — the durable, engine-agnostic position
+// Purpose: Tests for ShpindleLocator — the durable, engine-agnostic position
 // envelope introduced for Feature #42 (Readium reader engine). Covers Codable
 // round-trip, canonicalHash determinism/stability, the legacy-Locator wrapping
 // initializer, equality, and Unicode/CJK + nil-field edge cases.
 //
-// @coordinates-with: VReaderLocator.swift, Locator.swift, DocumentFingerprint.swift
+// @coordinates-with: ShpindleLocator.swift, Locator.swift, DocumentFingerprint.swift
 
 import Testing
 import Foundation
 @testable import Shpindle
 
-@Suite("VReaderLocator")
-struct VReaderLocatorTests {
+@Suite("ShpindleLocator")
+struct ShpindleLocatorTests {
 
     // MARK: - Fixtures
 
@@ -40,7 +40,7 @@ struct VReaderLocatorTests {
 
     @Test func codableRoundTripWithAllFields() throws {
         let fp = makeFingerprint()
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey,
             originalFormat: .epub,
             engine: .readium,
@@ -49,13 +49,13 @@ struct VReaderLocatorTests {
             schemaVersion: 1
         )
         let data = try JSONEncoder().encode(envelope)
-        let decoded = try JSONDecoder().decode(VReaderLocator.self, from: data)
+        let decoded = try JSONDecoder().decode(ShpindleLocator.self, from: data)
         #expect(decoded == envelope)
     }
 
     @Test func codableRoundTripWithNilOptionalFields() throws {
         let fp = makeFingerprint()
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey,
             originalFormat: .pdf,
             engine: .epubWKWebView,
@@ -64,7 +64,7 @@ struct VReaderLocatorTests {
             schemaVersion: 1
         )
         let data = try JSONEncoder().encode(envelope)
-        let decoded = try JSONDecoder().decode(VReaderLocator.self, from: data)
+        let decoded = try JSONDecoder().decode(ShpindleLocator.self, from: data)
         #expect(decoded == envelope)
         #expect(decoded.readiumLocatorJSON == nil)
         #expect(decoded.legacyLocator == nil)
@@ -74,12 +74,12 @@ struct VReaderLocatorTests {
 
     @Test func canonicalHashIsDeterministic() {
         let fp = makeFingerprint()
-        let a = VReaderLocator(
+        let a = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: "{}",
             legacyLocator: makeLegacyLocator(fp), schemaVersion: 1
         )
-        let b = VReaderLocator(
+        let b = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: "{}",
             legacyLocator: makeLegacyLocator(fp), schemaVersion: 1
@@ -89,7 +89,7 @@ struct VReaderLocatorTests {
 
     @Test func canonicalHashIsSHA256Hex() {
         let fp = makeFingerprint()
-        let env = VReaderLocator(
+        let env = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: nil,
             legacyLocator: nil, schemaVersion: 1
@@ -101,11 +101,11 @@ struct VReaderLocatorTests {
 
     @Test func canonicalHashChangesWhenEngineChanges() {
         let fp = makeFingerprint()
-        let readium = VReaderLocator(
+        let readium = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: nil, legacyLocator: nil, schemaVersion: 1
         )
-        let legacy = VReaderLocator(
+        let legacy = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .epubWKWebView, readiumLocatorJSON: nil, legacyLocator: nil, schemaVersion: 1
         )
@@ -114,12 +114,12 @@ struct VReaderLocatorTests {
 
     @Test func canonicalHashChangesWhenReadiumJSONChanges() {
         let fp = makeFingerprint()
-        let a = VReaderLocator(
+        let a = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: #"{"progression":0.1}"#,
             legacyLocator: nil, schemaVersion: 1
         )
-        let b = VReaderLocator(
+        let b = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: #"{"progression":0.9}"#,
             legacyLocator: nil, schemaVersion: 1
@@ -132,7 +132,7 @@ struct VReaderLocatorTests {
     @Test func wrappingLegacyLocatorPopulatesFields() {
         let fp = makeFingerprint(format: .epub)
         let legacy = makeLegacyLocator(fp, href: "intro.xhtml", progression: 0.4)
-        let envelope = VReaderLocator(legacyLocator: legacy)
+        let envelope = ShpindleLocator(legacyLocator: legacy)
 
         #expect(envelope.engine == .epubWKWebView)
         #expect(envelope.legacyLocator == legacy)
@@ -149,7 +149,7 @@ struct VReaderLocatorTests {
             charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        let envelope = VReaderLocator(legacyLocator: legacy)
+        let envelope = ShpindleLocator(legacyLocator: legacy)
         #expect(envelope.originalFormat == .txt)
         #expect(envelope.legacyLocator?.charOffsetUTF16 == 42)
     }
@@ -158,18 +158,18 @@ struct VReaderLocatorTests {
 
     @Test func equalEnvelopesAreEqual() {
         let fp = makeFingerprint()
-        let a = VReaderLocator(legacyLocator: makeLegacyLocator(fp))
-        let b = VReaderLocator(legacyLocator: makeLegacyLocator(fp))
+        let a = ShpindleLocator(legacyLocator: makeLegacyLocator(fp))
+        let b = ShpindleLocator(legacyLocator: makeLegacyLocator(fp))
         #expect(a == b)
     }
 
     @Test func differentSchemaVersionsAreNotEqual() {
         let fp = makeFingerprint()
-        let a = VReaderLocator(
+        let a = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: nil, legacyLocator: nil, schemaVersion: 1
         )
-        let b = VReaderLocator(
+        let b = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: nil, legacyLocator: nil, schemaVersion: 2
         )
@@ -179,13 +179,13 @@ struct VReaderLocatorTests {
     // MARK: - Edge cases
 
     @Test func emptyFingerprintKeyRoundTrips() throws {
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: "",
             originalFormat: .epub, engine: .readium,
             readiumLocatorJSON: nil, legacyLocator: nil, schemaVersion: 1
         )
         let data = try JSONEncoder().encode(envelope)
-        let decoded = try JSONDecoder().decode(VReaderLocator.self, from: data)
+        let decoded = try JSONDecoder().decode(ShpindleLocator.self, from: data)
         #expect(decoded == envelope)
         // canonicalHash still well-formed.
         #expect(envelope.canonicalHash.count == 64)
@@ -194,13 +194,13 @@ struct VReaderLocatorTests {
     @Test func cjkAndUnicodeInReadiumJSONRoundTrips() throws {
         let fp = makeFingerprint()
         let json = "{\"text\":\"被讨厌的勇气 — émoji 🎉 \tcontrol\"}"
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium, readiumLocatorJSON: json,
             legacyLocator: nil, schemaVersion: 1
         )
         let data = try JSONEncoder().encode(envelope)
-        let decoded = try JSONDecoder().decode(VReaderLocator.self, from: data)
+        let decoded = try JSONDecoder().decode(ShpindleLocator.self, from: data)
         #expect(decoded.readiumLocatorJSON == json)
         #expect(decoded == envelope)
         // Hash stable across encode/decode round-trip.
@@ -208,7 +208,7 @@ struct VReaderLocatorTests {
     }
 
     @Test func cjkInFingerprintKeyDoesNotBreakHash() {
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: "epub:被讨厌的勇气:1024",
             originalFormat: .epub, engine: .readium,
             readiumLocatorJSON: nil, legacyLocator: nil, schemaVersion: 1

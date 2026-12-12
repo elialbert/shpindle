@@ -11,7 +11,7 @@
 // pin both the table builder (skip-empty + separator accounting) and the
 // offset→fraction math.
 //
-// @coordinates-with vreader/Views/Reader/ReadiumTTSFollowMapper.swift
+// @coordinates-with Shpindle/Views/Reader/ReadiumTTSFollowMapper.swift
 
 #if canImport(UIKit)
 import Testing

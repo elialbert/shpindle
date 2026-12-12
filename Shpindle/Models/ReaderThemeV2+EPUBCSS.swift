@@ -1,9 +1,9 @@
 // Purpose: Feature #60 WI-4 — EPUB CSS injection driven by the V2
-// token surface. Emits the `<style id="vreader-theme">` blob that
+// token surface. Emits the `<style id="shpindle-theme">` blob that
 // `EPUBReaderContainerView` threads into `EPUBWebViewBridge`.
 //
 // The style-element id deliberately matches the legacy injection
-// path's id (`vreader-theme`) because `EPUBWebViewBridgeJS.
+// path's id (`shpindle-theme`) because `EPUBWebViewBridgeJS.
 // injectThemeCSSJS` strips the wrapper and re-injects under a fixed
 // id — there is no runtime caller that needs to distinguish V2 from
 // legacy CSS, so introducing a second id would only confuse future
@@ -13,8 +13,8 @@
 // EPUB renders. The legacy helper is left in place for tests and any
 // surface still on the 3-theme enum until WI-5+ migrates them.
 //
-// Token mapping (per design bundle `dev-docs/designs/vreader-fidelity-v1/
-// project/vreader-themes.jsx`):
+// Token mapping (per design bundle `dev-docs/designs/shpindle-fidelity-v1/
+// project/shpindle-themes.jsx`):
 //   - `html { background-color: bg }` — outer page-frame tint.
 //   - `body { background-color: paper }` — text-container surface,
 //     gives the paper-stack effect distinct from the outer frame.
@@ -42,7 +42,7 @@ import Foundation
 import UIKit
 
 extension ReaderThemeV2 {
-    /// Generates the `<style id="vreader-theme">` blob applied to
+    /// Generates the `<style id="shpindle-theme">` blob applied to
     /// EPUB content via `EPUBWebViewBridge`. The id deliberately
     /// matches the legacy injection path (see file header for why).
     ///
@@ -84,24 +84,24 @@ extension ReaderThemeV2 {
         )
 
         // Feature #68 (+ bug #331): chapter-start drop-cap.
-        // `:is(body, .vreader-chapter-content) > p:first-of-type` (child
+        // `:is(body, .shpindle-chapter-content) > p:first-of-type` (child
         // combinator under either parent) targets the first top-level <p>
         // of a chapter in BOTH the paged shape (body > p) and the #71
         // continuous-scroll stitch, where the chapter body is wrapped in
-        // <div class="vreader-chapter-content"> inside the spine <section>.
+        // <div class="shpindle-chapter-content"> inside the spine <section>.
         // A section-wrapped first <p> inside the chapter's own markup is
         // safely missed (no wrong drop-cap). `accent` is the theme's oxblood
         // token, already computed above. The book's own <h1>..<h6> rule is
-        // untouched — no VReader heading is injected (no duplicate).
+        // untouched — no Shpindle heading is injected (no duplicate).
         let dropCapRule = Self.dropCapCSSRule(accent: accent)
 
-        // The style-id is "vreader-theme" (not "-v2") because
+        // The style-id is "shpindle-theme" (not "-v2") because
         // `EPUBWebViewBridgeJS.injectThemeCSSJS` extracts the inner CSS
-        // and reinserts it under the fixed id "vreader-theme" so a
+        // and reinserts it under the fixed id "shpindle-theme" so a
         // theme switch can locate-and-replace the previous element.
         // Emitting "-v2" here would be misleading documentation.
         return """
-        <style id="vreader-theme">\
+        <style id="shpindle-theme">\
         html { \
           background-color: \(outerBG) !important; \
         }\
@@ -185,27 +185,27 @@ extension ReaderThemeV2 {
 
     /// Feature #68: builds the chapter-start drop-cap CSS rule appended
     /// to the EPUB override blob. The selector
-    /// `:is(body, .vreader-chapter-content) > p:first-of-type::first-letter`
+    /// `:is(body, .shpindle-chapter-content) > p:first-of-type::first-letter`
     /// uses the child combinator under EITHER parent so it matches the first
     /// top-level `<p>` of a chapter in BOTH render shapes:
     /// - **paged / single-section** (legacy `loadFileURL`): `body > p` — the
     ///   chapter's own `<body>` holds the `<p>` directly.
     /// - **continuous-scroll stitch** (feature #71, bug #331): each chapter's
     ///   body is stitched as
-    ///   `<section data-vreader-spine-index="N"> … <div class="vreader-chapter-content">{body}</div></section>`
+    ///   `<section data-shpindle-spine-index="N"> … <div class="shpindle-chapter-content">{body}</div></section>`
     ///   (see `EPUBContinuousScrollJS.sectionHTML` +
     ///   `EPUBChapterCSSScoper.chapterContentSelector`), so the first `<p>` is a
-    ///   child of `.vreader-chapter-content`, not `<body>` —
-    ///   `.vreader-chapter-content > p` matches it, one drop-cap per chapter.
+    ///   child of `.shpindle-chapter-content`, not `<body>` —
+    ///   `.shpindle-chapter-content > p` matches it, one drop-cap per chapter.
     ///   A `<p>` nested deeper inside the chapter's own markup is still safely
     ///   missed (no wrong drop-cap).
-    /// Declarations mirror the design (`vreader-reader.jsx:383-390`) and
+    /// Declarations mirror the design (`shpindle-reader.jsx:383-390`) and
     /// the `ChapterStartTypography` constants; `accent` is the theme's
     /// oxblood token.
     private static func dropCapCSSRule(accent: String) -> String {
         let serifStack = ReaderTypography.cssFontStack(for: .sourceSerif4)
         return """
-        :is(body, .vreader-chapter-content) > p:first-of-type::first-letter { \
+        :is(body, .shpindle-chapter-content) > p:first-of-type::first-letter { \
           font-family: \(serifStack) !important; \
           font-size: \(ChapterStartTypography.dropCapCSSFontSizeEm) !important; \
           font-weight: 600 !important; \
@@ -261,7 +261,7 @@ extension ReaderThemeV2 {
     /// escape the backslash first so a subsequently-inserted `\"` is
     /// not itself escaped again.
     ///
-    /// `internal` (not `private`) so unit tests in `vreaderTests` can
+    /// `internal` (not `private`) so unit tests in `ShpindleTests` can
     /// exercise the helper directly — a black-box test through the
     /// CSS string is fooled by URL's own percent-encoding pass.
     static func cssEscapeURL(_ raw: String) -> String {

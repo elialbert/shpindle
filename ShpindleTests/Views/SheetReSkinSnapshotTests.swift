@@ -3,7 +3,7 @@
 //
 // These are COMPOSITION assertions, NOT pixel snapshots: they pin each
 // re-skinned sheet's section set + ordering against the design bundle
-// (`vreader-panels.jsx`), confirm the shared `ReaderSheetChrome` wrapper
+// (`shpindle-panels.jsx`), confirm the shared `ReaderSheetChrome` wrapper
 // behaves per the design's `Sheet`, and confirm every re-skinned sheet
 // view still builds (the WI-9 lesson — a re-skin must not drop the
 // underlying view's wiring).
@@ -22,7 +22,7 @@ import Foundation
 @MainActor
 struct SheetReSkinSnapshotTests {
 
-    // MARK: - Section contract (design `vreader-panels.jsx`)
+    // MARK: - Section contract (design `shpindle-panels.jsx`)
 
     @Test("There are exactly 4 re-skinned sheets")
     func fourReSkinnedSheets() {
@@ -104,7 +104,7 @@ struct SheetReSkinSnapshotTests {
 
     @Test("Sheet card surface is opaque white for light-family themes")
     func sheetCardSurfaceLightForLightThemes() {
-        // Design `SettingsSheet` group card (`vreader-panels.jsx`):
+        // Design `SettingsSheet` group card (`shpindle-panels.jsx`):
         // `t.isDark ? 'rgba(255,255,255,0.04)' : '#fff'`. The grouped
         // Sections must carry this as their `.listRowBackground` so the
         // App Settings rows don't fall through to the appearance-aware

@@ -2,7 +2,7 @@
 // (task 0104). With `--seed-books --seed-in-progress`, the library shows the
 // Continue Reading rail, so UI tests can check the rail against the sort header.
 //
-// @coordinates-with: VReaderApp.swift, TestSeeder.swift, LibraryContainerModel.swift
+// @coordinates-with: ShpindleApp.swift, TestSeeder.swift, LibraryContainerModel.swift
 
 #if DEBUG
 

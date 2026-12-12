@@ -30,7 +30,7 @@
 //   NotesDeleteConfirm.swift, NotesDeleteRow.swift, AnnotationStreamBuilder.swift,
 //   AnnotationsEmptyStateView.swift, ReaderSheetChrome.swift,
 //   HighlightListViewModel.swift, AnnotationListViewModel.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
 
 import SwiftUI
 import SwiftData
@@ -63,7 +63,7 @@ struct HighlightsSheet: View {
     @State var didLoad = false
     /// Bug #249 — the single per-row interaction state for the delete
     /// affordance. SHEET-owned so at most one row is non-default at a time
-    /// (the `vreader-notes-delete.jsx` `HighlightsSheetV4` invariant).
+    /// (the `shpindle-notes-delete.jsx` `HighlightsSheetV4` invariant).
     @State var rowState: NotesRowState = .resting
     // Export flow state — driven by `HighlightsSheet+Export.swift`.
     @State var isShowingExportShare = false

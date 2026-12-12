@@ -184,7 +184,7 @@ extension ReadiumReaderCoordinator {
           || (c >= 0x2000 && c <= 0x200B) || c === 0x2028 || c === 0x2029 || c === 0x202F
           || c === 0x205F || c === 0x3000 || c === 0xFEFF;
       }
-      var idx = window.__vreaderReadAloud;
+      var idx = window.__shpindleReadAloud;
       if (!idx || idx.body !== document.body) {
         var chars = [], nodes = [], offs = [], n;
         var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -202,7 +202,7 @@ extension ReadiumReaderCoordinator {
             if (!space(n.data.charCodeAt(i))) { chars.push(n.data[i]); nodes.push(n); offs.push(i); }
           }
         }
-        idx = window.__vreaderReadAloud = { body: document.body, text: chars.join(""), nodes: nodes, offs: offs };
+        idx = window.__shpindleReadAloud = { body: document.body, text: chars.join(""), nodes: nodes, offs: offs };
       }
       var w = window.innerWidth, h = window.innerHeight, se = document.scrollingElement;
       var out = { position: "unknown", pages: 0,

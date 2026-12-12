@@ -359,7 +359,7 @@ struct ReaderContainerView: View {
         // Feature #45 WI-4c-b: drive TTS from outside the play-button tap.
         // XCUITest's gesture path cannot reliably activate AVSpeechSynthesizer's
         // audio session under iOS 26.5, so verification tests fire
-        // `vreader-debug://tts?action=start` after opening a book.
+        // `shpindle-debug://tts?action=start` after opening a book.
         // Reuses startTTS() so the audio-session activation path is identical
         // to a real user tap — that's the property we need spike-0 to verify.
         .onReceive(NotificationCenter.default.publisher(for: .debugBridgeTTSCommand)) { notification in
@@ -487,7 +487,7 @@ struct ReaderContainerView: View {
                 annotationsRoute = .highlights(initialFilter: .highlights)
             }
         }) {
-            // Design `vreader-book-details.jsx` sizes the stacked sheet
+            // Design `shpindle-book-details.jsx` sizes the stacked sheet
             // at 660pt — a tall partial sheet, not full-height; `.large`
             // is offered so the user can expand it.
             bookDetailsSheet

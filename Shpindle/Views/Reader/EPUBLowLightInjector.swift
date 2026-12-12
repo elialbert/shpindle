@@ -38,8 +38,8 @@ import WebKit
 @MainActor
 final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
 
-    static let messageName = "vreaderLowLight"
-    static let styleID = "vreader-low-light"
+    static let messageName = "shpindleLowLight"
+    static let styleID = "shpindle-low-light"
 
     private(set) var style: EPUBLowLightStyle
     /// Bumped on every change; a document whose baked values are older asks again.

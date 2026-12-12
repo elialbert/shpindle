@@ -13,7 +13,7 @@
 // instead.
 //
 // @coordinates-with: SchemaV9.swift, Book.swift (sourceCanonicalKey),
-//   SchemaV1.swift (VReaderMigrationPlan registration),
+//   SchemaV1.swift (ShpindleMigrationPlan registration),
 //   contracts/identity/DECISION.md
 
 import Foundation

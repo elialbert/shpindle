@@ -86,13 +86,13 @@ struct ShpindexPositionSyncTests {
             charRangeStartUTF16: nil, charRangeEndUTF16: nil, textQuote: nil,
             textContextBefore: nil, textContextAfter: nil
         )
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fingerprint.canonicalKey, originalFormat: .epub, engine: .readium,
             readiumLocatorJSON: #"{"href":"/ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.55,"position":9}}"#,
             legacyLocator: legacy
         )
-        try await persistence.saveVReaderLocator(
-            bookFingerprintKey: fingerprint.canonicalKey, vreaderLocator: envelope,
+        try await persistence.saveShpindleLocator(
+            bookFingerprintKey: fingerprint.canonicalKey, shpindleLocator: envelope,
             legacyLocator: legacy, deviceId: "device-1"
         )
     }
@@ -165,7 +165,7 @@ struct ShpindexPositionSyncTests {
         let client = ShpindexInkSyncClient(baseURL: baseURL, bearerToken: "tok", transport: transport, store: persistence)
         _ = try await client.syncAll()
 
-        let envelope = try #require(try await persistence.loadVReaderLocator(bookFingerprintKey: fingerprint.canonicalKey))
+        let envelope = try #require(try await persistence.loadShpindleLocator(bookFingerprintKey: fingerprint.canonicalKey))
         #expect(envelope.engine == .readium)
         let json = try #require(envelope.readiumLocatorJSON)
         let locator = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
@@ -184,7 +184,7 @@ struct ShpindexPositionSyncTests {
         let client = ShpindexInkSyncClient(baseURL: baseURL, bearerToken: "tok", transport: transport, store: persistence)
         _ = try await client.pullChanges()
 
-        let envelope = try #require(try await persistence.loadVReaderLocator(bookFingerprintKey: fingerprint.canonicalKey))
+        let envelope = try #require(try await persistence.loadShpindleLocator(bookFingerprintKey: fingerprint.canonicalKey))
         #expect(envelope.legacyLocator?.href == "ch5.xhtml")
         #expect(try await store.pendingPositionOpCount() == 1)
     }

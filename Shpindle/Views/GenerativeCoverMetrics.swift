@@ -4,7 +4,7 @@
 // ~300-line guideline.
 //
 // @coordinates-with: GenerativeCoverView.swift, GenerativeCoverStyle.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-cover.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-cover.jsx`
 
 import SwiftUI
 

@@ -4,7 +4,7 @@
 // subline, an optional trailing value string, and an optional chevron.
 //
 // Pinned to the committed design bundle at
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx`
 // (`SettingsSheet`'s `Row`).
 //
 // Key decisions:
@@ -31,7 +31,7 @@
 // @coordinates-with: SettingsRowPalette.swift, SettingsView.swift,
 //   ReaderThemeV2.swift, SettingsToggleRow.swift,
 //   SettingsIconRowTests.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx`
 
 import SwiftUI
 
@@ -46,7 +46,7 @@ enum SettingsRowColors {
 }
 
 /// Layout metrics for `SettingsIconRow`, pinned to the design `Row`
-/// (`vreader-panels.jsx` `SettingsSheet`). Off the generic type so the
+/// (`shpindle-panels.jsx` `SettingsSheet`). Off the generic type so the
 /// composition test can assert them without binding `Trailing`.
 ///
 /// Horizontal row padding (`14px` in the design) is intentionally NOT

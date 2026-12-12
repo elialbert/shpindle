@@ -6,7 +6,7 @@
 // pattern `ReaderChromeButton` uses for the top/bottom chrome.
 //
 // Design source:
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-more.jsx`
 // + `design-notes/reader-search-and-more-menu.md` §2
 //
 // Routing note: each row maps 1:1 to a `Notification.Name` the
@@ -18,7 +18,7 @@ import Foundation
 
 /// A row in the reader More-menu popover. `CaseIterable.allCases`
 /// returns the rows in declared (top → bottom) order, matching
-/// `vreader-more.jsx`. `ReaderMorePopover` renders them via
+/// `shpindle-more.jsx`. `ReaderMorePopover` renders them via
 /// `ForEach(ReaderMoreMenuRow.allCases)`, inserting the hairline
 /// divider after `dividerAfter`.
 enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
@@ -130,7 +130,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
 
     /// Secondary (sub-detail) line shown under the label, or `nil`
     /// when the row has none. Mirrors the design's `Row sub={...}`
-    /// expressions in `vreader-more.jsx`, which update with reader state.
+    /// expressions in `shpindle-more.jsx`, which update with reader state.
     ///
     /// - Parameter ttsPlaying: whether read-aloud is currently speaking.
     func subDetail(ttsPlaying: Bool) -> String? {

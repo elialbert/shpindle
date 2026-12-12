@@ -40,7 +40,7 @@ nonisolated final class FeatureFlags: Sendable {
     private nonisolated(unsafe) let persistenceDefaults: UserDefaults?
 
     /// UserDefaults key prefix for persisted flags.
-    private static let persistenceKeyPrefix = "com.vreader.featureFlags."
+    static let persistenceKeyPrefix = "com.vreader.featureFlags."
 
     /// Flags that are persisted to UserDefaults when overridden.
     private static let persistedFlags: Set<FeatureFlagKey> = []

@@ -44,7 +44,7 @@ enum SettingsRowPalette {
     )
 
     /// Diagnostics — the design's steel tile `#5b6770` with the `DiagPulseIcon`
-    /// waveform glyph (`vreader-diagnostics.jsx`). `waveform.path.ecg` is the
+    /// waveform glyph (`shpindle-diagnostics.jsx`). `waveform.path.ecg` is the
     /// faithful SF Symbol for the design's single-pulse line.
     static let diagnostics = SettingsRowSpec(
         paletteKey: "diagnostics",

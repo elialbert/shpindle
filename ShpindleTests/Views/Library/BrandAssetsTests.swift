@@ -18,7 +18,7 @@ struct BrandAssetsTests {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("vreader/Assets.xcassets/AppIcon.appiconset/icon-1024.png")
+            .appendingPathComponent("Shpindle/Assets.xcassets/AppIcon.appiconset/icon-1024.png")
     }
 
     private func decodeRGBA(_ url: URL) throws -> (w: Int, h: Int, hasAlpha: Bool, px: [UInt8]) {

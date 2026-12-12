@@ -1,8 +1,8 @@
 // Purpose: Bug #249 / GH #1080 — the pure row-interaction state machine for
 // `HighlightsSheet`'s delete affordance.
 //
-// The committed design (`dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-notes-delete.jsx`, `HighlightsSheetV4`) puts the per-row
+// The committed design (`dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-notes-delete.jsx`, `HighlightsSheetV4`) puts the per-row
 // interaction state on the SHEET, not the card, so that at most ONE row can
 // be in a non-default phase at any moment (a menu open on row A collapses
 // when the user taps the ⋯ on row B; opening the confirm strip on one row
@@ -15,7 +15,7 @@
 //
 // @coordinates-with: HighlightsSheet.swift, NotesActionMenu.swift,
 //   HighlightAnnotationCard.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
 
 import Foundation
 

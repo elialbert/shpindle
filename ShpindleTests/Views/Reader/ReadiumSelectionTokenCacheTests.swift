@@ -7,7 +7,7 @@
 // These tests exercise the token round-trip with a `String` stand-in — the
 // round-trip logic is value-type-agnostic, so a stand-in fully covers it.
 //
-// @coordinates-with vreader/Views/Reader/ReadiumSelectionTokenCache.swift
+// @coordinates-with Shpindle/Views/Reader/ReadiumSelectionTokenCache.swift
 
 import Testing
 import Foundation

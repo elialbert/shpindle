@@ -1,14 +1,14 @@
 // Purpose: Feature #62 WI-1 — the pure builder for `HighlightsSheet`'s
 // unified card stream + filter-chip counts.
 //
-// The committed #860 design (`vreader-notes-unified.jsx`) folds the two
+// The committed #860 design (`shpindle-notes-unified.jsx`) folds the two
 // fetched record kinds into one chronological stream and computes the
 // four filter-chip counts in JS. This type is the Swift home of that
 // logic so it is unit-testable without a SwiftUI render path — the same
 // pure-design-data pattern `SheetSectionContract` / `LibraryCardTokens`
 // use.
 //
-// Count semantics, pinned to `vreader-notes-unified.jsx` lines 84-90:
+// Count semantics, pinned to `shpindle-notes-unified.jsx` lines 84-90:
 //   all        = highlights.count + annotations.count
 //   highlights = highlights.count
 //   notes      = annotations.count

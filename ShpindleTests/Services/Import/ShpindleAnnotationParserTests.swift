@@ -1,14 +1,14 @@
-// Purpose: Tests for VReaderAnnotationParser — parses ExportedAnnotation arrays
+// Purpose: Tests for ShpindleAnnotationParser — parses ExportedAnnotation arrays
 // from JSON data produced by C02's JSONExportFormatter.
 //
-// @coordinates-with: VReaderAnnotationParser.swift, ExportedAnnotation.swift
+// @coordinates-with: ShpindleAnnotationParser.swift, ExportedAnnotation.swift
 
 import Testing
 import Foundation
 @testable import Shpindle
 
-@Suite("VReaderAnnotationParser")
-struct VReaderAnnotationParserTests {
+@Suite("ShpindleAnnotationParser")
+struct ShpindleAnnotationParserTests {
 
     // MARK: - Helpers
 
@@ -81,7 +81,7 @@ struct VReaderAnnotationParserTests {
         let n = makeExportedNote(content: "Note")
         let data = try encode(makePayload(annotations: [h, b, n]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
 
         #expect(result.bookTitle == "Test Book")
         #expect(result.bookAuthor == "Author")
@@ -93,7 +93,7 @@ struct VReaderAnnotationParserTests {
         let h = makeExportedHighlight(id: id, chapter: "Ch1", text: "Selected", note: "My note", color: "#ff0000")
         let data = try encode(makePayload(annotations: [h]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
         let annotation = try #require(result.annotations.first)
 
         #expect(annotation.id == id)
@@ -109,7 +109,7 @@ struct VReaderAnnotationParserTests {
         let b = makeExportedBookmark(id: id, chapter: "Ch2", title: "Bookmark Title")
         let data = try encode(makePayload(annotations: [b]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
         let annotation = try #require(result.annotations.first)
 
         #expect(annotation.id == id)
@@ -122,7 +122,7 @@ struct VReaderAnnotationParserTests {
         let n = makeExportedNote(id: id, content: "My note content")
         let data = try encode(makePayload(annotations: [n]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
         let annotation = try #require(result.annotations.first)
 
         #expect(annotation.id == id)
@@ -136,7 +136,7 @@ struct VReaderAnnotationParserTests {
         let h = makeExportedHighlight()
         let data = try encode(makePayload(annotations: [h]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
         let annotation = try #require(result.annotations.first)
 
         // fixedDate = 1_700_000_000
@@ -149,7 +149,7 @@ struct VReaderAnnotationParserTests {
     @Test func emptyAnnotationsArray_parsesSuccessfully() throws {
         let data = try encode(makePayload(annotations: []))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
 
         #expect(result.annotations.isEmpty)
         #expect(result.bookTitle == "Test Book")
@@ -161,7 +161,7 @@ struct VReaderAnnotationParserTests {
         let garbage = Data("not json at all".utf8)
 
         #expect(throws: AnnotationImportError.self) {
-            try VReaderAnnotationParser.parse(data: garbage)
+            try ShpindleAnnotationParser.parse(data: garbage)
         }
     }
 
@@ -169,7 +169,7 @@ struct VReaderAnnotationParserTests {
         let empty = Data()
 
         #expect(throws: AnnotationImportError.self) {
-            try VReaderAnnotationParser.parse(data: empty)
+            try ShpindleAnnotationParser.parse(data: empty)
         }
     }
 
@@ -177,7 +177,7 @@ struct VReaderAnnotationParserTests {
         let truncated = Data("{\"bookTitle\":\"Test".utf8)
 
         #expect(throws: AnnotationImportError.self) {
-            try VReaderAnnotationParser.parse(data: truncated)
+            try ShpindleAnnotationParser.parse(data: truncated)
         }
     }
 
@@ -205,7 +205,7 @@ struct VReaderAnnotationParserTests {
         """
         let data = Data(json.utf8)
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
 
         #expect(result.annotations.count == 1)
         #expect(result.annotations.first?.selectedText == "Hello")
@@ -217,7 +217,7 @@ struct VReaderAnnotationParserTests {
         let h = makeExportedHighlight(text: "Unicode: \u{1F4DA} \u{2764}")
         let data = try encode(makePayload(annotations: [h]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
         let annotation = try #require(result.annotations.first)
 
         #expect(annotation.selectedText == "Unicode: \u{1F4DA} \u{2764}")
@@ -232,7 +232,7 @@ struct VReaderAnnotationParserTests {
             bookAuthor: "作者"
         ))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
 
         #expect(result.bookTitle == "中文书名")
         #expect(result.bookAuthor == "作者")
@@ -250,7 +250,7 @@ struct VReaderAnnotationParserTests {
         )
         let data = try encode(makePayload(annotations: [annotation]))
 
-        let result = try VReaderAnnotationParser.parse(data: data)
+        let result = try ShpindleAnnotationParser.parse(data: data)
         let parsed = try #require(result.annotations.first)
 
         #expect(parsed.chapter == nil)

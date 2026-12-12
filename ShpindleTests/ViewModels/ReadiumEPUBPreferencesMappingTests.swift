@@ -1,5 +1,5 @@
 // Purpose: Feature #42 Phase 1 WI-7 — unit tests for the FULL Readium
-// `EPUBPreferences` mapping that translates vreader's existing reader settings
+// `EPUBPreferences` mapping that translates Shpindle's existing reader settings
 // (`ReaderThemeV2` + `TypographySettings` + `EPUBLayoutPreference`) into the
 // preferences the Readium navigator applies live. Pure mapping — no render —
 // so it pins every translation branch (theme → Readium Theme base + explicit
@@ -9,8 +9,8 @@
 // The live re-submit (host reads settings → recompute → submitPreferences) is
 // exercised by device verification, not here — this file pins the pure seam.
 //
-// @coordinates-with vreader/ViewModels/ReadiumEPUBReaderViewModel+Mapping.swift,
-//   vreader/Models/ReaderThemeV2.swift, vreader/Models/TypographySettings.swift
+// @coordinates-with Shpindle/ViewModels/ReadiumEPUBReaderViewModel+Mapping.swift,
+//   Shpindle/Models/ReaderThemeV2.swift, Shpindle/Models/TypographySettings.swift
 
 import Testing
 import Foundation
@@ -155,7 +155,7 @@ struct ReadiumEPUBPreferencesMappingTests {
     ])
     func theme_setsExplicitBackgroundAndTextColor(_ vTheme: ReaderThemeV2) {
         let p = prefs(theme: vTheme)
-        // Every theme carries vreader's exact bg/ink so Readium's 3 base
+        // Every theme carries Shpindle's exact bg/ink so Readium's 3 base
         // themes don't flatten oled/photo/paper into generic light/dark.
         #expect(p.backgroundColor != nil)
         #expect(p.textColor != nil)
@@ -168,7 +168,7 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     /// OLED pure-black is the case Readium's `.dark` (#000000) happens to match,
     /// but paper's warm tint and photo's overlay do NOT — assert the explicit
-    /// color is the vreader shade, not the Readium base default.
+    /// color is the Shpindle shade, not the Readium base default.
     @Test func theme_darkBackgroundMatchesResolvedPalette() {
         let p = prefs(theme: .dark)
         #expect(p.backgroundColor == Color(uiColor: ReaderThemeV2.dark.backgroundColor))
@@ -176,7 +176,7 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     @Test func theme_paperBackgroundIsWarmTint_notReadiumWhite() {
         let p = prefs(theme: .paper)
-        // Readium `.light` background is #FFFFFF; vreader paper is #f4eee0.
+        // Readium `.light` background is #FFFFFF; Shpindle paper is #f4eee0.
         #expect(p.backgroundColor == Color(uiColor: ReaderThemeV2.paper.backgroundColor))
         #expect(p.backgroundColor != Color(hex: "#FFFFFF"))
     }
@@ -283,7 +283,7 @@ struct ReadiumEPUBPreferencesMappingTests {
 
     @Test func fontFamily_system_isSansSerif() {
         // .system → .sansSerif (Gate-4 round-1): with publisherStyles=false a nil
-        // family would fall back to Readium's old-style serif, not vreader's SF.
+        // family would fall back to Readium's old-style serif, not Shpindle's SF.
         #expect(prefs(typography: TypographySettings(fontFamily: .system)).fontFamily == .sansSerif)
     }
 

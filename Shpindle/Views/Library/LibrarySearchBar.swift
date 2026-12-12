@@ -1,6 +1,6 @@
 // Purpose: Feature #60 WI-9 — the toggleable Library search bar.
 // Mirrors the design `LibraryScreen`'s search block from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
 // a rounded warm-wash field with a leading magnifier, a borderless
 // text field, and a trailing clear button that appears once text is
 // entered.
@@ -20,7 +20,7 @@
 //
 // @coordinates-with: LibraryView.swift, LibraryContainerModel.swift,
 //   LibraryCardTokens.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
 
 import SwiftUI
 

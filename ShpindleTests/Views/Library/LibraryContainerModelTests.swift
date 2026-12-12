@@ -6,8 +6,8 @@
 // invariant (rule 47 Gate 5 WI-9 catalogue entry) without a SwiftUI
 // render.
 //
-// Design source: `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-library.jsx` — `LibraryScreen`'s `filtered` / `reading`
+// Design source: `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-library.jsx` — `LibraryScreen`'s `filtered` / `reading`
 // derivations + the `{N} books · {M} reading` subtitle.
 //
 // @coordinates-with: LibraryContainerModel.swift, LibraryView.swift,

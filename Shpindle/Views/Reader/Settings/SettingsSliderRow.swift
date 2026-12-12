@@ -1,7 +1,7 @@
 // Purpose: Custom accent-track slider row for the Reader Settings panel
 // (feature #66 WI-1). Replaces the native `Slider` in the panel's
 // font-size and line-spacing sections with the design bundle's
-// `SliderRow` (`dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx`):
+// `SliderRow` (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx`):
 // a 14 pt-radius tinted container holding a leading glyph, a 4 pt
 // accent-filled track with a 22 pt white thumb, and a trailing glyph.
 //
@@ -21,8 +21,8 @@
 //   `ReaderThemeV2` so contrast holds across all 5 sheet surfaces
 //   (feature #66 plan risk 3).
 //
-// @coordinates-with: vreader/Views/Reader/ReaderSettingsPanel.swift,
-//   vreader/Models/TypographySettings.swift, vreader/Models/ReaderThemeV2.swift
+// @coordinates-with: Shpindle/Views/Reader/ReaderSettingsPanel.swift,
+//   Shpindle/Models/TypographySettings.swift, Shpindle/Models/ReaderThemeV2.swift
 
 import SwiftUI
 #if canImport(UIKit)

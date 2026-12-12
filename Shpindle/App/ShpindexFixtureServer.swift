@@ -4,7 +4,7 @@
 // - DEBUG only. Serves the bundled DebugFixtures EPUBs; one listed book has no
 //   file, so a batch download always has exactly one failure to show.
 //
-// @coordinates-with: VReaderApp.swift, ShpindexLibraryUITests.swift
+// @coordinates-with: ShpindleApp.swift, ShpindexLibraryUITests.swift
 
 #if DEBUG
 import CryptoKit

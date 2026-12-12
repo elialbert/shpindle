@@ -1,5 +1,5 @@
 // Purpose: Bug #249 / GH #1080 — pins the delete affordance the committed
-// design (`vreader-notes-delete.jsx`) adds to `HighlightsSheet`'s cards.
+// design (`shpindle-notes-delete.jsx`) adds to `HighlightsSheet`'s cards.
 //
 // The feature #62 WI-5 migration from `AnnotationListView` (List +
 // `.onDelete`) to `HighlightsSheet` (`ScrollView` + `LazyVStack`) dropped

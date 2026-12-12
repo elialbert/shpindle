@@ -1,4 +1,4 @@
-// Purpose: Parser and value type for the vreader-debug:// URL grammar
+// Purpose: Parser and value type for the shpindle-debug:// URL grammar
 // (feature #44 DebugBridge). Pure value-type parsing, no OS dependencies.
 // DEBUG-only — entire file compiled out of Release builds.
 
@@ -6,9 +6,9 @@
 
 import Foundation
 
-/// A command parsed from a `vreader-debug://` URL.
+/// A command parsed from a `shpindle-debug://` URL.
 ///
-/// Grammar: `vreader-debug://<command>[?<params>]`
+/// Grammar: `shpindle-debug://<command>[?<params>]`
 ///
 /// - `reset` — wipe library and reset settings.
 /// - `seed?fixture=<name>` — seed a bundled fixture book.
@@ -93,7 +93,7 @@ enum DebugCommandError: Error, Equatable {
 extension DebugCommand {
 
     /// Expected URL scheme. The URL host names the command.
-    static let scheme = "vreader-debug"
+    static let scheme = "shpindle-debug"
 
     /// Parse a URL into a `DebugCommand`, or throw a `DebugCommandError`.
     ///
@@ -106,7 +106,7 @@ extension DebugCommand {
         guard let host = url.host, !host.isEmpty else {
             throw DebugCommandError.unknownCommand("")
         }
-        // A test-control URL has no meaningful path. Reject `vreader-debug://settle/extra/path?token=x`
+        // A test-control URL has no meaningful path. Reject `shpindle-debug://settle/extra/path?token=x`
         // so a typo never silently dispatches the wrong command.
         guard url.path.isEmpty || url.path == "/" else {
             throw DebugCommandError.unknownCommand(host)

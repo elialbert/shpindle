@@ -79,7 +79,7 @@ extension RealDebugBridgeContext {
         // (`expectedReaderToken != token`) can silently reject the
         // WebView write in a same-key reopen race. Without this gate,
         // settle reports success on a registry with an empty WebView
-        // slot, and a downstream `vreader-debug://highlight-create`
+        // slot, and a downstream `shpindle-debug://highlight-create`
         // logs `no active EPUB WebView registered`. The wait is bounded
         // (5s) so a malformed fixture still reaches the sentinel path
         // with a precise error string. The error string is distinct

@@ -2,7 +2,7 @@
 // such as the Shpindex library can import without threading the reference
 // through every parent view.
 //
-// @coordinates-with: VReaderApp.swift, ShpindexLibraryEntry.swift,
+// @coordinates-with: ShpindleApp.swift, ShpindexLibraryEntry.swift,
 //   PersistenceActorEnvironment.swift, BookImporting.swift
 
 import SwiftUI

@@ -186,7 +186,7 @@ extension ReaderContainerView {
     /// body's `.sheet` closure stays trivial — the same pattern as
     /// `searchSheet`. The sheet dismisses via swipe-down
     /// (its title bar carries a Share button, not a close button —
-    /// design `vreader-book-details.jsx`).
+    /// design `shpindle-book-details.jsx`).
     var bookDetailsSheet: some View {
         BookDetailsSheet(
             book: book,

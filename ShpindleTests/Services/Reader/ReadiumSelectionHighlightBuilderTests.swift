@@ -2,14 +2,14 @@
 // PURE `ReadiumSelectionHighlightBuilder`, which maps a live Readium text
 // selection (its `Locator.Text` highlight/before/after quote + container-
 // relative href + progression) into the inputs `HighlightCoordinator.create`
-// needs (selectedText / anchor / vreader `Locator`).
+// needs (selectedText / anchor / Shpindle `Locator`).
 //
 // The live navigator selection (a rendered EPUBNavigatorViewController + a real
 // finger drag) is exercised by device verification, not here — these tests pin
 // the testable mapping seam: quote trimming, the empty/whitespace guard, the
 // text-quote context, href round-trip, and the default-yellow color.
 //
-// @coordinates-with vreader/Services/Reader/ReadiumSelectionHighlightBuilder.swift
+// @coordinates-with Shpindle/Services/Reader/ReadiumSelectionHighlightBuilder.swift
 
 import Testing
 import Foundation

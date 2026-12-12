@@ -1,7 +1,7 @@
 // Purpose: Feature #63 WI-1 — the custom in-sheet search bar for the
 // re-skinned search panel. Replaces the system `.searchable` bar.
 // Mirrors the design bundle's search-bar block from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`:
 // a rounded warm-wash field with a leading search glyph, a borderless
 // text field, a trailing clear button (shown only when text is
 // present), and an accent-colored "Cancel" button.
@@ -24,7 +24,7 @@
 //
 // @coordinates-with: SearchView.swift, SearchViewModel.swift,
 //   ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`
 
 import SwiftUI
 

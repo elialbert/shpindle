@@ -7,7 +7,7 @@
 // translation to Readium `EPUBPreferences` (always paged — task 0001).
 //
 // Scope (WI-5): open + render + paginate. Scope (WI-6): reading-position save + restore — the pure Readium
-// `Locator` ↔ `VReaderLocator` envelope mapping pair, a debounced save driven
+// `Locator` ↔ `ShpindleLocator` envelope mapping pair, a debounced save driven
 // by the coordinator's `locationDidChange`, and a restore that loads the saved
 // envelope so the host can pass `initialLocation` into the navigator. Highlights,
 // theme/font, search, and TTS land in later WIs (WI-7…WI-10).
@@ -21,7 +21,7 @@
 // rapid `locationDidChange` calls coalesce to one persist.
 //
 // @coordinates-with ReadiumEPUBHost.swift, EPUBLayoutPreference.swift,
-//   VReaderLocator.swift, PersistenceActor+ReadingPosition.swift
+//   ShpindleLocator.swift, PersistenceActor+ReadingPosition.swift
 
 import Foundation
 import OSLog
@@ -57,7 +57,7 @@ final class ReadiumEPUBReaderViewModel {
     // MARK: - Position persistence (WI-6)
 
     private let fingerprint: DocumentFingerprint
-    private let persistence: (any VReaderLocatorPersisting)?
+    private let persistence: (any ShpindleLocatorPersisting)?
     private let deviceId: String
     private let positionSaveDebounceNs: UInt64
     private let positionSaveSleep: DebounceSleep
@@ -89,7 +89,7 @@ final class ReadiumEPUBReaderViewModel {
     init(
         fileURL: URL,
         fingerprint: DocumentFingerprint,
-        persistence: any VReaderLocatorPersisting,
+        persistence: any ShpindleLocatorPersisting,
         deviceId: String,
         positionSaveDebounceNs: UInt64 = 2_000_000_000,
         positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.uptime
@@ -295,7 +295,7 @@ final class ReadiumEPUBReaderViewModel {
     /// envelope, or a decode failure).
     func restoredReadiumLocator() async -> ReadiumShared.Locator? {
         guard let persistence else { return nil }
-        let envelope = try? await persistence.loadVReaderLocator(
+        let envelope = try? await persistence.loadShpindleLocator(
             bookFingerprintKey: fingerprint.canonicalKey
         )
         guard let envelope else { return nil }
@@ -310,7 +310,7 @@ final class ReadiumEPUBReaderViewModel {
         let trace = ReaderPerformance(.positionSave)
         var saved = false
         defer { trace.finish(completed: saved) }
-        guard let envelope = ReadiumEPUBReaderViewModel.makeVReaderLocator(
+        guard let envelope = ReadiumEPUBReaderViewModel.makeShpindleLocator(
             from: readiumLocator,
             fingerprintKey: fingerprint.canonicalKey,
             fingerprint: fingerprint,
@@ -321,9 +321,9 @@ final class ReadiumEPUBReaderViewModel {
         }
         trace.mark("mapped")
         do {
-            try await persistence.saveVReaderLocator(
+            try await persistence.saveShpindleLocator(
                 bookFingerprintKey: fingerprint.canonicalKey,
-                vreaderLocator: envelope,
+                shpindleLocator: envelope,
                 legacyLocator: legacy,
                 deviceId: deviceId
             )

@@ -2,7 +2,7 @@
 // interaction state machine for `HighlightsSheet`'s delete affordance.
 //
 // Guards the design invariant that AT MOST ONE row is ever non-default
-// (`vreader-notes-delete.jsx` `HighlightsSheetV4` — sheet-owned `rowState`):
+// (`shpindle-notes-delete.jsx` `HighlightsSheetV4` — sheet-owned `rowState`):
 // opening a menu / confirm / swipe on one row collapses any other row; a nil
 // active id always renders `.default`; every transition is pure.
 //

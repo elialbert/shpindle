@@ -7,7 +7,7 @@
 // custom in-sheet `SearchBar`, the plain `List` with a grouped
 // `SearchResultsGroupedList`, and the idle / no-results states with the
 // design bundle's restyled `SearchPromptView` / `SearchNoResultsView`
-// (`dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`).
+// (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`).
 //
 // Why this suite exists — the C2 / C3 / C4 XCUITest gap:
 //   The three migrated search-sheet suites (`ReaderSearchSheetTests`,

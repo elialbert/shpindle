@@ -5,11 +5,11 @@
 // design's count math + filter logic: it folds the two fetched record
 // kinds (`HighlightRecord` + `AnnotationRecord`) into a single
 // chronological card stream and computes the four filter-chip counts.
-// The committed #860 design (`vreader-notes-unified.jsx`) builds that
+// The committed #860 design (`shpindle-notes-unified.jsx`) builds that
 // stream + counts in JS; this type is the Swift home so it is
 // unit-testable without a SwiftUI render path.
 //
-// Count semantics pinned to `vreader-notes-unified.jsx` lines 84-90:
+// Count semantics pinned to `shpindle-notes-unified.jsx` lines 84-90:
 //   all        = highlights.count + annotations.count
 //   highlights = highlights.count
 //   notes      = annotations.count

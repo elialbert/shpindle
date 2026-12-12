@@ -1,6 +1,6 @@
 // Purpose: Feature #63 WI-2 — pure grouping logic behind the re-skinned
 // grouped search results list. The design groups in-book search
-// results "by chapter" (`vreader-search.jsx`); production
+// results "by chapter" (`shpindle-search.jsx`); production
 // `SearchResult` carries a single pre-formatted `sourceContext`
 // location string (chapter-ish for EPUB, "Page N" for PDF, "Section N"
 // for TXT/MD — see `SearchService.formatSourceContext`). Plan §3: the
@@ -21,7 +21,7 @@
 //
 // @coordinates-with: SearchResultsGroupedList.swift,
 //   SearchResult (SearchService.swift),
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`
 
 import Foundation
 

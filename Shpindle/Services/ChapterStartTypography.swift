@@ -5,8 +5,8 @@
 // values are unit-testable in one place.
 //
 // Every numeric value is read directly from the committed design
-// bundle `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-reader.jsx` — the cited line numbers are authoritative.
+// bundle `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-reader.jsx` — the cited line numbers are authoritative.
 //
 // Key decisions:
 // - **No service singleton**. Stateless `enum` namespace (static
@@ -34,7 +34,7 @@ enum ChapterStartTypography {
     // MARK: - Drop-cap
 
     /// Drop-cap size multiplier over body font size. Design:
-    /// `vreader-reader.jsx:386` (`fontSize: fontSize * 2.6`).
+    /// `shpindle-reader.jsx:386` (`fontSize: fontSize * 2.6`).
     static let dropCapScale: CGFloat = 2.6
 
     /// Drop-cap line-height multiplier. Design: `:386` (`lineHeight: 0.85`).

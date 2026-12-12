@@ -96,6 +96,6 @@ struct ReaderSelectionEventTests {
     }
 
     @Test func notificationNameIsCorrect() {
-        #expect(Notification.Name.readerTextSelected.rawValue == "vreader.readerTextSelected")
+        #expect(Notification.Name.readerTextSelected.rawValue == "shpindle.readerTextSelected")
     }
 }

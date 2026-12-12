@@ -22,7 +22,7 @@ import OSLog
 /// Reads the app's own current-process log via `OSLogStore`. The OS boundary —
 /// mocked behind `DiagnosticsLogSource` in tests; not unit-tested here.
 struct OSLogDiagnosticsSource: DiagnosticsLogSource {
-    /// The subsystem every vreader `Logger` uses (rule 50 §7).
+    /// The subsystem every Shpindle `Logger` uses (rule 50 §7).
     static let subsystem = "com.elialbert.shpindle"
 
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {

@@ -3,9 +3,9 @@
 // standard sections, and — post feature #54 WI-4 — that the removed
 // Reading Mode picker and Tap Zones section are absent.
 //
-// @coordinates-with: vreader/Views/Reader/ReaderSettingsPanel.swift,
-//   vreader/Views/Reader/ReaderChromeBar.swift,
-//   vreader/Views/Reader/ReaderContainerView.swift
+// @coordinates-with: Shpindle/Views/Reader/ReaderSettingsPanel.swift,
+//   Shpindle/Views/Reader/ReaderChromeBar.swift,
+//   Shpindle/Views/Reader/ReaderContainerView.swift
 
 import XCTest
 

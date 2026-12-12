@@ -1,12 +1,12 @@
 // Purpose: Tests for SchemaV8 migration — adds an additive optional
 // `vreaderLocatorData: Data?` column to ReadingPosition (Feature #42, WI-2)
-// holding the JSON-encoded VReaderLocator envelope. Stored as raw Data? to
+// holding the JSON-encoded ShpindleLocator envelope. Stored as raw Data? to
 // mirror Highlight.anchorData's SwiftData-safe precedent. Purely-additive
 // optional field; SwiftData's implicit lightweight migration applies and
 // the explicit stages list stays empty.
 //
 // @coordinates-with: SchemaV7.swift, SchemaV8.swift, ReadingPosition.swift,
-//   VReaderLocator.swift
+//   ShpindleLocator.swift
 
 import Testing
 import Foundation
@@ -33,7 +33,7 @@ struct SchemaV8MigrationTests {
     @Test func migrationPlanIncludesV8BeforeV9() {
         // V8 is no longer the tail (SchemaV9 was appended by Feature #88 WI-1);
         // V8's stable invariant is that it is present and ordered before V9.
-        let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let names = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         let v8Index = names.firstIndex(of: String(describing: SchemaV8.self))
         let v9Index = names.firstIndex(of: String(describing: SchemaV9.self))
         let v8 = try! #require(v8Index)
@@ -42,13 +42,13 @@ struct SchemaV8MigrationTests {
     }
 
     @Test func migrationPlanContainsV8() {
-        let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let names = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         #expect(names.contains(String(describing: SchemaV8.self)))
     }
 
     @Test func migrationPlanIncludesFourExplicitStages() {
         // V7→V8 is implicit lightweight; explicit stages start at V10.
-        #expect(VReaderMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 6)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil
@@ -89,7 +89,7 @@ struct SchemaV8MigrationTests {
         // Reopen under the current schema with the migration plan.
         let v8 = try ModelContainer(
             for: Schema(SchemaV16.models),
-            migrationPlan: VReaderMigrationPlan.self,
+            migrationPlan: ShpindleMigrationPlan.self,
             configurations: [ModelConfiguration(url: storeURL)]
         )
         let ctx = ModelContext(v8)
@@ -104,9 +104,9 @@ struct SchemaV8MigrationTests {
         #expect(migrated.vreaderLocatorData == nil)
     }
 
-    // MARK: - V8 row can store + read back a VReaderLocator envelope
+    // MARK: - V8 row can store + read back a ShpindleLocator envelope
 
-    @Test func v8ReadingPositionStoresAndReadsBackVReaderLocator() throws {
+    @Test func v8ReadingPositionStoresAndReadsBackShpindleLocator() throws {
         let schema = Schema(SchemaV16.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
@@ -124,7 +124,7 @@ struct SchemaV8MigrationTests {
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fp.canonicalKey, originalFormat: .epub,
             engine: .readium,
             readiumLocatorJSON: #"{"href":"ch1.xhtml","locations":{"progression":0.1}}"#,
@@ -140,13 +140,13 @@ struct SchemaV8MigrationTests {
             try context.fetch(FetchDescriptor<ReadingPosition>()).first
         )
         let data = try #require(fetched.vreaderLocatorData)
-        let decoded = try JSONDecoder().decode(VReaderLocator.self, from: data)
+        let decoded = try JSONDecoder().decode(ShpindleLocator.self, from: data)
         #expect(decoded == envelope)
         // Legacy locator still independently readable.
         #expect(fetched.locator.href == "ch1.xhtml")
     }
 
-    @Test func v8ReadingPositionDefaultsVReaderLocatorDataToNil() throws {
+    @Test func v8ReadingPositionDefaultsShpindleLocatorDataToNil() throws {
         let schema = Schema(SchemaV16.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])

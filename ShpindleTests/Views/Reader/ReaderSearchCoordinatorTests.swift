@@ -16,7 +16,7 @@ struct ReaderSearchCoordinatorBug264Tests {
     @Test("wipeSearchIndex removes the directory and is idempotent")
     func wipeRemovesDirectoryIdempotently() throws {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vreader-bug264-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("shpindle-bug264-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dbFile = dir.appendingPathComponent("search.sqlite3")
         try Data("stale".utf8).write(to: dbFile)

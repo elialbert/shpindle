@@ -104,7 +104,7 @@ struct ShpindexInkSyncTests {
             try ctx.save()
         }
 
-        // Reopen under SchemaV13 with VReaderMigrationPlan.
+        // Reopen under SchemaV13 with ShpindleMigrationPlan.
         let current = try ModelContainerFactory.makeContainer(schema: Schema(SchemaV16.models), configuration: ModelConfiguration(url: url))
         let persistence = PersistenceActor(modelContainer: current)
         let ink = try sampleInkRecord()

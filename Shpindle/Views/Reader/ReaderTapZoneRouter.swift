@@ -16,8 +16,8 @@
 // `.readerContentTapped` notification — the very notifications the containers
 // already observe.
 //
-// Design source: dev-docs/designs/vreader-fidelity-v1/project/design-notes/reader-navigation.md
-// §1 (30/40/30 zone grammar carried over from `vreader-reader.jsx::handleTap`)
+// Design source: dev-docs/designs/shpindle-fidelity-v1/project/design-notes/reader-navigation.md
+// §1 (30/40/30 zone grammar carried over from `shpindle-reader.jsx::handleTap`)
 // and §2.2 (side-tap in paged mode). The Swift `TapZoneConfig.zone(atX:totalWidth:)`
 // helper that this router delegates to splits the screen into thirds — kept as
 // the canonical zone classifier rather than re-imposing 30/40/30 to avoid

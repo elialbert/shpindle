@@ -2,7 +2,7 @@
 // empty-state SVG illustrations build for every theme.
 //
 // `EmptyTOCArt` / `EmptyBookmarkArt` / `EmptyHighlightsArt` are the
-// design's empty-state illustrations (`vreader-annotations.jsx`)
+// design's empty-state illustrations (`shpindle-annotations.jsx`)
 // reproduced as SwiftUI `Shape`/`Path` views. They are pure geometry —
 // no data, no behavior — but they read `ReaderThemeV2` tokens
 // (`accent` / `sub` / `rule` / `isDark`), so the #60 "a re-skin must

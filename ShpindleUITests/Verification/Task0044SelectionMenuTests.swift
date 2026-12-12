@@ -80,7 +80,7 @@ final class Task0044SelectionMenuTests: XCTestCase {
 
     func test_pdf_menuClearOfSelection_andCopies() throws {
         app = launchApp(seed: .empty, resetPreferences: true)
-        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=multi-page-pdf")))
         openFirstBook()
         let page = app.descendants(matching: .any)["pdfReaderContainer"].firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20))

@@ -3,7 +3,7 @@
 // `SettingsToggleRow`s (design #1068, Variant A).
 //
 // Pinned to the committed design bundle at
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-retranslate.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-retranslate.jsx`
 // (`PillSwitch`).
 //
 // Key decisions:
@@ -22,12 +22,12 @@
 //
 // @coordinates-with: SettingsRowStyle.swift, SettingsToggleRow.swift,
 //   ReaderThemeV2.swift, PillSwitchTests.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-retranslate.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-retranslate.jsx`
 
 import SwiftUI
 
 /// Layout metrics for `PillSwitch`, pinned to the design `PillSwitch`
-/// (`vreader-retranslate.jsx`). Off the view type so the composition
+/// (`shpindle-retranslate.jsx`). Off the view type so the composition
 /// test can assert them directly.
 enum PillSwitchMetrics {
     /// Track width — design `width: 34`.

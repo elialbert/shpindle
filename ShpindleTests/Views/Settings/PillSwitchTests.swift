@@ -1,5 +1,5 @@
 // Purpose: Composition tests for PillSwitch — the design's 34×20 capsule
-// toggle (`vreader-retranslate.jsx` `PillSwitch`, a generic settings toggle).
+// toggle (`shpindle-retranslate.jsx` `PillSwitch`, a generic settings toggle).
 //
 // COMPOSITION assertions, not pixel snapshots: the switch builds on/off for
 // every theme, the resolved track color matches the design (#3a6a5a on; the
@@ -33,7 +33,7 @@ struct PillSwitchTests {
         }
     }
 
-    // MARK: - Track color (design `vreader-retranslate.jsx` PillSwitch)
+    // MARK: - Track color (design `shpindle-retranslate.jsx` PillSwitch)
 
     @Test func onTrackColorIsTheDesignGreen() {
         // Design: on → `#3a6a5a`.

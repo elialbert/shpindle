@@ -301,7 +301,7 @@ extension PersistenceActor {
             return ShpindexPositionLocator.pdfLocator(page: page, totalProgression: legacy.totalProgression)
         }
         guard let data = position.vreaderLocatorData,
-              let envelope = try? JSONDecoder().decode(VReaderLocator.self, from: data),
+              let envelope = try? JSONDecoder().decode(ShpindleLocator.self, from: data),
               envelope.engine == .readium, let json = envelope.readiumLocatorJSON else { return nil }
         return ShpindexPositionLocator.normalize(
             Data(json.utf8), fallbackTotalProgression: position.locator.totalProgression
@@ -342,7 +342,7 @@ extension PersistenceActor {
         var envelopeData: Data?
         if fingerprint.format != .pdf {
             guard let json = String(data: locatorData, encoding: .utf8) else { return false }
-            let envelope = VReaderLocator(
+            let envelope = ShpindleLocator(
                 fingerprintKey: book.fingerprintKey, originalFormat: fingerprint.format,
                 engine: .readium, readiumLocatorJSON: json, legacyLocator: legacy
             )

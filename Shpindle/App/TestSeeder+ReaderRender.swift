@@ -18,8 +18,8 @@
 //   twice, highlighted by you both times and shared by a teammate only the second
 //   time, plus a 3-character overlap between yours and a teammate's.
 //
-// @coordinates-with: VReaderApp.swift, ReaderRenderRecorder.swift,
-//   vreaderUITests/Reader/ReaderRenderTestCase.swift
+// @coordinates-with: ShpindleApp.swift, ReaderRenderRecorder.swift,
+//   ShpindleUITests/Reader/ReaderRenderTestCase.swift
 
 #if DEBUG
 
@@ -201,7 +201,7 @@ extension TestSeeder {
                 // A known starting speed, whatever an earlier run persisted.
                 TTSPreferences().rate = 0.5
             }
-            if ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil {
+            if ProcessInfo.processInfo.environment["SHPINDLE_PERF_LOG"] != nil {
                 try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: renderHref)
             }
         } catch {
@@ -335,15 +335,15 @@ extension TestSeeder {
             mediaType: .xhtml,
             locations: .init(progression: progression)
         )
-        guard let envelope = ReadiumEPUBReaderViewModel.makeVReaderLocator(
+        guard let envelope = ReadiumEPUBReaderViewModel.makeShpindleLocator(
             from: readium,
             fingerprintKey: fingerprint.canonicalKey,
             fingerprint: fingerprint,
             originalFormat: .epub
         ), let legacy = envelope.legacyLocator else { return }
-        try await persistence.saveVReaderLocator(
+        try await persistence.saveShpindleLocator(
             bookFingerprintKey: fingerprint.canonicalKey,
-            vreaderLocator: envelope,
+            shpindleLocator: envelope,
             legacyLocator: legacy,
             deviceId: "reader-render-fixture"
         )

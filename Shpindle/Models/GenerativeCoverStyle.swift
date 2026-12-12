@@ -6,9 +6,9 @@
 //
 // Style families, per-style typography, and the 12 cover palettes are
 // pinned to the committed design bundle:
-//   - `vreader-cover.jsx` (`CoverArt`'s 5 branches — classic / modern /
+//   - `shpindle-cover.jsx` (`CoverArt`'s 5 branches — classic / modern /
 //     animal / editorial / minimal).
-//   - `vreader-data.jsx` (`COVER_PALETTES` — 12 `{bg, ink, accent,
+//   - `shpindle-data.jsx` (`COVER_PALETTES` — 12 `{bg, ink, accent,
 //     style}` quadruples).
 //
 // Key decisions:
@@ -30,8 +30,8 @@
 //
 // @coordinates-with: GenerativeCoverView.swift, BookCoverArtView.swift,
 //   TypographySettings.swift (ReaderFontFamily),
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-cover.jsx`,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-data.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-cover.jsx`,
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-data.jsx`
 
 import Foundation
 
@@ -54,7 +54,7 @@ enum GenerativeCoverStyle: String, CaseIterable, Sendable {
     /// "minimal" branch.
     case minimal
 
-    /// The title typeface for this style, per `vreader-cover.jsx`:
+    /// The title typeface for this style, per `shpindle-cover.jsx`:
     /// the design uses `"Inter"` for `modern`, `"Source Serif 4"` for
     /// the other four families.
     var titleFontFamily: ReaderFontFamily {
@@ -118,7 +118,7 @@ struct GenerativeCoverPalette: Equatable, Sendable {
     let accent: RGBTriple
     let style: GenerativeCoverStyle
 
-    /// The 12 cover palettes from `vreader-data.jsx` `COVER_PALETTES`,
+    /// The 12 cover palettes from `shpindle-data.jsx` `COVER_PALETTES`,
     /// in declaration order. Each pairs a colour triple with its style.
     static let all: [GenerativeCoverPalette] = [
         // prideAndPrejudice

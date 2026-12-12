@@ -167,7 +167,7 @@ struct ReaderBridgeStateTests {
         }
         window.innerWidth = 400;
         window.innerHeight = 600;
-        window.webkit = { messageHandlers: { vreaderBridge: { postMessage: message => messages.push(message) } } };
+        window.webkit = { messageHandlers: { shpindleBridge: { postMessage: message => messages.push(message) } } };
         window.addEventListener = () => {};
         """)
         context.evaluateScript(ReaderBridge.source(generation: seed))

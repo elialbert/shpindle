@@ -8,7 +8,7 @@
 // the core token enum imports only Foundation + UIKit; only this
 // projection needs `ColorScheme`.
 //
-// @coordinates-with: ReaderThemeV2.swift, VReaderApp.swift, ReaderContainerView.swift,
+// @coordinates-with: ReaderThemeV2.swift, ShpindleApp.swift, ReaderContainerView.swift,
 //   StatusBarTintingTests.swift
 
 import SwiftUI

@@ -5,7 +5,7 @@
 // recognise the store and migrate it to SchemaV11, which drops them.
 //
 // Rules: identical stored shape to the pre-0009 live models
-// (`git show 82b507b2:vreader/Models/ChatSession.swift` and
+// (`git show 82b507b2:Shpindle/Models/ChatSession.swift` and
 // `.../ChapterTranslation.swift`). Never edit; never use from app code.
 //
 // @coordinates-with: SchemaV10+Models.swift, SchemaV11.swift

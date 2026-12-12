@@ -14,9 +14,9 @@
 // the same pattern `ReaderSettingsPanel.shouldShowReadingModeSection`
 // uses for the bug #158 gate.
 //
-// @coordinates-with: vreader/Views/Reader/ReaderMoreMenuRow.swift,
-// vreader/Views/Reader/ReaderMorePopover.swift,
-// vreader/Models/FormatCapabilities.swift
+// @coordinates-with: Shpindle/Views/Reader/ReaderMoreMenuRow.swift,
+// Shpindle/Views/Reader/ReaderMorePopover.swift,
+// Shpindle/Models/FormatCapabilities.swift
 
 import Testing
 import Foundation

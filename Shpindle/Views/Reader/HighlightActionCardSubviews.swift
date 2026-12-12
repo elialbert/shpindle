@@ -7,7 +7,7 @@
 // + these subviews together exceed the ~300-line guideline.
 //
 // Layout pinned to the committed design bundle
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-highlight-popover.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-highlight-popover.jsx`
 // (`HPMetaRow` / `HPExcerpt` / `HPNoteRegion` / `HPColorRow` / `HPActionRow` /
 // `HPDeleteConfirm`).
 //

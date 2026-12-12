@@ -5,8 +5,8 @@
 // Migration: V11 → V12 is purely additive (new entities only; no existing
 // model changed), handled by SwiftData's lightweight migration.
 //
-// @coordinates-with: SchemaV11.swift, SchemaV1.swift (VReaderMigrationPlan),
-//   InkAnnotation.swift, VReaderApp.swift
+// @coordinates-with: SchemaV11.swift, SchemaV1.swift (ShpindleMigrationPlan),
+//   InkAnnotation.swift, ShpindleApp.swift
 
 import Foundation
 import SwiftData

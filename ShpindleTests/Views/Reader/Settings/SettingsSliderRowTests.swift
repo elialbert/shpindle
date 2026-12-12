@@ -1,7 +1,7 @@
 // Purpose: Tests for `SettingsSliderRow` — feature #66 WI-1. The custom
 // accent-track slider that replaces the native `Slider` in
 // `ReaderSettingsPanel`'s font-size and line-spacing sections, matching
-// the design bundle's `SliderRow` (`vreader-panels.jsx`).
+// the design bundle's `SliderRow` (`shpindle-panels.jsx`).
 //
 // SwiftUI body rendering is not pixel-tested. The contract under test is
 // the slider's pure value math — `progress(for:)`, `quantize(_:)`, and the
@@ -9,8 +9,8 @@
 // `TypographySettings.fontSizeRange` / `lineSpacingRange`, plus the
 // `Binding<CGFloat>` round-trip and the `Glyph` leading/trailing model.
 //
-// @coordinates-with: vreader/Views/Reader/Settings/SettingsSliderRow.swift,
-//   vreader/Models/TypographySettings.swift
+// @coordinates-with: Shpindle/Views/Reader/Settings/SettingsSliderRow.swift,
+//   Shpindle/Models/TypographySettings.swift
 
 import Testing
 import SwiftUI

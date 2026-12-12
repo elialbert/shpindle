@@ -1,5 +1,5 @@
 // Purpose: DEBUG-only notification names used by the DebugBridge to drive
-// reader navigation from the vreader-debug:// URL scheme (feature #44).
+// reader navigation from the shpindle-debug:// URL scheme (feature #44).
 // Defined here (not in ReaderNotifications.swift) so the symbols are gated
 // by #if DEBUG and never appear in Release builds.
 
@@ -15,14 +15,14 @@ extension Notification.Name {
     /// - `"fingerprintKey"`: String — the book's canonical key
     /// - `"position"`: String? — optional position hint (CFI / page / UTF-16 offset).
     ///   v0 ignores this; v1 will resolve to a Locator before opening.
-    static let debugBridgeOpenBook = Notification.Name("vreader.debugBridge.openBook")
+    static let debugBridgeOpenBook = Notification.Name("shpindle.debugBridge.openBook")
 
     /// Posted by RealDebugBridgeContext after any command that mutates the
     /// SwiftData library (reset, seed). LibraryView observes this and
     /// refreshes its in-memory books array so the new state is reflected
     /// in the UI without requiring an app relaunch.
     /// No userInfo.
-    static let debugBridgeLibraryChanged = Notification.Name("vreader.debugBridge.libraryChanged")
+    static let debugBridgeLibraryChanged = Notification.Name("shpindle.debugBridge.libraryChanged")
 
     /// Posted by RealDebugBridgeContext.theme after writing UserDefaults
     /// so an active reader's `@State`-owned `ReaderSettingsStore` can
@@ -38,12 +38,12 @@ extension Notification.Name {
     ///   `"paper"` (bug #206; Feature #60 WI-11 migrated to `ReaderThemeV2`).
     /// - `"fontSize"`: Int? — optional new font size, present only when
     ///   the bridge command included a fontSize parameter.
-    static let debugBridgeThemeChanged = Notification.Name("vreader.debugBridge.themeChanged")
+    static let debugBridgeThemeChanged = Notification.Name("shpindle.debugBridge.themeChanged")
 
     /// Posted by RealDebugBridgeContext.tts to drive the active reader's
     /// `TTSService` from outside (Feature #45 WI-4c-b). XCUITest's gesture
     /// path cannot reliably activate `AVSpeechSynthesizer`'s audio session,
-    /// so verification tests fire `vreader-debug://tts?action=start` after
+    /// so verification tests fire `shpindle-debug://tts?action=start` after
     /// opening a book to bypass the play-button tap.
     ///
     /// If no reader is loaded, observers don't fire — the URL is a no-op.
@@ -52,7 +52,7 @@ extension Notification.Name {
     ///
     /// userInfo:
     /// - `"action"`: String — "start" or "stop" (validated by parser).
-    static let debugBridgeTTSCommand = Notification.Name("vreader.debugBridge.ttsCommand")
+    static let debugBridgeTTSCommand = Notification.Name("shpindle.debugBridge.ttsCommand")
 
     /// Posted by RealDebugBridgeContext.search to drive the in-reader search
     /// sheet (Bug #238 verification harness). The active reader's observer
@@ -71,7 +71,7 @@ extension Notification.Name {
     /// - `"index"`: Int? — optional tap target (0-indexed, ≥0), present only
     ///   when the bridge command included the `index=` parameter. When
     ///   absent, observers run the query only.
-    static let debugBridgeSearchCommand = Notification.Name("vreader.debugBridge.searchCommand")
+    static let debugBridgeSearchCommand = Notification.Name("shpindle.debugBridge.searchCommand")
 
     // Note: the `provider` command (Bug #243) does NOT have a bridge-specific
     // notification. The handler mutates `ProviderProfileStore` directly and

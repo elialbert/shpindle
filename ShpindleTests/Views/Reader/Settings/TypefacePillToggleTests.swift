@@ -1,7 +1,7 @@
 // Purpose: Tests for `TypefacePillToggle` — feature #66 WI-2. The
 // custom typeface-preview pill toggle that replaces the native
 // segmented `Picker` in `ReaderSettingsPanel`'s font-family section,
-// matching the design bundle's segmented pill (`vreader-panels.jsx`,
+// matching the design bundle's segmented pill (`shpindle-panels.jsx`,
 // "Font" section).
 //
 // SwiftUI body rendering is not pixel-tested. The contract under test
@@ -13,8 +13,8 @@
 // re-skin: it does NOT reduce to the design's 2 options (a font-set
 // reduction is a separate, out-of-scope behavior change).
 //
-// @coordinates-with: vreader/Views/Reader/Settings/TypefacePillToggle.swift,
-//   vreader/Models/TypographySettings.swift
+// @coordinates-with: Shpindle/Views/Reader/Settings/TypefacePillToggle.swift,
+//   Shpindle/Models/TypographySettings.swift
 
 import Testing
 import SwiftUI

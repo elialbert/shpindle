@@ -98,14 +98,14 @@ struct ReaderBridgeState {
 enum ReaderBridge {
     static let enabled: Bool = {
         #if DEBUG
-        ProcessInfo.processInfo.environment["VREADER_BRIDGE"] != "0"
+        ProcessInfo.processInfo.environment["SHPINDLE_BRIDGE"] != "0"
         #else
         false
         #endif
     }()
 
-    static let handlerName = "vreaderBridge"
-    static let worldName = "vreader-bridge"
+    static let handlerName = "shpindleBridge"
+    static let worldName = "shpindle-bridge"
 
     static func source(generation: Int) -> String {
         "window.__vrGenSeed = \(generation);\n" + script
@@ -135,7 +135,7 @@ enum ReaderBridge {
                 const lh = style ? parseFloat(style.lineHeight) : NaN;
                 const fs = style ? parseFloat(style.fontSize) : NaN;
                 if (!(window.innerWidth > 0 && window.innerHeight > 0 && root.scrollWidth > 0)) return;
-                window.webkit.messageHandlers.vreaderBridge.postMessage({
+                window.webkit.messageHandlers.shpindleBridge.postMessage({
                     v: 1, kind: event, href: location.pathname, gen, seq: ++seq, iid, m: mutations,
                     vw: window.innerWidth, vh: window.innerHeight, sw: root.scrollWidth,
                     scrollX: Math.abs(window.scrollX || 0),

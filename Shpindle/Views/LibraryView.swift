@@ -2,7 +2,7 @@
 // re-skinned for feature #60 visual identity v2 (WI-9 — container pass).
 //
 // The container shell follows the design `LibraryScreen` in
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
 // a warm-paper backdrop, a row of circular pill buttons in place of
 // the system toolbar, a 36pt Source Serif 4 title with a `{N} books ·
 // {M} reading` subtitle, a toggleable search bar, a horizontal

@@ -4,7 +4,7 @@
 // `HighlightPopoverMode`    — the card's interaction sub-state.
 // `HighlightPopoverForm`    — anchored card vs bottom sheet (the two
 //                             presentation realizations in the committed
-//                             design `vreader-highlight-popover.jsx`).
+//                             design `shpindle-highlight-popover.jsx`).
 // `HighlightMutationOutcome` — the typed result of a popover-initiated
 //                             persistence mutation, so the presenter can
 //                             distinguish "record deleted between tap and

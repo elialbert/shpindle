@@ -25,9 +25,9 @@ import ReadiumNavigator
 extension ReadiumReaderCoordinator {
 
     /// Element id for the injected selection `<style>`. Fixed.
-    static var selectionStyleID: String { "vreader-selection-style" }
+    static var selectionStyleID: String { "shpindle-selection-style" }
     /// localStorage key the applier reads + Swift writes authoritatively.
-    static var selectionStateKey: String { "vreaderSelectionStyle" }
+    static var selectionStateKey: String { "shpindleSelectionStyle" }
 
     /// Keeps only characters that can appear in a CSS color literal
     /// (`#RRGGBB`, `rgba(…)`) — anything else (quotes, backslashes, braces)

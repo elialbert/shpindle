@@ -1,4 +1,4 @@
-// Purpose: Parses VReader JSON export data into AnnotationExportPayload.
+// Purpose: Parses Shpindle JSON export data into AnnotationExportPayload.
 // Handles forward compatibility by ignoring unknown fields.
 //
 // @coordinates-with: ExportedAnnotation.swift, AnnotationImporter.swift,
@@ -6,11 +6,11 @@
 
 import Foundation
 
-/// Parses VReader JSON annotation export format.
-enum VReaderAnnotationParser {
+/// Parses Shpindle JSON annotation export format.
+enum ShpindleAnnotationParser {
 
     /// Parses JSON data into an AnnotationExportPayload.
-    /// - Parameter data: JSON data in VReader export format.
+    /// - Parameter data: JSON data in Shpindle export format.
     /// - Returns: The parsed payload.
     /// - Throws: `AnnotationImportError` if the data is invalid.
     static func parse(data: Data) throws -> AnnotationExportPayload {

@@ -7,7 +7,7 @@
 // read as near-invisible in Sepia.
 //
 // The fix routes the native chrome through the panel's `ReaderThemeV2`
-// tokens, exactly as the committed design `vreader-panels.jsx` colours
+// tokens, exactly as the committed design `shpindle-panels.jsx` colours
 // every label (`SectionLabel` → `t.sub`; primary control labels →
 // `t.ink`). These tests pin the resolved chrome colours via the testable
 // `ReaderSettingsPanel.ChromeLabelPalette` seam (the same composition-test
@@ -16,9 +16,9 @@
 // (`WCAGContrastTests`): primary text >= 4.5:1, secondary text >= 3.0:1,
 // computed over the actual panel surface.
 //
-// @coordinates-with: vreader/Views/Reader/ReaderSettingsPanel.swift,
-//   vreader/Views/Reader/ReaderSheetChrome.swift,
-//   vreader/Models/ReaderThemeV2.swift
+// @coordinates-with: Shpindle/Views/Reader/ReaderSettingsPanel.swift,
+//   Shpindle/Views/Reader/ReaderSheetChrome.swift,
+//   Shpindle/Models/ReaderThemeV2.swift
 
 import Testing
 import Foundation

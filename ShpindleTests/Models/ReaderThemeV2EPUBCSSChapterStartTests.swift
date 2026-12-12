@@ -34,7 +34,7 @@ struct ReaderThemeV2EPUBCSSChapterStartTests {
     /// the rule is absent.
     private func dropCapBlock(_ theme: ReaderThemeV2) -> String? {
         let css = normalize(theme.epubOverrideCSS(fontSize: 18))
-        let selector = ":is(body, .vreader-chapter-content) > p:first-of-type::first-letter {"
+        let selector = ":is(body, .shpindle-chapter-content) > p:first-of-type::first-letter {"
         guard let selRange = css.range(of: selector) else { return nil }
         guard let closeBrace = css[selRange.upperBound...].firstIndex(of: "}")
         else { return nil }
@@ -45,10 +45,10 @@ struct ReaderThemeV2EPUBCSSChapterStartTests {
     func emitsPinnedSelector() {
         let css = normalize(ReaderThemeV2.paper.epubOverrideCSS(fontSize: 18))
         // Bug #331: the selector must match BOTH paged (body > p) and the
-        // #71 continuous stitch (.vreader-chapter-content > p) shapes,
-        // via :is(body, .vreader-chapter-content) > p.
-        #expect(css.contains(":is(body, .vreader-chapter-content) > p:first-of-type::first-letter"),
-                "Drop-cap selector must use the :is(body, .vreader-chapter-content) child combinator")
+        // #71 continuous stitch (.shpindle-chapter-content > p) shapes,
+        // via :is(body, .shpindle-chapter-content) > p.
+        #expect(css.contains(":is(body, .shpindle-chapter-content) > p:first-of-type::first-letter"),
+                "Drop-cap selector must use the :is(body, .shpindle-chapter-content) child combinator")
         // There must be NO loose `p:first-of-type::first-letter` rule —
         // i.e. every occurrence of `p:first-of-type::first-letter` must be
         // preceded by the `> ` child combinator (R6 guard — no over-match
@@ -68,11 +68,11 @@ struct ReaderThemeV2EPUBCSSChapterStartTests {
     @Test("drop-cap selector also matches the continuous-scroll chapter-content first <p> (bug #331)")
     func dropCapMatchesContinuousStitchSection() {
         // Bug #331: in #71 continuous-scroll mode each chapter's <body>
-        // becomes <section data-vreader-spine-index="N">, so `body > p`
+        // becomes <section data-shpindle-spine-index="N">, so `body > p`
         // never matches and the drop-cap silently fails. The rule must also
         // target the first <p> directly under the spine section.
         let css = normalize(ReaderThemeV2.paper.epubOverrideCSS(fontSize: 18))
-        #expect(css.contains(".vreader-chapter-content"),
+        #expect(css.contains(".shpindle-chapter-content"),
                 "Drop-cap selector must also match the chapter-content first <p> for continuous-scroll mode")
     }
 
@@ -155,7 +155,7 @@ struct ReaderThemeV2EPUBCSSChapterStartTests {
         let css = normalize(ReaderThemeV2.paper.epubOverrideCSS(fontSize: 18))
         // The existing `h1,h2,h3,h4,h5,h6 { font-size: revert ... }` rule
         // must remain — feature #68 does NOT restyle EPUB headings, and
-        // a VReader heading is never injected (no duplicate heading).
+        // a Shpindle heading is never injected (no duplicate heading).
         #expect(css.contains("h1,h2,h3,h4,h5,h6"),
                 "The book's own heading rule must be preserved (no EPUB heading restyle in v1)")
         #expect(css.contains("font-size: revert"),
@@ -166,7 +166,7 @@ struct ReaderThemeV2EPUBCSSChapterStartTests {
     func allThemesEmitDropCap() {
         for theme in ReaderThemeV2.allCases {
             let css = normalize(theme.epubOverrideCSS(fontSize: 18))
-            #expect(css.contains(":is(body, .vreader-chapter-content) > p:first-of-type::first-letter"),
+            #expect(css.contains(":is(body, .shpindle-chapter-content) > p:first-of-type::first-letter"),
                     "Theme \(theme) must emit the drop-cap rule")
         }
     }

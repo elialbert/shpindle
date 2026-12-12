@@ -4,7 +4,7 @@
 //
 // WI-1a added the registry + `ReaderFontFamily` cases (the API
 // surface). **WI-1b (this branch) bundles the actual font binaries**:
-// Source Serif 4 + Inter `.otf` faces ship in `vreader/Resources/Fonts/`
+// Source Serif 4 + Inter `.otf` faces ship in `Shpindle/Resources/Fonts/`
 // and are registered with iOS via the `UIAppFonts` key in the
 // Info.plist. So `.sourceSerif4` / `.inter` now resolve to the REAL
 // faces, not the Georgia / system fallback.
@@ -115,7 +115,7 @@ struct ReaderTypographyTests {
     func bundledLiterataLicenseFile_existsInMainBundle() throws {
         let url = try #require(
             Bundle.main.url(forResource: "Literata-LICENSE", withExtension: "txt"),
-            "Literata-LICENSE.txt must be bundled in vreader.app"
+            "Literata-LICENSE.txt must be bundled in Shpindle.app"
         )
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.contains("SIL OPEN FONT LICENSE"))

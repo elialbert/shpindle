@@ -6,10 +6,10 @@
 // (`EPUBReaderContainerView`) and the WI-6+ chrome re-skin.
 //
 // Token values are pinned to the committed design bundle at
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-themes.jsx`, EXCEPT
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-themes.jsx`, EXCEPT
 // the light-family `sub` token (Paper/Sepia), whose WCAG-AA value ink@68% is
 // governed by the later design note
-// `dev-docs/designs/vreader-fidelity-v1/project/design-notes/secondary-text-sub-token.md`
+// `dev-docs/designs/shpindle-fidelity-v1/project/design-notes/secondary-text-sub-token.md`
 // (Feature #84 / #1292) — it supersedes the older bundle's ink@55% for `sub`.
 //
 // Key decisions:
@@ -33,7 +33,7 @@
 // @coordinates-with: ReaderTheme.swift (3-token predecessor),
 //   ReaderSettingsStore.swift (future WI-4+ plumbing),
 //   AccentColor.swift (oxblood family, three-stop),
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-themes.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-themes.jsx`
 
 import Foundation
 #if canImport(UIKit)

@@ -70,7 +70,7 @@ struct DiagnosticsRedactorTests {
 
     // A keychain ACCOUNT LABEL is an identifier, not the secret — left intact.
     @Test func keepsKeychainAccountLabel() {
-        let label = "com.vreader.ai.apiKey.ABCD-1234-EF"
+        let label = "com.shpindle.ai.apiKey.ABCD-1234-EF"
         let out = DiagnosticsRedactor.redact("saved key to \(label)")
         #expect(out.contains(label))
     }

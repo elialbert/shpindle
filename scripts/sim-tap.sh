@@ -10,7 +10,7 @@
 # (Simulator.app is nested inside Xcode.app), so MCP-CU cannot target the
 # simulator. idb talks to the simulator directly over its own companion
 # socket and synthesizes real gestures, sidestepping that entirely. Pairs
-# with the vreader-debug:// DebugBridge harness and XCUITest.
+# with the shpindle-debug:// DebugBridge harness and XCUITest.
 #
 # Requirements (one-time):
 #   brew install facebook/fb/idb-companion

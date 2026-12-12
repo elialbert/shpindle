@@ -14,7 +14,7 @@
 // @coordinates-with: HighlightAnnotationCard.swift, HighlightsSheet.swift,
 //   HighlightsSheet+Delete.swift, AnnotationStreamItem.swift,
 //   ReaderThemeV2.swift, AnnotationRecord.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-unified.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-unified.jsx`
 
 import SwiftUI
 

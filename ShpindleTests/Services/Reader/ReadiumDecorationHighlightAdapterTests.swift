@@ -8,7 +8,7 @@
 // The render itself (a live EPUBNavigatorViewController + WKWebView) is exercised
 // by device verification, not here — these tests pin the testable seams.
 //
-// @coordinates-with vreader/Services/Reader/ReadiumDecorationHighlightAdapter.swift
+// @coordinates-with Shpindle/Services/Reader/ReadiumDecorationHighlightAdapter.swift
 
 import Testing
 import Foundation

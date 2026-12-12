@@ -13,7 +13,7 @@
 //   (monotonic `ttsOffsetUTF16`) + stop teardown across TXT / EPUB / MD,
 //   but the `TTSControlBar` *pause/resume* button itself was never
 //   exercised by automation: round-4/round-5 ran CU-free via the
-//   `vreader-debug://tts` DebugBridge command, which only exposes
+//   `shpindle-debug://tts` DebugBridge command, which only exposes
 //   start / stop — there is no `tts?action=pause` URL, so the
 //   pause/resume control was physically unreachable. An XCUITest suite
 //   drives the app through the accessibility API and CAN synthesize a
@@ -47,7 +47,7 @@
 //     stable for the test's full assertion window rather than racing to
 //     `didFinish`.
 //   - **Pure XCUITest — no DebugBridge snapshot.** Unlike the F40/F41
-//     suites, this suite does NOT read the `vreader-debug://snapshot`
+//     suites, this suite does NOT read the `shpindle-debug://snapshot`
 //     `ttsState` JSON. The `TTSService.State` is fully observable from
 //     the XCUITest accessibility tree itself: `TTSControlBar`'s
 //     play/pause `Button` carries `.accessibilityLabel("Pause")` while

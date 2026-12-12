@@ -14,7 +14,7 @@ final class Task0165PDFBoundaryTurnTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp(
             seed: .empty, resetPreferences: true, extraLaunchArguments: ["--reader-default-layout=paged"])
-        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=pdf-links")))
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=pdf-links")))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")).firstMatch
         let content = app.descendants(matching: .any)["pdfReaderContainer"].firstMatch
         let label = app.buttons["readerProgressLabel"]

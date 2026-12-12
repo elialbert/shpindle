@@ -54,10 +54,10 @@ extension PersistenceActor: ReadingPositionPersisting {
         if let existing = book.readingPosition {
             existing.updateLocator(locator)
             // Gate-4 round-1 High (#42 WI-6): the legacy engine just wrote a
-            // fresh position, so any previously-saved Readium `VReaderLocator`
+            // fresh position, so any previously-saved Readium `ShpindleLocator`
             // envelope is now stale. Clear it so a later flag-ON reopen does NOT
             // restore a stale Readium position that predates this legacy write
-            // (`loadVReaderLocator` then returns nil → Readium opens at start).
+            // (`loadShpindleLocator` then returns nil → Readium opens at start).
             // The authoritative position for the legacy engine lives in `locator`.
             existing.vreaderLocatorData = nil
             existing.updatedAt = Date()
@@ -91,7 +91,7 @@ extension PersistenceActor: ReadingPositionPersisting {
 
     // MARK: - Engine-agnostic envelope (Feature #42 WI-6)
 
-    /// Saves the engine-agnostic `VReaderLocator` envelope AND the back-compat
+    /// Saves the engine-agnostic `ShpindleLocator` envelope AND the back-compat
     /// legacy `Locator` in one `context.save()` (dual-write). The Readium engine
     /// persists its position through this path so a reader of `loadPosition`
     /// (backup, sync, mode handoff) still finds an approximate position from
@@ -99,16 +99,16 @@ extension PersistenceActor: ReadingPositionPersisting {
     /// shape; the envelope is JSON-encoded into `ReadingPosition.vreaderLocatorData`
     /// (the SchemaV8 additive column).
     /// - Throws: `ImportError.bookNotFound` if the book doesn't exist.
-    func saveVReaderLocator(
+    func saveShpindleLocator(
         bookFingerprintKey: String,
-        vreaderLocator: VReaderLocator,
+        shpindleLocator: ShpindleLocator,
         legacyLocator: Locator,
         deviceId: String
     ) async throws {
         // Gate-4 round-1 Medium: mirror savePosition's fingerprint guard so a
         // caller cannot write book X's envelope/legacy locator into book Y's
         // ReadingPosition (which would corrupt both restore paths).
-        guard vreaderLocator.fingerprintKey == bookFingerprintKey,
+        guard shpindleLocator.fingerprintKey == bookFingerprintKey,
               legacyLocator.bookFingerprint.canonicalKey == bookFingerprintKey else {
             throw PersistenceError.recordNotFound(
                 "Locator envelope/legacy fingerprint does not match book key"
@@ -118,7 +118,7 @@ extension PersistenceActor: ReadingPositionPersisting {
         // stored fallback locator is always valid.
         let legacyLocator = legacyLocator.repairedForCanonicalization()
 
-        let envelopeData = try JSONEncoder().encode(vreaderLocator)
+        let envelopeData = try JSONEncoder().encode(shpindleLocator)
 
         let context = ModelContext(modelContainer)
         let key = bookFingerprintKey
@@ -152,7 +152,7 @@ extension PersistenceActor: ReadingPositionPersisting {
         let queued: Bool
         do {
             queued = try enqueueShpindexPosition(
-                book: book, envelope: vreaderLocator, legacy: legacyLocator, in: context
+                book: book, envelope: shpindleLocator, legacy: legacyLocator, in: context
             )
         } catch {
             queued = false
@@ -166,13 +166,13 @@ extension PersistenceActor: ReadingPositionPersisting {
         }
     }
 
-    /// Loads the engine-agnostic `VReaderLocator` envelope for a book. Returns
+    /// Loads the engine-agnostic `ShpindleLocator` envelope for a book. Returns
     /// nil when no position exists, the row predates the SchemaV8 column
     /// (`vreaderLocatorData == nil`), or the stored bytes fail to decode. The
     /// decode uses `try?` (never throws) — the SwiftData-safe posture documented
-    /// on `VReaderLocator`: a legacy / corrupt blob degrades to nil rather than
+    /// on `ShpindleLocator`: a legacy / corrupt blob degrades to nil rather than
     /// crashing the reader open.
-    func loadVReaderLocator(bookFingerprintKey: String) async throws -> VReaderLocator? {
+    func loadShpindleLocator(bookFingerprintKey: String) async throws -> ShpindleLocator? {
         let context = ModelContext(modelContainer)
         let key = bookFingerprintKey
 
@@ -184,7 +184,7 @@ extension PersistenceActor: ReadingPositionPersisting {
               let data = book.readingPosition?.vreaderLocatorData else {
             return nil
         }
-        return try? JSONDecoder().decode(VReaderLocator.self, from: data)
+        return try? JSONDecoder().decode(ShpindleLocator.self, from: data)
     }
 
     /// Task 0159: the saved position and who wrote it, read together from one
@@ -192,7 +192,7 @@ extension PersistenceActor: ReadingPositionPersisting {
     /// another's provenance.
     struct SavedPositionSnapshot: Sendable, Equatable {
         var locator: Locator?
-        var envelope: VReaderLocator?
+        var envelope: ShpindleLocator?
         /// Written by Shpindex sync (an adopted server position or an answered
         /// offer), not by this device's reader.
         var cameFromSync = false
@@ -208,7 +208,7 @@ extension PersistenceActor: ReadingPositionPersisting {
         }
         return SavedPositionSnapshot(
             locator: position.locator,
-            envelope: position.vreaderLocatorData.flatMap { try? JSONDecoder().decode(VReaderLocator.self, from: $0) },
+            envelope: position.vreaderLocatorData.flatMap { try? JSONDecoder().decode(ShpindleLocator.self, from: $0) },
             cameFromSync: Self.isSyncDeviceId(position.deviceId))
     }
 
@@ -235,10 +235,10 @@ extension PersistenceActor: ReadingPositionPersisting {
     }
 }
 
-// MARK: - VReaderLocatorPersisting (Feature #42 WI-6)
+// MARK: - ShpindleLocatorPersisting (Feature #42 WI-6)
 
-/// `PersistenceActor` is the sole real envelope store. The `saveVReaderLocator`
-/// / `loadVReaderLocator` witnesses are defined in the extension above; this
+/// `PersistenceActor` is the sole real envelope store. The `saveShpindleLocator`
+/// / `loadShpindleLocator` witnesses are defined in the extension above; this
 /// declares the conformance so `ReadiumEPUBReaderViewModel` can take a narrow
-/// `any VReaderLocatorPersisting` (no silent-drop default — Gate-4 round-1 Med).
-extension PersistenceActor: VReaderLocatorPersisting {}
+/// `any ShpindleLocatorPersisting` (no silent-drop default — Gate-4 round-1 Med).
+extension PersistenceActor: ShpindleLocatorPersisting {}

@@ -119,7 +119,7 @@ struct AppConfigurationTests {
     // MARK: - Default Initializer
 
     @Test func defaultInitializerDefaultsToProdInTestHost() {
-        // Test host bundle does not have VReaderEnvironment key, so should default to prod
+        // Test host bundle does not have ShpindleEnvironment key, so should default to prod
         let config = AppConfiguration()
         #expect(config.environment == .prod)
     }

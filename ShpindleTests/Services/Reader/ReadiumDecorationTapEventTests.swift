@@ -7,7 +7,7 @@
 // `HighlightRecord` UUID id round-trips, a missing rect degrades to `.zero`, and
 // a foreign/malformed id is ignored (no bogus tap).
 //
-// @coordinates-with vreader/Services/Reader/ReadiumDecorationHighlightAdapter.swift
+// @coordinates-with Shpindle/Services/Reader/ReadiumDecorationHighlightAdapter.swift
 
 #if canImport(UIKit)
 import Testing

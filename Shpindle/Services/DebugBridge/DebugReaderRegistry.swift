@@ -6,7 +6,7 @@
 // Lifecycle: ReaderContainerView creates a probe in @State, registers it on
 // `.onAppear`, and unregisters on `.onDisappear`. The registry holds a weak
 // reference so a forgotten unregister doesn't keep the view alive. Only one
-// reader is active at a time (vreader pushes a single reader onto the
+// reader is active at a time (Shpindle pushes a single reader onto the
 // NavigationStack); concurrent registration replaces the previous probe.
 
 #if DEBUG

@@ -83,7 +83,7 @@ struct ReadiumOpenSmokeTests {
         let title = publication.metadata.title
         #expect(title?.isEmpty == false,
                 "Readium must surface a non-empty metadata title (mini-epub3 has dc:title)")
-        #expect(title == "VReader Mini EPUB Fixture",
+        #expect(title == "Shpindle Mini EPUB Fixture",
                 "mini-epub3's dc:title must round-trip through Readium's metadata")
     }
 

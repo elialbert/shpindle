@@ -3,7 +3,7 @@
 // fake Shpindex book and records an open offer from "iPad" at chapter 3, so the
 // reader shows "Go there?" on open without a server.
 //
-// @coordinates-with: VReaderApp.swift, TestSeeder.swift, ShpindexPositionOffer.swift
+// @coordinates-with: ShpindleApp.swift, TestSeeder.swift, ShpindexPositionOffer.swift
 
 #if DEBUG
 

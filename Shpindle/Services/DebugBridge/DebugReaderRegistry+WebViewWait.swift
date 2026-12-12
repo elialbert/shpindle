@@ -6,7 +6,7 @@
 // success on a probe whose `markReaderSettled` fired in lockstep with
 // `setActiveEPUBWebView` being silently dropped by the stale-write guard
 // (`expectedReaderToken != token`), and a downstream
-// `vreader-debug://highlight-create` URL then races into a registry with an
+// `shpindle-debug://highlight-create` URL then races into a registry with an
 // empty WebView slot — the highlight observer logs
 // `no active EPUB WebView registered for <key>` and the highlight is never
 // created.

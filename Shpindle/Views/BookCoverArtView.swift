@@ -20,12 +20,12 @@
 //   page highlight. They sit inside the clip so they curve with the
 //   corner radius.
 // - **Corner radius is a parameter** — the grid card uses 4pt, the
-//   list-row thumbnail uses 3pt (per design `vreader-library.jsx`).
+//   list-row thumbnail uses 3pt (per design `shpindle-library.jsx`).
 //
 // @coordinates-with: BookCardView.swift, BookRowView.swift,
 //   LibraryContinueCard.swift, LibraryCardTokens.swift,
 //   GenerativeCoverView.swift, GenerativeCoverStyle.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-cover.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-cover.jsx`
 
 import SwiftUI
 

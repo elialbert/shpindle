@@ -183,7 +183,7 @@ final class ReaderSearchCoordinator {
     }
 
     /// Removes the persistent FTS store directory. Idempotent — succeeds when
-    /// the directory is absent. Bug #264: the DEBUG `vreader-debug://reset`
+    /// the directory is absent. Bug #264: the DEBUG `shpindle-debug://reset`
     /// calls this so a reset is a true clean slate; without it a stale
     /// `search_metadata` row (esp. one with empty `segment_base_offsets`)
     /// survives reset+seed and the indexed-search wait never completes.

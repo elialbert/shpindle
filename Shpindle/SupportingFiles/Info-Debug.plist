@@ -58,10 +58,10 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>vreader.debug-bridge</string>
+			<string>shpindle.debug-bridge</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>vreader-debug</string>
+				<string>shpindle-debug</string>
 			</array>
 		</dict>
 	</array>

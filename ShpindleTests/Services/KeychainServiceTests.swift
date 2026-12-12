@@ -11,7 +11,7 @@ struct KeychainServiceTests {
 
     /// Creates a KeychainService with a unique test-scoped service identifier.
     private func makeService() -> KeychainService {
-        let serviceId = "com.vreader.test.\(UUID().uuidString)"
+        let serviceId = "com.shpindle.test.\(UUID().uuidString)"
         return KeychainService(serviceIdentifier: serviceId)
     }
 
@@ -171,7 +171,7 @@ struct KeychainServiceTests {
     }
 
     @Test func deviceIdPersistsAcrossInstances() throws {
-        let serviceId = "com.vreader.test.\(UUID().uuidString)"
+        let serviceId = "com.shpindle.test.\(UUID().uuidString)"
         let service1 = KeychainService(serviceIdentifier: serviceId)
         let id1 = try service1.deviceId()
 

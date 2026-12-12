@@ -126,7 +126,7 @@ struct ReaderThemeTests {
 
     @Test func epubCSSIsValidStyleTag() {
         let css = ReaderTheme.light.epubOverrideCSS(fontSize: 18)
-        #expect(css.contains("<style id=\"vreader-theme\">"), "CSS should have an id'd style tag")
+        #expect(css.contains("<style id=\"shpindle-theme\">"), "CSS should have an id'd style tag")
         #expect(css.hasSuffix("</style>"), "CSS should end with </style>")
     }
 

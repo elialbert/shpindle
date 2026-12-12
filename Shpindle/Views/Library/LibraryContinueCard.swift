@@ -1,6 +1,6 @@
 // Purpose: Feature #60 WI-9 — a single card in the "Continue reading"
 // rail. Mirrors the design `ContinueCard` from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
 // a 124×186 cover with an in-cover white progress strip, then a
 // 2-line Source Serif 4 title and a `{percent}% · {lastRead}` meta
 // line.
@@ -18,7 +18,7 @@
 //
 // @coordinates-with: ContinueReadingRail.swift, BookCoverArtView.swift,
 //   LibraryCardTokens.swift, LibraryBookItem.swift, CustomCoverStore.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
 
 import SwiftUI
 

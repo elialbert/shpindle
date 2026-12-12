@@ -13,14 +13,14 @@ final class ReadingPerformanceTests: XCTestCase {
     private let environment = ProcessInfo.processInfo.environment
     private let app = XCUIApplication()
     private var output: URL!
-    private var repetitions: Int { max(2, Int(environment["VREADER_PERF_RUNS"] ?? "") ?? 5) }
-    private var useLargeFixture: Bool { environment["VREADER_PERF_FIXTURE_KIND"] == "large" }
+    private var repetitions: Int { max(2, Int(environment["SHPINDLE_PERF_RUNS"] ?? "") ?? 5) }
+    private var useLargeFixture: Bool { environment["SHPINDLE_PERF_FIXTURE_KIND"] == "large" }
     private var fixtureTitle: String { useLargeFixture ? "Large Performance Fixture" : "Reader Render Fixture" }
     private var destination: String { useLargeFixture ? "Chapter 2" : "Appendix" }
     private var back: XCUIElement { app.buttons[AccessibilityID.readerBackButton] }
 
     override func setUpWithError() throws {
-        try XCTSkipUnless(environment["VREADER_PERF_DIR"] != nil, "use scripts/perf-run.sh")
+        try XCTSkipUnless(environment["SHPINDLE_PERF_DIR"] != nil, "use scripts/perf-run.sh")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
     }
@@ -50,7 +50,7 @@ final class ReadingPerformanceTests: XCTestCase {
     /// Every four launches cover both fixtures in both arms. Alternating the
     /// flag on each launch keeps neighbouring samples close in host load.
     func testOpenDifferentInterleaved() throws {
-        try XCTSkipUnless(environment["VREADER_PERF_INTERLEAVED"] == "1", "interleaved benchmark not requested")
+        try XCTSkipUnless(environment["SHPINDLE_PERF_INTERLEAVED"] == "1", "interleaved benchmark not requested")
         try start("interleaved-seed", position: "ink", large: true, seedSavedPosition: true)
         let directory = output.deletingLastPathComponent()
         let off = directory.appendingPathComponent("open-different-off.jsonl")
@@ -58,14 +58,14 @@ final class ReadingPerformanceTests: XCTestCase {
         for path in [off, on] where FileManager.default.fileExists(atPath: path.path) {
             try FileManager.default.removeItem(at: path)
         }
-        let runsPerArmAndFixture = max(10, Int(environment["VREADER_PERF_INTERLEAVED_RUNS"] ?? "") ?? 10)
+        let runsPerArmAndFixture = max(10, Int(environment["SHPINDLE_PERF_INTERLEAVED_RUNS"] ?? "") ?? 10)
         for run in 0..<(runsPerArmAndFixture * 4) {
             app.terminate()
             let enabled = run.isMultiple(of: 2)
             output = enabled ? on : off
             app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
-            app.launchEnvironment["VREADER_BRIDGE"] = enabled ? "1" : "0"
-            app.launchEnvironment["VREADER_PERF_LOG"] = output.path
+            app.launchEnvironment["SHPINDLE_BRIDGE"] = enabled ? "1" : "0"
+            app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
             app.launch()
             let largeSecond = run % 4 == 0 || run % 4 == 3
             let small = "Reader Render Fixture"
@@ -287,7 +287,7 @@ final class ReadingPerformanceTests: XCTestCase {
 
     func testSelectionMenuPDF() throws {
         try start("selection-menu-pdf", position: "plain", seed: "--seed-empty")
-        app.open(try XCTUnwrap(URL(string: "vreader-debug://seed?fixture=multi-page-pdf")))
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=multi-page-pdf")))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")).firstMatch
         XCTAssertTrue(card.waitForHittable(timeout: 30))
         card.tap()
@@ -400,7 +400,7 @@ final class ReadingPerformanceTests: XCTestCase {
         _ group: String, position: String, large: Bool = false, seed: String = "--seed-reader-render",
         seedSavedPosition: Bool = false, extraArguments: [String] = []
     ) throws {
-        let directory = try XCTUnwrap(environment["VREADER_PERF_DIR"])
+        let directory = try XCTUnwrap(environment["SHPINDLE_PERF_DIR"])
         let name = useLargeFixture ? "large-" + group : group
         output = URL(fileURLWithPath: directory).appendingPathComponent(name + ".jsonl")
         if FileManager.default.fileExists(atPath: output.path) { try FileManager.default.removeItem(at: output) }
@@ -409,10 +409,10 @@ final class ReadingPerformanceTests: XCTestCase {
         ]
         if seedSavedPosition { app.launchArguments += ["--perf-seed-saved-position"] }
         app.launchArguments += extraArguments
-        app.launchEnvironment["VREADER_BRIDGE"] = environment["VREADER_BRIDGE"]
-        app.launchEnvironment["VREADER_PERF_LOG"] = output.path
+        app.launchEnvironment["SHPINDLE_BRIDGE"] = environment["SHPINDLE_BRIDGE"]
+        app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
         if large {
-            app.launchEnvironment["VREADER_PERF_FIXTURE"] = URL(fileURLWithPath: directory)
+            app.launchEnvironment["SHPINDLE_PERF_FIXTURE"] = URL(fileURLWithPath: directory)
                 .appendingPathComponent("large.epub").path
         }
         app.launch()

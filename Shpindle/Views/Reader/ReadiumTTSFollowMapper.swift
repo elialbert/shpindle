@@ -21,9 +21,9 @@
 // - When to move the page is decided against the rendered page, not here
 //   (task 0133, `ReadAloudFollowStep`); this only says which chapter is spoken.
 //
-// @coordinates-with vreader/Views/Reader/ReadiumEPUBHost+TTSFollow.swift,
-//   vreader/Views/Reader/ReaderAICoordinator.swift (loadBookTextContent),
-//   vreader/Services/Search/EPUBTextExtractor.swift (stripHTML)
+// @coordinates-with Shpindle/Views/Reader/ReadiumEPUBHost+TTSFollow.swift,
+//   Shpindle/Views/Reader/ReaderAICoordinator.swift (loadBookTextContent),
+//   Shpindle/Services/Search/EPUBTextExtractor.swift (stripHTML)
 
 import Foundation
 

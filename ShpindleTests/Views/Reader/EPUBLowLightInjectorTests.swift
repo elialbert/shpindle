@@ -44,7 +44,7 @@ struct EPUBLowLightInjectorTests {
         webView.navigationDelegate = waiter
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             waiter.onFinish = { done.resume() }
-            webView.loadHTMLString(html, baseURL: URL(string: "https://book.vreader.test/"))
+            webView.loadHTMLString(html, baseURL: URL(string: "https://book.shpindle.test/"))
         }
     }
 

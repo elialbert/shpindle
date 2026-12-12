@@ -11,11 +11,11 @@
   "defaultOptions" : {
     "environmentVariableEntries" : [
       {
-        "key" : "VREADER_FAST_PLAN",
+        "key" : "SHPINDLE_FAST_PLAN",
         "value" : "1"
       },
       {
-        "key" : "VREADER_FORCE_PALETTE",
+        "key" : "SHPINDLE_FORCE_PALETTE",
         "value" : "lcd"
       },
       {

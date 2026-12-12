@@ -1,6 +1,6 @@
 // Purpose: Feature #60 WI-9 — the circular pill button used across the
 // Library nav bar. Mirrors the design `pillBtn` style from
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`:
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
 // a 36pt circle filled with the warm wash, holding a 19pt SF Symbol
 // glyph tinted the design dark brown.
 //

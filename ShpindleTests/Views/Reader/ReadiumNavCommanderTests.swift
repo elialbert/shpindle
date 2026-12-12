@@ -5,7 +5,7 @@
 // `goBackward` / `go(to:)` dispatch is device-verified (the concrete navigator
 // has no protocol seam to fake).
 //
-// @coordinates-with vreader/Views/Reader/ReadiumEPUBHost+Navigation.swift
+// @coordinates-with Shpindle/Views/Reader/ReadiumEPUBHost+Navigation.swift
 
 #if canImport(UIKit)
 import Testing

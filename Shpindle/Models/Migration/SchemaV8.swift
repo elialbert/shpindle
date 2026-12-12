@@ -1,11 +1,11 @@
 // Purpose: Schema version 8 — adds an additive optional `vreaderLocatorData:
 // Data?` column to ReadingPosition (Feature #42, WI-2), holding the JSON-encoded
-// VReaderLocator envelope. The migration is lightweight because the field is a
+// ShpindleLocator envelope. The migration is lightweight because the field is a
 // purely-additive optional with no backfill of existing rows; SwiftData's
 // implicit lightweight migration applies and no explicit MigrationStage is
 // required. The model SET is unchanged from V7 (no new @Model entity).
 //
-// @coordinates-with: SchemaV7.swift, ReadingPosition.swift, VReaderLocator.swift
+// @coordinates-with: SchemaV7.swift, ReadingPosition.swift, ShpindleLocator.swift
 
 import Foundation
 import SwiftData

@@ -1,4 +1,4 @@
-// Purpose: Task 0057 — timing of the page-turn path. In DEBUG, with `VREADER_TURN_LOG=<path>` set, one JSON line
+// Purpose: Task 0057 — timing of the page-turn path. In DEBUG, with `SHPINDLE_TURN_LOG=<path>` set, one JSON line
 // per turn for the simulator benchmark.
 //
 // Key decisions:
@@ -11,7 +11,7 @@
 //   dominate what is measured here.
 //
 // @coordinates-with: PageTurnDriver.swift, ReadiumEPUBHost+Navigation.swift,
-//   vreaderUITests/Reader/PageTurnBenchmarkTests.swift
+//   ShpindleUITests/Reader/PageTurnBenchmarkTests.swift
 
 #if canImport(UIKit)
 import Foundation
@@ -60,7 +60,7 @@ enum PageTurnTrace {
 
     @MainActor
     private enum Log {
-        static let url = ProcessInfo.processInfo.environment["VREADER_TURN_LOG"]
+        static let url = ProcessInfo.processInfo.environment["SHPINDLE_TURN_LOG"]
             .map { URL(fileURLWithPath: $0) }
         static let tail: Duration = .milliseconds(600)
 

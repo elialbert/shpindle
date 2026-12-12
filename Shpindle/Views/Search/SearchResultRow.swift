@@ -3,7 +3,7 @@
 //
 // Re-skinned for feature #63 visual-identity v2 (WI-2): the snippet
 // uses the design bundle's serif treatment
-// (`dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`'s
+// (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`'s
 // `SnippetText` — Source Serif 4, 13.5pt) and the row carries a
 // trailing chevron. The group header (rendered by
 // `SearchResultsGroupedList`) now carries the location, so the
@@ -23,7 +23,7 @@
 // @coordinates-with SearchResultsGroupedList.swift,
 //   SearchResult (SearchService.swift), HighlightedSnippet.swift,
 //   ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`
 
 import SwiftUI
 

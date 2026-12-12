@@ -5,7 +5,7 @@ import QuartzCore
 
 @main
 @MainActor
-struct VReaderApp: App {
+struct ShpindleApp: App {
     @AppStorage(ReaderSettingsStore.themeKey) private var persistedReaderTheme: String?
 
     private let modelContainer: ModelContainer?
@@ -24,7 +24,7 @@ struct VReaderApp: App {
     /// library. Nil if the SwiftData container failed to construct.
     private let bookImporterRef: (any BookImporting)?
 
-    /// Routes incoming `file://` URLs from iOS Share Sheet / "Open in vreader"
+    /// Routes incoming `file://` URLs from iOS Share Sheet / "Open in Shpindle"
     /// to the BookImporter (Feature #59 WI-2). Nil if the SwiftData container
     /// failed to construct (the `bookImporterRef` we depend on is also nil in
     /// that case). `.onOpenURL` is wired in `body` below.
@@ -33,7 +33,7 @@ struct VReaderApp: App {
     #if DEBUG
     /// Parsed launch argument overrides for UI testing.
     private let testConfig: TestLaunchConfig
-    /// DebugBridge for the vreader-debug:// URL scheme. Set synchronously
+    /// DebugBridge for the shpindle-debug:// URL scheme. Set synchronously
     /// in `init()` so .onOpenURL can dispatch to it without a swap race.
     /// Optional because init can fail (corrupt DB path) before the bridge
     /// is built; in that case the URL handler no-ops.
@@ -100,7 +100,7 @@ struct VReaderApp: App {
             #endif
 
             // Bug #186 / GH #633: build the container via the factory,
-            // which skips `VReaderMigrationPlan` on a fresh install. There
+            // which skips `ShpindleMigrationPlan` on a fresh install. There
             // is no store to migrate on first launch, and applying the plan
             // forces SwiftData to materialize SchemaV1–V5 on the main
             // thread here in `init()` — the multi-second first-launch
@@ -177,7 +177,7 @@ struct VReaderApp: App {
                         }
                     } else if seedConfig.seedReaderRender {
                         await TestSeeder.seedReaderRender(persistence: persistence)
-                        if let path = ProcessInfo.processInfo.environment["VREADER_PERF_FIXTURE"] {
+                        if let path = ProcessInfo.processInfo.environment["SHPINDLE_PERF_FIXTURE"] {
                             await TestSeeder.seedPerformanceFixture(path: path, persistence: persistence)
                         }
                         if ProcessInfo.processInfo.arguments.contains(TestSeeder.performancePDFArgument) {
@@ -237,7 +237,7 @@ struct VReaderApp: App {
             _shpindexSync = State(initialValue: shpindex)
             self.bookImporterRef = importer
             // Feature #59 WI-2: route incoming file:// URLs from iOS Share
-            // Sheet / "Open in vreader" to the just-constructed importer.
+            // Sheet / "Open in Shpindle" to the just-constructed importer.
             // The unknown-extension reporter is a no-op for now — a future
             // iteration can wire a toast or alert presenter here.
             self.fileURLRouter = FileURLImportRouter(
@@ -334,7 +334,7 @@ struct VReaderApp: App {
                     .environment(\.bookImporter, bookImporterRef)
                     .onOpenURL { [fileURLRouter] url in
                         // Feature #59 WI-2: Release builds only handle
-                        // file:// URLs. vreader-debug:// is not registered
+                        // file:// URLs. shpindle-debug:// is not registered
                         // in Release: only the Debug configuration's
                         // Info-Debug.plist declares it.
                         fileURLRouter?.dispatch(url)
@@ -378,7 +378,7 @@ struct VReaderApp: App {
 #if DEBUG
 
 /// Parsed launch argument flags for UI testing.
-/// Value type for safe storage in VReaderApp.
+/// Value type for safe storage in ShpindleApp.
 struct TestLaunchConfig: Sendable {
     let isUITesting: Bool
     let seedEmpty: Bool

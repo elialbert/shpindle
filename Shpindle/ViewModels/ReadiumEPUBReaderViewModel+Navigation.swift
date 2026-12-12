@@ -1,4 +1,4 @@
-// Purpose: Feature #42 Phase 1 WI-9a — the pure, nonisolated vreader-`Locator`
+// Purpose: Feature #42 Phase 1 WI-9a — the pure, nonisolated Shpindle-`Locator`
 // → Readium-`Locator` mapping that drives search / TOC / bookmark JUMP
 // navigation in the Readium EPUB host. The page-turn intents (`.readerNextPage`
 // / `.readerPreviousPage`) need no mapping — they call the navigator's
@@ -9,7 +9,7 @@
 // Key decisions:
 // - Href resolution REUSES `ReadiumDecorationHighlightAdapter.resolveHref(_:against:)`
 //   (exact → unique-suffix → unique-basename) — the SAME migration concern WI-8
-//   solves for highlight decorations: a vreader `Locator` carries the LEGACY
+//   solves for highlight decorations: a Shpindle `Locator` carries the LEGACY
 //   engine's OPF-relative href (e.g. `chapter1.xhtml`), which must resolve to
 //   Readium's container-relative reading-order href (e.g. `OEBPS/chapter1.xhtml`)
 //   or the navigator can't route the jump. No duplicate resolution logic.
@@ -34,17 +34,17 @@ import ReadiumShared
 
 extension ReadiumEPUBReaderViewModel {
 
-    /// Maps a vreader `Locator` (from a TOC / bookmark / search-result tap) to a
+    /// Maps a Shpindle `Locator` (from a TOC / bookmark / search-result tap) to a
     /// Readium `Locator` the navigator can `go(to:)`. Resolves the locator's
     /// (legacy, OPF-relative) href against the publication's container-relative
     /// reading-order `spineHrefs` via the shared
     /// `ReadiumDecorationHighlightAdapter.resolveHref` (no safe match falls back
     /// to the raw href). Returns nil for a missing/empty href.
     nonisolated static func readiumLocator(
-        fromVReader vreaderLocator: Locator,
+        fromShpindle shpindleLocator: Locator,
         spineHrefs: [String]
     ) -> ReadiumShared.Locator? {
-        guard let storedHref = vreaderLocator.epubResourceHref, !storedHref.isEmpty else {
+        guard let storedHref = shpindleLocator.epubResourceHref, !storedHref.isEmpty else {
             return nil
         }
         let resolved = ReadiumDecorationHighlightAdapter
@@ -53,16 +53,16 @@ extension ReadiumEPUBReaderViewModel {
             return nil
         }
         let text = ReadiumShared.Locator.Text(
-            after: vreaderLocator.textContextAfter,
-            before: vreaderLocator.textContextBefore,
-            highlight: vreaderLocator.textQuote
+            after: shpindleLocator.textContextAfter,
+            before: shpindleLocator.textContextBefore,
+            highlight: shpindleLocator.textQuote
         )
         return ReadiumShared.Locator(
             href: relative,
             mediaType: .xhtml,
             locations: ReadiumShared.Locator.Locations(
-                fragments: vreaderLocator.epubFragment.map { [$0] } ?? [],
-                progression: vreaderLocator.progression
+                fragments: shpindleLocator.epubFragment.map { [$0] } ?? [],
+                progression: shpindleLocator.progression
             ),
             text: text
         )

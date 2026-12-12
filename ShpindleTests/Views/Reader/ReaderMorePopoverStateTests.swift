@@ -1,12 +1,12 @@
 // Purpose: Feature #60 WI-6c — pins the More-menu popover's
-// state-driven sub-detail text. `vreader-more.jsx` updates each
+// state-driven sub-detail text. `shpindle-more.jsx` updates each
 // designed row's secondary line as state changes ("Start text-to-speech" →
 // "Playing · System voice"). The
 // pure mapping is pinned here so a render regression is caught
 // without a SwiftUI host.
 //
 // Design source:
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-more.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-more.jsx`
 // (the `Row sub={...}` expressions) +
 // `design-notes/reader-search-and-more-menu.md` §2.
 //

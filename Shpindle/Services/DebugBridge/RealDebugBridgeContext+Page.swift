@@ -1,4 +1,4 @@
-// Purpose: `page` command handler for the vreader-debug:// scheme (feature
+// Purpose: `page` command handler for the shpindle-debug:// scheme (feature
 // #42/#75 verification harness — drive a page turn CU-free). Posts the shared
 // `.readerNextPage` / `.readerPreviousPage` notification that every native
 // reader host already observes:

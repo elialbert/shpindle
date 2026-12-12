@@ -8,7 +8,7 @@
 //
 // Mirrors the contrast-test pattern of ReaderSettingsPanelContrastTests (#285).
 //
-// @coordinates-with vreader/Views/Settings/SettingsSectionHeader.swift
+// @coordinates-with Shpindle/Views/Settings/SettingsSectionHeader.swift
 
 #if canImport(UIKit)
 import Testing

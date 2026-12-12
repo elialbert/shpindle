@@ -11,7 +11,7 @@
   "defaultOptions" : {
     "environmentVariableEntries" : [
       {
-        "key" : "VREADER_FORCE_PALETTE",
+        "key" : "SHPINDLE_FORCE_PALETTE",
         "value" : "lcd"
       }
     ],

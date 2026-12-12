@@ -4,7 +4,7 @@
 // the Allow-AI-data-sharing consent rows in the Settings AI group.
 //
 // Pinned to the committed design bundle at
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-ai-toggles.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-ai-toggles.jsx`
 // (`SettingsToggleRow`, Variant A).
 //
 // Key decisions:
@@ -14,7 +14,7 @@
 //   design's own toggle-row spacing (`SettingsToggleRowMetrics`:
 //   `marginTop: 2` + `lineHeight: 1.35`), which differs slightly from
 //   `SettingsIconRow`'s `marginTop: 1` (the toggle row's design source is
-//   `vreader-ai-toggles.jsx`, not `vreader-panels.jsx`).
+//   `shpindle-ai-toggles.jsx`, not `shpindle-panels.jsx`).
 // - **`Binding<Bool>` trailing `PillSwitch`.** The row owns no state;
 //   the on/off comes from the bound value (the caller's view model).
 // - **`toggleAccessibilityIdentifier`** is applied to the `PillSwitch`'s
@@ -30,12 +30,12 @@
 // @coordinates-with: SettingsRowStyle.swift, SettingsRowPalette.swift,
 //   PillSwitch.swift, ReaderThemeV2.swift,
 //   SettingsIconRowTests.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-ai-toggles.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-ai-toggles.jsx`
 
 import SwiftUI
 
 /// Detail-subline metrics specific to the design's `SettingsToggleRow`
-/// (`vreader-ai-toggles.jsx` `SettingsToggleRow`), which differs from
+/// (`shpindle-ai-toggles.jsx` `SettingsToggleRow`), which differs from
 /// `SettingsIconRow`'s detail spacing.
 enum SettingsToggleRowMetrics {
     /// Title→detail spacing — design `marginTop: 2`.

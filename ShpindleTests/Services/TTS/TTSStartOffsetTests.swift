@@ -3,8 +3,8 @@
 // first visible text) or a selection, and that the chunks spoken from there begin
 // at that offset, including a selection that spans a chunk boundary.
 //
-// @coordinates-with: vreader/Services/TTS/TTSStartOffset.swift,
-//   vreader/Services/TTS/ReaderTTSTextLoader.swift, TTSChunker.swift
+// @coordinates-with: Shpindle/Services/TTS/TTSStartOffset.swift,
+//   Shpindle/Services/TTS/ReaderTTSTextLoader.swift, TTSChunker.swift
 
 import Testing
 import Foundation

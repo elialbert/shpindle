@@ -5,7 +5,7 @@
 // migration) preserving rows with `sourceCanonicalKey == nil` (existing converted
 // books grandfather — their source bytes were discarded).
 //
-// @coordinates-with: SchemaV10.swift, SchemaV1.swift (VReaderMigrationPlan),
+// @coordinates-with: SchemaV10.swift, SchemaV1.swift (ShpindleMigrationPlan),
 //   Book.swift, PersistenceActor.swift (BookRecord)
 
 import Testing
@@ -23,12 +23,12 @@ struct SchemaV10SourceKeyMigrationTests {
     }
 
     @Test func migrationPlanIncludesV10BeforeV11() {
-        let names = VReaderMigrationPlan.schemas.map { String(describing: $0) }
+        let names = ShpindleMigrationPlan.schemas.map { String(describing: $0) }
         let v10 = try! #require(names.firstIndex(of: String(describing: SchemaV10.self)))
         let v11 = try! #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
         // V9→V10 is implicit lightweight; explicit stages start at V10.
-        #expect(VReaderMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 6)
     }
 
     // MARK: - Round-trip through PersistenceActor
@@ -101,7 +101,7 @@ struct SchemaV10SourceKeyMigrationTests {
         }
 
         // Reopen under the current schema + the plan.
-        let v10 = try ModelContainer(for: Schema(SchemaV16.models), migrationPlan: VReaderMigrationPlan.self,
+        let v10 = try ModelContainer(for: Schema(SchemaV16.models), migrationPlan: ShpindleMigrationPlan.self,
                                      configurations: [ModelConfiguration(url: storeURL)])
         let ctx = ModelContext(v10)
         let books = try ctx.fetch(FetchDescriptor<Book>())

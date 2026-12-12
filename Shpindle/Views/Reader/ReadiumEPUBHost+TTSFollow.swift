@@ -112,7 +112,7 @@ extension ReadiumEPUBHost {
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        let fallback = ReadiumEPUBReaderViewModel.readiumLocator(fromVReader: vLocator, spineHrefs: spineHrefs)
+        let fallback = ReadiumEPUBReaderViewModel.readiumLocator(fromShpindle: vLocator, spineHrefs: spineHrefs)
         let quote = mapper.sectionRange(forHref: target.href)
             .flatMap { tts.spokenQuote(at: offset, within: $0) }
         guard let fallback, let quote else { return (nil, fallback) }
@@ -140,7 +140,7 @@ extension ReadiumEPUBHost {
     /// reading-order index for duplicate basenames). Nil when unresolvable.
     func spineHref(forReadium locator: ReadiumShared.Locator) -> String? {
         ReadiumPositionBroadcast.spineResolved(
-            currentVReaderLocator(from: locator),
+            currentShpindleLocator(from: locator),
             spineHrefs: epubSpineHrefs,
             readingOrderHrefs: readingOrderHrefs
         )?.href

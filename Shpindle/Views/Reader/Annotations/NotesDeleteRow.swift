@@ -1,6 +1,6 @@
 // Purpose: Bug #249 / GH #1080 — the per-row chrome wrapping each
 // `HighlightsSheet` card with the committed delete affordance
-// (`dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`
+// (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
 // `HighlightCardV4` / `StandaloneNoteCardV4` shell).
 //
 // The wrapper composes around a fully-built card (which the sheet supplies
@@ -18,7 +18,7 @@
 //
 // @coordinates-with: HighlightsSheet.swift, HighlightsSheet+Delete.swift,
 //   NotesActionMenu.swift, NotesRowState.swift, HighlightAnnotationCard.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
 
 #if canImport(UIKit)
 import SwiftUI

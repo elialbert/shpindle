@@ -109,13 +109,13 @@ struct ShpindexPositionOfferTests {
             charRangeStartUTF16: nil, charRangeEndUTF16: nil, textQuote: nil,
             textContextBefore: nil, textContextAfter: nil
         )
-        let envelope = VReaderLocator(
+        let envelope = ShpindleLocator(
             fingerprintKey: fingerprint.canonicalKey, originalFormat: .epub, engine: .readium,
             readiumLocatorJSON: #"{"href":"\#(href)","type":"application/xhtml+xml","locations":{"progression":\#(progression)}}"#,
             legacyLocator: legacy
         )
-        try await persistence.saveVReaderLocator(
-            bookFingerprintKey: fingerprint.canonicalKey, vreaderLocator: envelope,
+        try await persistence.saveShpindleLocator(
+            bookFingerprintKey: fingerprint.canonicalKey, shpindleLocator: envelope,
             legacyLocator: legacy, deviceId: "device-1"
         )
     }
@@ -168,7 +168,7 @@ struct ShpindexPositionOfferTests {
     }
 
     private func localHref(_ persistence: PersistenceActor) async throws -> String? {
-        try await persistence.loadVReaderLocator(bookFingerprintKey: fingerprint.canonicalKey)?.legacyLocator?.href
+        try await persistence.loadShpindleLocator(bookFingerprintKey: fingerprint.canonicalKey)?.legacyLocator?.href
     }
 
     private func locatorHref(_ op: [String: Any]) -> String? {

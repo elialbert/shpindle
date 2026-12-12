@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write Info-Debug.plist = Info.plist + the vreader-debug:// URL types.
+"""Write Info-Debug.plist = Info.plist + the shpindle-debug:// URL types.
 
 Runs as XcodeGen's postGenCommand, so Debug builds need no script phase.
 Release builds use Info.plist, which never declares the scheme.

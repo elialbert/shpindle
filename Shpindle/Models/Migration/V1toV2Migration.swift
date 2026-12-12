@@ -14,7 +14,7 @@
 //
 // If future migrations require data transforms (willMigrate/didMigrate),
 // define explicit MigrationStage instances here and register them in
-// VReaderMigrationPlan.stages.
+// ShpindleMigrationPlan.stages.
 //
 // @coordinates-with: SchemaV1.swift, SchemaV2.swift, Highlight.swift
 

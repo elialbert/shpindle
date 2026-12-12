@@ -13,14 +13,14 @@
 // Rules:
 // - NEVER edit the stored properties, attribute options or relationships here.
 //   They must stay identical to the pre-0009 live models
-//   (`git show 82b507b2:vreader/Models/<Model>.swift`).
+//   (`git show 82b507b2:Shpindle/Models/<Model>.swift`).
 // - Only stored shape matters: methods, @Transient accessors and doc comments
 //   of the live models are intentionally omitted.
 // - App code must not use these types; they exist only for
-//   `VReaderMigrationPlan` and migration tests.
+//   `ShpindleMigrationPlan` and migration tests.
 //
 // @coordinates-with: SchemaV10.swift, SchemaV11.swift, SchemaV1.swift
-//   (VReaderMigrationPlan), SchemaV10+AIModels.swift
+//   (ShpindleMigrationPlan), SchemaV10+AIModels.swift
 
 import Foundation
 import SwiftData

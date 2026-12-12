@@ -12,11 +12,11 @@
 //
 // The cached value is the engine-neutral `Locator` (href + progression) both
 // hosts can produce — ReadiumEPUBHost maps its Readium locator to it via
-// `makeVReaderLocator(...).legacyLocator` (the same mapping its dual-write
+// `makeShpindleLocator(...).legacyLocator` (the same mapping its dual-write
 // uses); the legacy host already holds one. The href is whatever its writer
 // used (container-relative from Readium, OPF-relative from the legacy parser);
 // readers resolve it (EPUBScrollAnchorResolver for legacy, readiumLocator(from
-// VReader:spineHrefs:) for Readium).
+// Shpindle:spineHrefs:) for Readium).
 //
 // @coordinates-with: ReadiumEPUBHost+Body.swift (record on locationDidChange,
 //   read on open), EPUBReaderContainerView.swift (record on windowed-position,

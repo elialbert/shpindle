@@ -6,8 +6,8 @@
 // live WKWebView text selection are exercised by device verification (mirroring
 // the WI-8 builder/selection split), not here.
 //
-// @coordinates-with vreader/Services/Reader/ReadiumSelectionHighlightBuilder.swift,
-//   vreader/Views/Reader/ReadiumEPUBHost+Annotations.swift
+// @coordinates-with Shpindle/Services/Reader/ReadiumSelectionHighlightBuilder.swift,
+//   Shpindle/Views/Reader/ReadiumEPUBHost+Annotations.swift
 
 import Testing
 import Foundation

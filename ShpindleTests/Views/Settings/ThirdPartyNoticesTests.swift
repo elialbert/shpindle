@@ -1,8 +1,8 @@
 // Purpose: Task 0004/0037 — tests for third-party notices: the bundled
 // THIRD_PARTY_NOTICES.md parses and covers what ships (Settings -> Support).
 //
-// @coordinates-with: vreader/Views/Settings/ThirdPartyNoticesView.swift,
-//   vreader/Models/SettingsRowPalette.swift, vreader/Views/Settings/SettingsView.swift
+// @coordinates-with: Shpindle/Views/Settings/ThirdPartyNoticesView.swift,
+//   Shpindle/Models/SettingsRowPalette.swift, Shpindle/Views/Settings/SettingsView.swift
 
 import Testing
 import SwiftUI
@@ -41,7 +41,7 @@ struct ThirdPartyNoticesTests {
     }
 
     @Test(arguments: [
-        "VReader", "Readium Swift Toolkit", "ReadiumCSS", "CryptoSwift", "BigInt",
+        "Shpindle", "Readium Swift Toolkit", "ReadiumCSS", "CryptoSwift", "BigInt",
         "SwiftSoup", "LRUCache", "Fuzi", "ZIPFoundation", "Zip", "MiniZip",
         "Info-ZIP encryption code", "DifferenceKit", "DataCompression",
         "OpenDyslexic", "AccessibleDfA", "iA Writer Duospace", "Thorium Locales",

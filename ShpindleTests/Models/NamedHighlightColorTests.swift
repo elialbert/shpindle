@@ -39,7 +39,7 @@ struct NamedHighlightColorTests {
     // MARK: - Derived hex per design bundle
 
     /// Hex values pinned from
-    /// `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
+    /// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx`
     /// `SelectionPopover` `colorMap`. A drift in these breaks the visual
     /// contract against the design — the test catches it.
     @Test

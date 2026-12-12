@@ -1,5 +1,5 @@
 // Purpose: Tests for ModelContainerFactory — the Bug #186 / GH #633
-// decision to skip VReaderMigrationPlan on a fresh install.
+// decision to skip ShpindleMigrationPlan on a fresh install.
 
 import Testing
 import Foundation
@@ -17,14 +17,14 @@ struct ModelContainerFactoryTests {
     @Test("absent store file — skip the migration plan (fresh install)")
     func absentStoreFileSkipsPlan() {
         let absent = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vreader-test-\(UUID().uuidString).store")
+            .appendingPathComponent("shpindle-test-\(UUID().uuidString).store")
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: absent) == false)
     }
 
     @Test("existing store file — apply the migration plan (upgrade path)")
     func existingStoreFileAppliesPlan() throws {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vreader-test-\(UUID().uuidString).store")
+            .appendingPathComponent("shpindle-test-\(UUID().uuidString).store")
         try Data("store".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: url) == true)

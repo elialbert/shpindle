@@ -6,8 +6,8 @@
 // `HighlightActionCardSubviews.swift` to keep both files under the ~300-line
 // guideline.
 //
-// Layout pinned to `dev-docs/designs/vreader-fidelity-v1/project/
-// vreader-highlight-popover.jsx` (`HPDeleteConfirm`).
+// Layout pinned to `dev-docs/designs/shpindle-fidelity-v1/project/
+// shpindle-highlight-popover.jsx` (`HPDeleteConfirm`).
 //
 // @coordinates-with: HighlightActionCardView.swift, HighlightActionCardSubviews.swift,
 //   HighlightPopoverAction.swift, ReaderThemeV2.swift

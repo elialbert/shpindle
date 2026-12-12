@@ -109,12 +109,12 @@ struct EPUBThemeOverrideCSSV2Tests {
     // MARK: - Photo theme background-image rule
 
     @Test func photoThemeEmitsBackgroundImageWhenURLProvided() {
-        let imgURL = URL(fileURLWithPath: "/tmp/vreader-photo-bg.jpg")
+        let imgURL = URL(fileURLWithPath: "/tmp/shpindle-photo-bg.jpg")
         let css = ReaderThemeV2.photo.epubOverrideCSS(
             fontSize: 18, backgroundImageURL: imgURL
         )
         #expect(css.contains("background-image: url("), "Photo emits background-image when URL passed")
-        #expect(css.contains("vreader-photo-bg.jpg"), "Embeds the file URL path")
+        #expect(css.contains("shpindle-photo-bg.jpg"), "Embeds the file URL path")
         #expect(css.contains("background-size: cover"), "Cover sizing across viewport")
         #expect(css.contains("background-attachment: fixed"), "Fixed across scroll")
     }

@@ -4,7 +4,7 @@
 // storage continues to be raw `String` per `Highlight.swift`,
 // `HighlightRecord.swift`, and ExportedAnnotation. This
 // type is the *display/picker* domain. Hex stops are pinned to the
-// committed design bundle (`dev-docs/designs/vreader-fidelity-v1/`).
+// committed design bundle (`dev-docs/designs/shpindle-fidelity-v1/`).
 //
 // Key decisions:
 // - `rawValue` is the semantic name ("yellow"/"pink"/"green"/"blue")
@@ -30,7 +30,7 @@ enum NamedHighlightColor: String, Codable, CaseIterable, Sendable {
     case green
     case blue
 
-    /// Hex stops pinned to `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
+    /// Hex stops pinned to `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx`
     /// `SelectionPopover` `colorMap`. Drift here breaks the visual
     /// contract against the committed design.
     var hex: String {

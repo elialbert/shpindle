@@ -1,7 +1,7 @@
 // Purpose: Shared bottom reader chrome for EPUB and PDF. Carries the
 // progress scrubber, position labels, and reading toolbar.
 //
-// Layout mirrors `dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`
+// Layout mirrors `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx`
 // `ReaderBottomChrome`. The toolbar buttons post the WI-6b reader
 // notifications (`.readerOpenContents` / `.readerOpenNotes` /
 // `.readerOpenDisplay`) rather than taking handler

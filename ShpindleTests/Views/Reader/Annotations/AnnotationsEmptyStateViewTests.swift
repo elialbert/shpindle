@@ -2,7 +2,7 @@
 // composition.
 //
 // `AnnotationsEmptyStateView` is the design's `EmptyState` component
-// (`vreader-annotations.jsx`): a centred art illustration + serif title
+// (`shpindle-annotations.jsx`): a centred art illustration + serif title
 // + body + an OPTIONAL CTA button. The four annotations list surfaces
 // (`TOCSheet`'s Contents/Bookmarks tabs, `HighlightsSheet`'s filters)
 // reuse it for their empty states.

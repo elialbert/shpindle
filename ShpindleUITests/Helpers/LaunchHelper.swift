@@ -3,11 +3,11 @@
 // Includes XCUIElement wait extensions for anti-flake compliance.
 //
 // Key decisions:
-// - Launch arguments map to the flags defined in WI-UI-0 (VReaderApp).
+// - Launch arguments map to the flags defined in WI-UI-0 (ShpindleApp).
 // - Wait extensions use NSPredicate expectations, never Thread.sleep().
 // - Default timeout is 5 seconds for existence, 5 seconds for hittable.
 //
-// @coordinates-with: VReaderApp.swift (launch argument handling)
+// @coordinates-with: ShpindleApp.swift (launch argument handling)
 
 import XCTest
 
@@ -141,7 +141,7 @@ enum LaunchHelper {
         extraLaunchArguments: [String] = [],
         extraLaunchEnvironment: [String: String] = [:]
     ) -> XCUIApplication {
-        vreaderUITests_launchApp(
+        ShpindleUITests_launchApp(
             seed: seed,
             colorScheme: colorScheme,
             dynamicType: dynamicType,
@@ -170,7 +170,7 @@ enum LaunchHelper {
 ///     `--reader-default-layout=paged` to select the layout before opening the reader).
 /// - Returns: The launched `XCUIApplication` instance.
 @discardableResult
-func vreaderUITests_launchApp(
+func ShpindleUITests_launchApp(
     seed: TestSeedState = .books,
     colorScheme: TestColorScheme = .system,
     dynamicType: TestDynamicType = .default,
@@ -221,7 +221,7 @@ func launchApp(
     extraLaunchArguments: [String] = [],
     extraLaunchEnvironment: [String: String] = [:]
 ) -> XCUIApplication {
-    vreaderUITests_launchApp(
+    ShpindleUITests_launchApp(
         seed: seed,
         colorScheme: colorScheme,
         dynamicType: dynamicType,

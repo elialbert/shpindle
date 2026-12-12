@@ -20,7 +20,7 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
     }
 
     func testTeammateQuoteAcrossInlineElementsHighlightsTheRightText() throws {
-        launchEnvironment["VREADER_RENDER_TEAMMATES"] = "1"
+        launchEnvironment["SHPINDLE_RENDER_TEAMMATES"] = "1"
         extraLaunchArguments = ["--render-book=inline", "--render-teammate-quotes"]
         launch(position: "inline")
         openBook()
@@ -40,7 +40,7 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
     /// Task 0164: the teammate's highlight sits exactly under yours. Its badge is
     /// still the top-most thing at its spot, and a tap on the shared text lists both.
     func testFullyCoveredTeammateShowsBothInOverlapPopover() throws {
-        launchEnvironment["VREADER_RENDER_TEAMMATES"] = "1"
+        launchEnvironment["SHPINDLE_RENDER_TEAMMATES"] = "1"
         extraLaunchArguments = ["--render-book=inline", "--render-teammate-quotes", "--render-teammate-cover"]
         launch(position: "inline")
         openBook()
@@ -74,8 +74,8 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
     /// first copy is yours alone; on the second it lists both. A 3-character
     /// overlap ("low") lists both; the rest of your highlight ("dog") does not.
     func testOverlapListIsWhatIsUnderTheTap() throws {
-        launchEnvironment["VREADER_RENDER_TEAMMATES"] = "1"
-        launchEnvironment["VREADER_RENDER_AIMS"] = "rings|low|dog"
+        launchEnvironment["SHPINDLE_RENDER_TEAMMATES"] = "1"
+        launchEnvironment["SHPINDLE_RENDER_AIMS"] = "rings|low|dog"
         extraLaunchArguments = ["--render-book=repeat", "--render-teammate-quotes"]
         launch(position: "repeat")
         openBook()

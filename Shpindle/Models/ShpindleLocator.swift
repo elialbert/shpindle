@@ -1,5 +1,5 @@
 // Purpose: Durable, engine-agnostic reading-position envelope (Feature #42).
-// Wraps an engine's locator representation behind a vreader-owned value type so
+// Wraps an engine's locator representation behind a shpindle-owned value type so
 // saved positions survive an engine swap / re-conversion. Never persist a raw
 // engine-internal anchor — persist this envelope instead.
 //
@@ -23,7 +23,7 @@
 import Foundation
 import CryptoKit
 
-/// Which reader engine produced the authoritative locator in a VReaderLocator.
+/// Which reader engine produced the authoritative locator in a ShpindleLocator.
 enum ReaderLocatorEngine: String, Codable, Hashable, Sendable, CaseIterable {
     /// The legacy bespoke EPUBWebViewBridge engine — locator lives in `legacyLocator`.
     case epubWKWebView
@@ -33,7 +33,7 @@ enum ReaderLocatorEngine: String, Codable, Hashable, Sendable, CaseIterable {
 
 /// Durable engine-agnostic position envelope. Wraps an engine locator + survives
 /// re-conversion. Persisted as JSON-encoded `Data?` on `ReadingPosition`.
-struct VReaderLocator: Codable, Equatable, Sendable {
+struct ShpindleLocator: Codable, Equatable, Sendable {
     /// The book's `DocumentFingerprint.canonicalKey`.
     let fingerprintKey: String
 
@@ -47,7 +47,7 @@ struct VReaderLocator: Codable, Equatable, Sendable {
     /// type carries no Readium dependency). nil for the legacy engine.
     let readiumLocatorJSON: String?
 
-    /// The existing per-format vreader `Locator`, for back-compat / dual-write.
+    /// The existing per-format Shpindle `Locator`, for back-compat / dual-write.
     /// nil when only a Readium locator is available.
     let legacyLocator: Locator?
 
@@ -63,7 +63,7 @@ struct VReaderLocator: Codable, Equatable, Sendable {
         engine: ReaderLocatorEngine,
         readiumLocatorJSON: String?,
         legacyLocator: Locator?,
-        schemaVersion: Int = VReaderLocator.currentSchemaVersion
+        schemaVersion: Int = ShpindleLocator.currentSchemaVersion
     ) {
         self.fingerprintKey = fingerprintKey
         self.originalFormat = originalFormat
@@ -81,7 +81,7 @@ struct VReaderLocator: Codable, Equatable, Sendable {
     /// Wraps an existing `Locator` as a legacy-engine envelope. Derives
     /// `fingerprintKey` and `originalFormat` from the locator's fingerprint, so
     /// both engines persist through one model.
-    init(legacyLocator: Locator, schemaVersion: Int = VReaderLocator.currentSchemaVersion) {
+    init(legacyLocator: Locator, schemaVersion: Int = ShpindleLocator.currentSchemaVersion) {
         self.fingerprintKey = legacyLocator.bookFingerprint.canonicalKey
         self.originalFormat = legacyLocator.bookFingerprint.format
         self.engine = .epubWKWebView
@@ -97,7 +97,7 @@ struct VReaderLocator: Codable, Equatable, Sendable {
     var canonicalHash: String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        // VReaderLocator is always encodable (all fields are Codable value types).
+        // ShpindleLocator is always encodable (all fields are Codable value types).
         let data = (try? encoder.encode(self)) ?? Data()
         let digest = SHA256.hash(data: data)
         return digest.map { String(format: "%02x", $0) }.joined()

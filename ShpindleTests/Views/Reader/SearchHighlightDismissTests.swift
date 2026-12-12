@@ -82,6 +82,6 @@ struct SearchHighlightDismissTests {
 
     @Test func searchHighlightClearNotificationNameExists() {
         let name = Notification.Name.searchHighlightClear
-        #expect(name.rawValue == "vreader.searchHighlightClear")
+        #expect(name.rawValue == "shpindle.searchHighlightClear")
     }
 }

@@ -2,12 +2,12 @@
 // render fixture and summarises the lines `PageTurnTrace` writes. Skipped
 // unless asked for; it measures and never fails on a slow machine.
 //
-//   TEST_RUNNER_VREADER_TURN_BENCH=1 \
-//   TEST_RUNNER_VREADER_TURN_OUT=/path/turns.jsonl \
-//     scripts/run-tests.sh --only vreaderUITests/PageTurnBenchmarkTests
+//   TEST_RUNNER_SHPINDLE_TURN_BENCH=1 \
+//   TEST_RUNNER_SHPINDLE_TURN_OUT=/path/turns.jsonl \
+//     scripts/run-tests.sh --only ShpindleUITests/PageTurnBenchmarkTests
 //
-// Add TEST_RUNNER_VREADER_TURN_SWIPE=1 to turn by swiping instead of tapping.
-// Set TEST_RUNNER_VREADER_PERF_FIXTURE to a generated EPUB for preload measurement.
+// Add TEST_RUNNER_SHPINDLE_TURN_SWIPE=1 to turn by swiping instead of tapping.
+// Set TEST_RUNNER_SHPINDLE_PERF_FIXTURE to a generated EPUB for preload measurement.
 //
 // @coordinates-with: PageTurnTrace.swift, scripts/summarize-turns.py
 
@@ -22,17 +22,17 @@ final class PageTurnBenchmarkTests: XCTestCase {
 
     func testPageTurnTiming() throws {
         let environment = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(environment["VREADER_TURN_BENCH"] == "1", "benchmark not requested")
-        let log = environment["VREADER_TURN_OUT"].map { URL(fileURLWithPath: $0) }
+        try XCTSkipUnless(environment["SHPINDLE_TURN_BENCH"] == "1", "benchmark not requested")
+        let log = environment["SHPINDLE_TURN_OUT"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("turns-\(UUID()).jsonl")
 
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--seed-reader-render", "--render-position=ink"]
-        app.launchEnvironment["VREADER_TURN_LOG"] = log.path
-        app.launchEnvironment["VREADER_BRIDGE"] = environment["VREADER_BRIDGE"]
-        let fixture = environment["VREADER_PERF_FIXTURE"]
-        app.launchEnvironment["VREADER_PERF_FIXTURE"] = fixture
+        app.launchEnvironment["SHPINDLE_TURN_LOG"] = log.path
+        app.launchEnvironment["SHPINDLE_BRIDGE"] = environment["SHPINDLE_BRIDGE"]
+        let fixture = environment["SHPINDLE_PERF_FIXTURE"]
+        app.launchEnvironment["SHPINDLE_PERF_FIXTURE"] = fixture
         app.launch()
         defer { app.terminate() }
 
@@ -53,7 +53,7 @@ final class PageTurnBenchmarkTests: XCTestCase {
             forward.tap()
             _ = waitForLine(in: log, beyond: start, timeout: 2)
         }
-        let swipes = environment["VREADER_TURN_SWIPE"] == "1"
+        let swipes = environment["SHPINDLE_TURN_SWIPE"] == "1"
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
         for isForward in Array(repeating: [true, false], count: Self.rounds).flatMap({ $0 }) {

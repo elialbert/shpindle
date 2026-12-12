@@ -4,7 +4,7 @@
 // format-colored placeholder.
 //
 // Layout is pinned to the committed design bundle
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-cover.jsx`
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-cover.jsx`
 // (`CoverArt`) — five style families: classic / modern / animal /
 // editorial / minimal. Each family is a distinct typographic
 // composition of the book's title + author over a palette-coloured
@@ -24,7 +24,7 @@
 //
 // @coordinates-with: BookCoverArtView.swift, GenerativeCoverStyle.swift,
 //   ReaderTypography.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-cover.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-cover.jsx`
 
 import SwiftUI
 
@@ -62,7 +62,7 @@ struct GenerativeCoverView: View {
     // MARK: - Classic
 
     /// Italic serif title at the top, a half-width accent rule, and an
-    /// uppercase author at the bottom — `vreader-cover.jsx` `classic`.
+    /// uppercase author at the bottom — `shpindle-cover.jsx` `classic`.
     private func classicArt(_ m: GenerativeCoverMetrics) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
@@ -93,7 +93,7 @@ struct GenerativeCoverView: View {
     // MARK: - Modern
 
     /// Heavy Inter title top-left, a short accent tick + author at the
-    /// bottom-left — `vreader-cover.jsx` `modern`.
+    /// bottom-left — `shpindle-cover.jsx` `modern`.
     private func modernArt(_ m: GenerativeCoverMetrics) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
@@ -125,7 +125,7 @@ struct GenerativeCoverView: View {
     // MARK: - Animal
 
     /// Serif title, an abstract block in the middle, author at the
-    /// bottom — `vreader-cover.jsx` `animal` (O'Reilly-style).
+    /// bottom — `shpindle-cover.jsx` `animal` (O'Reilly-style).
     private func animalArt(_ m: GenerativeCoverMetrics) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
@@ -172,7 +172,7 @@ struct GenerativeCoverView: View {
     // MARK: - Editorial
 
     /// Uppercase accent author label at the top and a large serif title
-    /// on a 40% baseline — `vreader-cover.jsx` `editorial`. The design
+    /// on a 40% baseline — `shpindle-cover.jsx` `editorial`. The design
     /// draws a hairline + `book.year` footer; `LibraryBookItem` carries
     /// no year, so the footer is omitted rather than inventing a
     /// stand-in value (a self-designed substitution would violate
@@ -209,7 +209,7 @@ struct GenerativeCoverView: View {
     // MARK: - Minimal
 
     /// A centred mark glyph, the serif title, and the sans author —
-    /// all centre-aligned — `vreader-cover.jsx` `minimal`.
+    /// all centre-aligned — `shpindle-cover.jsx` `minimal`.
     private func minimalArt(_ m: GenerativeCoverMetrics) -> some View {
         VStack(spacing: 6) {
             ZStack {
@@ -261,7 +261,7 @@ struct GenerativeCoverView: View {
     /// The author line in the given typeface — empty (a zero-height
     /// spacer) when the book carries no author so the composition still
     /// balances. `family` matches the design's per-style author face
-    /// (`vreader-cover.jsx`).
+    /// (`shpindle-cover.jsx`).
     @ViewBuilder
     private func authorText(
         family: ReaderFontFamily,

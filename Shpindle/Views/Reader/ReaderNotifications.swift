@@ -10,54 +10,54 @@ import CoreGraphics
 extension Notification.Name {
     /// Posted by reader bridges when the user taps the content area.
     /// Used by ReaderContainerView to toggle toolbar visibility.
-    static let readerContentTapped = Notification.Name("vreader.readerContentTapped")
+    static let readerContentTapped = Notification.Name("shpindle.readerContentTapped")
     /// Task 0159: PDFKit followed an internal link (object: `PDFLinkJump`).
-    static let readerPDFLinkFollowed = Notification.Name("vreader.readerPDFLinkFollowed")
+    static let readerPDFLinkFollowed = Notification.Name("shpindle.readerPDFLinkFollowed")
     /// Posted by ReaderContainerView when the user taps the bookmark button.
     /// Format-specific container views observe this and save a bookmark at the current position.
-    static let readerBookmarkRequested = Notification.Name("vreader.readerBookmarkRequested")
+    static let readerBookmarkRequested = Notification.Name("shpindle.readerBookmarkRequested")
     /// Posted by ReaderContainerView when the user taps a search result.
     /// The notification's `object` is the `Locator` to navigate to.
     /// Format-specific container views observe this and scroll/navigate accordingly.
-    static let readerNavigateToLocator = Notification.Name("vreader.readerNavigateToLocator")
+    static let readerNavigateToLocator = Notification.Name("shpindle.readerNavigateToLocator")
     /// Posted by text view bridges when the user selects "Highlight" from the edit menu.
     /// The notification's `object` is a `TextSelectionInfo` with selected text and range.
-    static let readerHighlightRequested = Notification.Name("vreader.readerHighlightRequested")
+    static let readerHighlightRequested = Notification.Name("shpindle.readerHighlightRequested")
     /// Posted by text view bridges when the user selects "Add Note" from the edit menu.
     /// The notification's `object` is a `TextSelectionInfo` with selected text and range.
-    static let readerAnnotationRequested = Notification.Name("vreader.readerAnnotationRequested")
+    static let readerAnnotationRequested = Notification.Name("shpindle.readerAnnotationRequested")
     /// Posted by reader ViewModels at the end of close(), after recomputeStats completes.
     /// LibraryView observes this to refresh with guaranteed up-to-date stats (bug #45).
-    static let readerDidClose = Notification.Name("vreader.readerDidClose")
+    static let readerDidClose = Notification.Name("shpindle.readerDidClose")
     /// Posted by SearchViewModel when the search query changes (including clear).
     /// Reader bridges observe this to dismiss any temporary search highlight.
-    static let searchHighlightClear = Notification.Name("vreader.searchHighlightClear")
+    static let searchHighlightClear = Notification.Name("shpindle.searchHighlightClear")
     /// Posted by format-specific readers when the user selects text for annotation.
     /// The notification's `object` is a `ReaderSelectionEvent` carrying the anchor and rect.
-    static let readerTextSelected = Notification.Name("vreader.readerTextSelected")
+    static let readerTextSelected = Notification.Name("shpindle.readerTextSelected")
     /// Posted by format-specific containers when the reading position changes.
     /// The notification's `object` is the current `Locator`.
-    static let readerPositionDidChange = Notification.Name("vreader.readerPositionDidChange")
+    static let readerPositionDidChange = Notification.Name("shpindle.readerPositionDidChange")
     /// Posted by TapZoneOverlay when the user taps the "previous page" zone.
-    static let readerPreviousPage = Notification.Name("vreader.readerPreviousPage")
+    static let readerPreviousPage = Notification.Name("shpindle.readerPreviousPage")
     /// Posted by TapZoneOverlay when the user taps the "next page" zone.
-    static let readerNextPage = Notification.Name("vreader.readerNextPage")
+    static let readerNextPage = Notification.Name("shpindle.readerNextPage")
     /// Posted by the selection menu's Look Up.
     /// The notification's `object` is a `TextSelectionInfo` with selected text and range.
-    static let readerDefineRequested = Notification.Name("vreader.readerDefineRequested")
+    static let readerDefineRequested = Notification.Name("shpindle.readerDefineRequested")
     /// Translate the selection with the system overlay (task 0059).
-    static let readerTranslateRequested = Notification.Name("vreader.readerTranslateRequested")
+    static let readerTranslateRequested = Notification.Name("shpindle.readerTranslateRequested")
     /// Feature #78: posted by `SelectionPopoverActionRouter` when the user taps
     /// "Read" on a selection. `object` is the `TextSelectionInfo`. The TTS host
     /// reads the selection aloud (preempts any active book-reading session).
-    static let readerReadAloudRequested = Notification.Name("vreader.readerReadAloudRequested")
+    static let readerReadAloudRequested = Notification.Name("shpindle.readerReadAloudRequested")
     /// Posted when the reader's selection goes away without a tap on the
     /// selection menu, so the menu closes too.
-    static let readerSelectionPopoverCancelled = Notification.Name("vreader.readerSelectionPopoverCancelled")
+    static let readerSelectionPopoverCancelled = Notification.Name("shpindle.readerSelectionPopoverCancelled")
     /// Posted by HighlightListViewModel when a highlight is deleted from the annotations panel.
     /// The notification's `object` is the highlight UUID string. (bug #78)
     /// Reader containers observe this to remove the visual highlight immediately.
-    static let readerHighlightRemoved = Notification.Name("vreader.readerHighlightRemoved")
+    static let readerHighlightRemoved = Notification.Name("shpindle.readerHighlightRemoved")
     /// Posted by reader bridges (TXT/MD/EPUB/Foliate/PDF) when the user
     /// taps an existing highlight in the content area.
     /// The notification's `object` is a `ReaderHighlightTapEvent` carrying
@@ -69,43 +69,43 @@ extension Notification.Name {
     /// feature-#53 long-press `UIMenu` was replaced by the unified popover and
     /// torn down in feature #64 WI-10 — this notification is the surviving,
     /// now tap-triggered, entry point.)
-    static let readerHighlightTapped = Notification.Name("vreader.readerHighlightTapped")
+    static let readerHighlightTapped = Notification.Name("shpindle.readerHighlightTapped")
     /// Feature #1121: a programmatic "navigate then auto-open the editor" request
     /// from the HighlightsSheet Edit handoff. Object is a `ReaderHighlightEditRequest`.
     /// The per-format bridge resolves the highlight after re-render and re-posts a
     /// `readerHighlightTapped` with `openInEditMode: true`.
-    static let readerHighlightEditRequested = Notification.Name("vreader.readerHighlightEditRequested")
+    static let readerHighlightEditRequested = Notification.Name("shpindle.readerHighlightEditRequested")
     /// Posted after annotation import completes (bug #88).
     /// Reader containers observe this to re-render persisted highlights.
-    static let readerHighlightsDidImport = Notification.Name("vreader.readerHighlightsDidImport")
+    static let readerHighlightsDidImport = Notification.Name("shpindle.readerHighlightsDidImport")
     /// Feature #86 WI-2: the single **mutation-complete** bus for the reader's own
     /// annotations. Posted by `PersistenceActor` AFTER a successful save at every
     /// highlight / bookmark / standalone-annotation mutation chokepoint
     /// (add·remove·update) — so it fires once persistence has actually landed,
     /// unlike the request-time `.reader*Requested` notifications which fire before
     /// the async persistence runs.  No payload — observers refetch by book key.
-    static let readerAnnotationsDidChange = Notification.Name("vreader.readerAnnotationsDidChange")
+    static let readerAnnotationsDidChange = Notification.Name("shpindle.readerAnnotationsDidChange")
     /// Feature #60 WI-6b: posted by the shared `ReaderBottomChrome`
     /// toolbar when the user taps one of its four buttons.
     /// `ReaderContainerView` observes these and presents the matching
     /// sheet/panel. Posting (rather than threading handler closures
     /// through the per-format host views) keeps `ReaderBottomChrome`
     /// composable inside any container with no extra plumbing.
-    static let readerOpenContents = Notification.Name("vreader.readerOpenContents")
-    static let readerOpenNotes = Notification.Name("vreader.readerOpenNotes")
-    static let readerOpenDisplay = Notification.Name("vreader.readerOpenDisplay")
+    static let readerOpenContents = Notification.Name("shpindle.readerOpenContents")
+    static let readerOpenNotes = Notification.Name("shpindle.readerOpenNotes")
+    static let readerOpenDisplay = Notification.Name("shpindle.readerOpenDisplay")
     /// Task 0078: posted when the user taps the page label in the bottom chrome.
     /// `ReaderContainerView` presents the Go to page sheet.
-    static let readerOpenGoToPage = Notification.Name("vreader.readerOpenGoToPage")
+    static let readerOpenGoToPage = Notification.Name("shpindle.readerOpenGoToPage")
     /// Task 0078: posted with a whole-book fraction (`object` is a `Double`) to
     /// jump there. The format host seeks exactly as a scrubber release does.
-    static let readerGoToFraction = Notification.Name("vreader.readerGoToFraction")
+    static let readerGoToFraction = Notification.Name("shpindle.readerGoToFraction")
     /// Task 0078: posted by the format host once its `ReaderPageMap` is ready
     /// (`object` is the map). Display only; never synced.
-    static let readerPageMapDidChange = Notification.Name("vreader.readerPageMapDidChange")
+    static let readerPageMapDidChange = Notification.Name("shpindle.readerPageMapDidChange")
     /// Task 0023: posted by the bottom chrome toolbar Draw button to enter/exit
     /// translucent highlighter ink draw mode.
-    static let readerToggleDrawMode = Notification.Name("vreader.readerToggleDrawMode")
+    static let readerToggleDrawMode = Notification.Name("shpindle.readerToggleDrawMode")
     /// Feature #60 WI-6c / Feature #56 WI-8: posted by the reader
     /// More-menu popover (`ReaderMorePopover`) when the user taps a row.
     /// `ReaderContainerView` observes these and runs the matching
@@ -122,13 +122,13 @@ extension Notification.Name {
     ///
     /// Feature #99: every More-menu row post carries
     /// `userInfo: ["fingerprintKey": String]` when the key is available.
-    static let readerMoreReadAloud = Notification.Name("vreader.readerMoreReadAloud")
-    static let readerMoreBookDetails = Notification.Name("vreader.readerMoreBookDetails")
-    static let readerMoreShareBook = Notification.Name("vreader.readerMoreShareBook")
-    static let readerMoreExportAnnotations = Notification.Name("vreader.readerMoreExportAnnotations")
+    static let readerMoreReadAloud = Notification.Name("shpindle.readerMoreReadAloud")
+    static let readerMoreBookDetails = Notification.Name("shpindle.readerMoreBookDetails")
+    static let readerMoreShareBook = Notification.Name("shpindle.readerMoreShareBook")
+    static let readerMoreExportAnnotations = Notification.Name("shpindle.readerMoreExportAnnotations")
     /// Posted when a footnote link is detected in EPUB content (foliate-js).
     /// Object is [String: String] with "href" and "text" keys.
-    static let epubFootnoteDetected = Notification.Name("vreader.epubFootnoteDetected")
+    static let epubFootnoteDetected = Notification.Name("shpindle.epubFootnoteDetected")
     /// Feature #60 WI-7c1: posted by a reader bridge when the user
     /// finishes a long-press selection. The
     /// `SelectionPopoverPresenterModifier` observes this and presents
@@ -142,7 +142,7 @@ extension Notification.Name {
     /// optional `requestToken`). A producer that still posts a bare
     /// `TextSelectionInfo` decodes as a tokenless payload —
     /// `SelectionPopoverRequest.payload(from:)` handles both shapes.
-    static let readerSelectionPopoverRequested = Notification.Name("vreader.readerSelectionPopoverRequested")
+    static let readerSelectionPopoverRequested = Notification.Name("shpindle.readerSelectionPopoverRequested")
 }
 
 /// Carries text selection info from bridges to container views via NotificationCenter.

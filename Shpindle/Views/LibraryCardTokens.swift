@@ -6,8 +6,8 @@
 // appearance uses the existing dark reader tokens for the same surfaces.
 //
 // Token values are pinned to the committed design bundle at
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
-// (`GridView`, `ListView`) and `vreader-cover.jsx` (`BookCover`).
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
+// (`GridView`, `ListView`) and `shpindle-cover.jsx` (`BookCover`).
 //
 // Key decisions:
 // - **Layout constants are CGFloat statics, not magic numbers.** The
@@ -26,11 +26,11 @@
 //   `listCardCornerRadius`) are pinned in the WI-8 token pass but
 //   consumed by the WI-9 Library-container re-skin. The design file
 //   is shared, so the spec lives in one home rather than splitting
-//   the same `vreader-library.jsx` constants across two PRs.
+//   the same `shpindle-library.jsx` constants across two PRs.
 //
 // @coordinates-with: BookCardView.swift, BookRowView.swift,
 //   AccentColor.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-library.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`
 
 import SwiftUI
 import UIKit

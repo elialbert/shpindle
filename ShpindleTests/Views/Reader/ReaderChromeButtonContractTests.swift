@@ -1,7 +1,7 @@
 // Purpose: Feature #60 WI-6 — pins the button-slot contract for the
 // new reader chrome (top + bottom). The chrome views consume these
 // enums declaratively so the order in which buttons appear matches
-// the design bundle's `vreader-reader.jsx` definitions:
+// the design bundle's `shpindle-reader.jsx` definitions:
 //
 //   - Top: back / title / search / bookmark / more
 //   - Bottom toolbar: Contents / Notes / Display / AI (AI gets the
@@ -26,7 +26,7 @@ struct ReaderChromeButtonContractTests {
 
     @Test("Top chrome slot order matches design bundle")
     func topChromeOrder() {
-        // Mirrors `vreader-reader.jsx:ReaderTopChrome`: leading back · title
+        // Mirrors `shpindle-reader.jsx:ReaderTopChrome`: leading back · title
         // (center, flex) · trailing search + bookmark + more.
         #expect(ReaderTopChromeSlot.allCases == [
             .back, .title, .search, .bookmark, .more,

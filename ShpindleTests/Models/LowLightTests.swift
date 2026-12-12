@@ -4,7 +4,7 @@
 // JS the EPUB page receives, and that a brightness change is paint-only for the
 // Readium navigator (no re-layout, so no reload and no page move).
 //
-// @coordinates-with: vreader/Models/LowLight.swift, ReaderThemeV2.swift,
+// @coordinates-with: Shpindle/Models/LowLight.swift, ReaderThemeV2.swift,
 //   ReadiumReaderCoordinator+LowLight.swift
 
 import Testing

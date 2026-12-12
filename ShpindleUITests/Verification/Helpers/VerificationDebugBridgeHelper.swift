@@ -1,4 +1,4 @@
-// Purpose: Wraps vreader-debug:// URL commands sent via xcrun simctl openurl.
+// Purpose: Wraps shpindle-debug:// URL commands sent via xcrun simctl openurl.
 // Provides settle + snapshot integration for verification tests in feature #45.
 //
 // Key decisions:
@@ -15,7 +15,7 @@ import XCTest
 import Foundation
 import Darwin
 
-/// Wraps vreader-debug:// URL commands for UITest verification flows.
+/// Wraps shpindle-debug:// URL commands for UITest verification flows.
 /// Every method is a fire-and-observe call: the command is dispatched via
 /// `xcrun simctl openurl <this simulator>`, then the caller waits on an observable
 /// side effect (sentinel file or UI state change).
@@ -25,13 +25,13 @@ struct VerificationDebugBridgeHelper {
     // MARK: - Command dispatch
 
     /// Reset app state: clears SwiftData, wipes sandbox files.
-    /// Fires `vreader-debug://reset` and returns immediately.
+    /// Fires `shpindle-debug://reset` and returns immediately.
     func resetApp() {
         send(DebugCommand.resetURL)
     }
 
     /// Seed a fixture from the debug catalog into the app.
-    /// Fires `vreader-debug://seed?fixture=<name>` and returns immediately.
+    /// Fires `shpindle-debug://seed?fixture=<name>` and returns immediately.
     func seedFixture(named name: String) {
         guard let url = DebugCommand.seedURL(fixture: name) else {
             XCTFail("VerificationDebugBridgeHelper: could not construct seed URL for fixture '\(name)'")
@@ -41,7 +41,7 @@ struct VerificationDebugBridgeHelper {
     }
 
     /// Send a settle command and wait for the sentinel file.
-    /// `vreader-debug://settle?token=<token>` causes the app to write
+    /// `shpindle-debug://settle?token=<token>` causes the app to write
     /// `DebugBridge/ready-<token>.json` in its Caches directory.
     /// This method polls for that file up to `timeout` seconds.
     ///
@@ -75,7 +75,7 @@ struct VerificationDebugBridgeHelper {
         return false
     }
 
-    /// Trigger a snapshot: fires `vreader-debug://snapshot?dest=<dest>` and
+    /// Trigger a snapshot: fires `shpindle-debug://snapshot?dest=<dest>` and
     /// returns immediately. The app writes a JSON file to its Caches/DebugBridge
     /// directory. Call `readSnapshot(dest:)` after a brief settle to read it.
     func snapshotApp(dest: String) {
@@ -86,7 +86,7 @@ struct VerificationDebugBridgeHelper {
         send(url)
     }
 
-    /// Fire `vreader-debug://tts?action=<action>` to drive the production
+    /// Fire `shpindle-debug://tts?action=<action>` to drive the production
     /// AVSpeechSynthesizer without going through the readerTTSButton tap path
     /// (which fails under XCUITest because the audio session activation
     /// requirement breaks across the runner-test split — see feature #45
@@ -100,7 +100,7 @@ struct VerificationDebugBridgeHelper {
         send(url)
     }
 
-    /// Read the snapshot JSON written by `vreader-debug://snapshot?dest=<dest>`.
+    /// Read the snapshot JSON written by `shpindle-debug://snapshot?dest=<dest>`.
     /// Returns the parsed dictionary, or nil if the file is absent or malformed.
     func readSnapshot(dest: String) -> [String: Any]? {
         guard let containerPath = appDataContainerPath() else { return nil }
@@ -117,7 +117,7 @@ struct VerificationDebugBridgeHelper {
     // MARK: - Feature #42 WI-13 additions (Readium acceptance corpus)
 
     /// Open a book by its fingerprint key. Fires
-    /// `vreader-debug://open?bookId=<key>[&position=<pos>]` and returns
+    /// `shpindle-debug://open?bookId=<key>[&position=<pos>]` and returns
     /// immediately; caller settles after.
     func open(bookId: String, position: String? = nil) {
         guard let url = DebugCommand.openURL(bookId: bookId, position: position) else {
@@ -128,7 +128,7 @@ struct VerificationDebugBridgeHelper {
     }
 
     /// Apply a reader theme + optional font size. Fires
-    /// `vreader-debug://theme?mode=<mode>[&fontSize=<int>]`.
+    /// `shpindle-debug://theme?mode=<mode>[&fontSize=<int>]`.
     func theme(mode: String, fontSize: Int? = nil) {
         guard let url = DebugCommand.themeURL(mode: mode, fontSize: fontSize) else {
             XCTFail("VerificationDebugBridgeHelper: could not construct theme URL for '\(mode)'")
@@ -138,7 +138,7 @@ struct VerificationDebugBridgeHelper {
     }
 
     /// Run a search + optionally tap result N. Fires
-    /// `vreader-debug://search?query=<q>[&index=<n>]`.
+    /// `shpindle-debug://search?query=<q>[&index=<n>]`.
     func search(query: String, index: Int? = nil) {
         guard let url = DebugCommand.searchURL(query: query, index: index) else {
             XCTFail("VerificationDebugBridgeHelper: could not construct search URL for '\(query)'")
@@ -149,14 +149,14 @@ struct VerificationDebugBridgeHelper {
 
     /// Evaluate `js` against the active reader's JS bridge (e.g. `epub` for
     /// the Readium/legacy EPUB spine). Fires
-    /// `vreader-debug://eval?bridge=<bridge>&js=<base64>`. The app writes the
+    /// `shpindle-debug://eval?bridge=<bridge>&js=<base64>`. The app writes the
     /// result to `DebugBridge/eval-<bridge>.json`; read it via `readEval`.
     /// `js` MUST be a single expression — the eval seam wraps it, so
     /// statement forms (`var`, function bodies) raise a JS syntax error.
     func eval(bridge: String, js: String) {
         let b64 = Data(js.utf8).base64EncodedString()
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "eval"
         c.queryItems = [
             URLQueryItem(name: "bridge", value: bridge),
@@ -187,11 +187,11 @@ struct VerificationDebugBridgeHelper {
     // MARK: - URL construction
 
     enum DebugCommand {
-        static var resetURL: URL { URL(string: "vreader-debug://reset")! }
+        static var resetURL: URL { URL(string: "shpindle-debug://reset")! }
 
         static func seedURL(fixture: String) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "seed"
             c.queryItems = [URLQueryItem(name: "fixture", value: fixture)]
             return c.url
@@ -199,7 +199,7 @@ struct VerificationDebugBridgeHelper {
 
         static func settleURL(token: String) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "settle"
             c.queryItems = [URLQueryItem(name: "token", value: token)]
             return c.url
@@ -207,7 +207,7 @@ struct VerificationDebugBridgeHelper {
 
         static func snapshotURL(dest: String) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "snapshot"
             c.queryItems = [URLQueryItem(name: "dest", value: dest)]
             return c.url
@@ -215,7 +215,7 @@ struct VerificationDebugBridgeHelper {
 
         static func ttsURL(action: String) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "tts"
             c.queryItems = [URLQueryItem(name: "action", value: action)]
             return c.url
@@ -223,7 +223,7 @@ struct VerificationDebugBridgeHelper {
 
         static func openURL(bookId: String, position: String?) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "open"
             var items = [URLQueryItem(name: "bookId", value: bookId)]
             if let position {
@@ -235,7 +235,7 @@ struct VerificationDebugBridgeHelper {
 
         static func themeURL(mode: String, fontSize: Int?) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "theme"
             var items = [URLQueryItem(name: "mode", value: mode)]
             if let fontSize {
@@ -247,7 +247,7 @@ struct VerificationDebugBridgeHelper {
 
         static func searchURL(query: String, index: Int?) -> URL? {
             var c = URLComponents()
-            c.scheme = "vreader-debug"
+            c.scheme = "shpindle-debug"
             c.host = "search"
             var items = [URLQueryItem(name: "query", value: query)]
             if let index {
@@ -295,7 +295,7 @@ struct VerificationDebugBridgeHelper {
 
         if captureOutput {
             // Pipe stdout to a temp file, read it back
-            let tmpPath = "/tmp/vreader-simctl-\(Int(Date().timeIntervalSince1970)).txt"
+            let tmpPath = "/tmp/shpindle-simctl-\(Int(Date().timeIntervalSince1970)).txt"
             let tmpFile = tmpPath.withCString { fopen($0, "w") }
             guard let tmpFile else { return nil }
             var fileActions: posix_spawn_file_actions_t?

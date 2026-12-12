@@ -1,4 +1,4 @@
-// Purpose: Specification tests for the vreader-debug:// URL schema used by
+// Purpose: Specification tests for the shpindle-debug:// URL schema used by
 // VerificationDebugBridgeHelper (feature #45 WI-1). Tests document the expected
 // URL format for each command and verify edge cases: empty fixture name, special
 // characters in token/dest, query-item encoding round-trips.
@@ -19,13 +19,13 @@ struct VerificationDebugBridgeHelperSpec {
     // MARK: - reset
 
     @Test func resetURL_hasCorrectScheme() {
-        let url = URL(string: "vreader-debug://reset")!
-        #expect(url.scheme == "vreader-debug")
+        let url = URL(string: "shpindle-debug://reset")!
+        #expect(url.scheme == "shpindle-debug")
         #expect(url.host() == "reset")
     }
 
     @Test func resetURL_hasNoQueryItems() {
-        let components = URLComponents(string: "vreader-debug://reset")!
+        let components = URLComponents(string: "shpindle-debug://reset")!
         #expect(components.queryItems == nil || components.queryItems!.isEmpty)
     }
 
@@ -33,7 +33,7 @@ struct VerificationDebugBridgeHelperSpec {
 
     @Test func seedURL_encodesFixtureName() throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "seed"
         c.queryItems = [URLQueryItem(name: "fixture", value: "mini-epub3")]
         let url = try #require(c.url)
@@ -44,7 +44,7 @@ struct VerificationDebugBridgeHelperSpec {
 
     @Test func seedURL_encodesFixtureName_withHyphen() throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "seed"
         c.queryItems = [URLQueryItem(name: "fixture", value: "mini-epub3")]
         let url = try #require(c.url)
@@ -55,7 +55,7 @@ struct VerificationDebugBridgeHelperSpec {
 
     @Test func seedURL_emptyFixtureName_stillProducesURL() throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "seed"
         c.queryItems = [URLQueryItem(name: "fixture", value: "")]
         let url = try #require(c.url)
@@ -68,7 +68,7 @@ struct VerificationDebugBridgeHelperSpec {
 
     @Test func settleURL_encodesToken() throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "settle"
         c.queryItems = [URLQueryItem(name: "token", value: "test-settle-1")]
         let url = try #require(c.url)
@@ -87,7 +87,7 @@ struct VerificationDebugBridgeHelperSpec {
     ])
     func settleURL_roundTripsToken(token: String) throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "settle"
         c.queryItems = [URLQueryItem(name: "token", value: token)]
         let url = try #require(c.url)
@@ -100,7 +100,7 @@ struct VerificationDebugBridgeHelperSpec {
 
     @Test func snapshotURL_encodesDest() throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "snapshot"
         c.queryItems = [URLQueryItem(name: "dest", value: "verify-snap.json")]
         let url = try #require(c.url)
@@ -111,7 +111,7 @@ struct VerificationDebugBridgeHelperSpec {
 
     @Test func snapshotURL_encodesDestWithPath() throws {
         var c = URLComponents()
-        c.scheme = "vreader-debug"
+        c.scheme = "shpindle-debug"
         c.host = "snapshot"
         c.queryItems = [URLQueryItem(name: "dest", value: "sub/verify.json")]
         let url = try #require(c.url)

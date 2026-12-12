@@ -1,6 +1,6 @@
 // Purpose: Bug #249 / GH #1080 — the ⋯ button + action-menu surfaces for
 // `HighlightsSheet`'s cards, translated from the committed design
-// `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`.
+// `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`.
 //
 // This file holds the menu-side pieces (all SHEET-driven — state lives on
 // `HighlightsSheet`):
@@ -22,7 +22,7 @@
 // @coordinates-with: HighlightAnnotationCard.swift, HighlightsSheet.swift,
 //   NotesDeleteConfirm.swift, NotesRowState.swift,
 //   HighlightPopoverDeleteConfirm.swift, ReaderThemeV2.swift,
-//   `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-delete.jsx`
+//   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
 
 #if canImport(UIKit)
 import SwiftUI

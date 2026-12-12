@@ -20,10 +20,10 @@ import Foundation
 struct IdentityConformanceTests {
 
     private static func vectorsDir(file: String = #filePath) -> URL {
-        // …/vreaderTests/Contracts/IdentityConformanceTests.swift → repo root
+        // …/ShpindleTests/Contracts/IdentityConformanceTests.swift → repo root
         URL(fileURLWithPath: file)
             .deletingLastPathComponent()   // Contracts/
-            .deletingLastPathComponent()   // vreaderTests/
+            .deletingLastPathComponent()   // ShpindleTests/
             .deletingLastPathComponent()   // repo root
             .appendingPathComponent("contracts/vectors")
     }

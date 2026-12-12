@@ -1,8 +1,8 @@
-// Purpose: Tests for AnnotationImporter — imports VReader JSON exports into
+// Purpose: Tests for AnnotationImporter — imports Shpindle JSON exports into
 // the persistence layer via mock stores. Covers deduplication, error handling,
 // progress reporting, and edge cases.
 //
-// @coordinates-with: AnnotationImporter.swift, VReaderAnnotationParser.swift,
+// @coordinates-with: AnnotationImporter.swift, ShpindleAnnotationParser.swift,
 //   MockHighlightStore.swift, MockBookmarkStore.swift, MockAnnotationStore.swift
 
 import Testing
@@ -101,7 +101,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Import Highlights
 
-    @Test func importVReaderJSON_createsHighlights() async throws {
+    @Test func importShpindleJSON_createsHighlights() async throws {
         let h1 = makeHighlightAnnotation(text: "First highlight")
         let h2 = makeHighlightAnnotation(text: "Second highlight", note: "With note", color: "#ff0000")
         let data = try encode(makePayload(annotations: [h1, h2]))
@@ -118,7 +118,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Import Bookmarks
 
-    @Test func importVReaderJSON_createsBookmarks() async throws {
+    @Test func importShpindleJSON_createsBookmarks() async throws {
         let b1 = makeBookmarkAnnotation(title: "Page 42")
         let b2 = makeBookmarkAnnotation(title: "Important Section")
         let data = try encode(makePayload(annotations: [b1, b2]))
@@ -134,7 +134,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Import Notes
 
-    @Test func importVReaderJSON_createsNotes() async throws {
+    @Test func importShpindleJSON_createsNotes() async throws {
         let n = makeNoteAnnotation(content: "My imported note")
         let data = try encode(makePayload(annotations: [n]))
 
@@ -149,7 +149,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Duplicate ID Skips
 
-    @Test func importVReaderJSON_duplicateId_skips() async throws {
+    @Test func importShpindleJSON_duplicateId_skips() async throws {
         let existingId = UUID()
         let h = makeHighlightAnnotation(id: existingId, text: "Already exists")
         let h2 = makeHighlightAnnotation(text: "New one")
@@ -165,7 +165,7 @@ struct AnnotationImporterTests {
         #expect(stored.count == 1)
     }
 
-    @Test func importVReaderJSON_allDuplicates_noneImported() async throws {
+    @Test func importShpindleJSON_allDuplicates_noneImported() async throws {
         let id1 = UUID()
         let id2 = UUID()
         let h1 = makeHighlightAnnotation(id: id1, text: "Dup 1")
@@ -181,7 +181,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Malformed JSON
 
-    @Test func importVReaderJSON_malformedJSON_returnsError() async {
+    @Test func importShpindleJSON_malformedJSON_returnsError() async {
         let garbage = Data("not json".utf8)
         let importer = makeImporter()
 
@@ -200,7 +200,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Empty Array
 
-    @Test func importVReaderJSON_emptyArray_noOp() async throws {
+    @Test func importShpindleJSON_emptyArray_noOp() async throws {
         let data = try encode(makePayload(annotations: []))
 
         let highlights = MockHighlightStore()
@@ -221,7 +221,7 @@ struct AnnotationImporterTests {
 
     // MARK: - Future Fields Ignored
 
-    @Test func importVReaderJSON_futureFields_ignored() async throws {
+    @Test func importShpindleJSON_futureFields_ignored() async throws {
         let json = """
         {
             "bookTitle": "Future Book",
@@ -253,7 +253,7 @@ struct AnnotationImporterTests {
 
     // MARK: - ISO 8601 Dates
 
-    @Test func importVReaderJSON_datesParsed_ISO8601() async throws {
+    @Test func importShpindleJSON_datesParsed_ISO8601() async throws {
         let h = makeHighlightAnnotation(text: "Date test")
         let data = try encode(makePayload(annotations: [h]))
 

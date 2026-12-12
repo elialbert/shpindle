@@ -17,7 +17,7 @@ final class DebugBridgeTests: XCTestCase {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://reset")!)
+        await bridge.handle(URL(string: "shpindle-debug://reset")!)
 
         XCTAssertEqual(context.calls, [.reset])
     }
@@ -27,7 +27,7 @@ final class DebugBridgeTests: XCTestCase {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://seed?fixture=alice")!)
+        await bridge.handle(URL(string: "shpindle-debug://seed?fixture=alice")!)
 
         XCTAssertEqual(context.calls, [.seed(fixture: "alice")])
     }
@@ -37,7 +37,7 @@ final class DebugBridgeTests: XCTestCase {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://search?query=alice")!)
+        await bridge.handle(URL(string: "shpindle-debug://search?query=alice")!)
 
         XCTAssertEqual(context.calls, [.search(query: "alice", index: nil)])
     }
@@ -47,7 +47,7 @@ final class DebugBridgeTests: XCTestCase {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://search?query=alice&index=2")!)
+        await bridge.handle(URL(string: "shpindle-debug://search?query=alice&index=2")!)
 
         XCTAssertEqual(context.calls, [.search(query: "alice", index: 2)])
     }
@@ -57,7 +57,7 @@ final class DebugBridgeTests: XCTestCase {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://teleport")!)
+        await bridge.handle(URL(string: "shpindle-debug://teleport")!)
 
         XCTAssertTrue(context.calls.isEmpty, "no handlers should be invoked")
         XCTAssertNotNil(bridge.lastError, "parse error should be recorded")
@@ -80,11 +80,11 @@ final class DebugBridgeTests: XCTestCase {
         let bridge = DebugBridge(context: context)
 
         // First a failing call
-        await bridge.handle(URL(string: "vreader-debug://teleport")!)
+        await bridge.handle(URL(string: "shpindle-debug://teleport")!)
         XCTAssertNotNil(bridge.lastError)
 
         // Then a succeeding call
-        await bridge.handle(URL(string: "vreader-debug://reset")!)
+        await bridge.handle(URL(string: "shpindle-debug://reset")!)
         XCTAssertNil(bridge.lastError, "lastError should clear after a successful dispatch")
     }
 
@@ -93,9 +93,9 @@ final class DebugBridgeTests: XCTestCase {
         let context = RecordingDebugBridgeContext()
         let bridge = DebugBridge(context: context)
 
-        await bridge.handle(URL(string: "vreader-debug://reset")!)
-        await bridge.handle(URL(string: "vreader-debug://seed?fixture=alice")!)
-        await bridge.handle(URL(string: "vreader-debug://reset")!)
+        await bridge.handle(URL(string: "shpindle-debug://reset")!)
+        await bridge.handle(URL(string: "shpindle-debug://seed?fixture=alice")!)
+        await bridge.handle(URL(string: "shpindle-debug://reset")!)
 
         XCTAssertEqual(context.calls, [.reset, .seed(fixture: "alice"), .reset])
     }
@@ -150,9 +150,9 @@ final class DebugBridgeTests: XCTestCase {
         let context = SlowDebugBridgeContext(delayNs: 30_000_000) // 30 ms each
         let bridge = DebugBridge(context: context)
 
-        async let a: () = bridge.handle(URL(string: "vreader-debug://reset")!)
-        async let b: () = bridge.handle(URL(string: "vreader-debug://seed?fixture=alice")!)
-        async let c: () = bridge.handle(URL(string: "vreader-debug://reset")!)
+        async let a: () = bridge.handle(URL(string: "shpindle-debug://reset")!)
+        async let b: () = bridge.handle(URL(string: "shpindle-debug://seed?fixture=alice")!)
+        async let c: () = bridge.handle(URL(string: "shpindle-debug://reset")!)
         _ = await (a, b, c)
 
         XCTAssertEqual(context.calls.count, 6, "3 commands → 3 start + 3 end events")

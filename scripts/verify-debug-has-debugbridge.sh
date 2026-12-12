@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Purpose: Companion to scripts/verify-release-no-debugbridge.sh.
-# Asserts that a Debug build's Info.plist contains the vreader-debug
-# URL scheme. Exits 0 only if CFBundleURLTypes contains "vreader-debug"
+# Asserts that a Debug build's Info.plist contains the shpindle-debug
+# URL scheme. Exits 0 only if CFBundleURLTypes contains "shpindle-debug"
 # (so external callers can reach the DebugBridge handler via
-# `simctl openurl vreader-debug://...`).
+# `simctl openurl shpindle-debug://...`).
 #
 # This is the regression check for bug #121.
 #
@@ -52,7 +52,7 @@ if [[ ! -f "$INFO_PLIST" ]]; then
 fi
 
 # Use plutil to convert Info.plist to JSON and check the URL types
-# array contains the vreader-debug scheme.
+# array contains the shpindle-debug scheme.
 URL_SCHEMES=$(plutil -convert json -o - "$INFO_PLIST" \
     | python3 -c "
 import json, sys
@@ -64,8 +64,8 @@ for t in types:
 print(','.join(schemes))
 ")
 
-if [[ ",$URL_SCHEMES," != *",vreader-debug,"* ]]; then
-    echo "FAIL: vreader-debug URL scheme NOT registered in Debug Info.plist" >&2
+if [[ ",$URL_SCHEMES," != *",shpindle-debug,"* ]]; then
+    echo "FAIL: shpindle-debug URL scheme NOT registered in Debug Info.plist" >&2
     echo "    found schemes: ${URL_SCHEMES:-(none)}" >&2
     echo "" >&2
     echo "Bug #121 regression — Debug's INFOPLIST_FILE must be" >&2
@@ -73,12 +73,12 @@ if [[ ",$URL_SCHEMES," != *",vreader-debug,"* ]]; then
     echo "scripts/make-debug-plist.py builds from DebugBridge.plist on xcodegen." >&2
     exit 1
 fi
-echo "OK: vreader-debug URL scheme registered in Debug Info.plist"
+echo "OK: shpindle-debug URL scheme registered in Debug Info.plist"
 echo "    schemes: $URL_SCHEMES"
 
 # Bug #123 regression check: if a simulator is booted, also verify that
 # the LaunchServices scheme-approval entry is in place. Without it, the
-# first `simctl openurl` call hangs on iOS's "Open in 'vreader'?" alert.
+# first `simctl openurl` call hangs on iOS's "Open in 'Shpindle'?" alert.
 # This check is best-effort — no booted simulator means we can only
 # verify the bundle-level wiring (bug #121's gate), not the runtime
 # delivery path (bug #123's gate).
@@ -101,7 +101,7 @@ if [[ -z "$BOOTED_UDIDS" ]]; then
     exit 0
 fi
 
-APPROVAL_KEY="com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug"
+APPROVAL_KEY="com.apple.CoreSimulator.CoreSimulatorBridge-->shpindle-debug"
 APPROVAL_FAIL=0
 for UDID in $BOOTED_UDIDS; do
     PREF="$HOME/Library/Developer/CoreSimulator/Devices/${UDID}/data/Library/Preferences/com.apple.launchservices.schemeapproval.plist"
@@ -113,11 +113,11 @@ for UDID in $BOOTED_UDIDS; do
     fi
     APPROVED="$(/usr/libexec/PlistBuddy -c "Print :${APPROVAL_KEY}" "$PREF" 2>/dev/null || true)"
     if [[ "$APPROVED" != "com.elialbert.shpindle" ]]; then
-        echo "WARN: ${UDID:0:8}…: vreader-debug not granted in LaunchServices (bug #123)" >&2
+        echo "WARN: ${UDID:0:8}…: shpindle-debug not granted in LaunchServices (bug #123)" >&2
         echo "      Run: scripts/grant-debug-scheme-approval.sh ${UDID}" >&2
         APPROVAL_FAIL=1
     else
-        echo "OK: ${UDID:0:8}…: vreader-debug pre-granted in LaunchServices"
+        echo "OK: ${UDID:0:8}…: shpindle-debug pre-granted in LaunchServices"
     fi
 done
 
