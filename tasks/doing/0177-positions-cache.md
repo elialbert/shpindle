@@ -1,7 +1,7 @@
 ---
 id: 0177
 title: Cache publication positions per book (faster open)
-owner: claude (coordinator t1b)
+owner: claude opus worker vreader-0177 (coordinator t1b)
 depends-on: 0173 (only for a clean merge of Readium/ and the open path; no code dependency)
 branch: task/0177-positions-cache
 ---

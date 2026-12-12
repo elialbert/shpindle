@@ -47,23 +47,17 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
-    /// Task 0177: process-cold opens of the large fixture, alternating a launch
-    /// that clears the positions cache (`positions-miss`) with one that keeps
-    /// what the previous launch wrote (`positions-hit`). The summary shows
-    /// "Readium positions" and "navigator → location" per arm.
-    func testPositionsCache() throws {
-        try start("positions", position: "ink", large: true, seedSavedPosition: true)
-        let directory = output.deletingLastPathComponent()
+    /// Task 0177: process-cold opens of the large fixture only, one per
+    /// launch, so "Readium positions" and "navigator → location" (and, with
+    /// scripts/perf-readium-open.patch applied, the WebView phases) are
+    /// sampled without the small book or same-process reopens in between.
+    func testLargeColdOpens() throws {
+        try start("cold-opens", position: "ink", large: true, seedSavedPosition: true)
         for _ in 0..<repetitions {
-            for (arm, clear) in [("positions-miss", true), ("positions-hit", false)] {
-                app.terminate()
-                output = directory.appendingPathComponent("large-" + arm + ".jsonl")
-                app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
-                app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
-                    + (clear ? ["--clear-positions-cache"] : [])
-                app.launch()
-                try open("Large Performance Fixture", as: "openCold")
-            }
+            app.terminate()
+            app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+            app.launch()
+            try open("Large Performance Fixture", as: "openCold")
         }
     }
 
