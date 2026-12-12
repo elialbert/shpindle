@@ -13,6 +13,7 @@ Deferred P2s from #105 (0095) and #132 (0125), still unverified on main after th
 2. Spec §9: on `epoch_changed`, re-queued edits should use base_rev 0 (currently the snapshot rev); on tenant change delete the synced rows of evicted books (currently kept). Fix or document as owner-may-flip with a test.
 3. `ShpindexDeviceLibrary.swift:~248`: the manual-intent sync gate misses a pass scheduled by `requestReconcile()` before `activePass` is set. Close the window. Make `ShpindexDeviceLibraryTests.swift:~415` actually hold a POST in flight (suspended transport, latch on entry).
 4. `ShpindexLibraryTests.swift:~411`: wait on a transport-entry latch before the test inserts the readable copy (flake).
+5. Verify the 0145 follow-up: a sync with 500+ pending records may starve later claims. Reproduce it with a test first; fix it if it's real, otherwise report that it isn't.
 
 ## Acceptance
 - [ ] Tests red-first for items 2 and 3 (race test deterministic, no sleeps, no synthetic CPU load).
