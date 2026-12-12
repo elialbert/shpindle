@@ -50,9 +50,9 @@ watcher=$!
 trap 'kill "$watcher" 2>/dev/null || true; wait "$watcher" 2>/dev/null || true' EXIT
 targets=()
 if [[ $# -eq 0 ]]; then
-    targets+=(--only vreaderUITests/ReadingPerformanceTests)
+    targets+=(--only ShpindleUITests/ReadingPerformanceTests)
 else
-    for test in "$@"; do targets+=(--only "vreaderUITests/ReadingPerformanceTests/$test"); done
+    for test in "$@"; do targets+=(--only "ShpindleUITests/ReadingPerformanceTests/$test"); done
 fi
 status=0
 TEST_RUNNER_VREADER_PERF_DIR="$out" TEST_RUNNER_VREADER_PERF_RUNS="$PERF_RUNS" \

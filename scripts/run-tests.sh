@@ -15,11 +15,11 @@
 #    SUCCEEDED requires xcodebuild to exit 0 and no watchdog timeout.
 #
 # Usage:
-#   scripts/run-tests.sh                              # unit tests (vreaderTests)
+#   scripts/run-tests.sh                              # unit tests (ShpindleTests)
 #   scripts/run-tests.sh --build-only                 # build app for iOS Simulator
 #   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|CI|All|Verification|ReaderRender)
-#   scripts/run-tests.sh --only vreaderTests/DocumentFingerprintTests [--only ...]
-#   scripts/run-tests.sh vreaderTests/Foo             # positional == --only (back-compat)
+#   scripts/run-tests.sh --only ShpindleTests/DocumentFingerprintTests [--only ...]
+#   scripts/run-tests.sh ShpindleTests/Foo             # positional == --only (back-compat)
 #   scripts/run-tests.sh --no-build --only X          # rerun WITHOUT rebuilding
 #   TIMEOUT_SECS=1200 scripts/run-tests.sh ...
 #   BOOT_TIMEOUT_SECS=<n>                             # fallback sim boot (default 120)
@@ -42,8 +42,8 @@
 set -uo pipefail
 
 TIMEOUT_SECS="${TIMEOUT_SECS:-900}"
-PROJECT="vreader.xcodeproj"
-SCHEME="vreader"
+PROJECT="Shpindle.xcodeproj"
+SCHEME="Shpindle"
 
 usage() {
   echo "$1"
@@ -79,7 +79,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 if [ "$BUILD_ONLY" -eq 0 ] && [ "${#ONLY_ARGS[@]}" -eq 0 ] && [ "${#PLAN_ARGS[@]}" -eq 0 ]; then
-  ONLY_ARGS=(-only-testing:vreaderTests)
+  ONLY_ARGS=(-only-testing:ShpindleTests)
 fi
 
 DERIVED_DATA="${DERIVED_DATA:-.derived}"

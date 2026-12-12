@@ -2,7 +2,7 @@
 # worktree-setup.sh <id> <branch> — create a lane worktree (feature #130 WI-3).
 #
 # Preconditions (rule 48/55): the main tree must be clean of modified TRACKED
-# files — with ONE carve-out: `vreader.xcodeproj/project.pbxproj` (the owner's
+# files — with ONE carve-out: `Shpindle.xcodeproj/project.pbxproj` (the owner's
 # standing local signing edit, documented in memory + AGENTS practice) —
 # and at most 1 other lane worktree may exist (cap 2). Prints the ABSOLUTE
 # worktree path (the orchestrator substitutes it into the rule-48 brief
@@ -28,7 +28,7 @@ WT="$WT_BASE/$id"
 # Clean-tree precondition. Modified tracked files poison a lane's git context
 # (rule 48); the standing pbxproj signing edit is the documented exception.
 DIRTY="$(git -C "$ROOT" status --porcelain --untracked-files=no \
-    | grep -v 'vreader.xcodeproj/project.pbxproj$' || true)"
+    | grep -v 'Shpindle.xcodeproj/project.pbxproj$' || true)"
 if [ -n "$DIRTY" ]; then
     echo "worktree-setup: main tree is dirty (tracked changes beyond the pbxproj signing carve-out):" >&2
     printf '%s\n' "$DIRTY" >&2

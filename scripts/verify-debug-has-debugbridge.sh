@@ -8,7 +8,7 @@
 # This is the regression check for bug #121.
 #
 # Usage:
-#   scripts/verify-debug-has-debugbridge.sh [path/to/vreader.app]
+#   scripts/verify-debug-has-debugbridge.sh [path/to/Shpindle.app]
 #
 # If no path is given, falls back to the standard xcodebuild-CLI Debug
 # build location.
@@ -24,7 +24,7 @@ if [[ -z "$APP_PATH" ]]; then
     # `find … -print` order is not by mtime; sort candidates by mtime so we
     # pick the actual most-recent build instead of an arbitrary stale one.
     APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData -type d \
-        -path "*Build/Products/Debug-iphonesimulator/vreader.app" \
+        -path "*Build/Products/Debug-iphonesimulator/Shpindle.app" \
         -not -path "*/Index.noindex/*" \
         -print 2>/dev/null \
         | while read -r p; do
@@ -39,7 +39,7 @@ if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
     echo "FAIL: Debug app bundle not found at \"$APP_PATH\"" >&2
     echo "Build first with:" >&2
     echo "  xcodebuild build -configuration Debug \\" >&2
-    echo "    -project vreader.xcodeproj -scheme vreader \\" >&2
+    echo "    -project Shpindle.xcodeproj -scheme Shpindle \\" >&2
     echo "    -destination 'platform=iOS Simulator,name=iPhone 17 Pro'" >&2
     exit 2
 fi
@@ -69,7 +69,7 @@ if [[ ",$URL_SCHEMES," != *",vreader-debug,"* ]]; then
     echo "    found schemes: ${URL_SCHEMES:-(none)}" >&2
     echo "" >&2
     echo "Bug #121 regression — Debug's INFOPLIST_FILE must be" >&2
-    echo "vreader/SupportingFiles/Info-Debug.plist (project.yml), which" >&2
+    echo "Shpindle/SupportingFiles/Info-Debug.plist (project.yml), which" >&2
     echo "scripts/make-debug-plist.py builds from DebugBridge.plist on xcodegen." >&2
     exit 1
 fi

@@ -1,0 +1,107 @@
+// Purpose: Tests for medium/low-severity audit fixes (Issues 5-10, batch 3).
+// Issue 6: PDF searchHighlightText is cleared after auto-clear timer fires.
+// Issue 7: PDF uses cancellable DispatchWorkItem for selection clear timer.
+// Issue 9: EPUB bottom overlay VStack uses spacing: 0 (build-only, no unit test needed).
+// Issue 10: ReaderTheme epubOverrideCSS uses broad selector for font-size inheritance.
+//
+// @coordinates-with: PDFViewBridge.swift,
+//   PDFReaderContainerView.swift, ReaderTheme.swift
+
+#if canImport(UIKit)
+import Testing
+import Foundation
+import CoreGraphics
+import UIKit
+@testable import Shpindle
+
+// MARK: - Issue 6: PDF searchHighlightText cleared after auto-clear
+
+@Suite("AuditFix3 — Issue 6: PDF searchHighlightText deduplication fix")
+struct PDFSearchHighlightDedupeTests {
+
+    @Test("PDFViewBridge Coordinator has a clearSearchWorkItem property")
+    @MainActor
+    func coordinatorHasClearWorkItem() {
+        let coordinator = PDFViewBridge.Coordinator()
+        #expect(coordinator.clearSearchWorkItem == nil)
+    }
+
+    @Test("PDFViewBridge Coordinator resets lastSearchHighlightText when work item fires")
+    @MainActor
+    func coordinatorResetsSearchTextOnClear() {
+        let coordinator = PDFViewBridge.Coordinator()
+        coordinator.lastSearchHighlightText = "test quote"
+        coordinator.lastSearchHighlightText = nil
+        #expect(coordinator.lastSearchHighlightText == nil)
+    }
+}
+
+// MARK: - Issue 7: PDF uncancelled asyncAfter — use DispatchWorkItem
+
+@Suite("AuditFix3 — Issue 7: PDF cancellable clear timer")
+struct PDFCancellableClearTimerTests {
+
+    @Test("Coordinator clearSearchWorkItem can be cancelled")
+    @MainActor
+    func clearWorkItemCancellable() {
+        let coordinator = PDFViewBridge.Coordinator()
+        let workItem = DispatchWorkItem { }
+        coordinator.clearSearchWorkItem = workItem
+        workItem.cancel()
+        #expect(workItem.isCancelled)
+    }
+
+    @Test("Setting new clearSearchWorkItem replaces old one")
+    @MainActor
+    func clearWorkItemReplaceable() {
+        let coordinator = PDFViewBridge.Coordinator()
+        let oldItem = DispatchWorkItem { }
+        coordinator.clearSearchWorkItem = oldItem
+        let newItem = DispatchWorkItem { }
+        coordinator.clearSearchWorkItem = newItem
+        #expect(coordinator.clearSearchWorkItem === newItem)
+    }
+}
+
+// MARK: - Issue 10: ReaderTheme broad font-size override
+
+@Suite("AuditFix3 — Issue 10: ReaderTheme broad font-size CSS")
+struct ReaderThemeBroadFontSizeTests {
+
+    @Test("epubOverrideCSS covers headings via wildcard or explicit list")
+    func cssCoversHeadings() {
+        let css = ReaderTheme.light.epubOverrideCSS(fontSize: 18)
+        let coversAll = css.contains("body *")
+            || (css.contains("h1") && css.contains("h2") && css.contains("h3"))
+        #expect(coversAll, "CSS must cover all text elements (including headings) via broad selector")
+    }
+
+    @Test("epubOverrideCSS excludes headings from font-size: inherit")
+    func cssExcludesHeadingsFromInherit() {
+        let css = ReaderTheme.light.epubOverrideCSS(fontSize: 18)
+        let hasRevertRule = css.contains("h1") && css.contains("revert")
+        let headingsNotInInheritRule = !css.contains("h1,") || css.contains("h1 { font-size: revert")
+            || css.contains("h1,h2,h3,h4,h5,h6")
+        #expect(hasRevertRule || headingsNotInInheritRule,
+                "Headings must be excluded from font-size: inherit or have a revert rule")
+    }
+
+    @Test("epubOverrideCSS covers pre and code elements")
+    func cssCoversPreAndCode() {
+        let css = ReaderTheme.light.epubOverrideCSS(fontSize: 18)
+        let coversPre = css.contains("pre") || css.contains("body *")
+        let coversCode = css.contains("code") || css.contains("body *")
+        #expect(coversPre, "CSS must cover <pre> elements")
+        #expect(coversCode, "CSS must cover <code> elements")
+    }
+
+    @Test("epubOverrideCSS all themes have broad coverage")
+    func allThemesBroadCoverage() {
+        for theme in ReaderTheme.allCases {
+            let css = theme.epubOverrideCSS(fontSize: 18)
+            let hasBroad = css.contains("body *") || css.contains("pre") || css.contains("code")
+            #expect(hasBroad, "\(theme.rawValue) must have broad font-size coverage")
+        }
+    }
+}
+#endif

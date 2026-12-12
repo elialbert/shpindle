@@ -16,9 +16,9 @@
       }
     ],
     "targetForVariableExpansion" : {
-      "containerPath" : "container:vreader.xcodeproj",
+      "containerPath" : "container:Shpindle.xcodeproj",
       "identifier" : "EBA1124C87F46CD360E5071F",
-      "name" : "vreader"
+      "name" : "Shpindle"
     }
   },
   "testTargets" : [
@@ -46,9 +46,9 @@
         "Task0160PDFLinkDragTests\/testDragFromLinkRecordsNoBack()"
       ],
       "target" : {
-        "containerPath" : "container:vreader.xcodeproj",
+        "containerPath" : "container:Shpindle.xcodeproj",
         "identifier" : "35CF62F8DE93E01EBFCE3BA0",
-        "name" : "vreaderUITests"
+        "name" : "ShpindleUITests"
       }
     }
   ],

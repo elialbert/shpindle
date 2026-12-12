@@ -24,7 +24,7 @@ REPO="$TMP/repo"; mkdir -p "$REPO"
 git -C "$REPO" init -q -b main
 git -C "$REPO" config user.email t@t && git -C "$REPO" config user.name t
 echo hello > "$REPO/file.txt"
-mkdir -p "$REPO/vreader.xcodeproj"; echo proj > "$REPO/vreader.xcodeproj/project.pbxproj"
+mkdir -p "$REPO/Shpindle.xcodeproj"; echo proj > "$REPO/Shpindle.xcodeproj/project.pbxproj"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm base
 
 run_setup()    { ( cd "$REPO" && bash "$SETUP" "$@" 2>&1 ); }
@@ -56,11 +56,11 @@ if [ "$RC" -ne 0 ] && grep -qi "dirty\|clean" <<<"$OUT"; then ok "dirty main tre
 git -C "$REPO" checkout -q -- file.txt
 
 # 5. the standing pbxproj signing edit is CARVED OUT (docs'd local-only edit)
-echo "DEVELOPMENT_TEAM = X;" >> "$REPO/vreader.xcodeproj/project.pbxproj"
+echo "DEVELOPMENT_TEAM = X;" >> "$REPO/Shpindle.xcodeproj/project.pbxproj"
 OUT="$(run_setup issue-5 fix/issue-5-slug)"; RC=$?
 if [ "$RC" -eq 0 ]; then ok "pbxproj signing edit carve-out honored"; else fail "carve-out (rc=$RC): $OUT"; fi
 run_teardown issue-5 >/dev/null 2>&1
-git -C "$REPO" checkout -q -- vreader.xcodeproj/project.pbxproj
+git -C "$REPO" checkout -q -- Shpindle.xcodeproj/project.pbxproj
 
 # 6. teardown refuses uncommitted changes without --force, obeys with it
 echo work > "$WT/file.txt"

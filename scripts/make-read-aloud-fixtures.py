@@ -11,7 +11,7 @@ Usage: scripts/make-read-aloud-fixtures.py  (deterministic: fixed zip dates)
 import os
 import zipfile
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "vreader", "Resources", "DebugFixtures")
+OUT = os.path.join(os.path.dirname(__file__), "..", "Shpindle", "Resources", "DebugFixtures")
 DATE = (1980, 1, 1, 0, 0, 0)
 
 CONTAINER = """<?xml version="1.0" encoding="UTF-8"?>

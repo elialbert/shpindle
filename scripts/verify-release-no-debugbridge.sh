@@ -5,23 +5,23 @@
 # shipped binary or Info.plist.
 #
 # Usage:
-#   scripts/verify-release-no-debugbridge.sh [path/to/vreader.app]
+#   scripts/verify-release-no-debugbridge.sh [path/to/Shpindle.app]
 #
 # If no path is given, falls back to a default DerivedData location used by
 # the local Release build invocation in dev-docs/debug-bridge.md.
 
 set -euo pipefail
 
-APP_PATH="${1:-/tmp/vreader-release-build/Build/Products/Release-iphonesimulator/vreader.app}"
+APP_PATH="${1:-/tmp/shpindle-release-build/Build/Products/Release-iphonesimulator/Shpindle.app}"
 
 if [[ ! -d "$APP_PATH" ]]; then
     echo "FAIL: app bundle not found at $APP_PATH" >&2
-    echo "Build first: xcodebuild build -configuration Release -derivedDataPath /tmp/vreader-release-build" >&2
+    echo "Build first: xcodebuild build -configuration Release -derivedDataPath /tmp/shpindle-release-build" >&2
     exit 2
 fi
 
 INFO_PLIST="$APP_PATH/Info.plist"
-BIN_PATH="$APP_PATH/vreader"
+BIN_PATH="$APP_PATH/Shpindle"
 
 if [[ ! -f "$INFO_PLIST" ]]; then
     echo "FAIL: Info.plist missing inside $APP_PATH" >&2
@@ -65,10 +65,10 @@ else
 fi
 
 # 2b. Reject every fixture file by name. Driven by the actual contents of
-# vreader/Resources/DebugFixtures/, so adding a new fixture is automatically
+# Shpindle/Resources/DebugFixtures/, so adding a new fixture is automatically
 # checked without editing this script.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FIXTURES_DIR="$SCRIPT_DIR/../vreader/Resources/DebugFixtures"
+FIXTURES_DIR="$SCRIPT_DIR/../Shpindle/Resources/DebugFixtures"
 if [[ -d "$FIXTURES_DIR" ]]; then
     LEAKED_FIXTURE_FILES=()
     while IFS= read -r fixture; do

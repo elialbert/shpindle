@@ -8,7 +8,7 @@ import pathlib
 import plistlib
 import sys
 
-support = pathlib.Path(__file__).resolve().parent.parent / "vreader" / "SupportingFiles"
+support = pathlib.Path(__file__).resolve().parent.parent / "Shpindle" / "SupportingFiles"
 base = plistlib.loads((support / "Info.plist").read_bytes())
 bridge = plistlib.loads((support / "DebugBridge.plist").read_bytes())
 
