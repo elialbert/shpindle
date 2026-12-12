@@ -425,11 +425,21 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     }
 
     private func initialize() async {
+        #if DEBUG
+        // A new open picks its own first WebView to trace.
+        OpenBenchmark.selected = false
+        OpenBenchmark.webView = nil
+        OpenBenchmark.documentURL = nil
+        OpenBenchmark.mark("positionsStart")
+        #endif
         do {
             positionsByReadingOrder = try await loadPositionsByReadingOrder().get()
         } catch {
             log(.error, DebugError("Failed to load positions.", cause: error))
         }
+        #if DEBUG
+        OpenBenchmark.mark("positionsEnd")
+        #endif
 
         paginationView = makePaginationView(
             hasPositions: !positionsByReadingOrder.isEmpty
