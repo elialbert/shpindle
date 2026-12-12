@@ -1,7 +1,7 @@
 ---
 id: 0162
 title: Search screen shows recent searches before you type
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker 0162)
 depends-on: none
 branch: task/0162-search-history
 ---
@@ -22,6 +22,6 @@ history. this can live on device only, not a big deal if it gets lost, no need t
 - Works for EPUB and PDF search. VoiceOver labels on the rows and the Clear button.
 
 ## Acceptance
-- [ ] Unit tests: record/dedupe/cap/trim/clear/per-book keying.
-- [ ] UI test: search "foo" → close search → reopen → "foo" listed → tap → results shown.
-- [ ] Fast green; no change to open/turn timing.
+- [x] Unit tests: record/dedupe/cap/trim/clear/per-book keying.
+- [x] UI test: search "foo" → close search → reopen → "foo" listed → tap → results shown.
+- [x] Fast green; no change to open/turn timing.

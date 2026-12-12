@@ -51,6 +51,7 @@ final class SearchViewModel {
     private let bookFingerprint: DocumentFingerprint
     private let pageSize: Int
     private let debounceInterval: Duration
+    private let history: SearchHistoryStore
 
     private var currentPage = 0
     private var searchTask: Task<Void, Never>?
@@ -62,12 +63,47 @@ final class SearchViewModel {
         searchService: any SearchProviding,
         bookFingerprint: DocumentFingerprint,
         pageSize: Int = 20,
-        debounceInterval: Duration = .milliseconds(300)
+        debounceInterval: Duration = .milliseconds(300),
+        historyDefaults: UserDefaults = .standard
     ) {
         self.searchService = searchService
         self.bookFingerprint = bookFingerprint
         self.pageSize = pageSize
         self.debounceInterval = debounceInterval
+        self.history = SearchHistoryStore(
+            defaults: historyDefaults, bookKey: bookFingerprint.canonicalKey
+        )
+        self.recentSearches = history.entries()
+    }
+
+    // MARK: - Recent searches
+
+    /// Recent queries for this book, newest first. Shown while the field is empty.
+    private(set) var recentSearches: [String]
+
+    /// Records the current query (keyboard submit, or a result was opened).
+    func recordCurrentQuery() {
+        history.record(query)
+        recentSearches = history.entries()
+    }
+
+    /// Tap on a history row: fill the field and run it like a submit.
+    func useRecentSearch(_ text: String) {
+        query = text
+        history.record(text)
+        recentSearches = history.entries()
+        // Run now rather than waiting out the typing debounce.
+        retriggerIfNeeded()
+    }
+
+    func removeRecentSearch(_ text: String) {
+        history.remove(text)
+        recentSearches = history.entries()
+    }
+
+    func clearRecentSearches() {
+        history.clear()
+        recentSearches = []
     }
 
     // MARK: - Actions

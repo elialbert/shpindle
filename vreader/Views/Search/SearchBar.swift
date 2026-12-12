@@ -67,6 +67,7 @@ struct SearchBar: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .onSubmit { viewModel.recordCurrentQuery() }
                 .focused($fieldFocused)
                 // Bug #224: SwiftUI sizes a `TextField`'s accessibility
                 // element to its ~19 pt text line — below the 44 pt HIG
