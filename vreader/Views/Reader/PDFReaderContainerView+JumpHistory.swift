@@ -54,13 +54,17 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// Bumped when an open starts and when the reader closes: an open installs
     /// only if no bump happened in between (a closed reader never installs).
     @ObservationIgnored private var session = 0
-    @ObservationIgnored private var installedSession: Int?
+    /// Task 0160 review: installed once, closed once. A closed history never
+    /// saves again, and jumps are saved as early ones only if never installed.
+    @ObservationIgnored private var installed = false
+    @ObservationIgnored private var closed = false
     /// The open in flight: its book, store and the load of its `PDFOpening`.
     @ObservationIgnored private var opening: (key: String, store: ReaderJumpHistoryStore, load: Task<PDFOpening, Never>)?
-    /// Jumps made before the opening place was known leave from it; the first
-    /// one's target is held until it is known.
+    /// A jump made before the reader was anywhere known leaves from the
+    /// opening place; its target is held until that place is known.
     @ObservationIgnored private var openingJumpTarget: Int?
-    @ObservationIgnored private var lastEarlyTarget: Int?
+    /// Where the reader is before install, once anything moved them (a jump,
+    /// Back/Forward, a link, scrolling). Later early jumps leave from here.
     @ObservationIgnored private var earlyLocation: Int?
     /// Task 0160: every navigation the reader made (jump, Back/Forward, page
     /// turn, followed link). An open never moves a reader who navigated.
@@ -75,7 +79,7 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
 
     /// True once this open's history is installed: the reader's page is then
     /// a real place to leave from.
-    var isOpeningKnown: Bool { installedSession == session }
+    var isOpeningKnown: Bool { installed && !closed }
 
     /// The open in flight, if any.
     var openingLoad: Task<PDFOpening, Never>? { opening?.load }
@@ -105,6 +109,7 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     @discardableResult
     func endSession() -> Task<Void, Never>? {
         let pending = flush()
+        closed = true
         session += 1
         persister = nil
         return pending
@@ -121,13 +126,14 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
         location: Int? = nil, readerMoved: Bool = false, session: Int? = nil,
         store: ReaderJumpHistoryStore = .shared
     ) {
+        if closed { return }
         if let session, session != self.session { return }
         let early = earlyJumps
         persister = nil
         let restored = ReaderJumpHistoryPersister<Int>.restored(
             record, openingAt: page, openedFromSync: openedFromSync) { Int($0) }
         clearEarlyJumps()
-        installedSession = self.session
+        installed = true
         history = early.merged(onto: restored, openingAt: page, readerMoved: readerMoved)
         let persister = ReaderJumpHistoryPersister<Int>(
             key: key, store: store, history: history, encode: { String($0) })
@@ -140,14 +146,14 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// restore records (a PDF has no chapters, so a scrubber release is a jump).
     /// A nil origin means the opening place, not known yet.
     func recordJump(from origin: Int?, to target: Int, source: ReaderJumpSource) {
+        let early = isOpeningKnown ? nil : earlyLocation
         if !isOpeningKnown { earlyLocation = target }
         guard source.recordsHistory else { return }
-        guard let from = origin ?? lastEarlyTarget else {
+        // Before install: from where the reader went last, else the opening place.
+        guard let from = origin ?? early else {
             openingJumpTarget = target
-            lastEarlyTarget = target
             return
         }
-        if origin == nil { lastEarlyTarget = target }
         guard from != target else { return }
         history.recordJump(from: from)
     }
@@ -172,6 +178,8 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// The page to go to, or nil. Entries at `origin` or past the last page
     /// are dropped.
     func move(_ direction: ReadiumHistoryDirection, from origin: Int, pageCount: Int) -> Int? {
+        // Before install the reader's page may still be the placeholder.
+        let origin = isOpeningKnown ? origin : earlyLocation ?? origin
         var next = history
         while let target = next.pop(direction) {
             guard target != origin, (0..<pageCount).contains(target) else { continue }
@@ -194,7 +202,8 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// that save is queued.
     @discardableResult
     func flush() -> Task<Void, Never>? {
-        if isOpeningKnown {
+        if closed { return nil }
+        if installed {
             persister?.flush()
             return nil
         }
@@ -208,7 +217,6 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
 
     private func clearEarlyJumps() {
         openingJumpTarget = nil
-        lastEarlyTarget = nil
         earlyLocation = nil
     }
 
@@ -216,14 +224,14 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// history, once the open's load is done. Skipped if the open installs
     /// first (its own save has them). Saves of one book land in order.
     private func saveEarlyJumps() -> Task<Void, Never>? {
-        guard let opening, !earlyJumps.isEmpty else { return nil }
-        let session = self.session
+        guard !installed, !closed, let opening, !earlyJumps.isEmpty else { return nil }
         let prior = Self.pendingSaves[opening.key]
         let task = Task { [self] in
             await prior?.value
             let loaded = await opening.load.value
-            // Installed meanwhile: its own save has everything.
-            guard installedSession != session else { return }
+            // Installed meanwhile: its own save has everything (and `history`
+            // is no longer early jumps).
+            guard !installed else { return }
             let early = earlyJumps
             let page = loaded.position.locator?.page
             let restored = ReaderJumpHistoryPersister<Int>.restored(
@@ -320,14 +328,14 @@ extension PDFReaderContainerView {
         jumpHistory.noteNavigation()
         jumpHistory.recordJump(from: origin, to: page, source: source)
         restoredPage = PDFPageRequest(page: page)
-        viewModel.pageDidChange(to: page)
+        viewModel.navigate(to: page)
     }
 
     func moveInHistory(_ direction: ReadiumHistoryDirection) {
         guard let page = jumpHistory.move(
             direction, from: viewModel.currentPageIndex, pageCount: viewModel.totalPages) else { return }
         restoredPage = PDFPageRequest(page: page)
-        viewModel.pageDidChange(to: page)
+        viewModel.navigate(to: page)
     }
 }
 #endif

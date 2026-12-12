@@ -242,4 +242,80 @@ struct PDFJumpHistoryDurabilityTests {
         tracker.linkTouched(onPage: 1, at: 20)
         #expect(tracker.pageChanged(to: 3, at: 20.1) == PDFLinkJump(fromPage: 1, toPage: 3))
     }
+
+    // MARK: Review round 1 (PR #169)
+
+    /// P1: the restored page is synced before the reveal, while highlights
+    /// still load. The navigator must know the page count by then, or the
+    /// page clamps to 0 and Next goes to page 1.
+    @Test func restoredPageThenDelayedHighlightsThenPageTurn() {
+        let navigator = PDFPageNavigator()
+        navigator.syncCurrentPage(35, totalPages: 100)  // placed at install
+        navigator.syncCurrentPage(35, totalPages: 100)  // the page observation, highlights still loading
+        navigator.totalPages = 100                       // the late reveal
+        #expect(navigator.currentPage == 35)
+        navigator.nextPage()
+        #expect(navigator.currentPage == 36)
+    }
+
+    /// P2: early jumps after Back (or a link, or scrolling) leave from where
+    /// the reader is, not from the previous jump's target.
+    @Test func earlyJumpsAfterBackLeaveFromTheReadersPage() {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: "early-back", store: store) { PDFOpening() }
+        history.recordJump(from: nil, to: 60, source: .goToPage)
+        history.recordJump(from: nil, to: 80, source: .goToPage)
+        #expect(history.move(.back, from: 0, pageCount: 100) == 60)  // the reader's page is still the placeholder 0
+        history.recordJump(from: nil, to: 90, source: .goToPage)
+        history.install(nil, key: "early-back", openingAt: 25, openedFromSync: false,
+                        readerMoved: true, session: session, store: store)
+        #expect(history.history.back == [25, 60])
+
+        // A followed link, then scrolling, then a Go.
+        let other = PDFJumpHistory()
+        let otherSession = other.beginSession(key: "early-link", store: store) { PDFOpening() }
+        other.recordJump(from: 0, to: 3, source: .link)
+        other.noteLocation(5)
+        other.recordJump(from: nil, to: 40, source: .search)
+        other.install(nil, key: "early-link", openingAt: 25, openedFromSync: false,
+                      readerMoved: true, session: otherSession, store: store)
+        #expect(other.history.back == [25, 0, 5])
+    }
+
+    /// P3: an early Go to page 0 (the placeholder page) settles the position,
+    /// so closing saves it rather than leaving the old saved page.
+    @Test func earlyGoToPlaceholderPageIsSavedOnClose() async {
+        let positionStore = MockPositionStore()
+        await positionStore.seed(bookFingerprintKey: fingerprint.canonicalKey, locator: page(25))
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        vm.pageDidChange(to: 0)  // PDFKit re-reporting page 0 is not the reader moving
+        #expect(!vm.isOpenPositionSettled)
+        vm.navigate(to: 0)  // the reader's Go to page 1
+        #expect(vm.isOpenPositionSettled)
+        await vm.close()
+        #expect(await positionStore.position(forKey: fingerprint.canonicalKey)?.page == 0)
+    }
+
+    /// P4: a flush after close (a background notification racing the
+    /// disappearance) saves nothing, and never replays installed history as
+    /// early jumps.
+    @Test func flushAfterCloseDoesNotReplayInstalledHistory() async {
+        let store = tempStore()
+        let saved = opening(record: ReaderJumpHistoryRecord(back: ["2"], forward: [], last: "30"), page: 30)
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: "closed", store: store) { saved }
+        _ = await history.openingLoad?.value
+        history.install(saved.record, key: "closed", openingAt: 30, openedFromSync: false,
+                        session: session, store: store)
+        #expect(history.endSession() == nil)
+        #expect(history.flush() == nil)
+        #expect(history.endSession() == nil)
+        await store.flushed()
+        #expect(await store.load(key: "closed")?.back == ["2"])
+        // Nor does a closed history install.
+        history.install(saved.record, key: "closed", openingAt: 30, openedFromSync: false, store: store)
+        #expect(!history.isOpeningKnown)
+    }
 }

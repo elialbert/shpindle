@@ -262,7 +262,7 @@ struct PDFReaderContainerView: View {
                 totalPages: viewModel.totalPages
             )
             // Keep page navigator in sync with PDFView scroll (WI-B09)
-            pageNavigator.syncCurrentPage(newPage)
+            pageNavigator.syncCurrentPage(newPage, totalPages: viewModel.totalPages)
             // Notify ReaderContainerView of the live position.
             jumpHistory.noteLocation(newPage)
             let locator = viewModel.makeCurrentLocator()
@@ -412,7 +412,7 @@ struct PDFReaderContainerView: View {
         let opened = viewModel.restorePosition(from: opening.position.locator, readerMoved: readerMoved)
         if let opened {
             restoredPage = PDFPageRequest(page: opened)
-            pageNavigator.syncCurrentPage(opened)
+            pageNavigator.syncCurrentPage(opened, totalPages: viewModel.totalPages)
         }
         jumpHistory.install(
             opening.record, key: viewModel.bookFingerprintKey,
@@ -440,10 +440,12 @@ struct PDFReaderContainerView: View {
     /// A tap-zone page turn. Restores and jumps set the page directly.
     private func turnPage(_ move: (BasePageNavigator) -> Void) {
         jumpHistory.noteNavigation()
+        // Task 0160 review: a turn can come before the reveal sets the count.
+        if pageNavigator.totalPages != viewModel.totalPages { pageNavigator.totalPages = viewModel.totalPages }
         pageTurnHaptic.turn(pageNavigator, enabled: settingsStore?.hapticOnPageTurn == true, move)
         let page = pageNavigator.currentPage
         restoredPage = PDFPageRequest(page: page)
-        viewModel.pageDidChange(to: page)
+        viewModel.navigate(to: page)
     }
 }
 #endif

@@ -192,6 +192,15 @@ final class PDFReaderViewModel {
         lifecycle.schedulePositionSave(locator: makeCurrentLocator())
     }
 
+    /// Task 0160 review: the reader chose this page (a jump, Back/Forward, a
+    /// page turn). Settles the opening position even when the page equals the
+    /// placeholder (a Go to page 0), so closing saves it.
+    func navigate(to pageIndex: Int) {
+        guard isDocumentLoaded, totalPages > 0 else { return }
+        isOpenPositionSettled = true
+        pageDidChange(to: pageIndex)
+    }
+
     // MARK: - Locator Construction (internal for testing)
 
     /// Constructs a Locator for the current page position.
