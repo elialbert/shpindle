@@ -429,6 +429,7 @@ struct PDFViewBridge: UIViewRepresentable {
         /// Reports PDFKit's page to the view model. Task 0165: if the open's
         /// placement is still held, PDFKit is sent back to it.
         func reportCurrentPage() {
+            observeLinkTouchGestures()
             guard didRestoreHighlights, let pdfView,
                   let currentPage = pdfView.currentPage,
                   let document = pdfView.document else {
@@ -439,6 +440,7 @@ struct PDFViewBridge: UIViewRepresentable {
             if let scrollView = linkGestureScrollView,
                scrollView.isDragging || scrollView.isZooming || scrollView.isDecelerating {
                 linkTracker.gestureBegan()
+                viewModel?.readerMovedPage()
             }
             if let link = linkTracker.pageChanged(to: pageIndex, at: CACurrentMediaTime()) {
                 NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
@@ -459,6 +461,8 @@ struct PDFViewBridge: UIViewRepresentable {
             guard let pdfView else { return }
             let location = touch.location(in: pdfView)
             guard let link = Self.internalLink(at: location, in: pdfView) else { return }
+            // Task 0165: PDFKit may follow it: its page is then the reader's.
+            viewModel?.readerMovedPage()
             linkTracker.linkTouched(onPage: link.fromPage, at: CACurrentMediaTime())
             observeLinkTouchGestures()
         }
@@ -477,7 +481,10 @@ struct PDFViewBridge: UIViewRepresentable {
         }
 
         @objc func scrollGestureChanged(_ gesture: UIGestureRecognizer) {
-            if gesture.state == .began { linkTracker.gestureBegan() }
+            guard gesture.state == .began else { return }
+            linkTracker.gestureBegan()
+            // Task 0165: the reader scrolls or zooms: PDFKit's page is theirs.
+            viewModel?.readerMovedPage()
         }
 
         @objc func selectionDidChange(_ notification: Notification) {
@@ -733,11 +740,7 @@ struct PDFViewBridge: UIViewRepresentable {
         nonisolated func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
         ) -> Bool {
-            MainActor.assumeIsolated {
-                // Task 0165: from the first touch PDFKit's page is the reader's.
-                viewModel?.userTouched()
-                noteLinkTouch(touch)
-            }
+            MainActor.assumeIsolated { noteLinkTouch(touch) }
             return true
         }
 

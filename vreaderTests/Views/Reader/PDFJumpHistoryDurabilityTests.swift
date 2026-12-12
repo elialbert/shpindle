@@ -504,9 +504,13 @@ struct PDFJumpHistoryDurabilityTests {
         #expect(vm.pageDidChange(to: 0) == 25)
         #expect(vm.currentPageIndex == 25)
         #expect(vm.heldPlacementPage == 25)
-        // PDFKit reaches the placed page: from then on its reports count.
+        // PDFKit reaches the placed page, then resets to its first page
+        // again (seen on the simulator): still sent back.
         #expect(vm.pageDidChange(to: 25) == nil)
-        #expect(vm.heldPlacementPage == nil)
+        #expect(vm.pageDidChange(to: 0) == 25)
+        #expect(vm.currentPageIndex == 25)
+        // The reader scrolls: from then on PDFKit's reports are theirs.
+        vm.readerMovedPage()
         #expect(vm.pageDidChange(to: 26) == nil)
         #expect(vm.currentPageIndex == 26)
 
@@ -519,13 +523,14 @@ struct PDFJumpHistoryDurabilityTests {
         #expect(await positionStore.position(forKey: key)?.page == 40)
     }
 
-    /// The hold never yanks a reader who moved: a touch, or a jump/turn,
-    /// releases it, and so does PDFKit insisting on another page.
+    /// The hold never yanks a reader who moved: a scroll, pinch or link, or
+    /// a jump/turn releases it, and so do PDFKit insisting on another page
+    /// and the time limit.
     @Test func placementHoldEndsAtTheReadersFirstMove() {
         let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
         vm.documentDidLoad(totalPages: 100)
         _ = vm.restorePosition(from: page(25))
-        vm.userTouched()
+        vm.readerMovedPage()
         #expect(vm.pageDidChange(to: 3) == nil)
         #expect(vm.currentPageIndex == 3)
 
@@ -544,6 +549,15 @@ struct PDFJumpHistoryDurabilityTests {
         }
         #expect(stubborn.pageDidChange(to: 0) == nil)
         #expect(stubborn.currentPageIndex == 0)
+
+        // The hold is short: a move it could not see is not undone later.
+        let late = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        late.placementHold = .zero
+        late.documentDidLoad(totalPages: 100)
+        _ = late.restorePosition(from: page(25))
+        #expect(late.heldPlacementPage == nil)
+        #expect(late.pageDidChange(to: 7) == nil)
+        #expect(late.currentPageIndex == 7)
 
         // No saved page: nothing is held.
         let fresh = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")

@@ -46,14 +46,20 @@ final class PDFReaderViewModel {
     /// be saved over the real position.
     private(set) var isOpenPositionSettled = false
 
-    /// Task 0165 (item 4): the page the open placed, held until PDFKit
-    /// reports it. PDFKit can report its first-layout page (0) after the
-    /// placement, which must not move the reader off the saved page. Ends
-    /// at the reader's first touch or navigation, or after a few corrections.
-    @ObservationIgnored private var heldPlacement: (page: Int, corrections: Int)?
+    /// Task 0165 (item 4): the page the open placed, held against PDFKit's
+    /// own layout. PDFKit can report its first page (0) after the placement,
+    /// even after it reached the placed page; that must not move the reader
+    /// off the saved page. Ends when the reader moves the page (a scroll,
+    /// pinch, link, turn or jump), after a few corrections, or after
+    /// `placementHold`.
+    @ObservationIgnored private var heldPlacement: (page: Int, corrections: Int, until: ContinuousClock.Instant)?
     static let maxPlacementCorrections = 3
+    @ObservationIgnored var placementHold: Duration = .seconds(3)
     /// The page the open placed, while it is held.
-    var heldPlacementPage: Int? { heldPlacement?.page }
+    var heldPlacementPage: Int? {
+        guard let held = heldPlacement, ContinuousClock.now < held.until else { return nil }
+        return held.page
+    }
 
     // MARK: - Computed State
 
@@ -165,12 +171,13 @@ final class PDFReaderViewModel {
         guard !readerMoved, !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
         let clamped = clampPage(savedPage)
         currentPageIndex = clamped
-        heldPlacement = (clamped, 0)
+        heldPlacement = (clamped, 0, ContinuousClock.now.advanced(by: placementHold))
         return clamped
     }
 
-    /// Task 0165: the reader touched the page: PDFKit's reports are theirs now.
-    func userTouched() {
+    /// Task 0165: the reader moves the page themselves (a scroll, pinch or
+    /// link): PDFKit's reports are theirs now.
+    func readerMovedPage() {
         heldPlacement = nil
     }
 
@@ -208,17 +215,19 @@ final class PDFReaderViewModel {
     func pageDidChange(to pageIndex: Int) -> Int? {
         guard isDocumentLoaded, totalPages > 0 else { return nil }
         let clamped = clampPage(pageIndex)
-        if let held = heldPlacement {
-            if clamped == held.page {
-                heldPlacement = nil
-            } else if held.corrections < Self.maxPlacementCorrections {
-                heldPlacement = (held.page, held.corrections + 1)
-                return held.page
-            } else {
+        if let page = heldPlacementPage, let held = heldPlacement, clamped != page {
+            guard held.corrections < Self.maxPlacementCorrections else {
                 // PDFKit keeps showing another page: follow what is on screen.
                 heldPlacement = nil
+                return applyPageChange(clamped)
             }
+            heldPlacement = (page, held.corrections + 1, held.until)
+            return page
         }
+        return applyPageChange(clamped)
+    }
+
+    private func applyPageChange(_ clamped: Int) -> Int? {
         if !isOpenPositionSettled {
             // PDFKit re-reporting the opening page is not the reader moving.
             guard clamped != currentPageIndex else { return nil }
