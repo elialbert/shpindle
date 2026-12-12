@@ -42,6 +42,26 @@ behavioural edits in the commit message; this file does not need a changelog.
   - `Audiobook`, `CBZ`: kept because they are inside the Navigator target; unused by the app.
 - `Sources/Internal`: small helpers shared by Shared and Navigator.
 
+## Shpindle edits
+- Task 0173, content anchors: `Sources/Navigator/EPUB/ContentAnchor.swift` (public
+  `ContentAnchor`, `ContentAnchorCheck`) and `Assets/Static/scripts/readium-anchor.js` (hand-written,
+  not part of the webpack build; `scripts/readium-js-build.sh` leaves it alone).
+  `EPUBReflowableSpreadView` injects the script, places a locator's
+  `locations.shpindleAnchor` from the live layout during the spread load and in `go(to:)`, keeps
+  it sticky through relayouts until a turn, drag, jump or selection autoscroll, and replaces
+  upstream's fixed 0.2 s + 0.3 s sleeps in `spreadDidLoad` with "fonts ready + two stable
+  frames" (bounded at 1 s).
+  `EPUBNavigatorViewController` attaches the anchor to every reported location and adds
+  `settledContentAnchor()` and the `didCheckContentAnchor` delegate callback.
+- Task 0173, `Scripts/src/utils.js` `snapOffset`: uses the live `window.innerWidth` (the cached
+  `viewportWidth` is 0 until an animation frame runs, so a progression restore in a hidden spread
+  snapped to NaN and opened on page 1). Bundles rebuilt with `scripts/readium-js-build.sh`.
+- Task 0177, open trace (DEBUG only, active only with `SHPINDLE_PERF_LOG`): `OpenBenchmark` in
+  `EPUBSpreadView.swift` and its marks in `EPUBNavigatorViewController.initialize()` (positions),
+  `EPUBSpreadView` (WebView allocation, provisional navigation, spread loaded, showSpread),
+  `EPUBReflowableSpreadView` (load call, layout/scroll settle) and `WebViewServer` (document
+  request/served). Formerly `scripts/perf-readium-open.patch` (task 0063).
+
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.

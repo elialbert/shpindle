@@ -240,12 +240,17 @@ extension ReadiumEPUBHost {
                 ?? source.performanceOperation
             let trace = ReaderPerformance(operation)
             guard let vLocator = notification.object as? Locator,
-                  let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
+                  var readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
                     fromShpindle: vLocator,
                     spineHrefs: publication.readingOrder.map(\.href)
                   ) else {
                 trace.finish(completed: false)
                 return
+            }
+            // Task 0173: a synced position keeps its place in the text.
+            if let data = notification.userInfo?[ReaderNavigationIntent.locatorDataKey] as? Data {
+                readiumLocator = ReadiumEPUBReaderViewModel.attachingContentAnchor(
+                    from: data, to: readiumLocator, readingOrder: publication.readingOrder.map(\.href))
             }
             trace.mark("mapped")
             if let navigate = navCommander.tracedNavigate {

@@ -28,7 +28,9 @@
       "parallelizable" : false,
       "selectedTests" : [
         "PDFReopenPageTests",
+        "ReadiumEPUBReopenAnchorTests",
         "ReadiumEPUBReopenCoverTests",
+        "ReadiumEPUBReopenLateLayoutTests",
         "ReadiumEPUBReopenPageTests",
         "ReadiumEPUBReopenResizeTests",
         "ReadiumEPUBReopenStaleFitTests",
