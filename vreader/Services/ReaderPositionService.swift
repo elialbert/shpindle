@@ -25,6 +25,11 @@ final class ReaderPositionService {
     private var debounceTask: Task<Void, Never>?
     /// Monotonic version counter to prevent stale debounced writes from overwriting saveNow.
     private var saveVersion: UInt64 = 0
+    /// Task 0165: writes wait for this (the open's read of the saved place),
+    /// so the open never reads this reader's own write as the saved place.
+    private var writeBarrier: Task<Void, Never>?
+    /// Task 0165: the last `saveNow` write; held writes land in call order.
+    private var lastNowWrite: Task<Void, Never>?
 
     init(
         bookFingerprintKey: String,
@@ -44,6 +49,20 @@ final class ReaderPositionService {
 
     // MARK: - Public API
 
+    /// Task 0165: holds every write until `barrier` resolves. Writes made
+    /// meanwhile land afterwards, in order; the last one wins.
+    func holdWrites(until barrier: Task<Void, Never>) {
+        writeBarrier = barrier
+        lastNowWrite = nil
+        Task { [weak self] in
+            await barrier.value
+            if self?.writeBarrier == barrier { self?.writeBarrier = nil }
+        }
+    }
+
+    /// Everything a new write must land after: the barrier, then earlier `saveNow`s.
+    private var pendingWrites: Task<Void, Never>? { lastNowWrite ?? writeBarrier }
+
     /// Schedules a debounced save. Rapid calls coalesce — only the last locator persists.
     func scheduleSave(locator: Locator) {
         saveVersion &+= 1
@@ -52,6 +71,7 @@ final class ReaderPositionService {
         debounceTask = Task { [weak self, bookFingerprintKey, deviceId, persistence, debounceNanoseconds] in
             do {
                 try await Task.sleep(nanoseconds: debounceNanoseconds)
+                if let pending = self?.pendingWrites { await pending.value }
                 // Drop stale write if saveNow or another scheduleSave bumped the version
                 guard !Task.isCancelled, self?.saveVersion == capturedVersion else { return }
                 try await persistence.savePosition(
@@ -73,11 +93,25 @@ final class ReaderPositionService {
         saveVersion &+= 1
         debounceTask?.cancel()
         debounceTask = nil
-        try? await persistence.savePosition(
-            bookFingerprintKey: bookFingerprintKey,
-            locator: locator,
-            deviceId: deviceId
-        )
+        guard let pending = pendingWrites else {
+            try? await persistence.savePosition(
+                bookFingerprintKey: bookFingerprintKey,
+                locator: locator,
+                deviceId: deviceId
+            )
+            return
+        }
+        let write = Task { [bookFingerprintKey, deviceId, persistence] in
+            await pending.value
+            try? await persistence.savePosition(
+                bookFingerprintKey: bookFingerprintKey, locator: locator, deviceId: deviceId)
+        }
+        lastNowWrite = write
+        Task { [weak self] in
+            await write.value
+            if self?.lastNowWrite == write { self?.lastNowWrite = nil }
+        }
+        await write.value
     }
 
     /// Cancels any pending debounced save. Safe to call multiple times.

@@ -71,7 +71,8 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     @ObservationIgnored private(set) var navigations = 0
 
     /// Task 0160: saves of jumps made before install, per book. A later open
-    /// of the book reads its history only after they land.
+    /// of the book reads its history only after they land. Task 0165: and
+    /// after the closed reader's position save.
     private static var pendingSaves: [String: Task<Void, Never>] = [:]
 
     var canGoBack: Bool { !history.back.isEmpty }
@@ -105,14 +106,26 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
 
     /// Ends the session (the reader closed), saving first. Jumps made before
     /// install are saved once the opening place is known; the returned task
-    /// resolves when that save is queued.
+    /// resolves when that save is queued. Task 0165: `savingPosition` (the
+    /// reader's own position save) joins the book's reopen barrier, so a
+    /// reopen reads the saved place only after it lands too.
     @discardableResult
-    func endSession() -> Task<Void, Never>? {
+    func endSession(savingPosition: (@MainActor () async -> Void)? = nil) -> Task<Void, Never>? {
         let pending = flush()
         closed = true
         session += 1
         persister = nil
-        return pending
+        guard let savingPosition else { return pending }
+        let position = Task { await savingPosition() }
+        guard let key = opening?.key else { return position }
+        // After `flush`: the early save, or an earlier session's save still in flight.
+        let prior = Self.pendingSaves[key]
+        let saved = Task {
+            await prior?.value
+            await position.value
+        }
+        Self.registerPendingSave(saved, key: key)
+        return saved
     }
 
     /// Installs a book's saved history; from then on every change is saved.
@@ -241,12 +254,18 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
                 back: merged.back.map(String.init), forward: merged.forward.map(String.init),
                 last: (early.location ?? page).map(String.init)), key: opening.key)
         }
-        Self.pendingSaves[opening.key] = task
+        Self.registerPendingSave(task, key: opening.key)
+        return task
+    }
+
+    /// `task` is now the book's last pending save: a later open waits for it.
+    /// It must itself wait for the save it replaces.
+    private static func registerPendingSave(_ task: Task<Void, Never>, key: String) {
+        pendingSaves[key] = task
         Task {
             await task.value
-            if Self.pendingSaves[opening.key] == task { Self.pendingSaves[opening.key] = nil }
+            if pendingSaves[key] == task { pendingSaves[key] = nil }
         }
-        return task
     }
 }
 
@@ -329,6 +348,25 @@ extension PDFReaderContainerView {
         jumpHistory.recordJump(from: origin, to: page, source: source)
         restoredPage = PDFPageRequest(page: page)
         viewModel.navigate(to: page)
+    }
+
+    /// A tap-zone page turn (`turn` moves `navigator`). Returns the page
+    /// turned to, or nil when the page did not change (Previous on the first
+    /// page, Next on the last): task 0165, that is not navigation, so it
+    /// neither settles the opening page nor stops the saved page restoring.
+    static func turnPage(
+        navigator: PDFPageNavigator, viewModel: PDFReaderViewModel, history: PDFJumpHistory,
+        turn: (BasePageNavigator) -> Void
+    ) -> Int? {
+        // Task 0160 review: a turn can come before the reveal sets the count.
+        if navigator.totalPages != viewModel.totalPages { navigator.totalPages = viewModel.totalPages }
+        let before = navigator.currentPage
+        turn(navigator)
+        let page = navigator.currentPage
+        guard page != before else { return nil }
+        history.noteNavigation()
+        viewModel.navigate(to: page)
+        return page
     }
 
     func moveInHistory(_ direction: ReadiumHistoryDirection) {

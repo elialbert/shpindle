@@ -15,6 +15,18 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 ## Build and test (Mac only)
 - Build: scripts/run-tests.sh --build-only
 - Fast tests (run before every push): scripts/run-tests.sh --plan Fast
+- Fast and ReaderRender run in parallel by default: 3 simulator clones of
+  TEST_UDID (PARALLEL=1 WORKERS=3; xcodebuild makes and removes them). Other
+  plans and `--only` runs stay serial. PARALLEL=0|1 overrides.
+- Fix rounds: `--only` the classes near the fix, then `--plan Fast`.
+- Swift Testing runs one test at a time inside its runner (plan env
+  SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1): many tests time debounces
+  on the main actor. XCTest classes are what spread over clones, so keep each
+  slow XCTest class under about a minute (split it if it grows).
+- Don't observe notifications that can be posted off main (UserDefaults,
+  PersistenceActor saves) with `addObserver(..., queue: .main)`: the poster
+  then waits for the main thread (this deadlocked the parallel run). Use
+  `addMainActorObserver`.
 - Full: --plan All. UI flows: --plan Verification.
 - Each worktree has its own DerivedData; do not share simulators.
 

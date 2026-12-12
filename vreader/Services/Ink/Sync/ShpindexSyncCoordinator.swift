@@ -109,16 +109,18 @@ final class ShpindexSyncCoordinator {
         })
         uploads = ShpindexBookUploader(sync: self, store: store)
         attachPrefs(prefs)
-        positionObserver = NotificationCenter.default.addObserver(
-            forName: .shpindexPositionDidChange, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.localPositionDidChange() }
+        // Not `queue: .main`: PersistenceActor posts these off main, and must
+        // not wait for the main thread (task 0163).
+        positionObserver = NotificationCenter.default.addMainActorObserver(
+            forName: .shpindexPositionDidChange
+        ) { [weak self] in
+            _ = self?.localPositionDidChange()
         }
         // Task 0095: a highlight, note or bookmark change syncs after the edit debounce (§16.5).
-        annotationObserver = NotificationCenter.default.addObserver(
-            forName: .shpindexAnnotationDidChange, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.localInkDidChange() }
+        annotationObserver = NotificationCenter.default.addMainActorObserver(
+            forName: .shpindexAnnotationDidChange
+        ) { [weak self] in
+            _ = self?.localInkDidChange()
         }
     }
 
