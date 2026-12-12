@@ -40,6 +40,11 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 - Full: --plan All (everything). UI flows: --plan Verification.
 - Each worktree has its own DerivedData; do not share simulators.
 
+## Readium
+Readium 3.9.0 is vendored in `Readium/` (local package) and is ours to edit. Map, origin, JS rebuild
+(`scripts/readium-js-build.sh`) and what was dropped: `Readium/SHPINDLE.md`. Same rules as app code
+(tests, review). Don't run formatters over it wholesale.
+
 ## Rules
 - Swift 6 strict concurrency; no new @unchecked Sendable.
 - No new third-party packages. Prefer system frameworks.
