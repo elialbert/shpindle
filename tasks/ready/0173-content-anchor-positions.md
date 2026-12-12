@@ -47,3 +47,5 @@ Measure the time to the first correct page on cold reopen, whether there's a vis
 - while inside the navigator, list the other performance opportunities you see (chapter load, pagination, JS injection/bridge round-trips, resource serving, pre-rendering of adjacent chapters), with rough expected wins, as input for a follow-up "vendor Readium + perf" task;
 - note the licence (BSD-3: keep its LICENSE/notices when vendoring).
 Stop after the spike with the numbers and the opportunities list. The coordinator and Eli decide whether to vendor Readium, and then 0173 is built in whichever place won.
+
+**Also assess the bridge (Eli 2026-12-12: the Swift↔Readium bridge "as another source of bug").** Map our glue layer: `ReadiumReaderCoordinator*`, the injected JS, overlap/hit-test and position plumbing, and the workarounds for Readium behaviour. Use `git log` on those files to rank which bridge pieces have caused the most fix commits. For each piece, say whether owning Readium would let us delete it or simplify it (do it natively inside the navigator instead of working around it from outside). Put this in the report next to the perf opportunities.
