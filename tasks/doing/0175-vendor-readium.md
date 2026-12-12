@@ -1,6 +1,13 @@
+---
+id: 0175
+title: Vendor Readium as in-repo source (fully embedded, easy to hack)
+owner: claude
+depends-on: none
+branch: task/0175-vendor-readium
+---
+
 # 0175 Vendor Readium as in-repo source (fully embedded, easy to hack)
 
-Owner: unclaimed
 Decision (Eli, 2026-12-12, after the 0173 spike): "pull it in in such a way that its fully embedded and simple to hack on going forward." We own Readium from now on, with no intent to track upstream.
 
 ## Why
