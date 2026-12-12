@@ -216,6 +216,25 @@ struct ReaderBookmarkControllerToggleTests {
         #expect(controller.isPageBookmarked)
         controller.stop()
     }
+
+    @Test("the reader comes back after it went away: sync pulls reach the icon again")
+    func resumeAfterStop() async {
+        let store = MockBookmarkStore()
+        let (controller, _, center) = makeController(store: store)
+        let page = FakePage()
+        page.visible = { _ in true }
+        controller.attach(page.page)
+        await controller.settledForTesting()
+        controller.stop()
+        controller.resume()
+        await controller.settledForTesting()
+
+        await store.seed(makeBookmarkRecord(), forBookWithKey: wi9EPUBFingerprint.canonicalKey)
+        center.post(name: .readerAnnotationsDidChange, object: nil)
+        for _ in 0..<200 where !controller.isPageBookmarked { await Task.yield() }
+        #expect(controller.isPageBookmarked)
+        controller.stop()
+    }
 }
 
 @Suite("ReaderBookmarkController - order and title")

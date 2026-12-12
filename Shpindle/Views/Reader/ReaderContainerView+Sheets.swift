@@ -238,7 +238,10 @@ extension ReaderContainerView {
     /// Makes the bookmark button's controller once, before the format host
     /// mounts. New bookmarks are titled with their chapter (else page label).
     func setUpBookmarks() {
-        guard bookmarkController == nil else { return }
+        if let bookmarkController {
+            bookmarkController.resume()
+            return
+        }
         let controller = ReaderBookmarkController(
             bookKey: book.fingerprintKey, store: PersistenceActor(modelContainer: modelContext.container))
         controller.titleForLocator = { locator in

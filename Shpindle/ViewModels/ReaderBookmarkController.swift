@@ -58,12 +58,27 @@ final class ReaderBookmarkController {
         self.center = center
     }
 
-    /// The reader closed: no more reloads.
+    /// The reader went away: no more reloads until `resume`.
     func stop() {
         refreshTask?.cancel()
         epoch += 1
         if let observer { center.removeObserver(observer) }
         observer = nil
+    }
+
+    /// The reader is back (it can disappear and reappear without being rebuilt):
+    /// listen again and catch up on anything that changed meanwhile.
+    func resume() {
+        guard observer == nil, page != nil else { return }
+        observeChanges()
+        scheduleReload()
+    }
+
+    private func observeChanges() {
+        guard observer == nil else { return }
+        observer = center.addMainActorObserver(forName: .readerAnnotationsDidChange) { [weak self] in
+            self?.scheduleReload()
+        }
     }
 
     // MARK: - Host attachment
@@ -74,11 +89,7 @@ final class ReaderBookmarkController {
         let token = UUID()
         self.page = page
         pageToken = token
-        if observer == nil {
-            observer = center.addMainActorObserver(forName: .readerAnnotationsDidChange) { [weak self] in
-                self?.scheduleReload()
-            }
-        }
+        observeChanges()
         scheduleReload()
         return token
     }
