@@ -40,4 +40,10 @@ Readium is an unforked SPM dependency (`readium/swift-toolkit`). Before building
 - **App-side:** our own injected JS plus Swift glue, with Readium `go` called on a progression computed from the live layout.
 - **Inside Readium:** patch a local copy of swift-toolkit's EPUB navigator (Swift plus its bundled JS) so the anchor resolves during Readium's own initial load and pagination, before first paint. Use it as a local package override for the measurement only.
 Measure the time to the first correct page on cold reopen, whether there's a visible jump/flash (wrong page shown and then corrected), page-turn latency, and chapter-load time. Report the numbers, plus the upkeep cost of a fork (how much is patched, and how hard upstream merges would be).
-**If the Readium patch wins clearly**, stop after the spike and report: creating a fork repo is Eli's call. **Otherwise**, continue with the app-side design in this task.
+
+
+**Eli's direction (2026-12-12): "pull in readium, fully as source code, with no intent to keep up to date with upstream… improving performance all over the place. lets see what your experiments find out."** So the upkeep of a fork is NOT a cost to weigh. Merging upstream isn't planned. The spike should therefore:
+- prototype the in-Readium version as if Readium were vendored source (a local package override is fine for the spike; don't vendor it into the repo in this task);
+- while inside the navigator, list the other performance opportunities you see (chapter load, pagination, JS injection/bridge round-trips, resource serving, pre-rendering of adjacent chapters), with rough expected wins, as input for a follow-up "vendor Readium + perf" task;
+- note the licence (BSD-3: keep its LICENSE/notices when vendoring).
+Stop after the spike with the numbers and the opportunities list. The coordinator and Eli decide whether to vendor Readium, and then 0173 is built in whichever place won.
