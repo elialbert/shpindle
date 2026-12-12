@@ -109,8 +109,16 @@ struct AnnotationOverlapTests {
         let ids = segments + ["team:other", own1.uuidString, "team:wide"]
         let refs = ReadiumDecorationHighlightAdapter.annotationRefs(forDecorationIds: ids)
         #expect(refs == [.teammate("wide"), .teammate("other"), .own(own1)])
-        let many = (0..<700).map { "team:t\($0)" }
+        let many = (0..<(ReadiumDecorationHighlightAdapter.maxHits + 200)).map { "team:t\($0)" }
         #expect(ReadiumDecorationHighlightAdapter.annotationRefs(forDecorationIds: many).count
                 == ReadiumDecorationHighlightAdapter.maxHits)
+    }
+
+    @Test func everyTeammateTheWireKeepsPlusYoursFitsUnderTheBound() {
+        // Review round 2: 1 of yours + every teammate annotation (500) = 501, all returned.
+        let teammates = (0..<ShpindexTeamWire.maxAnnotations).map { "team:t\($0)" }
+        let refs = ReadiumDecorationHighlightAdapter.annotationRefs(forDecorationIds: [own1.uuidString] + teammates)
+        #expect(refs.count == ShpindexTeamWire.maxAnnotations + 1)
+        #expect(refs.first == .own(own1) && refs.last == .teammate("t\(ShpindexTeamWire.maxAnnotations - 1)"))
     }
 }

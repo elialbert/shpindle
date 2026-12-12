@@ -99,8 +99,10 @@ extension ReadiumDecorationHighlightAdapter {
         return refs
     }
 
-    /// Bounded: a spot has at most a handful of annotations; a page a few hundred.
-    nonisolated static let maxHits = 500
+    /// Bounded, but never below what can be drawn: every teammate annotation the
+    /// wire keeps (`ShpindexTeamWire.maxAnnotations`) plus up to `maxOwnHits` of yours.
+    nonisolated static let maxOwnHits = 500
+    nonisolated static let maxHits = ShpindexTeamWire.maxAnnotations + maxOwnHits
 
     /// The shown web view under `point`. Readium keeps neighbouring chapters loaded
     /// off screen and hides one that is still loading.
