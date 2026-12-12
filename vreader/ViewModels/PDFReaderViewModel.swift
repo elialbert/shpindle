@@ -76,7 +76,8 @@ final class PDFReaderViewModel {
         bookFingerprint: DocumentFingerprint,
         positionStore: any ReadingPositionPersisting,
         deviceId: String,
-        positionSaveDebounceNs: UInt64 = 2_000_000_000
+        positionSaveDebounceNs: UInt64 = 2_000_000_000,
+        positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.system
     ) {
         self.bookFingerprint = bookFingerprint
         self.bookFingerprintKey = bookFingerprint.canonicalKey
@@ -85,7 +86,8 @@ final class PDFReaderViewModel {
             bookFingerprintKey: bookFingerprint.canonicalKey,
             deviceId: deviceId,
             persistence: positionStore,
-            debounceNanoseconds: positionSaveDebounceNs
+            debounceNanoseconds: positionSaveDebounceNs,
+            sleep: positionSaveSleep
         )
         self.lifecycle = ReaderLifecycleHelper(
             bookFingerprint: bookFingerprint,

@@ -51,6 +51,7 @@ final class SearchViewModel {
     private let bookFingerprint: DocumentFingerprint
     private let pageSize: Int
     private let debounceInterval: Duration
+    private let sleep: DebounceSleep
     private let history: SearchHistoryStore
 
     private var currentPage = 0
@@ -64,12 +65,14 @@ final class SearchViewModel {
         bookFingerprint: DocumentFingerprint,
         pageSize: Int = 20,
         debounceInterval: Duration = .milliseconds(300),
-        historyDefaults: UserDefaults = .standard
+        historyDefaults: UserDefaults = .standard,
+        sleep: @escaping DebounceSleep = DebounceSleeper.system
     ) {
         self.searchService = searchService
         self.bookFingerprint = bookFingerprint
         self.pageSize = pageSize
         self.debounceInterval = debounceInterval
+        self.sleep = sleep
         self.history = SearchHistoryStore(
             defaults: historyDefaults, bookKey: bookFingerprint.canonicalKey
         )
@@ -168,9 +171,9 @@ final class SearchViewModel {
         }
 
         // Debounced search
-        searchTask = Task { [weak self, debounceInterval] in
+        searchTask = Task { [weak self, debounceInterval, sleep] in
             do {
-                try await Task.sleep(for: debounceInterval)
+                try await sleep(debounceInterval)
             } catch {
                 return // Cancelled
             }

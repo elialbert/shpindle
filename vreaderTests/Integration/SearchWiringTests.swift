@@ -58,7 +58,7 @@ struct SearchWiringTests {
         viewModel.query = "Swift"
 
         // Wait for search to complete (no debounce)
-        try await Task.sleep(for: .milliseconds(50))
+        await pollUntil { !viewModel.results.isEmpty }
 
         #expect(!viewModel.results.isEmpty)
         #expect(viewModel.results.first?.snippet.localizedCaseInsensitiveContains("Swift") == true)
@@ -76,7 +76,7 @@ struct SearchWiringTests {
         )
 
         viewModel.query = "anything"
-        try await Task.sleep(for: .milliseconds(50))
+        await pollUntil { viewModel.noResultsFound }   // the search finished, found nothing
 
         #expect(viewModel.results.isEmpty)
     }

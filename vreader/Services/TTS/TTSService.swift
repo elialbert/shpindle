@@ -144,6 +144,7 @@ final class TTSService: NSObject {
     /// How long the speed must stay put before read-aloud restarts at it, so a
     /// slider drag restarts once, when it settles.
     @ObservationIgnored private let rateApplyDelay: Duration
+    @ObservationIgnored private let rateApplySleep: DebounceSleep
     @ObservationIgnored private var rateApplyTask: Task<Void, Never>?
     /// `AVSpeechUtterance.rate` of the utterance now speaking.
     @ObservationIgnored private var activeUtteranceRate: Float?
@@ -157,8 +158,8 @@ final class TTSService: NSObject {
         rateApplyTask?.cancel()
         rateApplyTask = nil
         guard state == .speaking else { return }
-        rateApplyTask = Task { @MainActor [weak self, delay = rateApplyDelay] in
-            try? await Task.sleep(for: delay)
+        rateApplyTask = Task { @MainActor [weak self, delay = rateApplyDelay, sleep = rateApplySleep] in
+            try? await sleep(delay)
             guard !Task.isCancelled else { return }
             guard let self else { return }
             self.rateApplyTask = nil
@@ -396,9 +397,11 @@ final class TTSService: NSObject {
         audioSession: AudioSessionControlling = AVAudioSession.sharedInstance(),
         notificationCenter: NotificationCenter = .default,
         rateApplyDelay: Duration = .milliseconds(350),
+        rateApplySleep: @escaping DebounceSleep = DebounceSleeper.system,
         synthesizerFactory: () -> SpeechSynthesizing = { TTSService.defaultSynthesizer() }
     ) {
         self.rateApplyDelay = rateApplyDelay
+        self.rateApplySleep = rateApplySleep
         self.audioSession = audioSession
         self.sessionDeactivator = sessionDeactivator
         self.preferences = preferences

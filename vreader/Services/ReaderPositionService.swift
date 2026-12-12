@@ -21,6 +21,7 @@ final class ReaderPositionService {
     private let deviceId: String
     private let persistence: any ReadingPositionPersisting
     private let debounceNanoseconds: UInt64
+    private let sleep: DebounceSleep
 
     private var debounceTask: Task<Void, Never>?
     /// Monotonic version counter to prevent stale debounced writes from overwriting saveNow.
@@ -30,12 +31,14 @@ final class ReaderPositionService {
         bookFingerprintKey: String,
         deviceId: String,
         persistence: any ReadingPositionPersisting,
-        debounceNanoseconds: UInt64 = 2_000_000_000
+        debounceNanoseconds: UInt64 = 2_000_000_000,
+        sleep: @escaping DebounceSleep = DebounceSleeper.system
     ) {
         self.bookFingerprintKey = bookFingerprintKey
         self.deviceId = deviceId
         self.persistence = persistence
         self.debounceNanoseconds = debounceNanoseconds
+        self.sleep = sleep
     }
 
     deinit {
@@ -49,9 +52,9 @@ final class ReaderPositionService {
         saveVersion &+= 1
         let capturedVersion = saveVersion
         debounceTask?.cancel()
-        debounceTask = Task { [weak self, bookFingerprintKey, deviceId, persistence, debounceNanoseconds] in
+        debounceTask = Task { [weak self, bookFingerprintKey, deviceId, persistence, debounceNanoseconds, sleep] in
             do {
-                try await Task.sleep(nanoseconds: debounceNanoseconds)
+                try await sleep(.nanoseconds(clamping: debounceNanoseconds))
                 // Drop stale write if saveNow or another scheduleSave bumped the version
                 guard !Task.isCancelled, self?.saveVersion == capturedVersion else { return }
                 try await persistence.savePosition(

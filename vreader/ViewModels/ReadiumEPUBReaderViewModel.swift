@@ -60,6 +60,7 @@ final class ReadiumEPUBReaderViewModel {
     private let persistence: (any VReaderLocatorPersisting)?
     private let deviceId: String
     private let positionSaveDebounceNs: UInt64
+    private let positionSaveSleep: DebounceSleep
 
     /// Debounced save task — coalesces rapid `locationDidChange` calls so only
     /// the last reported locator persists (mirrors `ReaderPositionService`).
@@ -79,6 +80,7 @@ final class ReadiumEPUBReaderViewModel {
         self.persistence = nil
         self.deviceId = ""
         self.positionSaveDebounceNs = 2_000_000_000
+        self.positionSaveSleep = DebounceSleeper.system
     }
 
     /// WI-6 init — wires reading-position save/restore through the injected
@@ -89,13 +91,15 @@ final class ReadiumEPUBReaderViewModel {
         fingerprint: DocumentFingerprint,
         persistence: any VReaderLocatorPersisting,
         deviceId: String,
-        positionSaveDebounceNs: UInt64 = 2_000_000_000
+        positionSaveDebounceNs: UInt64 = 2_000_000_000,
+        positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.system
     ) {
         self.fileURL = fileURL
         self.fingerprint = fingerprint
         self.persistence = persistence
         self.deviceId = deviceId
         self.positionSaveDebounceNs = positionSaveDebounceNs
+        self.positionSaveSleep = positionSaveSleep
     }
 
 
@@ -273,10 +277,11 @@ final class ReadiumEPUBReaderViewModel {
 
         saveVersion &+= 1
         let capturedVersion = saveVersion
-        let debounce = positionSaveDebounceNs
+        let debounce = Duration.nanoseconds(clamping: positionSaveDebounceNs)
+        let sleep = positionSaveSleep
         saveTask?.cancel()
         saveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: debounce)
+            try? await sleep(debounce)
             guard !Task.isCancelled, let self, self.saveVersion == capturedVersion else { return }
             let loc = self.pendingReadiumLocator
             self.pendingReadiumLocator = nil

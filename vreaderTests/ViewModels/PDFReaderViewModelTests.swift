@@ -22,7 +22,8 @@ private let testURL = URL(fileURLWithPath: "/tmp/test.pdf")
 @MainActor
 private func makeViewModel(
     fingerprint: DocumentFingerprint = pdfFingerprint,
-    positionSaveDebounceNs: UInt64 = 2_000_000_000
+    positionSaveDebounceNs: UInt64 = 2_000_000_000,
+    sleep: @escaping DebounceSleep = DebounceSleeper.system
 ) -> (PDFReaderViewModel, MockPositionStore) {
     let positionStore = MockPositionStore()
 
@@ -30,7 +31,8 @@ private func makeViewModel(
         bookFingerprint: fingerprint,
         positionStore: positionStore,
         deviceId: "test-device",
-        positionSaveDebounceNs: positionSaveDebounceNs
+        positionSaveDebounceNs: positionSaveDebounceNs,
+        positionSaveSleep: sleep
     )
 
     return (vm, positionStore)
@@ -360,14 +362,16 @@ struct PDFReaderViewModelEdgeCaseTests {
 struct PDFReaderViewModelPositionServiceTests {
 
     @Test("pageDidChange triggers debounced save via position service")
-    func pageDidChangeTriggersScheduledSave() async throws {
-        let (vm, positionStore) = makeViewModel(positionSaveDebounceNs: 0)
+    func pageDidChangeTriggersScheduledSave() async {
+        let clock = ManualSleeper()
+        let (vm, positionStore) = makeViewModel(positionSaveDebounceNs: 2_000_000_000, sleep: clock.sleep)
         vm.documentDidLoad(totalPages: 10)
 
         vm.pageDidChange(to: 5)
-
-        // Zero debounce — save should complete after a brief yield
-        try await Task.sleep(for: .milliseconds(50))
+        await clock.waitUntilSleeping()
+        #expect(await positionStore.saveCallCount == 0)   // not before the debounce elapses
+        await clock.fireAll()
+        await pollUntil { await positionStore.saveCallCount >= 1 }
 
         let saveCount = await positionStore.saveCallCount
         #expect(saveCount >= 1)
@@ -405,8 +409,9 @@ struct PDFReaderViewModelPositionServiceTests {
     }
 
     @Test("rapid page changes coalesce saves")
-    func rapidPageChangesCoalesceSaves() async throws {
-        let (vm, positionStore) = makeViewModel(positionSaveDebounceNs: 100_000_000)
+    func rapidPageChangesCoalesceSaves() async {
+        let clock = ManualSleeper()
+        let (vm, positionStore) = makeViewModel(positionSaveDebounceNs: 100_000_000, sleep: clock.sleep)
         vm.documentDidLoad(totalPages: 100)
 
         // Rapid page changes — only the last should persist via debounce
@@ -414,7 +419,9 @@ struct PDFReaderViewModelPositionServiceTests {
             vm.pageDidChange(to: i)
         }
 
-        try await Task.sleep(for: .milliseconds(200))
+        await clock.waitUntilSleeping()
+        await clock.fireAll()
+        await pollUntil { await positionStore.saveCallCount >= 1 }
 
         let saveCount = await positionStore.saveCallCount
         #expect(saveCount == 1)
@@ -502,14 +509,16 @@ struct PDFReaderViewModelOpenSettlingTests {
     }
 
     @Test("backgrounding before the saved position lands keeps the saved position")
-    func backgroundBeforeRestoreKeepsSavedPosition() async throws {
-        let (vm, store) = makeViewModel(positionSaveDebounceNs: 10_000_000)
+    func backgroundBeforeRestoreKeepsSavedPosition() async {
+        let clock = ManualSleeper()
+        let (vm, store) = makeViewModel(positionSaveDebounceNs: 10_000_000, sleep: clock.sleep)
         await seedPage(5, in: store)
         vm.documentDidLoad(totalPages: 10)
         vm.pageDidChange(to: 0)
 
         await vm.onBackground()
-        try await Task.sleep(for: .milliseconds(50))
+        await clock.fireAll()   // whatever debounce is still pending elapses
+        await pollUntil { await clock.pendingCount == 0 }
 
         let saved = await store.position(forKey: pdfFingerprint.canonicalKey)
         #expect(saved?.page == 5)
