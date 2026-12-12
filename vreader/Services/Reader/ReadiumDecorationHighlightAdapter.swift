@@ -108,13 +108,13 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             // highlight lookup runs, so any concurrent `didTapAt` cannot turn
             // the page or toggle chrome before the card mounts.
             ReaderTapZoneRouter.armDismissGrace()
-            Task { @MainActor in
-                // Task 0164: a spot covered by several annotations lists them all.
-                if let self, self.postOverlapIfAny(
-                    tapped: .own(tapEvent.highlightID), rect: tapEvent.sourceRect) { return }
-                NotificationCenter.default.post(
-                    name: .readerHighlightTapped, object: tapEvent
-                )
+            // Task 0164/0166: a spot covered by several annotations lists them all;
+            // what is under the tap is asked of the page itself.
+            self?.presentTap(
+                tapped: .own(tapEvent.highlightID), decorationId: event.decoration.id,
+                point: event.point, rect: tapEvent.sourceRect
+            ) {
+                NotificationCenter.default.post(name: .readerHighlightTapped, object: tapEvent)
             }
         }
     }
@@ -219,9 +219,10 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         }
     }
 
-    /// Task 0164: every annotation (yours and teammates') sharing text with the
-    /// tapped one, for the overlap popover. True when it posted the popover event.
-    func postOverlapIfAny(tapped: AnnotationRef, rect: CGRect) -> Bool {
+    /// Task 0164: every annotation (yours and teammates') at the tapped spot, for
+    /// the overlap popover. `hit` is what the page found under the tap (task 0166);
+    /// nil falls back to quote overlap. True when it posted the popover event.
+    func postOverlapIfAny(tapped: AnnotationRef, hit: [AnnotationRef]? = nil, rect: CGRect) -> Bool {
         func href(_ stored: String?) -> String? {
             stored.map { Self.resolveHref($0, against: spineHrefs) ?? $0 }
         }
@@ -232,7 +233,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
                 AnnotationOverlap.candidate(teammate: $0, location: href($0.annotation.href))
             }
         return AnnotationOverlap.postIfOverlapping(
-            tapped: tapped, candidates: candidates, own: own, teammates: teammateItems, rect: rect)
+            tapped: tapped, hit: hit, candidates: candidates, own: own, teammates: teammateItems, rect: rect)
     }
 
     // MARK: - Pure mapping (unit-testable without a navigator)

@@ -128,10 +128,11 @@ extension ReadiumDecorationHighlightAdapter {
             let rect = event.rect
                 ?? event.point.map { CGRect(origin: $0, size: CGSize(width: 1, height: 1)) } ?? .zero
             // A teammate decoration that overlaps an own highlight is passive, so this
-            // only fires where the user has no highlight of their own.
-            Task { @MainActor in
-                // Task 0164: a teammate highlight shared with others lists them all.
-                if let self, self.postOverlapIfAny(tapped: .teammate(id), rect: rect) { return }
+            // only fires where the user has no highlight of their own, or on a badge.
+            // Task 0164/0166: a spot shared with others lists them all.
+            self?.presentTap(
+                tapped: .teammate(id), decorationId: event.decoration.id, point: event.point, rect: rect
+            ) {
                 NotificationCenter.default.post(
                     name: .teammateAnnotationTapped,
                     object: TeammateAnnotationTapEvent(annotationId: id, sourceRect: rect))

@@ -43,6 +43,8 @@ struct RenderEvent: Decodable, Equatable {
     let drag: [Double]?
     /// Screen x of the left and right edge of the link on the page.
     let linkEdges: [Double]?
+    /// Task 0166: an `aims` line's screen points of each requested word, in document order.
+    let aims: [String: [[Double]]]?
     /// A `tts` line's UTF-16 offset into the text read aloud (task 0126).
     let offset: Int?
     /// A `tts` `start` line's UTF-16 length of the text read aloud.

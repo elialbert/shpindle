@@ -47,6 +47,11 @@ final class ReaderRenderRecorder: NSObject {
         ProcessInfo.processInfo.environment["VREADER_RENDER_TEAMMATES"] != nil
     private var probingTeammates = false
     private var lastTeammates = ""
+    /// Task 0166: words a test wants to tap (`|`-separated), found on the page.
+    private let aimWords = ProcessInfo.processInfo.environment["VREADER_RENDER_AIMS"]?
+        .split(separator: "|").map(String.init).filter { !$0.isEmpty } ?? []
+    private var probingAims = false
+    private var lastAims = ""
     /// Bumped whenever the page line changes. A text sample belongs to the
     /// generation it was asked for; a reply that comes back under another one
     /// may describe the page before a turn and is dropped (review round 2).
@@ -196,6 +201,7 @@ final class ReaderRenderRecorder: NSObject {
         }
         if let webView, probesDecorations { probeDecorations(webView, covered: covered) }
         if let webView, probesTeammates, frames % 6 == 0 { probeTeammates(webView) }
+        if let webView, !aimWords.isEmpty, frames % 6 == 3 { probeAims(webView) }
         // Task 0127: re-read every few frames, so a reflow that keeps the page
         // index (fonts arriving, a late inset) still shows as a change.
         frames += 1
@@ -308,6 +314,56 @@ final class ReaderRenderRecorder: NSObject {
             self.noteChange()
         }
     }
+
+    /// Task 0166: the screen centre of every on-page occurrence of each aim word
+    /// (in document order), written when it changes.
+    private func probeAims(_ webView: WKWebView) {
+        guard !probingAims else { return }
+        probingAims = true
+        webView.callAsyncJavaScript(Self.aimScript, arguments: ["words": aimWords], in: nil, in: .page) { [weak self] result in
+            guard let self, self.link != nil else { return }
+            self.probingAims = false
+            guard case .success(let value) = result, let found = value as? [String: [[Double]]] else { return }
+            let origin = webView.convert(CGPoint.zero, to: nil)
+            let aims = found.mapValues { points in
+                points.compactMap { point in
+                    point.count == 2 ? [(origin.x + point[0]).rounded(), (origin.y + point[1]).rounded()] : nil
+                }
+            }
+            let line: [String: Any] = ["event": "aims", "aims": aims]
+            let signature = Self.encode(line)
+            guard signature != self.lastAims else { return }
+            self.lastAims = signature
+            self.write(line)
+            self.noteChange()
+        }
+    }
+
+    /// Body for `callAsyncJavaScript` (argument `words`): for each word, the
+    /// viewport centre of each occurrence inside one text node that is on screen.
+    private static let aimScript = """
+    var out = {};
+    var width = window.innerWidth, height = window.innerHeight;
+    words.forEach(function(word) { out[word] = []; });
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var range = document.createRange();
+    var node;
+    while ((node = walker.nextNode())) {
+        if (node.parentElement && node.parentElement.closest('[data-group]')) { continue; }
+        words.forEach(function(word) {
+            var from = 0, at;
+            while ((at = node.data.indexOf(word, from)) >= 0) {
+                from = at + word.length;
+                range.setStart(node, at);
+                range.setEnd(node, at + word.length);
+                var r = range.getClientRects()[0];
+                if (!r || r.right < 0 || r.left > width || r.bottom < 0 || r.top > height) { continue; }
+                out[word].push([r.left + r.width / 2, r.top + r.height / 2]);
+            }
+        });
+    }
+    return out;
+    """
 
     /// One string per teammate highlight container: the characters of the page
     /// whose centre lies inside one of its boxes. Whitespace is collapsed.

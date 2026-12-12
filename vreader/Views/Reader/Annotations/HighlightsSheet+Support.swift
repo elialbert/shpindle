@@ -44,7 +44,8 @@ extension HighlightsSheet {
     var currentRows: [MergedListRow] {
         MergedAnnotationList.rows(
             highlights: highlights, annotations: annotations, teammates: shownTeammates,
-            filter: activeFilter, person: person, presenceEnabled: presenceEnabled)
+            filter: activeFilter, person: person, presenceEnabled: presenceEnabled,
+            spineHrefs: spineHrefs)
     }
 
     /// The card stream for the active filter — newest-first, interleaved.
