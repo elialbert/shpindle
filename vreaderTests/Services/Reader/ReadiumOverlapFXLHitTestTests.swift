@@ -35,7 +35,7 @@ struct ReadiumOverlapFXLHitTestTests {
         """
     }
 
-    private func hits(at point: CGPoint) async -> [String]? {
+    private func hits(at point: CGPoint, untilHit: Bool) async -> [String]? {
         let id = "00000000-0000-0000-0000-000000000001"
         let host = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
         let web = WKWebView(frame: host.bounds)
@@ -47,16 +47,23 @@ struct ReadiumOverlapFXLHitTestTests {
             web.loadHTMLString(wrapperHTML, baseURL: nil)
         }
         do { _ = try await web.evaluateJavaScript(fillFrame(id: id)) } catch { Issue.record("fill: \(error)") }
-        return await ReadiumDecorationHighlightAdapter.renderedHits(at: point, in: host, badgeId: nil)
+        // Layout of the fresh page can lag the script; wait on the answer, not a delay.
+        var answer: [String]?
+        for _ in 0..<60 {
+            answer = await ReadiumDecorationHighlightAdapter.renderedHits(at: point, in: host, badgeId: nil)
+            if answer != nil, !untilHit || answer?.isEmpty == false { break }
+            await Task.yield()
+        }
+        return answer
     }
 
     @Test func textTapInTheResourceIframeIsHitDespiteTheWrapperAPI() async {
-        let ids = await hits(at: CGPoint(x: 20, y: 10))
+        let ids = await hits(at: CGPoint(x: 20, y: 10), untilHit: true)
         #expect(ids == ["00000000-0000-0000-0000-000000000001"])
     }
 
     @Test func tapOffTheTextHitsNothing() async {
-        let ids = await hits(at: CGPoint(x: 250, y: 150))
+        let ids = await hits(at: CGPoint(x: 250, y: 150), untilHit: false)
         #expect(ids == [])
     }
 }

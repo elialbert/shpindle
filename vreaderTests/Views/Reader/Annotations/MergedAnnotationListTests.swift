@@ -141,6 +141,21 @@ struct MergedAnnotationListTests {
         #expect(ids(result) == ["own", "totalOnly", "own", "a1", "a2"])
     }
 
+    @Test func totalOnlyBeforeTheFirstAnchorInAChapterThatStartsMidBook() {
+        // Anchors (0.4, 0.2) and (0.65, 0.7): slope 2, so total 0.35 is place 0.1.
+        // Scaling through the book's 0 would put it at 0.175, after the 0.15 row.
+        let spine = ["OEBPS/ch0.xhtml", "OEBPS/ch1.xhtml"]
+        let early = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.05))
+        let late = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.15))
+        let result = MergedAnnotationList.rows(
+            highlights: [early, late], annotations: [],
+            teammates: [theirs("a1", total: 0.4, href: "OEBPS/ch1.xhtml", progression: 0.2),
+                        theirs("a2", total: 0.65, href: "OEBPS/ch1.xhtml", progression: 0.7),
+                        theirs("totalOnly", total: 0.35, href: "OEBPS/ch1.xhtml", progression: nil)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["own", "totalOnly", "own", "a1", "a2"])
+    }
+
     @Test func sameFileNameInTwoFoldersIsNotOneChapter() {
         let spine = ["OEBPS/a/ch.xhtml", "OEBPS/b/ch.xhtml"]
         let result = MergedAnnotationList.rows(
