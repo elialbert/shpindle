@@ -1,0 +1,416 @@
+// Task 0173 spike: a reading position as a place in the chapter's text.
+//
+// The anchor is a character offset of the first visible character, counted in
+// the chapter's normalized text: text nodes in document order, whitespace runs
+// collapsed to one space, each replaced element (img, svg, video, ...) one
+// U+FFFC. About 32 characters either side verify (and repair) it.
+//
+// The same file runs two ways (see docs/spikes/0173-content-anchor.md):
+//  - app side: injected by the app, driven from Swift, Readium `go` moves;
+//  - inside Readium: copied into a patched swift-toolkit, which resolves the
+//    anchor in its own spread load before the page is first shown.
+//
+// Everything is on `window.__vrAnchor`. It is plain DOM work, so it runs in
+// whichever content world loads it.
+(() => {
+    if (window.__vrAnchor) return;
+
+    const OBJECT = "￼";
+    const CONTEXT = 32;
+    const REPLACED = new Set(["IMG", "SVG", "VIDEO", "AUDIO", "CANVAS", "IFRAME", "OBJECT", "EMBED", "MATH", "svg", "math"]);
+    const SKIPPED = new Set(["SCRIPT", "STYLE", "HEAD", "TEMPLATE", "NOSCRIPT", "script", "style", "head", "template", "noscript"]);
+    const WS = /[ \t\n\r\f]+/g;
+
+    // Elements the reader adds to a chapter: Readium's virtual column and
+    // decoration groups, the app's low-light filter host and styles.
+    function isForeign(el) {
+        const id = el.id || "";
+        return id.startsWith("readium-") || id.startsWith("vr-") || id.startsWith("shpindle-")
+            || (el.dataset && el.dataset.group !== undefined);
+    }
+
+    // ----- Index of the chapter's normalized text --------------------------
+
+    let index = null;
+    const stats = { builds: 0, buildMs: 0, captures: 0, caretHits: 0, searches: 0, lastCaptureMs: 0 };
+
+    function build() {
+        const t0 = performance.now();
+        const entries = [];   // {node, start, len, lead, object}
+        const parts = [];
+        let length = 0;
+        let prevSpace = false;
+        const byNode = new Map();
+        const root = document.body;
+        if (!root) return null;
+        const stack = [root];
+        // Depth-first, document order, without descending into replaced elements.
+        while (stack.length) {
+            const node = stack.pop();
+            if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE) {
+                const raw = node.data;
+                let text = raw.replace(WS, " ");
+                let lead = false;
+                if (prevSpace && text.charCodeAt(0) === 32) { text = text.slice(1); lead = true; }
+                if (text.length === 0) continue;
+                const entry = { node, start: length, len: text.length, lead, object: false };
+                byNode.set(node, entries.length);
+                entries.push(entry);
+                parts.push(text);
+                length += text.length;
+                prevSpace = text.charCodeAt(text.length - 1) === 32;
+                continue;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) continue;
+            if (node !== root) {
+                if (SKIPPED.has(node.tagName) || isForeign(node)) continue;
+                if (REPLACED.has(node.tagName)) {
+                    byNode.set(node, entries.length);
+                    entries.push({ node, start: length, len: 1, lead: false, object: true });
+                    parts.push(OBJECT);
+                    length += 1;
+                    prevSpace = false;
+                    continue;
+                }
+            }
+            const children = node.childNodes;
+            for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+        }
+        stats.builds++;
+        stats.buildMs += performance.now() - t0;
+        return { entries, byNode, text: parts.join(""), length };
+    }
+
+    function ensureIndex() {
+        if (!index) index = build();
+        return index;
+    }
+
+    function isForeignNode(node) {
+        for (let n = node; n && n !== document.body; n = n.parentNode) {
+            if (n.nodeType === Node.ELEMENT_NODE && isForeign(n)) return true;
+        }
+        return false;
+    }
+
+    // Only content changes drop the index; Readium's own and the app's
+    // elements come and go on every relayout and are not part of the text.
+    new MutationObserver((mutations) => {
+        if (!index) return;
+        for (const m of mutations) {
+            if (isForeignNode(m.target)) continue;
+            if (m.type === "childList") {
+                const nodes = [...m.addedNodes, ...m.removedNodes];
+                if (nodes.length && nodes.every((n) => n.nodeType === Node.ELEMENT_NODE && isForeign(n))) continue;
+            }
+            index = null;
+            return;
+        }
+    }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+
+    function entryAt(offset) {
+        const entries = index.entries;
+        let lo = 0, hi = entries.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (entries[mid].start <= offset) lo = mid; else hi = mid - 1;
+        }
+        return entries[lo];
+    }
+
+    // Raw offset in `entry.node` of the normalized character `k` of that node.
+    function toRaw(entry, k) {
+        const raw = entry.node.data;
+        let i = 0, n = 0;
+        if (entry.lead) while (i < raw.length && isWS(raw.charCodeAt(i))) i++;
+        while (i < raw.length) {
+            if (n === k) return i;
+            if (isWS(raw.charCodeAt(i))) { while (i < raw.length && isWS(raw.charCodeAt(i))) i++; }
+            else i++;
+            n++;
+        }
+        return raw.length;
+    }
+
+    // Normalized character in `entry.node` at raw offset `r`.
+    function fromRaw(entry, r) {
+        const raw = entry.node.data;
+        let i = 0, n = 0;
+        if (entry.lead) while (i < raw.length && isWS(raw.charCodeAt(i))) i++;
+        while (i < raw.length && i < r) {
+            if (isWS(raw.charCodeAt(i))) {
+                while (i < raw.length && isWS(raw.charCodeAt(i))) i++;
+                if (i > r) return n; // inside a run: the space itself
+            } else i++;
+            n++;
+        }
+        return Math.min(n, entry.len - 1);
+    }
+
+    function isWS(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 12; }
+
+    const scratch = document.createRange();
+
+    // The rect of one normalized character, or null when it draws nothing.
+    function rectOf(offset) {
+        const entry = entryAt(offset);
+        if (entry.object) {
+            const r = entry.node.getBoundingClientRect();
+            return (r.width || r.height) ? r : null;
+        }
+        const raw = toRaw(entry, offset - entry.start);
+        if (raw >= entry.node.data.length) return null;
+        scratch.setStart(entry.node, raw);
+        scratch.setEnd(entry.node, raw + 1);
+        const rects = scratch.getClientRects();
+        for (const r of rects) if (r.width > 0 || r.height > 0) return r;
+        return null;
+    }
+
+    // ----- Pages in the live layout ------------------------------------------
+
+    function isScroll() {
+        return document.documentElement.style.getPropertyValue("--USER__view").trim() === "readium-scroll-on";
+    }
+
+    function isRTL() {
+        const s = getComputedStyle(document.documentElement);
+        return s.direction === "rtl" || s.writingMode === "vertical-rl";
+    }
+
+    function layout() {
+        const root = document.scrollingElement || document.documentElement;
+        const width = window.innerWidth;
+        return {
+            scroll: isScroll(), rtl: isRTL(), width, height: window.innerHeight,
+            scrollWidth: root.scrollWidth, scrollHeight: root.scrollHeight,
+            pageCount: Math.max(1, Math.round(root.scrollWidth / width)),
+            page: Math.round(Math.abs(window.scrollX) / width),
+        };
+    }
+
+    // The screen page a rect is on (paginated), or its document y (scroll).
+    function pageOfRect(rect, L) {
+        if (L.scroll) return rect.top + window.scrollY;
+        const x = (rect.left + rect.right) / 2 + window.scrollX;
+        return L.rtl ? Math.floor((L.width - x) / L.width) : Math.floor(x / L.width);
+    }
+
+    // The page of `offset`; a character that draws nothing takes the next one's.
+    function pageOf(offset, L) {
+        for (let o = offset, end = Math.min(index.length, offset + 64); o < end; o++) {
+            const r = rectOf(o);
+            if (r) return pageOfRect(r, L);
+        }
+        return null;
+    }
+
+    // ----- Save ---------------------------------------------------------------
+
+    // The first character on the visible page. A caret probe at the column's
+    // top-left answers in one step; it is accepted only if the character
+    // before it is on an earlier page. Otherwise a binary search over the
+    // text by page finds it in about log2(chapter length) rect reads.
+    function firstVisibleOffset(L) {
+        if (index.length === 0) return 0;
+        const probe = caretProbe(L);
+        if (probe !== null && pageOf(probe, L) === L.page && (probe === 0 || before(probe, L))) {
+            stats.caretHits++;
+            return probe;
+        }
+        stats.searches++;
+        let lo = 0, hi = index.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            const p = pageOf(mid, L);
+            if (p === null || p >= L.page) hi = mid; else lo = mid + 1;
+        }
+        return lo;
+    }
+
+    // The character before `offset` is on an earlier page.
+    function before(offset, L) {
+        for (let o = offset - 1, end = Math.max(0, offset - 64); o >= end; o--) {
+            const r = rectOf(o);
+            if (r) return pageOfRect(r, L) < L.page;
+        }
+        return true;
+    }
+
+    function caretProbe(L) {
+        if (L.scroll || !document.caretRangeFromPoint) return null;
+        const body = getComputedStyle(document.body);
+        const html = getComputedStyle(document.documentElement);
+        const padLeft = (parseFloat(html.paddingLeft) || 0) + (parseFloat(body.paddingLeft) || 0);
+        const padRight = (parseFloat(html.paddingRight) || 0) + (parseFloat(body.paddingRight) || 0);
+        const padTop = (parseFloat(html.paddingTop) || 0) + (parseFloat(body.paddingTop) || 0);
+        const x = L.rtl ? L.width - padRight - 2 : padLeft + 2;
+        const y = padTop + 4;
+        const range = document.caretRangeFromPoint(x, y);
+        if (!range) return null;
+        const node = range.startContainer;
+        const i = index.byNode.get(node);
+        if (i === undefined) return null;
+        const entry = index.entries[i];
+        if (entry.object) return entry.start;
+        return entry.start + fromRaw(entry, range.startOffset);
+    }
+
+    function capture() {
+        const t0 = performance.now();
+        if (!ensureIndex()) return null;
+        const L = layout();
+        let offset;
+        if (L.scroll) {
+            // Scroll mode: the first character at or below the top edge.
+            let lo = 0, hi = Math.max(0, index.length - 1);
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                const r = rectOf(mid);
+                if (!r || r.bottom > 0) hi = mid; else lo = mid + 1;
+            }
+            offset = lo;
+        } else {
+            offset = firstVisibleOffset(L);
+        }
+        const text = index.text;
+        stats.captures++;
+        stats.lastCaptureMs = performance.now() - t0;
+        return {
+            v: 1, offset, length: index.length,
+            prefix: text.slice(Math.max(0, offset - CONTEXT), offset),
+            suffix: text.slice(offset, offset + CONTEXT),
+            ms: stats.lastCaptureMs,
+        };
+    }
+
+    // ----- Restore -------------------------------------------------------------
+
+    // The offset the anchor points at in this chapter's text, repaired from its
+    // context when the text no longer matches at the saved offset.
+    function locate(anchor) {
+        const text = index.text;
+        const offset = Math.max(0, Math.min(anchor.offset | 0, Math.max(0, index.length - 1)));
+        const prefix = anchor.prefix || "", suffix = anchor.suffix || "";
+        if (text.slice(offset - prefix.length, offset) === prefix && text.startsWith(suffix, offset)) {
+            return { offset, mode: "exact" };
+        }
+        const nearest = (needle, shift) => {
+            if (needle.length < 8) return null;
+            let best = null;
+            for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+                const o = at + shift;
+                if (best === null || Math.abs(o - offset) < Math.abs(best - offset)) best = o;
+            }
+            return best;
+        };
+        let found = nearest(prefix + suffix, prefix.length);
+        if (found !== null) return { offset: found, mode: "context" };
+        found = nearest(suffix, 0);
+        if (found !== null) return { offset: found, mode: "suffix" };
+        found = nearest(prefix, prefix.length);
+        if (found !== null) return { offset: Math.min(found, index.length - 1), mode: "prefix" };
+        return { offset, mode: "offset" };
+    }
+
+    // Where the anchor is in the live layout.
+    function resolve(anchor) {
+        const t0 = performance.now();
+        if (!ensureIndex() || !anchor) return null;
+        const L = layout();
+        const at = locate(anchor);
+        const page = pageOf(at.offset, L);
+        if (page === null) return null;
+        const progression = L.scroll ? page / Math.max(1, L.scrollHeight) : page / L.pageCount;
+        return { offset: at.offset, mode: at.mode, page, pageCount: L.pageCount, progression,
+                 ms: performance.now() - t0 };
+    }
+
+    // Resolves after web fonts and two frames without a layout change.
+    async function settle(maxFrames = 30) {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        let last = "", same = 0;
+        for (let i = 0; i < maxFrames && same < 2; i++) {
+            await new Promise((done) => requestAnimationFrame(() => done()));
+            const L = layout();
+            const key = L.width + ":" + L.height + ":" + L.scrollWidth + ":" + L.scrollHeight;
+            same = key === last ? same + 1 : 0;
+            last = key;
+        }
+    }
+
+    function scrollToPage(page, L) {
+        if (L.scroll) { window.scrollTo({ top: page, behavior: "instant" }); return; }
+        const x = page * L.width * (L.rtl ? -1 : 1);
+        window.scrollTo({ left: x, behavior: "instant" });
+    }
+
+    // ----- Sticky anchor -------------------------------------------------------
+
+    // Until the reader moves, a relayout puts the anchor's page back on screen.
+    let sticky = null;
+    let pendingFrame = 0;
+    const relayouts = { count: 0, moved: 0 };
+
+    function onRelayout() {
+        if (!sticky || pendingFrame) return;
+        pendingFrame = requestAnimationFrame(() => {
+            // A second frame lets Readium's own snap (same frame) run first.
+            pendingFrame = requestAnimationFrame(() => {
+                pendingFrame = 0;
+                if (!sticky) return;
+                relayouts.count++;
+                const r = resolve(sticky);
+                if (!r) return;
+                const L = layout();
+                if (r.page !== L.page) { relayouts.moved++; scrollToPage(r.page, L); }
+            });
+        });
+    }
+
+    function observeLayout() {
+        const ro = new ResizeObserver(onRelayout);
+        ro.observe(document.documentElement);
+        if (document.body) ro.observe(document.body);
+        window.addEventListener("resize", onRelayout);
+        if (document.fonts) document.fonts.addEventListener("loadingdone", onRelayout);
+        new MutationObserver(onRelayout).observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    }
+    if (document.body) observeLayout(); else document.addEventListener("DOMContentLoaded", observeLayout);
+
+    // ----- Debug invariant -----------------------------------------------------
+
+    // Whether the anchor's character is on the page now on screen.
+    function check(anchor) {
+        if (!ensureIndex() || !anchor) return null;
+        const L = layout();
+        const at = locate(anchor);
+        const page = pageOf(at.offset, L);
+        const first = L.scroll ? null : firstVisibleOffset(L);
+        return { visible: page === L.page, page, current: L.page, pageCount: L.pageCount,
+                 offset: at.offset, firstVisible: first, mode: at.mode };
+    }
+
+    window.__vrAnchor = {
+        capture, resolve, check, settle,
+        // Restore in one call: settle, resolve, scroll, stick.
+        async restore(anchor, { move = true } = {}) {
+            const t0 = performance.now();
+            await settle();
+            const r = resolve(anchor);
+            if (r && move) {
+                const L = layout();
+                if (r.page !== L.page) scrollToPage(r.page, L);
+            }
+            sticky = anchor;
+            return r && Object.assign(r, { totalMs: performance.now() - t0 });
+        },
+        stick(anchor) { sticky = anchor; },
+        unstick() { sticky = null; },
+        get sticky() { return sticky; },
+        stats() { return Object.assign({}, stats, { relayouts: relayouts.count, relayoutMoves: relayouts.moved }); },
+        // Test seams: forget the index, as a fresh chapter load would; the text.
+        reset() { index = null; },
+        text() { return ensureIndex() ? index.text : null; },
+    };
+})();

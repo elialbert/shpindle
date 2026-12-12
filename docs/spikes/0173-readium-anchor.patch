@@ -1,0 +1,95 @@
+diff --git a/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift b/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
+index abdde92..ca75005 100644
+--- a/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
++++ b/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
+@@ -16,6 +16,11 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
+     private var bottomConstraint: NSLayoutConstraint!
+ 
+     private static let reflowableScript = loadScript(named: "readium-reflowable")
++    // Shpindle 0173 spike: content anchors (a place in the text, not a
++    // progression), resolved during the spread load before it is shown.
++    private static let anchorScript = loadScript(named: "readium-anchor")
++        + "\nwindow.__vrAnchorReadium = true;"
++    static let anchorKey = "shpindleAnchor"
+ 
+     required init(
+         viewModel: EPUBNavigatorViewModel,
+@@ -28,6 +33,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
+             spread: spread,
+             scripts: [
+                 WKUserScript(source: Self.reflowableScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
++                WKUserScript(source: Self.anchorScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true),
+             ],
+             animatedLoad: animatedLoad
+         )
+@@ -150,19 +156,39 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
+             await evaluateScript("readium.link = \(linkJSON);")
+         }
+ 
+-        // TODO: Better solution for delaying scrolling to pending location
+-        // This delay is used to wait for the web view pagination to settle and give the CSS and webview time to layout
+-        // correctly before attempting to scroll to the target progression, otherwise we might end up at the wrong spot.
+-        // 0.2 seconds seems like a good value for it to work on an iPhone 5s.
+-        try? await Task.sleep(seconds: 0.2)
+-
++        // Shpindle 0173 spike: wait for fonts and two frames without a layout
++        // change instead of a fixed 0.2 s, and place an anchored location from
++        // the live layout. The spread stays hidden until this returns.
+         let location = pendingLocation
++        if case let .locator(locator) = location.location, let anchor = Self.anchor(in: locator) {
++            if await restore(anchor: anchor) {
++                didCompleteGoTo()
++                return
++            }
++        }
++        await settle()
+         await go(to: location.location, animated: location.animated)
++        // Was a fixed 0.3 s for slow renders: settle again instead.
++        if !location.location.isStart { await settle() }
++    }
++
++    static func anchor(in locator: Locator) -> Any? {
++        locator.locations.otherLocations[anchorKey]?.any
++    }
++
++    private func settle() async {
++        _ = try? await webView.callAsyncJavaScript(
++            "if (window.__vrAnchor) { await window.__vrAnchor.settle(); }", arguments: [:], in: nil, contentWorld: .page)
++    }
+ 
+-        // The rendering is sometimes very slow. So in case we don't show the first page of the resource, we add
+-        // a generous delay before showing the spread again.
+-        let delayed = !location.location.isStart
+-        try? await Task.sleep(seconds: delayed ? 0.3 : 0)
++    /// Settles, resolves the anchor in the live layout, scrolls to its page and
++    /// keeps it there through relayouts until the reader moves.
++    private func restore(anchor: Any) async -> Bool {
++        guard let result = try? await webView.callAsyncJavaScript(
++            "return window.__vrAnchor ? await window.__vrAnchor.restore(a) : null",
++            arguments: ["a": anchor], in: nil, contentWorld: .page
++        ) as? [String: Any] else { return false }
++        return result["page"] != nil
+     }
+ 
+     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
+@@ -196,7 +222,8 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
+         // (`offsetX`) is coordinate-system agnostic and works for both LTR and
+         // RTL.
+         let behavior = options.animated ? "smooth" : "instant"
+-        await evaluateScript("window.scrollBy({ left: \(offsetX), behavior: '\(behavior)' });")
++        // 0173: a turn is the reader moving, so the anchor stops being sticky.
++        await evaluateScript("window.__vrAnchor?.unstick(); window.scrollBy({ left: \(offsetX), behavior: '\(behavior)' });")
+ 
+         if options.animated {
+             // Waits for the scroll animation to finish.
+@@ -301,6 +328,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
+             }
+         }
+ 
++        await evaluateScript("window.__vrAnchor?.unstick();")
++        if let anchor = Self.anchor(in: locator), await restore(anchor: anchor) {
++            return true
++        }
+         if locator.text.highlight != nil {
+             return await scroll(toLocator: locator, animated: animated)
+             // TODO: find the first fragment matching a tag ID (need a regex)
