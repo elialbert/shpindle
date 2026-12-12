@@ -132,6 +132,25 @@ struct LowLightTests {
         }
     }
 
+    /// Task 0168: the selection wash and handle tint dim with the screen (Dark only).
+    @Test func selectionAccentDimsInLowLight() {
+        func rgb(_ c: UIColor) -> [CGFloat] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            c.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b]
+        }
+        let base = rgb(ReaderThemeV2.dark.accentColor)
+        #expect(rgb(ReaderThemeV2.dark.selectionAccentColor(screenBrightness: 1)) == base)
+        let dim = rgb(ReaderThemeV2.dark.selectionAccentColor(screenBrightness: 0))
+        for (d, b) in zip(dim, base) { #expect(abs(d - b * LowLight.minimumFactor) < 0.002) }
+        #expect(ReaderThemeV2.dark.selectionCSSColors(screenBrightness: 0).accent
+                != ReaderThemeV2.dark.selectionCSSColors.accent)
+        #expect(ReaderThemeV2.dark.selectionCSSColors(screenBrightness: 1).accent
+                == ReaderThemeV2.dark.selectionCSSColors.accent)
+        // Light themes keep their accent at any brightness.
+        #expect(rgb(ReaderThemeV2.paper.selectionAccentColor(screenBrightness: 0)) == rgb(ReaderThemeV2.paper.accentColor))
+    }
+
     /// Review r1 #3: no image rule at all at full brightness (or off / bad input).
     @Test func fullBrightnessHasNoImageRule() {
         #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 0).imageBrightnessCSS == nil)

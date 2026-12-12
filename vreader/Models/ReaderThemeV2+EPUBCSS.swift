@@ -296,6 +296,23 @@ extension ReaderThemeV2 {
         (Self.cssColor(accentColor), Self.cssColor(paperColor))
     }
 
+    /// Task 0168: the accent that paints the selection wash and the UIKit handles,
+    /// dimmed with the screen in low light (Dark only; other themes and full
+    /// brightness return `accentColor` unchanged). Display only.
+    func selectionAccentColor(screenBrightness: Double) -> UIColor {
+        let factor = LowLight.factor(isActive: supportsLowLight, screenBrightness: screenBrightness)
+        guard factor < 1 else { return accentColor }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard accentColor.getRed(&r, green: &g, blue: &b, alpha: &a) else { return accentColor }
+        let dim = LowLight.dimmed((Double(r), Double(g), Double(b)), factor: factor)
+        return UIColor(red: dim.red, green: dim.green, blue: dim.blue, alpha: a)
+    }
+
+    /// `selectionCSSColors` with the accent dimmed as above.
+    func selectionCSSColors(screenBrightness: Double) -> (accent: String, text: String) {
+        (Self.cssColor(selectionAccentColor(screenBrightness: screenBrightness)), Self.cssColor(paperColor))
+    }
+
     /// Renders a UIColor as a CSS `rgb(...)` or `rgba(...)` string,
     /// preserving the alpha channel that the design tokens encode on
     /// `paperColor` / `subColor` / `ruleColor`. Opaque colors emit
