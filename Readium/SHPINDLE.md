@@ -56,6 +56,15 @@ behavioural edits in the commit message; this file does not need a changelog.
 - Task 0173, `Scripts/src/utils.js` `snapOffset`: uses the live `window.innerWidth` (the cached
   `viewportWidth` is 0 until an animation frame runs, so a progression restore in a hidden spread
   snapped to NaN and opened on page 1). Bundles rebuilt with `scripts/readium-js-build.sh`.
+- Task 0178, neighbour preload: `Sources/Navigator/Toolkit/SpreadLoadQueue.swift` (load order:
+  current, following, preceding, one at a time) drives `PaginationView`. With
+  `Configuration.holdsNeighbourPreloadUntilReleased` the first load holds the neighbours until the
+  host calls `releaseNeighbourPreload()` (the app does once the page is shown). A turn to a spread
+  not loaded and shown yet loads it first (`PageView.waitUntilShown()`, finished by
+  `EPUBSpreadView.showSpread()`) instead of sliding to a transparent page. A replaced load loop no
+  longer keeps popping the queue (upstream loaded the open's current and next spread at once).
+  `PaginationView` and its protocols are `@_spi(ShpindleTesting)` public for the app's tests, so
+  the navigator's delegate conformance moved to a private adapter.
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are

@@ -442,6 +442,24 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
             self.scrollView.alpha = 1
         })
+        // Shpindle 0178
+        isSpreadShown = true
+        let waiting = shownContinuations
+        shownContinuations = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Shpindle 0178: the spread's web view is visible. `go(to:)` can return
+    /// before that (a reflowable spread settles its layout after the move), and
+    /// a turn must not slide to a page that is still transparent.
+    private var isSpreadShown = false
+    private var shownContinuations: [CheckedContinuation<Void, Never>] = []
+
+    func waitUntilShown() async {
+        guard !isSpreadShown else {
+            return
+        }
+        await withCheckedContinuation { shownContinuations.append($0) }
     }
 
     /// Called by the JavaScript layer when the user selection changed.

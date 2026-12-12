@@ -88,6 +88,12 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         /// Number of positions (as in `Publication.positionList`) to preload after the current page.
         public var preloadNextPositionCount: Int
 
+        /// Shpindle 0178: on the first load, load only the current spread and
+        /// hold the preloaded neighbours until `releaseNeighbourPreload()`,
+        /// which the host calls once the page is on screen. A turn to a spread
+        /// not loaded yet loads it first either way.
+        public var holdsNeighbourPreloadUntilReleased = false
+
         /// Supported HTML decoration templates.
         public var decorationTemplates: [Decoration.Style.Id: HTMLDecorationTemplate]
 
@@ -558,11 +564,27 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             frame: .zero,
             preloadPreviousPositionCount: hasPositions ? config.preloadPreviousPositionCount : 0,
             preloadNextPositionCount: hasPositions ? config.preloadNextPositionCount : 0,
-            isScrollEnabled: isPaginationViewScrollingEnabled
+            isScrollEnabled: isPaginationViewScrollingEnabled,
+            holdsNeighbourPreload: config.holdsNeighbourPreloadUntilReleased && !isNeighbourPreloadReleased
         )
-        view.delegate = self
+        view.delegate = paginationDelegate
         view.backgroundColor = .clear
         return view
+    }
+
+    /// Shpindle 0178: the pagination view's delegate (it holds it weakly).
+    private lazy var paginationDelegate = PaginationDelegateAdapter(self)
+
+    /// Shpindle 0178: set once the host released the neighbour preload, which
+    /// may come before the pagination view exists.
+    private var isNeighbourPreloadReleased = false
+
+    /// Shpindle 0178: the current page is on screen; load the neighbouring
+    /// spreads held back by `Configuration.holdsNeighbourPreloadUntilReleased`.
+    /// Idempotent.
+    public func releaseNeighbourPreload() {
+        isNeighbourPreloadReleased = true
+        paginationView?.releaseNeighbourPreload()
     }
 
     private func invalidatePaginationView() {
@@ -1290,7 +1312,30 @@ extension EPUBNavigatorViewController: EditingActionsControllerDelegate {
     }
 }
 
-extension EPUBNavigatorViewController: PaginationViewDelegate {
+/// Shpindle 0178: `PaginationViewDelegate` is SPI (the app's tests drive
+/// `PaginationView`), which a public class can't conform to, so this forwards
+/// to the navigator.
+private final class PaginationDelegateAdapter: PaginationViewDelegate {
+    weak var navigator: EPUBNavigatorViewController?
+
+    init(_ navigator: EPUBNavigatorViewController) {
+        self.navigator = navigator
+    }
+
+    func paginationView(_ paginationView: PaginationView, pageViewAtIndex index: Int) -> (UIView & PageView)? {
+        navigator?.paginationView(paginationView, pageViewAtIndex: index)
+    }
+
+    func paginationViewDidUpdateViews(_ paginationView: PaginationView) {
+        navigator?.paginationViewDidUpdateViews(paginationView)
+    }
+
+    func paginationView(_ paginationView: PaginationView, positionCountAtIndex index: Int) -> Int {
+        navigator?.paginationView(paginationView, positionCountAtIndex: index) ?? 0
+    }
+}
+
+extension EPUBNavigatorViewController {
     func paginationView(_ paginationView: PaginationView, pageViewAtIndex index: Int) -> (UIView & PageView)? {
         let spread = spreads[index]
         let spreadViewType = (publication.metadata.layout == .fixed) ? EPUBFixedSpreadView.self : EPUBReflowableSpreadView.self
