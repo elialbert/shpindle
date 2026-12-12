@@ -301,5 +301,34 @@ stub_xcodebuild "exit 65"
 env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1
 if [ "$(find "$priv" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" -eq 1 ]; then ok "failed run keeps its log"; else fail "failed run files: $(ls "$priv")"; fi
 
+# 12. parallel defaults (task 0163): whole-plan runs spread over 3 simulator
+#     clones; targeted --only runs stay serial; PARALLEL/WORKERS override.
+stub_xcodebuild "[ \"\$1\" = test-without-building ] && echo \"\$*\" >> '$XB_LOG'; exit 0"
+par_args() { # prints the parallel flags test-without-building got
+    : > "$XB_LOG"
+    env -u PARALLEL -u WORKERS "$@" PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" \
+        ${ARGS[@]+"${ARGS[@]}"} >/dev/null 2>&1
+    grep -Eo -- '-parallel-testing-[a-z-]+ [A-Za-z0-9]+' "$XB_LOG" | tr '\n' ' ' | sed 's/ $//'
+}
+expect_par() { # $1=label $2=expected flags, rest=env assignments
+    local label="$1" want="$2" got; shift 2
+    got="$(par_args "$@")"
+    if [ "$got" = "$want" ]; then ok "$label → '$want'"; else fail "$label: got '$got', want '$want'"; fi
+}
+ARGS=(--plan Fast)
+expect_par "--plan Fast, defaults" "-parallel-testing-enabled YES -parallel-testing-worker-count 3"
+expect_par "--plan Fast, WORKERS=2" "-parallel-testing-enabled YES -parallel-testing-worker-count 2" WORKERS=2
+expect_par "--plan Fast, PARALLEL=0" "-parallel-testing-enabled NO" PARALLEL=0
+expect_par "--plan Fast, PARALLEL=1 WORKERS=4" "-parallel-testing-enabled YES -parallel-testing-worker-count 4" PARALLEL=1 WORKERS=4
+ARGS=(--plan ReaderRender)
+expect_par "--plan ReaderRender, defaults" "-parallel-testing-enabled YES -parallel-testing-worker-count 3"
+ARGS=(--only vreaderTests/Fake)
+expect_par "--only, defaults" "-parallel-testing-enabled NO"
+expect_par "--only, PARALLEL=1 WORKERS=2" "-parallel-testing-enabled YES -parallel-testing-worker-count 2" PARALLEL=1 WORKERS=2
+ARGS=(--plan Fast)
+OUT="$(env WORKERS=x PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" --plan Fast 2>&1)"; RC=$?
+if [ "$RC" -eq 64 ] && grep -q "WORKERS must be" <<<"$OUT"; then ok "bad WORKERS is a usage error"; else fail "bad WORKERS (rc=$RC): $OUT"; fi
+unset ARGS
+
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILURE(S)"; exit 1; fi
