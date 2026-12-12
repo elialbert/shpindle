@@ -59,6 +59,8 @@ struct RenderEvent: Decodable, Equatable {
     let text: String?
     /// A `teammates` line's covered page text, one entry per teammate highlight (task 0135).
     let texts: [String]?
+    /// A `teammates` line's flags: is each teammate badge the top-most thing at its centre (task 0164).
+    let badges: [Bool]?
     /// A `lowLight` line's computed colour of the page's first link (task 0152).
     let linkColor: String?
     /// A `lowLight` line's filter brightness of the page's first image (1 = none).

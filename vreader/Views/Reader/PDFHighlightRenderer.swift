@@ -29,6 +29,9 @@ final class PDFHighlightRenderer: HighlightRenderer {
     /// Needed for deletion — PDFKit has no lookup-by-ID API.
     private(set) var annotationMap: [UUID: [PDFAnnotation]] = [:]
 
+    /// The records behind `annotationMap`, for the overlap popover's text and notes.
+    private(set) var records: [UUID: HighlightRecord] = [:]
+
     /// Sets the PDF document for annotation operations.
     /// Only clears the annotation map when the document identity actually changes
     /// (e.g., new file opened). Re-setting the same document is a no-op.
@@ -36,6 +39,7 @@ final class PDFHighlightRenderer: HighlightRenderer {
         guard self.document !== document else { return }
         self.document = document
         annotationMap = [:]
+        records = [:]
     }
 
     func apply(record: HighlightRecord) {
@@ -45,10 +49,12 @@ final class PDFHighlightRenderer: HighlightRenderer {
         )
         if !annotations.isEmpty {
             annotationMap[record.highlightId] = annotations
+            records[record.highlightId] = record
         }
     }
 
     func remove(id: UUID) {
+        records[id] = nil
         guard let annotations = annotationMap.removeValue(forKey: id) else { return }
         for annotation in annotations {
             annotation.page?.removeAnnotation(annotation)
@@ -67,6 +73,9 @@ final class PDFHighlightRenderer: HighlightRenderer {
         annotationMap = PDFAnnotationBridge.restoreHighlights(
             for: document, from: records
         )
+        self.records = Dictionary(
+            records.filter { annotationMap[$0.highlightId] != nil }.map { ($0.highlightId, $0) },
+            uniquingKeysWith: { _, last in last })
     }
 }
 #endif

@@ -278,5 +278,21 @@ struct PDFHighlightTapResolverTests {
         #expect(resolved == id1 || resolved == id2,
                 "Overlapping highlights must resolve to one of the candidates, not nil")
     }
+
+    @Test
+    func allHighlightIDs_returnsEveryHighlightAtThePoint() {
+        let page = makePage()
+        let a = UUID(), b = UUID(), far = UUID()
+        let map: [UUID: [PDFAnnotation]] = [
+            a: [makeHighlightAnnotation(bounds: CGRect(x: 50, y: 100, width: 200, height: 30), page: page)],
+            b: [makeHighlightAnnotation(bounds: CGRect(x: 80, y: 105, width: 100, height: 20), page: page)],
+            far: [makeHighlightAnnotation(bounds: CGRect(x: 300, y: 400, width: 50, height: 20), page: page)],
+        ]
+        let hits = PDFHighlightTapResolver.allHighlightIDs(
+            atPagePoint: CGPoint(x: 100, y: 115), onPage: page, annotationMap: map)
+        #expect(Set(hits) == [a, b])
+        #expect(PDFHighlightTapResolver.allHighlightIDs(
+            atPagePoint: CGPoint(x: 0, y: 0), onPage: page, annotationMap: map).isEmpty)
+    }
 }
 #endif
