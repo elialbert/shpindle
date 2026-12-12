@@ -1,7 +1,7 @@
 ---
 id: 0162
 title: Search screen shows recent searches before you type
-owner: unassigned
+owner: claude-sonnet (coordinator t1b)
 depends-on: none
 branch: task/0162-search-history
 ---
