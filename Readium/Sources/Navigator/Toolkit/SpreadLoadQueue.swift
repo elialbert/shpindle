@@ -9,7 +9,7 @@
 ///
 /// The current spread comes first, then the following spreads until they hold
 /// `nextPositionCount` positions, then the preceding ones until they hold
-/// `previousPositionCount`. Each spread is loaded once, one at a time.
+/// `previousPositionCount`. Each spread is queued once.
 ///
 /// With `holdsNeighbours`, only the current spread is handed out until
 /// `releaseNeighbours()`. The host releases the hold once the current page is

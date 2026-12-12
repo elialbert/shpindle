@@ -88,11 +88,14 @@ import UIKit
     /// until `releaseNeighbourPreload()` when the host asked for a hold.
     private var loadQueue: SpreadLoadQueue<PageLocation>
 
-    /// Shpindle 0178: the latest load loop. A replaced loop finishes the page
-    /// it is awaiting but hands out no more (upstream's replaced loops kept
-    /// popping the queue, so two pages loaded at once from the open on).
-    private var loadLoopID = 0
-    private var isLoadLoopRunning = false
+    /// Shpindle 0178: load loops running. As upstream, a replaced loop keeps
+    /// popping the queue, so the open loads its current and next spread at
+    /// once (measured faster on the simulator than one at a time).
+    private var runningLoads = 0
+
+    /// Shpindle 0178: spreads a loop is loading, and where to, so another loop
+    /// does not load the same spread to the same place at the same time.
+    private var inFlight: [Int: PageLocation] = [:]
 
     /// Returns whether the page views are loaded.
     var isEmpty: Bool {
@@ -197,6 +200,7 @@ import UIKit
             }
             loadedViews.removeAll()
             readyIndices.removeAll()
+            inFlight.removeAll()
             generation += 1
         }
     }
@@ -206,8 +210,6 @@ import UIKit
 
         if window == nil {
             loadPagesTask.cancel()
-            loadLoopID += 1
-            isLoadLoopRunning = false
         } else {
             loadPages()
         }
@@ -239,6 +241,7 @@ import UIKit
         }
         loadedViews.removeAll()
         readyIndices.removeAll()
+        inFlight.removeAll()
         generation += 1
         loadQueue.removeAll()
 
@@ -303,38 +306,35 @@ import UIKit
         }
         loadQueue.releaseNeighbours()
         // A loop awaiting the current page carries on with the neighbours.
-        if !isLoadLoopRunning, window != nil {
+        if runningLoads == 0, window != nil {
             loadPages()
         }
     }
 
     private func loadPages() {
-        loadLoopID += 1
-        let id = loadLoopID
         loadPagesTask.replace { @MainActor in
-            guard id == loadLoopID else {
-                return
-            }
-            isLoadLoopRunning = true
-            await loadQueuedPages(loop: id)
-            guard id == loadLoopID else {
-                return
-            }
-            isLoadLoopRunning = false
+            await loadQueuedPages()
             delegate?.paginationViewDidUpdateViews(self)
         }
     }
 
     private var loadPagesTask: Task<Void, Never>?
 
-    /// Loads the queued pages one at a time, until a newer loop replaces this one.
-    private func loadQueuedPages(loop id: Int) async {
-        while id == loadLoopID, let entry = loadQueue.popNext() {
-            guard let view = addView(at: entry.index) else {
+    /// Loads the queued pages in order. Several loops may run (see `runningLoads`).
+    private func loadQueuedPages() async {
+        runningLoads += 1
+        defer { runningLoads -= 1 }
+
+        while let entry = loadQueue.popNext() {
+            guard inFlight[entry.index] != entry.location, let view = addView(at: entry.index) else {
                 continue
             }
             let generation = generation
+            inFlight[entry.index] = entry.location
             await view.go(to: entry.location, animated: false)
+            if generation == self.generation, inFlight[entry.index] == entry.location {
+                inFlight[entry.index] = nil
+            }
             if entry.index == currentIndex {
                 // The current page reports its location once moved: the host's
                 // restore overlaps the spread's settle before it shows.

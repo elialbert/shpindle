@@ -1,7 +1,7 @@
 // Purpose: Task 0178 — the order in which Readium's `PaginationView` loads
 // spreads: the current one first, then the following, then the preceding ones,
-// one at a time; with a hold, only the current one until the host releases the
-// neighbours. A turn that outruns the preload waits for its page (no slide to a
+// never the same spread twice at once; with a hold, only the current one until
+// the host releases the neighbours. A turn that outruns the preload waits for its page (no slide to a
 // blank one), and a reload while it waits voids the turn.
 //
 // Stand-in pages finish loading only when a test says so, so each step is
@@ -152,16 +152,14 @@ struct PaginationViewPreloadTests {
 
     // MARK: - Load order
 
-    @Test func loadsCurrentThenFollowingThenPrecedingOneAtATime() async throws {
+    @Test func loadsCurrentThenFollowingThenPreceding() async throws {
         let pagination = try makePagination(holds: false)
         pagination.reloadAtIndex(5, location: .end, pageCount: 10, readingProgression: .ltr)
         let updates = try await updatesOnceLoading()
-        // One at a time: nothing else starts while the current page loads.
-        for _ in 0 ..< 50 { await Task.yield() }
-        #expect(delegate.created == [5])
+        #expect(delegate.created.first == 5)
 
         try await loadAll(expecting: 5)
-        try await settle("delegate told") { delegate.updates == updates + 1 }
+        try await settle("delegate told") { delegate.updates > updates }
         #expect(delegate.created == [5, 6, 7, 4, 3])
         #expect(try page(5).goCalls == [.end])
         #expect(try page(6).goCalls == [.start])
@@ -176,7 +174,7 @@ struct PaginationViewPreloadTests {
         pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
         let updates = try await updatesOnceLoading()
         try await loadAll(expecting: 4)
-        try await settle("delegate told") { delegate.updates == updates + 1 }
+        try await settle("delegate told") { delegate.updates > updates }
         #expect(delegate.created == [5, 6, 7, 4])
     }
 
@@ -185,7 +183,7 @@ struct PaginationViewPreloadTests {
         pagination.reloadAtIndex(0, location: .start, pageCount: 3, readingProgression: .ltr)
         let updates = try await updatesOnceLoading()
         try await loadAll(expecting: 1)
-        try await settle("delegate told") { delegate.updates == updates + 1 }
+        try await settle("delegate told") { delegate.updates > updates }
         #expect(delegate.created == [0])
     }
 
@@ -197,16 +195,17 @@ struct PaginationViewPreloadTests {
         let updates = try await updatesOnceLoading()
         try await loadAll(expecting: 1)
 
-        // The loop ends after the current page, so the navigator still reports
+        // The loops end after the current page, so the navigator still reports
         // its location (the host shows the page, then releases).
-        try await settle("delegate told") { delegate.updates == updates + 1 }
+        try await settle("delegate told") { delegate.updates > updates }
         for _ in 0 ..< 50 { await Task.yield() }
         #expect(delegate.created == [5])
         #expect(pagination.loadedViews.keys.sorted() == [5])
 
+        let held = delegate.updates
         pagination.releaseNeighbourPreload()
         try await loadAll(expecting: 5, from: 1)
-        try await settle("delegate told again") { delegate.updates == updates + 2 }
+        try await settle("delegate told again") { delegate.updates > held }
         #expect(delegate.created == [5, 6, 7, 4, 3])
         #expect(pagination.loadedViews.keys.sorted() == [3, 4, 5, 6, 7])
     }
@@ -216,17 +215,19 @@ struct PaginationViewPreloadTests {
         // spread shows: the location must not wait for the show.
         let pagination = try makePagination(holds: true)
         pagination.reloadAtIndex(5, location: .end, pageCount: 10, readingProgression: .ltr)
-        let updates = try await updatesOnceLoading()
         try await settle("current loading") { delegate.pages[5]?.isAwaitingLoad == true }
+        // Any loop with nothing to load (held) has reported by now.
+        for _ in 0 ..< 50 { await Task.yield() }
+        let updates = delegate.updates
         let current = try page(5)
         current.showsLater = true
         current.finishLoading()
-        try await settle("delegate told before the show") { delegate.updates == updates + 1 }
+        try await settle("delegate told before the show") { delegate.updates > updates }
         #expect(!current.isShown)
         current.show()
     }
 
-    @Test func releaseWhileTheCurrentSpreadLoadsContinuesInTheSameLoop() async throws {
+    @Test func releaseWhileTheCurrentSpreadLoadsLoadsEachNeighbourOnce() async throws {
         let pagination = try makePagination(holds: true)
         pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
         let updates = try await updatesOnceLoading()
@@ -235,15 +236,40 @@ struct PaginationViewPreloadTests {
         pagination.releaseNeighbourPreload()
         pagination.releaseNeighbourPreload() // idempotent
         try await loadAll(expecting: 5)
-        // One loop, so one report.
-        try await settle("delegate told") { delegate.updates == updates + 1 }
-        for _ in 0 ..< 50 { await Task.yield() }
-        #expect(delegate.updates == updates + 1)
+        try await settle("delegate told") { delegate.updates > updates }
         #expect(delegate.created == [5, 6, 7, 4, 3])
-        // No second loop asked any page to load twice.
         for index in delegate.created {
             #expect(try page(index).goCalls.count == 1, "page \(index)")
         }
+    }
+
+    @Test func twoLoopsNeverLoadTheSameSpreadToTheSamePlaceAtOnce() async throws {
+        let pagination = try makePagination(holds: false)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        // The open's loops load the current and the next spread at once.
+        try await settle("current and next loading together") {
+            delegate.pages[5]?.isAwaitingLoad == true && delegate.pages[6]?.isAwaitingLoad == true
+        }
+        try page(5).finishLoading()
+        try page(6).finishLoading()
+        try await settle("7 and 4 loading") {
+            delegate.pages[7]?.isAwaitingLoad == true && delegate.pages[4]?.isAwaitingLoad == true
+        }
+
+        // A turn queues 7 (still .start) and 4 (still .end) again while they load.
+        let turned = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        #expect(turned)
+        try await settle("8 asked for") { delegate.pages[8]?.isAwaitingLoad == true }
+        #expect(try page(7).goCalls == [.start])
+        #expect(try page(4).goCalls == [.end])
+
+        try page(7).finishLoading()
+        try page(4).finishLoading()
+        try page(8).finishLoading()
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(try page(7).goCalls == [.start])
+        #expect(try page(4).goCalls == [.end])
+        #expect(delegate.created.filter { $0 == 7 }.count == 1)
     }
 
     // MARK: - Turns that outrun the preload
@@ -317,7 +343,7 @@ struct PaginationViewPreloadTests {
         pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
         let updates = try await updatesOnceLoading()
         try await loadAll(expecting: 5)
-        try await settle("delegate told") { delegate.updates == updates + 1 }
+        try await settle("delegate told") { delegate.updates > updates }
 
         let turned = await pagination.goToIndex(6, location: .start, options: .init(animated: false))
         #expect(turned)
