@@ -7,8 +7,8 @@ struct MergedAnnotationListTests {
     private let fp = DocumentFingerprint(
         contentSHA256: String(repeating: "b", count: 64), fileByteCount: 10, format: .epub)
 
-    private func locator(total: Double?, page: Int? = nil) -> Locator {
-        Locator(bookFingerprint: fp, href: "ch1.xhtml", progression: 0.1, totalProgression: total,
+    private func locator(total: Double?, page: Int? = nil, href: String = "ch1.xhtml", progression: Double = 0.1) -> Locator {
+        Locator(bookFingerprint: fp, href: href, progression: progression, totalProgression: total,
                 cfi: nil, page: page, charOffsetUTF16: nil, charRangeStartUTF16: nil,
                 charRangeEndUTF16: nil, textQuote: nil, textContextBefore: nil, textContextAfter: nil)
     }
@@ -20,12 +20,13 @@ struct MergedAnnotationListTests {
     }
 
     private func theirs(_ id: String, user: String = "u1", kind: TeammateAnnotation.Kind = .highlight,
-                        note: String? = nil, total: Double?, page: Int? = nil)
+                        note: String? = nil, total: Double?, page: Int? = nil,
+                        href: String = "ch1.xhtml", progression: Double = 0.1)
         -> TeammateAnnotationDisplay {
         let member = TeamMember(id: user, initial: String(user.prefix(1)).uppercased(), colorSlot: 1,
                                 username: user)
         let a = TeammateAnnotation(id: id, userId: user, kind: kind, quote: "q \(id)", note: note,
-                                   href: "ch1.xhtml", progression: 0.1, totalProgression: total,
+                                   href: href, progression: progression, totalProgression: total,
                                    page: page, textBefore: nil, textAfter: nil)
         return TeammateAnnotationDisplay(annotation: a, member: member)
     }
@@ -59,8 +60,20 @@ struct MergedAnnotationListTests {
     }
 
     @Test func unknownPositionSortsLast() {
-        let result = rows([mine(total: nil)], [theirs("x", total: 0.5)])
+        let unknown = makeHighlightRecord(locator: locator(total: nil, href: "elsewhere.xhtml"))
+        let result = rows([unknown], [theirs("x", total: 0.5)])
         #expect(ids(result) == ["x", "own"])
+    }
+
+    @Test func missingBookProgressFallsBackToItsChapterPlace() {
+        // Chapter 1 spans 0...0.5, chapter 2 starts at 0.5. Yours has no book progress.
+        let early = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.9))
+        let late = makeHighlightRecord(locator: locator(total: nil, href: "ch2.xhtml", progression: 0.1))
+        let result = rows([late, early], [
+            theirs("a", total: 0.45), theirs("b", total: 0.55, href: "ch2.xhtml", progression: 0.2),
+            theirs("c", total: 0.05)])
+        #expect(ids(result) == ["c", "own", "a", "own", "b"])
+        #expect(result[1] == .own(.highlight(early)) && result[3] == .own(.highlight(late)))
     }
 
     @Test func pdfOrdersByPage() {

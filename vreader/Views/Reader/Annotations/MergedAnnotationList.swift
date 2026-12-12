@@ -80,9 +80,9 @@ enum MergedAnnotationList {
         }
         guard !theirRows.isEmpty else { return ownRows.map(MergedListRow.own) }
         let merged = ownRows.map(MergedListRow.own) + theirRows.map(MergedListRow.teammate)
+        let starts = chapterStarts(merged)
         return merged.sorted { lhs, rhs in
-            let l = sortKey(lhs), r = sortKey(rhs)
-            return l < r
+            sortKey(lhs, starts: starts) < sortKey(rhs, starts: starts)
         }
     }
 
@@ -125,7 +125,15 @@ enum MergedAnnotationList {
         }
     }
 
-    private static func sortKey(_ row: MergedListRow) -> SortKey {
+    /// The spot a row is ordered by: its href, page and progressions.
+    private struct Spot {
+        let href: String?
+        let page: Int?
+        let total: Double?
+        let progression: Double?
+    }
+
+    private static func spot(_ row: MergedListRow) -> Spot {
         switch row {
         case .own(let item):
             let locator: Locator
@@ -133,20 +141,44 @@ enum MergedAnnotationList {
             case .highlight(let record): locator = record.locator
             case .standalone(let record): locator = record.locator
             }
-            return key(page: locator.page, total: locator.totalProgression,
-                       progression: locator.progression, id: row.id)
+            return Spot(href: locator.href, page: locator.page,
+                        total: locator.totalProgression, progression: locator.progression)
         case .teammate(let display):
             let a = display.annotation
-            return key(page: a.page, total: a.totalProgression, progression: a.progression, id: row.id)
+            return Spot(href: a.href, page: a.page, total: a.totalProgression, progression: a.progression)
         }
     }
 
-    /// PDF rows order by page; EPUB rows by book progress. Unknown sorts last.
-    private static func key(page: Int?, total: Double?, progression: Double?, id: String) -> SortKey {
-        let within = (progression?.isFinite == true) ? (progression ?? 0) : 0
-        if let page { return SortKey(primary: Double(page), secondary: within, id: id) }
-        if let total, total.isFinite { return SortKey(primary: total, secondary: within, id: id) }
-        return SortKey(primary: .greatestFiniteMagnitude, secondary: within, id: id)
+    /// Hrefs are compared by file name: yours are spine-relative, teammates' container-relative.
+    private static func hrefKey(_ href: String?) -> String? {
+        href.flatMap { $0.split(separator: "/").last.map(String.init) }
+    }
+
+    /// Where each chapter starts in the book (the smallest book progress seen in it),
+    /// learnt from rows that have both. A row without book progress is placed at its
+    /// chapter's start plus its place in the chapter, so it lands among the right neighbours
+    /// instead of after everything.
+    private static func chapterStarts(_ rows: [MergedListRow]) -> [String: Double] {
+        var starts: [String: Double] = [:]
+        for row in rows {
+            let spot = spot(row)
+            guard spot.page == nil, let key = hrefKey(spot.href), let total = spot.total, total.isFinite else { continue }
+            let start = max(0, total - ((spot.progression?.isFinite == true) ? (spot.progression ?? 0) : 0) * 0.05)
+            starts[key] = min(starts[key] ?? start, start)
+        }
+        return starts
+    }
+
+    /// PDF rows order by page; EPUB rows by book progress, else chapter start. Unknown sorts last.
+    private static func sortKey(_ row: MergedListRow, starts: [String: Double]) -> SortKey {
+        let spot = spot(row)
+        let within = (spot.progression?.isFinite == true) ? (spot.progression ?? 0) : 0
+        if let page = spot.page { return SortKey(primary: Double(page), secondary: within, id: row.id) }
+        if let total = spot.total, total.isFinite { return SortKey(primary: total, secondary: within, id: row.id) }
+        if let key = hrefKey(spot.href), let start = starts[key] {
+            return SortKey(primary: start + within * 0.05, secondary: within, id: row.id)
+        }
+        return SortKey(primary: .greatestFiniteMagnitude, secondary: within, id: row.id)
     }
 }
 

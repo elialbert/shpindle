@@ -65,9 +65,9 @@ struct AnnotationOverlapTests {
         #expect(AnnotationOverlap.refs(tapped: .teammate("x"), in: []) == [.teammate("x")])
     }
 
-    @Test func listIsBounded() {
+    @Test func everyOverlappingAnnotationIsListed() {
         let many = (0..<80).map { cand(.teammate("t\($0)"), "identical quote text", at: Double($0) / 100) }
         let refs = AnnotationOverlap.refs(tapped: .teammate("t0"), in: many)
-        #expect(refs.count == AnnotationOverlap.maxListed)
+        #expect(refs.count == 80 && refs.contains(.teammate("t79")))
     }
 }

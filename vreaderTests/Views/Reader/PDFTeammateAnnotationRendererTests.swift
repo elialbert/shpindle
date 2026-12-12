@@ -48,6 +48,15 @@ struct PDFTeammateAnnotationRendererTests {
         #expect(renderer.annotationId(atPagePoint: CGPoint(x: -500, y: -500), onPage: page) == nil)
     }
 
+    @Test func aLoneBadgeTapResolvesToItsAnnotation() throws {
+        let (view, renderer) = try fixture()
+        let page = try #require(view.document?.page(at: 0))
+        renderer.setDisplays([Self.item(page: 0, quote: "quick brown fox")])
+        let badge = try #require(renderer.annotationMap["p1"]?.first(where: { $0.type == "FreeText" })?.bounds)
+        let hit = renderer.annotationId(atPagePoint: CGPoint(x: badge.midX, y: badge.midY), onPage: page)
+        #expect(hit?.id == "p1")
+    }
+
     @Test func multiHitListsEveryTeammateAndTheBadge() throws {
         let (view, renderer) = try fixture()
         let page = try #require(view.document?.page(at: 0))

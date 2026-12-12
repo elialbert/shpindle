@@ -29,9 +29,6 @@ struct OverlapCandidate: Sendable, Equatable {
 }
 
 enum AnnotationOverlap {
-    /// Most annotations one popover lists. Bounds the work and the UI.
-    static let maxListed = 50
-
     /// The tapped annotation plus every other one in the same place whose quote
     /// overlaps it. Yours first, then teammates by position then id. A lone
     /// annotation comes back as a single ref, which callers treat as "no overlap".
@@ -45,7 +42,7 @@ enum AnnotationOverlap {
                 hits.append(other)
             }
         }
-        return order(hits).prefix(maxListed).map(\.ref)
+        return order(hits).map(\.ref)
     }
 
     /// Yours first (by position), then teammates by position, ties by id.

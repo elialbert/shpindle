@@ -73,9 +73,10 @@ final class PDFTeammateAnnotationRenderer {
     }
 
     /// The teammate annotation under a page point, if any (the first match in no set order).
+    /// Badges count too, so a lone badge tap opens its card.
     func annotationId(atPagePoint point: CGPoint, onPage page: PDFPage) -> (id: String, rect: CGRect)? {
         for (id, annotations) in annotationMap {
-            for annotation in annotations where annotation.page === page && annotation.type != "FreeText" {
+            for annotation in annotations where annotation.page === page {
                 if annotation.bounds.insetBy(dx: -Self.tapSlop, dy: -Self.tapSlop).contains(point) {
                     return (id, annotation.bounds)
                 }

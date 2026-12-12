@@ -623,8 +623,8 @@ struct PDFViewBridge: UIViewRepresentable {
             let pageName = document(page: page)
             let candidates = own.map { AnnotationOverlap.candidate(own: $0, location: pageName) }
                 + displays.map { AnnotationOverlap.candidate(teammate: $0, location: pageName) }
-            let refs = AnnotationOverlap.order(candidates).prefix(AnnotationOverlap.maxListed).map(\.ref)
-            let entries = AnnotationOverlap.entries(for: Array(refs), own: own, teammates: displays)
+            let refs = AnnotationOverlap.order(candidates).map(\.ref)
+            let entries = AnnotationOverlap.entries(for: refs, own: own, teammates: displays)
             guard entries.count > 1 else { return false }
             var rect = pdfView.convert(CGRect(origin: point, size: .zero), from: page)
             rect = rect.insetBy(dx: -8, dy: -8)

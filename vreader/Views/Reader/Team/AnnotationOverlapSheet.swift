@@ -15,7 +15,8 @@ struct AnnotationOverlapList: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            // Lazy, so a spot with very many annotations still lists them all without laying out every row at once.
+            LazyVStack(alignment: .leading, spacing: 0) {
                 Text("\(entries.count) annotations here")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
@@ -61,6 +62,8 @@ struct AnnotationOverlapList: View {
 struct AnnotationOverlapPresenter: ViewModifier {
     let controller: TeamPresenceController
     var isLowLight = false
+    /// Turning "Show teammate presence" off closes the sheet: it holds teammates' names and notes.
+    @AppStorage(TeamPresenceController.enabledKey) private var presenceEnabled = true
     @State private var event: AnnotationOverlapEvent?
     @State private var detail: TeammateAnnotationCardContent?
     /// Run once the sheet has finished closing.
@@ -72,6 +75,12 @@ struct AnnotationOverlapPresenter: ViewModifier {
                 guard let tapped = note.object as? AnnotationOverlapEvent else { return }
                 detail = nil
                 event = tapped
+            }
+            .onChange(of: presenceEnabled) { _, enabled in
+                guard !enabled else { return }
+                afterDismiss = nil
+                detail = nil
+                event = nil
             }
             .sheet(item: Binding(
                 get: { event.map { Item(event: $0) } },
