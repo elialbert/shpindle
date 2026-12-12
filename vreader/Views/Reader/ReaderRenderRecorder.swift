@@ -297,8 +297,10 @@ final class ReaderRenderRecorder: NSObject {
         webView.evaluateJavaScript(Self.teammateScript) { [weak self] value, _ in
             guard let self, self.link != nil else { return }
             self.probingTeammates = false
-            guard let covered = value as? [String] else { return }
-            let line: [String: Any] = ["event": "teammates", "texts": covered]
+            guard let reply = value as? [String: Any], let covered = reply["texts"] as? [String] else { return }
+            let line: [String: Any] = [
+                "event": "teammates", "texts": covered, "badges": reply["badges"] as? [Bool] ?? [],
+            ]
             let signature = Self.encode(line)
             guard signature != self.lastTeammates else { return }
             self.lastTeammates = signature
@@ -313,7 +315,19 @@ final class ReaderRenderRecorder: NSObject {
     (function() {
         var containers = Array.prototype.slice.call(
             document.querySelectorAll('[data-style="teammate-highlight"]'));
-        if (containers.length === 0) { return []; }
+        if (containers.length === 0) { return {texts: [], badges: []}; }
+        // Task 0164: is each badge the top-most thing at its own centre (not hidden under a highlight)?
+        var badges = Array.prototype.map.call(document.querySelectorAll('.vr-tm-badge'), function(b) {
+            var r = b.getBoundingClientRect();
+            if (r.width === 0) { return false; }
+            // The badge is pointer-events:none (Readium finds taps by geometry), so
+            // allow hits for the moment this single synchronous lookup takes.
+            var saved = b.style.pointerEvents;
+            b.style.pointerEvents = 'auto';
+            var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            b.style.pointerEvents = saved;
+            return hit === b;
+        });
         var boxes = containers.map(function(c) {
             return Array.prototype.map.call(c.querySelectorAll('*'), function(b) {
                 return b.getBoundingClientRect();
@@ -345,7 +359,7 @@ final class ReaderRenderRecorder: NSObject {
                 });
             }
         }
-        return out;
+        return {texts: out, badges: badges};
     })();
     """
 

@@ -73,10 +73,13 @@ final class TeamPresenceController {
         // Task 0135: the render harness paints fixed teammate quotes (no server).
         if ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes") {
             let member = TeamMember(id: "render-teammate", initial: "T", colorSlot: 0)
-            return TestSeeder.renderTeammateQuotes.map {
+            // Task 0164: `--render-teammate-cover` gives the first quote a note to open.
+            let noted = ProcessInfo.processInfo.arguments.contains("--render-teammate-cover")
+            return TestSeeder.renderTeammateQuotes.enumerated().map { index, row in
                 TeammateAnnotationDisplay(
                     annotation: TeammateAnnotation(
-                        id: $0.id, userId: member.id, kind: .highlight, quote: $0.quote, note: nil,
+                        id: row.id, userId: member.id, kind: .highlight, quote: row.quote,
+                        note: noted && index == 0 ? "Teammate note on the shared line" : nil,
                         href: "OEBPS/chapter1.xhtml", progression: nil, totalProgression: nil, page: nil,
                         textBefore: nil, textAfter: nil),
                     member: member)
