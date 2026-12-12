@@ -485,6 +485,25 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         fatalError("go(to:) must be implemented in subclasses")
     }
 
+    // MARK: - Frame ready (Shpindle, task 0179)
+
+    var canSignalFrame: Bool { isSpreadLoaded }
+
+    /// Resolves after two animation frames in the page: the second callback
+    /// runs once the frame after this call has been committed.
+    func nextFrame() async -> Bool {
+        do {
+            _ = try await webView.callAsyncJavaScript(
+                "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));",
+                contentWorld: .defaultClient
+            )
+            return true
+        } catch {
+            log(.debug, "Frame-ready probe failed: \(error)")
+            return false
+        }
+    }
+
     enum Direction: CustomStringConvertible {
         case left
         case right
