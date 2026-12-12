@@ -100,7 +100,7 @@ private struct LowLightDimmingModifier: ViewModifier {
         case .overlay:
             content.overlay {
                 Color.black
-                    .opacity(LowLight.overlayOpacity(factor: factor))
+                    .opacity(LowLight.overlayOpacity(isActive: active, screenBrightness: ScreenBrightness.shared.level))
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
