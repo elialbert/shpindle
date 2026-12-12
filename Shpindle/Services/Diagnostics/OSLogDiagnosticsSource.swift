@@ -24,29 +24,72 @@ import OSLog
 struct OSLogDiagnosticsSource: DiagnosticsLogSource {
     /// The subsystem every Shpindle `Logger` uses (rule 50 §7).
     static let subsystem = "com.elialbert.shpindle"
+    /// The pre-rebrand bundle id; `Logger`s that took `Bundle.main.bundleIdentifier`
+    /// logged under it.
+    static let legacySubsystem = "com.vreader.app"
+    static let subsystems = [subsystem, legacySubsystem]
+    /// Longest the blocking enumeration may run before returning what it has.
+    static let enumerationBudget: TimeInterval = 8
+
+    static func predicate() -> NSPredicate {
+        NSPredicate(format: "subsystem IN %@", subsystems)
+    }
+
+    /// The newest `limit` entries, oldest→newest.
+    static func keepNewest(_ entries: [DiagnosticsLogEntry], limit: Int) -> [DiagnosticsLogEntry] {
+        entries.count > limit ? Array(entries.suffix(limit)) : entries
+    }
+
+    /// Returns up to `limit` of the newest entries, oldest→newest, whichever order
+    /// the input arrives in (`.reverse` is ignored for the current-process scope).
+    /// Direction comes from the first two entries: later second = ascending.
+    /// Descending stops early at `limit`, at the first entry older than `since`, or
+    /// when `expired` turns true (the tail is already kept). Ascending keeps a
+    /// trimmed sliding window, skips entries older than `since`, and stops when
+    /// `expired` turns true.
+    static func collectNewest<S: Sequence>(
+        _ entries: S, limit: Int, since: Date?, expired: () -> Bool
+    ) -> [DiagnosticsLogEntry] where S.Element == DiagnosticsLogEntry {
+        guard limit > 0 else { return [] }
+        var iterator = entries.makeIterator()
+        guard let first = iterator.next() else { return [] }
+        var pending = [first]
+        if let second = iterator.next() { pending.append(second) }
+        let ascending = pending.count == 2 && pending[1].date > pending[0].date
+
+        var out: [DiagnosticsLogEntry] = []
+        func visit(_ entry: DiagnosticsLogEntry) -> Bool {   // false = stop
+            if let since, entry.date < since { return ascending }   // skip vs stop
+            out.append(entry)
+            if ascending {
+                if out.count >= limit * 2 { out = keepNewest(out, limit: limit) }
+            } else if out.count >= limit {
+                return false
+            }
+            return !expired()
+        }
+        var go = true
+        for entry in pending where go { go = visit(entry) }
+        while go, let entry = iterator.next() { go = visit(entry) }
+        return ascending ? keepNewest(out, limit: limit) : out.reversed()
+    }
 
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {
         guard limit > 0 else { return [] }   // defensive — never `suffix(<0)` downstream
         // Hop off any caller actor — the enumeration below is blocking.
-        return try await Task.detached(priority: .utility) {
+        return try await Task.detached(priority: .userInitiated) {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
-            let position = since.map { store.position(date: $0) }
-            let predicate = NSPredicate(format: "subsystem == %@", Self.subsystem)
+            // Newest first, so the time budget can only cost the OLDEST lines.
             let entries = try store.getEntries(
-                with: [], at: position, matching: predicate)
-            // `getEntries` yields oldest→newest; keep a rolling window of the most
-            // recent `limit` so we don't accumulate the entire stream (Gate-4 Low).
-            var window: [DiagnosticsLogEntry] = []
-            window.reserveCapacity(limit)
-            for case let log as OSLogEntryLog in entries {
-                window.append(DiagnosticsLogEntry(
-                    date: log.date,
-                    level: DiagnosticsLevel(log.level),
-                    category: log.category,
-                    message: log.composedMessage))
-                if window.count > limit { window.removeFirst(window.count - limit) }
+                with: .reverse, at: nil, matching: Self.predicate())
+            let deadline = Date().addingTimeInterval(Self.enumerationBudget)
+            let mapped = entries.lazy.compactMap { $0 as? OSLogEntryLog }.map {
+                DiagnosticsLogEntry(
+                    date: $0.date, level: DiagnosticsLevel($0.level),
+                    category: $0.category, message: $0.composedMessage)
             }
-            return window
+            return Self.collectNewest(
+                mapped, limit: limit, since: since, expired: { Date() > deadline })
         }.value
     }
 }

@@ -63,7 +63,7 @@ struct SettingsView: View {
     private func scheduleCopyReset(
         _ state: Binding<LogCopyFeedback>, timer: CopyResetTimer
     ) {
-        timer.restart { state.wrappedValue = .idle }
+        timer.restart(after: state.wrappedValue.resetDelay) { state.wrappedValue = .idle }
     }
 
     private var accountSection: some View {
@@ -164,13 +164,14 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settingsThirdPartyNotices")
             Button {
+                guard !isCopyingLogs else { return }
                 isCopyingLogs = true
+                logsReset.cancel()
+                logsCopy = .copying
                 Task {
-                    let store = DiagnosticsLogStore()
-                    await store.load()
-                    logsCopy = LogCopyFeedback.copy(
-                        store.exportText(), hasLines: !store.entries.isEmpty
-                    ) { UIPasteboard.general.string = $0 }
+                    logsCopy = await CopyLogsAction.run(store: DiagnosticsLogStore()) {
+                        UIPasteboard.general.string = $0
+                    }
                     isCopyingLogs = false
                     scheduleCopyReset($logsCopy, timer: logsReset)
                 }
@@ -183,11 +184,11 @@ struct SettingsView: View {
                     showsChevron: false
                 )
             }
-            .disabled(isCopyingLogs)
             .accessibilityIdentifier("settingsCopyLogs")
             Button {
                 let text = ReaderPerformance.exportText()
-                performanceLogCopy = LogCopyFeedback.copy(text, hasLines: !text.isEmpty) {
+                performanceLogCopy = LogCopyFeedback.copy(
+                    text, lineCount: text.split(separator: "\n").count) {
                     UIPasteboard.general.string = $0
                 }
                 scheduleCopyReset($performanceLogCopy, timer: performanceReset)
