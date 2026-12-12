@@ -48,7 +48,7 @@ struct SearchView: View {
     /// Bundles the host callbacks for testable wiring (WI-1).
     private var actions: SearchViewActions {
         Self.makeActions(onCancel: onDismiss, onNavigate: { locator in
-            viewModel.recordCurrentQuery()
+            viewModel.recordResultsQuery()
             onNavigate(locator)
         })
     }

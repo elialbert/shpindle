@@ -81,9 +81,20 @@ final class SearchViewModel {
     /// Recent queries for this book, newest first. Shown while the field is empty.
     private(set) var recentSearches: [String]
 
-    /// Records the current query (keyboard submit, or a result was opened).
+    /// The (trimmed) query that produced the currently displayed `results`.
+    /// Differs from `query` during the typing debounce.
+    private(set) var resultsQuery: String?
+
+    /// Records the field text (keyboard submit).
     func recordCurrentQuery() {
         history.record(query)
+        recentSearches = history.entries()
+    }
+
+    /// Records the query that produced the displayed results (a result was opened).
+    func recordResultsQuery() {
+        guard let resultsQuery else { return }
+        history.record(resultsQuery)
         recentSearches = history.entries()
     }
 
@@ -147,6 +158,7 @@ final class SearchViewModel {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             results = []
+            resultsQuery = nil
             hasMore = false
             currentPage = 0
             isSearching = false
@@ -169,6 +181,7 @@ final class SearchViewModel {
     private func resetAndSearch() async {
         currentPage = 0
         results = []
+        resultsQuery = nil
         hasMore = false
         await performSearch(appendResults: false)
     }
@@ -199,6 +212,7 @@ final class SearchViewModel {
             } else {
                 results = page.results
             }
+            resultsQuery = currentQuery
             hasMore = page.hasMore
             hasSearched = true
         } catch {

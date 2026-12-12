@@ -45,4 +45,25 @@ struct SearchViewModelHistoryTests {
         vm.clearRecentSearches()
         #expect(vm.recentSearches.isEmpty)
     }
+
+    /// Review P2: opening a visible `foo` result while the field already says
+    /// `bar` (inside the debounce) must record `foo`, not `bar`.
+    @Test func openingResultRecordsQueryThatProducedIt() async throws {
+        let d = defaults()
+        let vm = SearchViewModel(searchService: StubSearchService(), bookFingerprint: Self.fp,
+                                 debounceInterval: .milliseconds(200), historyDefaults: d)
+        vm.query = "foo"
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(vm.resultsQuery == "foo")
+        vm.query = "bar"          // still within debounce; foo results remain displayed
+        vm.recordResultsQuery()
+        #expect(vm.recentSearches == ["foo"])
+    }
+
+    @Test func noResultsQueryMeansNothingRecorded() {
+        let vm = makeVM(defaults())
+        vm.query = "bar"
+        vm.recordResultsQuery()
+        #expect(vm.recentSearches.isEmpty)
+    }
 }
