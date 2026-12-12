@@ -1,0 +1,245 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import vreader
+
+/// Task 0160: PDF history never loses a jump made while the book opens, and
+/// the open never undoes the reader's own navigation.
+@MainActor
+struct PDFJumpHistoryDurabilityTests {
+    private let fingerprint = DocumentFingerprint(
+        contentSHA256: String(repeating: "e", count: 64), fileByteCount: 10, format: .pdf)
+
+    private func tempStore() -> ReaderJumpHistoryStore {
+        ReaderJumpHistoryStore(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("PDFJumpHistoryDurability-\(UUID().uuidString)", isDirectory: true))
+    }
+
+    private func page(_ index: Int) -> vreader.Locator {
+        vreader.Locator(
+            bookFingerprint: fingerprint, href: nil, progression: nil, totalProgression: nil, cfi: nil,
+            page: index, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+    }
+
+    private func opening(record: ReaderJumpHistoryRecord?, page index: Int?, sync: Bool = false) -> PDFOpening {
+        PDFOpening(record: record, position: .init(locator: index.map(page), cameFromSync: sync))
+    }
+
+    /// A load the test releases by hand: the saved place is "still loading".
+    private final class Gate: Sendable {
+        let stream: AsyncStream<Void>
+        let continuation: AsyncStream<Void>.Continuation
+        init() { (stream, continuation) = AsyncStream<Void>.makeStream() }
+        func wait() async { for await _ in stream { return } }
+        func open() { continuation.yield(); continuation.finish() }
+    }
+
+    // MARK: 1. Closing before install
+
+    @Test func closeBeforeInstallSavesEarlyJumps() async {
+        let store = tempStore()
+        store.save(ReaderJumpHistoryRecord(back: ["1"], forward: ["9"], last: "25"), key: "close-early")
+        let gate = Gate()
+        let saved = opening(record: ReaderJumpHistoryRecord(back: ["1"], forward: ["9"], last: "25"), page: 25)
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: "close-early", store: store) {
+            await gate.wait()
+            return saved
+        }
+        // A search result and a Go while the saved place loads.
+        history.recordJump(from: nil, to: 60, source: .search)
+        history.recordJump(from: nil, to: 80, source: .goToPage)
+        let pending = history.endSession()
+        #expect(pending != nil)
+        gate.open()
+        await pending?.value
+        // The open finishing late must not install a closed reader.
+        history.install(saved.record, key: "close-early", openingAt: 25, openedFromSync: false,
+                        session: session, store: store)
+        await store.flushed()
+        let record = await store.load(key: "close-early")
+        #expect(record?.back == ["1", "25", "60"])
+        #expect(record?.forward == [])
+        #expect(record?.last == "80")
+    }
+
+    /// Closed, then reopened before the first open's load finished: the
+    /// reopen reads the history only after the early jumps are saved.
+    @Test func closeThenReopenRestoresBackToTheSavedPage() async {
+        let store = tempStore()
+        let gate = Gate()
+        let saved = opening(record: nil, page: 12)
+        let first = PDFJumpHistory()
+        first.beginSession(key: "reopen-saved", store: store) {
+            await gate.wait()
+            return saved
+        }
+        first.recordJump(from: nil, to: 70, source: .sync)
+        let pending = first.endSession()
+
+        let reopened = PDFJumpHistory()
+        let session = reopened.beginSession(key: "reopen-saved", store: store) {
+            PDFOpening(record: await store.load(key: "reopen-saved"), position: .init(locator: nil))
+        }
+        gate.open()
+        await pending?.value
+        let loaded = await reopened.openingLoad?.value
+        #expect(loaded?.record?.back == ["12"])
+        reopened.install(loaded?.record, key: "reopen-saved", openingAt: 70, openedFromSync: false,
+                         session: session, store: store)
+        #expect(reopened.move(.back, from: 70, pageCount: 100) == 12)
+    }
+
+    /// Going to the background before install saves too, and the install
+    /// that follows neither loses nor repeats those jumps.
+    @Test func backgroundBeforeInstallSavesThenInstallKeepsOneCopy() async {
+        let store = tempStore()
+        let gate = Gate()
+        let saved = opening(record: ReaderJumpHistoryRecord(back: ["2"]), page: 30)
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: "background", store: store) {
+            await gate.wait()
+            return saved
+        }
+        history.recordJump(from: nil, to: 50, source: .search)
+        let pending = history.flush()
+        gate.open()
+        await pending?.value
+        await store.flushed()
+        #expect(await store.load(key: "background")?.back == ["2", "30"])
+        history.install(saved.record, key: "background", openingAt: 30, openedFromSync: false,
+                        session: session, store: store)
+        #expect(history.history.back == [2, 30])
+        await store.flushed()
+        #expect(await store.load(key: "background")?.back == ["2", "30"])
+        history.recordJump(from: 50, to: 90, source: .search)
+        await store.flushed()
+        #expect(await store.load(key: "background")?.back == ["2", "30", "50"])
+    }
+
+    @Test func closeWithoutEarlyJumpsWritesNothing() async {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        history.beginSession(key: "quiet", store: store) { PDFOpening() }
+        #expect(history.endSession() == nil)
+        await store.flushed()
+        #expect(await store.load(key: "quiet") == nil)
+    }
+
+    // MARK: 2. One snapshot
+
+    /// The page shown and the history's provenance come from the same read:
+    /// the view model applies the snapshot's position, not a second load.
+    @Test func openingPositionComesFromTheSnapshot() async throws {
+        let container = try ModelContainer(
+            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let persistence = PersistenceActor(modelContainer: container)
+        _ = try await persistence.insertBook(BookRecord(
+            fingerprintKey: fingerprint.canonicalKey, title: "Snapshot", author: nil, coverImagePath: nil,
+            fingerprint: fingerprint, provenance: PersistenceTestHelper.makeProvenance(), addedAt: Date()))
+        try await persistence.savePosition(
+            bookFingerprintKey: fingerprint.canonicalKey, locator: page(44), deviceId: "shpindex:iPad")
+        let opening = await PDFReaderContainerView.loadOpening(
+            key: fingerprint.canonicalKey, persistence: persistence) { nil }
+        #expect(opening.position.locator?.page == 44)
+        #expect(opening.position.cameFromSync)
+
+        // A store that would answer differently is not asked.
+        let positionStore = MockPositionStore()
+        await positionStore.seed(bookFingerprintKey: fingerprint.canonicalKey, locator: page(3))
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        #expect(vm.restorePosition(from: opening.position.locator) == 44)
+        #expect(vm.currentPageIndex == 44)
+    }
+
+    @Test func openingWithoutStoreFallsBackToThePositionStore() async {
+        let opening = await PDFReaderContainerView.loadOpening(key: "none", persistence: nil) {
+            vreader.Locator(
+                bookFingerprint: DocumentFingerprint(contentSHA256: String(repeating: "e", count: 64),
+                                                     fileByteCount: 10, format: .pdf),
+                href: nil, progression: nil, totalProgression: nil, cfi: nil, page: 7,
+                charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+        }
+        #expect(opening.position.locator?.page == 7)
+        #expect(!opening.position.cameFromSync)
+    }
+
+    // MARK: 3. The deadline does not make page 0 an origin
+
+    @Test func jumpsBeforeTheOpeningIsKnownLeaveFromIt() {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: "deadline", store: store) { PDFOpening() }
+        // The deadline revealed page 0 with empty highlights; the saved
+        // place has not been read.
+        #expect(history.jumpOrigin(currentPage: 0) == nil)
+        history.recordJump(from: history.jumpOrigin(currentPage: 0), to: 60, source: .goToPage)
+        history.install(nil, key: "deadline", openingAt: 35, openedFromSync: false,
+                        location: nil, readerMoved: true, session: session, store: store)
+        #expect(history.history.back == [35])
+        #expect(history.jumpOrigin(currentPage: 60) == 60)
+        history.endSession()
+        #expect(history.jumpOrigin(currentPage: 60) == nil)
+    }
+
+    // MARK: 4. The final reveal never reverses navigation
+
+    @Test func navigationBeforeTheDeadlineKeepsTheReaderWhereTheyWent() {
+        let history = PDFJumpHistory()
+        #expect(!history.readerMoved(earlyRevealPage: nil, currentPage: 0))
+        // Deadline showed page 0 and the reader is still there.
+        #expect(!history.readerMoved(earlyRevealPage: 0, currentPage: 0))
+        // Scrolled after the deadline reveal.
+        #expect(history.readerMoved(earlyRevealPage: 0, currentPage: 2))
+        // A Go before the deadline (nothing revealed yet), even to page 0.
+        history.noteNavigation()
+        #expect(history.readerMoved(earlyRevealPage: nil, currentPage: 0))
+
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        // PDFKit re-reporting page 0 did not settle the position; the reader's Go did.
+        #expect(vm.restorePosition(from: page(40), readerMoved: true) == nil)
+        #expect(vm.currentPageIndex == 0)
+        #expect(vm.isOpenPositionSettled)
+        #expect(vm.restorePosition(from: page(40)) == nil)
+    }
+
+    @Test func historyMovesCountAsNavigation() {
+        let history = PDFJumpHistory()
+        history.recordJump(from: 3, to: 9, source: .search)
+        #expect(history.navigations == 0)
+        #expect(history.move(.back, from: 9, pageCount: 20) == 3)
+        #expect(history.readerMoved(earlyRevealPage: nil, currentPage: 3))
+    }
+
+    /// A reader who moved before the saved place was read (a link on the
+    /// page the deadline showed) keeps the saved place on Back.
+    @Test func readerWhoMovedKeepsTheSavedPlaceOnBack() async {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: "moved", store: store) { PDFOpening() }
+        history.noteNavigation()
+        history.recordJump(from: 0, to: 3, source: .link)
+        history.install(ReaderJumpHistoryRecord(back: ["8"]), key: "moved", openingAt: 50,
+                        openedFromSync: false, readerMoved: true, session: session, store: store)
+        #expect(history.history.back == [8, 50, 0])
+        await store.flushed()
+        #expect(await store.load(key: "moved")?.last == "3")
+    }
+
+    // MARK: 5. Dragging after touching a link
+
+    @Test func linkTouchThatDragsRecordsNothing() {
+        var tracker = PDFLinkTracker()
+        tracker.linkTouched(onPage: 0, at: 10)
+        tracker.gestureBegan()  // the touch became a scroll
+        #expect(tracker.pageChanged(to: 1, at: 10.4) == nil)
+        #expect(!tracker.suppressesTap(at: 10.5))
+        // A later tap on the link still records.
+        tracker.linkTouched(onPage: 1, at: 20)
+        #expect(tracker.pageChanged(to: 3, at: 20.1) == PDFLinkJump(fromPage: 1, toPage: 3))
+    }
+}

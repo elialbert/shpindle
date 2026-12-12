@@ -138,12 +138,22 @@ final class PDFReaderViewModel {
     /// Returns nil when the reader already moved to another page while the
     /// position was loading: the late saved page must not pull them back.
     func restorePosition() async -> Int? {
-        let savedLocator = try? await positionStore.loadPosition(
-            bookFingerprintKey: bookFingerprintKey
-        )
+        restorePosition(from: await loadSavedLocator())
+    }
+
+    /// The saved position, nil if none or unreadable.
+    func loadSavedLocator() async -> Locator? {
+        try? await positionStore.loadPosition(bookFingerprintKey: bookFingerprintKey)
+    }
+
+    /// Task 0160: applies a saved position read elsewhere (the open's one
+    /// snapshot). Nil when nothing is saved, or the reader already moved
+    /// (`readerMoved`, or a page change settled the position): an open never
+    /// pulls the reader back. Either way the opening position is settled.
+    func restorePosition(from savedLocator: Locator?, readerMoved: Bool = false) -> Int? {
         // A failed or empty load leaves the opening page 0 as the position.
         defer { isOpenPositionSettled = true }
-        guard !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
+        guard !readerMoved, !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
         let clamped = clampPage(savedPage)
         currentPageIndex = clamped
         return clamped
