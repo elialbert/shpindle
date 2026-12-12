@@ -1,7 +1,7 @@
 ---
 id: 0170
 title: PDF page dims in low light (darker at minimum brightness)
-owner: claude (coordinator t1b)
+owner: claude-sonnet (worker vreader-0170)
 depends-on: none
 branch: task/0170-pdf-low-light
 ---
