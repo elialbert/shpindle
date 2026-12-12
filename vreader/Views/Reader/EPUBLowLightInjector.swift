@@ -15,7 +15,9 @@
 //   it runs again until the document has loaded. A saved original colour is
 //   never overwritten (review r2).
 // - Images: `filter: brightness()`, not `opacity`, so a publisher's own
-//   opacity is kept and multiplied (review r1 #3). Readium's gaiji / title-page
+//   opacity is kept and multiplied (review r1 #3). A publisher's own `filter` is
+//   sampled once per element (with our rule off) into `--vr-ll-pub` and put in
+//   front of ours, so both apply (task 0168). Readium's gaiji / title-page
 //   invert keeps its invert. At full brightness the property is removed, so no
 //   image rule applies at all.
 // - Fixed-layout resources live in same-origin iframes: the script recurses
@@ -54,7 +56,10 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         let links = #":root[style*="readium-night-on"][style*="--vr-ll-link"]"#
         let images = #":root[style*="--vr-ll-img"]"#
         let inverted = #":root[style*="readium-night-on"][style*="--vr-ll-img"]"#
-        let brightness = "filter:brightness(var(--vr-ll-img)) !important;"
+        // Task 0168: a publisher's own `filter` (sampled per element into `--vr-ll-pub`
+        // by the script, before our rule applies) comes first, then ours: the two compose
+        // instead of ours replacing theirs. Unset, the empty fallback leaves just ours.
+        let brightness = "filter:var(--vr-ll-pub,) brightness(var(--vr-ll-img)) !important;"
         // Task 0157: highlight / teammate / read-aloud decorations live in
         // `[data-group]` containers. The filter goes on the painted wash only: the
         // leaf boxes, plus a teammate wash (`.vr-tm-hl`) that parks a hidden child.
@@ -95,7 +100,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
             + "\(images) img,\(images) video{\(brightness)}"
             // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
             + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#
-            + "{filter:invert(100%) brightness(var(--vr-ll-img)) !important;}"
+            + "{filter:var(--vr-ll-pub,invert(100%)) brightness(var(--vr-ll-img)) !important;}"
     }
 
     nonisolated static let dimFilterID = "vr-ll-dim"
@@ -120,7 +125,15 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         else if(e.hasAttribute('data-vr-ll-color')){\
         e.style.setProperty('color',e.getAttribute('data-vr-ll-color'),'important');\
         e.removeAttribute('data-vr-ll-color');}}}\
+        function sample(d,r){var had=r.style.getPropertyValue('--vr-ll-img');\
+        if(had)r.style.removeProperty('--vr-ll-img');\
+        var els=d.querySelectorAll('img,video,svg');\
+        for(var i=0;i<els.length;i++){var e=els[i];if(e.__vrLLPub)continue;e.__vrLLPub=1;\
+        var f=d.defaultView.getComputedStyle(e).filter;\
+        if(f&&f!=='none')e.style.setProperty('--vr-ll-pub',f);}\
+        if(had)r.style.setProperty('--vr-ll-img',had);}\
         function apply(d){try{var r=d&&d.documentElement;if(!r)return;\
+        if(v.img&&d.body)sample(d,r);\
         if(!d.getElementById('\(styleID)')){var el=d.createElement('style');el.id='\(styleID)';\
         el.textContent='\(css)';r.appendChild(el);}var s=r.style;\
         if(v.link){s.setProperty('--vr-ll-link',v.link);s.setProperty('--vr-ll-visited',v.visited);}\
