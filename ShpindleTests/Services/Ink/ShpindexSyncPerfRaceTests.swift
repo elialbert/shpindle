@@ -211,6 +211,58 @@ struct ShpindexSyncPerfRaceTests {
         #expect(try await claim(device).isEmpty)
     }
 
+    // MARK: - Review round 1: sync provenance survives an epoch rebase
+
+    enum TenantRecovery: String, CaseIterable, Sendable { case tenantChanged, tenantAndEpochChanged }
+
+    private func recoverTenant(_ device: PersistenceActor, _ recovery: TenantRecovery, _ batch: InkPullChangeBatch) async throws {
+        switch recovery {
+        case .tenantChanged: try await device.applyTenantChangedSnapshotResync(batch)
+        case .tenantAndEpochChanged: try await device.applyTenantAndEpochChangedSnapshotResync(batch)
+        }
+    }
+
+    /// A synced highlight the restored server lost is rebased to a create (rev 0) and
+    /// claimed, but its push has not succeeded; a never-synced highlight sits beside it.
+    private func rebasedAfterEpochChange() async throws -> (PersistenceActor, synced: UUID, localOnly: UUID) {
+        let device = try await makeDevice()
+        let synced = UUID()
+        try await pullSynced(device, [highlightRow(id: synced, rev: 10)])
+        let localOnly = try await device.addHighlight(
+            locator: locator(1), selectedText: "never pushed", color: "yellow", note: nil, toBookWithKey: bookKey
+        )
+        try await device.applyEpochChangedSnapshotResync(batch(books: [linkedBook], annotations: [], epoch: "ep2"))
+        let ops = try await claim(device)   // the rebuilt creates are in flight
+        #expect(ops.contains { $0["id"] as? String == synced.uuidString.lowercased() && $0["base_rev"] as? Int == 0 })
+        return (device, synced, localOnly.highlightId)
+    }
+
+    @Test("After an epoch rebase, a tenant change still deletes the synced row of an evicted book", arguments: TenantRecovery.allCases)
+    func epochRebaseThenTenantEvictsSyncedRowOfEvictedBook(_ recovery: TenantRecovery) async throws {
+        let (device, synced, localOnly) = try await rebasedAfterEpochChange()
+
+        try await recoverTenant(device, recovery, batch(books: [], annotations: [], epoch: "ep3", tenant: "tenantB"))
+
+        let ids = Set(try await device.fetchHighlights(forBookWithKey: bookKey).map(\.highlightId))
+        #expect(!ids.contains(synced))
+        #expect(ids.contains(localOnly))
+    }
+
+    @Test("After an epoch rebase, a tenant change still deletes a synced row its snapshot lacks", arguments: TenantRecovery.allCases)
+    func epochRebaseThenTenantEvictsUnseenSyncedRow(_ recovery: TenantRecovery) async throws {
+        let (device, synced, localOnly) = try await rebasedAfterEpochChange()
+
+        // The new tenant has the book but not the row.
+        try await recoverTenant(device, recovery, batch(books: [linkedBook], annotations: [], epoch: "ep3", tenant: "tenantB"))
+
+        let ids = Set(try await device.fetchHighlights(forBookWithKey: bookKey).map(\.highlightId))
+        #expect(!ids.contains(synced))
+        #expect(ids.contains(localOnly))
+        // Only the never-synced row may go to the new tenant, as a create.
+        let pushed = try await claim(device).compactMap { $0["id"] as? String }
+        #expect(!pushed.contains(synced.uuidString.lowercased()))
+    }
+
     // MARK: - Item 5: more than one claim's worth of pending positions
 
     @Test("A position push with 600 pending ops sends all of them in one pass")

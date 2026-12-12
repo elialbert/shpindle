@@ -621,6 +621,9 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 }
                 continue
             }
+            // `serverBookId` and `serverData` stay: they carry the row's sync provenance
+            // through the rebase (`hasSyncProvenance`), so a tenant change before the
+            // re-create lands still evicts it.
             state.serverRev = 0
             state.serverDeleted = false
             if state.pendingDelete {
@@ -642,10 +645,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         var doomed: [ShpindexAnnotationState] = []
         for state in try context.fetch(FetchDescriptor<ShpindexAnnotationState>()) {
             let evictedBook = state.serverBookId.map { bookIds.contains($0) } ?? false
-            let unseenSynced = state.serverRev > 0 && !seen.contains(state.annotationId)
+            let unseenSynced = Self.hasSyncProvenance(state) && !seen.contains(state.annotationId)
             if evictedBook || unseenSynced { doomed.append(state) }
         }
-        let synced = doomed.filter { $0.serverRev > 0 || $0.serverDeleted }.map(\.annotationId)
+        let synced = doomed.filter(Self.hasSyncProvenance).map(\.annotationId)
         let lookup = ShpindexAnnotationBatchLookup()
         try lookup.loadLocalRows(ids: synced, in: context)
         var changed = false
@@ -773,6 +776,15 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             opfDirectory: ShpindexAnnotationLocator.opfDirectory(containerXML: data),
             entries: ShpindexEPUBContainerInfo.bounded(paths)
         )
+    }
+
+    /// The server has had this row (it was pulled, or a push of it was applied), in this
+    /// or an earlier epoch. `serverRev`/`serverDeleted` alone are not enough: an
+    /// `epoch_changed` rebase resets them for rows the restored server lost, but keeps
+    /// `serverBookId` and `serverData`, which only a pull or an applied push set. A
+    /// tenant change must still treat such a row as the old tenant's (task 0172 review).
+    static func hasSyncProvenance(_ state: ShpindexAnnotationState) -> Bool {
+        state.serverRev > 0 || state.serverDeleted || state.serverBookId != nil || state.serverData != nil
     }
 
     /// A delete is queued or in flight: the row must stay deleted locally.
