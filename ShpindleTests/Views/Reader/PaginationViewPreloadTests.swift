@@ -211,6 +211,21 @@ struct PaginationViewPreloadTests {
         #expect(pagination.loadedViews.keys.sorted() == [3, 4, 5, 6, 7])
     }
 
+    @Test func theCurrentSpreadReportsOnceMovedWithoutWaitingToBeShown() async throws {
+        // The host's restore (line fit) overlaps Readium's settle before the
+        // spread shows: the location must not wait for the show.
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .end, pageCount: 10, readingProgression: .ltr)
+        let updates = try await updatesOnceLoading()
+        try await settle("current loading") { delegate.pages[5]?.isAwaitingLoad == true }
+        let current = try page(5)
+        current.showsLater = true
+        current.finishLoading()
+        try await settle("delegate told before the show") { delegate.updates == updates + 1 }
+        #expect(!current.isShown)
+        current.show()
+    }
+
     @Test func releaseWhileTheCurrentSpreadLoadsContinuesInTheSameLoop() async throws {
         let pagination = try makePagination(holds: true)
         pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)

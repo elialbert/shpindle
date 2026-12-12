@@ -335,6 +335,12 @@ import UIKit
             }
             let generation = generation
             await view.go(to: entry.location, animated: false)
+            if entry.index == currentIndex {
+                // The current page reports its location once moved: the host's
+                // restore overlaps the spread's settle before it shows.
+                markReadyWhenShown(view, at: entry.index)
+                continue
+            }
             await view.waitUntilShown()
             guard generation == self.generation, loadedViews[entry.index] === view else {
                 continue
@@ -345,6 +351,19 @@ import UIKit
                 Self.postNeighbourLoaded(offset: entry.index - currentIndex, initial: isInitialLoad)
             }
             #endif
+        }
+    }
+
+    /// Counts `view` as ready for turns once it is shown, unless it was
+    /// replaced or the pagination reloaded meanwhile.
+    private func markReadyWhenShown(_ view: UIView & PageView, at index: Int) {
+        let generation = generation
+        Task { @MainActor [weak self, weak view] in
+            await view?.waitUntilShown()
+            guard let self, let view, generation == self.generation, self.loadedViews[index] === view else {
+                return
+            }
+            self.readyIndices.insert(index)
         }
     }
 
