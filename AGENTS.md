@@ -38,6 +38,16 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 - Untrusted input (books, server JSON): no force unwraps, bounded sizes.
 - Debug-only code lives behind #if DEBUG.
 
+## Known flaky tests
+Re-run once before blaming your change. Add a line when a test fails and passes
+on rerun with no code change; delete it when fixed. Format: test, symptom, last seen.
+- `ShpindexDeviceLibraryTests.tapDownloadFailureAfterImportRestoresRemoteOnly`:
+  failed once under load (~86) in parallel Fast. Last seen: 0163 (2026-12).
+- `ReadiumEPUBReopenPageTests.testFontSizeChangeKeepsThePlaceNotThePageNumber`:
+  failed once, passed on rerun. Last seen: 0158 review round 2 (2026-12).
+- `Task0010ReadiumSelectionMenuTests.test_highlightColorTap_persistsHighlight_acrossReopen`:
+  fails only in the parallel Verification plan. Last seen: 0163 (2026-12).
+
 ## Before any phone deploy (required while `ci` is off)
 - Run scripts/run-tests.sh --plan ReaderRender; it must pass. It checks what the
   reader shows on open, re-layout and return, and that touches on highlights,

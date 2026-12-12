@@ -702,6 +702,7 @@ final class ReadiumEPUBReopenTypographyTests: ReadiumEPUBReopenPageTestCase {
         try await reader.waitUntil("the settings fit to pull") { !reader.isLineFitDelayed }
         let gate = ScriptGate()
         reader.holdLineFits { await gate.wait() }
+        let runsBeforeGeneric = reader.lineFitRuns.count
         reader.startGenericDelayedRefit()
         try await reader.waitUntil("the generic refit to be held") { gate.waiting > 0 }
         XCTAssertTrue(reader.isLineFitDelayed)
@@ -715,7 +716,11 @@ final class ReadiumEPUBReopenTypographyTests: ReadiumEPUBReopenPageTestCase {
         await reader.lineFitSettled()
         try await reader.waitUntil("the generic refit to end") { !reader.isLineFitDelayed }
         await reader.lineFitSettled()
-        let generic = try XCTUnwrap(reader.lineFitRuns.last { !$0.afterPreferences })
+        // The held generic run records first (the watch's refit joins after it), so
+        // take the first record past the ones before it started, not the last
+        // non-settings one, which is the watch-triggered refit (0167).
+        let generic = try XCTUnwrap(reader.lineFitRuns.dropFirst(runsBeforeGeneric).first)
+        XCTAssertFalse(generic.afterPreferences, "the first run after the generic refit started is not the generic run")
         XCTAssertTrue(generic.usedBridge, "the generic refit pulled the new CSS instead of taking the old sample")
         let fresh = try await reader.measuredFit()
         XCTAssertGreaterThan(abs(fresh - before), 0.001, "the late CSS did not change the fit")
