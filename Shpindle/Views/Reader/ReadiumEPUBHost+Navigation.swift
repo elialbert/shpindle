@@ -72,6 +72,10 @@ final class ReadiumNavCommander {
     /// Task 0182: whether each bookmark quote is on the page on screen.
     var bookmarkQuotesOnPage: (@MainActor ([ReadiumReaderCoordinator.BookmarkQuote]) async
         -> [ReaderBookmarkVisibility.QuoteResult]?)?
+    /// Task 0182: the Bookmarks tab's jump (progression, then the saved text's page).
+    var navigateToBookmark: (@MainActor (
+        ReadiumShared.Locator, ReadiumReaderCoordinator.BookmarkQuote, ReaderPerformance
+    ) -> Void)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -124,6 +128,7 @@ final class ReadiumNavCommander {
         currentLocation = nil
         pageFirstText = nil
         bookmarkQuotesOnPage = nil
+        navigateToBookmark = nil
         // Task 0159: the stacks outlive the navigator (they are the book's).
         linkHistory.cancelPending()
     }
@@ -372,7 +377,7 @@ extension ReadiumReaderCoordinator {
 
     /// Every locator jump goes through here, so no earlier page turn or drag
     /// rollback can act on the destination.
-    private func afterPageTurns<T>(_ navigate: @MainActor () async -> T) async -> T {
+    func afterPageTurns<T>(_ navigate: @MainActor () async -> T) async -> T {
         guard let pageTurns else { return await navigate() }
         return await pageTurns.jump(navigate)
     }

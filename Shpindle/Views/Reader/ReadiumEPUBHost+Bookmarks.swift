@@ -42,7 +42,8 @@ extension ReadiumEPUBHost {
                 let quoted = chapter.filter { !($0.locator.textQuote ?? "").isEmpty }
                 let results = await commander.bookmarkQuotesOnPage?(quoted.map {
                     ReadiumReaderCoordinator.BookmarkQuote(
-                        quote: $0.locator.textQuote ?? "", before: $0.locator.textContextBefore)
+                        quote: $0.locator.textQuote ?? "", before: $0.locator.textContextBefore,
+                        progression: $0.locator.progression)
                 }) ?? []
                 var byId: [UUID: ReaderBookmarkVisibility.QuoteResult] = [:]
                 for (record, result) in zip(quoted, results) { byId[record.bookmarkId] = result }
@@ -57,12 +58,20 @@ extension ReadiumEPUBHost {
 
     /// The locator a bookmark on the page at `location` saves.
     func bookmarkLocator(at location: ReadiumShared.Locator, text: ReadAloudVisibleText?) -> Locator? {
-        guard let chapter = currentShpindleLocator(from: location) else { return nil }
+        guard let chapter = currentShpindleLocator(from: location)?.href else { return nil }
+        return Self.bookmarkLocator(fingerprint: fingerprint, chapterHref: chapter, at: location, text: text)
+    }
+
+    /// `bookmarkLocator(at:text:)` with the chapter href already normalized.
+    static func bookmarkLocator(
+        fingerprint: DocumentFingerprint, chapterHref: String,
+        at location: ReadiumShared.Locator, text: ReadAloudVisibleText?
+    ) -> Locator {
         let pageText = text?.source == .page ? text : nil
-        let quote = pageText.map { String($0.text.prefix(Self.bookmarkQuoteLength)) }
-        let before = pageText?.before.map { String($0.suffix(Self.bookmarkBeforeLength)) }
+        let quote = pageText.map { String($0.text.prefix(bookmarkQuoteLength)) }
+        let before = pageText?.before.map { String($0.suffix(bookmarkBeforeLength)) }
         return Locator(
-            bookFingerprint: fingerprint, href: chapter.href,
+            bookFingerprint: fingerprint, href: chapterHref,
             progression: location.locations.progression,
             totalProgression: location.locations.totalProgression,
             cfi: nil, page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,

@@ -255,6 +255,17 @@ extension ReadiumEPUBHost {
                     from: data, to: readiumLocator, readingOrder: publication.readingOrder.map(\.href))
             }
             trace.mark("mapped")
+            // Task 0182: a bookmark goes by its saved text, which a reflow may
+            // have moved off the saved progression's page.
+            if source == .bookmark, let quote = vLocator.textQuote, !quote.isEmpty,
+               let jump = navCommander.navigateToBookmark {
+                let target = ReadiumShared.Locator(
+                    href: readiumLocator.href, mediaType: readiumLocator.mediaType,
+                    locations: readiumLocator.locations)
+                jump(target, .init(quote: quote, before: vLocator.textContextBefore,
+                                   progression: vLocator.progression), trace)
+                return
+            }
             if let navigate = navCommander.tracedNavigate {
                 navigate(readiumLocator, source, trace)
             } else {

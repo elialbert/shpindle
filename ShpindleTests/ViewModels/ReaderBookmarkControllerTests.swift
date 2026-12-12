@@ -304,13 +304,19 @@ struct ReaderBookmarkVisibilityTests {
     func probeScript() throws {
         let long = String(repeating: "x", count: 500)
         let script = try #require(ReadiumReaderCoordinator.bookmarkProbeScript([
-            .init(quote: long, before: long), .init(quote: "a \"quoted\" line", before: nil),
+            .init(quote: long, before: long, progression: 0.5), .init(quote: "a \"quoted\" line", before: nil),
         ]))
+        #expect(script.contains("\"p\":0.5"))
         #expect(!script.contains(String(repeating: "x", count: ReadiumReaderCoordinator.bookmarkQuoteLength + 1)))
         #expect(script.contains("\\\"quoted\\\""))
-        #expect(ReadiumReaderCoordinator.parseBookmarkProbe("[\"on\",\"off\",\"none\"]", count: 3)
-                == [.onPage, .offPage, .notFound])
-        #expect(ReadiumReaderCoordinator.parseBookmarkProbe("[\"on\"]", count: 2) == nil)
+        let reply = #"[{"v":"on","p":0.25},{"v":"off","p":0.5},{"v":"none"},{"v":"off","p":7}]"#
+        #expect(ReadiumReaderCoordinator.parseBookmarkProbe(reply, count: 4) == [
+            .init(visibility: .onPage, pageProgression: 0.25),
+            .init(visibility: .offPage, pageProgression: 0.5),
+            .init(visibility: .notFound, pageProgression: nil),
+            .init(visibility: .offPage, pageProgression: nil),  // out of range: dropped
+        ])
+        #expect(ReadiumReaderCoordinator.parseBookmarkProbe(#"[{"v":"on"}]"#, count: 2) == nil)
         #expect(ReadiumReaderCoordinator.parseBookmarkProbe("nope", count: 1) == nil)
     }
 
