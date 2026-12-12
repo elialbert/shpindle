@@ -214,6 +214,9 @@ struct PDFViewBridge: UIViewRepresentable {
                 PDFAnnotationBridge.restoreHighlights(for: document, from: records)
             }
             pdfView.alpha = 1
+            // Task 0165: page reports were dropped until now; check PDFKit
+            // reached the page the open placed.
+            context.coordinator.reportCurrentPage()
         }
 
         // Create visible annotation for a newly persisted highlight
@@ -420,6 +423,13 @@ struct PDFViewBridge: UIViewRepresentable {
         var linkTracker = PDFLinkTracker()
 
         @objc func pageDidChange(_ notification: Notification) {
+            reportCurrentPage()
+        }
+
+        /// Reports PDFKit's page to the view model. Task 0165: if the open's
+        /// placement is still held, PDFKit is sent back to it.
+        func reportCurrentPage() {
+            observeLinkTouchGestures()
             guard didRestoreHighlights, let pdfView,
                   let currentPage = pdfView.currentPage,
                   let document = pdfView.document else {
@@ -430,21 +440,65 @@ struct PDFViewBridge: UIViewRepresentable {
             if let scrollView = linkGestureScrollView,
                scrollView.isDragging || scrollView.isZooming || scrollView.isDecelerating {
                 linkTracker.gestureBegan()
+                viewModel?.readerMovedPage()
             }
             if let link = linkTracker.pageChanged(to: pageIndex, at: CACurrentMediaTime()) {
                 NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
             }
-            viewModel?.pageDidChange(to: pageIndex)
+            if let placed = viewModel?.pageDidChange(to: pageIndex), let page = document.page(at: placed) {
+                // Not from inside PDFKit's own page-change notification.
+                // A touch meanwhile releases the hold: then the page is theirs.
+                DispatchQueue.main.async { [weak self, weak pdfView] in
+                    self?.applyCorrection(to: page, placed: placed, in: pdfView)
+                }
+            }
+        }
+
+        /// Task 0165 review: sends PDFKit back to the placed page if the hold
+        /// still stands. If it ended meanwhile (expired, or the reader moved),
+        /// the page PDFKit shows is the reader's: the view model takes it, so
+        /// the chrome and saves never keep the held page while another shows.
+        func applyCorrection(to page: PDFPage, placed: Int, in pdfView: PDFView?) {
+            guard let pdfView, let viewModel else { return }
+            if viewModel.heldPlacementPage == placed {
+                pdfView.go(to: page)
+            } else if let current = pdfView.currentPage, let document = pdfView.document {
+                let index = document.index(for: current)
+                if index != NSNotFound { viewModel.pageDidChange(to: index) }
+            }
         }
 
         /// Task 0159: notes an internal link under a touch as it begins, before
         /// PDFKit's own recognizers can follow it and change the layout.
         func noteLinkTouch(_ touch: UITouch) {
             guard let pdfView else { return }
-            let location = touch.location(in: pdfView)
-            guard let link = Self.internalLink(at: location, in: pdfView) else { return }
+            noteTouch(at: touch.location(in: pdfView))
+        }
+
+        /// A touch beginning at `location` (in `pdfView` coordinates).
+        func noteTouch(at location: CGPoint) {
+            guard let pdfView, let document = pdfView.document,
+                  let page = pdfView.page(for: location, nearest: false),
+                  let annotation = page.annotation(at: pdfView.convert(location, to: page)) else { return }
+            // Task 0165: PDFKit may follow it (a GoTo link, or a named page
+            // action such as Next Page): its page is then the reader's.
+            if Self.movesPage(annotation) { viewModel?.readerMovedPage() }
+            guard let link = Self.internalLink(annotation, on: page, in: document) else { return }
             linkTracker.linkTouched(onPage: link.fromPage, at: CACurrentMediaTime())
             observeLinkTouchGestures()
+        }
+
+        /// Task 0165 review: whether PDFKit moves the page when this annotation
+        /// is tapped: an internal link or a named page-navigation action.
+        static func movesPage(_ annotation: PDFAnnotation) -> Bool {
+            if annotation.action is PDFActionGoTo || annotation.destination != nil { return true }
+            guard let named = annotation.action as? PDFActionNamed else { return false }
+            switch named.name {
+            case .nextPage, .previousPage, .firstPage, .lastPage, .goToPage, .goBack, .goForward:
+                return true
+            default:
+                return false
+            }
         }
 
         /// Task 0160: the scroll view whose pan and pinch end a link touch.
@@ -461,7 +515,10 @@ struct PDFViewBridge: UIViewRepresentable {
         }
 
         @objc func scrollGestureChanged(_ gesture: UIGestureRecognizer) {
-            if gesture.state == .began { linkTracker.gestureBegan() }
+            guard gesture.state == .began else { return }
+            linkTracker.gestureBegan()
+            // Task 0165: the reader scrolls or zooms: PDFKit's page is theirs.
+            viewModel?.readerMovedPage()
         }
 
         @objc func selectionDidChange(_ notification: Notification) {
