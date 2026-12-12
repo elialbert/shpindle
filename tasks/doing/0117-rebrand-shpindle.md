@@ -1,7 +1,7 @@
 ---
 id: 0117
 title: Rebrand — remove "vreader" from the iOS app; Shpindle everywhere
-owner: claude (coordinator t1b)
+owner: claude-opus-5-5 (worker vreader-0117)
 depends-on:
 branch: task/0117-rebrand-shpindle
 ---
