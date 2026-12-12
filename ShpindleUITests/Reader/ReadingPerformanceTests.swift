@@ -47,6 +47,26 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
+    /// Task 0177: process-cold opens of the large fixture, alternating a launch
+    /// that clears the positions cache (`positions-miss`) with one that keeps
+    /// what the previous launch wrote (`positions-hit`). The summary shows
+    /// "Readium positions" and "navigator → location" per arm.
+    func testPositionsCache() throws {
+        try start("positions", position: "ink", large: true, seedSavedPosition: true)
+        let directory = output.deletingLastPathComponent()
+        for _ in 0..<repetitions {
+            for (arm, clear) in [("positions-miss", true), ("positions-hit", false)] {
+                app.terminate()
+                output = directory.appendingPathComponent("large-" + arm + ".jsonl")
+                app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
+                app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+                    + (clear ? ["--clear-positions-cache"] : [])
+                app.launch()
+                try open("Large Performance Fixture", as: "openCold")
+            }
+        }
+    }
+
     /// Every four launches cover both fixtures in both arms. Alternating the
     /// flag on each launch keeps neighbouring samples close in host load.
     func testOpenDifferentInterleaved() throws {
