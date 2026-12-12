@@ -5,7 +5,8 @@
 // with no laid-out web view on screen (Readium keeps a spread's web view
 // transparent until it has loaded).
 //
-// `--hold-neighbour-preload` keeps the hold for the whole session, so every
+// The app preloads neighbours alongside the open (hold off). In DEBUG,
+// `--hold-neighbour-preload` turns the hold on and never releases it, so every
 // turn to a neighbour loads it on demand (the worst case, made certain).
 //
 // @coordinates-with: ReaderRenderTestCase.swift, ReaderRenderRecorder.swift,

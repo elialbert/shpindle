@@ -64,7 +64,9 @@ behavioural edits in the commit message; this file does not need a changelog.
 - Task 0178, neighbour preload: `Sources/Navigator/Toolkit/SpreadLoadQueue.swift` (load order:
   current, following, preceding, one at a time) drives `PaginationView`. With
   `Configuration.holdsNeighbourPreloadUntilReleased` the first load holds the neighbours until the
-  host calls `releaseNeighbourPreload()` (the app does once the page is shown). A turn to a spread
+  host calls `releaseNeighbourPreload()`. The app leaves the hold off (it slowed the first
+  chapter-edge turn after open with no open-time gain on the simulator) but calls the release at
+  reveal, so turning it on is one line in `ReadiumNavigatorRepresentable`. A turn to a spread
   not loaded and shown yet loads it first (`PageView.waitUntilShown()`, finished by
   `EPUBSpreadView.showSpread()`) instead of sliding to a transparent page. A replaced load loop no
   longer keeps popping the queue (upstream loaded the open's current and next spread at once).

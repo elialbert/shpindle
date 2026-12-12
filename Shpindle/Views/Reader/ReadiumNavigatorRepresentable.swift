@@ -118,9 +118,18 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
             editingActions: [],
             fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()
         )
-        // Task 0178: the neighbouring spreads load once the page is on screen
-        // (the coordinator releases them), not alongside the open.
-        config.holdsNeighbourPreloadUntilReleased = true
+        // Task 0178: the neighbour preload hold stays OFF. Holding the
+        // neighbouring spreads until the page is shown gave no faster open on
+        // the iPhone 17 Pro simulator and made the first chapter-edge turn
+        // after open ~0.8 s slower (a web view takes ~1.4 s to start, so the
+        // parallel preload was nearly free). Turns that outrun the preload load
+        // their page on demand either way. The coordinator still releases at
+        // reveal, so turning the hold on is this one line (task 0185 may change
+        // the trade-off). DEBUG UI tests turn it on to force on-demand loads.
+        #if DEBUG
+        config.holdsNeighbourPreloadUntilReleased =
+            ProcessInfo.processInfo.arguments.contains("--hold-neighbour-preload")
+        #endif
         config.decorationTemplates[ReadiumTeammateBadge.styleId] = ReadiumTeammateBadge.template
         config.decorationTemplates[ReadiumTeammateHighlight.styleId] = ReadiumTeammateHighlight.template
         do {

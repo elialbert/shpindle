@@ -49,11 +49,13 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Task 0178: the page is on screen, so Readium may load the neighbouring
-    /// spreads it held back during the open (`holdsNeighbourPreloadUntilReleased`).
-    /// Not from `detach()`: a closing reader has no use for them.
+    /// spreads it held back during the open (`holdsNeighbourPreloadUntilReleased`,
+    /// off in the app for now: a no-op then). Not from `detach()`: a closing
+    /// reader has no use for them.
     func releaseNeighbourPreload() {
         #if DEBUG
-        // UI tests: keep the hold, so every turn to a neighbour loads it on demand.
+        // UI tests: keep the hold they asked for, so every turn to a neighbour
+        // loads it on demand.
         if ProcessInfo.processInfo.arguments.contains("--hold-neighbour-preload") { return }
         #endif
         boundNavigator?.releaseNeighbourPreload()
