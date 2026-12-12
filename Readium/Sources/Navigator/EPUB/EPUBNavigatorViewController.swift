@@ -700,9 +700,15 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         if
             let locator,
             let reflowable = spreadView as? EPUBReflowableSpreadView,
-            let anchor = await reflowable.currentContentAnchor()
+            let current = await reflowable.currentContentAnchor()
         {
-            return (anchor.attached(to: locator), viewport)
+            // The page was just put back on its anchor: the progression read
+            // above is the page it left. Keep the last location; the scroll
+            // reports the right one.
+            if current.moved {
+                return (currentLocation, viewport)
+            }
+            return (current.anchor.attached(to: locator), viewport)
         }
         return (locator, viewport)
     }

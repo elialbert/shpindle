@@ -173,7 +173,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             // late fonts), as an anchored position would be held.
             await settleLayout()
             if case .locator = location.location, !viewModel.scroll {
-                await evaluateScript("window.__vrAnchor && window.__vrAnchor.current();")
+                await evaluateScript("window.__vrAnchor && window.__vrAnchor.current() && 1;")
             }
         }
     }
@@ -208,14 +208,19 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
 
     /// The anchor of the page on screen, for a reported location: the sticky
     /// one while the reader has not moved, else the first visible character.
-    func currentContentAnchor() async -> ContentAnchor? {
+    /// `moved`: the page had to be put back on the anchor's page just now.
+    func currentContentAnchor() async -> (anchor: ContentAnchor, moved: Bool)? {
         guard !viewModel.scroll, isSpreadLoaded else { return nil }
-        guard case let .success(value) = await evaluateScript(
-            "window.__vrAnchor ? window.__vrAnchor.current() : null"
-        ) else {
+        guard
+            case let .success(value) = await evaluateScript(
+                "window.__vrAnchor ? window.__vrAnchor.current() : null"
+            ),
+            let fields = value as? [String: Any],
+            let anchor = ContentAnchor(json: fields["anchor"])
+        else {
             return nil
         }
-        return ContentAnchor(json: value)
+        return (anchor, fields["moved"] as? Bool ?? false)
     }
 
     /// After layout settles: the sticky anchor put back on screen and checked.

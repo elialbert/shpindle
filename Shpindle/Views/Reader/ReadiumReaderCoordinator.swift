@@ -85,6 +85,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Bumped whenever a pending measurement must be discarded (new refit,
     /// inset applied, detach).
     var lineFitGeneration = 0
+    /// Whether the last line-fit run got a measurement (task 0139: a restore
+    /// retries one that went unanswered before uncovering).
+    var lineFitLastRunMeasured = true
     var lineFitTask: Task<Void, Never>?
     /// Task 0149: which line-fit runs may start, and the one held back.
     var lineFitGate = LineFitRefitGate()

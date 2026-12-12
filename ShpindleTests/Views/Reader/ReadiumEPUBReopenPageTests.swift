@@ -773,9 +773,8 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         XCTAssertEqual(reader.lineFitExtra, chapterTwo, accuracy: 0.001, "chapter two kept chapter one's fit")
     }
 
-    /// Task 0173 (was 0056's rotation cover): rotating the open book keeps
-    /// the text that was at the top on the page, with nothing covering it,
-    /// and a turn afterwards moves on from there.
+    /// Task 0173 (and 0056): rotating the open book keeps the text that was
+    /// at the top on the page, and a turn afterwards moves on from there.
     func testRotationKeepsTheTextAndATurnMovesOn() async throws {
         let publication = try await openFixture()
         let first = try await Reader(
@@ -789,7 +788,9 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
             defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: saved)
 
         reader.resize(to: CGSize(width: 688, height: 402))
-        XCTAssertFalse(reader.isCovered)
+        // Covered while Readium relays (or reloads) the chapter for the width.
+        XCTAssertTrue(reader.isCovered)
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
         let rotated = try await reader.settledPage()
         let probe = try await reader.topOfPage(saved: top.first)
         XCTAssertTrue(probe.savedOnPage, "rotated: \"\(top.firstText)\" is not on the page; top is \"\(probe.firstText)\"")

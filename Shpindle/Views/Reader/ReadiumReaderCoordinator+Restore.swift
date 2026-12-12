@@ -68,7 +68,10 @@ extension ReadiumReaderCoordinator {
     }
 
     /// A width change (rotation) refits the lines once Readium has relaid the
-    /// chapter out. The place is Readium's to keep (the sticky anchor).
+    /// chapter out. The place is Readium's to keep (the sticky anchor), but
+    /// Readium may reload the spread for the new width, and the frames of that
+    /// reload are not the reader's page: the page stays covered until the fit
+    /// is in and the anchor is back on screen (task 0056's cover, kept).
     func refitOnWidthChange(of navigator: EPUBNavigatorViewController) {
         observedWidth = navigator.view.bounds.width
         widthObservation = navigator.view.layer.observe(\.bounds) { [weak self] layer, _ in
@@ -80,10 +83,12 @@ extension ReadiumReaderCoordinator {
                 guard !isFirstLayout else { return }
                 self.layoutPerformance?.finish(completed: false)
                 self.layoutPerformance = ReaderPerformance(.rotation)
+                self.coverUntilRelaidOut()
                 self.refitLines(delay: 600_000_000, afterRotation: true)
                 self.measureRenderedPagination(delay: 350_000_000)
                 self.remeasureLinkRects()
                 self.hideInkUntilRepaginated()
+                self.restoreAfterLineFit()
             }
         }
     }
@@ -110,6 +115,17 @@ extension ReadiumReaderCoordinator {
         }
     }
 
+    /// Covers the page until the relayout restore ends. Locations are not
+    /// passed on meanwhile, and turns are ignored.
+    private func coverUntilRelaidOut() {
+        guard let navigator = boundNavigator,
+              let target = restoreTarget ?? navigator.currentLocation ?? lastDeliveredLocation else { return }
+        restoreTarget = target
+        restoreTask?.cancel()
+        restoreTask = nil
+        coverPageUntilRestored(navigator)
+    }
+
     /// Called for each location while a restore is pending; the first one
     /// (the chapter has rendered, Readium has placed the position) starts it.
     func restoreAfterLineFit() {
@@ -118,10 +134,17 @@ extension ReadiumReaderCoordinator {
         if !isPageCovered { coverPageUntilRestored(navigator) }
         restoreTask = Task { @MainActor [weak self, weak navigator] in
             // A later location restarts the fit, so wait for the newest one.
-            var generation: Int?
-            while let self, generation != self.lineFitGeneration, !Task.isCancelled {
-                generation = self.lineFitGeneration
-                await self.lineFitTask?.value
+            // Task 0139: a fit whose pull went unanswered (a busy page, or a
+            // page view Readium replaced) is pulled again while still covered.
+            for attempt in 0..<3 {
+                var generation: Int?
+                while let self, generation != self.lineFitGeneration, !Task.isCancelled {
+                    generation = self.lineFitGeneration
+                    await self.lineFitTask?.value
+                }
+                guard let self, !Task.isCancelled, !self.lineFitLastRunMeasured, attempt < 2 else { break }
+                ReaderOpenTrace.mark("lineFitRetry")
+                self.refitLines()
             }
             ReaderOpenTrace.mark("lineFit")
             guard let navigator, !Task.isCancelled else { return }
@@ -143,6 +166,8 @@ extension ReadiumReaderCoordinator {
             #endif
             ReaderOpenTrace.mark("matched")
             self?.layoutPerformance?.mark("matched")
+            // The position asked for, as before 0173: Readium's own location
+            // may have been read mid-relayout (its progression lags a frame).
             self?.endRestore(reached: target)
         }
     }

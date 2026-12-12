@@ -362,7 +362,8 @@
         const r = resolve(anchor);
         if (!r) return null;
         const L = layout();
-        if (r.page !== L.page) { relayouts.moved++; scrollToPage(r.page, L); }
+        r.moved = r.page !== L.page;
+        if (r.moved) { relayouts.moved++; scrollToPage(r.page, L); }
         return r;
     }
 
@@ -431,12 +432,16 @@
         },
         // The anchor of the page on screen, for a reported location: the
         // sticky one (put back on screen if a relayout is still pending), else
-        // the first visible character, which then sticks.
+        // the first visible character, which then sticks. `moved`: the page
+        // had to be put back, so a progression read before this call is stale.
         current() {
-            if (sticky) { place(sticky); return sticky; }
+            if (sticky) {
+                const r = place(sticky);
+                return { anchor: sticky, moved: !!(r && r.moved) };
+            }
             const a = capture();
             if (a) sticky = a;
-            return a;
+            return a && { anchor: a, moved: false };
         },
         // After layout has settled: the sticky anchor placed and checked.
         async settled() {

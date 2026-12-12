@@ -182,7 +182,7 @@ struct ContentAnchorScriptTests {
     @Test func currentAnchorSticksUntilTheReaderMoves() async throws {
         let webView = try await load(paragraphs(120))
         try await scroll(webView, toPage: 5)
-        let first = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.current()")))
+        let first = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.current().anchor")))
         // Bigger type: the relayout moves the text to a later page, and the
         // sticky anchor follows it there.
         _ = try await call(webView, "document.documentElement.style.fontSize = '24px'; return 1")
@@ -191,12 +191,12 @@ struct ContentAnchorScriptTests {
             "return __vrAnchor.check(a)", arguments: ["a": first.json]) as? [String: Any])
         #expect(check["visible"] as? Bool == true, "\(check)")
         #expect(check["current"] as? Int ?? 0 > 5)
-        #expect(ContentAnchor(json: try await call(webView, "return __vrAnchor.current()")) == first)
+        #expect(ContentAnchor(json: try await call(webView, "return __vrAnchor.current().anchor")) == first)
         // The reader turns: the next location is the new page's.
         _ = try await call(webView, "__vrAnchor.unstick(); return 1")
         let page = try #require(check["current"] as? Int)
         try await scroll(webView, toPage: page + 1)
-        let turned = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.current()")))
+        let turned = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.current().anchor")))
         #expect(turned.offset > first.offset)
     }
 

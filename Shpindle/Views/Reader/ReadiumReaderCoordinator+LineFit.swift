@@ -253,6 +253,7 @@ extension ReadiumReaderCoordinator {
     /// Task 0149: a delayed run measured the chapter shown when it started.
     /// A refit held back meanwhile runs now if the reader moved on.
     private func endLineFitRun(_ run: Int, measuredHref: String?, measured: Bool) {
+        lineFitLastRunMeasured = measured
         let followUp = lineFitGate.finish(
             run: run, measuredHref: measuredHref, currentHref: expectedLineFitHref, measured: measured)
         guard followUp, boundNavigator != nil else { return }
