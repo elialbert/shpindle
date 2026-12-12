@@ -111,6 +111,7 @@ extension PDFReaderContainerView {
                 TextEditor(text: $noteText)
                     .frame(minHeight: 100)
                     .padding(.horizontal)
+                    .autoFocusNoteField($pdfNoteFocused)
                     .accessibilityIdentifier("pdfNoteTextEditor")
                 Spacer()
             }

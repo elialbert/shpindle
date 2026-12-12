@@ -1,7 +1,7 @@
 ---
 id: 0176
 title: Add Note opens the keyboard straight away
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0176)
 depends-on: none
 branch: task/0176-note-keyboard
 ---
