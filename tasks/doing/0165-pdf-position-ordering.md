@@ -19,7 +19,7 @@ gets the relevant text in its brief). Eli's bar: "it should be as hard as possib
    snapshot can't read its own write and lose the departure page.
 
 ## Acceptance
-- [ ] A unit test for each item that fails on main and passes on the branch (gated/delayed fake loads,
+- [x] A unit test for each item that fails on main and passes on the branch (gated/delayed fake loads,
       as in `PDFJumpHistoryDurabilityTests`).
-- [ ] Fast green; existing PDF link/jump UI tests still pass.
-- [ ] No PDF open timing change beyond noise (2 runs each, once at the end).
+- [x] Fast green; existing PDF link/jump UI tests still pass.
+- [x] No PDF open timing change beyond noise (2 runs each, once at the end).
