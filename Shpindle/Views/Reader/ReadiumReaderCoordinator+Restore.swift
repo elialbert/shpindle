@@ -151,8 +151,16 @@ extension ReadiumReaderCoordinator {
             // An old position (no content anchor) is a progression of the
             // line-fitted layout it was saved in (task 0047): apply it once more
             // now that the fit is in. Readium then holds the text it lands on.
-            if Self.isProgressionOnly(target, in: navigator) {
-                _ = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+            // Readium refuses a move while it is still loading or moving, so
+            // it is checked, and retried a few times (a one-off: the first
+            // location reported from here on carries an anchor).
+            if Self.isProgressionOnly(target, in: navigator), let progression = target.locations.progression {
+                for _ in 0..<5 {
+                    let went = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+                    guard let self, !Task.isCancelled else { return }
+                    if went, await self.isShowing(progression: progression, in: navigator) { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
                 guard !Task.isCancelled else { return }
             }
             // The fit's inset relays the chapter out: once that settles, the
@@ -170,6 +178,19 @@ extension ReadiumReaderCoordinator {
             // may have been read mid-relayout (its progression lags a frame).
             self?.endRestore(reached: target)
         }
+    }
+
+    /// Whether the page on screen is the one Readium snaps `progression` to.
+    private func isShowing(progression: Double, in navigator: EPUBNavigatorViewController) async -> Bool {
+        let script = "[Math.round(Math.abs(window.scrollX) / window.innerWidth),"
+            + " Math.round(document.scrollingElement.scrollWidth / window.innerWidth)]"
+        guard case let .success(value) = await evaluate(script, in: navigator),
+              let numbers = value as? [NSNumber], numbers.count == 2 else { return false }
+        let page = numbers[0].intValue
+        let count = max(1, numbers[1].intValue)
+        // A reported progression is a page's exact start, hence the tolerance.
+        let wanted = min(max(Int((progression * Double(count) + 0.002).rounded(.down)), 0), count - 1)
+        return page == wanted
     }
 
     /// A paged, reflowable position Readium can only place by its progression.
