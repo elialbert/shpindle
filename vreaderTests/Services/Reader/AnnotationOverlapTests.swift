@@ -70,4 +70,36 @@ struct AnnotationOverlapTests {
         let refs = AnnotationOverlap.refs(tapped: .teammate("t0"), in: many)
         #expect(refs.count == 80 && refs.contains(.teammate("t79")))
     }
+
+    // MARK: Rendered hits (task 0166)
+
+    @Test func hitListsOnlyWhatIsUnderTheTapNotSameQuoteElsewhere() {
+        // Two copies of one sentence; the teammate shares only the other copy.
+        let refs = AnnotationOverlap.refs(hit: [.own(own1)], tapped: .own(own1), in: [
+            cand(.own(own1), "The keeper rings the bell at noon.", at: 0.2),
+            cand(.own(own2), "The keeper rings the bell at noon.", at: 0.6),
+            cand(.teammate("t"), "The keeper rings the bell at noon.", at: 0.6)])
+        #expect(refs == [.own(own1)])
+    }
+
+    @Test func aShortRenderedOverlapCounts() {
+        let refs = AnnotationOverlap.refs(hit: [.teammate("t"), .own(own1)], tapped: .own(own1), in: [
+            cand(.own(own1), "low and the cat", at: 0.3), cand(.teammate("t"), "The tide was low", at: 0.3)])
+        #expect(refs == [.own(own1), .teammate("t")])
+    }
+
+    @Test func hitAlwaysKeepsTheTappedOneAndDropsStrangers() {
+        let refs = AnnotationOverlap.refs(hit: [.teammate("ghost"), .teammate("b"), .teammate("b")],
+                                          tapped: .teammate("a"), in: [
+            cand(.teammate("a"), "alpha", at: 0.2), cand(.teammate("b"), "beta", at: 0.1)])
+        #expect(refs == [.teammate("b"), .teammate("a")])
+        #expect(AnnotationOverlap.refs(hit: [], tapped: .teammate("x"), in: []) == [.teammate("x")])
+    }
+
+    @Test func decorationIdsMapBackToAnnotations() {
+        #expect(ReadiumDecorationHighlightAdapter.annotationRef(forDecorationId: own1.uuidString) == .own(own1))
+        #expect(ReadiumDecorationHighlightAdapter.annotationRef(forDecorationId: "team:abc:part2") == .teammate("abc"))
+        #expect(ReadiumDecorationHighlightAdapter.annotationRef(forDecorationId: "team:abc:badge") == .teammate("abc"))
+        #expect(ReadiumDecorationHighlightAdapter.annotationRef(forDecorationId: "search-1") == nil)
+    }
 }
