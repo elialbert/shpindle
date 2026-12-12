@@ -160,6 +160,7 @@ extension ReadiumEPUBHost {
                 // Remember the live locator (see `currentVReaderLocator`).
                 // Compose — the WI-6 save above still runs.
                 lastKnownReadiumLocator = locator
+                navCommander.historyPersister?.noteLocation(locator)
                 inkLayer.updateLocator(
                     href: locator.href.string, progression: locator.locations.progression,
                     position: locator.locations.position)
@@ -232,9 +233,10 @@ extension ReadiumEPUBHost {
             navCommander.previousPage()
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
-            let isContents = notification.userInfo?[ReaderNavigationIntent.contentsKey] as? Bool == true
+            // Task 0159: every source but read aloud and restore records Back.
+            let source = ReaderNavigationIntent.source(from: notification.userInfo)
             let operation = notification.userInfo?[ReaderNavigationIntent.performanceKey] as? ReaderPerformance.Operation
-                ?? (isContents ? .contents : .jump)
+                ?? source.performanceOperation
             let trace = ReaderPerformance(operation)
             guard let vLocator = notification.object as? Locator,
                   let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
@@ -246,7 +248,7 @@ extension ReadiumEPUBHost {
             }
             trace.mark("mapped")
             if let navigate = navCommander.tracedNavigate {
-                navigate(readiumLocator, isContents ? .contents : .other, trace)
+                navigate(readiumLocator, source, trace)
             } else {
                 trace.finish(completed: false)
             }
@@ -257,6 +259,10 @@ extension ReadiumEPUBHost {
     /// position before mount, open parser + publication, restore.
     func openHostTask() async {
         guard viewModel == nil else { return }
+        // Task 0159: taken before the first await, so a close at any point of
+        // the open invalidates it (and this open never installs history).
+        navCommander.historySession += 1
+        let historySession = navCommander.historySession
         ReaderOpenTrace.mark("hostTask")
         let persistence = PersistenceActor(modelContainer: modelContainer)
         let vm = ReadiumEPUBReaderViewModel(
@@ -294,7 +300,10 @@ extension ReadiumEPUBHost {
         // available after `vm.open()`). Avoids the scroll→paged book-top restart
         // (Gate-2 Critical) without the pre-mount race (Gate-4 round-1 High).
         highlightAdapter.onDecorationsChanged = { [snapshotModel] in snapshotModel.contentChanged() }
-        if let envelope = await vm.restoredReadiumLocator() {
+        // Task 0159: the position and its provenance come from one read.
+        let saved = (try? await persistence.savedPositionSnapshot(bookFingerprintKey: fingerprint.canonicalKey))
+            ?? PersistenceActor.SavedPositionSnapshot()
+        if let envelope = saved.envelope.flatMap(ReadiumEPUBReaderViewModel.readiumLocator(from:)) {
             restoredLocator = envelope
             snapshotModel.leaving = { [self] in captureOpenSnapshot() }
             snapshotModel.prepare { [self] size in
@@ -315,12 +324,20 @@ extension ReadiumEPUBHost {
         // The ink load has its own lifetime: SwiftUI can cancel this task while
         // the reader stays on screen (task 0026).
         let inkLoad = Task { await loadInkAnnotationsForOpen() }
+        // Task 0159: read off the main thread while the book parses.
+        let historyKey = fingerprint.canonicalKey
+        let historyLoad = Task.detached(priority: .userInitiated) {
+            await ReaderJumpHistoryStore.shared.load(key: historyKey)
+        }
         async let highlights: Void = coordinator.restoreAll()
         await openParser()
         ReaderOpenTrace.mark("parser")
         // Submit the full saved set on the navigator's first spread load.
         await highlights
         ReaderOpenTrace.mark("highlights")
+        installJumpHistory(
+            await historyLoad.value, openingAt: restoredLocator,
+            openedFromSync: restoredLocator != nil && saved.cameFromSync, session: historySession)
         await vm.open { publication in
             await inkLoad.value
             prepareInkLayer(for: publication)
@@ -352,12 +369,15 @@ extension ReadiumEPUBHost {
         switch newPhase {
         case .background, .inactive:
             captureOpenSnapshot()
+            flushJumpHistory()
             let sync = shpindexSync
             let backgroundTask = BackgroundTaskGuard(name: "reader background save")
             Task {
                 let trace = ReaderPerformance(.backgroundSave)
                 await viewModel.onBackground()
                 trace.finish()
+                // Task 0159: the history writes queued above land before suspension.
+                await ReaderJumpHistoryStore.shared.flushed()
                 // Task 92 (booksync §16.5): push the just-saved position before
                 // iOS suspends the app, instead of waiting out the debounce.
                 if newPhase == .background {
@@ -381,6 +401,12 @@ extension ReadiumEPUBHost {
         snapshotModel.dismiss()
         snapshotModel.detach()
         ReaderOpenTrace.end(completed: false)
+        // Task 0159: saved (with the place) before the in-memory stacks go.
+        flushJumpHistory()
+        // An open still in progress must not install (and save) its snapshot.
+        navCommander.historySession += 1
+        navCommander.linkHistory.onChange = nil
+        navCommander.historyPersister = nil
         navCommander.linkHistory.reset()
         progressSeekTask?.cancel()
         progressSeekTask = nil
@@ -395,6 +421,7 @@ extension ReadiumEPUBHost {
             await viewModel.closeAndFlush()
             // Task 92 (booksync §16.5): leaving the book pushes its position now.
             await sync?.flushPendingPush(reason: "book closed", force: true)?.value
+            await ReaderJumpHistoryStore.shared.flushed()
             backgroundTask.end()
         }
     }

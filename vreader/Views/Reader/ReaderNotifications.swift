@@ -11,6 +11,8 @@ extension Notification.Name {
     /// Posted by reader bridges when the user taps the content area.
     /// Used by ReaderContainerView to toggle toolbar visibility.
     static let readerContentTapped = Notification.Name("vreader.readerContentTapped")
+    /// Task 0159: PDFKit followed an internal link (object: `PDFLinkJump`).
+    static let readerPDFLinkFollowed = Notification.Name("vreader.readerPDFLinkFollowed")
     /// Posted by ReaderContainerView when the user taps the bookmark button.
     /// Format-specific container views observe this and save a bookmark at the current position.
     static let readerBookmarkRequested = Notification.Name("vreader.readerBookmarkRequested")
@@ -242,4 +244,17 @@ struct ReaderHighlightEditRequest: Sendable, Equatable {
 enum ReaderNavigationIntent {
     static let performanceKey = "readerPerformanceOperation"
     static let contentsKey = "fromContents"
+    /// Task 0159: a `ReaderJumpSource`. Absent means `.other` (still recorded).
+    static let sourceKey = "readerJumpSource"
+
+    /// The jump's source, from a `.readerNavigateToLocator` post's userInfo.
+    static func source(from userInfo: [AnyHashable: Any]?) -> ReaderJumpSource {
+        if let source = userInfo?[sourceKey] as? ReaderJumpSource { return source }
+        return userInfo?[contentsKey] as? Bool == true ? .contents : .other
+    }
+
+    /// The userInfo for a jump from `source`.
+    static func userInfo(_ source: ReaderJumpSource) -> [AnyHashable: Any] {
+        [sourceKey: source, performanceKey: source.performanceOperation, contentsKey: source == .contents]
+    }
 }

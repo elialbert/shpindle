@@ -251,11 +251,12 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.bind(
             next: { [weak self] in self?.goToNextPage() },
             previous: { [weak self] in self?.goToPreviousPage() },
-            navigate: { [weak self] locator in self?.navigate(to: locator) },
+            // Its only caller is the cross-engine restore on open.
+            navigate: { [weak self] locator in self?.navigate(to: locator, source: .restore) },
             clearSelection: { [weak self] in self?.clearActiveSelection() },
-            seek: { [weak self] locator, trace, willGo in
+            seek: { [weak self] locator, source, trace, willGo in
                 await self?.performNavigation(
-                    to: locator, source: .scrubber, performance: trace, willGo: willGo) ?? false
+                    to: locator, source: source, performance: trace, willGo: willGo) ?? false
             }
         )
         navCommander?.tracedNavigate = { [weak self] locator, source, trace in

@@ -414,7 +414,8 @@ struct PDFBottomChromeIsolationTests {
                 Probe(preview: preview, counter: counter)
                 PDFBottomChromeOverlay(
                     theme: .paper, readingProgress: 0.1, currentPageIndex: 3, totalPages: 40,
-                    preview: preview, onSeek: { _ in }, bookFingerprintKey: "pdf-isolation-test")
+                    preview: preview, onSeek: { _ in }, bookFingerprintKey: "pdf-isolation-test",
+                    jumpHistory: PDFJumpHistory(), onHistoryMove: { _ in })
             }
         }
     }

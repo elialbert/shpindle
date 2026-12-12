@@ -153,7 +153,7 @@ extension ReaderContainerView {
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator,
-                        object: locator, userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.search]
+                        object: locator, userInfo: ReaderNavigationIntent.userInfo(.search)
                     )
                     showSearch = false
                 },
@@ -315,13 +315,14 @@ extension ReaderContainerView {
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
-                        userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.annotation]
+                        // TOCSheet's `onNavigate` is its bookmarks tab.
+                        userInfo: ReaderNavigationIntent.userInfo(.bookmark)
                     )
                 },
                 onNavigateContents: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
-                        userInfo: [ReaderNavigationIntent.contentsKey: true]
+                        userInfo: ReaderNavigationIntent.userInfo(.contents)
                     )
                 },
                 onOpenSearch: {
@@ -342,7 +343,7 @@ extension ReaderContainerView {
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
-                        userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.annotation]
+                        userInfo: ReaderNavigationIntent.userInfo(.annotation)
                     )
                 },
                 onDismiss: { annotationsRoute = nil }

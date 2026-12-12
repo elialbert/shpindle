@@ -298,7 +298,8 @@ extension ReadiumEPUBHost {
     /// Hold the release target through lookup and navigation. Any rejection or
     /// cancellation drops only its own request and restores the actual position.
     @MainActor
-    func seekBottomChrome(toFraction fraction: Double) {
+    /// Task 0159: `.goToPage` (Go to page) always records Back; `.scrubber` only across chapters.
+    func seekBottomChrome(toFraction fraction: Double, source: ReaderJumpSource = .scrubber) {
         guard let request = progressSeek.state.handle(.released(fraction)) else { return }
         let trace = ReaderPerformance(.scrubber)
         let previousTask = progressSeekTask
@@ -331,7 +332,7 @@ extension ReadiumEPUBHost {
                 request, targetHref: target.href.string, targetProgression: target.locations.progression,
                 alsoHrefs: spread.map { [$0] } ?? [])
             let seek = progressSeek
-            guard await navCommander.seek(to: target, performance: trace, willGo: {
+            guard await navCommander.seek(to: target, source: source, performance: trace, willGo: {
                 seek.state.didStartJump(request)
             }), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the

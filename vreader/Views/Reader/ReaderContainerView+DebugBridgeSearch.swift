@@ -178,7 +178,8 @@ extension ReaderContainerView {
             //   2. Dismiss the search sheet.
             NotificationCenter.default.post(
                 name: .readerNavigateToLocator,
-                object: result.locator
+                object: result.locator,
+                userInfo: ReaderNavigationIntent.userInfo(.search)
             )
             showSearch = false
         }
