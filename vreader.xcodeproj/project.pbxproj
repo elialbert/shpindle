@@ -144,6 +144,7 @@
 		21E6733005B6B4894ECCFEAB /* ContentHasherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0616892213196BCF802266F8 /* ContentHasherTests.swift */; };
 		21F02EA7910EEA7C8F8541E9 /* ReadiumReaderCoordinator+DecorationProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 936DCD68DFAA7C38DDBA91C9 /* ReadiumReaderCoordinator+DecorationProbe.swift */; };
 		2243225993799BBBCC9BE25B /* BookCoverArtView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04CBEAF6FEDB714FCE897550 /* BookCoverArtView.swift */; };
+		22F321BCBB76145F5E206608 /* ReadiumOverlapFXLHitTestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E72E92F74CBCA9D8B720F8D1 /* ReadiumOverlapFXLHitTestTests.swift */; };
 		2329F4AA18FA635B7C5A8AEA /* EPUBReaderTapActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFA2A165D7673E172057FABF /* EPUBReaderTapActionTests.swift */; };
 		23606AA54CB7BFF635EF4A11 /* HighlightsSheetDeletePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724637723420E86D96C80066 /* HighlightsSheetDeletePolicy.swift */; };
 		236E71897BC52170D0887BC7 /* ShpindexPositionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95033B63524AD10196E590D3 /* ShpindexPositionState.swift */; };
@@ -1861,6 +1862,7 @@
 		E68D7B5F0EC86B4E39725EC9 /* LibraryPopulatedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryPopulatedTests.swift; sourceTree = "<group>"; };
 		E69B68EEFCDABA2093F4F8D2 /* ShpindexLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShpindexLibraryView.swift; sourceTree = "<group>"; };
 		E72DADF846DA61AE24946DEF /* ShpindexKindleImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShpindexKindleImportTests.swift; sourceTree = "<group>"; };
+		E72E92F74CBCA9D8B720F8D1 /* ReadiumOverlapFXLHitTestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadiumOverlapFXLHitTestTests.swift; sourceTree = "<group>"; };
 		E7AACA7423909263AA60F0E6 /* ShpindexBookUploader+Queue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShpindexBookUploader+Queue.swift"; sourceTree = "<group>"; };
 		E7D86F739CC4D19AF019F728 /* LocatorNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocatorNormalizer.swift; sourceTree = "<group>"; };
 		E84B53D4E30D6614436E4C68 /* SearchResultsGroupedList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchResultsGroupedList.swift; sourceTree = "<group>"; };
@@ -2327,6 +2329,7 @@
 				3F5FC69D853F6222ADED7DB9 /* ReadiumDecorationTapEventTests.swift */,
 				5169435C0BF26A31AE4E2FBD /* ReadiumNoteNormalizeTests.swift */,
 				C3101BC67249AD8280F55AFA /* ReadiumOpenSmokeTests.swift */,
+				E72E92F74CBCA9D8B720F8D1 /* ReadiumOverlapFXLHitTestTests.swift */,
 				EB58F2B51BDA5316BB706ECD /* ReadiumSelectionHighlightBuilderTests.swift */,
 				AC007563CB33A4D2BB236177 /* TeammateAnnotationFeedTests.swift */,
 			);
@@ -4115,6 +4118,7 @@
 				06E5F2E1A10CFA27C6A162A5 /* ReadiumNoteNormalizeTests.swift in Sources */,
 				792FA8647985692CC1ED5694 /* ReadiumOpenSmokeTests.swift in Sources */,
 				873246270E7D0E4AE92422B3 /* ReadiumOpenedPageTests.swift in Sources */,
+				22F321BCBB76145F5E206608 /* ReadiumOverlapFXLHitTestTests.swift in Sources */,
 				7EF5D3344EB925DD2F6558B1 /* ReadiumRestoreCheckTests.swift in Sources */,
 				ADAE727D686AD80CE38A4D42 /* ReadiumSelectionHighlightBuilderTests.swift in Sources */,
 				C978209FEA8EB29B0FE063C8 /* ReadiumSelectionTokenCacheTests.swift in Sources */,

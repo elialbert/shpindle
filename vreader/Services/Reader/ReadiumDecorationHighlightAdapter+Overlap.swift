@@ -185,7 +185,8 @@ extension ReadiumDecorationHighlightAdapter {
         });
         return out;
     }
-    if (groupsIn(window)) { return hitTest(window, x, y); }
+    // Fixed layout: Readium injects the API into the wrapper too, with empty
+    // groups, so the resource iframe under the point is tried before the wrapper.
     var cx = px - window.scrollX, cy = py - window.scrollY;
     var frames = document.querySelectorAll('iframe');
     for (var i = 0; i < frames.length; i++) {
@@ -194,6 +195,7 @@ extension ReadiumDecorationHighlightAdapter {
         var win = groupsIn(frames[i].contentWindow);
         if (win) { return hitTest(win, cx - r.left, cy - r.top); }
     }
+    if (groupsIn(window)) { return hitTest(window, x, y); }
     return null;
     """
 }

@@ -99,6 +99,19 @@ struct MergedAnnotationListTests {
         #expect(ids(result) == ["b", "d", "own", "a"])
     }
 
+    @Test func totalOnlyRowsShareTheChapterScaleWithPlacedRows() {
+        // Chapter 1 is 90% of the book. Total 0.45 with no place would key 0.9 on a
+        // total * spine.count scale and pass the row at total 0.54 / place 0.6.
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]
+        let result = MergedAnnotationList.rows(
+            highlights: [], annotations: [],
+            teammates: [theirs("placed", total: 0.54, href: "OEBPS/ch1.xhtml", progression: 0.6),
+                        theirs("totalOnly", total: 0.45, href: "OEBPS/ch1.xhtml", progression: nil),
+                        theirs("after", total: 0.72, href: "OEBPS/ch1.xhtml", progression: nil)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["totalOnly", "placed", "after"])
+    }
+
     @Test func sameFileNameInTwoFoldersIsNotOneChapter() {
         let spine = ["OEBPS/a/ch.xhtml", "OEBPS/b/ch.xhtml"]
         let result = MergedAnnotationList.rows(

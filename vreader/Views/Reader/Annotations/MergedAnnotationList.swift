@@ -87,7 +87,8 @@ enum MergedAnnotationList {
         guard !theirRows.isEmpty else { return ownRows.map(MergedListRow.own) }
         let merged = ownRows.map(MergedListRow.own) + theirRows.map(MergedListRow.teammate)
         let spine = SpineIndex(spineHrefs)
-        let keyed = merged.map { (row: $0, key: sortKey($0, spine: spine)) }
+        let anchors = chapterAnchors(merged, spine: spine)
+        let keyed = merged.map { (row: $0, key: sortKey($0, spine: spine, anchors: anchors)) }
         return keyed.sorted { $0.key < $1.key }.map(\.row)
     }
 
@@ -192,12 +193,58 @@ enum MergedAnnotationList {
         }
     }
 
+    /// A row with both book progress and a place in its chapter.
+    private struct Anchor {
+        let total: Double
+        let local: Double
+    }
+
+    /// Per spine chapter, its rows with both positions, by book progress.
+    private static func chapterAnchors(_ rows: [MergedListRow], spine: SpineIndex) -> [Int: [Anchor]] {
+        var result: [Int: [Anchor]] = [:]
+        for row in rows {
+            let spot = spot(row)
+            guard spot.page == nil, let index = spine.index(of: spot.href),
+                  let total = spot.total, total.isFinite,
+                  let local = spot.progression, local.isFinite else { continue }
+            result[index, default: []].append(
+                Anchor(total: min(max(total, 0), 1), local: min(max(local, 0), 1)))
+        }
+        return result.mapValues { $0.sorted { $0.total < $1.total } }
+    }
+
+    /// Where in its chapter a row with only book progress sits: interpolated between
+    /// the chapter's rows that have both, else in proportion to the nearest one.
+    /// Nil with none to go by.
+    private static func estimatedPlace(total: Double, anchors: [Anchor]) -> Double? {
+        guard !anchors.isEmpty else { return nil }
+        let t = min(max(total, 0), 1)
+        let below = anchors.last { $0.total <= t }
+        let above = anchors.first { $0.total > t }
+        switch (below, above) {
+        case let (lo?, hi?):
+            let span = hi.total - lo.total
+            guard span > 0 else { return lo.local }
+            return lo.local + (hi.local - lo.local) * (t - lo.total) / span
+        case let (lo?, nil):
+            let room = 1 - lo.total
+            guard room > 0 else { return lo.local }
+            return lo.local + (1 - lo.local) * (t - lo.total) / room
+        case let (nil, hi?):
+            return hi.total > 0 ? hi.local * t / hi.total : 0
+        default:
+            return nil
+        }
+    }
+
     /// PDF rows order by page. EPUB rows by spine position plus place in the
     /// chapter; a row without a place in the chapter by its book progress, kept
     /// inside its chapter; a row whose chapter is not in the spine by its book
     /// progress scaled onto the spine; with no spine, by book progress. Unknown
     /// sorts last.
-    private static func sortKey(_ row: MergedListRow, spine: SpineIndex) -> SortKey {
+    private static func sortKey(
+        _ row: MergedListRow, spine: SpineIndex, anchors: [Int: [Anchor]]
+    ) -> SortKey {
         let spot = spot(row)
         let local = (spot.progression?.isFinite == true) ? spot.progression.map { min(max($0, 0), 1) } : nil
         let within = local ?? 0
@@ -210,6 +257,11 @@ enum MergedAnnotationList {
             let start = Double(index)
             if let local { return SortKey(primary: start + min(local, below), secondary: total ?? local, id: row.id) }
             if let total {
+                // Same scale as rows with a place in the chapter: read the place off
+                // the chapter's own rows that have both, not off total * spine.count.
+                if let estimate = estimatedPlace(total: total, anchors: anchors[index] ?? []) {
+                    return SortKey(primary: start + min(estimate, below), secondary: total, id: row.id)
+                }
                 return SortKey(primary: min(max(total * scale, start), start + below), secondary: total, id: row.id)
             }
             return SortKey(primary: start, secondary: 0, id: row.id)
