@@ -40,6 +40,11 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 - Full: --plan All (everything). UI flows: --plan Verification.
 - Each worktree has its own DerivedData; do not share simulators.
 
+## Readium
+Readium 3.9.0 is vendored in `Readium/` (local package) and is ours to edit. Map, origin, JS rebuild
+(`scripts/readium-js-build.sh`) and what was dropped: `Readium/SHPINDLE.md`. Same rules as app code
+(tests, review). Don't run formatters over it wholesale.
+
 ## Rules
 - Swift 6 strict concurrency; no new @unchecked Sendable.
 - No new third-party packages. Prefer system frameworks.
@@ -63,6 +68,11 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
 - `ReadiumEPUBReopenStaleFitTests.testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore` and
   `ReadiumEPUBReopenCoverTests.testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage`:
   each failed in one parallel Fast run (another worker was building), passed alone. Last seen: 0170 (2026-12).
+
+- iPhone 16 sim (iOS 27.2) only: `ReaderRenderGestureTests.testGesturesOverDecoratedPages`,
+  `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` and
+  `ReadiumEPUBReopenStaleFitTests` fail deterministically (also on the pre-change commit); all pass
+  on iPhone 17 Pro, which the deploy gate uses. Use an iPhone 17 Pro sim. Last seen: 0175 (2026-12).
 
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,

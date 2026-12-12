@@ -24,9 +24,10 @@ settings:
 # ReadiumStreamer (parsing/opening) + ReadiumNavigator (rendering) are linked;
 # ReadiumLCP and the GCDWebServer adapter are intentionally NOT linked.
 packages:
+  # Task 0175: Readium 3.9.0 is vendored as source in Readium/ (see
+  # Readium/SHPINDLE.md); a local package, no remote.
   Readium:
-    url: https://github.com/readium/swift-toolkit
-    exactVersion: "3.9.0"
+    path: Readium
 
 targets:
   Shpindle:

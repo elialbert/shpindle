@@ -1,0 +1,68 @@
+# Readium in Shpindle
+
+This directory is the Readium Swift Toolkit, vendored as plain source and built as a local
+Swift package (`project.yml`: `packages.Readium.path: Readium`). App imports are unchanged
+(`ReadiumShared`, `ReadiumStreamer`, `ReadiumNavigator`).
+
+## Origin
+- Upstream: https://github.com/readium/swift-toolkit
+- Tag `3.9.0`, commit `de07026e9f825a5791f27a7ac4cd6bb1a784ab8d`
+- Copied in task 0175 with no code edits. Only `Package.swift` was trimmed (dropped targets
+  and their dependencies removed) and the unit tests were removed.
+
+## Licence
+BSD-3-Clause, Copyright Readium Foundation. `Readium/LICENSE` is kept and the source headers are
+untouched. `THIRD_PARTY_NOTICES.md` in the repo root still carries the notice shown in Settings.
+
+## Ownership
+We own this fork. There is no upstream tracking and no plan to merge upstream releases. Edit
+freely, and follow the repo rules in `AGENTS.md` (tests, review, Swift 6 concurrency). Note
+behavioural edits in the commit message; this file does not need a changelog.
+
+## Layout (main files)
+- `Package.swift`: products `ReadiumShared`, `ReadiumStreamer`, `ReadiumNavigator`; internal
+  target `ReadiumInternal`.
+- `Sources/Shared`: Publication/Locator/Manifest model, `Resources`/`Fetcher` toolkit, ZIP and
+  HTTP assets. `Shared/OPDS` is only the OPDS *model types* Shared needs; the OPDS parser was dropped.
+- `Sources/Streamer`: `PublicationOpener.swift`, `Parser/EPUB` (OPF/NCX/nav parsing), `Parser/PDF`,
+  `Assets` (resources shipped with the parser).
+- `Sources/Navigator`:
+  - `EPUB/EPUBNavigatorViewController.swift`: the EPUB navigator (paging, locations, decorations).
+  - `EPUB/EPUBSpread.swift`: which resources form a spread; `EPUBSpreadView.swift`: shared
+    WKWebView host, JS bridge, load/scroll handling.
+  - `EPUB/EPUBReflowableSpreadView.swift` / `EPUBFixedSpreadView.swift`: reflowable and
+    fixed-layout spread views (spread load timing, position restore live here).
+  - `EPUB/EPUBViewportAndLocationCalculator.swift`, `EPUBNavigatorViewModel.swift`,
+    `WebViewServer.swift`, `HTMLDecorationTemplate.swift`, `EPUB/Preferences` (reader settings).
+  - `EPUB/Assets`: HTML shells for fixed layout, and `Static/` (ReadiumCSS, fonts, and the
+    **built** JS in `Static/scripts`).
+  - `EPUB/Scripts`: the JS source (see below). Excluded from the SwiftPM target.
+  - `PDF`, `TTS`, `Decorator`, `Input`, `Preferences`, `Viewport`: PDF navigator, speech, highlight
+    decorations, gestures, shared settings.
+  - `Audiobook`, `CBZ`: kept because they are inside the Navigator target; unused by the app.
+- `Sources/Internal`: small helpers shared by Shared and Navigator.
+
+## Third-party packages (still pinned SPM remotes)
+CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
+resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
+Readium's own libraries are no longer fetched from github.com/readium for Readium itself, but
+Fuzi and ZIPFoundation (Readium's forks) are still fetched from github.com/readium.
+
+## Rebuilding the JS
+Sources: `Sources/Navigator/EPUB/Scripts/src` (webpack + babel). Output (committed):
+`Sources/Navigator/EPUB/Assets/Static/scripts/readium-*.js` (+ `.map`).
+
+    scripts/readium-js-build.sh
+
+Needs node and corepack (pnpm 8.15.1 is pinned in `package.json` and fetched by corepack on
+first run, so the npm registry must be reachable). It runs `pnpm install --frozen-lockfile`,
+eslint, and webpack. On 3.9.0 the rebuild reproduces the committed bundles byte for byte. A
+normal app build does not need node.
+
+## Dropped from upstream
+- Targets: `ReadiumLCP`, `ReadiumOPDS`, `ReadiumAdapterGCDWebServer`, `ReadiumAdapterLCPSQLite`
+  (and the GCDWebServer and SQLite.swift dependencies).
+- `Tests/` (all upstream unit tests and their 14 MB of fixtures; they would slow our plans and need their
+  own test targets). Get them from the 3.9.0 tag if you want them back.
+- `TestApp/`, `Playground/`, `docs/`, `BuildTools/`, `Support/` (CocoaPods/Carthage), `Makefile`,
+  `CHANGELOG.md`, `CONTRIBUTING.md`, `MAINTAINING.md`, upstream CI.
