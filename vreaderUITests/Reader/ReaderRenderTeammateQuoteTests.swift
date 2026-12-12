@@ -36,4 +36,36 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
         }.last { $0.event == "teammates" }
         XCTAssertEqual(line?.texts, expected, "the highlights cover exactly the quoted text")
     }
+
+    /// Task 0164: the teammate's highlight sits exactly under yours. Its badge is
+    /// still the top-most thing at its spot, and a tap on the shared text lists both.
+    func testFullyCoveredTeammateShowsBothInOverlapPopover() throws {
+        launchEnvironment["VREADER_RENDER_TEAMMATES"] = "1"
+        extraLaunchArguments = ["--render-book=inline", "--render-teammate-quotes", "--render-teammate-cover"]
+        launch(position: "inline")
+        openBook()
+
+        let probe = waitForEvents(after: 0, "teammate highlights and badges to be drawn") { lines in
+            let last = lines.last { $0.event == "teammates" }
+            return last?.badges?.isEmpty == false && lines.contains { $0.event == "decorations" && $0.highlight != nil }
+        }
+        XCTAssertEqual(probe.last { $0.event == "teammates" }?.badges?.first, true,
+                       "the covered teammate's badge is not hidden under your highlight")
+
+        let aim = try XCTUnwrap(touchPoints()?.highlight)
+        point(aim[0], aim[1]).tap()
+
+        let list = app.descendants(matching: .any)["annotationOverlapList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the overlap popover opens")
+        let rows = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'annotationOverlapRow-'"))
+        XCTAssertEqual(rows.count, 2, "yours and the teammate's are both listed")
+
+        let teammateRow = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'annotationOverlapRow-team:inline-1'")).firstMatch
+        XCTAssertTrue(teammateRow.exists, "the teammate's entry is listed")
+        teammateRow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["teammateAnnotationNote"].waitForExistence(timeout: 10),
+                      "the teammate's note opens read-only")
+    }
 }

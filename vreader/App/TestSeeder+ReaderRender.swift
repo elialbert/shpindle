@@ -128,6 +128,9 @@ extension TestSeeder {
                 try await seedRenderHighlights(persistence: persistence, fingerprint: fingerprint)
                 try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
             }
+            if ProcessInfo.processInfo.arguments.contains("--render-teammate-cover") {
+                try await seedRenderCover(persistence: persistence, fingerprint: fingerprint)
+            }
             try await seedRenderPosition(persistence: persistence, fingerprint: fingerprint)
             if ProcessInfo.processInfo.arguments.contains("--tts-test-mode") {
                 // Task 0158: a cover, so read-aloud's now-playing info carries art.
@@ -204,6 +207,23 @@ extension TestSeeder {
                 color: NamedHighlightColor.allCases[index % NamedHighlightColor.allCases.count].rawValue, note: nil, toBookWithKey: fingerprint.canonicalKey
             )
         }
+    }
+
+    /// Task 0164: your own highlight on exactly the first teammate quote, so the
+    /// teammate's highlight is fully covered by yours.
+    private static func seedRenderCover(
+        persistence: PersistenceActor, fingerprint: DocumentFingerprint
+    ) async throws {
+        guard let quote = renderTeammateQuotes.first?.quote else { return }
+        let locator = Locator(
+            bookFingerprint: fingerprint, href: renderHref,
+            progression: nil, totalProgression: nil, cfi: nil, page: nil,
+            charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: quote, textContextBefore: nil, textContextAfter: nil)
+        _ = try await persistence.addHighlight(
+            locator: locator, anchor: nil, selectedText: quote,
+            color: NamedHighlightColor.yellow.rawValue, note: "My note on the shared line",
+            toBookWithKey: fingerprint.canonicalKey)
     }
 
     private static func seedRenderInk(

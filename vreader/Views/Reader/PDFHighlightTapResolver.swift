@@ -44,6 +44,19 @@ enum PDFHighlightTapResolver {
         return nil
     }
 
+    /// Every highlight whose annotation rect on `page` contains `point`
+    /// (task 0164: an overlap popover lists them all). Sorted by id string so
+    /// the result does not depend on dictionary order.
+    static func allHighlightIDs(
+        atPagePoint point: CGPoint,
+        onPage page: PDFPage,
+        annotationMap: [UUID: [PDFAnnotation]]
+    ) -> [UUID] {
+        annotationMap.compactMap { id, annotations -> UUID? in
+            annotations.contains { $0.page === page && $0.bounds.contains(point) } ? id : nil
+        }.sorted { $0.uuidString < $1.uuidString }
+    }
+
     /// Tolerance-aware variant (Bug #287 / GH #1268). A highlight
     /// annotation rect is typically a single text-line height (~17-22pt),
     /// below Apple's 44pt minimum touch target — so the exact
