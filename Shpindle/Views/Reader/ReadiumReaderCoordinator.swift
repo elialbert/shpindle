@@ -128,6 +128,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// False until the first reveal: only the opening page waits for its highlights.
     var hasRevealedPage = false
     var widthObservation: NSKeyValueObservation?
+    /// Task 0173: shows the ink again after a width change (see `+Restore`).
+    var inkRevealTask: Task<Void, Never>?
     var observedWidth: CGFloat = 0
     /// Task 0050: uncovers the page if a restore never ends.
     var revealFallbackTask: Task<Void, Never>?
@@ -317,6 +319,9 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask = nil
         restoreTarget = nil
         widthObservation = nil
+        inkRevealTask?.cancel()
+        inkRevealTask = nil
+        inkLayerMount?.host.view.isHidden = false
         lastDeliveredLocation = nil
         ReaderOpenTrace.end(completed: false)
         layoutPerformance?.finish(completed: false)

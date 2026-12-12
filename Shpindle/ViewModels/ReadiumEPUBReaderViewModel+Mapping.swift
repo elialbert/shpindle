@@ -294,6 +294,22 @@ extension ReadiumEPUBReaderViewModel {
         )
     }
 
+    /// Task 0173: `locator` with the content anchor of the server locator JSON
+    /// `data`, when both name the same chapter. Untrusted: bounded by
+    /// `ContentAnchor` and by the sync locator size limit.
+    nonisolated static func attachingContentAnchor(
+        from data: Data, to locator: ReadiumShared.Locator, readingOrder: [String]
+    ) -> ReadiumShared.Locator {
+        guard data.count <= ShpindexPositionLocator.maxLocatorBytes,
+              let server = try? ReadiumShared.Locator(jsonString: String(decoding: data, as: UTF8.self)),
+              let anchor = ContentAnchor(locator: server),
+              let serverHref = ReadiumDecorationHighlightAdapter.resolveHref(server.href.string, against: readingOrder),
+              let href = ReadiumDecorationHighlightAdapter.resolveHref(locator.href.string, against: readingOrder),
+              serverHref == href
+        else { return locator }
+        return anchor.attached(to: locator)
+    }
+
     /// Decodes the Readium `Locator` back out of a `.readium` envelope. Returns
     /// nil for a non-Readium envelope, a nil/malformed `readiumLocatorJSON`, or
     /// any decode failure — `try?`, never throws (SwiftData-safe posture).

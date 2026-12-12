@@ -433,6 +433,7 @@ extension ReadiumReaderCoordinator {
         // anchor); here only the lines are refitted and the pages remeasured.
         refitLines(delay: 600_000_000, afterPreferences: true)
         measureRenderedPagination(delay: 350_000_000)
+        hideInkUntilRepaginated()
         remeasureLinkRects()
     }
 

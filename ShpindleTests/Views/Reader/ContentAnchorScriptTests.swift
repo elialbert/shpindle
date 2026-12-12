@@ -236,6 +236,20 @@ struct ContentAnchorScriptTests {
         let pulled = try #require(try ReadiumShared.Locator(jsonString: String(decoding: synced, as: UTF8.self)))
         #expect(ContentAnchor(locator: pulled) == anchor)
         #expect(pulled.locations.progression == 0.4)
+
+        // A synced Go jump maps the offer through the legacy locator, which
+        // has no anchor; the offer's JSON brings it back for the same chapter.
+        let spine = ["OEBPS/c1.xhtml", "OEBPS/c2.xhtml"]
+        let legacy = ReadiumShared.Locator(
+            href: try #require(AnyURL(string: "OEBPS/c1.xhtml")), mediaType: .xhtml,
+            locations: .init(progression: 0.4))
+        let jump = ReadiumEPUBReaderViewModel.attachingContentAnchor(from: synced, to: legacy, readingOrder: spine)
+        #expect(ContentAnchor(locator: jump) == anchor)
+        let other = ReadiumShared.Locator(
+            href: try #require(AnyURL(string: "OEBPS/c2.xhtml")), mediaType: .xhtml,
+            locations: .init(progression: 0.4))
+        #expect(ContentAnchor(locator: ReadiumEPUBReaderViewModel.attachingContentAnchor(
+            from: synced, to: other, readingOrder: spine)) == nil)
     }
 }
 

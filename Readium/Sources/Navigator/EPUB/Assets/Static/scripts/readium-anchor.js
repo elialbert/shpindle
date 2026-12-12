@@ -375,14 +375,20 @@
         if (c) handler.postMessage(Object.assign({ reason }, c));
     }
 
+    // Re-places at once, inside the observer callback: a style change's
+    // mutation callback runs before the next layout and paint, a resize
+    // observer's after layout and before paint, so no frame shows the old
+    // column of the new layout. Two frames later (after Readium's own snap,
+    // which runs on an animation frame) it checks again and reports.
     function onRelayout() {
-        if (!sticky || pendingFrame) return;
+        if (!sticky) return;
+        relayouts.count++;
+        place(sticky);
+        if (pendingFrame) return;
         pendingFrame = requestAnimationFrame(() => {
-            // A second frame lets Readium's own snap (same frame) run first.
             pendingFrame = requestAnimationFrame(() => {
                 pendingFrame = 0;
                 if (!sticky) return;
-                relayouts.count++;
                 place(sticky);
                 report("relayout", sticky);
             });

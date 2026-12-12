@@ -7,8 +7,9 @@
 // relayouts (the line fit's inset, late fonts, rotation, a font size change)
 // until the reader moves. An old position without an anchor is placed by its
 // progression, and the text it lands on is held the same way. So the restore
-// here no longer moves the page: it waits for the line fit, asks Readium to put
-// the anchor back once layout settles (the DEBUG invariant checks it), and
+// here no longer searches for the page: it waits for the line fit, applies an
+// old position's progression once more in the fitted layout, asks Readium to
+// put the anchor back once layout settles (the DEBUG invariant checks it), and
 // uncovers. What it replaced: the open probe and its bridge/pull fast paths,
 // the 100 ms re-`go` loop, the width-change and typography restores, and the
 // progression page check (`ReadiumRestoreCheck`).
@@ -82,7 +83,30 @@ extension ReadiumReaderCoordinator {
                 self.refitLines(delay: 600_000_000, afterRotation: true)
                 self.measureRenderedPagination(delay: 350_000_000)
                 self.remeasureLinkRects()
+                self.hideInkUntilRepaginated()
             }
+        }
+    }
+
+    /// After a width or typography change the chapter repaginates (Readium
+    /// may even reload the spread, hidden while it loads): the ink must not be
+    /// drawn over no page, or by the old pagination over the new one. It
+    /// comes back once the pages are measured again and the spread is shown.
+    /// (The rotation and typography covers did this before task 0173.)
+    func hideInkUntilRepaginated() {
+        guard let view = inkLayerMount?.host.view else { return }
+        view.isHidden = true
+        inkRevealTask?.cancel()
+        inkRevealTask = Task { @MainActor [weak self, weak view] in
+            // A newer measurement replaces the one in flight; wait for it.
+            var generation: Int?
+            while let self, generation != self.inkPaginationGeneration, !Task.isCancelled {
+                generation = self.inkPaginationGeneration
+                await self.inkPaginationTask?.value
+            }
+            await self?.waitForSpreadShown()
+            guard !Task.isCancelled else { return }
+            view?.isHidden = false
         }
     }
 
@@ -101,6 +125,13 @@ extension ReadiumReaderCoordinator {
             }
             ReaderOpenTrace.mark("lineFit")
             guard let navigator, !Task.isCancelled else { return }
+            // An old position (no content anchor) is a progression of the
+            // line-fitted layout it was saved in (task 0047): apply it once more
+            // now that the fit is in. Readium then holds the text it lands on.
+            if Self.isProgressionOnly(target, in: navigator) {
+                _ = await navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+                guard !Task.isCancelled else { return }
+            }
             // The fit's inset relays the chapter out: once that settles, the
             // anchor's page is put back and checked (nil for fixed layout).
             let check = await navigator.settledContentAnchor()
@@ -114,6 +145,15 @@ extension ReadiumReaderCoordinator {
             self?.layoutPerformance?.mark("matched")
             self?.endRestore(reached: target)
         }
+    }
+
+    /// A paged, reflowable position Readium can only place by its progression.
+    static func isProgressionOnly(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) -> Bool {
+        navigator.publication.metadata.layout != .fixed && !navigator.presentation.scroll
+            && ContentAnchor(locator: target) == nil && target.text.highlight == nil
+            && target.locations.fragments.isEmpty && target.locations.progression != nil
     }
 
     /// Ends a restore without passing a position on: the reader moved first

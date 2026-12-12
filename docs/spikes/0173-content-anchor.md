@@ -1,7 +1,10 @@
 # 0173 spike: content-anchor positions, app side vs inside Readium
 
 Date: 2026-12-12. Simulator: iPhone 17 Pro, iOS 27.2 (vreader-0173). Readium 3.9.0.
-Status: spike only. Nothing here is wired into the app's reader yet.
+Status: spike record. The full build (task 0173, after Readium was vendored in #182) put the
+in-Readium version into `Readium/` and removed the spike harness, the patch and the spike scripts;
+see `Readium/SHPINDLE.md` ("Shpindle edits") and the 0173 report. The numbers below are the
+spike's, from the bare-navigator harness.
 
 ## Recommendation
 
@@ -229,18 +232,5 @@ bridge, about a dozen tasks, and the open 0127 bug. Owning the navigator removes
 
 ## Reproduce
 
-```sh
-export TEST_UDID=<your sim> DERIVED_DATA=.derived
-# stock Readium
-TEST_RUNNER_SHPINDLE_SPIKE_0173=1 TEST_RUNNER_SHPINDLE_SPIKE_0173_OUT=$PWD/.derived/spike/stock.jsonl \
-  guirun buildq scripts/run-tests.sh --only ShpindleTests/ContentAnchorSpikeTests
-# patched Readium (own derived data), then back
-scripts/spike-0173-readium.sh use
-DERIVED_DATA=.derived/patched TEST_RUNNER_SHPINDLE_SPIKE_0173=1 \
-  TEST_RUNNER_SHPINDLE_SPIKE_0173_OUT=$PWD/.derived/spike/patched.jsonl \
-  guirun buildq scripts/run-tests.sh --only ShpindleTests/ContentAnchorSpikeTests
-scripts/spike-0173-readium.sh restore
-scripts/spike-0173-summary.py .derived/spike/stock.jsonl .derived/spike/patched.jsonl
-```
-
-The raw lines from this run are in `docs/spikes/0173-data/`.
+The spike harness (`ContentAnchorSpikeTests`) and its scripts were removed with the full build.
+They are in git history at commit 06e0f63b. The raw lines from that run are in `docs/spikes/0173-data/`.
