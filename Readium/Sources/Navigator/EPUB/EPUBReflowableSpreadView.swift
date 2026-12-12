@@ -90,6 +90,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return
         }
         let url = viewModel.url(to: spread.first.link)
+        #if DEBUG
+        if OpenBenchmark.webView === webView {
+            OpenBenchmark.documentURL = url.url
+            OpenBenchmark.mark("webLoadCalled", for: webView)
+        }
+        #endif
         webView.load(URLRequest(url: url.url))
     }
 
@@ -162,11 +168,21 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         // (bounded at 1 s), and a locator with a content anchor is placed from
         // the live layout. The spread stays hidden until this returns.
         let location = pendingLocation
+        #if DEBUG
+        OpenBenchmark.mark("layoutWaitStart", for: webView)
+        #endif
         if anchor(for: location.location) == nil {
             await settleLayout()
         }
+        #if DEBUG
+        OpenBenchmark.mark("layoutWaitEnd", for: webView)
+        #endif
         await go(to: location.location, animated: location.animated)
 
+        #if DEBUG
+        OpenBenchmark.mark("scrollWaitStart", for: webView)
+        defer { OpenBenchmark.mark("scrollWaitEnd", for: webView) }
+        #endif
         if !location.location.isStart, anchor(for: location.location) == nil {
             // A progression move: let it apply before the spread is shown, then
             // hold the text it landed on through the next relayouts (a line fit,
