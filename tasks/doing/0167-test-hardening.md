@@ -1,7 +1,7 @@
 ---
 id: 0167
 title: Test hardening: clock-injected debounce tests, known-flaky list, reopen-test record fix
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: 0163
 branch: task/0167-test-hardening
 ---
