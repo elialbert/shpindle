@@ -19,4 +19,10 @@ check "...and stops there" "$(tr '\n' ',' < "$T/calls")" "--plan ReaderRender,"
 stub
 FAIL_PLAN=ReaderIntegration RUN_TESTS="$T/run" "$ROOT/scripts/deploy-gate.sh" >/dev/null 2>&1; rc=$?
 check "ReaderIntegration failure blocks" "$rc" 1
+stub
+for v in " " "" "	 "; do
+  GATE_PLANS="$v" RUN_TESTS="$T/run" "$ROOT/scripts/deploy-gate.sh" >/dev/null 2>&1; rc=$?
+  check "blank GATE_PLANS ('$v') is an error, not a pass" "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" nonzero
+done
+check "...and runs nothing" "$(wc -c < "$T/calls" | tr -d ' ')" 0
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

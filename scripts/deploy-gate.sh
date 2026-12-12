@@ -12,8 +12,14 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="${RUN_TESTS:-$HERE/run-tests.sh}"
-PLANS="${GATE_PLANS:-ReaderRender ReaderIntegration}"
-for plan in $PLANS; do
+PLANS="${GATE_PLANS-ReaderRender ReaderIntegration}"
+# shellcheck disable=SC2086  # word-split on purpose: PLANS is a space-separated list
+set -- $PLANS
+if [ "$#" -eq 0 ]; then
+  echo "[deploy-gate] FAILED: no plans to run (GATE_PLANS is empty); refusing to pass" >&2
+  exit 2
+fi
+for plan in "$@"; do
   echo "[deploy-gate] plan $plan"
   "$RUN" --plan "$plan"
   rc=$?
