@@ -25,12 +25,13 @@ final class SettingsRootTests: XCTestCase {
         // the test checks that the row gives feedback; LogCopyFeedbackTests
         // covers the copied/empty split.
         app.buttons["settingsCopyLogs"].tap()
-        let copied = app.staticTexts["Logs Copied"]
+        let copied = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Logs Copied")).firstMatch
         let empty = app.staticTexts["No log lines yet"]
+        let failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't read logs")).firstMatch
         let deadline = Date().addingTimeInterval(5)
-        while !(copied.exists || empty.exists), Date() < deadline {
+        while !(copied.exists || empty.exists || failed.exists), Date() < deadline {
             _ = copied.waitForExistence(timeout: 0.25)
         }
-        XCTAssertTrue(copied.exists || empty.exists, "Copy Logs gave no feedback")
+        XCTAssertTrue(copied.exists || empty.exists || failed.exists, "Copy Logs gave no feedback")
     }
 }
