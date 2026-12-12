@@ -291,6 +291,11 @@ enum ShpindexPositionRestore {
 
 // MARK: - Persistence seam
 
+/// Most position ops one claim returns; a full claim means more may be pending.
+enum ShpindexPositionClaim {
+    static let maxOps = 500
+}
+
 /// Position sync storage. Separate from `InkPersisting` so ink test doubles need
 /// not implement it; the client reaches it with `store as? any ShpindexPositionPersisting`.
 protocol ShpindexPositionPersisting: Sendable {

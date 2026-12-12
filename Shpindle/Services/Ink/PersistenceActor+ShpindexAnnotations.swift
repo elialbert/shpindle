@@ -16,6 +16,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
 
     private static let fullCreate = "*"
     private static let deleteMarker = "-"
+    /// In `dirtyFields`: the next op for this row is sent with `base_rev` 0 (§9
+    /// `epoch_changed`: the restored server's revisions mean nothing to old edits).
+    /// One-shot: cleared with the dirty fields when the op is built. Never a field name.
+    static let baseRevZeroMarker = "^0"
 
     var annotationSyncLogger: Logger {
         Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
@@ -61,7 +65,8 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 return
             }
             state.pendingDelete = true
-            state.dirtyFields = ""
+            // Keep a pending epoch rebase: the delete must still go with base_rev 0.
+            state.dirtyFields = Self.split(state.dirtyFields).contains(Self.baseRevZeroMarker) ? Self.baseRevZeroMarker : ""
         } catch {
             annotationSyncLogger.error("Annotation delete queue failed: \(String(describing: error), privacy: .public)")
         }
@@ -143,6 +148,23 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         return [] // Unreachable: the last attempt skips unread books instead of asking.
     }
 
+    #if DEBUG
+    /// Runs one claim pass (containers for `containerKeys` count as read) and returns
+    /// how many ops it claimed and how many fetches it took (task 0172).
+    func countedFetchesClaimingAnnotationOps(
+        maxCount: Int, containerKeys: Set<String>
+    ) throws -> (records: Int, fetches: Int) {
+        var fetches = 0
+        let containers = Dictionary(uniqueKeysWithValues: containerKeys.map { ($0, ShpindexEPUBContainerInfo?.none) })
+        let pass = try claimPendingOps(
+            excluding: [], maxCount: maxCount, maxBytes: .max, containers: containers, skipUnread: true,
+            reportFetches: { fetches = $0 }
+        )
+        guard case .claimed(let records) = pass else { return (0, fetches) }
+        return (records.count, fetches)
+    }
+    #endif
+
     private enum ClaimPass {
         case claimed([ShpindexAnnotationPushRecord])
         /// EPUBs whose container must be read before the claim; nothing was saved.
@@ -153,21 +175,36 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
     /// With `skipUnread`, creates on books not in `containers` stay queued.
     private func claimPendingOps(
         excluding: Set<UUID>, maxCount: Int, maxBytes: Int,
-        containers: [String: ShpindexEPUBContainerInfo?], skipUnread: Bool
+        containers: [String: ShpindexEPUBContainerInfo?], skipUnread: Bool,
+        reportFetches: ((Int) -> Void)? = nil
     ) throws -> ClaimPass {
         let context = ModelContext(modelContainer)
         // A pass sent back for container reads is discarded unsaved; it must never
         // autosave its half-built claim (task 0105).
         context.autosaveEnabled = false
+        // Every fetch goes through one lookup, so a pass costs a constant number of
+        // fetches per chunk of states instead of one per row (task 0172).
+        let lookup = ShpindexAnnotationBatchLookup()
+        defer { reportFetches?(lookup.fetches) }
         // Only states with something to push: each of the (up to 8) push rounds of a
         // sync must not re-read every synced state (task 0098).
-        let states = try context.fetch(Self.pendingStatesDescriptor(sorted: true))
-        let books = try context.fetch(FetchDescriptor<ShpindexSyncedBook>()).filter { !$0.purged }
+        let states = try lookup.fetch(Self.pendingStatesDescriptor(sorted: true), in: context)
+        let books = try lookup.fetch(FetchDescriptor<ShpindexSyncedBook>(), in: context).filter { !$0.purged }
         var records: [ShpindexAnnotationPushRecord] = []
         var bytes = 0
         var unread: Set<String> = []
+        var prefetchedUpTo = 0
 
-        for state in states where !excluding.contains(state.annotationId) {
+        for (index, state) in states.enumerated() where !excluding.contains(state.annotationId) {
+            if index >= prefetchedUpTo {
+                // The local rows of the next chunk of states that build a new op, in one go.
+                prefetchedUpTo = min(index + ShpindexAnnotationBatchLookup.chunkSize, states.count)
+                let ids = states[index..<prefetchedUpTo].filter {
+                    !excluding.contains($0.annotationId) && $0.inflightOpId == nil
+                        && !$0.pendingDelete && !$0.serverDeleted && !$0.dirtyFields.isEmpty
+                }.map(\.annotationId)
+                try lookup.loadLocalRows(ids: ids, in: context)
+            }
             guard state.inflightOpId != nil || state.pendingDelete || !state.dirtyFields.isEmpty,
                   let kind = ShpindexAnnotationKind(rawValue: state.kind) else { continue }
             if state.serverDeleted && state.inflightOpId == nil {
@@ -183,7 +220,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                     isDelete: state.inflightFields == Self.deleteMarker, body: body
                 ))
             } else {
-                switch try buildOp(for: state, kind: kind, bookId: bookId, containers: containers, in: context) {
+                switch buildOp(for: state, kind: kind, bookId: bookId, containers: containers, lookup: lookup) {
                 case .op(let built):
                     state.inflightOpId = built.opId
                     state.inflightBody = built.body
@@ -236,12 +273,14 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
 
     private func buildOp(
         for state: ShpindexAnnotationState, kind: ShpindexAnnotationKind, bookId: String,
-        containers: [String: ShpindexEPUBContainerInfo?], in context: ModelContext
-    ) throws -> BuildResult {
+        containers: [String: ShpindexEPUBContainerInfo?], lookup: ShpindexAnnotationBatchLookup
+    ) -> BuildResult {
         let opId = UUID()
+        let dirty = Self.split(state.dirtyFields)
+        let baseRev = dirty.contains(Self.baseRevZeroMarker) ? 0 : state.serverRev
         var op: [String: Any] = [
             "op_id": opId.uuidString.lowercased(), "type": "annotation",
-            "id": state.annotationId.uuidString.lowercased(), "base_rev": state.serverRev,
+            "id": state.annotationId.uuidString.lowercased(), "base_rev": baseRev,
         ]
         if state.pendingDelete {
             op["action"] = "delete"
@@ -249,7 +288,7 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             return .op(BuiltOp(opId: opId, body: body, fields: Self.deleteMarker, isDelete: true))
         }
 
-        guard let local = try localValues(id: state.annotationId, kind: kind, in: context) else {
+        guard let local = localValues(id: state.annotationId, kind: kind, lookup: lookup) else {
             // The local row is gone without a delete (e.g. its book was removed): nothing to send.
             state.dirtyFields = ""
             return .nothing
@@ -264,7 +303,6 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         }
         // A full create, or an edit made while the create was still in flight ("*"),
         // sends every mutable field.
-        let dirty = Self.split(state.dirtyFields)
         let names = create || dirty.contains(Self.fullCreate) ? Set(kind.mutableFields) : dirty
         var fields: [String: Any] = [:]
         for name in names where kind.mutableFields.contains(name) {
@@ -560,6 +598,8 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
 
     /// `epoch_changed`: old op ids are dropped and their changes re-queued with fresh
     /// ids; rows the restored server lost are pushed again as creates (base_rev 0).
+    /// Seen rows with pending edits or deletes are re-queued with base_rev 0 too (§9),
+    /// carrying only the changed fields (task 0172).
     func rebaseAnnotationStatesForEpochChange(seen: Set<UUID>, in context: ModelContext) throws {
         let states = try context.fetch(FetchDescriptor<ShpindexAnnotationState>())
         let lookup = try ShpindexAnnotationBatchLookup(
@@ -575,7 +615,15 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                     state.dirtyFields = Self.join(Self.split(state.dirtyFields).union(Self.split(fields)))
                 }
             }
-            guard !seen.contains(state.annotationId) else { continue }
+            guard !seen.contains(state.annotationId) else {
+                if state.pendingDelete || !state.dirtyFields.isEmpty {
+                    state.dirtyFields = Self.join(Self.split(state.dirtyFields).union([Self.baseRevZeroMarker]))
+                }
+                continue
+            }
+            // `serverBookId` and `serverData` stay: they carry the row's sync provenance
+            // through the rebase (`hasSyncProvenance`), so a tenant change before the
+            // re-create lands still evicts it.
             state.serverRev = 0
             state.serverDeleted = false
             if state.pendingDelete {
@@ -588,14 +636,25 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         }
     }
 
-    /// Tenant change: forget sync state for evicted books and for rows the new tenant
-    /// does not have, so they are never uploaded into the new tenant. Local rows stay.
-    func evictAnnotationStates(bookIds: Set<String>, seen: Set<UUID>, in context: ModelContext) throws {
+    /// Tenant change (§9): forget sync state for evicted books and for rows the new
+    /// tenant does not have, so they are never uploaded into the new tenant, and
+    /// delete the local copies of those rows that were synced (task 0172). Rows this
+    /// device never pushed keep their local copy. Returns true when a local row went.
+    @discardableResult
+    func evictAnnotationStates(bookIds: Set<String>, seen: Set<UUID>, in context: ModelContext) throws -> Bool {
+        var doomed: [ShpindexAnnotationState] = []
         for state in try context.fetch(FetchDescriptor<ShpindexAnnotationState>()) {
             let evictedBook = state.serverBookId.map { bookIds.contains($0) } ?? false
-            let unseenSynced = state.serverRev > 0 && !seen.contains(state.annotationId)
-            if evictedBook || unseenSynced { context.delete(state) }
+            let unseenSynced = Self.hasSyncProvenance(state) && !seen.contains(state.annotationId)
+            if evictedBook || unseenSynced { doomed.append(state) }
         }
+        let synced = doomed.filter(Self.hasSyncProvenance).map(\.annotationId)
+        let lookup = ShpindexAnnotationBatchLookup()
+        try lookup.loadLocalRows(ids: synced, in: context)
+        var changed = false
+        for id in synced { changed = lookup.deleteLocal(id, in: context) || changed }
+        for state in doomed { context.delete(state) }
+        return changed
     }
 
     func deleteAllAnnotationSyncState(in context: ModelContext) throws {
@@ -621,28 +680,11 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
         return try context.fetch(descriptor).first
     }
 
-    private func highlightRow(_ id: UUID, in context: ModelContext) throws -> Highlight? {
-        var descriptor = FetchDescriptor<Highlight>(predicate: #Predicate { $0.highlightId == id })
-        descriptor.fetchLimit = 1
-        return try context.fetch(descriptor).first
-    }
-
-    private func noteRow(_ id: UUID, in context: ModelContext) throws -> AnnotationNote? {
-        var descriptor = FetchDescriptor<AnnotationNote>(predicate: #Predicate { $0.annotationId == id })
-        descriptor.fetchLimit = 1
-        return try context.fetch(descriptor).first
-    }
-
-    private func bookmarkRow(_ id: UUID, in context: ModelContext) throws -> Bookmark? {
-        var descriptor = FetchDescriptor<Bookmark>(predicate: #Predicate { $0.bookmarkId == id })
-        descriptor.fetchLimit = 1
-        return try context.fetch(descriptor).first
-    }
-
-    private func localValues(id: UUID, kind: ShpindexAnnotationKind, in context: ModelContext) throws -> LocalValues? {
+    /// The local row's values, from rows the claim prefetched for its chunk.
+    private func localValues(id: UUID, kind: ShpindexAnnotationKind, lookup: ShpindexAnnotationBatchLookup) -> LocalValues? {
         switch kind {
         case .highlight:
-            guard let row = try highlightRow(id, in: context) else { return nil }
+            guard let row = lookup.highlights[id] else { return nil }
             let quote = ShpindexAnnotationLocator.highlightText(
                 selectedText: row.selectedText, locator: row.locator, anchor: row.anchor
             )
@@ -651,13 +693,13 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 anchor: row.anchor, createdAt: row.createdAt
             )
         case .note:
-            guard let row = try noteRow(id, in: context) else { return nil }
+            guard let row = lookup.notes[id] else { return nil }
             return LocalValues(
                 locator: row.locator, quote: nil, color: nil, note: row.content, title: nil,
                 anchor: nil, createdAt: row.createdAt
             )
         case .bookmark:
-            guard let row = try bookmarkRow(id, in: context) else { return nil }
+            guard let row = lookup.bookmarks[id] else { return nil }
             return LocalValues(
                 locator: row.locator, quote: nil, color: nil, note: nil, title: row.title,
                 anchor: nil, createdAt: row.createdAt
@@ -734,6 +776,15 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             opfDirectory: ShpindexAnnotationLocator.opfDirectory(containerXML: data),
             entries: ShpindexEPUBContainerInfo.bounded(paths)
         )
+    }
+
+    /// The server has had this row (it was pulled, or a push of it was applied), in this
+    /// or an earlier epoch. `serverRev`/`serverDeleted` alone are not enough: an
+    /// `epoch_changed` rebase resets them for rows the restored server lost, but keeps
+    /// `serverBookId` and `serverData`, which only a pull or an applied push set. A
+    /// tenant change must still treat such a row as the old tenant's (task 0172 review).
+    static func hasSyncProvenance(_ state: ShpindexAnnotationState) -> Bool {
+        state.serverRev > 0 || state.serverDeleted || state.serverBookId != nil || state.serverData != nil
     }
 
     /// A delete is queued or in flight: the row must stay deleted locally.
@@ -829,12 +880,26 @@ final class ShpindexAnnotationBatchLookup {
     /// Fetches issued through this lookup, for tests.
     private(set) var fetches = 0
 
+    /// An empty lookup: fetches through it are counted; rows are loaded on demand.
+    init() {}
+
     init(ids: [UUID], in context: ModelContext) throws {
+        try load(ids: ids, states: true, in: context)
+    }
+
+    /// Adds the local highlight, note and bookmark rows for `ids` (sync states are not fetched).
+    func loadLocalRows(ids: [UUID], in context: ModelContext) throws {
+        try load(ids: ids, states: false, in: context)
+    }
+
+    private func load(ids: [UUID], states loadStates: Bool, in context: ModelContext) throws {
         for start in stride(from: 0, to: ids.count, by: Self.chunkSize) {
             let chunk = Array(ids[start..<min(start + Self.chunkSize, ids.count)])
-            for state in try fetch(FetchDescriptor<ShpindexAnnotationState>(
-                predicate: #Predicate { chunk.contains($0.annotationId) }
-            ), in: context) { states[state.annotationId] = state }
+            if loadStates {
+                for state in try fetch(FetchDescriptor<ShpindexAnnotationState>(
+                    predicate: #Predicate { chunk.contains($0.annotationId) }
+                ), in: context) { states[state.annotationId] = state }
+            }
             for row in try fetch(FetchDescriptor<Highlight>(
                 predicate: #Predicate { chunk.contains($0.highlightId) }
             ), in: context) { highlights[row.highlightId] = row }

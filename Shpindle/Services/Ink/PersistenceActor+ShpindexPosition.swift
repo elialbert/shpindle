@@ -93,7 +93,7 @@ extension PersistenceActor: ShpindexPositionPersisting {
                 clientTime: state.pendingClientTime ?? Date()
             ))
             state.pendingSent = true
-            if records.count >= 500 { break }
+            if records.count >= ShpindexPositionClaim.maxOps { break }
         }
         if context.hasChanges { try context.save() }
         return records

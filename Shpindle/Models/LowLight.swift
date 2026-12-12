@@ -52,6 +52,13 @@ enum LowLight {
         return 1 - min(1, max(0, factor))
     }
 
+    /// The black layer's opacity for a surface (PDF page, sheet, library) under the
+    /// rule: the one number `lowLightDimmed(.overlay)` draws. 0 when inactive or at
+    /// full brightness.
+    static func overlayOpacity(isActive: Bool, screenBrightness: Double) -> Double {
+        overlayOpacity(factor: factor(isActive: isActive, screenBrightness: screenBrightness))
+    }
+
     /// The channel to draw under a `factor` dimmer so it shows as `channel`
     /// (e.g. a text sample inside a dimmed sheet). Clamped to 0...255.
     static func compensated(channel: Int, factor: Double) -> Int {
