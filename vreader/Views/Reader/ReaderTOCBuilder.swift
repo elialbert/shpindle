@@ -13,7 +13,7 @@ import os
 enum ReaderTOCFactory {
 
     private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "vreader",
+        subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "TOC"
     )
 

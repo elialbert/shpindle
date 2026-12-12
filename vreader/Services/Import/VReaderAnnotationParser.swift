@@ -26,7 +26,7 @@ enum VReaderAnnotationParser {
         } catch {
             throw AnnotationImportError.invalidJSON(
                 error is DecodingError
-                    ? "Invalid VReader JSON format: \(error.localizedDescription)"
+                    ? "Invalid Shpindle JSON format: \(error.localizedDescription)"
                     : String(describing: error)
             )
         }

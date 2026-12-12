@@ -17,7 +17,7 @@ struct LogCopyFeedbackTests {
 
     @Test func headerOnlyLog_countsAsEmpty() {
         var written: [String] = []
-        let result = LogCopyFeedback.copy("vreader diagnostics — 0 entries", hasLines: false) {
+        let result = LogCopyFeedback.copy("Shpindle diagnostics — 0 entries", hasLines: false) {
             written.append($0)
         }
         #expect(result == .empty)

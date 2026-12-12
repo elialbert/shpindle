@@ -19,7 +19,7 @@ import os
 struct EPUBTextExtractor: SearchTextExtractor {
 
     private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "vreader",
+        subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "EPUBTextExtractor"
     )
 

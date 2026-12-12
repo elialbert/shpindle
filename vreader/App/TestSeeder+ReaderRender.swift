@@ -171,7 +171,7 @@ extension TestSeeder {
             _ = try await persistence.insertBook(BookRecord(
                 fingerprintKey: key,
                 title: book.title,
-                author: "VReader Tests",
+                author: "Shpindle Tests",
                 coverImagePath: nil,
                 fingerprint: fingerprint,
                 provenance: ImportProvenance(

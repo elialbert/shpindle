@@ -21,7 +21,7 @@ final class SearchIndexCore: @unchecked Sendable {
     private let lock = OSAllocatedUnfairLock()
 
     private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "vreader",
+        subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "SearchIndexCore"
     )
 

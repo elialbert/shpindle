@@ -19,7 +19,7 @@ extension TestSeeder {
             }
             try FileManager.default.copyItem(at: source, to: destination)
             _ = try await persistence.insertBook(BookRecord(
-                fingerprintKey: key, title: "Large Performance Fixture", author: "VReader Tests",
+                fingerprintKey: key, title: "Large Performance Fixture", author: "Shpindle Tests",
                 coverImagePath: nil, fingerprint: fingerprint,
                 provenance: ImportProvenance(source: .localCopy, importedAt: Date(), originalURLBookmarkData: nil),
                 addedAt: Date()
@@ -61,7 +61,7 @@ extension TestSeeder {
                 at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: destination, options: .atomic)
             _ = try await persistence.insertBook(BookRecord(
-                fingerprintKey: key, title: "Performance PDF Fixture", author: "VReader Tests",
+                fingerprintKey: key, title: "Performance PDF Fixture", author: "Shpindle Tests",
                 coverImagePath: nil, fingerprint: fingerprint,
                 provenance: ImportProvenance(source: .localCopy, importedAt: Date(), originalURLBookmarkData: nil),
                 addedAt: Date()

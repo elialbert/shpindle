@@ -16,7 +16,7 @@ final class ReaderSearchCoordinator {
     // can write log lines without crossing the MainActor boundary. `Logger`
     // is Sendable.
     nonisolated private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "vreader",
+        subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "Search"
     )
 

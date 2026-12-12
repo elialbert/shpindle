@@ -190,6 +190,11 @@ struct AnnotationImporterTests {
             Issue.record("Expected error to be thrown")
         } catch {
             #expect(error is AnnotationImportError)
+            if case .invalidJSON(let message)? = error as? AnnotationImportError {
+                #expect(message.hasPrefix("Invalid Shpindle JSON format"))
+            } else {
+                Issue.record("Expected invalidJSON, got \(error)")
+            }
         }
     }
 

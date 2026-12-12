@@ -101,7 +101,7 @@ enum TestSeeder {
         let record = BookRecord(
             fingerprintKey: fingerprint.canonicalKey,
             title: fixture.title,
-            author: "VReader Tests",
+            author: "Shpindle Tests",
             coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: provenance,
@@ -180,7 +180,7 @@ enum TestSeeder {
         let record = BookRecord(
             fingerprintKey: fingerprint.canonicalKey,
             title: "Multi-Chapter EPUB Fixture",
-            author: "VReader Tests",
+            author: "Shpindle Tests",
             coverImagePath: nil,
             fingerprint: fingerprint,
             provenance: provenance,

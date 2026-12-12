@@ -87,5 +87,6 @@ struct DiagnosticsLogStoreTests {
         await store.load()
         let text = store.exportText()
         #expect(text.contains("0 entries"))
+        #expect(text.hasPrefix("Shpindle diagnostics — "))
     }
 }

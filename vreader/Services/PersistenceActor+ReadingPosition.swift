@@ -111,7 +111,7 @@ extension PersistenceActor: ReadingPositionPersisting {
         guard vreaderLocator.fingerprintKey == bookFingerprintKey,
               legacyLocator.bookFingerprint.canonicalKey == bookFingerprintKey else {
             throw PersistenceError.recordNotFound(
-                "VReaderLocator/legacy fingerprint does not match book key"
+                "Locator envelope/legacy fingerprint does not match book key"
             )
         }
         // #109 WI-2 / #356: repair a non-finite (invalid) legacy locator so the

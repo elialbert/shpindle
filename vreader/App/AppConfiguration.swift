@@ -47,7 +47,7 @@ struct AppConfiguration: Sendable {
 
     /// Creates a configuration by reading the environment from Bundle.main.
     init() {
-        let bundleValue = Bundle.main.infoDictionary?["VReaderEnvironment"] as? String
+        let bundleValue = Bundle.main.infoDictionary?["ShpindleEnvironment"] as? String
         self.init(bundleEnvironmentValue: bundleValue)
     }
 
@@ -64,7 +64,7 @@ struct AppConfiguration: Sendable {
               let resolved = AppEnvironment(rawValue: value) else {
             if let raw = bundleEnvironmentValue, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 // Log instead of crashing — test runners may inject unexpected values.
-                AppLogger.general.warning("Unrecognized VReaderEnvironment value: \"\(raw)\". Defaulting to prod.")
+                AppLogger.general.warning("Unrecognized ShpindleEnvironment value: \"\(raw)\". Defaulting to prod.")
             }
             self.environment = .prod
             return

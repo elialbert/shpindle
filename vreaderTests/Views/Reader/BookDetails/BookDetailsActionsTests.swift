@@ -81,7 +81,7 @@ struct BookDetailsActionsTests {
         #expect(sheet.actionRows.first { $0.kind == .share }?.label == "Share book\u{2026}")
         let export = sheet.actionRows.first { $0.kind == .exportAnnotations }
         #expect(export?.label == "Export annotations\u{2026}")
-        #expect(export?.sublabel == "Markdown \u{00b7} JSON \u{00b7} VReader JSON")
+        #expect(export?.sublabel == "Markdown \u{00b7} JSON \u{00b7} Shpindle JSON")
     }
 
     // MARK: - Fingerprint copy

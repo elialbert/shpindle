@@ -90,7 +90,7 @@ struct BookDetailsSheet: View {
         rows.append(.init(
             kind: .exportAnnotations, systemImage: "arrow.down.doc",
             label: "Export annotations\u{2026}",
-            sublabel: "Markdown \u{00b7} JSON \u{00b7} VReader JSON"))
+            sublabel: "Markdown \u{00b7} JSON \u{00b7} Shpindle JSON"))
         return rows
     }
 

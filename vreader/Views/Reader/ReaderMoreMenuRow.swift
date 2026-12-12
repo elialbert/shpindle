@@ -144,7 +144,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .shareBook:
             return nil
         case .exportAnnotations:
-            return "Markdown \u{00b7} JSON \u{00b7} VReader JSON"
+            return "Markdown \u{00b7} JSON \u{00b7} Shpindle JSON"
         }
     }
 

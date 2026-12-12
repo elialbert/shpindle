@@ -34,7 +34,7 @@ final class DiagnosticsLogStore {
     /// Formats the captured entries and redacts every message.
     func exportText() -> String {
         let rows = entries
-        var lines = ["vreader diagnostics — \(rows.count) entr\(rows.count == 1 ? "y" : "ies") (\(Self.captureScopeLabel))"]
+        var lines = ["Shpindle diagnostics — \(rows.count) entr\(rows.count == 1 ? "y" : "ies") (\(Self.captureScopeLabel))"]
         let fmt = ISO8601DateFormatter()
         for e in rows {
             let cat = e.category.isEmpty ? "" : " (\(e.category))"
