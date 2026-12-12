@@ -20,8 +20,10 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
   plans and `--only` runs stay serial. PARALLEL=0|1 overrides.
 - Fix rounds: `--only` the classes near the fix, then `--plan Fast`.
 - Swift Testing runs one test at a time inside its runner (plan env
-  SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1): many tests time debounces
-  on the main actor. XCTest classes are what spread over clones, so keep each
+  SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1): some tests still time
+  work on the main actor against the wall clock (0167 converted the debounce
+  ones to `ManualSleeper`; dropping the env still flaked, see Known flaky
+  tests). New debounces take a `DebounceSleep`; tests fire them, never sleep. XCTest classes are what spread over clones, so keep each
   slow XCTest class under about a minute (split it if it grows).
 - Don't observe notifications that can be posted off main (UserDefaults,
   PersistenceActor saves) with `addObserver(..., queue: .main)`: the poster
@@ -47,6 +49,13 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   failed once, passed on rerun. Last seen: 0158 review round 2 (2026-12).
 - `Task0010ReadiumSelectionMenuTests.test_highlightColorTap_persistsHighlight_acrossReopen`:
   fails only in the parallel Verification plan. Last seen: 0163 (2026-12).
+
+- Seen with the width env removed (0167, so they depend on it):
+  `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
+  `tapDownloadsVerifiesImportsLinksAndOpens`,
+  `tapOnABookThatLooksReadableMidDownloadWaitsInsteadOfOpening`) and
+  `XCUITestMockSpeechSynthesizerTests.speakCompletesWithDidFinish` (wall-clock mock).
+  Last seen: 2026-12-12.
 
 ## Before any phone deploy (required while `ci` is off)
 - Run scripts/run-tests.sh --plan ReaderRender; it must pass. It checks what the
