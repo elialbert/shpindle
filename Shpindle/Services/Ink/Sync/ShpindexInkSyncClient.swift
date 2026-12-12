@@ -405,7 +405,10 @@ actor ShpindexInkSyncClient {
 
         while rounds < Self.maxPositionPushRounds {
             rounds += 1
-            let records = try await positions.claimPositionOpsForPush().filter { !deferred.contains($0.opId) }
+            let claimed = try await positions.claimPositionOpsForPush()
+            // A full claim may leave ops behind it: the pass goes on to them (task 0172).
+            let claimWasFull = claimed.count >= ShpindexPositionClaim.maxOps
+            let records = claimed.filter { !deferred.contains($0.opId) }
             let byOpId = Dictionary(
                 records.map { ($0.opId.uuidString.lowercased(), $0) }, uniquingKeysWith: { first, _ in first }
             )
@@ -414,8 +417,11 @@ actor ShpindexInkSyncClient {
                 logger.error("Position push: \(records.count - allOps.count, privacy: .public) ops could not be encoded")
             }
             guard !allOps.isEmpty else {
-                if rounds == 1 { logger.notice("Position push: skipped, nothing pending") }
-                return summary
+                if rounds == 1 {
+                    logger.notice("Position push: skipped, nothing pending")
+                    return summary
+                }
+                break   // everything left was sent this pass: log the summary below
             }
             let state = try await store.fetchInkSyncState()
             // Task 0145: bound the request body (4 MiB default).
@@ -499,7 +505,8 @@ actor ShpindexInkSyncClient {
             for op in ops {
                 if let record = byOpId[op.opId], !finished.contains(record.opId) { deferred.insert(record.opId) }
             }
-            if ops.count == allOps.count - batch.oversized.count { break }  // nothing cut by the cap
+            // Nothing cut by the cap and nothing left behind the claim: done.
+            if ops.count == allOps.count - batch.oversized.count && !claimWasFull { break }
         }
         logger.notice(
             "Position push: sent \(summary.sent, privacy: .public), applied \(summary.applied, privacy: .public), conflict \(summary.conflict, privacy: .public), gone \(summary.gone, privacy: .public), rejected \(summary.rejected, privacy: .public), retry \(summary.retry, privacy: .public)"
