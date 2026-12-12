@@ -338,6 +338,7 @@ extension ReaderContainerView {
                 bookFingerprintKey: book.fingerprintKey,
                 modelContainer: modelContext.container,
                 tocEntries: tocEntries,
+                spineHrefs: tocSpineHrefs,
                 theme: settingsStore.theme,
                 initialFilter: initialFilter,
                 onNavigate: { locator in
