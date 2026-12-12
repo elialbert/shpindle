@@ -202,6 +202,24 @@ struct EPUBLowLightInjectorTests {
         }
     }
 
+    /// The SVG filter region must not clip: a zero-height line and thick strokes survive.
+    @Test func svgShapeFilterKeepsLinesAndThickStrokes() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page("""
+            <svg width="200" height="100" style="position:absolute;left:0;top:0">
+            <line x1="10" y1="20" x2="150" y2="20" stroke="rgb(80,80,80)" stroke-width="6"/>
+            <rect x="30" y="50" width="40" height="30" fill="none" stroke="rgb(80,80,80)" stroke-width="20"/>
+            <text x="120" y="90">Hi</text></svg>
+            """), into: webView)
+        try await settle(webView)
+        let (lr, _, _) = try await pixel(webView, x: 80, y: 20)
+        #expect(abs(lr - 36) <= 2, "line = \(lr)")
+        // Left edge of the thick stroke lies 10 outside the rect's own box.
+        let (sr, _, _) = try await pixel(webView, x: 24, y: 65)
+        #expect(abs(sr - 36) <= 2, "stroke = \(sr)")
+    }
+
     /// A background image dims, its text keeps the full body-text level.
     @Test func foreignObjectBackgroundDimsWithoutDimmingItsText() async throws {
         let style = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 1)

@@ -131,6 +131,8 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(!h){h=d.createElementNS(N,'svg');h.id='\(dimHostID)';h.setAttribute('width','0');h.setAttribute('height','0');\
         h.setAttribute('aria-hidden','true');h.style.cssText='position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';\
         var fl=d.createElementNS(N,'filter');fl.id='\(dimFilterID)';fl.setAttribute('color-interpolation-filters','sRGB');\
+        fl.setAttribute('filterUnits','userSpaceOnUse');fl.setAttribute('x','-4000');fl.setAttribute('y','-4000');\
+        fl.setAttribute('width','8000');fl.setAttribute('height','8000');\
         var ct=d.createElementNS(N,'feComponentTransfer');\
         ['feFuncR','feFuncG','feFuncB'].forEach(function(n){var fn=d.createElementNS(N,n);fn.setAttribute('type','linear');ct.appendChild(fn);});\
         fl.appendChild(ct);h.appendChild(fl);d.body.appendChild(h);}\
