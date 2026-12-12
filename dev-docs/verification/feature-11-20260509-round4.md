@@ -36,7 +36,7 @@ Status moves DONE → **VERIFIED**.
 | Bridge readiness (CSS Highlight API supported, JS hooks defined) | Round-2 cross-ref (`feature-11-20260506b.md`) | PASS |
 | Gesture-driven creation: long-press → menu → tap "Highlight" | Round-3 cross-ref (`feature-11-20260509.md`) | PASS |
 | Data persistence on gesture path | Round-3 cross-ref | PASS |
-| **Visual render: yellow background paints on selected range in EPUB page** | This round: long-press on word "testing" in mini-epub3 paragraph 1 → custom VReader menu → tap Highlight → **yellow background visibly painted** | **PASS (post bug #159 fix)** |
+| **Visual render: yellow background paints on selected range in EPUB page** | This round: long-press on word "testing" in mini-epub3 paragraph 1 → custom Shpindle menu → tap Highlight → **yellow background visibly painted** | **PASS (post bug #159 fix)** |
 | **Highlight survives book close + reopen** | This round: tap back arrow → Library → tap mini-epub3 → reader reopens at Chapter 1 → "testing" still rendered with yellow background; live probe confirms `cssHighlightCount: 1, styleEls: 1` post-reopen; Highlights tab shows row "🟡 testing" | **PASS** |
 
 ## Commands run
@@ -45,19 +45,19 @@ Status moves DONE → **VERIFIED**.
 SIM=61149F0E-DC18-4BE2-BB37-52659F1F4F62
 # v3.14.118 (commit 6fc1cec) installed from previous bug-159 close-gate iteration.
 
-xcrun simctl terminate $SIM com.vreader.app
-xcrun simctl openurl $SIM "vreader-debug://reset"
+xcrun simctl terminate $SIM com.elialbert.shpindle
+xcrun simctl openurl $SIM "shpindle-debug://reset"
 sleep 2
-xcrun simctl openurl $SIM "vreader-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl $SIM "shpindle-debug://seed?fixture=mini-epub3"
 sleep 2
-xcrun simctl launch $SIM com.vreader.app
+xcrun simctl launch $SIM com.elialbert.shpindle
 
 # UI driving via computer-use:
 # 1. Tap mini-epub3 card → reader opens in Native EPUB mode at Chapter 1.
 # 2. Double-click on text area to scroll up so paragraph 1 is visible.
 # 3. Long-press on word "testing" in paragraph 1 (gesture: mouse_move(310,230)
 #    + left_mouse_down + wait 1.2s + left_mouse_up).
-# 4. iOS context menu appears with custom VReader actions:
+# 4. iOS context menu appears with custom Shpindle actions:
 #    Highlight | Add Note | Copy. Tap Highlight.
 # 5. Selection animation dismisses. Word "testing" now has VISIBLE
 #    yellow background (rgba(255, 235, 59, 0.5)).
@@ -70,9 +70,9 @@ xcrun simctl launch $SIM com.vreader.app
 #    Tap Highlights tab → row "🟡 testing" visible.
 
 # Live state probe via DebugBridge eval (bug #126's eval surface):
-JS='JSON.stringify({cssHighlightCount: CSS.highlights ? CSS.highlights.size : -1, styleEls: document.querySelectorAll("style[id^=vreader-hl-style-]").length})'
+JS='JSON.stringify({cssHighlightCount: CSS.highlights ? CSS.highlights.size : -1, styleEls: document.querySelectorAll("style[id^=shpindle-hl-style-]").length})'
 B64=$(printf '%s' "$JS" | base64 | tr -d '\n')
-xcrun simctl openurl $SIM "vreader-debug://eval?bridge=epub&js=$B64"
+xcrun simctl openurl $SIM "shpindle-debug://eval?bridge=epub&js=$B64"
 # Result: cssHighlightCount: 1, styleEls: 1 — restore path correctly
 # re-injected the dynamic <style> element AND re-registered the
 # highlight in CSS.highlights on chapter reload.
@@ -134,7 +134,7 @@ this round's visual paint + persistence slice, feature #11 has full
 end-to-end coverage:
 
 1. Data layer: SwiftData persistence + count exposure across reload.
-2. Bridge readiness: CSS Highlight API supported, `__vreader_createHighlight`
+2. Bridge readiness: CSS Highlight API supported, `__shpindle_createHighlight`
    defined, programmatic round-trip works.
 3. Gesture path: long-press → custom menu → tap Highlight → data persists.
 4. Visual render: yellow background paints on selected range.

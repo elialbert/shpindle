@@ -32,7 +32,7 @@ end-to-end.
 | 3 | AnnotationAnchor round-trips (EPUB / PDF / TXT) + SHA stability | 1 | Slice tests pin behavior | pass |
 | 4 | PDFAnnotationBridge highlight + restore | 1 | Slice tests | pass |
 | 5 | AnnotationExporter (JSON + Markdown) | 1 | Slice tests | pass |
-| 6 | VReaderAnnotationParser + AnnotationImporter end-to-end | 1 | Slice tests | pass |
+| 6 | ShpindleAnnotationParser + AnnotationImporter end-to-end | 1 | Slice tests | pass |
 | 7 | Bug #44 entry-menu lock (Add Note action wired into the custom UIMenu) | 1, 2 | Confirmed via feature #3 cross-ref + this round's gesture replay | pass |
 | 8 | Long-press → `Add Note` → modal → empty-input gating → Save → modal dismiss → persisted note row in Notes tab (full save round-trip) | 2 (partial), 3 (pass at data layer), 4 (**REGRESSED to fail**), **5 (pass)** | Long-press `Lucca` (Ch1 line 1) → custom menu → `Add Note` → modal opens with `"Lucca"` attribution + empty SecureField + greyed Save → clipboard fast-path paste "Italian port city — Feature #4 round-5 verify against v3.21.55 (bug #188 fix on main)" → Save flips enabled → tap Save → modal dismisses → annotations panel → Notes tab shows row with `Lucca` chip + body + `May 14, 2026 at 21:51` timestamp. SQLite confirms BOTH records: `ZANNOTATIONNOTE` 1 row, `ZHIGHLIGHT` 1 row (selectedText=`Lucca`, color=`yellow`, note matches). `DebugBridge` snapshot `highlightCount: 1`. | **pass** |
 | 8c | Visual yellow background on annotated text in chapter mode | 3, 4 (fail — bug #160 then bug #188), **5 (pass)** | After Save modal dismisses + selection handles dismissed (single tap to hide chrome), `"Lucca"` shows clear `UIColor.systemYellow.withAlphaComponent(0.4)` background in the rendered chapter-mode UITextView. Artifact: `feature-4-r5-clean-yellow-on-lucca-20260514.png`. The bug #181 fix's `coordinator.create(... note: trimmed)` call is now reached on every Save (was no-op at v3.21.53 due to bug #188 dismiss race); the chapter-mode rendering path (bug #160 fix from feature #48 WI-3) paints the yellow successfully. | **pass** |
@@ -50,16 +50,16 @@ grep -E "MARKETING_VERSION|CURRENT_PROJECT_VERSION" project.yml
 
 # 2. Rebuild + install fresh from main
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
-    -project vreader.xcodeproj -scheme vreader \
+    -project Shpindle.xcodeproj -scheme Shpindle \
     -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
-xcrun simctl terminate booted com.vreader.app
-xcrun simctl install booted /Users/ll/Library/Developer/Xcode/DerivedData/vreader-hdhlhcqmxppsadhececcxeadpkvz/Build/Products/Debug-iphonesimulator/vreader.app
-xcrun simctl launch booted com.vreader.app
+xcrun simctl terminate booted com.elialbert.shpindle
+xcrun simctl install booted /Users/ll/Library/Developer/Xcode/DerivedData/shpindle-hdhlhcqmxppsadhececcxeadpkvz/Build/Products/Debug-iphonesimulator/Shpindle.app
+xcrun simctl launch booted com.elialbert.shpindle
 
 # 3. Reset + seed + open via DebugBridge
-xcrun simctl openurl booted "vreader-debug://reset"
-xcrun simctl openurl booted "vreader-debug://seed?fixture=war-and-peace"
-xcrun simctl openurl booted "vreader-debug://open?bookId=txt:bd8285a80f01df96dedd20a02178043afb85c0b499127e300baf57b7f1ed7508:1705"
+xcrun simctl openurl booted "shpindle-debug://reset"
+xcrun simctl openurl booted "shpindle-debug://seed?fixture=war-and-peace"
+xcrun simctl openurl booted "shpindle-debug://open?bookId=txt:bd8285a80f01df96dedd20a02178043afb85c0b499127e300baf57b7f1ed7508:1705"
 
 # 4. Drive Add Note flow with computer-use
 #    - tap Next to reach Chapter 1 prose (page 2/4)
@@ -69,7 +69,7 @@ xcrun simctl openurl booted "vreader-debug://open?bookId=txt:bd8285a80f01df96ded
 #    - tap Save (enabled)
 
 # 5. Verify persistence
-xcrun simctl openurl booted "vreader-debug://snapshot?dest=f4r5-postsave.json"
+xcrun simctl openurl booted "shpindle-debug://snapshot?dest=f4r5-postsave.json"
 # → {"highlightCount": 1, "lastError": null, ...}
 
 sqlite3 "$DATA/Library/Application Support/default.store" \

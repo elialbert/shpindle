@@ -3,7 +3,7 @@
 Per `.claude/rules/10-tdd.md`, tests must be RED-proof: they must
 demonstrably FAIL on the pre-fix commit (or in the absence of the
 production behavior they assert). For the verification UITest harness
-under `vreaderUITests/Verification/`, RED-proofing is done by either:
+under `ShpindleUITests/Verification/`, RED-proofing is done by either:
 
 1. **Author-time validation**: temporarily comment out / break the
    production AID or wiring, observe the test fail, then restore.

@@ -1,6 +1,6 @@
 # Feature #94 — Filterable TOC (Contents-tab filter field)
 
-**GH:** #1529 · **Design:** `dev-docs/designs/vreader-fidelity-v1/project/design-notes/toc-filter-94.md` + `toc-filter-artboards.jsx` (landed via #1517).
+**GH:** #1529 · **Design:** `dev-docs/designs/shpindle-fidelity-v1/project/design-notes/toc-filter-94.md` + `toc-filter-artboards.jsx` (landed via #1517).
 **Status:** Gate 1 (plan) — 2026-06-05.
 
 ## Problem
@@ -9,16 +9,16 @@ Long-TOC books (multi-hundred-chapter CJK novels especially) are unnavigable in 
 
 ## Surface area (file-by-file)
 
-### NEW `vreader/Views/Reader/Annotations/TOCTitleFilter.swift` (pure logic — the testable core)
+### NEW `Shpindle/Views/Reader/Annotations/TOCTitleFilter.swift` (pure logic — the testable core)
 A stateless namespace, pure + `Sendable`:
 - `static func matchRanges(in title: String, query: String) -> [Range<String.Index>]` — ALL non-overlapping occurrences of `query` in `title`, **case-insensitive + diacritic-insensitive**, via Foundation `title.range(of:options:[.caseInsensitive, .diacriticInsensitive], range:)` iterated to exhaustion. Returns ranges in the ORIGINAL `title` (so the highlight maps correctly — see Rejected alternatives). Empty/whitespace query → `[]`.
 - `static func matches(_ title: String, query: String) -> Bool` — `!matchRanges(in:query:).isEmpty` for a non-empty trimmed query, else `true` (empty query matches all).
 - **`static func filtered(_ entries: [TOCEntry], query: String) -> [(index: Int, entry: TOCEntry)]`** — enumerates FIRST, then filters, so each surviving row carries its ORIGINAL list index: `Array(entries.enumerated()).filter { matches($0.element.title, query:) }.map { (index: $0.offset, entry: $0.element) }`. Empty query → all entries with their identity indices. **(Gate-2 H1 fix — the row's chapter ordinal `index+1` and `isCurrent` (`originalIndex == activeEntryIndex`) MUST use the original index, never the filtered position, or filtered rows renumber + the current-row marker lands on the wrong row.)**
 
-### NEW `vreader/Views/Reader/Annotations/TOCFilterField.swift` (the field + count, designed surface)
+### NEW `Shpindle/Views/Reader/Annotations/TOCFilterField.swift` (the field + count, designed surface)
 - `struct TOCFilterField: View` — a pinned search field (magnifier glyph + `TextField` + clear button) styled per the artboard, themed via `ReaderThemeV2`. Binds `@Binding var query: String`. Below/in it: the live count label — `"N of M chapters"` (filtering) or `"No matches"` (no result) or hidden (empty query). Accessibility id `tocFilterField` / `tocFilterCount`.
 
-### MODIFY `vreader/Views/Reader/Annotations/TOCSheet.swift`
+### MODIFY `Shpindle/Views/Reader/Annotations/TOCSheet.swift`
 - Add `@State var filterQuery = ""` — **`internal`, NOT `private`** (Gate-2 r2 Medium): the existing extension-read `@State` (`selectedTab` / `bookmarkVM` at `:51-63`) is non-private exactly so `TOCSheet+Support.swift` can reach it; a `TOCSheet+Filter.swift` extension cannot read a `private` stored property.
 - **Pinned field (Gate-2 H2 fix — corrected r2)**: the REAL scroll container is the SINGLE outer `ScrollView` at `TOCSheet.swift:100-105` that wraps BOTH tabs (`switch selectedTab { contents / bookmarks }`); `tocEntryList`'s `ScrollViewReader` does NOT scroll by itself — it relies on that outer scroll. So the field cannot just go above `tocEntryList` inside the outer scroll. **Split the outer scroll by tab**: remove the shared `ScrollView` (`:100-105`); the body `VStack` holds `segmentedControl` then the per-tab content directly:
   - `.contents` → `VStack(spacing: 0) { TOCFilterField(query: $filterQuery, ...); contentsScrollList }` where `contentsScrollList = ScrollViewReader { proxy in ScrollView { LazyVStack { rows } } }` (the field is pinned OUTSIDE this inner `ScrollView`; the list scrolls within it; the `ScrollViewReader` proxy now drives the inner `ScrollView` for the auto-scroll-to-current `.task`). The no-TOC / pre-load branches keep their current non-scrolling form.
@@ -29,7 +29,7 @@ A stateless namespace, pure + `Sendable`:
 - Keep the Contents/Bookmarks toggle + the bookmark count badge.
 - **File-size (Gate-2)**: TOCSheet is 313 lines — extract the filter wiring (the `visible` computation + the no-match branch + the `TOCFilterField` placement helper) into a new `TOCSheet+Filter.swift` extension to stay under ~300.
 
-### MODIFY `vreader/Views/Reader/Annotations/TOCSheetRows.swift` (or wherever `TOCContentsRow` lives)
+### MODIFY `Shpindle/Views/Reader/Annotations/TOCSheetRows.swift` (or wherever `TOCContentsRow` lives)
 - `TOCContentsRow` renders the title as an `AttributedString` with the matched runs styled: **15% accent tint background + 40%-opacity accent underline** (the in-text-highlight vocabulary, scaled to inline type), applied to EVERY matched range. The current-chapter row keeps its accent ink + bold; the match tint composes on top. Pass the `matchRanges` (or the query) into the row so it can build the attributed title. Empty query → plain title (no attributed overhead).
 
 ### Files OUT of scope
@@ -52,7 +52,7 @@ Single WI (Small feature, 1 PR):
 
 ## Test catalogue
 
-- **NEW `vreaderTests/Views/Reader/Annotations/TOCTitleFilterTests.swift`** (Swift Testing, pure):
+- **NEW `ShpindleTests/Views/Reader/Annotations/TOCTitleFilterTests.swift`** (Swift Testing, pure):
   - `matches`: empty query → all; case-insensitive ("DARCY" matches "Mr. Darcy"); diacritic-insensitive ("cafe" matches "Café"); CJK single-char ("剑" matches "天劍" only if it contains 剑 — use a real CJK fixture); no-match.
   - `matchRanges`: single occurrence; MULTIPLE occurrences ("the" in "The other theory" → all 2+, non-overlapping); CJK occurrence; empty/whitespace query → []; query longer than title → [].
   - `filtered`: narrows a list; preserves order; empty query → identity; no-match → [].

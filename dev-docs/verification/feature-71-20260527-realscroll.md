@@ -35,7 +35,7 @@ decision — see "Remaining" below.
 
 | # | Criterion | Observed | Pass |
 |---|---|---|---|
-| 1 | A real touch drag scrolls the continuous `#vreader-scroll-root` WebView | swipe-up drags moved `scrollTop` 0 → 393 → 2946 → … → 29057 (programmatic `scroll`-wheel did NOT; `left_click_drag` swipe does) | ✅ |
+| 1 | A real touch drag scrolls the continuous `#shpindle-scroll-root` WebView | swipe-up drags moved `scrollTop` 0 → 393 → 2946 → … → 29057 (programmatic `scroll`-wheel did NOT; `left_click_drag` swipe does) | ✅ |
 | 2 | Chapters flow continuously in ONE scroll document (no chapter-stop / reload flash) | scrolled ALPHA → BRAVO → CHARLIE → DELTA seamlessly; chapter indicator advanced "Chapter 1 of 4" → "2 of 4" → … → "4 of 4"; `sectionsInDOM` stitched (e.g. `[0,1]`, `[0,1,2]`) in a single document | ✅ |
 | 3 | rAF `requestAnimationFrame` actually runs (was the blocker on virtual display) | self-loop rAF probe ticked 175× in ~1.5 s; `document.visibilityState === "visible"`, `document.hidden === false` | ✅ |
 | 4 | The scroll observer `report()` fires on a real scroll event and posts the boundary signal | hooked `continuousScrollHandler.postMessage`: a real scroll near the bottom recorded `{visibleSpineIndex:1, intraFraction:0.899, nearTopBoundary:false, nearBottomBoundary:true}` | ✅ |
@@ -58,15 +58,15 @@ UDID=61149F0E-DC18-4BE2-BB37-52659F1F4F62
 #   recorded {visibleSpineIndex:1, intraFraction:0.899, nearBottomBoundary:true}
 
 # clean live-path test (pristine re-open, no hook, no navigate spam):
-#   vreader-debug://navigate?spine=2&fraction=0.6   → scrollTop 25977, roomBelow 3080, window [0,1,2]
+#   shpindle-debug://navigate?spine=2&fraction=0.6   → scrollTop 25977, roomBelow 3080, window [0,1,2]
 #   ~9 × computer-use left_click_drag [210,560]→[210,220]  (real swipe-up)
 #   → {"scrollTop":29057,"sectionsInDOM":[1,2,3],"visibleSection":3}   (DELTA materialized, spine 0 evicted)
 
 # window-state eval probe (per step):
-#   #vreader-scroll-root → {scrollTop, maxScroll, roomBelow, sectionsInDOM[], visibleSection}
+#   #shpindle-scroll-root → {scrollTop, maxScroll, roomBelow, sectionsInDOM[], visibleSection}
 ```
 
-The DOM-state reads were driven CU-free via `vreader-debug://eval?bridge=epub&js=<base64>`
+The DOM-state reads were driven CU-free via `shpindle-debug://eval?bridge=epub&js=<base64>`
 (result in `<data-container>/Library/Caches/DebugBridge/eval-epub.json`); the *gestures*
 were real computer-use `left_click_drag` swipes on the booted Simulator window.
 

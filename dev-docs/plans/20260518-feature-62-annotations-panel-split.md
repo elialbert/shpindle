@@ -5,15 +5,15 @@
 - **Plan version**: **v3** (2026-05-19) — see §8 revision history.
 - **Design source** (committed, rule 51 satisfied):
   - `TOCSheet` (Contents + Bookmarks) + the three empty-state
-    illustrations: `dev-docs/designs/vreader-fidelity-v1/project/vreader-annotations.jsx`
+    illustrations: `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-annotations.jsx`
     (`TOCSheetV2`, `EmptyTOCArt`, `EmptyBookmarkArt`, `EmptyHighlightsArt`,
     `EmptyState`) + `design-notes/feature-60-followups.md` §3.
   - `HighlightsSheet` (Annotations): the **#860 issue-canvas handoff** —
-    `dev-docs/designs/vreader-fidelity-v1/project/vreader-notes-unified.jsx`
+    `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-unified.jsx`
     (`HighlightsSheetV3`, `HighlightCardV3`, `StandaloneNoteCard`) +
-    `design-notes/needs-design-issues.md` §#860 + `VReader Issues Canvas.html`.
-    **This supersedes** `vreader-annotations.jsx`'s `HighlightsSheetV2`
-    for the Highlights/Notes surface — `vreader-notes-unified.jsx`'s
+    `design-notes/needs-design-issues.md` §#860 + `Shpindle Issues Canvas.html`.
+    **This supersedes** `shpindle-annotations.jsx`'s `HighlightsSheetV2`
+    for the Highlights/Notes surface — `shpindle-notes-unified.jsx`'s
     own header and the `needs-design-issues.md` cross-reference table
     name `HighlightsSheetV3` as the canonical version.
 - **Partial design gap — annotation IMPORT affordance (`needs-design`
@@ -39,8 +39,8 @@
 Bookmarks / Highlights / Notes). Its own file header admits it covers
 the design's two distinct sheets — `TOCSheet` and `HighlightsSheet` —
 "as one 4-tab sheet". The committed design (#793 handoff →
-`vreader-annotations.jsx`, then the #860 issue-canvas handoff →
-`vreader-notes-unified.jsx`) decided to split it **by job-to-be-done**:
+`shpindle-annotations.jsx`, then the #860 issue-canvas handoff →
+`shpindle-notes-unified.jsx`) decided to split it **by job-to-be-done**:
 
 - **Navigating** the book (Contents + Bookmarks) — the user opens this
   to *leave the current page*. Titled with the book name.
@@ -70,7 +70,7 @@ The committed design had **no surface** for standalone annotations.
 
 The #860 design landed 2026-05-18 (commit `ab2a1e5`, the issue-canvas
 bundle). Its **decision — option (2) from the issue: extend the design.**
-`HighlightsSheetV3` (`vreader-notes-unified.jsx`) renders BOTH record
+`HighlightsSheetV3` (`shpindle-notes-unified.jsx`) renders BOTH record
 types in one sheet:
 
 - **Filter chips unchanged** — `All · Highlights · Notes · Bookmarks` —
@@ -105,7 +105,7 @@ at all — see §2 "Files that become unused" for their fate.
 
 ### New files
 
-- `vreader/Views/Reader/Annotations/AnnotationsSheetRoute.swift`
+- `Shpindle/Views/Reader/Annotations/AnnotationsSheetRoute.swift`
   — a Foundation-only enum modelling which annotations sheet the reader
   presents. **Replaces the `annotationsPanelInitialTab` /
   `showAnnotationsPanel` pair with one routing value**, the same pure
@@ -143,7 +143,7 @@ at all — see §2 "Files that become unused" for their fate.
       var id: String { rawValue }
   }
   ```
-- `vreader/Views/Reader/Annotations/TOCSheet.swift`
+- `Shpindle/Views/Reader/Annotations/TOCSheet.swift`
   — the navigation sheet (Contents + Bookmarks). Wraps
   `ReaderSheetChrome` with **`title` set to the book title at runtime**
   (design `TOCSheetV2` titles with the book name; `ReaderSheetKind
@@ -180,7 +180,7 @@ at all — see §2 "Files that become unused" for their fate.
   opened sheet is acceptable (the design shows a count, not a spinner;
   bookmark fetch is a fast indexed query). `TOCSheetTests` pins that
   the badge reflects the loaded count.
-- `vreader/Views/Reader/Annotations/HighlightsSheet.swift`
+- `Shpindle/Views/Reader/Annotations/HighlightsSheet.swift`
   — the review sheet (All / Highlights / Notes / Bookmarks filters).
   Wraps `ReaderSheetChrome` with `title: "Annotations"` and **a single
   designed Share/export button** in the `trailing` slot
@@ -208,7 +208,7 @@ at all — see §2 "Files that become unused" for their fate.
       init(..., initialFilter: HighlightsSheetFilter = .all, ...)
   }
   ```
-- `vreader/Views/Reader/Annotations/AnnotationStreamItem.swift`
+- `Shpindle/Views/Reader/Annotations/AnnotationStreamItem.swift`
   — a Foundation-only value type unifying the two record kinds for the
   card stream + the filter/count math. The #860 design's `HighlightsSheetV3`
   builds an `allStream` of `{kind: 'highlight' | 'standalone', ...}`
@@ -242,21 +242,21 @@ at all — see §2 "Files that become unused" for their fate.
       ) -> [HighlightsSheetFilter: Int]
   }
   ```
-  Count semantics, pinned to `vreader-notes-unified.jsx` lines 84-90:
+  Count semantics, pinned to `shpindle-notes-unified.jsx` lines 84-90:
   - `all` = `highlights.count + annotations.count`
   - `highlights` = `highlights.count`
   - `notes` = `annotations.count + highlights.filter { $0.note?.isEmpty == false }.count`
   - `bookmarks` = `0` (the Bookmarks chip count in `HighlightsSheet` is
     a hard `0` in the design — `counts.bookmarks: 0`; the real bookmark
     surface is `TOCSheet`'s Bookmarks tab — see Risk 3).
-- `vreader/Views/Reader/Annotations/HighlightAnnotationCard.swift`
-  — the two card components from `vreader-notes-unified.jsx`. A single
+- `Shpindle/Views/Reader/Annotations/HighlightAnnotationCard.swift`
+  — the two card components from `shpindle-notes-unified.jsx`. A single
   file (the cards are small and always rendered together):
   - `HighlightCardV3` view — the passage card. Meta row (colour swatch
     10×10 + chapter + `p. <page>` + date), a serif-italic quoted
     passage with a 2pt solid colour left-rule, and — when
     `HighlightRecord.note` is non-empty — a `note.text`-glyphed note
-    block beneath. Visually identical to `vreader-annotations.jsx`'s
+    block beneath. Visually identical to `shpindle-annotations.jsx`'s
     `HighlightCard` (the design says "no change").
   - `StandaloneNoteCard` view — NEW. Meta row (a small filled
     note-glyph pictogram in an `accent`-tinted rounded square + chapter
@@ -264,14 +264,14 @@ at all — see §2 "Files that become unused" for their fate.
     body as the hero — serif, `t.ink`, behind a 2pt **dashed** accent
     left-rule (no colour swatch — no highlight backs it).
   Both take a `ReaderThemeV2` and an `onJump` closure.
-- `vreader/Views/Reader/Annotations/TOCSheetRows.swift`
+- `Shpindle/Views/Reader/Annotations/TOCSheetRows.swift`
   — the **design-faithful** Contents + Bookmark row views for
   `TOCSheet`'s filled states. Round-2 finding 1: the existing
   `TOCListView` / `BookmarkListView` row renderers do **not** match the
   committed `TOCSheetV2` design (`TOCListView` renders only indented
   titles — no chapter ordinal, no page number; `BookmarkListView`
   renders a title/date `List` row — no italic preview, no chapter, no
-  chevron). So `TOCSheet` ships its own rows, drawn from `vreader-annotations.jsx`'s
+  chevron). So `TOCSheet` ships its own rows, drawn from `shpindle-annotations.jsx`'s
   `TOCSheetV2`:
   - `TOCContentsRow` — chapter ordinal (right-aligned, serif, `sub`),
     chapter title (serif; `accent` + bold when it is the current
@@ -291,12 +291,12 @@ at all — see §2 "Files that become unused" for their fate.
   scrolled list, not a `List`). Each row keeps a stable
   `accessibilityIdentifier` (`tocRow-<chapterIndex>` /
   `tocBookmarkRow-<bookmarkId>`).
-- `vreader/Views/Reader/Annotations/AnnotationsEmptyStateView.swift`
+- `Shpindle/Views/Reader/Annotations/AnnotationsEmptyStateView.swift`
   — the design's `EmptyState` component: a centred `VStack` of art
   (96×96), a serif title, a body, and an optional CTA button. One
   reusable view; the three art shapes are passed in.
-- `vreader/Views/Reader/Annotations/AnnotationsEmptyStateArt.swift`
-  — the three SVG illustrations from `vreader-annotations.jsx`
+- `Shpindle/Views/Reader/Annotations/AnnotationsEmptyStateArt.swift`
+  — the three SVG illustrations from `shpindle-annotations.jsx`
   reproduced as SwiftUI `Shape`/`Path` views: `EmptyTOCArt`,
   `EmptyBookmarkArt`, `EmptyHighlightsArt`. Each is a `View` taking a
   `ReaderThemeV2` (the JSX `art` functions take `t` and draw with
@@ -305,7 +305,7 @@ at all — see §2 "Files that become unused" for their fate.
 
 ### Modified files
 
-- `vreader/Views/Reader/ReaderContainerView.swift`
+- `Shpindle/Views/Reader/ReaderContainerView.swift`
   - Replace the two `@State` vars `showAnnotationsPanel` (line 59) and
     `annotationsPanelInitialTab` (line 63) with **one** optional route:
     `@State var annotationsRoute: AnnotationsSheetRoute?` (kept
@@ -346,7 +346,7 @@ at all — see §2 "Files that become unused" for their fate.
     `annotationsPanelInitialTab = .highlights; showAnnotationsPanel =
     true` become `annotationsRoute = .highlights(initialFilter:
     .highlights)`.
-- `vreader/Views/Reader/ReaderContainerView+Sheets.swift`
+- `Shpindle/Views/Reader/ReaderContainerView+Sheets.swift`
   - `handleMoreMenuAction(_:)` — `case .presentAnnotationsExport:`
     (lines 337-339, currently `annotationsPanelInitialTab = .highlights;
     showAnnotationsPanel = true`) → `annotationsRoute =
@@ -367,9 +367,9 @@ at all — see §2 "Files that become unused" for their fate.
   identifiers are re-homed onto `TOCSheet`'s own empty-state views
   (`AnnotationsEmptyStateView` exposes a configurable identifier so the
   existing XCUITest identifier strings keep resolving — see §5).
-- `vreader/Models/SheetSectionContract.swift` — **path corrected**
-  (round-1 finding 6: the file is `vreader/Models/`, not
-  `vreader/Views/Reader/`). No code change required —
+- `Shpindle/Models/SheetSectionContract.swift` — **path corrected**
+  (round-1 finding 6: the file is `Shpindle/Models/`, not
+  `Shpindle/Views/Reader/`). No code change required —
   `ReaderSheetKind.tableOfContents` / `.annotations` already carry the
   correct section lists `["Contents","Bookmarks"]` and
   `["All","Highlights","Notes","Bookmarks"]`; the two new sheets read
@@ -385,18 +385,18 @@ The split replaces every legacy `List`-based annotations view with the
 two new sheets' own design-faithful rendering. Once it lands, these
 four `View` structs have **no caller**:
 
-- `vreader/Views/Annotations/HighlightListView.swift` +
+- `Shpindle/Views/Annotations/HighlightListView.swift` +
   `HighlightRowView` — was `AnnotationsPanelView`'s Highlights tab.
   `HighlightsSheet`'s unified card stream replaces it.
-- `vreader/Views/Annotations/AnnotationListView.swift` +
+- `Shpindle/Views/Annotations/AnnotationListView.swift` +
   `AnnotationRowView` — was `AnnotationsPanelView`'s Notes tab.
   `HighlightsSheet`'s `StandaloneNoteCard` replaces it.
-- `vreader/Views/Bookmarks/TOCListView.swift` + its private rows — was
+- `Shpindle/Views/Bookmarks/TOCListView.swift` + its private rows — was
   `AnnotationsPanelView`'s Contents tab. `TOCSheet` + `TOCContentsRow`
   (`TOCSheetRows.swift`) replace it; `TOCListView`'s `activeEntryIndex`
   current-chapter logic is *lifted into* `TOCSheet` (the logic is
   reused, the `View` is not — round-2 finding 1).
-- `vreader/Views/Bookmarks/BookmarkListView.swift` + its private rows —
+- `Shpindle/Views/Bookmarks/BookmarkListView.swift` + its private rows —
   was `AnnotationsPanelView`'s Bookmarks tab. `TOCSheet` + `TOCBookmarkRow`
   replace it.
 
@@ -422,20 +422,20 @@ four `View` structs have **no caller**:
 
 ### Files to DELETE
 
-- `vreader/Views/Reader/AnnotationsPanelView.swift` — the unified
+- `Shpindle/Views/Reader/AnnotationsPanelView.swift` — the unified
   sheet. Deleted in WI-5 once both new sheets are wired and every call
   site is migrated. The `AnnotationsPanelTab` enum it declares is also
   removed (the new `TOCSheetTab` / `HighlightsSheetFilter` replace it).
-- `vreader/Views/Annotations/HighlightListView.swift`,
-  `vreader/Views/Annotations/AnnotationListView.swift`,
-  `vreader/Views/Bookmarks/TOCListView.swift`,
-  `vreader/Views/Bookmarks/BookmarkListView.swift` — see "Files that
+- `Shpindle/Views/Annotations/HighlightListView.swift`,
+  `Shpindle/Views/Annotations/AnnotationListView.swift`,
+  `Shpindle/Views/Bookmarks/TOCListView.swift`,
+  `Shpindle/Views/Bookmarks/BookmarkListView.swift` — see "Files that
   become unused" above; all four deleted in WI-5.
 
 ### Files OUT of scope
 
 - **The export / import engines** — `AnnotationExporter`,
-  `AnnotationImporter`, `VReaderAnnotationParser`, `ShareActivityView`,
+  `AnnotationImporter`, `ShpindleAnnotationParser`, `ShareActivityView`,
   the `PersistenceActor` fetch methods, the `.readerHighlightsDidImport`
   notification. The **export** *flow* moves from `AnnotationsPanelView`
   into `HighlightsSheet` byte-for-byte (same `exportAnnotations()`
@@ -495,7 +495,7 @@ four `View` structs have **no caller**:
   callers / future use; out of scope to audit that). The card `onJump`
   closures call `onNavigate` + `onDismiss` only.
 - **The `HighlightsSheet` "Bookmarks" filter content** — the #860
-  design (`vreader-notes-unified.jsx`) keeps the Bookmarks chip with a
+  design (`shpindle-notes-unified.jsx`) keeps the Bookmarks chip with a
   hard `0` count and an empty body (`stream` returns `[]` for that
   case). v3 reproduces the design exactly: the chip is present, its
   count badge reads `0`, and selecting it shows the
@@ -712,7 +712,7 @@ All new tests use **Swift Testing** (`import Testing`, `@Suite`,
 tests, none need `XCTestExpectation`. Test files mirror the source
 tree.
 
-- `vreaderTests/Views/Reader/Annotations/AnnotationsSheetRouteTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/AnnotationsSheetRouteTests.swift`
   (WI-1):
   - `.toc(initialTab:)` and `.highlights(initialFilter:)` `Equatable`
     — same case + same payload equal, different payload unequal,
@@ -733,7 +733,7 @@ tree.
     `.highlights(initialFilter: .all)`; `route(forMoreMenuEffect:
     .presentAnnotationsExport)` → `.highlights(initialFilter:
     .highlights)`.
-- `vreaderTests/Views/Reader/Annotations/AnnotationStreamBuilderTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/AnnotationStreamBuilderTests.swift`
   (WI-1) — the #860 count + filter semantics, the highest-value new
   pure test:
   - `counts` against a seeded mix (e.g. 3 highlights of which 1 has a
@@ -762,17 +762,17 @@ tree.
   - **edge — tie-break on equal `createdAt`**: two records with an
     identical timestamp produce a deterministic order (by `id`) so the
     stream is stable.
-- `vreaderTests/Views/Reader/Annotations/AnnotationsEmptyStateArtTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/AnnotationsEmptyStateArtTests.swift`
   (WI-2): each of `EmptyTOCArt` / `EmptyBookmarkArt` /
   `EmptyHighlightsArt` builds (`_ = view.body`) for all 5
   `ReaderThemeV2` cases — the #60 "a re-skin must not drop wiring"
   regression lesson, applied to the new shapes.
-- `vreaderTests/Views/Reader/Annotations/AnnotationsEmptyStateViewTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/AnnotationsEmptyStateViewTests.swift`
   (WI-2): the view builds with and without a CTA; when a CTA closure +
   label are supplied the CTA is part of the composition, when omitted
   it is not (a pure flag the test reads, mirroring `BookDetailsSheet`-style
   composition assertions — not a pixel snapshot).
-- `vreaderTests/Views/Reader/Annotations/TOCSheetTests.swift` (WI-3),
+- `ShpindleTests/Views/Reader/Annotations/TOCSheetTests.swift` (WI-3),
   `@MainActor`:
   - builds for every `ReaderThemeV2`;
   - the `ReaderSheetChrome` title equals the passed `bookTitle` (the
@@ -798,7 +798,7 @@ tree.
   - **edge — CJK book title**: a long CJK `bookTitle` builds and is
     passed to the chrome (truncation is `ReaderSheetChrome`'s
     `.lineLimit(1)` job — verified not to crash).
-- `vreaderTests/Views/Reader/Annotations/HighlightAnnotationCardTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/HighlightAnnotationCardTests.swift`
   (WI-4), `@MainActor`:
   - `HighlightCardV3` builds for every theme; with a `HighlightRecord`
     whose `note` is non-empty the note block is part of the
@@ -807,7 +807,7 @@ tree.
     `AnnotationRecord.content`;
   - both cards' `onJump` closure is invoked with the record's
     `locator` on tap (a recorded-closure assertion).
-- `vreaderTests/Views/Reader/Annotations/HighlightsSheetTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/HighlightsSheetTests.swift`
   (WI-4), `@MainActor`:
   - builds for every `ReaderThemeV2`;
   - chrome title is exactly "Annotations" (=`ReaderSheetKind.annotations
@@ -834,7 +834,7 @@ tree.
     the All count reads against the actual count;
   - **edge — CJK highlight text + note**: a highlight whose
     `selectedText` and `note` are CJK builds and is counted correctly.
-- `vreaderTests/Views/Reader/Annotations/AnnotationsRouteWiringTests.swift`
+- `ShpindleTests/Views/Reader/Annotations/AnnotationsRouteWiringTests.swift`
   (WI-5): the bottom-chrome Contents action resolves to
   `.toc(initialTab: .contents)`, Notes resolves to
   `.highlights(initialFilter: .all)`, and the More-menu
@@ -846,7 +846,7 @@ tree.
   `BookDetailsRouteTests` precedent. (Overlaps WI-1's route-helper
   tests; WI-5's suite is the wiring-level assertion that
   `ReaderContainerView` actually calls those helpers.)
-- `vreaderTests/Views/Reader/AnnotationsPanelViewTests.swift`
+- `ShpindleTests/Views/Reader/AnnotationsPanelViewTests.swift`
   (WI-5): **deleted** with `AnnotationsPanelView.swift` — its
   `AnnotationsPanelTab` assertions are superseded by
   `AnnotationsSheetRouteTests`' `TOCSheetTab`/`HighlightsSheetFilter`
@@ -854,7 +854,7 @@ tree.
   (if present) are deleted with their views; their behavior is
   re-covered by `HighlightAnnotationCardTests` +
   `AnnotationStreamBuilderTests`. The WI-5 PR notes every deletion.
-- `vreaderTests/Views/SheetReSkinSnapshotTests.swift` (WI-5,
+- `ShpindleTests/Views/SheetReSkinSnapshotTests.swift` (WI-5,
   modified): this #60 composition suite builds `TOCListView` (in
   `tocViewStillBuilds`) and `HighlightListView` (in
   `highlightsViewStillBuilds`) — **both views are deleted in WI-5**, so
@@ -868,7 +868,7 @@ tree.
   `annotationsPanelSheet` / `highlightRow-*` / `annotationRow-*` /
   `annotationsImportButton` / the unified-panel tab labels, verified by
   repo grep:
-  - `vreaderUITests/Helpers/TestConstants.swift` — the **shared
+  - `ShpindleUITests/Helpers/TestConstants.swift` — the **shared
     constants**: `annotationsPanelSheet`, `annotationsExportButton`,
     `annotationsImportButton`, `annotationEmptyState`,
     `annotationEditCancel`/`annotationEditSave`, and the
@@ -881,7 +881,7 @@ tree.
     stale ones. `annotationsImportButton` is removed (no import button
     ships — #963). The other 11 files consume these constants, so the
     constants file changes once and the rest follow.
-  - `vreaderUITests/Annotations/AnnotationsPanelPlaceholderTests.swift`
+  - `ShpindleUITests/Annotations/AnnotationsPanelPlaceholderTests.swift`
     — drives the panel + its 4 tabs + each tab's `ContentUnavailableView`
     placeholder copy. The panel is gone; this file is **rewritten** as
     `TOCSheetUITests` + folded into the new `Feature62…` verification
@@ -889,31 +889,31 @@ tree.
     `TOCSheet`'s 2 tabs + `HighlightsSheet`'s 4 filters). WI-5 either
     rewrites it in place or deletes it and moves its assertions into the
     Feature62 file; the WI-5 PR states which.
-  - `vreaderUITests/Accessibility/GlobalAccessibilityAuditTests.swift`
+  - `ShpindleUITests/Accessibility/GlobalAccessibilityAuditTests.swift`
     (`testAnnotationsPanelAudit`) — opens `annotationsPanelSheet` and
     runs the a11y audit. WI-5 re-points it to audit `TOCSheet` +
     `HighlightsSheet` (two audits, or one per sheet).
-  - `vreaderUITests/Navigation/NavigationFlowTests.swift` and
-    `vreaderUITests/Reader/ReaderNavigationTests.swift` — reference
+  - `ShpindleUITests/Navigation/NavigationFlowTests.swift` and
+    `ShpindleUITests/Reader/ReaderNavigationTests.swift` — reference
     `annotationsPanelSheet` in navigation-flow assertions. Re-pointed to
     the new sheet identifiers.
-  - `vreaderUITests/Reader/ReaderAnnotationsPanelTests.swift` — the
+  - `ShpindleUITests/Reader/ReaderAnnotationsPanelTests.swift` — the
     panel's own UITest. Rewritten to drive `TOCSheet` + `HighlightsSheet`.
-  - `vreaderUITests/Reader/TXTHighlightGestureVerificationTests.swift`,
-    `vreaderUITests/Reader/TXTChapterModeHighlightVerificationTests.swift`,
-    `vreaderUITests/Verification/Feature11EPUBHighlightVerificationTests.swift`
+  - `ShpindleUITests/Reader/TXTHighlightGestureVerificationTests.swift`,
+    `ShpindleUITests/Reader/TXTChapterModeHighlightVerificationTests.swift`,
+    `ShpindleUITests/Verification/Feature11EPUBHighlightVerificationTests.swift`
     — open the panel's Highlights tab and assert `highlightRow-*`.
     Re-pointed to `HighlightsSheet` (Highlights filter) +
     `highlightCard-<id>`.
-  - `vreaderUITests/Verification/Feature35AnnotationsExportVerificationTests.swift`
+  - `ShpindleUITests/Verification/Feature35AnnotationsExportVerificationTests.swift`
     — opens the panel, drives the export button. Re-pointed to
     `HighlightsSheet`'s `annotationsExportButton`. (This file's
     **import** assertions, if any, are descoped to #963 — WI-5 marks
     them skipped/removed with a `// import UI deferred to #963` note.)
-  - `vreaderUITests/Verification/Feature23TXTTocVerificationTests.swift`,
-    `vreaderUITests/Reader/MDTOCVerificationTests.swift` — open the
+  - `ShpindleUITests/Verification/Feature23TXTTocVerificationTests.swift`,
+    `ShpindleUITests/Reader/MDTOCVerificationTests.swift` — open the
     panel's Contents tab. Re-pointed to `TOCSheet`'s Contents tab.
-  - `vreaderUITests/Verification/Feature55NotePreviewVerificationTests.swift`
+  - `ShpindleUITests/Verification/Feature55NotePreviewVerificationTests.swift`
     — references the panel / `annotationRow-*`. Re-pointed to
     `HighlightsSheet`'s Notes filter + the standalone-note card id.
   All re-points are mechanical (swap an identifier constant / a tap
@@ -923,9 +923,9 @@ tree.
   gate (`xcodebuild test`) is the proof the migration is complete — a
   missed reference fails to compile.
 - UI verification (Gate 5) —
-  `vreaderUITests/Verification/Feature62AnnotationsSplitVerificationTests.swift`
+  `ShpindleUITests/Verification/Feature62AnnotationsSplitVerificationTests.swift`
   (WI-5): seed a book with bookmarks + highlights + standalone notes
-  via `vreader-debug://seed`; tap the bottom-chrome **Contents** button
+  via `shpindle-debug://seed`; tap the bottom-chrome **Contents** button
   → assert a sheet titled with the book name shows Contents/Bookmarks
   tabs with count badges; dismiss; tap **Notes** → assert a sheet
   titled "Annotations" shows the four filter chips; assert the **All**
@@ -966,7 +966,7 @@ tree.
    import-UI regression *risk* — there is a deliberate, tracked import-UI
    *deferral* (§7).
 3. **The `HighlightsSheet` "Bookmarks" filter** (round-1 finding 3,
-   resolved). The #860 design (`vreader-notes-unified.jsx`) keeps the
+   resolved). The #860 design (`shpindle-notes-unified.jsx`) keeps the
    Bookmarks chip with a hard `0` count and an empty body. v3
    reproduces the design exactly: the chip ships with a `0` count
    badge and selecting it shows `AnnotationsEmptyStateView` +
@@ -1106,7 +1106,7 @@ tree.
 - **`AnnotationsPanelView` / `AnnotationsPanelTab` / the four legacy
   `List` views deletion**: all are internal types with no
   external/persisted dependents. The **only** non-test, non-comment
-  reference to `AnnotationsPanelView` in `vreader/` is
+  reference to `AnnotationsPanelView` in `Shpindle/` is
   `ReaderContainerView` (the `.sheet` presenter; `ReaderContainerView+Sheets.swift`
   drives the `@State`). `SheetSectionContract.swift` and `SearchView.swift`
   mention it **only in comments** — `SearchView.swift` is NOT a caller
@@ -1125,7 +1125,7 @@ tree.
 |---|---|---|
 | v1 | 2026-05-18 | Initial draft (feature-cron, Gate 1). |
 | v2 | 2026-05-18 | Gate 2 round 1 (Codex `019e3b4f`) — 4 High / 1 Medium / 1 Low. Finding 2 is a design blocker → `needs-design` [#860](https://github.com/lllyys/vreader/issues/860) filed, feature `BLOCKED`. The other five findings' resolutions tabled below for the v3 revision. |
-| v3 (round 1) | 2026-05-19 | #860 design landed (commit `ab2a1e5`, the issue-canvas bundle; `needs-design-issues.md` §#860 + `vreader-notes-unified.jsx`). Plan revised: `HighlightsSheet` re-specified as a **unified card stream** (`HighlightsSheetV3` — `HighlightCardV3` + new `StandaloneNoteCard`, `Notes` filter merges `AnnotationRecord` + annotated `HighlightRecord`), NOT a tab container over the legacy `HighlightListView`/`AnnotationListView`. New types `AnnotationStreamItem` + `AnnotationStreamBuilder` carry the design's count/filter logic. The five v2-round-1 findings (1, 3, 4, 5, 6) applied. Gate 2 re-run fresh (Codex `019e402a`) — `CHANGES REQUIRED`, 3 High + 2 Medium. |
+| v3 (round 1) | 2026-05-19 | #860 design landed (commit `ab2a1e5`, the issue-canvas bundle; `needs-design-issues.md` §#860 + `shpindle-notes-unified.jsx`). Plan revised: `HighlightsSheet` re-specified as a **unified card stream** (`HighlightsSheetV3` — `HighlightCardV3` + new `StandaloneNoteCard`, `Notes` filter merges `AnnotationRecord` + annotated `HighlightRecord`), NOT a tab container over the legacy `HighlightListView`/`AnnotationListView`. New types `AnnotationStreamItem` + `AnnotationStreamBuilder` carry the design's count/filter logic. The five v2-round-1 findings (1, 3, 4, 5, 6) applied. Gate 2 re-run fresh (Codex `019e402a`) — `CHANGES REQUIRED`, 3 High + 2 Medium. |
 | v3 (round 2) | 2026-05-19 | Round-1 (v3) findings applied: (R2-1) `TOCSheet` ships new design-faithful rows (`TOCSheetRows.swift`) — `TOCListView`/`BookmarkListView` row renderers don't match the design, so all four legacy `List` views are deleted in WI-5 (view models kept); (R2-2) `HighlightsSheet` ships only the designed Share/export button — the import affordance is filed as `needs-design` [#963](https://github.com/lllyys/vreader/issues/963), `AnnotationImporter` engine retained, import UI deferred (a narrow, tracked block); (R2-3) §5 carries the complete 12-file XCUITest migration inventory; (R2-4) the model-assumption appendix corrected (`anchor`/`profileKey` fields; `SearchView.swift` is comment-only, not a caller); (R2-5) `TOCSheet` owns its `BookmarkListViewModel` load for the live count badge. Gate 2 round 2 — see below. |
 
 ### Gate 2 — round 1 (v2, BLOCKED — historical, design blocker now resolved)
@@ -1146,10 +1146,10 @@ plan — the then-committed design had no surface for standalone
 |---|---|---|---|
 | 1 | High | `.sheet(item:)` mis-specified — no "`Equatable`+`Hashable`" `item:` overload, and a kind-only `id` would not re-present "same kind, different initial tab". | **Applied** — `AnnotationsSheetRoute` is `Identifiable` with `id` = the full payload (`"toc:Contents"` ≠ `"toc:Bookmarks"`). §2 + §6 Risk 1 rewritten; `AnnotationsSheetRouteTests` pins the distinct ids. |
 | 2 | High | **Design blocker** — `HighlightsSheet` had no surface for standalone `AnnotationRecord` notes. | **Resolved by the #860 design** (option 2 — extend the design). v3 §1 / §2 / §3 / §4 / §5 re-specify `HighlightsSheet` as `HighlightsSheetV3`'s unified card stream rendering both `HighlightRecord` and `AnnotationRecord`. |
-| 3 | High | Risk 4 (v2) proposed a live bookmark count + `BookmarkListView` for the `HighlightsSheet` Bookmarks filter — self-designed UI. | **Applied** — v3 §6 Risk 3 + §2: the Bookmarks chip ships with a hard `0` count and renders the empty state only. The #860 design (`vreader-notes-unified.jsx`) confirms `counts.bookmarks: 0` + empty body. |
+| 3 | High | Risk 4 (v2) proposed a live bookmark count + `BookmarkListView` for the `HighlightsSheet` Bookmarks filter — self-designed UI. | **Applied** — v3 §6 Risk 3 + §2: the Bookmarks chip ships with a hard `0` count and renders the empty state only. The #860 design (`shpindle-notes-unified.jsx`) confirms `counts.bookmarks: 0` + empty body. |
 | 4 | High | TOC-loading race — deferred async `ensureTOCReady()` would flash the "No TOC" empty state. | **Applied** — v3 §2 + §6 Risk 4: WI-5 moves `ensureTOCReady()` to an eager preload on reader appearance; the deferred `.onChange` call is dropped. |
 | 5 | Med | WI-2's TOC `Open Search` CTA not independently verifiable inside the still-live `AnnotationsPanelView`. | **Applied** — v3 §4 WI-2 + §6 Risk 7: WI-2 ships the empty-state art + the `onOpenSearch` param (visual verification only); the CTA *behavior* is verified in WI-5 when `TOCSheet` passes a real closure. |
-| 6 | Low | `SheetSectionContract` path wrong — it is `vreader/Models/`, not `vreader/Views/Reader/`. | **Applied** — v3 §2 names `vreader/Models/SheetSectionContract.swift`. |
+| 6 | Low | `SheetSectionContract` path wrong — it is `Shpindle/Models/`, not `Shpindle/Views/Reader/`. | **Applied** — v3 §2 names `Shpindle/Models/SheetSectionContract.swift`. |
 
 ### Gate 2 — round 1 (v3) — independent plan audit
 
@@ -1221,11 +1221,11 @@ revising to v3 (Gate-2 will independently re-verify):
   `init(theme:title:onClose:leading:trailing:content:)`; `title` may be
   runtime-set and may be `nil`; the `trailing` slot accepts arbitrary
   views (used today by `AnnotationsPanelView`'s export/import buttons).
-- `ReaderSheetKind` exists at `vreader/Models/SheetSectionContract.swift`
+- `ReaderSheetKind` exists at `Shpindle/Models/SheetSectionContract.swift`
   with `.tableOfContents` (`designTitle == nil`, sections
   `["Contents","Bookmarks"]`) and `.annotations` (`designTitle ==
   "Annotations"`, sections `["All","Highlights","Notes","Bookmarks"]`).
-- `AnnotationsPanelView` is at `vreader/Views/Reader/AnnotationsPanelView.swift`,
+- `AnnotationsPanelView` is at `Shpindle/Views/Reader/AnnotationsPanelView.swift`,
   declares `AnnotationsPanelTab` (4 cases `.toc/.bookmarks/.highlights/.annotations`),
   owns the export/import flow, and is presented by `ReaderContainerView`'s
   `.sheet(isPresented: $showAnnotationsPanel)` with
@@ -1239,7 +1239,7 @@ revising to v3 (Gate-2 will independently re-verify):
   `case .presentAnnotationsExport:` (lines 337-339) sets
   `annotationsPanelInitialTab = .highlights; showAnnotationsPanel = true`.
 - `ReaderMoreMenuEffect` exists with a `.presentAnnotationsExport` case.
-- `HighlightRecord` (`vreader/Services/HighlightRecord.swift`) carries
+- `HighlightRecord` (`Shpindle/Services/HighlightRecord.swift`) carries
   the **full** field set (round-2 finding 4 — the v3 draft's appendix
   earlier omitted two): `highlightId: UUID`, `locator: Locator`,
   `anchor: AnnotationAnchor?`, `profileKey: String`, `selectedText:
@@ -1248,7 +1248,7 @@ revising to v3 (Gate-2 will independently re-verify):
   `id == highlightId`. The card uses `selectedText`, `color`, `note`,
   `locator`, `createdAt`; `anchor` / `profileKey` are not card inputs
   but are part of the record (noted for completeness).
-- `AnnotationRecord` (`vreader/Services/AnnotationRecord.swift`) carries
+- `AnnotationRecord` (`Shpindle/Services/AnnotationRecord.swift`) carries
   the **full** field set (round-2 finding 4): `annotationId: UUID`,
   `locator: Locator`, `profileKey: String`, `content: String`,
   `createdAt: Date`, `updatedAt: Date`; `Sendable, Equatable,
@@ -1264,14 +1264,14 @@ revising to v3 (Gate-2 will independently re-verify):
   `private(set) var annotations: [AnnotationRecord]`, `isEmpty`,
   `loadAnnotations()`; constructed with `(bookFingerprintKey:store:)`.
   Both are KEPT (the new card stream consumes their record arrays).
-- `HighlightListView` + `AnnotationListView` (`vreader/Views/Annotations/`)
+- `HighlightListView` + `AnnotationListView` (`Shpindle/Views/Annotations/`)
   are `List`-based; their only caller is `AnnotationsPanelView`.
   `HighlightRowView` / `AnnotationRowView` are private sub-views. All
   deleted in WI-5.
-- `TOCListView` (`vreader/Views/Bookmarks/TOCListView.swift`) is
+- `TOCListView` (`Shpindle/Views/Bookmarks/TOCListView.swift`) is
   `struct TOCListView` with `entries: [TOCEntry]`, `currentLocator:
   Locator?`, `onNavigate: (Locator) -> Void`; `BookmarkListView`
-  (`vreader/Views/Bookmarks/BookmarkListView.swift`) is
+  (`Shpindle/Views/Bookmarks/BookmarkListView.swift`) is
   `@Bindable var viewModel: BookmarkListViewModel` + `onNavigate`.
   Both render a `ContentUnavailableView` `emptyState` with identifiers
   `tocEmptyState` / `bookmarkEmptyState`. Their only caller is
@@ -1284,7 +1284,7 @@ revising to v3 (Gate-2 will independently re-verify):
   the committed `TOCSheetV2` design** — round-2 finding 1 — which is
   why `TOCSheet` ships new rows rather than reusing them.
 - `PersistenceActor+Annotations.swift` exists
-  (`vreader/Services/PersistenceActor+Annotations.swift`).
+  (`Shpindle/Services/PersistenceActor+Annotations.swift`).
 - `ReaderThemeV2` exposes `accentColor`, `inkColor`, `subColor`,
   `ruleColor`, `sheetSurfaceColor`, and the `isDark` predicate — the
   tokens the #860 JSX cards reference (`t.accent`, `t.ink`, `t.sub`,
@@ -1292,7 +1292,7 @@ revising to v3 (Gate-2 will independently re-verify):
 - `TOCEntry`, `BookmarkRecord`, `Locator`, `DocumentFingerprint` exist
   as named. **`AnnotationsPanelView` real caller graph** (round-2
   finding 4 — corrected): the only non-test, non-comment, non-self
-  reference to `AnnotationsPanelView` in `vreader/` is
+  reference to `AnnotationsPanelView` in `Shpindle/` is
   `ReaderContainerView.swift` (the `.sheet` presenter, lines 63 + 379)
   — `ReaderContainerView+Sheets.swift` writes the `@State` vars (not
   the type name directly). `SheetSectionContract.swift` and
@@ -1304,12 +1304,12 @@ revising to v3 (Gate-2 will independently re-verify):
 - No `TOCSheet`, `HighlightsSheet`, `HighlightCardV3`,
   `StandaloneNoteCard`, `AnnotationStreamItem`, `AnnotationStreamBuilder`,
   `EmptyTOCArt`, `EmptyBookmarkArt`, or `EmptyHighlightsArt` symbol
-  exists yet (grep over `vreader/`, `vreaderTests/`, `vreaderUITests/`
+  exists yet (grep over `Shpindle/`, `ShpindleTests/`, `ShpindleUITests/`
   returned nothing) — the new files do not collide.
-- The #860 design (`vreader-notes-unified.jsx`) is committed; its
+- The #860 design (`shpindle-notes-unified.jsx`) is committed; its
   README is `design-notes/needs-design-issues.md` §#860; the
   cross-reference table names `HighlightsSheetV3` / `HighlightCardV3` /
-  `StandaloneNoteCard` as canonical. `vreader-annotations.jsx`'s
+  `StandaloneNoteCard` as canonical. `shpindle-annotations.jsx`'s
   `HighlightsSheetV2` is superseded for the Highlights/Notes surface;
   its `TOCSheetV2` + the three `Empty*Art` shapes remain canonical for
   the TOC sheet + empty-state illustrations.

@@ -16,7 +16,7 @@ result: partial
 # Feature #17 — PDF highlight create→render→persist device verification (via the pdf-highlight driver)
 
 Device-verifies #17's criterion 1 (selection-driven highlight → PDFAnnotation that renders +
-persists) at the create/render/persist level, using the new `vreader-debug://pdf-highlight`
+persists) at the create/render/persist level, using the new `shpindle-debug://pdf-highlight`
 driver (v3.39.58) that injects a highlight via the SAME production path the long-press-drag
 gesture uses (`handleHighlightAction` → `HighlightCoordinator.create` → `addHighlight` +
 `PDFAnnotationBridge.createHighlightFromAnchor`). A bridge highlight is byte-identical to a
@@ -42,12 +42,12 @@ residual is the raw long-press-drag touch input (PDFKit's selection gesture firi
 
 ```bash
 UDID=61149F0E-DC18-4BE2-BB37-52659F1F4F62
-xcrun simctl launch "$UDID" com.vreader.app
-xcrun simctl openurl "$UDID" "vreader-debug://reset"
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=multi-page-pdf"
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=pdf:8544a14e…:23685"
-xcrun simctl openurl "$UDID" "vreader-debug://pdf-highlight?page=0&rect=0.1,0.3,0.8,0.4&color=yellow"  # creates + renders
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=pdf:8544a14e…:23685"  # reopen → highlight restored
+xcrun simctl launch "$UDID" com.elialbert.shpindle
+xcrun simctl openurl "$UDID" "shpindle-debug://reset"
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=multi-page-pdf"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=pdf:8544a14e…:23685"
+xcrun simctl openurl "$UDID" "shpindle-debug://pdf-highlight?page=0&rect=0.1,0.3,0.8,0.4&color=yellow"  # creates + renders
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=pdf:8544a14e…:23685"  # reopen → highlight restored
 # screenshots before / after / reopen
 ```
 

@@ -17,7 +17,7 @@ func load(_ path: String) -> CGImage {
 let args = CommandLine.arguments
 let cream = args.contains("--cream")
 let outputs = cream ? [args.last!] : ["docs/brand/spool-appicon-1024.png",
-                                      "vreader/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
+                                      "Shpindle/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
 let size = 1024
 let spool = load("docs/brand/spool.png")
 let space = CGColorSpace(name: CGColorSpace.sRGB)!

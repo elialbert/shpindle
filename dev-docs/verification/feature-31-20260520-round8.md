@@ -6,7 +6,7 @@ commit_sha: 55dc855fab5fa2f2dba51a5adeafa5bbc36dc1c2
 app_version: 3.38.9 (build TBD)
 date: 2026-05-20
 verifier: claude (verify-cron, CU restored)
-device_or_simulator: iPhone 17 Pro Simulator (vreader-f62-agent)
+device_or_simulator: iPhone 17 Pro Simulator (shpindle-f62-agent)
 os_version: iOS 26.4
 build_configuration: Debug
 backend: n/a (DebugBridge + --seed-md-multi-page fixture)
@@ -65,7 +65,7 @@ not just timer-inferred.
 - `docs/bugs.md` row 215: **TODO** (still unfixed)
 - GH #837: **OPEN** (last comment 2026-05-19 from bugfix-cron skip)
 - GH #842 (design issue): **CLOSED** 2026-05-18 — design landed
-  (`dev-docs/designs/vreader-fidelity-v1/project/design-notes/reader-navigation.md` §3)
+  (`dev-docs/designs/shpindle-fidelity-v1/project/design-notes/reader-navigation.md` §3)
 - Bug #215 row says: *"Design landed 2026-05-18 — this bug is
   unblocked for implementation"* — but no fix PR has shipped to main
   in the 2 days since. The bugfix-cron has skipped it (2026-05-19)
@@ -90,26 +90,26 @@ documented; row stays at DONE.
 ## Commands run
 
 ```bash
-SIM=658E5D80-BB13-493D-A45C-25148C260941   # iPhone 17 Pro, iOS 26.4 (vreader-f62-agent)
+SIM=658E5D80-BB13-493D-A45C-25148C260941   # iPhone 17 Pro, iOS 26.4 (shpindle-f62-agent)
 
 # Build at main HEAD 55dc855
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,id=658E5D80-BB13-493D-A45C-25148C260941' \
-  -derivedDataPath /tmp/vreader-f31-verify-build
+  -derivedDataPath /tmp/shpindle-f31-verify-build
 
-xcrun simctl install "$SIM" /tmp/vreader-f31-verify-build/Build/Products/Debug-iphonesimulator/vreader.app
+xcrun simctl install "$SIM" /tmp/shpindle-f31-verify-build/Build/Products/Debug-iphonesimulator/Shpindle.app
 
 # Pre-launch defaults (persist auto-page-turn + interval + paged layout)
-xcrun simctl spawn "$SIM" defaults write com.vreader.app readerEPUBLayout paged
-xcrun simctl spawn "$SIM" defaults write com.vreader.app readerAutoPageTurn -bool true
-xcrun simctl spawn "$SIM" defaults write com.vreader.app readerAutoPageTurnInterval -float 3.0
+xcrun simctl spawn "$SIM" defaults write com.elialbert.shpindle readerEPUBLayout paged
+xcrun simctl spawn "$SIM" defaults write com.elialbert.shpindle readerAutoPageTurn -bool true
+xcrun simctl spawn "$SIM" defaults write com.elialbert.shpindle readerAutoPageTurnInterval -float 3.0
 
 # Launch with the multi-page MD seed (Feature #45 WI-5 fixture)
-xcrun simctl launch "$SIM" com.vreader.app \
+xcrun simctl launch "$SIM" com.elialbert.shpindle \
   --uitesting --seed-md-multi-page --reader-default-layout=paged
 
-# Open seeded book (CU dismissed the "Open in vreader?" confirmation dialog
+# Open seeded book (CU dismissed the "Open in Shpindle?" confirmation dialog
 # at screen coord (224, 448) and tapped book cover at (78, 367))
 
 # 6-frame loop @ 3 s = 18 s steady state, ≥5× the 3 s auto-page-turn interval
@@ -140,7 +140,7 @@ done
 - **The design bundle for Bug #215 landed 2026-05-18.** The bugfix-cron's
   2026-05-19 skip note ("remains BLOCKED on needs-design #842") is
   **stale** — #842 closed 2026-05-18 with a committed design at
-  `dev-docs/designs/vreader-fidelity-v1/project/design-notes/reader-navigation.md` §3.
+  `dev-docs/designs/shpindle-fidelity-v1/project/design-notes/reader-navigation.md` §3.
   Implementation is now unblocked but has not landed; that's the lever
   needed for feature #31 to flip.
 - **Bug #239 is a sibling, not a sub-bug**: it's the wider TapZoneOverlay
@@ -156,9 +156,9 @@ done
 - **Disposition unchanged from round-7**: no new bug filed (the failure
   is fully accounted for by existing Bugs #215 and #239); no follow-up
   needed beyond awaiting Bug #215 fix.
-- **CU-tool note**: the "Open in vreader?" dialog must be dismissed via
+- **CU-tool note**: the "Open in Shpindle?" dialog must be dismissed via
   CU click; the DebugBridge URL is blocked behind that system permission
-  prompt the first time a `vreader-debug://` URL is opened in a fresh
+  prompt the first time a `shpindle-debug://` URL is opened in a fresh
   install. Future round may consider pre-seeding the consent via
   `xcrun simctl spawn` to avoid CU dependency on this step.
 

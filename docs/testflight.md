@@ -14,7 +14,7 @@ To build for another team, pass `DEVELOPMENT_TEAM=...` (and
 
 1. **Xcode account.** Xcode > Settings > Accounts: sign in with an Apple ID that
    is Admin on the team.
-2. **Register a device.** Connect an iPhone, open `vreader.xcodeproj`, select it
+2. **Register a device.** Connect an iPhone, open `Shpindle.xcodeproj`, select it
    and press Run once. Automatic signing needs a registered device before it can
    create the development profile that `archive` uses.
 3. **App record.** App Store Connect > Apps > + > New App: platform iOS, bundle

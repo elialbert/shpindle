@@ -25,10 +25,10 @@ The run is intentionally documented here rather than under `status_target: VERIF
 
 | # | Criterion (from Feature #45 row + WI-6 plan v3 §Gate 5) | Observed | Pass/fail |
 |---|---|---|---|
-| 1 | `xcodebuild test -scheme vreader -testPlan Verification -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` is recognized by the toolchain (no "test plan not found" error) and dispatches a non-zero test count. | Plan recognized; `Executed 25 tests` logged. | **pass** |
+| 1 | `xcodebuild test -scheme Shpindle -testPlan Verification -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` is recognized by the toolchain (no "test plan not found" error) and dispatches a non-zero test count. | Plan recognized; `Executed 25 tests` logged. | **pass** |
 | 2 | Membership exact: `selectedTests` JSON parses to exactly 25 identifiers, and `xcodebuild test` actually runs exactly 25 invocations. | `python3 -c "import json; print(len(json.load(open('TestPlans/Verification.xctestplan'))['testTargets'][0]['selectedTests']))"` → `25`. Runner reported `Executed 25 tests`. | **pass** |
-| 3 | No-flag default invocation (`xcodebuild test -scheme vreader -only-testing:vreaderTests/DebugFixtureCatalogTests`) still uses the All plan. | DebugFixtureCatalogTests: 9 tests passed via no-flag invocation. | **pass** |
-| 4 | `xcodebuild -showTestPlans -scheme vreader` lists both `All` and `Verification`. | Both listed. | **pass** |
+| 3 | No-flag default invocation (`xcodebuild test -scheme Shpindle -only-testing:ShpindleTests/DebugFixtureCatalogTests`) still uses the All plan. | DebugFixtureCatalogTests: 9 tests passed via no-flag invocation. | **pass** |
+| 4 | `xcodebuild -showTestPlans -scheme Shpindle` lists both `All` and `Verification`. | Both listed. | **pass** |
 | 5 | All 13 Verification classes either PASS, XCTSkip on documented capability/fixture/env-var guard, or FAIL with a filed-bug citation. | 6 classes PASS (10 methods), 5 classes all-XCTSkip (10 methods), 2 classes FAIL (Feature28 + Feature29, filed as Bug #194 + #195). | **partial** |
 | 6 | Wall-clock under the 8-minute budget. | 408 s ≈ 6 min 48 s. | **pass** |
 
@@ -40,7 +40,7 @@ Total: **Executed 25 tests, with 13 tests skipped and 2 failures (0 unexpected) 
 
 | Class (file) | Methods | Pass | XCTSkip | Fail | Notes |
 |---|---|---|---|---|---|
-| Feature11EPUBHighlightVerificationTests | 2 | ? | ? | 0 | Per-class breakdown not captured in the head/tail of the run log; safe inference from totals: contributes to the all-skip pool. Re-verify by isolating `-only-testing:vreaderUITests/Feature11EPUBHighlightVerificationTests`. |
+| Feature11EPUBHighlightVerificationTests | 2 | ? | ? | 0 | Per-class breakdown not captured in the head/tail of the run log; safe inference from totals: contributes to the all-skip pool. Re-verify by isolating `-only-testing:ShpindleUITests/Feature11EPUBHighlightVerificationTests`. |
 | Feature21PaginatedModeVerificationTests | 2 | ? | ? | 0 | As above — likely all-skip. Re-verify isolated. |
 | Feature23TXTTocVerificationTests | 2 | 2 | 0 | 0 | Confirmed pass: `Executed 2 tests, with 0 failures` at 26.4 s. |
 | Feature27ReplacementRulesVerificationTests | 1 | 1 | 0 | 0 | Confirmed pass: `Executed 1 test, with 0 failures` at 10.5 s. |
@@ -61,7 +61,7 @@ The 6 confirmed-pass classes (Feature23/27/31/34/35/36) account for 10 PASSed me
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-    -project vreader.xcodeproj -scheme vreader \
+    -project Shpindle.xcodeproj -scheme Shpindle \
     -testPlan Verification \
     -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
     2>&1 | tee /tmp/feature-45-wi-6-first-run.log
@@ -73,7 +73,7 @@ Membership verification:
 python3 -c "import json; print(len(json.load(open('TestPlans/Verification.xctestplan'))['testTargets'][0]['selectedTests']))"
 # → 25
 
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project vreader.xcodeproj -scheme vreader -showTestPlans
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Shpindle.xcodeproj -scheme Shpindle -showTestPlans
 # → All
 # → Verification
 ```
@@ -82,9 +82,9 @@ No-flag default verification:
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-    -project vreader.xcodeproj -scheme vreader \
+    -project Shpindle.xcodeproj -scheme Shpindle \
     -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-    -only-testing:vreaderTests/DebugFixtureCatalogTests
+    -only-testing:ShpindleTests/DebugFixtureCatalogTests
 # → Executed 9 tests, with 0 failures
 ```
 

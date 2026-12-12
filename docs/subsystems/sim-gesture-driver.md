@@ -17,7 +17,7 @@ This complements, it does not replace, the two existing CU-free tools:
 
 | Tool | Drives | Use when |
 |---|---|---|
-| **DebugBridge** (`vreader-debug://`) | app state: reset / seed / open / settle / snapshot / eval | you can express the action as a bridge command (preferred — deterministic) |
+| **DebugBridge** (`shpindle-debug://`) | app state: reset / seed / open / settle / snapshot / eval | you can express the action as a bridge command (preferred — deterministic) |
 | **XCUITest** | gestures via the accessibility API, headless | the verification is a repeatable regression test (Gate-5 / close-gate) |
 | **`sim-tap.sh`** (idb) | ad-hoc real taps / swipes + screenshot | a gesture the bridge has no command for AND you don't need (yet) to author a full XCUITest — a quick interactive check, or driving a surface no DebugBridge command reaches |
 

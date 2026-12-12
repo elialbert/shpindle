@@ -54,19 +54,19 @@ CFI-safe text-only mutation, the section mark + observer, filter+sort).
 ```bash
 SIM=61149F0E-DC18-4BE2-BB37-52659F1F4F62
 # seed a deterministic global rule ("Chapter" → "Sektion") + a multi-chapter EPUB:
-xcrun simctl launch $SIM com.vreader.app --uitesting --seed-multi-chapter-epub --seed-replacement-rule --reset-preferences
+xcrun simctl launch $SIM com.elialbert.shpindle --uitesting --seed-multi-chapter-epub --seed-replacement-rule --reset-preferences
 # open → eval the rendered DOM (NO manual injection):
 ```
 
 - **Auto-applied on open**: `document.body.innerText` → "SEKTION ONE / Sektion One — ALPHA"; `hasChapter=False`, `hasSektion=True`.
-- The processed section is marked (`data-vreader-repl="1"`); the scroll-root `MutationObserver` is installed (`window.__vreaderReplObserver === true`).
+- The processed section is marked (`data-shpindle-repl="1"`); the scroll-root `MutationObserver` is installed (`window.__shpindleReplObserver === true`).
 - **Appended-chapter coverage**: after scrolling, **2/2 sections marked**, `hasSektionTwo=True`, `hasChapterTwo=False` — chapter 2 (the other stitched section) is also replaced.
 - Screenshot: the heading renders "Sektion One — ALPHA" (artifact below); the #68 drop-cap also renders.
 
 ## Known limitation (v1 scope)
 
 Rules apply at chapter/document **open**; a mid-read rules edit takes effect on
-next open (the `data-vreader-repl` mark is permanent within a loaded document).
+next open (the `data-shpindle-repl` mark is permanent within a loaded document).
 A correct live re-apply needs the original per-node text preserved — deferred as a
 follow-up. Codex audit (`.claude/codex-audits/feat-feature-54-phase-d1-epub-replacement-audit.md`)
 flagged this (2 Medium, both about live changes) and confirmed everything else

@@ -17,7 +17,7 @@ Personal iOS book reader ([elialbert/shpindle](https://github.com/elialbert/shpi
 Requires macOS, iOS 17+, Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
-xcodegen generate                    # regenerate vreader.xcodeproj after editing project.yml
+xcodegen generate                    # regenerate Shpindle.xcodeproj after editing project.yml
 scripts/run-tests.sh --build-only    # build for iOS Simulator
 scripts/run-tests.sh --plan Fast     # fast unit suite
 scripts/run-tests.sh --plan All      # full unit + UI suite

@@ -1,6 +1,6 @@
 # DebugBridge — feature #44
 
-DEBUG-only `vreader-debug://` URL scheme that drives the app from outside (e.g. an AI agent or CI test) for autonomous reproduction, verification, and debugging. Compiled out of Release builds.
+DEBUG-only `shpindle-debug://` URL scheme that drives the app from outside (e.g. an AI agent or CI test) for autonomous reproduction, verification, and debugging. Compiled out of Release builds.
 
 ## When to use it
 
@@ -23,14 +23,14 @@ Preference order: DebugBridge command → XCUITest → idb.
 SIM_ID=$(xcrun simctl list devices booted | awk '/Booted/ {print $(NF-1); exit}' | tr -d '()')
 
 # One-time per fresh simulator: pre-grant the URL-scheme approval so iOS
-# does not present an "Open in 'vreader'?" alert on the first call.
+# does not present an "Open in 'Shpindle'?" alert on the first call.
 # See "iOS scheme-approval prompt" below for why this is needed.
 scripts/grant-debug-scheme-approval.sh "$SIM_ID"
 
 # Wipe library, seed a fixture, set theme.
-xcrun simctl openurl "$SIM_ID" "vreader-debug://reset"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://seed?fixture=multi-chapter-epub"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://theme?mode=dark&fontSize=22"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://reset"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://seed?fixture=multi-chapter-epub"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://theme?mode=dark&fontSize=22"
 
 # Compute the seeded book's fingerprint key from the imported file name.
 # Importer stores files as `<format>_<sha>_<bytes>.<ext>`; the bridge's
@@ -42,10 +42,10 @@ ENCODED=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
 
 # Open the book, settle, then snapshot. Wait before `settle`: sent ~3s after a
 # first `open` it has timed out, holding every later command for 30s.
-xcrun simctl openurl "$SIM_ID" "vreader-debug://open?bookId=$ENCODED"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://open?bookId=$ENCODED"
 sleep 8
-xcrun simctl openurl "$SIM_ID" "vreader-debug://settle?token=ready"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://snapshot?dest=state.json"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://settle?token=ready"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://snapshot?dest=state.json"
 
 # Read the state JSON from the app container.
 cat "$DATA/Library/Caches/DebugBridge/state.json"
@@ -53,7 +53,7 @@ cat "$DATA/Library/Caches/DebugBridge/state.json"
 
 ## URL grammar
 
-All commands are scheme `vreader-debug://`. Host names the command. Trailing `/` is allowed; any deeper path segment is rejected. Commands run one at a time, in the order received.
+All commands are scheme `shpindle-debug://`. Host names the command. Trailing `/` is allowed; any deeper path segment is rejected. Commands run one at a time, in the order received.
 
 | Command     | Required params                    | Optional params                     | Effect |
 | ----------- | ---------------------------------- | ----------------------------------- | ------ |
@@ -76,7 +76,7 @@ All commands are scheme `vreader-debug://`. Host names the command. Trailing `/`
 - `token`, `dest`, `bridge`: `[A-Za-z0-9._-]{1,64}` and not dot-only.
 - `fixture`: a name in `DebugFixtureCatalog`. For EPUB use `multi-chapter-epub`; for PDF, `multi-page-pdf`.
 - `position`: PDF takes a 1-based page. EPUB is rejected with `bridge.seekUnsupportedForFormat`.
-- `mode`: `dark`, `light` (alias for `paper`), `paper`, `sepia`, `oled` (alias for `dark`; the palette follows the device) or `photo`. Launch with `VREADER_FORCE_PALETTE=oled|lcd` (DEBUG) to force the Dark palette.
+- `mode`: `dark`, `light` (alias for `paper`), `paper`, `sepia`, `oled` (alias for `dark`; the palette follows the device) or `photo`. Launch with `SHPINDLE_FORCE_PALETTE=oled|lcd` (DEBUG) to force the Dark palette.
 - `fontSize`: integer.
 - `js`: standard base64 of UTF-8 source.
 - `index`, `highlight`: non-negative integer.
@@ -96,7 +96,7 @@ SIM_ID=$(xcrun simctl list devices booted | awk '/Booted/ {print $(NF-1); exit}'
 
 # Drive the bridge from the host. The simulator's CoreSimulatorService
 # accepts the openurl XPC call and forwards it into the app.
-xcrun simctl openurl "$SIM_ID" "vreader-debug://page?dir=next"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://page?dir=next"
 
 # Read assertion state back from the app container — also host-side.
 DATA=$(xcrun simctl get_app_container "$SIM_ID" com.elialbert.shpindle data)
@@ -112,7 +112,7 @@ Failed to load CoreSimulatorService — running with a sandbox profile
 NSPOSIXErrorDomain code 61 ("Connection refused")
 ```
 
-The XCUITest runner sandbox does not have a path to the host's `CoreSimulatorService` XPC endpoint, so the URL never reaches the simulator host and the app never sees it. This is **structural to the XCUITest sandbox** — it is not a vreader-specific bug and there is no flag to flip. The bridge URL handlers themselves work; they just cannot be reached from inside the runner.
+The XCUITest runner sandbox does not have a path to the host's `CoreSimulatorService` XPC endpoint, so the URL never reaches the simulator host and the app never sees it. This is **structural to the XCUITest sandbox** — it is not a shpindle-specific bug and there is no flag to flip. The bridge URL handlers themselves work; they just cannot be reached from inside the runner.
 
 This bit the F#11 / F#64 verification XCUITest modernization (PR #1053, GH #1049) when a new bridge command was assumed callable in-runner — see bug #240 / bug #242 in `docs/bugs.md`.
 
@@ -121,11 +121,11 @@ This bit the F#11 / F#64 verification XCUITest modernization (PR #1053, GH #1049
 When an XCUITest needs to assert something the bridge produces but the bridge can't be reached from inside the runner, the runner probes reachability up front and skips with an explicit reason:
 
 ```swift
-// Inside an XCUITest method that depends on a vreader-debug:// URL.
+// Inside an XCUITest method that depends on a shpindle-debug:// URL.
 let bridge = VerificationDebugBridgeHelper(app: app)
 try XCTSkipUnless(
     bridge.bridgeReachable(),
-    "vreader-debug:// is unreachable from the XCUITest runner sandbox " +
+    "shpindle-debug:// is unreachable from the XCUITest runner sandbox " +
     "(NSPOSIX 61). HOST-driven verification covers this assertion via " +
     "the bash driver in dev-docs/verification/..."
 )
@@ -233,7 +233,7 @@ Error reporting comes in two flavors:
 
 | Prefix                                      | Meaning                                        |
 | ------------------------------------------- | ---------------------------------------------- |
-| `parse.invalidScheme`                       | URL scheme isn't `vreader-debug`               |
+| `parse.invalidScheme`                       | URL scheme isn't `shpindle-debug`               |
 | `parse.unknownCommand: <host>`              | Host isn't a known command name                |
 | `parse.missingParam: <name>`                | Required parameter absent or empty             |
 | `parse.invalidParam: <name> (<reason>)`     | Parameter failed validation                    |
@@ -263,7 +263,7 @@ For `eval` and the rest of the failure space, assert on the snapshot's `lastErro
 xcrun simctl openurl
         │
         ▼
-.onOpenURL (VReaderApp, #if DEBUG only)
+.onOpenURL (ShpindleApp, #if DEBUG only)
         │
         ▼
 DebugBridge.handle(url)        ← serializes commands; records lastError
@@ -299,7 +299,7 @@ The probe protocol exposes:
 
 `scripts/verify-release-no-debugbridge.sh` checks:
 
-1. `Info.plist` does not declare the `vreader-debug` URL scheme.
+1. `Info.plist` does not declare the `shpindle-debug` URL scheme.
 2. No `DebugFixtures` directory in the bundle.
 3. No catalog fixture filenames in the bundle.
 4. No DebugBridge-named files in the bundle.
@@ -309,7 +309,7 @@ The probe protocol exposes:
 Run after a Release build:
 
 ```bash
-xcodebuild build -configuration Release -derivedDataPath /tmp/vreader-release-build
+xcodebuild build -configuration Release -derivedDataPath /tmp/shpindle-release-build
 ./scripts/verify-release-no-debugbridge.sh
 ```
 
@@ -321,7 +321,7 @@ Exits 0 only if all six checks pass.
 
 ## iOS scheme-approval prompt (bug #123)
 
-When `simctl openurl` (running as `CoreSimulatorBridge`) opens `vreader-debug://` on a simulator that has no prior approval entry, iOS LaunchServices presents a one-shot **"Open in 'vreader'?"** alert from `lsd`. The alert is the standard third-party scheme-approval prompt. Until someone taps **Open**, the URL is held by `lsd` and never reaches `.onOpenURL` — `simctl openurl` exits 0 because LaunchServices accepted the request, not because the app received it.
+When `simctl openurl` (running as `CoreSimulatorBridge`) opens `shpindle-debug://` on a simulator that has no prior approval entry, iOS LaunchServices presents a one-shot **"Open in 'Shpindle'?"** alert from `lsd`. The alert is the standard third-party scheme-approval prompt. Until someone taps **Open**, the URL is held by `lsd` and never reaches `.onOpenURL` — `simctl openurl` exits 0 because LaunchServices accepted the request, not because the app received it.
 
 After approval, the grant is persisted in:
 
@@ -332,10 +332,10 @@ After approval, the grant is persisted in:
 with key:
 
 ```
-"com.apple.CoreSimulator.CoreSimulatorBridge-->vreader-debug" = com.elialbert.shpindle
+"com.apple.CoreSimulator.CoreSimulatorBridge-->shpindle-debug" = com.elialbert.shpindle
 ```
 
-The key tells you the exact scope of the approval: source app `CoreSimulatorBridge` opening the `vreader-debug` scheme on this simulator. Other source apps (e.g. another iOS app calling `UIApplication.open`) would have their own approval entries. The grant survives reinstalls of the app bundle. It does *not* survive `simctl erase`.
+The key tells you the exact scope of the approval: source app `CoreSimulatorBridge` opening the `shpindle-debug` scheme on this simulator. Other source apps (e.g. another iOS app calling `UIApplication.open`) would have their own approval entries. The grant survives reinstalls of the app bundle. It does *not* survive `simctl erase`.
 
 For automated verification (no human to tap **Open**), pre-grant the approval before the first `openurl`:
 
@@ -350,7 +350,7 @@ In practice the prompt only appears on a freshly-erased simulator, because `lsd`
 
 ## Adding a new fixture
 
-1. Drop the file in `vreader/Resources/DebugFixtures/<name>.<ext>`. The folder is bundled as a whole in Debug and excluded from Release.
+1. Drop the file in `Shpindle/Resources/DebugFixtures/<name>.<ext>`. The folder is bundled as a whole in Debug and excluded from Release.
 2. Add a row to `DebugFixtureCatalog.entries`.
 3. `test_all_entriesResolveInTheTestBundle` should pass without modification.
 4. Re-run `scripts/verify-release-no-debugbridge.sh` to confirm the fixture stays out of Release.
@@ -359,16 +359,16 @@ In practice the prompt only appears on a freshly-erased simulator, because `lsd`
 
 | File | Purpose |
 | ---- | ------- |
-| `vreader/Services/DebugBridge/DebugBridge.swift` | Orchestrator: parse, dispatch, `lastError` |
-| `vreader/Services/DebugBridge/DebugCommand.swift` | URL grammar and parameter validation |
-| `vreader/Services/DebugBridge/RealDebugBridgeContext*.swift` | Command handlers |
-| `vreader/Services/DebugBridge/DebugSnapshot.swift` | JSON shape for `snapshot` |
-| `vreader/Services/DebugBridge/DebugReaderRegistry*.swift` | Active-reader registry and probe protocol |
-| `vreader/Services/DebugBridge/DebugReaderProbeAdapter.swift` | Default probe |
-| `vreader/Services/DebugBridge/ReadiumDebugProbe.swift` | EPUB probe |
-| `vreader/Services/DebugBridge/DebugBridgeNotifications.swift` | DEBUG-only notification names |
-| `vreader/Services/DebugBridge/DebugFixtureCatalog.swift` | Fixture name to bundle resource map |
-| `vreader/SupportingFiles/DebugBridge.plist` | URL-scheme fragment (Debug only) |
-| `vreader/Resources/DebugFixtures/` | Bundled fixture books (Debug only) |
+| `Shpindle/Services/DebugBridge/DebugBridge.swift` | Orchestrator: parse, dispatch, `lastError` |
+| `Shpindle/Services/DebugBridge/DebugCommand.swift` | URL grammar and parameter validation |
+| `Shpindle/Services/DebugBridge/RealDebugBridgeContext*.swift` | Command handlers |
+| `Shpindle/Services/DebugBridge/DebugSnapshot.swift` | JSON shape for `snapshot` |
+| `Shpindle/Services/DebugBridge/DebugReaderRegistry*.swift` | Active-reader registry and probe protocol |
+| `Shpindle/Services/DebugBridge/DebugReaderProbeAdapter.swift` | Default probe |
+| `Shpindle/Services/DebugBridge/ReadiumDebugProbe.swift` | EPUB probe |
+| `Shpindle/Services/DebugBridge/DebugBridgeNotifications.swift` | DEBUG-only notification names |
+| `Shpindle/Services/DebugBridge/DebugFixtureCatalog.swift` | Fixture name to bundle resource map |
+| `Shpindle/SupportingFiles/DebugBridge.plist` | URL-scheme fragment (Debug only) |
+| `Shpindle/Resources/DebugFixtures/` | Bundled fixture books (Debug only) |
 | `scripts/make-debug-plist.py` | Builds `Info-Debug.plist` |
 | `scripts/verify-release-no-debugbridge.sh` | Release-build acceptance gate |

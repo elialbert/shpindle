@@ -3,7 +3,7 @@
 - **Feature row**: `docs/features.md` #55 (TODO → PLANNED on Gate-2 clean)
 - **GH issue**: #619 (already mirrored)
 - **Design source** (committed, rule 51 satisfied):
-  `dev-docs/designs/vreader-fidelity-v1/project/vreader-note-preview.jsx` —
+  `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-note-preview.jsx` —
   delivered 2026-05-18, resolves `needs-design` #865. Two presenter forms:
   - **`NoteCallout`** (canonical) — an anchored card floating above (or
     below) the tapped passage with a pointer notch: a meta row (color
@@ -101,7 +101,7 @@ them (full detail in §11):
 
 ### 2.1 — New value type: `NotePreviewContent`
 
-**New file** `vreader/Views/Reader/NotePreviewContent.swift` (~50 LOC).
+**New file** `Shpindle/Views/Reader/NotePreviewContent.swift` (~50 LOC).
 
 ```swift
 /// The data a note-preview surface renders. Derived from the tapped
@@ -140,7 +140,7 @@ widened to match what users actually have.
 
 ### 2.2 — New view model: `NotePreviewViewModel`
 
-**New file** `vreader/ViewModels/NotePreviewViewModel.swift` (~110 LOC).
+**New file** `Shpindle/ViewModels/NotePreviewViewModel.swift` (~110 LOC).
 
 `@Observable @MainActor` (codebase convention for reader-side view models).
 Owns present/dismiss state and performs the persistence lookup:
@@ -191,7 +191,7 @@ token so an in-flight lookup after a dismiss does not resurrect a card).
 
 ### 2.3 — New protocol: `HighlightLookup`
 
-**New file** `vreader/Services/HighlightLookup.swift` (~20 LOC).
+**New file** `Shpindle/Services/HighlightLookup.swift` (~20 LOC).
 
 A narrow read-only protocol at the persistence boundary so
 `NotePreviewViewModel` is unit-testable with a mock (codebase convention —
@@ -211,7 +211,7 @@ the same `(UUID, String)` identifiers the rest of the highlight API uses.
 
 ### 2.4 — `PersistenceActor` — single-highlight lookup
 
-**Modified file** `vreader/Services/PersistenceActor+Highlights.swift`.
+**Modified file** `Shpindle/Services/PersistenceActor+Highlights.swift`.
 
 Today this extension has `fetchHighlights(forBookWithKey:)` (verified — it
 returns the whole book's highlights; there is **no** single-highlight fetch
@@ -234,7 +234,7 @@ into memory each time.
 
 ### 2.5 — New view: `NoteCalloutView`
 
-**New file** `vreader/Views/Reader/NoteCalloutView.swift` (~200 LOC — split
+**New file** `Shpindle/Views/Reader/NoteCalloutView.swift` (~200 LOC — split
 if it grows past ~250).
 
 The SwiftUI realization of the design's `NoteCallout`. Renders, from a
@@ -262,7 +262,7 @@ consume). Light/dark parity falls out of the token set.
 
 ### 2.6 — New view: `NotePreviewSheetView`
 
-**New file** `vreader/Views/Reader/NotePreviewSheetView.swift` (~110 LOC).
+**New file** `Shpindle/Views/Reader/NotePreviewSheetView.swift` (~110 LOC).
 
 The SwiftUI realization of the design's `NotePreviewSheet` — the
 bottom-anchored fallback for **very long notes**, the **VoiceOver path**,
@@ -275,7 +275,7 @@ depicted footer, no invented UI.
 
 ### 2.7 — The presenter: `NotePreviewPresenter` + `NotePreviewModifier` + a UIKit anchor
 
-**New file** `vreader/Views/Reader/NotePreviewPresenter.swift`.
+**New file** `Shpindle/Views/Reader/NotePreviewPresenter.swift`.
 
 `NotePreviewPresenter` (enum) — the pure parse/build boundary:
 
@@ -367,7 +367,7 @@ honest per-format scope)**:
 
 Round-2 finding [9] established that adding a **Delete** button to the
 callout's action row is *self-designed UI* — the committed
-`vreader-note-preview.jsx` `CalloutAction` row depicts **only** Edit /
+`shpindle-note-preview.jsx` `CalloutAction` row depicts **only** Edit /
 Share / Open-in-panel; Delete is not in the bundle. Rule 51 forbids
 inventing it. So #55 does **not** add Delete to the callout.
 
@@ -643,17 +643,17 @@ intra-feature parallelism.
 
 Concrete files (mirror the source tree):
 
-- `vreaderTests/Views/Reader/NotePreviewPresenterTests.swift` —
+- `ShpindleTests/Views/Reader/NotePreviewPresenterTests.swift` —
   `content(for:sourceRect:)` field mapping; `isEmpty` for `nil`/`""`/`"   "`/
   a real note; `form(...)` decision table (short+anchored→callout;
   long-note→sheet; VoiceOver→sheet; `sourceRect==.zero`→sheet).
-- `vreaderTests/Services/PersistenceActor+HighlightLookupTests.swift` —
+- `ShpindleTests/Services/PersistenceActor+HighlightLookupTests.swift` —
   in-memory `ModelContainer`: `highlight(withID:)` returns the inserted
   record; unknown id → `nil`; **a highlight under book A is not returned
   for book B's key**; `note` round-trips a non-nil note and a `nil` note;
   a highlight with one of the broader-palette colors (`red`/`orange`/
   `purple`) round-trips its `color`.
-- `vreaderTests/ViewModels/NotePreviewViewModelTests.swift` — mock
+- `ShpindleTests/ViewModels/NotePreviewViewModelTests.swift` — mock
   `HighlightLookup`: `handleTap` with a found highlight publishes
   `NotePreviewContent`; missing id → `presented == nil` (deleted-race
   no-op); lookup `throws` → no crash, `presented` nil; `dismiss` clears;
@@ -661,14 +661,14 @@ Concrete files (mirror the source tree):
   resolves the *second* fast; assert the first (older) result does NOT
   overwrite the second; a `handleTap` after a `dismiss` does not resurrect
   a card.
-- `vreaderTests/Views/Reader/NoteCalloutViewTests.swift` — behavior not
+- `ShpindleTests/Views/Reader/NoteCalloutViewTests.swift` — behavior not
   pixels: empty-state branch for `content.isEmpty`; note-body + handoff-row
   branch otherwise; the note-line-count threshold helper (boundary, just
   under, just over); the handoff row renders **Share + Open-in-panel** and
   **no Edit, no Delete** (v1 surface, §2.5/§2.7.2); accessibility identifiers
   for dismiss / Share / Open-in-panel; the color-swatch mapper resolves all
   stored palette colors incl. `red`/`orange`/`purple`.
-- `vreaderTests/Views/Reader/Feature55NotePreviewVerificationTests.swift` —
+- `ShpindleTests/Views/Reader/Feature55NotePreviewVerificationTests.swift` —
   the cross-format acceptance harness (mirrors `Feature11EPUBHighlightVerificationTests`
   / `Feature40…`): for each of TXT/MD/EPUB/PDF/Foliate — seed a book + a
   highlight with a note via the DebugBridge, drive a tap on the annotated
@@ -735,9 +735,9 @@ Audit-driven additions filled after Gate 2.
 
 **The read-only preview surfaces — the v1 deliverable — are fully designed;
 Gate 3 for them is NOT design-gated.** The committed bundle
-`dev-docs/designs/vreader-fidelity-v1/project/vreader-note-preview.jsx`
+`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-note-preview.jsx`
 (delivered 2026-05-18, resolves `needs-design` #865) — verified at plan
-time: the file exists under `dev-docs/designs/vreader-fidelity-v1/project/`
+time: the file exists under `dev-docs/designs/shpindle-fidelity-v1/project/`
 and exports `NoteCallout` + `NotePreviewSheet` on `window` — depicts, by
 name and visual content: the anchored `NoteCallout` (meta row, excerpt,
 note-body hero, the `CalloutAction` handoff row, pointer notch), the

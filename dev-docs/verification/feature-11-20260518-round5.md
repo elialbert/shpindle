@@ -48,7 +48,7 @@ product health was confirmed independently via an alternate test
 
 | # | Criterion | Result | Observed |
 |---|-----------|--------|----------|
-| 1 | `Feature11EPUBHighlightVerificationTests` exercises the EPUB highlight pipeline | **FAIL (harness)** | `xcodebuild test -only-testing:vreaderUITests/Feature11EPUBHighlightVerificationTests` → `Executed 2 tests, with 2 tests skipped and 0 failures` / `** TEST SUCCEEDED **`. Both `test_verify_feature_11_epub_highlight_*` methods `XCTSkip("EPUB reader did not load")` at `Feature11EPUBHighlightVerificationTests.swift:172`. The harness seeds `.books` (metadata-only `BookRecord`s, no backing file — Bug #209 Cause A), so the tapped `bookCard_` never opens a reader. Vacuous pass → filed **Bug #219 / GH #844**. |
+| 1 | `Feature11EPUBHighlightVerificationTests` exercises the EPUB highlight pipeline | **FAIL (harness)** | `xcodebuild test -only-testing:ShpindleUITests/Feature11EPUBHighlightVerificationTests` → `Executed 2 tests, with 2 tests skipped and 0 failures` / `** TEST SUCCEEDED **`. Both `test_verify_feature_11_epub_highlight_*` methods `XCTSkip("EPUB reader did not load")` at `Feature11EPUBHighlightVerificationTests.swift:172`. The harness seeds `.books` (metadata-only `BookRecord`s, no backing file — Bug #209 Cause A), so the tapped `bookCard_` never opens a reader. Vacuous pass → filed **Bug #219 / GH #844**. |
 | 2 | EPUB reader product health (no regression from #211/#212/#214) | **PASS** | Same commit `8cab12a`: `Feature11EPUBBottomChromeVerificationTests` (seeds `.epubFixture` — the openable `--seed-epub-fixture` / `TestSeeder.seedMiniEPUB`) opened a real EPUB (`bookCard_epub:00000000…e9b00001:2198`); `readerBackButton` + `readerDisplayButton` resolved; `readerSettingsPanel` opened on tap. `Executed 2 tests, with 0 failures` / `** TEST SUCCEEDED **`. The EPUB reader loads and its chrome works at `8cab12a` — #211/#212/#214 did not regress EPUB reader load/chrome. |
 | 3 | Feature #11 acceptance criteria (highlight create / yellow paint / persist / restore) | **not re-verified this round** | Blocked by criterion 1's harness defect. Round-4's CU-driven pass remains the standing end-to-end evidence; feature #11 stays `VERIFIED`. A CU-available or harness-fixed (Bug #219) round can re-run the full pipeline. |
 
@@ -76,15 +76,15 @@ product health was confirmed independently via an alternate test
 DEST='platform=iOS Simulator,name=iPhone 17 Pro'   # iPhone 17 Pro, iOS 26.4
 # clean main 8cab12a (v3.27.25 build 439)
 
-xcodebuild test -project vreader.xcodeproj -scheme vreader \
+xcodebuild test -project Shpindle.xcodeproj -scheme Shpindle \
   -destination "$DEST" \
-  -only-testing:vreaderUITests/Feature11EPUBHighlightVerificationTests
+  -only-testing:ShpindleUITests/Feature11EPUBHighlightVerificationTests
 #   → Executed 2 tests, with 2 tests skipped and 0 failures — ** TEST SUCCEEDED **
 #   → skip: "EPUB reader did not load" (Feature11EPUBHighlightVerificationTests.swift:172)
 
-xcodebuild test -project vreader.xcodeproj -scheme vreader \
+xcodebuild test -project Shpindle.xcodeproj -scheme Shpindle \
   -destination "$DEST" \
-  -only-testing:vreaderUITests/Feature11EPUBBottomChromeVerificationTests
+  -only-testing:ShpindleUITests/Feature11EPUBBottomChromeVerificationTests
 #   → Executed 2 tests, with 0 failures — ** TEST SUCCEEDED **
 #   → opened bookCard_epub:00000000…e9b00001:2198; reader chrome resolved
 ```
@@ -105,8 +105,8 @@ xcodebuild test -project vreader.xcodeproj -scheme vreader \
 ## Artifacts
 
 None (XCUITest run). `.xcresult` bundles in DerivedData:
-`Test-vreader-2026.05.18_11-16-50` (highlight test, skipped) and
-`Test-vreader-2026.05.18_11-21-15` (bottom-chrome test, 2/2 pass).
+`Test-shpindle-2026.05.18_11-16-50` (highlight test, skipped) and
+`Test-shpindle-2026.05.18_11-21-15` (bottom-chrome test, 2/2 pass).
 
 ## Outcome
 

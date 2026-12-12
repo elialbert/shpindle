@@ -23,7 +23,7 @@ This iteration is recorded as `blocked` per SCHEMA. The deferred slice — "real
 2. **AppleScript-based clicks fail with TCC error -25204** (`errAEEventNotPermitted` — Accessibility permission missing for the host process). `osascript -e 'tell application "System Events" to click at {1279, 418}'` produced this error. AppleScript-based key-event dispatch (`key code 124` / right-arrow) executed without OS error but did not advance the page (event not delivered to the simulator's UIKit responder chain).
 3. **`xcrun simctl` provides no native tap injection.** Inspected `simctl --help`: only `keychain`, `pbcopy`, `pbpaste`, `screenshot`, `recordVideo`, `ui appearance`. No mouse/touch primitives.
 4. **DebugBridge URL grammar has no `tap` host.** `DebugCommand.swift` enumerates `reset`, `seed`, `open`, `theme`, `settle`, `snapshot`, `eval` only — no programmatic dispatch into `.readerNextPage` / `.readerPreviousPage` / `.readerToggleChrome`. The deferred sub-slices for #25 inherently require gesture delivery; data-layer behavior was already covered by 26 unit tests in round-1 (`feature-25-20260507.md`).
-5. **Existing UITest coverage stops at "section presence".** `vreaderUITests/Reader/ReaderSettingsPanelTests.swift:87` (`testReaderSettingsExposesTapZonesSection`) verifies only that the Tap Zones section header renders. There is no XCUITest that drives a tap zone end-to-end through to handler dispatch on a reader fixture.
+5. **Existing UITest coverage stops at "section presence".** `ShpindleUITests/Reader/ReaderSettingsPanelTests.swift:87` (`testReaderSettingsExposesTapZonesSection`) verifies only that the Tap Zones section header renders. There is no XCUITest that drives a tap zone end-to-end through to handler dispatch on a reader fixture.
 
 ## Acceptance criteria
 
@@ -40,11 +40,11 @@ This iteration is recorded as `blocked` per SCHEMA. The deferred slice — "real
 
 ```bash
 mkdir -p .claude/cron-logs && echo "$(date -Iseconds) verify FIRED" >> .claude/cron-logs/verify.log
-xcrun simctl install FDF2EA2A-532E-48D4-9022-ADEB6CD053CC /Users/ll/Library/Developer/Xcode/DerivedData/vreader-hdhlhcqmxppsadhececcxeadpkvz/Build/Products/Debug-iphonesimulator/vreader.app
-xcrun simctl launch booted com.vreader.app
-xcrun simctl openurl booted "vreader-debug://reset?confirm=YES"
-xcrun simctl openurl booted "vreader-debug://seed?fixture=mini-epub3"
-xcrun simctl openurl booted "vreader-debug://open?bookId=epub:f284fd074ccd1d3c1a78985464d9e1be27975f4029f3c2ddef8428ca10684af4:2198"
+xcrun simctl install FDF2EA2A-532E-48D4-9022-ADEB6CD053CC /Users/ll/Library/Developer/Xcode/DerivedData/shpindle-hdhlhcqmxppsadhececcxeadpkvz/Build/Products/Debug-iphonesimulator/Shpindle.app
+xcrun simctl launch booted com.elialbert.shpindle
+xcrun simctl openurl booted "shpindle-debug://reset?confirm=YES"
+xcrun simctl openurl booted "shpindle-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl booted "shpindle-debug://open?bookId=epub:f284fd074ccd1d3c1a78985464d9e1be27975f4029f3c2ddef8428ca10684af4:2198"
 # All of the above succeeded; reader opened to mini-epub3 Chapter One.
 
 # Tap-delivery probe attempts (all failed):
@@ -76,8 +76,8 @@ mcp__computer-use__left_click  [1279, 418]
 
 ## Artifacts
 
-- `dev-docs/verification/artifacts/feature-25-r3-after-seed-20260510.png` — Library after `vreader-debug://reset` + `vreader-debug://seed?fixture=mini-epub3`. One book card visible: "VReader Mini EPUB Fixture" / "VReader DebugBridge".
-- `dev-docs/verification/artifacts/feature-25-r3-after-open-20260510.png` — Reader after `vreader-debug://open?bookId=epub:f284fd07…:2198`. EPUB on Chapter One, default chrome visible (search/bookmark/contents/audio/AA + chapter nav "Chapter 1 of 2" + progress bar).
+- `dev-docs/verification/artifacts/feature-25-r3-after-seed-20260510.png` — Library after `shpindle-debug://reset` + `shpindle-debug://seed?fixture=mini-epub3`. One book card visible: "Shpindle Mini EPUB Fixture" / "Shpindle DebugBridge".
+- `dev-docs/verification/artifacts/feature-25-r3-after-open-20260510.png` — Reader after `shpindle-debug://open?bookId=epub:f284fd07…:2198`. EPUB on Chapter One, default chrome visible (search/bookmark/contents/audio/AA + chapter nav "Chapter 1 of 2" + progress bar).
 - `dev-docs/verification/artifacts/feature-25-r3-after-rightarrow-20260510.png` — State immediately after AppleScript `key code 124` (right arrow). Identical to the previous shot; confirms key event was not delivered.
 
 ## Next session

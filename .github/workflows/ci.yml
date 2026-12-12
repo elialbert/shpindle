@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .spm
-          key: spm-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('vreader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: spm-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
       # Per-job simulator, deleted by UDID at the end. Never touch other
       # simulators: another person uses them on this machine.
@@ -96,8 +96,8 @@ jobs:
           # iOS Simulator Keychain APIs get an application-identifier
           # entitlement instead of failing with errSecMissingEntitlement (-34018).
           buildq xcodebuild \
-            -project vreader.xcodeproj \
-            -scheme vreader \
+            -project Shpindle.xcodeproj \
+            -scheme Shpindle \
             -testPlan CI \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$DERIVED" \

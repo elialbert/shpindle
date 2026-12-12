@@ -95,7 +95,7 @@ acceptance pass.**
 | 1 | No reading-mode picker in normal use | Unchanged from `feature-54-20260519-cu-free.md`: the 4 picker-absence tests still pass at v3.36.2 — for each openable format (TXT/EPUB/MD) the Display panel is opened and scrolled top-to-bottom (11 positions, full 12-section panel) with NO "Reading Mode" / "Tap Zones" section header and NO "Native"/"Unified" segment button found at any position. | **PASS** (end-to-end UI) |
 | 2 | Replacement rules work in native EPUB **and** MD without a mode switch — **MD half** | **Round-2 upgrade — transform-application now observed end-to-end in the live UI.** `test_verify_feature_54_replacement_rule_applies_in_native_md` (1) seeds the `.mdTOC` Markdown book, (2) creates a global content-replacement rule ("Introduction" → "Prologue") by typing into the live Settings → Replacement Rules edit-sheet `TextField`s and tapping Save, (3) opens the MD book — `markdownNative` engine, NO mode switch (feature #54 removed that control), (4) reads the rendered MD reader text (a `UITextView` via `TXTTextViewBridge`, so XCUITest-queryable) and asserts the replacement is **APPLIED**: "Prologue" present, "Introduction" absent. The MD book opens into the native engine and renders with no Reading Mode picker (structural half, also covered by `test_verify_feature_54_md_native_engine_no_reading_mode_picker`). The 20 real-boundary integration tests (`MDReaderReplacementRulesTests`, `MDReplacementRuleFetcherTests`) remain as the transform-correctness backstop. | **PASS** (end-to-end UI — transform applied) |
 | 3 | Replacement rules work in native EPUB without a mode switch — **EPUB half** | DEFERRED to Phase D (D-1) by the Gate-1/Gate-2 plan — native EPUB renders by `loadFileURL` of on-disk XHTML with no Swift string seam; it needs CFI-safe JS text-node preprocessing built against feature #42's engine decision, and feature #42 is human-ratification-blocked. Not implemented → no test can exercise it. **This criterion IS part of #54's acceptance contract** (see the scope determination above), so its non-implementation holds the `result` at `partial` and the row at `DONE`. | DEFERRED (by plan, in-contract → keeps result `partial`) |
-| 4 | `readerReadingMode` key removed with migration | Unchanged — verified device-side + by 14 `ReadingModeMigration` unit tests in `feature-54-20260519.md`: after launch `readerReadingMode` is absent from `com.vreader.app.plist`; per-book JSON carries no `readingMode` field. A UserDefaults / launch-migration concern with no UI surface — outside XCUITest scope, no re-verification needed. | **PASS** (device + unit — prior evidence) |
+| 4 | `readerReadingMode` key removed with migration | Unchanged — verified device-side + by 14 `ReadingModeMigration` unit tests in `feature-54-20260519.md`: after launch `readerReadingMode` is absent from `com.elialbert.shpindle.plist`; per-book JSON carries no `readingMode` field. A UserDefaults / launch-migration concern with no UI surface — outside XCUITest scope, no re-verification needed. | **PASS** (device + unit — prior evidence) |
 | 5 | All existing reader features unchanged | Unchanged from `feature-54-20260519-cu-free.md`: the 3 per-format engine tests still pass at v3.36.2 — TXT/MD open into a `UITextView`/`UITableView` (`textNative`/`markdownNative`), EPUB into a `WKWebView` (`epubWKWebView`); reader chrome present. `ReaderEngine.resolve` dispatch routes every openable format to its own native host after the `readingMode`-branch deletion. PDF (`pdfKit`) and AZW3/MOBI (`foliateWeb`) have no openable debug seed; their routing is covered by `ReaderEngineTests`. | **PASS** (end-to-end UI for TXT/EPUB/MD; unit for PDF/AZW3) |
 
 `result: partial` — criteria 1, 2 (MD, now including transform
@@ -115,9 +115,9 @@ Per `SCHEMA.md` a `partial` result cannot flip the row to `VERIFIED`;
 # Run the full CU-free verification suite on iPhone 17 Pro Simulator
 # (UDID 61149F0E-... pinned for explicit simulator ownership — rule 48).
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,id=61149F0E-DC18-4BE2-BB37-52659F1F4F62' \
-  -only-testing:vreaderUITests/Feature54ReadingModeRemovalVerificationTests
+  -only-testing:ShpindleUITests/Feature54ReadingModeRemovalVerificationTests
 # → Executed 5 tests, with 0 failures in 158.388 seconds. ** TEST SUCCEEDED **
 ```
 
@@ -139,11 +139,11 @@ backstop), from the prior evidence file's `Commands run`:
 
 ```bash
 xcodebuild test \
-  -only-testing:vreaderTests/MDReaderReplacementRulesTests \
-  -only-testing:vreaderTests/MDReplacementRuleFetcherTests \
-  -only-testing:vreaderTests/MDFileLoaderTests \
-  -only-testing:vreaderTests/ReaderEngineTests \
-  -only-testing:vreaderTests/ReadingModeMigrationTests
+  -only-testing:ShpindleTests/MDReaderReplacementRulesTests \
+  -only-testing:ShpindleTests/MDReplacementRuleFetcherTests \
+  -only-testing:ShpindleTests/MDFileLoaderTests \
+  -only-testing:ShpindleTests/ReaderEngineTests \
+  -only-testing:ShpindleTests/ReadingModeMigrationTests
 # → 56 tests in 5 suites passed (prior evidence file).
 ```
 
@@ -165,7 +165,7 @@ xcodebuild test \
   `MDFileLoader.load` → real `ReplacementTransform` → rendered text.
 
 - **The `.mdTOC` seed forces a disk-backed SwiftData store** —
-  `VReaderApp` whitelists `seedMDTOC` (alongside `seedWarAndPeace`,
+  `ShpindleApp` whitelists `seedMDTOC` (alongside `seedWarAndPeace`,
   `seedEPUBFixture`, etc.) for a disk-backed `ModelConfiguration` so
   terminate-relaunch persistence tests work (Bug #151). A side effect:
   `ContentReplacementRule` rows persist across test runs (the
@@ -178,7 +178,7 @@ xcodebuild test \
 
 - **Sheet-dismiss + post-sheet hittability needed care.** Two
   XCUITest-only timing realities surfaced while building the test and
-  were handled in `vreaderUITests/` helpers (no production change):
+  were handled in `ShpindleUITests/` helpers (no production change):
   (1) the SettingsView sheet's interactive swipe-down dismiss must
   start *inside* the sheet's top strip (≈y=0.12), not in the
   status-bar band above the sheet — a higher start point does not
@@ -189,10 +189,10 @@ xcodebuild test \
   when it is not yet hittable.
 
 - **No feature #54 production code was modified.** This is a
-  verification-only change: `vreaderUITests/` (the test suite) +
+  verification-only change: `ShpindleUITests/` (the test suite) +
   `dev-docs/` (this file) + `project.yml` / `pbxproj` (version bump).
   The `check_codex_audit_artifact.sh` merge hook is not triggered (no
-  `vreader/` or `vreaderTests/` Swift file touched).
+  `Shpindle/` or `ShpindleTests/` Swift file touched).
 
 - **Stale-doc note (not a #54 regression, filed separately).**
   `ReplacementRulesView.nativeModeBannerText` still reads "Switch from
@@ -206,9 +206,9 @@ xcodebuild test \
 ## Artifacts
 
 - Verification suite (extended this round to 5 tests):
-  `vreaderUITests/Verification/Feature54ReadingModeRemovalVerificationTests.swift`
+  `ShpindleUITests/Verification/Feature54ReadingModeRemovalVerificationTests.swift`
 - Prior evidence files:
   `dev-docs/verification/feature-54-20260519.md` (DebugBridge headless),
   `dev-docs/verification/feature-54-20260519-cu-free.md` (CU-free round 1).
 - `.xcresult` bundles from the passing runs under
-  `~/Library/Developer/Xcode/DerivedData/vreader-*/Logs/Test/`.
+  `~/Library/Developer/Xcode/DerivedData/Shpindle-*/Logs/Test/`.

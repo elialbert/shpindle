@@ -1,7 +1,7 @@
 # Feature #68 — Reader chapter-start typography (drop-cap + in-text chapter heading)
 
 **Status target:** `TODO` → `PLANNED` (this Gate-1 plan) → `IN PROGRESS` → `DONE` → `VERIFIED`
-**GH:** #867 | **Priority:** Low | **Lineage:** v2 follow-on of feature #60 (VERIFIED) | **Design bundle:** `dev-docs/designs/vreader-fidelity-v1/`
+**GH:** #867 | **Priority:** Low | **Lineage:** v2 follow-on of feature #60 (VERIFIED) | **Design bundle:** `dev-docs/designs/shpindle-fidelity-v1/`
 
 ---
 
@@ -17,9 +17,9 @@
 
 ## 1. Problem
 
-The committed v2 design (`dev-docs/designs/vreader-fidelity-v1/project/vreader-reader.jsx`) renders, at the start of every chapter, two typographic elements that **were never built in any VReader renderer**:
+The committed v2 design (`dev-docs/designs/shpindle-fidelity-v1/project/shpindle-reader.jsx`) renders, at the start of every chapter, two typographic elements that **were never built in any Shpindle renderer**:
 
-1. **In-text chapter heading** (`vreader-reader.jsx:333-343`) — a centered, uppercase, serif chapter title that sits *in the text flow* at the top of the first page of a chapter. It is rendered inside `PageContent` (the text block), distinct from the top-of-screen caption. Design styling:
+1. **In-text chapter heading** (`shpindle-reader.jsx:333-343`) — a centered, uppercase, serif chapter title that sits *in the text flow* at the top of the first page of a chapter. It is rendered inside `PageContent` (the text block), distinct from the top-of-screen caption. Design styling:
    - `fontFamily: '"Source Serif 4", Georgia, serif'`
    - `fontSize: 13` (fixed px, not scaled with body size)
    - `color: t.sub` (the theme's secondary token — alpha-blended ink)
@@ -27,7 +27,7 @@ The committed v2 design (`dev-docs/designs/vreader-fidelity-v1/project/vreader-r
    - `marginBottom: 18`, `marginTop: 8`, `fontWeight: 500`
    - Render condition: `pageIdx === 0 || page.chapter !== <previous page's chapter>` — i.e. only on the page where a chapter *begins*.
 
-2. **Drop-cap** (`vreader-reader.jsx:383-390`) — a large oxblood first letter on the chapter's first paragraph, floated left so body text wraps around it. Design styling:
+2. **Drop-cap** (`shpindle-reader.jsx:383-390`) — a large oxblood first letter on the chapter's first paragraph, floated left so body text wraps around it. Design styling:
    - `fontFamily: '"Source Serif 4", Georgia, serif'`
    - `fontSize: fontSize * 2.6` (2.6× the body font size)
    - `lineHeight: 0.85`
@@ -35,11 +35,11 @@ The committed v2 design (`dev-docs/designs/vreader-fidelity-v1/project/vreader-r
    - `color: theme.accent` (the oxblood accent token), `fontWeight: 600`
    - Render condition: `first` paragraph only (`i === 0` in `PageContent`'s paragraph map), and the drop-cap glyph is sliced off the body text so it is not double-rendered.
 
-**What exists today and is NOT this feature:** the shipped `ChapterTitleOverlay` (`vreader/Views/Reader/TXTChapterOverlayViews.swift:19-39`) is a `.caption`-sized, `.secondary`-colored, single-line **top-of-screen caption bar**, TXT-only, shown only when chrome is visible. It corresponds to the design's *other* heading at `vreader-reader.jsx:154-164` (the absolutely-positioned `top: 54` element shown `chromeVisible ? '' : pageData.chapter`). It is a separate surface; this feature does not touch it and does not replace it.
+**What exists today and is NOT this feature:** the shipped `ChapterTitleOverlay` (`Shpindle/Views/Reader/TXTChapterOverlayViews.swift:19-39`) is a `.caption`-sized, `.secondary`-colored, single-line **top-of-screen caption bar**, TXT-only, shown only when chrome is visible. It corresponds to the design's *other* heading at `shpindle-reader.jsx:154-164` (the absolutely-positioned `top: 54` element shown `chromeVisible ? '' : pageData.chapter`). It is a separate surface; this feature does not touch it and does not replace it.
 
 **Informational — gap against feature #60's VERIFIED status:** feature #60 acceptance criterion (b) ("Reader matches the design's chrome + page layout pixel-close") was recorded `result: pass` in `dev-docs/verification/feature-60-20260516.md`, but these two in-text typographic elements were never implemented. #60's evidence overstated reader-layout coverage. **This is informational only** — #68 is the corrective follow-on. No action against #60's row is part of this plan; #68 simply completes the designed surface.
 
-**User need:** chapter starts in the VReader reader look unfinished compared to the committed design — a flat run of body paragraphs with no typographic "chapter opens here" signal. The drop-cap and in-flow heading are the design's deliberate literary-typography cue. This feature delivers them.
+**User need:** chapter starts in the Shpindle reader look unfinished compared to the committed design — a flat run of body paragraphs with no typographic "chapter opens here" signal. The drop-cap and in-flow heading are the design's deliberate literary-typography cue. This feature delivers them.
 
 ---
 
@@ -49,20 +49,20 @@ The committed v2 design (`dev-docs/designs/vreader-fidelity-v1/project/vreader-r
 
 **Investigation findings (verified against the codebase, 2026-05-19):**
 
-- The TXT renderer (`TXTReaderContainerView` → `TXTAttributedStringBuilder`) renders **plain text** — there is no native heading markup; a chapter is plain prose with, at most, a heading *line* of text. TXT chapter boundaries are known to the renderer via `TXTChapterIndex` / `TXTChapter` (`vreader/Services/TXT/TXTChapterIndex.swift`); the reader renders one chapter at a time in chapter mode (`TXTReaderViewModel.currentChapterText`).
+- The TXT renderer (`TXTReaderContainerView` → `TXTAttributedStringBuilder`) renders **plain text** — there is no native heading markup; a chapter is plain prose with, at most, a heading *line* of text. TXT chapter boundaries are known to the renderer via `TXTChapterIndex` / `TXTChapter` (`Shpindle/Services/TXT/TXTChapterIndex.swift`); the reader renders one chapter at a time in chapter mode (`TXTReaderViewModel.currentChapterText`).
 - **Critical sub-finding — corrected in v3 (round-2 Finding 3).** For **regex-detected** TXT chapters, `TXTChapterIndexBuilder.buildWithRegex` records, for each `TXTChapter`, both a byte boundary (`startByte`) at the heading-line match *and* the UTF-16 boundary fields `globalStartUTF16` / `textLengthUTF16`. The chapter content is **not** loaded "from `startByte`": `TXTChapterContentLoader.loadChapter` (verified at `TXTChapterContentLoader.swift:29-49`) **decodes the full file once** into an `NSString` and then **slices that string** with `NSRange(location: chapter.globalStartUTF16, length: chapter.textLengthUTF16)`. Because the regex builder sets the chapter's UTF-16 start to the offset of the matched heading line itself, the sliced `currentChapterText` **already begins with the heading line as its first line of text**. The mechanism is *full-decode-then-UTF-16-slice*, not a byte-range read. (v2's §2 wrongly described a `startByte` load; the chapter-start conclusion was directionally right but the cited mechanism was wrong — this is now corrected.) The `TXTChapter.title` field is a trimmed copy of that same matched heading line (`TXTChapterIndexBuilder.swift:122-124`). **Provenance (confirmed correct in v2):** the special `"前言"` chapter is created **inside `buildWithRegex`** (`TXTChapterIndexBuilder.swift:158-174`) when matched content does *not* start at the file head — it is a *regex-path* artefact, not a `buildSynthetic` product. `buildSynthetic` (lines 199-249) **only ever fabricates `"Chapter N"` titles** (lines 211, 224-227, 240-243); it never produces `"前言"`. Both `"前言"` and `"Chapter N"` are titles that do **not** appear verbatim as the first line of the corresponding body text — they are *not in the body*.
 - The MD renderer (`MDAttributedStringRenderer.render`) renders the **whole document** as one `NSAttributedString`; headings are `#`-prefixed Markdown lines, captured as `MDHeading{level, text, charOffsetUTF16}` (`MDTypes.swift:37-44`). **Verified:** `MDHeading` carries *only* `level`, `text`, and `charOffsetUTF16` — it does **not** encode whether a heading follows a thematic break. MD has **no chapter mode** — there is no `currentChapterText`; the entire file is one flow.
-- The EPUB renderer (`EPUBWebViewBridge`) loads the book's own XHTML spine items into a `WKWebView`; theme is applied by injecting a `<style id="vreader-theme">` blob built by `ReaderThemeV2.epubOverrideCSS` (`vreader/Models/ReaderThemeV2+EPUBCSS.swift`). The book's own `<h1>`/`<hN>` headings are present in the DOM (the CSS even has an explicit `h1,h2,h3,h4,h5,h6 { font-size: revert … }` rule at lines 118-122 preserving them).
-- The AZW3/MOBI renderer (`FoliateViewBridge`) renders the book's own HTML through Foliate-js; theme CSS is pushed via `readerAPI.setStyles(...)`, built by `FoliateStyleMapper.themeCSS` (`vreader/Services/Foliate/FoliateStyleMapper.swift` — note the **`Services/Foliate/`** path). Same as EPUB: the book's own heading markup is in the DOM.
+- The EPUB renderer (`EPUBWebViewBridge`) loads the book's own XHTML spine items into a `WKWebView`; theme is applied by injecting a `<style id="shpindle-theme">` blob built by `ReaderThemeV2.epubOverrideCSS` (`Shpindle/Models/ReaderThemeV2+EPUBCSS.swift`). The book's own `<h1>`/`<hN>` headings are present in the DOM (the CSS even has an explicit `h1,h2,h3,h4,h5,h6 { font-size: revert … }` rule at lines 118-122 preserving them).
+- The AZW3/MOBI renderer (`FoliateViewBridge`) renders the book's own HTML through Foliate-js; theme CSS is pushed via `readerAPI.setStyles(...)`, built by `FoliateStyleMapper.themeCSS` (`Shpindle/Services/Foliate/FoliateStyleMapper.swift` — note the **`Services/Foliate/`** path). Same as EPUB: the book's own heading markup is in the DOM.
 
 **Decision — split the feature by what each format's content model supports:**
 
 | Element | TXT | MD | EPUB | AZW3/MOBI | PDF |
 |---|---|---|---|---|---|
-| **In-text chapter heading** | **Restyle** the heading line that already exists at the chapter start (regex-detected chapters only). For **synthetic** chapters and the **`"前言"`** chapter — whose titles are *not* present in the body — **do nothing** (no injected heading; the top-of-screen `ChapterTitleOverlay` already names them). | **Restyle** the document's **leading** `#` heading only (first `MDHeading`, if it sits at offset 0). Post-thematic-break detection is **out of scope** — `MDHeading` does not encode break adjacency. Do **not** inject. | **Do NOT inject a VReader heading.** The book's own `<h1>` is the chapter heading. Untouched by v1. | Same as EPUB — Foliate renders the book's own headings; do not inject. | n/a — PDF is a fixed page raster; PDFKit renders the publisher's own layout. Out of scope. |
-| **Drop-cap** | **Inject** via `NSAttributedString` attributes — TXT has no markup, so this is purely a VReader-applied effect on the first body paragraph. Attributes only — the rendered *string* is byte-identical to today. | **Inject** via `NSAttributedString` attributes on the first body paragraph after the document's leading heading (or the very first paragraph when there is no leading heading). Attributes only. | **Inject** via CSS `body > p:first-of-type::first-letter` on the spine document's first paragraph. | **Inject** via the same CSS rule pushed through Foliate `setStyles`. | n/a |
+| **In-text chapter heading** | **Restyle** the heading line that already exists at the chapter start (regex-detected chapters only). For **synthetic** chapters and the **`"前言"`** chapter — whose titles are *not* present in the body — **do nothing** (no injected heading; the top-of-screen `ChapterTitleOverlay` already names them). | **Restyle** the document's **leading** `#` heading only (first `MDHeading`, if it sits at offset 0). Post-thematic-break detection is **out of scope** — `MDHeading` does not encode break adjacency. Do **not** inject. | **Do NOT inject a Shpindle heading.** The book's own `<h1>` is the chapter heading. Untouched by v1. | Same as EPUB — Foliate renders the book's own headings; do not inject. | n/a — PDF is a fixed page raster; PDFKit renders the publisher's own layout. Out of scope. |
+| **Drop-cap** | **Inject** via `NSAttributedString` attributes — TXT has no markup, so this is purely a Shpindle-applied effect on the first body paragraph. Attributes only — the rendered *string* is byte-identical to today. | **Inject** via `NSAttributedString` attributes on the first body paragraph after the document's leading heading (or the very first paragraph when there is no leading heading). Attributes only. | **Inject** via CSS `body > p:first-of-type::first-letter` on the spine document's first paragraph. | **Inject** via the same CSS rule pushed through Foliate `setStyles`. | n/a |
 
-**Justification:** the design depicts a *single, restyled* heading and *one* drop-cap per chapter start. Injecting a VReader heading into EPUB/AZW3 would produce a **visible duplicate** next to the book's own `<h1>` — a regression, and a clear design-fidelity violation. Therefore:
+**Justification:** the design depicts a *single, restyled* heading and *one* drop-cap per chapter start. Injecting a Shpindle heading into EPUB/AZW3 would produce a **visible duplicate** next to the book's own `<h1>` — a regression, and a clear design-fidelity violation. Therefore:
 - For TXT regex chapters / MD the heading already exists *as text content* and the correct move is to give the existing in-flow line the design's typographic treatment.
 - For TXT synthetic / `"前言"` chapters the title is **not** in the body. v1 does **not** inject one — see §3.2 and the HIGH resolution in §13. The drop-cap still applies; the chapter's name is already shown by the top-of-screen overlay.
 - For EPUB/AZW3 the heading exists *as DOM markup* and the correct move is CSS styling of the existing element, never injection.
@@ -80,10 +80,10 @@ This keeps the feature "make the chapter start match the design" without inventi
 
 | Pattern | Location | How #68 uses it |
 |---|---|---|
-| **Theme token surface** | `ReaderThemeV2` (`vreader/Models/ReaderThemeV2.swift`) — `accentColor` (oxblood: `0x8c2f2f` Paper, `0x7a3a1f` Sepia, `0xd6885a` Dark/OLED, `0xe8b465` Photo), `subColor` (alpha-blended ink), `inkColor`. | Drop-cap color = `theme.accentColor`; in-text heading color = `theme.subColor`. Both pulled from the existing V2 token set — no new color tokens. |
-| **Serif typography registry** | `ReaderTypography` (`vreader/Services/ReaderTypography.swift`) — `body(for:size:)` returns a `UIFont`; `cssFontStack(for:)` returns a CSS stack. The `.sourceSerif4` case has a documented fallback chain to Georgia. | Heading + drop-cap need a *serif* face (`"Source Serif 4", Georgia, serif`) regardless of the user's body font choice. Use `ReaderTypography.body(for: .sourceSerif4, size:)` for attributed-string paths and `ReaderTypography.cssFontStack(for: .sourceSerif4)` for CSS paths. |
-| **EPUB CSS injection blob** | `ReaderThemeV2.epubOverrideCSS` (`vreader/Models/ReaderThemeV2+EPUBCSS.swift`, 235 lines) builds the `<style id="vreader-theme">` blob; `EPUBWebViewBridge` injects/refreshes it. `cssColor(_:)` already renders `accentColor` (line 73). | Append a `body > p:first-of-type::first-letter` rule (drop-cap) to the existing blob, reusing the already-computed `accent` string. No new injection path — extend the existing one. |
-| **Foliate CSS injection** | `FoliateStyleMapper.themeCSS` (`vreader/Services/Foliate/FoliateStyleMapper.swift`, 90 lines) builds the CSS; `FoliateViewBridge` pushes it via `readerAPI.setStyles`. All values sanitized through `FoliateJSEscaper`. | Add the same `::first-letter` rule. `themeCSS` currently has **no** accent parameter — WI-5 adds one. Reuse `FoliateJSEscaper.sanitizeCSSColor` for the accent. |
+| **Theme token surface** | `ReaderThemeV2` (`Shpindle/Models/ReaderThemeV2.swift`) — `accentColor` (oxblood: `0x8c2f2f` Paper, `0x7a3a1f` Sepia, `0xd6885a` Dark/OLED, `0xe8b465` Photo), `subColor` (alpha-blended ink), `inkColor`. | Drop-cap color = `theme.accentColor`; in-text heading color = `theme.subColor`. Both pulled from the existing V2 token set — no new color tokens. |
+| **Serif typography registry** | `ReaderTypography` (`Shpindle/Services/ReaderTypography.swift`) — `body(for:size:)` returns a `UIFont`; `cssFontStack(for:)` returns a CSS stack. The `.sourceSerif4` case has a documented fallback chain to Georgia. | Heading + drop-cap need a *serif* face (`"Source Serif 4", Georgia, serif`) regardless of the user's body font choice. Use `ReaderTypography.body(for: .sourceSerif4, size:)` for attributed-string paths and `ReaderTypography.cssFontStack(for: .sourceSerif4)` for CSS paths. |
+| **EPUB CSS injection blob** | `ReaderThemeV2.epubOverrideCSS` (`Shpindle/Models/ReaderThemeV2+EPUBCSS.swift`, 235 lines) builds the `<style id="shpindle-theme">` blob; `EPUBWebViewBridge` injects/refreshes it. `cssColor(_:)` already renders `accentColor` (line 73). | Append a `body > p:first-of-type::first-letter` rule (drop-cap) to the existing blob, reusing the already-computed `accent` string. No new injection path — extend the existing one. |
+| **Foliate CSS injection** | `FoliateStyleMapper.themeCSS` (`Shpindle/Services/Foliate/FoliateStyleMapper.swift`, 90 lines) builds the CSS; `FoliateViewBridge` pushes it via `readerAPI.setStyles`. All values sanitized through `FoliateJSEscaper`. | Add the same `::first-letter` rule. `themeCSS` currently has **no** accent parameter — WI-5 adds one. Reuse `FoliateJSEscaper.sanitizeCSSColor` for the accent. |
 | **Off-main attributed-string build** | `TXTAttributedStringBuilder.build/buildSendable` (pure, `@Sendable`-safe, called from `Task.detached` in `TXTReaderContainerView`'s `.task(id: attrStringKey)`). MD: `MDAttributedStringRenderer.render` (pure, builds `MDDocumentInfo`), invoked via `parser.parse` inside `MDFileLoader.load`'s `Task.detached`. | Drop-cap + heading restyling are added inside / immediately after these pure builders so they run off the main thread. No new threading. |
 | **`MDHeading` offset capture** | `MDAttributedStringRenderer.render` records every heading with `level + text + charOffsetUTF16` (`MDTypes.swift:37`), surfaced on `MDDocumentInfo.headings`. | The decorator reads `headings` to locate the leading heading and the first body paragraph after it — no re-parse. |
 | **TXT chapter mode** | `TXTReaderViewModel.currentChapterText` / `currentChapterTitle` / `currentChapterIdx` / `chapterIndex`; `TXTReaderContainerView` builds the chapter attributed string per chapter via `.task(id: attrStringKey)` (verified at lines 277-311). The full-file decode + UTF-16 slice happens in `TXTChapterContentLoader.loadChapter`. | The drop-cap applies to the first paragraph of `currentChapterText`. The heading restyle applies to the chapter's first line (regex chapters). `attrStringKey` already keys on `currentChapterIdx` so a chapter swap rebuilds; it also keys on theme colors so a theme switch rebuilds. |
@@ -93,7 +93,7 @@ This keeps the feature "make the chapter start match the design" without inventi
 
 | Alternative | Why rejected |
 |---|---|
-| **Inject a VReader chapter heading into EPUB/AZW3 via CSS `::before` or a DOM node.** | The book's own `<h1>` is already there — this produces a visible duplicate. A user-visible regression; the design depicts one heading, not two. |
+| **Inject a Shpindle chapter heading into EPUB/AZW3 via CSS `::before` or a DOM node.** | The book's own `<h1>` is already there — this produces a visible duplicate. A user-visible regression; the design depicts one heading, not two. |
 | **Inject a synthetic in-flow heading for TXT synthetic / `"前言"` chapters (v1's WI-2 proposal).** | **Rejected in v2 (HIGH audit finding).** v1 was internally inconsistent: §2/WI-2 proposed injecting an in-flow heading for chapters whose title is not in the body, while §7 R7 / §10 recommended *no* synthetic heading. Prepending a heading — even "display-only" — **changes the `NSAttributedString`'s backing string and its UTF-16 length**, so the `UITextView`'s offsets would no longer match `currentChapterText`; scroll-position mapping, highlight ranges, search hit ranges and TTS sentence ranges would all shift by the prepended length. v2 resolves this cleanly: **synthetic and `"前言"` chapters get the drop-cap only, no injected heading.** The `NSAttributedString.string` is byte-identical to today in every TXT path. The chapter's name is already presented by the top-of-screen `ChapterTitleOverlay`. The design's in-flow heading is meaningful only for *real* (regex-detected) chapter titles that exist as text in the chapter anyway. |
 | **Uppercase the native TXT/MD heading text** (`headingText.uppercased()`). | **Rejected in v2 (HIGH audit finding).** v1 said "uppercase the heading text" while also claiming the rendered string is unchanged and offsets are stable — a contradiction. `NSAttributedString` has **no `text-transform`**; `String.uppercased()` *changes the characters* and can change UTF-16 length (e.g. German `ß` → `SS`, ligatures, some scripts), which would break the offset invariant for any heading line that is part of the body. v2 keeps **source casing** for native TXT/MD heading strings. The design's `textTransform: 'uppercase'` is honoured only on the CSS side (EPUB/AZW3, where it is a real CSS property) — and EPUB/AZW3 headings are out of scope for v1 anyway (§4.4), so no uppercase ships in v1 at all for headings. A small-caps / uppercase **font feature** via `UIFontDescriptor.FeatureSettings` (`kUpperCaseType` / `kCaseSensitiveLayoutType`) *would* preserve the underlying characters; it was considered and **rejected for v1** because (a) Source Serif 4 is not yet bundled and the Georgia fallback's small-caps feature coverage is inconsistent, (b) it adds a font-feature code path with its own tests for marginal fidelity gain. **v1 decision: native TXT/MD heading restyle = serif face + size + tracking + centering + `subColor`, source casing preserved, no case transform.** This is stated explicitly and every section is consistent with it. |
 | **Render the in-text heading as a separate SwiftUI `Text` view overlaid on the TXT/MD `UITextView`.** | The design heading is *in the text flow* — body text must start *below* it and scroll with it. A SwiftUI overlay would not scroll with the content and would not reflow. For regex chapters the heading line is *already in the flow*; restyling its run is the correct, offset-preserving move. |
@@ -117,12 +117,12 @@ This keeps the feature "make the chapter start match the design" without inventi
 
 ### 4.1 New file — shared constants
 
-**`vreader/Services/ChapterStartTypography.swift`** (NEW, ~65 lines)
+**`Shpindle/Services/ChapterStartTypography.swift`** (NEW, ~65 lines)
 A stateless `enum` namespace holding the design-pinned constants so all four renderers agree on the numbers and the values are unit-testable in one place.
 
 ```swift
 enum ChapterStartTypography {
-    /// Drop-cap size multiplier over body font size. Design: vreader-reader.jsx:386.
+    /// Drop-cap size multiplier over body font size. Design: shpindle-reader.jsx:386.
     static let dropCapScale: CGFloat = 2.6
     /// Drop-cap line-height multiplier. Design: :386 (lineHeight: 0.85).
     static let dropCapLineHeight: CGFloat = 0.85
@@ -152,7 +152,7 @@ This is a **foundational** WI — pure constants + one pure predicate, no behavi
 
 ### 4.2 TXT renderer
 
-**`vreader/Services/TXT/TXTAttributedStringBuilder.swift`** (MODIFY, currently 54 lines)
+**`Shpindle/Services/TXT/TXTAttributedStringBuilder.swift`** (MODIFY, currently 54 lines)
 Add an opt-in chapter-start variant of `build`. The current `build(text:config:)` and `buildSendable(text:config:)` stay **byte-for-byte untouched** (used by legacy full-text + chunked paths). Add:
 
 ```swift
@@ -184,7 +184,7 @@ static func buildChapterStartSendable(
 
 `TXTViewConfig` needs two new fields so the builder has the accent + heading colors without a `ReaderThemeV2` dependency in the pure builder:
 
-**`vreader/Views/Reader/TXTViewConfig.swift`** (MODIFY, currently 54 lines)
+**`Shpindle/Views/Reader/TXTViewConfig.swift`** (MODIFY, currently 54 lines)
 Add to `struct TXTViewConfig`:
 ```swift
 /// Drop-cap color for the chapter-start initial. Defaults to a near-black
@@ -196,14 +196,14 @@ var chapterHeadingColor: UIColor = UIColor(white: 0.4, alpha: 1.0)
 ```
 Extend `renderingEquals` to compare both (so a theme switch triggers a rebuild).
 
-**`vreader/Services/ReaderSettingsStore.swift`** (MODIFY — the `txtViewConfig` computed property, verified at lines ~207-228)
+**`Shpindle/Services/ReaderSettingsStore.swift`** (MODIFY — the `txtViewConfig` computed property, verified at lines ~207-228)
 In the existing `txtViewConfig` computed property, set `c.accentColor = theme.accentColor` and `c.chapterHeadingColor = theme.subColor` (the store already exposes `theme` as `ReaderThemeV2`; `uiSecondaryTextColor` already returns `theme.subColor`). **Rule-48 note:** this file is *also* edited by WI-3's `mdRenderConfig` change — see §5: WI-2 and WI-3 are **sequential**, not parallel.
 
-**`vreader/Views/Reader/TXTReaderContainerView.swift`** (MODIFY, currently 862 lines)
+**`Shpindle/Views/Reader/TXTReaderContainerView.swift`** (MODIFY, currently 862 lines)
 In the `.task(id: attrStringKey)` chapter-based branch (verified at lines 282-311), call `buildChapterStart` / `buildChapterStartSendable` instead of `build` / `buildSendable` when `viewModel.currentChapterText != nil`, passing `viewModel.currentChapterHeadingLineLength`. The legacy full-text and chunked branches keep calling plain `build` (no chapter boundaries → no chapter-start typography).
 Extend `makeAttrStringKey` (verified signature at lines 112-122 — currently `hasText, textLen, wordCount, chIdx, chCount, config, chineseConversion`, and it currently hashes only `config.textColor` / `config.backgroundColor` at lines 120-122) so the key reflects the two new colors and the heading-line length, otherwise a theme switch or chapter swap that changes only those would not rebuild. Concretely: hash `config.accentColor` and `config.chapterHeadingColor` into the key string (alongside the existing `textColorHash` / `bgColorHash`), and add a `headingLineLength` component. `attrStringKey` already includes `chIdx` so a chapter swap rebuilds the index portion; the new component covers the case where two chapters share an index value across a re-open. **This is the seam that gives TXT live theme switching** — the `.task(id:)` re-fires on a key change and rebuilds over the already-held `currentChapterText`.
 
-**`vreader/ViewModels/TXTReaderViewModel.swift`** (MODIFY — read-only computed addition)
+**`Shpindle/ViewModels/TXTReaderViewModel.swift`** (MODIFY — read-only computed addition)
 Add one computed property:
 ```swift
 /// For the current chapter: the UTF-16 length of the heading line that
@@ -217,7 +217,7 @@ var currentChapterHeadingLineLength: Int { ... }
 
 ### 4.3 MD renderer
 
-**`vreader/Services/MD/MDChapterStartDecorator.swift`** (NEW, ~95 lines) — *new file because `MDAttributedStringRenderer.swift` is already 457 lines, well over the ~300-line budget (rule 50 §9).*
+**`Shpindle/Services/MD/MDChapterStartDecorator.swift`** (NEW, ~95 lines) — *new file because `MDAttributedStringRenderer.swift` is already 457 lines, well over the ~300-line budget (rule 50 §9).*
 A pure helper that, given the `NSAttributedString` and `[MDHeading]` produced by `MDAttributedStringRenderer.render`, returns a decorated copy:
 - Restyles the document's **leading** heading — `headings.first`, **only if its `charOffsetUTF16 == 0`** (it is the document's first block) — with the chapter-heading typography (serif, `headingFontSize`, tracked, centered, `subColor`, **source casing preserved — no uppercase**).
 - Applies the drop-cap run to the first drop-cap-eligible character of the first **plain body paragraph** that follows that leading heading (or the very first paragraph when the document has no leading heading at offset 0). Skips list / code-block / blockquote first blocks (a drop-cap on a bullet is wrong).
@@ -240,7 +240,7 @@ enum MDChapterStartDecorator {
 
 **MD scope (v2 — narrowed per the round-1 MEDIUM audit finding):** v1 §2 promised heading styling "when a heading is first in the document **or follows a thematic break**". `MDHeading` carries only `level/text/charOffsetUTF16` — it does **not** record thematic-break adjacency, and `MDAttributedStringRenderer` emits a thematic break as a bare `"\n"` with no marker (verified at `MDAttributedStringRenderer.swift:63-67`). Implementing post-break detection would require extending renderer metadata. **v2 decision: v1 styles the leading document heading only.** Post-thematic-break heading styling is explicitly **deferred**; if wanted later it is a separate slice that first extends `MDHeading` (or emits a break marker). Every section of this plan now says "leading heading only".
 
-**`vreader/Services/MD/MDTypes.swift`** (MODIFY, currently 90 lines)
+**`Shpindle/Services/MD/MDTypes.swift`** (MODIFY, currently 90 lines)
 Add to `struct MDRenderConfig`:
 ```swift
 /// Drop-cap color for chapter-start typography. Defaults to .label.
@@ -250,7 +250,7 @@ var chapterHeadingColor: UIColor = .secondaryLabel
 ```
 Extend the `==` operator (verified at `MDTypes.swift:79-89`) to include both fields in the UIKit branch.
 
-**`vreader/Services/MD/MDAttributedStringRenderer.swift`** (NOT modified for the decorate call — see plumbing below)
+**`Shpindle/Services/MD/MDAttributedStringRenderer.swift`** (NOT modified for the decorate call — see plumbing below)
 v2 keeps `render` **pure and untouched** so the decorator stays independently testable and the 457-line file is not grown.
 
 **MD config plumbing (v2 — resolves the round-1 HIGH audit finding; v3 — corrects the final call site per round-2 Finding 1).** Verified problem: `MDFileLoader.load` **hardcodes** `let config = MDRenderConfig.default` (`MDFileLoader.swift:47`) and passes it to `parser.parse` (`MDFileLoader.swift:60`); `MDReaderViewModel.open(url:chineseConversion:)` has **no render-config parameter** (`MDReaderViewModel.swift:114`). `ReaderSettingsStore.mdRenderConfig` exists and is theme-aware (`ReaderSettingsStore.swift:194-205`), but **nothing reads it** — verified, the only reference is its own declaration. So merely adding fields to `mdRenderConfig` would *not* reach rendering. v2/v3 add a config seam end-to-end:
@@ -274,12 +274,12 @@ v2 keeps `render` **pure and untouched** so the decorator stays independently te
 
 **MD theme-change behavior (v3 — resolves round-2 Finding 2).** Verified: `MDReaderContainerView` opens the file exactly once. Its single `.task` (lines 108-144) is **not** keyed (`.task` with no `id:`), is guarded by `if viewModel.renderedText == nil`, and re-evaluation of `body` does not re-run it. The view's `.onChange` handlers (verified at lines 198-237) react to `epubLayout`, `typography.fontSize`, `autoPageTurn`, `autoPageTurnInterval`, and the two `ttsService` keys — **there is no `.onChange(of: settingsStore?.theme)`** (contrast `EPUBReaderContainerView.swift:318`, which does have one — for the Photo background, not for MD text). `renderedAttributedString` is `private(set)` and assigned **only** inside `MDReaderViewModel.open`. **Conclusion: MD has no live theme re-render path.** A theme switch with the MD reader open does **not** update MD colors today, and v1 adds no such path (the two ways to add one are both unsuitable — see the §3.2 rejected-alternatives row). Therefore **v3's contract for MD is: MD drop-cap / heading / body colors apply on the next open of the file.** This is consistent with MD's existing, documented Chinese-conversion limitation (`MDReaderViewModel.swift:113-115`: live re-apply "requires a close + reopen cycle … applied at open time only"). TXT keeps live theme switching (its `.task(id: attrStringKey)` re-fires — §4.2). EPUB/Foliate keep live theme switching (their CSS blob is re-injected on theme change by the bridge). Criterion 4, criterion 7, §11, R10, and the WI-3 verification tier are all written to this contract. A future "MD live re-theme" slice would add a keyed re-render to `MDReaderContainerView` and is explicitly **out of scope** (§12).
 
-**`vreader/Services/ReaderSettingsStore.swift`** (MODIFY — the `mdRenderConfig` computed property, verified at lines 194-205)
+**`Shpindle/Services/ReaderSettingsStore.swift`** (MODIFY — the `mdRenderConfig` computed property, verified at lines 194-205)
 Set `accentColor = theme.accentColor` and `chapterHeadingColor = theme.subColor` in the existing `MDRenderConfig(...)` initializer call. **Rule-48 note:** WI-2's `txtViewConfig` change is in the same file — WI-2 and WI-3 are **sequential** (§5).
 
 ### 4.4 EPUB renderer
 
-**`vreader/Models/ReaderThemeV2+EPUBCSS.swift`** (MODIFY, currently 235 lines — adds ~16 lines)
+**`Shpindle/Models/ReaderThemeV2+EPUBCSS.swift`** (MODIFY, currently 235 lines — adds ~16 lines)
 In `epubOverrideCSS`, append a drop-cap rule to the returned `<style>` blob. The `accent` string is **already computed** in this function (`let accent = Self.cssColor(self.accentColor)`, verified at line 73 — currently used only by `a:link`). New rule:
 ```css
 body > p:first-of-type::first-letter {
@@ -299,8 +299,8 @@ No change needed in `EPUBWebViewBridge.swift` or `EPUBReaderContainerView.swift`
 
 ### 4.5 AZW3 / MOBI (Foliate) renderer
 
-**`vreader/Services/Foliate/FoliateStyleMapper.swift`** (MODIFY, currently 90 lines — adds ~14 lines)
-*(v2 path correction — the file is at `vreader/Services/Foliate/`, NOT `vreader/Views/Reader/`. v1 §3.1's prior-art table referenced the wrong directory; corrected here and in §3.1.)*
+**`Shpindle/Services/Foliate/FoliateStyleMapper.swift`** (MODIFY, currently 90 lines — adds ~14 lines)
+*(v2 path correction — the file is at `Shpindle/Services/Foliate/`, NOT `Shpindle/Views/Reader/`. v1 §3.1's prior-art table referenced the wrong directory; corrected here and in §3.1.)*
 `themeCSS` currently takes `fontSize, lineHeight, fontFamily, textColor, backgroundColor` (verified at lines 30-36) and has **no** accent parameter. Add one:
 ```swift
 static func themeCSS(
@@ -311,21 +311,21 @@ static func themeCSS(
 ```
 When `accentColor` is non-nil and `FoliateJSEscaper.sanitizeCSSColor` accepts it, append a `body > p:first-of-type::first-letter { ... }` rule (same selector and declarations as §4.4) to `rules`, with `!important` on every declaration (matching the file's stated convention "All CSS rules use !important"). The accent goes through `FoliateJSEscaper.sanitizeCSSColor` exactly like `textColor` (verified pattern at lines 51-53). When `accentColor` is nil → no drop-cap rule (opt-out / back-compat).
 
-**`vreader/Views/Reader/FoliateReaderContainerView.swift`** (MODIFY — the `themeCSS:` call, verified at lines 180-187)
+**`Shpindle/Views/Reader/FoliateReaderContainerView.swift`** (MODIFY — the `themeCSS:` call, verified at lines 180-187)
 Add `accentColor: Self.cssColor(store.theme.accentColor)` to the `FoliateStyleMapper.themeCSS(...)` call inside the `settingsStore.map { store in ... }` closure. `Self.cssColor` already exists in this file (verified at line 236, used for `inkColor`/`backgroundColor`).
 
 No change in `FoliateViewBridge.swift` — it pushes whatever `themeCSS` returns via `readerAPI.setStyles`.
 
 ### 4.6 Files explicitly OUT of scope
 
-- **`vreader/Views/Reader/TXTChapterOverlayViews.swift`** — the legacy `ChapterTitleOverlay` (top-of-screen caption, design `:154-164`). A *different* surface. Untouched. **v2 note:** for TXT synthetic / `"前言"` chapters this overlay is the *only* place the chapter name appears — by design (§3.2). The plan deliberately does not merge, replace, or restyle it.
-- **`vreader/Views/Reader/EPUBReaderContainerView.swift`** — the EPUB reader container. **v3 note:** v2 wrongly cited `EPUBReaderContainerView.swift:134` as the MD open call site (round-2 Finding 1); it is the EPUB reader's own `await viewModel.open(url: fileURL)`. EPUB's drop-cap ships purely through the `epubOverrideCSS` blob (§4.4) — the container is not modified by any WI.
+- **`Shpindle/Views/Reader/TXTChapterOverlayViews.swift`** — the legacy `ChapterTitleOverlay` (top-of-screen caption, design `:154-164`). A *different* surface. Untouched. **v2 note:** for TXT synthetic / `"前言"` chapters this overlay is the *only* place the chapter name appears — by design (§3.2). The plan deliberately does not merge, replace, or restyle it.
+- **`Shpindle/Views/Reader/EPUBReaderContainerView.swift`** — the EPUB reader container. **v3 note:** v2 wrongly cited `EPUBReaderContainerView.swift:134` as the MD open call site (round-2 Finding 1); it is the EPUB reader's own `await viewModel.open(url: fileURL)`. EPUB's drop-cap ships purely through the `epubOverrideCSS` blob (§4.4) — the container is not modified by any WI.
 - **PDF renderer** (`PDFReaderHost`, PDFKit) — "PDF n/a". No reflowable text to decorate. No file touched.
-- **`vreader/Views/Reader/TXTChunkedReaderBridge.swift`** and the large-file chunked path in `TXTReaderContainerView` — the chunked renderer is the fallback used *only when there is no chapter index*. With no chapter boundaries there is no "chapter start". Chunked path keeps calling plain `build`. Untouched.
+- **`Shpindle/Views/Reader/TXTChunkedReaderBridge.swift`** and the large-file chunked path in `TXTReaderContainerView` — the chunked renderer is the fallback used *only when there is no chapter index*. With no chapter boundaries there is no "chapter start". Chunked path keeps calling plain `build`. Untouched.
 - **`NativeTextPagedView` / `NativeTextPaginator` / `NativeTextPageNavigator`** (MD/TXT paged mode) — paged mode re-paginates an already-built `NSAttributedString`. `NativeTextPaginator` exposes `paginateAttributed(attributedText:viewportSize:)` (verified at line 80) and `NativeTextPagedView.applyContent` passes the full attributed text through `navigator.currentPageAttributedText(...)` (verified). Because the drop-cap + heading are *attributes inside that string*, paged mode renders them with **no code change**. **However** — `NativeTextPagedView`'s `UITextView` is non-scrollable (`isScrollEnabled = false`) with a fixed `textContainerInset` top of 16 (verified at `NativeTextPagedView.swift:89`), so an oversized negative-baseline glyph **can clip deterministically** at the top of the page. v2 therefore makes paged-mode an **up-front WI-2/WI-3 verification gate**, not a late check — see §5 and R3. No file touched *unless* the gate finds clipping, in which case the fallback (§R3) may adjust metrics or disable the drop-cap in paged mode.
 - **`EPUBWebViewBridge.swift`, `FoliateViewBridge.swift`** — they transport CSS but do not build it; the CSS-builder changes (§4.4, §4.5) ride the existing injection pipes. No bridge code changes.
 - **Search, highlights, bookmarks, TTS, position persistence** — #68 changes only *attributes* (TXT/MD) and *CSS* (EPUB/AZW3); the rendered *string* and its UTF-16 length are byte-identical in **every** path (no injection anywhere — v2), so every offset-based subsystem is unaffected. No file touched. (See §9.)
-- **`Locator`, `DocumentFingerprint`, SwiftData models, `VReaderMigrationPlan`** — no persistence change; no schema field is added (TXT regex-vs-synthetic is derived at render time). No file touched.
+- **`Locator`, `DocumentFingerprint`, SwiftData models, `ShpindleMigrationPlan`** — no persistence change; no schema field is added (TXT regex-vs-synthetic is derived at render time). No file touched.
 
 ---
 
@@ -342,11 +342,11 @@ Six WIs. Each is one PR. Audit count (rule 47): **Large** feature by file-spread
 | **WI-5** | AZW3/MOBI (Foliate) drop-cap CSS rule | **Behavioral** | MODIFY `FoliateStyleMapper.swift`, `FoliateReaderContainerView.swift` | ~25 LOC + ~60 LOC tests. **S.** | WI-1 |
 | **WI-6** | Final integration verification + acceptance evidence | **Behavioral (final WI)** | No new product code — verification + `dev-docs/verification/feature-68-<YYYYMMDD>.md` + tracker flip | docs only | WI-2…WI-5 |
 
-**v3 correction to the WI-3 file list:** v2's WI-3 row listed "the MD container call site" without naming the file, and §4.3 step 4 wrongly pointed at `EPUBReaderContainerView.swift`. The WI-3 container file is **`vreader/Views/Reader/MDReaderContainerView.swift`** — specifically the `viewModel.open(...)` call at lines 116-119. `EPUBReaderContainerView.swift` is **not** a WI-3 file.
+**v3 correction to the WI-3 file list:** v2's WI-3 row listed "the MD container call site" without naming the file, and §4.3 step 4 wrongly pointed at `EPUBReaderContainerView.swift`. The WI-3 container file is **`Shpindle/Views/Reader/MDReaderContainerView.swift`** — specifically the `viewModel.open(...)` call at lines 116-119. `EPUBReaderContainerView.swift` is **not** a WI-3 file.
 
 **Sequencing rationale (v2 — corrected per the round-1 rule-48 MEDIUM finding):**
 - WI-1 is foundational and first — no UI, unit tests only, no device verification (rule 47 Gate 5). WI-2…WI-5 all `import` its constants.
-- **WI-2 and WI-3 are NOT a disjoint write set** — both modify `vreader/Services/ReaderSettingsStore.swift` (WI-2 the `txtViewConfig` computed property, WI-3 the `mdRenderConfig` computed property). v1 wrongly listed them as parallelizable. Under rule 48 (one writer per file) they are **sequential: WI-2 must merge before WI-3 starts**, and WI-3 rebases onto WI-2's `ReaderSettingsStore.swift` change. (Alternative considered: extract the shared `ReaderSettingsStore` config plumbing into a separate foundational slice — rejected as overkill: the two edits are ~2 lines each in two *different* computed properties; a straight serialization is simpler and the change windows are tiny.)
+- **WI-2 and WI-3 are NOT a disjoint write set** — both modify `Shpindle/Services/ReaderSettingsStore.swift` (WI-2 the `txtViewConfig` computed property, WI-3 the `mdRenderConfig` computed property). v1 wrongly listed them as parallelizable. Under rule 48 (one writer per file) they are **sequential: WI-2 must merge before WI-3 starts**, and WI-3 rebases onto WI-2's `ReaderSettingsStore.swift` change. (Alternative considered: extract the shared `ReaderSettingsStore` config plumbing into a separate foundational slice — rejected as overkill: the two edits are ~2 lines each in two *different* computed properties; a straight serialization is simpler and the change windows are tiny.)
 - **WI-4 and WI-5 are genuinely disjoint** from WI-2/WI-3 and from each other (EPUB-CSS file vs Foliate-mapper file vs Foliate-container file — no shared file). After WI-1 they may proceed in parallel with the WI-2→WI-3 chain.
 - WI-2 and WI-3 are the genuinely hard ones (attributed-string drop-cap approximation). WI-4/WI-5 are mechanical CSS-string additions.
 - WI-6 is the final WI: full acceptance pass across all four formats on the simulator, writes the evidence file that flips the row to `VERIFIED`. Its own WI because no single renderer WI exercises *all* acceptance criteria.
@@ -363,14 +363,14 @@ This feature is 6 WIs — within the rule-47 "consider splitting at 10+" guidanc
 
 ## 6. Test catalogue
 
-All tests follow rule 50 §8 (mirrored path, one test class per source file, `vreaderTests/<MirroringSourcePath>/<Name>Tests.swift`).
+All tests follow rule 50 §8 (mirrored path, one test class per source file, `ShpindleTests/<MirroringSourcePath>/<Name>Tests.swift`).
 
-### WI-1 — `vreaderTests/Services/ChapterStartTypographyTests.swift` (NEW)
+### WI-1 — `ShpindleTests/Services/ChapterStartTypographyTests.swift` (NEW)
 - Each constant equals the design-pinned value (`dropCapScale == 2.6`, `headingFontSize == 13`, `headingLetterSpacing == 2`, `headingSpacingAfter == 18`, `headingSpacingBefore == 8`, `dropCapLineHeight == 0.85`, `headingFontWeight == .medium`, `dropCapFontWeight == .semibold`).
 - `dropCapCSSFontSizeEm == "2.6em"`.
 - `isDropCapEligible`: true for `"A"`, `"a"`, `"7"`; false for `" "`, `"\n"`, `"\u{201C}"` (left double quote), `"\u{2018}"` (left single quote), `"\u{300}"` (combining grave), `"。"` (CJK full stop), `"中"` (CJK ideograph — pinned **false**, see R4).
 
-### WI-2 — `vreaderTests/Services/TXT/TXTAttributedStringBuilderChapterStartTests.swift` (NEW)
+### WI-2 — `ShpindleTests/Services/TXT/TXTAttributedStringBuilderChapterStartTests.swift` (NEW)
 - `buildChapterStart` with `headingLineLength > 0` (regex chapter): the leading run over `0..<headingLineLength` has the serif font at `headingFontSize`, `headingFontWeight`, `.kern == headingLetterSpacing`, a centered paragraph style with `paragraphSpacing == headingSpacingAfter` and `paragraphSpacingBefore == headingSpacingBefore`, `foregroundColor == config.chapterHeadingColor`.
 - **`buildChapterStart` does NOT change the backing string** — `result.string == NSAttributedString(string: text, …).string` and `result.length == (text as NSString).length` for both `headingLineLength == 0` and `> 0`. (Pins the v2 offset invariant; pins that no uppercase transform occurred — the heading characters are byte-identical to `text`'s.)
 - Drop-cap run: first eligible char of the first *body* paragraph (at offset `headingLineLength`) has serif font at `config.fontSize * 2.6`, `foregroundColor == config.accentColor`, weight `dropCapFontWeight`, a negative `baselineOffset`; the first body paragraph's `firstLineHeadIndent > 0`.
@@ -381,18 +381,18 @@ All tests follow rule 50 §8 (mirrored path, one test class per source file, `vr
 - The drop-cap is applied only to the **first** body paragraph, not subsequent paragraphs.
 - `TXTViewConfig.renderingEquals` returns false when `accentColor` or `chapterHeadingColor` differs.
 
-### WI-2 — `vreaderTests/ViewModels/TXTReaderViewModelChapterHeadingTests.swift` (NEW)
+### WI-2 — `ShpindleTests/ViewModels/TXTReaderViewModelChapterHeadingTests.swift` (NEW)
 - `currentChapterHeadingLineLength`: returns the first-line UTF-16 length when `currentChapterText`'s first line trimmed equals `currentChapterTitle` trimmed (regex chapter); returns `0` when it does not.
 - Returns `0` for a synthetic chapter (title `"Chapter 3"`, body first line is prose).
 - Returns `0` for a `"前言"` chapter (title `"前言"`, body first line is the book's opening prose, not `"前言"`).
 - CJK heading line: first-line/title match works for a `"第一章 …"`-style title that *is* the body's first line.
 
-### WI-2 — `vreaderTests/Views/Reader/TXTReaderContainerViewChapterStartTests.swift` (NEW or extend the existing `TXTReaderContainerViewChineseConversionTests`)
+### WI-2 — `ShpindleTests/Views/Reader/TXTReaderContainerViewChapterStartTests.swift` (NEW or extend the existing `TXTReaderContainerViewChineseConversionTests`)
 - `makeAttrStringKey` changes when `config.accentColor` / `config.chapterHeadingColor` change (theme-switch live-rebuild trigger).
 - `makeAttrStringKey` changes when the `headingLineLength` component changes.
 - The legacy full-text key path (`hasText`/`textLen`/`config` only) is unchanged when the two new colors are at their defaults — no regression to non-chapter rendering.
 
-### WI-3 — `vreaderTests/Services/MD/MDChapterStartDecoratorTests.swift` (NEW)
+### WI-3 — `ShpindleTests/Services/MD/MDChapterStartDecoratorTests.swift` (NEW)
 - `decorate` on a document with a leading `# Heading` at offset 0 then body: heading run restyled (serif, `headingFontSize`, `.kern`, centered, `config.chapterHeadingColor`, **characters unchanged — no uppercase**); first body-paragraph char gets the drop-cap run; **`decorated.string == input.string`** and equal length.
 - `decorate` on a document with **no heading at offset 0** (body text first): no heading restyle; drop-cap applied to the first body paragraph.
 - `decorate` on a document whose first heading is **not** at offset 0 (preceded by body text): **no heading restyle** (v2 leading-heading-only scope); the drop-cap goes on the genuine first body paragraph.
@@ -402,31 +402,31 @@ All tests follow rule 50 §8 (mirrored path, one test class per source file, `vr
 - `MDRenderConfig.==` distinguishes `accentColor` / `chapterHeadingColor`.
 - Idempotency: `decorate(decorate(x))` equals `decorate(x)` in both string and attributes (decorator is single-application-safe).
 
-### WI-3 — `vreaderTests/Services/MD/MDFileLoaderRenderConfigTests.swift` (NEW or extend the existing `MDFileLoader` tests)
+### WI-3 — `ShpindleTests/Services/MD/MDFileLoaderRenderConfigTests.swift` (NEW or extend the existing `MDFileLoader` tests)
 - `MDFileLoader.load` with an explicit non-default `renderConfig` (custom `fontSize` / `accentColor`): the `MDDocumentInfo.renderedAttributedString` reflects that config (e.g. a non-default body font size). Pins the round-1 HIGH-finding fix — proves `MDRenderConfig` actually reaches `parser.parse` and is no longer hardcoded to `.default` at `MDFileLoader.swift:47`.
 - `MDFileLoader.load` with no `renderConfig` argument: uses `.default` (back-compat — existing call sites compile and behave unchanged).
 
-### WI-3 — `vreaderTests/ViewModels/MDReaderViewModelChapterStartTests.swift` (NEW or extend the existing `MDReaderViewModel` tests)
+### WI-3 — `ShpindleTests/ViewModels/MDReaderViewModelChapterStartTests.swift` (NEW or extend the existing `MDReaderViewModel` tests)
 - After `open(url:renderConfig:)` with a leading-heading fixture: `renderedAttributedString` carries the decoration (heading run + drop-cap attributes present).
 - `renderedText` (the plain string) is **byte-identical** to the undecorated `MDAttributedStringRenderer.render` output's `renderedText`, and `renderedTextLengthUTF16` is unchanged — proves search/highlight/position offset safety.
 - `open` with the default `renderConfig` still loads and renders (back-compat).
 - **MD theme-change-on-reopen (v3 — round-2 Finding 2):** calling `open(url:renderConfig:)` a second time with a *different* `renderConfig` (different `accentColor` / `chapterHeadingColor`, simulating a theme switch followed by a reopen) produces a `renderedAttributedString` whose decoration carries the new colors. This pins the **next-open** contract — there is no test asserting a live color change while the reader stays open, because MD has no such path.
 
-### WI-4 — `vreaderTests/Models/ReaderThemeV2EPUBCSSChapterStartTests.swift` (NEW)
+### WI-4 — `ShpindleTests/Models/ReaderThemeV2EPUBCSSChapterStartTests.swift` (NEW)
 - `epubOverrideCSS` output contains `body > p:first-of-type::first-letter` (the exact pinned selector — asserts the child combinator, not bare `p:first-of-type`).
 - The `::first-letter` rule contains `font-size: 2.6em`, `float: left`, `font-weight: 600`, `line-height: 0.85`, and the theme's accent color string (`rgb(140,47,47)` Paper, `rgb(214,136,90)` Dark, etc.).
 - The drop-cap `color` differs per theme — at least Paper and Dark asserted.
 - The existing `h1..h6 { font-size: revert }` rule is **still present** (no heading regression — proves EPUB book headings are not overridden).
 - Existing `ReaderThemeV2+EPUBCSS` substring assertions (other test files) still pass.
 
-### WI-5 — `vreaderTests/Services/Foliate/FoliateStyleMapperChapterStartTests.swift` (NEW or extend the existing `FoliateStyleMapperTests`)
+### WI-5 — `ShpindleTests/Services/Foliate/FoliateStyleMapperChapterStartTests.swift` (NEW or extend the existing `FoliateStyleMapperTests`)
 - `themeCSS` with a non-nil `accentColor` emits `body > p:first-of-type::first-letter` with `2.6em` / `float:left` / `!important` on every declaration / the sanitized accent color.
 - `themeCSS` with `accentColor: nil` emits **no** drop-cap rule (back-compat / opt-out).
 - A malicious accent string (`"red; } body { display:none } /*"`) is neutralized by `FoliateJSEscaper.sanitizeCSSColor` — the injected rule cannot break out of its declaration (bridge-safety test, rule 47 Gate 4 concern).
 - Existing `FoliateStyleMapper` font-size/line-height/color tests still pass with the new parameter present (added with a default or all call sites updated).
 
 ### Integration tests
-- `vreaderTests/Integration/` — extend the existing TXT chapter integration test so opening a regex-TOC fixture in chapter mode and reading `chapterAttrString` shows the drop-cap + heading attributes on chapter 1 and on a mid-book chapter after `navigateToChapter`; and a synthetic-chapter fixture shows the drop-cap but **no** heading run.
+- `ShpindleTests/Integration/` — extend the existing TXT chapter integration test so opening a regex-TOC fixture in chapter mode and reading `chapterAttrString` shows the drop-cap + heading attributes on chapter 1 and on a mid-book chapter after `navigateToChapter`; and a synthetic-chapter fixture shows the drop-cap but **no** heading run.
 - An MD render integration test confirming `MDReaderViewModel.renderedAttributedString` carries the decoration while `renderedText` is byte-identical to the undecorated render (search/highlight offset safety). The test drives the real `MDReaderContainerView → MDReaderViewModel.open → MDFileLoader.load → parser.parse` path with a theme-aware `renderConfig`.
 
 ### Audit-driven additions
@@ -456,7 +456,7 @@ All tests follow rule 50 §8 (mirrored path, one test class per source file, `vr
 
 ## 8. Rule 51 (design-fidelity) compliance
 
-The drop-cap (`vreader-reader.jsx:383-390`) and the in-text chapter heading (`vreader-reader.jsx:333-343`) are **both present in the committed design bundle** `dev-docs/designs/vreader-fidelity-v1/`. The surface is therefore **designed** — this feature implements an existing design, it does not invent UI. Sizes, weights, colors (oxblood accent, sub token), spacing, and the 2.6× multiplier are all read directly from the JSX and pinned in `ChapterStartTypography` (WI-1).
+The drop-cap (`shpindle-reader.jsx:383-390`) and the in-text chapter heading (`shpindle-reader.jsx:333-343`) are **both present in the committed design bundle** `dev-docs/designs/shpindle-fidelity-v1/`. The surface is therefore **designed** — this feature implements an existing design, it does not invent UI. Sizes, weights, colors (oxblood accent, sub token), spacing, and the 2.6× multiplier are all read directly from the JSX and pinned in `ChapterStartTypography` (WI-1).
 
 **One per-format rendering decision the design does NOT explicitly cover** (flagged per the rule-51 anti-pattern "Gate-3 must reference the designed surface"):
 
@@ -476,7 +476,7 @@ Everything else in this feature — sizes, weights, the accent/sub colors, track
 
 ## 9. Backward compatibility
 
-- **No SwiftData schema change.** TXT regex-vs-synthetic is derived at render time by comparing `currentChapterText`'s first line to `currentChapterTitle` (§4.2); no field is added to `TXTChapter` or `TXTChapterIndex`. No `VReaderMigrationPlan` change. Persisted chapter indexes from older app versions decode unchanged.
+- **No SwiftData schema change.** TXT regex-vs-synthetic is derived at render time by comparing `currentChapterText`'s first line to `currentChapterTitle` (§4.2); no field is added to `TXTChapter` or `TXTChapterIndex`. No `ShpindleMigrationPlan` change. Persisted chapter indexes from older app versions decode unchanged.
 - **No persisted-position / highlight / bookmark migration.** TXT/MD changes touch only `NSAttributedString` **attributes**; the rendered *string* and its UTF-16 length are **byte-identical to today in every path** — there is no injection anywhere in v2/v3 (the v1 synthetic-heading-injection path is removed). Every `Locator` (`charOffsetUTF16`), every highlight range, every search offset, every TTS sentence range stays valid. EPUB/AZW3 changes are CSS-only — the DOM and CFI space are untouched.
 - **Older backups.** Backups carry positions/highlights as offsets and per-book theme/typography settings; none of those representations change. A backup taken before #68 restores identically after #68.
 - **Per-book reader settings.** `ReaderThemeV2` and `TypographySettings` gain no new persisted fields. `TXTViewConfig`'s and `MDRenderConfig`'s new color fields are *runtime-computed* from the theme, never persisted.
@@ -492,7 +492,7 @@ Everything else in this feature — sizes, weights, the accent/sub colors, track
 2. **TXT synthetic / `"前言"` chapters** — a no-TOC fixture and a fixture whose content precedes the first match show the drop-cap on chapter starts; these chapters render with **no in-flow heading and no garbled/duplicated text** — the rendered chapter string is byte-identical to the undecorated text. Their chapter name remains visible via the top-of-screen `ChapterTitleOverlay`.
 3. **MD** — a Markdown file with a leading `#` heading (at document offset 0) renders that heading in the chapter-heading style (serif, tracked, centered, `subColor`, source casing) and a drop-cap on the first body paragraph; a Markdown file with no leading heading still gets the drop-cap; an MD file whose first heading is *not* at offset 0 gets the drop-cap on the genuine first paragraph and **no** heading restyle.
 4. **MD config plumbing** — opening (or reopening) an MD file after a theme change shows the MD drop-cap/heading colors for the active theme, proving `MDRenderConfig` reaches rendering through the new `MDReaderContainerView` (`.task` at 108-119) → `MDReaderViewModel.open` → `MDFileLoader.load` → `parser.parse` seam (verified at `MDReaderContainerView.swift:116-119`); `renderedText` is byte-identical to the undecorated render. **MD colors apply on the next open of the file, not live** — MD has no theme-keyed re-render path (round-2 Finding 2); switching the theme with the MD reader already open is *not* expected to recolor the open document.
-5. **EPUB** — a fixture EPUB renders an oxblood `body > p:first-of-type::first-letter` drop-cap on the first top-level paragraph; exactly one drop-cap per spine document for the flat-`<p>` shape; the book's own `<h1>` headings are unchanged (no duplicate VReader heading).
+5. **EPUB** — a fixture EPUB renders an oxblood `body > p:first-of-type::first-letter` drop-cap on the first top-level paragraph; exactly one drop-cap per spine document for the flat-`<p>` shape; the book's own `<h1>` headings are unchanged (no duplicate Shpindle heading).
 6. **AZW3/MOBI** — the bundled `mini-azw3.azw3` renders the drop-cap via Foliate `setStyles`.
 7. **All 5 themes** — the drop-cap color tracks the theme accent (Paper oxblood `#8c2f2f`, Dark/OLED warm `#d6885a`, Photo gold `#e8b465`, Sepia `#7a3a1f`) and the heading color tracks `subColor`. **For TXT, EPUB, and AZW3/MOBI, switching the theme with the reader open updates both colors live.** **For MD, the new theme's colors appear on the next open of the file** — MD has no live theme re-render path (round-2 Finding 2), so this criterion is verified for MD by switching the theme and reopening the document, and is verified live for the other three formats.
 8. **CJK** — a CJK-titled chapter does not render a broken oversized-ideograph drop-cap (drop-cap skipped per R4); the regex-heading restyle still applies to the CJK heading line.
@@ -536,7 +536,7 @@ The regression sets named in criterion 10 are re-run. The evidence file is the a
 | 5 | MEDIUM | WI parallelism rationale wrong — WI-2 and WI-3 both modify `ReaderSettingsStore.swift`, so they are not a disjoint write set under rule 48. | **WI-2 and WI-3 marked sequential** — WI-3 depends on WI-2 (verified: `txtViewConfig` and `mdRenderConfig` are both computed properties in `ReaderSettingsStore.swift`). §5 dependency column and rationale updated; WI-4/WI-5 confirmed genuinely disjoint and may still run parallel to the WI-2→WI-3 chain. | Confirmed genuine by the round-2 audit. Preserved unchanged in v3. |
 | 6 | MEDIUM | EPUB/AZW3 `p:first-of-type::first-letter` selector too loose — multiple drop-caps in nested markup. | **Concrete selector pinned: `body > p:first-of-type::first-letter`** (child combinator → first top-level `<p>` directly under `<body>`). Two EPUB shapes named and tested with fixtures (flat top-level `<p>`; section-wrapped → safe miss). §4.4, §4.5, R6, §6 WI-4/WI-5 tests, §10 criterion 5 updated. Deeper nesting an explicit follow-up. | Confirmed genuine by the round-2 audit. Preserved unchanged in v3. |
 | 7 | MEDIUM | Paged-mode clipping treated as a late verification concern, but `NativeTextPagedView` is a non-scrollable `UITextView` with fixed insets — deterministic clip possible. | **Up-front WI-2/WI-3 paged-mode verification gate added** (mandatory slice verification, before WI acceptance). **Fallback decided now** (R3): reduce negative `baselineOffset` / add top breathing room, or disable the drop-cap in paged mode (documented, test-pinned degradation). §5, R3, §10 criterion 9 updated. | Confirmed genuine by the round-2 audit. Preserved unchanged in v3. |
-| 8 | LOW | Wrong Foliate mapper file path — it is `vreader/Services/Foliate/FoliateStyleMapper.swift`, not under `Views/Reader`. | **Path corrected** to `vreader/Services/Foliate/FoliateStyleMapper.swift` in §3.1 (prior-art table) and §4.5; §2 and §6 already used the correct path and were re-verified. | Confirmed genuine by the round-2 audit. Preserved unchanged in v3. |
+| 8 | LOW | Wrong Foliate mapper file path — it is `Shpindle/Services/Foliate/FoliateStyleMapper.swift`, not under `Views/Reader`. | **Path corrected** to `Shpindle/Services/Foliate/FoliateStyleMapper.swift` in §3.1 (prior-art table) and §4.5; §2 and §6 already used the correct path and were re-verified. | Confirmed genuine by the round-2 audit. Preserved unchanged in v3. |
 | 9 | LOW | §2's TXT chapter-source description inaccurate — `"前言"` is added in the regex path when content precedes the first match, not by `buildSynthetic`. | **Provenance corrected.** §2 now states `"前言"` is created inside `buildWithRegex` (`TXTChapterIndexBuilder.swift:158-174`) for matched content that does not start at the file head; `buildSynthetic` only ever fabricates `"Chapter N"`. Both titles are absent from the body, so both correctly yield `headingLineLength == 0`. | The `"前言"`-provenance fix is confirmed genuine. The round-2 audit separately found §2 *still* mis-described the TXT *loading* mechanism (`startByte` vs UTF-16 slice). Corrected in v3 — see §14 Finding 3. |
 | 10 | (confirmation) | Auditor confirmed rule 51 is NOT a blocker — the non-floating TXT/MD drop-cap approximation is an acceptable engine-constraint implementation; no `needs-design` issue required. | **§8 made accurate to that ruling.** v2 removes the v1 conditional "if the user judges the non-wrapping unacceptable, file a `needs-design` issue"; §8 now states plainly that no `needs-design` issue is required and the approximation ships as a normal WI-6 review item. R1 updated to match. | Confirmed genuine by the round-2 audit. Preserved unchanged in v3. |
 
@@ -557,8 +557,8 @@ The round-2 independent Gate-2 audit confirmed every v2 round-1 fix as genuine (
 ---
 
 ### Critical Files for Implementation
-- `/Users/ll/workspace/vreader/vreader/Views/Reader/MDReaderContainerView.swift`
-- `/Users/ll/workspace/vreader/vreader/ViewModels/MDReaderViewModel.swift`
-- `/Users/ll/workspace/vreader/vreader/Services/MD/MDFileLoader.swift`
-- `/Users/ll/workspace/vreader/vreader/Services/TXT/TXTAttributedStringBuilder.swift`
-- `/Users/ll/workspace/vreader/vreader/Services/ReaderSettingsStore.swift`
+- `/Users/ll/workspace/Shpindle/Shpindle/Views/Reader/MDReaderContainerView.swift`
+- `/Users/ll/workspace/Shpindle/Shpindle/ViewModels/MDReaderViewModel.swift`
+- `/Users/ll/workspace/Shpindle/Shpindle/Services/MD/MDFileLoader.swift`
+- `/Users/ll/workspace/Shpindle/Shpindle/Services/TXT/TXTAttributedStringBuilder.swift`
+- `/Users/ll/workspace/Shpindle/Shpindle/Services/ReaderSettingsStore.swift`

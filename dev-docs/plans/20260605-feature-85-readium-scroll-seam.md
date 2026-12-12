@@ -63,7 +63,7 @@ these engines do NOT share position or highlight state today:
   (`PersistenceActor+ReadingPosition.swift:50-58`). So a legacy-scroll session
   followed by a Readium (paged) reopen/toggle falls back to **book start** —
   for *normal* EPUBs, not edge cases. The only existing converter
-  (`readiumLocator(fromVReader:spineHrefs:)`, `+Navigation.swift:45-70`) is
+  (`readiumLocator(fromShpindle:spineHrefs:)`, `+Navigation.swift:45-70`) is
   legacy→Readium and is **not wired into restore**; the reverse doesn't exist.
   Worse, Readium's dual-write stores `readiumLocator.href.string` (container-
   relative `OEBPS/...`) into the legacy leg unchanged, so legacy's exact-match
@@ -97,7 +97,7 @@ on every cross-engine reopen/toggle. WI-1 is the smallest slice that delivers
 the seam removal WITHOUT a position regression. Three coupled parts:
 
 1. **Layout-aware dispatch helper** —
-   `vreader/Views/Reader/ReaderContainerView.swift` (`engineReaderView`, ~1097)
+   `Shpindle/Views/Reader/ReaderContainerView.swift` (`engineReaderView`, ~1097)
    + a new pure `EPUBEngineRouter.resolve(readiumFlagEnabled:layout:) -> {readium,
    legacy}`. The helper **reads `settingsStore.epubLayout`** (it does not today
    — Gate-2 Low); once the branch reads it, `@Observable` re-evaluation on a
@@ -113,7 +113,7 @@ the seam removal WITHOUT a position regression. Three coupled parts:
      (href + progression); else use the legacy locator directly.
    - **Readium (paged) mount** restores from whatever is persisted: if a legacy
      locator is the latest, convert via the EXISTING
-     `readiumLocator(fromVReader:spineHrefs:)` (`+Navigation.swift:45-70`,
+     `readiumLocator(fromShpindle:spineHrefs:)` (`+Navigation.swift:45-70`,
      currently unused for restore — wire it in); else the `.readium` envelope.
    - Persist a **single source-of-truth position** per book (engine-neutral
      href + progression) so neither engine clobbers the other
@@ -150,11 +150,11 @@ wrong — it can match the wrong stitched section and bypass tap/delete):
   section-scoped restore path (`EPUBHighlightActions.restoreHighlightsInSectionJS`
   via `EPUBReaderContainerView`), NOT a document-global search, so a stitched
   multi-chapter DOM resolves the quote in the RIGHT chapter.
-- **Exclude `data-vreader-decoration` bilingual nodes** from the quote match so
+- **Exclude `data-shpindle-decoration` bilingual nodes** from the quote match so
   the re-anchor doesn't land inside injected translation blocks.
 - **Resolve to a real DOM `Range` and apply it through the EXISTING pipeline**
-  (`applyHighlightRange` / `__vreader_createHighlight(InSection)` /
-  `__vreader_highlightRanges`) so tap-to-edit and delete keep working — do NOT
+  (`applyHighlightRange` / `__shpindle_createHighlight(InSection)` /
+  `__shpindle_highlightRanges`) so tap-to-edit and delete keep working — do NOT
   hand-roll a separate DOM wrapper that bypasses the highlight machinery.
 This paints BOTH pre-existing AND future Readium-created highlights in legacy
 scroll (and paged) with no migration/backfill (the records already carry the
@@ -310,8 +310,8 @@ This is a vendored-engine-adjacent state-bridging feature, not a quick re-route.
   page-global find-and-wrap is too loose for the stitched DOM. Per rule 47's
   3-round cap, **accepted + incorporated the auditor's exact fix**: WI-2's
   re-anchor is now SECTION-SCOPED (`restoreHighlightsInSectionJS`), excludes
-  `data-vreader-decoration` bilingual nodes, and applies the resolved DOM Range
-  through the EXISTING `applyHighlightRange` / `__vreader_createHighlight(InSection)`
+  `data-shpindle-decoration` bilingual nodes, and applies the resolved DOM Range
+  through the EXISTING `applyHighlightRange` / `__shpindle_createHighlight(InSection)`
   pipeline (preserving tap/delete). **Gate 2 PASSES**: Critical + all 4 High +
   the round-3 Medium all resolved; no unresolved findings — no user escalation
   needed (the cap's escalation is for UNresolved findings; this Medium had a

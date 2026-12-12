@@ -11,11 +11,11 @@
   "defaultOptions" : {
     "environmentVariableEntries" : [
       {
-        "key" : "VREADER_FAST_PLAN",
+        "key" : "SHPINDLE_FAST_PLAN",
         "value" : "1"
       },
       {
-        "key" : "VREADER_FORCE_PALETTE",
+        "key" : "SHPINDLE_FORCE_PALETTE",
         "value" : "lcd"
       },
       {
@@ -24,9 +24,9 @@
       }
     ],
     "targetForVariableExpansion" : {
-      "containerPath" : "container:vreader.xcodeproj",
-      "identifier" : "EBA1124C87F46CD360E5071F",
-      "name" : "vreader"
+      "containerPath" : "container:Shpindle.xcodeproj",
+      "identifier" : "E2345719DAB5A27A27541822",
+      "name" : "Shpindle"
     }
   },
   "testTargets" : [
@@ -44,9 +44,9 @@
         "RealDebugBridgeContextTests"
       ],
       "target" : {
-        "containerPath" : "container:vreader.xcodeproj",
-        "identifier" : "4FB56454C67D08501FAA4E7A",
-        "name" : "vreaderTests"
+        "containerPath" : "container:Shpindle.xcodeproj",
+        "identifier" : "E29DF8215F8ED646DB03C601",
+        "name" : "ShpindleTests"
       }
     }
   ],

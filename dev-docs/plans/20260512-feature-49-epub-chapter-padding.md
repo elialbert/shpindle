@@ -11,7 +11,7 @@
 
 ## Scope
 
-A **single CSS change** in `vreader/Models/ReaderTheme.swift:122`:
+A **single CSS change** in `Shpindle/Models/ReaderTheme.swift:122`:
 
 ```diff
 -        body { \
@@ -26,13 +26,13 @@ That's it. No new types, no new files, no Swift logic, no view changes. All thre
 
 ### Files in scope
 
-- `vreader/Models/ReaderTheme.swift` (~1-line CSS string change)
-- `vreaderTests/Models/ReaderThemeTests.swift` (~2 regression-guard tests)
+- `Shpindle/Models/ReaderTheme.swift` (~1-line CSS string change)
+- `ShpindleTests/Models/ReaderThemeTests.swift` (~2 regression-guard tests)
 
 ### Files OUT of scope
 
-- `vreader/Views/Reader/EPUBPaginationHelper.swift` — the pagination CSS uses its own `body { margin: 0 }`, but it's injected ON TOP of `epubOverrideCSS` so any padding from theme CSS applies first. Bug #171's `column-count: 1 !important` works orthogonally.
-- `vreader/Views/Reader/EPUBWebViewBridge.swift` — bug #163's safe-area inset wiring is unchanged; the new body padding ADDS to it (chrome offset + DI offset + body padding-top), all of which converge on "content has breathing room from the top of the screen".
+- `Shpindle/Views/Reader/EPUBPaginationHelper.swift` — the pagination CSS uses its own `body { margin: 0 }`, but it's injected ON TOP of `epubOverrideCSS` so any padding from theme CSS applies first. Bug #171's `column-count: 1 !important` works orthogonally.
+- `Shpindle/Views/Reader/EPUBWebViewBridge.swift` — bug #163's safe-area inset wiring is unchanged; the new body padding ADDS to it (chrome offset + DI offset + body padding-top), all of which converge on "content has breathing room from the top of the screen".
 - Any non-EPUB renderer (TXT/MD/PDF/AZW3) — those use their own pipelines.
 
 ## Prior art / project precedent
@@ -56,9 +56,9 @@ That's it. No new types, no new files, no Swift logic, no view changes. All thre
 
 ## Test plan
 
-### Unit tests — `vreaderTests/Models/ReaderThemeTests.swift`
+### Unit tests — `ShpindleTests/Models/ReaderThemeTests.swift`
 
-Per round-2 audit finding 4, strengthen the tests beyond a brittle whole-string `contains()` check. The existing test file already does block-level CSS assertions in its `EPUB CSS Generation` section (verified `vreaderTests/Models/ReaderThemeTests.swift:119`); new tests fit there.
+Per round-2 audit finding 4, strengthen the tests beyond a brittle whole-string `contains()` check. The existing test file already does block-level CSS assertions in its `EPUB CSS Generation` section (verified `ShpindleTests/Models/ReaderThemeTests.swift:119`); new tests fit there.
 
 1. **`epubOverrideCSS_appliesVerticalBodyPadding_allThemes`** (RED → GREEN):
    - For each of `[.light, .sepia, .dark]`, generate CSS via `theme.epubOverrideCSS(fontSize: 18, ...)`.
@@ -79,17 +79,17 @@ Per round-2 audit finding 4, strengthen the tests beyond a brittle whole-string 
 All commands use the documented DebugBridge URL grammar (see `docs/subsystems/debug-bridge.md`). The `open` command takes `bookId=<fingerprintKey>`, not `key`. The `settle` command waits for the reader to settle, it does not advance pagination. There is no native `navigateNext` URL command — page-advance is reader-internal and is probed (not driven) via `eval`.
 
 Default-viewport probe (portrait, 16px font):
-1. `vreader-debug://reset` → `vreader-debug://seed?fixture=mini-epub3` (the currently-bundled EPUB fixture used by feature #44 round-13 verification; verify against `DebugFixtureCatalog.swift` at probe time in case it's been renamed).
+1. `shpindle-debug://reset` → `shpindle-debug://seed?fixture=mini-epub3` (the currently-bundled EPUB fixture used by feature #44 round-13 verification; verify against `DebugFixtureCatalog.swift` at probe time in case it's been renamed).
 2. Compute the seeded book's `bookId` per the documented recipe (`<format>:<sha>:<bytes>`).
-3. `vreader-debug://open?bookId=<encoded>` → `vreader-debug://settle?token=open`.
-4. `vreader-debug://eval?bridge=epub&js=<base64>` where js = `JSON.stringify({paddingTop: getComputedStyle(document.body).paddingTop, paddingBottom: getComputedStyle(document.body).paddingBottom, firstElTop: document.body.firstElementChild?.getBoundingClientRect().top})`.
+3. `shpindle-debug://open?bookId=<encoded>` → `shpindle-debug://settle?token=open`.
+4. `shpindle-debug://eval?bridge=epub&js=<base64>` where js = `JSON.stringify({paddingTop: getComputedStyle(document.body).paddingTop, paddingBottom: getComputedStyle(document.body).paddingBottom, firstElTop: document.body.firstElementChild?.getBoundingClientRect().top})`.
 5. Read `Caches/DebugBridge/eval-epub.json`. Confirm `paddingTop` and `paddingBottom` both report `32px` or larger (2em at 16px default = 32px; rounder values acceptable). Confirm `firstElTop` is ≥ 32 (was ≥ 0 pre-fix per bug #163 round verification — content now starts below the new top padding, plus any existing safe-area inset).
-6. `vreader-debug://snapshot?dest=portrait.json` → `simctl io booted screenshot` for visual confirmation.
+6. `shpindle-debug://snapshot?dest=portrait.json` → `simctl io booted screenshot` for visual confirmation.
 
 Paged-mode short-viewport probe (round-2 audit finding 2; round-3 audit finding L2 clarifies the page-advance mechanism):
 7. Rotate the simulator to landscape: `xcrun simctl ui $SIM_ID orientation landscape` (preferred; falls back to `osascript -e 'tell application "Simulator" to ...'` if `simctl ui orientation` is unavailable on this Xcode version).
-8. `vreader-debug://settle?token=landscape` to give the reader time to reflow.
-9. `vreader-debug://eval?bridge=epub&js=<base64>` where js queries all paged-mode invariants in one call: `JSON.stringify({columnCount: getComputedStyle(document.body).columnCount, scrollWidth: document.body.scrollWidth, clientWidth: document.body.clientWidth, pageCount: Math.ceil(document.body.scrollWidth / document.body.clientWidth), paddingBottom: getComputedStyle(document.body).paddingBottom, bodyHeight: document.body.clientHeight})`.
+8. `shpindle-debug://settle?token=landscape` to give the reader time to reflow.
+9. `shpindle-debug://eval?bridge=epub&js=<base64>` where js queries all paged-mode invariants in one call: `JSON.stringify({columnCount: getComputedStyle(document.body).columnCount, scrollWidth: document.body.scrollWidth, clientWidth: document.body.clientWidth, pageCount: Math.ceil(document.body.scrollWidth / document.body.clientWidth), paddingBottom: getComputedStyle(document.body).paddingBottom, bodyHeight: document.body.clientHeight})`.
 10. Assert from the result: `columnCount === "1"` (per bug #171 baseline), `paddingBottom === "32px"` (intact in short viewport), `scrollWidth % clientWidth === 0` OR `pageCount > 1` (real pagination, not single-page collapse), and `bodyHeight > 0` (no zero-height collapse from over-aggressive padding).
 11. Drive page-advance to the last page via `eval` with `var t = document.body.scrollWidth - document.body.clientWidth; document.documentElement.scrollLeft = t; document.body.scrollLeft = t; return JSON.stringify({html: document.documentElement.scrollLeft, body: document.body.scrollLeft, target: t});`. This mirrors how production `EPUBPaginationHelper` actually advances pages (sets BOTH `documentElement.scrollLeft` and `body.scrollLeft`). Confirm the returned values for `html` and `body` both equal `target` — any mismatch means WebKit pagination math broke. `simctl io booted screenshot` captures the last-page render for visual inspection (no clipping, no excessive blank space).
 

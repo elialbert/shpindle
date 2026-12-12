@@ -56,7 +56,7 @@ Until the user picks, the plan stays at v3 and feature #48 stays `TODO`.
   1. `awaitReader` waiter ownership — each waiter gets a UUID token; timeout removes by token identity, not first-match (fixes race when two callers wait on the same key with different timeouts).
   2. Concrete DEBUG-only probe injection API for hosts — every reader host gains a `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)?` parameter with explicit per-format callback contract (selection coordinates, render-phase changes, seek-completion).
   3. `open(bookId:position:)` validates BEFORE posting `.debugBridgeOpenBook` — order is now: book lookup → position validation → unified-mode check → notification post.
-  4. Foliate post-seek disambiguation — accepting the narrowed limitation (Option B): `open?position=` for AZW3 only supported from a clean reader state. Documented in Open Questions and Goal section. Verification flows always start from `vreader-debug://reset`.
+  4. Foliate post-seek disambiguation — accepting the narrowed limitation (Option B): `open?position=` for AZW3 only supported from a clean reader state. Documented in Open Questions and Goal section. Verification flows always start from `shpindle-debug://reset`.
   5. Explicit unknown-bridge error + build-script behavior — unknown `bridge` writes `evalUnsupported(bridge:)` to `Caches/DebugBridge/eval-<bridge>.json` (existing convention used by the live code; no `dest=` URL parameter exists for eval) with the known-bridges list; build-phase script uses `rsync -a` (idempotent on empty dir) and `inputFiles` references the parent `DebugFixtures/` directory. **Corrected in v4** — v3 erroneously specified `Caches/eval-result-<uuid>.json` and a non-existent `dest=` URL parameter.
 
 ## Audit fixes applied — Round 2 (Codex 2026-05-03)
@@ -66,7 +66,7 @@ Until the user picks, the plan stays at v3 and feature #48 stays `TODO`.
 | `awaitReader` waiter ownership: storing waiters as `[String: [Continuation]]` and removing the FIRST waiter on timeout means two callers waiting on the same key with different timeouts can resume the wrong continuation. | Critical | **Each waiter gets a UUID token.** Storage becomes `[String: [(token: UUID, continuation: CheckedThrowingContinuation<DebugReaderProbe, Error>)]]` (throwing continuation per Swift convention — corrected in v4 from `CheckedContinuation`). Timeout removes the entry whose token matches the timeout task's token, never the first match. See revised sketch in "`awaitReader(fingerprintKey:timeout:)` replaces `awaitNextRegister`" below. |
 | Concrete DEBUG-only probe injection API for hosts is unspecified — the plan claims hosts populate the probe but doesn't add the API parameter. | High | **Every reader host gains a DEBUG-only `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)? = nil` parameter** (`#if DEBUG` gated at the parameter site). `ReaderContainerView` constructs the adapter, passes `wireDebugProbe` to the host, and the host invokes it after the underlying view (WKWebView / UITextView / PDFView) is ready. Per-host callback contract spelled out in "Per-host probe injection contract" below. |
 | `open(bookId:position:)` posts `.debugBridgeOpenBook` BEFORE validating position — malformed position opens the reader and then throws, two side effects from one bad call. | High | **Reorder: book lookup → position validation → unified-mode check → notification post.** Validation runs before any side effect; the bridge writes `openPositionUnresolvable` / `openPositionUnsupportedInUnifiedMode` to `lastError.json` and returns without opening anything. Revised `open(bookId:position:)` sketch shows the new order. |
-| Foliate post-seek disambiguation: spontaneous relocate during arming window may resolve the wrong continuation (called out in v2 risks but not resolved). | Medium | **Accepted limitation (Option B).** `open?position=` for AZW3 only supports clean-reader-state seeks (no prior interactive seek within 500ms of the arming window). Verification flows always start from `vreader-debug://reset`, so they never hit this case. Documented in Goal section + Open Questions. Sequence-number disambiguation (Option A) deferred until empirical data shows it's needed. |
+| Foliate post-seek disambiguation: spontaneous relocate during arming window may resolve the wrong continuation (called out in v2 risks but not resolved). | Medium | **Accepted limitation (Option B).** `open?position=` for AZW3 only supports clean-reader-state seeks (no prior interactive seek within 500ms of the arming window). Verification flows always start from `shpindle-debug://reset`, so they never hit this case. Documented in Goal section + Open Questions. Sequence-number disambiguation (Option A) deferred until empirical data shows it's needed. |
 | `eval?bridge=<unknown>` behavior was an Open Question; build-phase script behavior on empty fixture dir was unspecified. | Medium | **Unknown bridge writes `evalUnsupported(bridge: <name>)`** to `Caches/DebugBridge/eval-<bridge>.json` (the existing live-code convention used by `RealDebugBridgeContext.eval`; `DebugCommand.eval` has no `dest=` URL parameter — corrected in v4 from the original v3 claim of `Caches/eval-result-<uuid>.json`). Payload includes `knownBridges: [<list>]` for diagnostics. **Build-phase script uses `rsync -a --include='*/' --include='*' --exclude='*' DebugFixtures/ dest/`** (idempotent, doesn't fail on empty); `inputFiles` references the parent `DebugFixtures/` directory so Xcode invalidates correctly when fixtures change. Updated `project.yml` stanza in WI-9. |
 
 ## Audit fixes applied — Round 1 (Codex 2026-05-03)
@@ -74,7 +74,7 @@ Until the user picks, the plan stays at v3 and feature #48 stays `TODO`.
 | Finding | Severity | Resolution |
 |---------|----------|-----------|
 | Plan targets `FoliateReaderContainerView` for AZW3, but `ReaderContainerView.nativeReaderView` routes `.azw3` to `FoliateSpikeView` (live AZW3 renderer). `FoliateReaderContainerView` exists but is not on the live dispatch path. | Critical | **Retarget WIs 4 and 6 to `FoliateSpikeView`.** Surface area updated: `FoliateSpikeView.swift` (203 LOC) replaces `FoliateViewBridge.swift` / `FoliateReaderContainerView.swift` as the per-format settle + eval host. The wiring shape (`onWebViewReady`, `onRenderCommitted`) is the same; only the file name and the existing message-handler routing change. `FoliateViewBridge.swift` and `FoliateReaderContainerView.swift` are explicitly **out of scope** for #48 (they're not on the dispatch path). If/when the dispatcher converges to the container view, follow-up plan re-targets the same wiring. |
-| `TTSService.State` is `Sendable, Equatable` only — no `RawRepresentable`, so `state.rawValue` won't compile. | Critical | **Drop `state.rawValue`.** Snapshot ships `ttsOffsetUTF16: Int?` only (sourced from `TTSService.currentOffsetUTF16`). A small extension `TTSService.State.publicName: String` (`"idle" / "speaking" / "paused"`) is added inside `vreader/Services/TTS/TTSService.swift` (`#if DEBUG`-gated extension at end of file, ~10 LOC) and surfaced via `probe.ttsStateProvider`. The probe API name is `currentTTSState() -> String?`; the rendered string comes from `publicName`, not `rawValue`. |
+| `TTSService.State` is `Sendable, Equatable` only — no `RawRepresentable`, so `state.rawValue` won't compile. | Critical | **Drop `state.rawValue`.** Snapshot ships `ttsOffsetUTF16: Int?` only (sourced from `TTSService.currentOffsetUTF16`). A small extension `TTSService.State.publicName: String` (`"idle" / "speaking" / "paused"`) is added inside `Shpindle/Services/TTS/TTSService.swift` (`#if DEBUG`-gated extension at end of file, ~10 LOC) and surfaced via `probe.ttsStateProvider`. The probe API name is `currentTTSState() -> String?`; the rendered string comes from `publicName`, not `rawValue`. |
 | `LocatorValidationError` is `Sendable` only, not `Equatable`. The proposed `DebugPositionResolverError: Equatable` with `.validationFailed(LocatorValidationError)` won't compile. | Critical | **Reshape `DebugPositionResolverError`.** Replace the associated value with a flat string: `case validationFailed(reason: String)`. The resolver maps `LocatorValidationError` cases to stable strings (`"negativePageIndex"`, `"negativeUTF16Offset"`, `"invertedUTF16Range"`, `"nonFiniteProgression"`) before throwing. Keeps the resolver `Equatable` for tests; doesn't require a separate change to `Locator.swift`. (If a future feature genuinely needs `Equatable` on `LocatorValidationError`, that's a one-line standalone PR — not part of #48.) |
 | `[weak Locator?]` is impossible — `Locator` is a value type. The example `positionProvider: { [weak currentLocator] in ... }` doesn't compile. | Critical | **Drop the weak capture.** `currentLocator` is `@State Locator?` (a value); the closure captures by value via `[currentLocator]` or by direct capture. Updated example uses `{ currentLocator.flatMap(DebugPositionFormatter.format(_:)) }` with the closure capturing the SwiftUI `@State` access pattern (which the compiler resolves through the property wrapper). No weak references in the rewritten DEBUG `.onAppear` example. **(Refined again in v4 Fix #4: a value-type capture list still snapshots at registration time, so the probe would never observe locator updates. v4 routes through a `@MainActor` class-backed `DebugLocatorHolder` that the host updates on every locator change; the closure captures the holder by reference and performs a live read each call.)** |
 | "Optional protocol methods" is not Swift terminology. | Low | **Renamed throughout to "default-implemented" (i.e. the protocol declares the method; an extension provides a default body).** All references in the plan now say "default-implemented so existing adapters compile." |
@@ -87,7 +87,7 @@ Until the user picks, the plan stays at v3 and feature #48 stays `TODO`.
 | Foliate "next relocate counts" arming is fragile (Foliate posts both spontaneous and post-seek `relocate` events). | High | **Spelled out the protocol.** The host's `seekStrategy` for Foliate: (1) record `armed = true`, `armedTargetCFI = <target>`, `armedDeadline = now + timeout` immediately before invoking the JS seek. (2) On any subsequent `relocate` message, if `armed`, treat it as the post-seek relocate, clear armed, and resolve the settle continuation. If Foliate reports a CFI in the relocate payload that differs from `armedTargetCFI`, log a warning but still treat as settled (Foliate sometimes normalizes the CFI). (3) On timeout (deadline passed), clear armed and resume with `seekTimeout`. (4) When `armed == false`, spontaneous `relocate` events are ignored by the seek path (the existing position-update path still consumes them). State lives on the `Coordinator`, which already owns the WKWebView reference. |
 | `ttsCurrentSentenceIndex` requires sentence boundary derivation that doesn't exist; deferring is correct. | Medium | **Dropped from #48.** Snapshot ships `ttsOffsetUTF16: Int?` only. Sentence-index probe needs explicit tokenizer semantics (Chinese/Japanese vs English, abbreviation handling, blank-line treatment) that warrants its own feature plan. Recorded in Open Questions for follow-up gated by #45 actually needing it. |
 | Plan claims "5 DebugBridge test files" in one place and "6" elsewhere — actual count is 6: `DebugBridgeTests`, `DebugReaderRegistryTests`, `DebugCommandTests`, `DebugSnapshotTests`, `RealDebugBridgeContextTests`, `DebugFixtureCatalogTests`. | Low | **Normalized to 6 throughout.** Surface area table accurately lists existing files. |
-| `FoliateViewBridge.swift` lives at `vreader/Views/Reader/FoliateViewBridge.swift`, not `vreader/Services/Foliate/`. | Low | **Path corrected.** All references in v2 use the actual path. (And per the Critical fix above, `FoliateViewBridge.swift` is no longer touched by #48 — the live AZW3 renderer is `FoliateSpikeView.swift` at the same directory.) |
+| `FoliateViewBridge.swift` lives at `Shpindle/Views/Reader/FoliateViewBridge.swift`, not `Shpindle/Services/Foliate/`. | Low | **Path corrected.** All references in v2 use the actual path. (And per the Critical fix above, `FoliateViewBridge.swift` is no longer touched by #48 — the live AZW3 renderer is `FoliateSpikeView.swift` at the same directory.) |
 | `renderPhase` is hardcoded `"idle"` in production but tests use `"settled"` interchangeably — naming is inconsistent. | Low | **Normalized to `"idle"`.** `"settled"` is reframed as a semantic synonym used in test names only; the wire value is always `"idle"` (post-render-committed) or `"loading"` / `"rendering"` (transient). Snapshot tests using `"settled"` are updated to `"idle"` in WI-1. |
 | `cfi` / `position` parser claim was partially wrong. Verified: parser already requires `position` (rejects `cfi` as `missingParam("position")` because there's no `cfi` case in the switch). Top-of-file DocC at `DebugCommand.swift` line 15 still says `cfi`. | Low | **Plan claim corrected.** Parser already canonical; only the DocC at the file header is stale. WI-0 fixes the DocC + adds a regression test asserting `?cfi=...` URL is rejected (the test exists in spirit; v2 makes it explicit). |
 
@@ -96,7 +96,7 @@ Until the user picks, the plan stays at v3 and feature #48 stays `TODO`.
 Feature #44 (DebugBridge URL scheme) shipped a working but thin probe surface. When feature #45 (verification harness sweep) tried to sit on top of it, a Codex audit revealed five concrete gaps that prevent end-to-end verification of any reader behavior:
 
 1. **`settle` is a 100ms placeholder.** `DebugReaderProbeAdapter.awaitSettle` sleeps a fixed interval. That interval is wrong for every real format: TXT TextKit layout completes on a different schedule than EPUB's first paint, which is different again from Foliate's `relocate` event, which is different from PDF's first-page-rendered, which is different from TTS state transitions. Verification flows that take a snapshot after `settle` see partial state on slower formats and false-stable state on faster ones. The 100ms is therefore both a flake source and a correctness hole.
-2. **`eval` has no live evaluator.** `DebugReaderProbeAdapter.jsEvaluator` is `nil` everywhere. EPUB and Foliate-rendered AZW3 both render in WKWebView; they could supply an evaluator but currently don't, so every `vreader-debug://eval?bridge=foliate&js=...` writes `{"error":"eval unsupported for format: ..."}`. The bridge plumbing is complete; only the registration is missing. (Live AZW3 renderer is `FoliateSpikeView`, not `FoliateReaderContainerView` — see Audit Fix #1.)
+2. **`eval` has no live evaluator.** `DebugReaderProbeAdapter.jsEvaluator` is `nil` everywhere. EPUB and Foliate-rendered AZW3 both render in WKWebView; they could supply an evaluator but currently don't, so every `shpindle-debug://eval?bridge=foliate&js=...` writes `{"error":"eval unsupported for format: ..."}`. The bridge plumbing is complete; only the registration is missing. (Live AZW3 renderer is `FoliateSpikeView`, not `FoliateReaderContainerView` — see Audit Fix #1.)
 3. **`open?position=` throws `notImplemented`.** Repros that depend on opening at a specific CFI / page / UTF-16 offset can't be expressed; the probe always opens at the start.
 4. **Snapshot schema is too narrow.** TTS state, render phase, current selection, and per-book vs global settings provenance are missing. Verification cases that assert "TTS started speaking" or "settings switched to per-book mode" cannot be encoded. (Sentence-index intentionally deferred — see Audit Fix on `ttsCurrentSentenceIndex`.)
 5. **`DebugFixtureCatalog` has one fixture.** `war-and-peace.txt` is the only entry. EPUB / Foliate / PDF / CJK paths can't be exercised by a `seed` command.
@@ -113,7 +113,7 @@ Promote the DebugBridge from "skeleton that proves the URL plumbing works" to "p
 
 - `settle` blocks until the active reader has reached a per-format-defined "render committed" state, or times out with a clear sentinel.
 - `eval` runs JS in the live EPUB / Foliate-AZW3 WKWebView and writes the JS expression's value (as JSON) to the snapshot. Bridge name is validated against the active reader's format.
-- `open?position=` (native-mode only — see Audit Fix on unified renderer) resolves a position string into a `Locator` and seeks the reader to it for TXT / EPUB / AZW3 / PDF. **AZW3 limitation (v3):** `open?position=` for AZW3 only supports clean-reader-state seeks — the verification flows always start from `vreader-debug://reset`, so this restriction is invisible in practice (see "Foliate post-seek disambiguation" below and Open Question #5).
+- `open?position=` (native-mode only — see Audit Fix on unified renderer) resolves a position string into a `Locator` and seeks the reader to it for TXT / EPUB / AZW3 / PDF. **AZW3 limitation (v3):** `open?position=` for AZW3 only supports clean-reader-state seeks — the verification flows always start from `shpindle-debug://reset`, so this restriction is invisible in practice (see "Foliate post-seek disambiguation" below and Open Question #5).
 - `snapshot` exposes TTS state + offset, render phase, current selection range, and settings provenance.
 - `DebugFixtureCatalog` covers every supported reader format (and a CJK case) via a build-phase script that excludes them from Release.
 - The URL grammar is consistent: parser, code, and DocC all agree on `position`.
@@ -122,27 +122,27 @@ Success bar: a DEBUG build, with a freshly-installed simulator, can execute the 
 
 ```
 # EPUB sequence (eval bridge name matches format)
-xcrun simctl openurl <udid> "vreader-debug://reset"
-xcrun simctl openurl <udid> "vreader-debug://seed?fixture=alice-epub"
-xcrun simctl openurl <udid> "vreader-debug://open?bookId=<key>&position=epubcfi(/6/4!/4/2)"
-xcrun simctl openurl <udid> "vreader-debug://settle?token=t1"
+xcrun simctl openurl <udid> "shpindle-debug://reset"
+xcrun simctl openurl <udid> "shpindle-debug://seed?fixture=alice-epub"
+xcrun simctl openurl <udid> "shpindle-debug://open?bookId=<key>&position=epubcfi(/6/4!/4/2)"
+xcrun simctl openurl <udid> "shpindle-debug://settle?token=t1"
 # ready-t1.json shows phase: "idle", non-nil position
-xcrun simctl openurl <udid> "vreader-debug://eval?bridge=epub&js=<base64 of 'document.querySelectorAll(\"p\").length'>"
+xcrun simctl openurl <udid> "shpindle-debug://eval?bridge=epub&js=<base64 of 'document.querySelectorAll(\"p\").length'>"
 # eval-epub.json shows {"result": <int>}
-xcrun simctl openurl <udid> "vreader-debug://snapshot?dest=after.json"
+xcrun simctl openurl <udid> "shpindle-debug://snapshot?dest=after.json"
 # after.json includes ttsState, ttsOffsetUTF16, renderPhase: "idle",
 # selection: null, settingsProvenance: "global"
 
 # Foliate (AZW3) sequence — separate sample to demonstrate bridge=foliate
-xcrun simctl openurl <udid> "vreader-debug://reset"
-xcrun simctl openurl <udid> "vreader-debug://seed?fixture=sample-azw3"
-xcrun simctl openurl <udid> "vreader-debug://open?bookId=<key>&position=epubcfi(/6/4!/4)"
-xcrun simctl openurl <udid> "vreader-debug://settle?token=t2"
-xcrun simctl openurl <udid> "vreader-debug://eval?bridge=foliate&js=<base64 of 'document.title'>"
+xcrun simctl openurl <udid> "shpindle-debug://reset"
+xcrun simctl openurl <udid> "shpindle-debug://seed?fixture=sample-azw3"
+xcrun simctl openurl <udid> "shpindle-debug://open?bookId=<key>&position=epubcfi(/6/4!/4)"
+xcrun simctl openurl <udid> "shpindle-debug://settle?token=t2"
+xcrun simctl openurl <udid> "shpindle-debug://eval?bridge=foliate&js=<base64 of 'document.title'>"
 # eval-foliate.json shows {"result": "<title>"}
 
 # Mismatched bridge example (negative test case)
-xcrun simctl openurl <udid> "vreader-debug://eval?bridge=foliate&js=<...>"
+xcrun simctl openurl <udid> "shpindle-debug://eval?bridge=foliate&js=<...>"
 # (with active EPUB reader) → eval-foliate.json shows
 # {"error": "bridge mismatch: requested=foliate active=epub"}
 ```
@@ -151,7 +151,7 @@ xcrun simctl openurl <udid> "vreader-debug://eval?bridge=foliate&js=<...>"
 
 ## Prior art / project precedent / rejected alternatives
 
-**Prior art (vreader internals).**
+**Prior art (Shpindle internals).**
 - `DebugBridge` (#44) — the dispatch layer this feature extends. Conventions to preserve: `DebugBridgeContext` protocol with `@MainActor` methods, all errors as enum cases mapped to stable strings via `DebugBridge.stableErrorMessage(for:)`, every command writes a file rather than throws when the consumer needs to read the failure mode.
 - `EPUBHighlightBridge.selectionTrackingJS` and `EPUBWebViewBridge.progressTrackingJS` — already injected JS that posts back to native via `WKScriptMessageHandler`. Pattern: idempotent JS that posts a structured payload over a named channel, native side parses the dictionary shape, drops malformed payloads silently. Apply the same shape for the new "render-committed" event used by `settle`.
 - `FoliateSpikeView.Coordinator.userContentController(_:didReceive:)` — already routes `bridge-ready`, `book-ready`, `relocate`, `selection`, `error` channels (and many more — see file). The render-committed signal for AZW3 is `book-ready` for first-paint and `relocate` (post-arm) for in-document jumps. Reuse, don't duplicate.
@@ -162,7 +162,7 @@ xcrun simctl openurl <udid> "vreader-debug://eval?bridge=foliate&js=<...>"
 - WebDriverIO's `waitForElement(state: 'displayed')` waits on a per-element predicate, not a fixed timeout. The harness should never sleep.
 
 **Rejected alternatives.**
-- *Add a `vreader-debug://wait?ms=<n>` command.* Pushes the flakiness from the bridge into the consumer; same problem in a new place. Rejected.
+- *Add a `shpindle-debug://wait?ms=<n>` command.* Pushes the flakiness from the bridge into the consumer; same problem in a new place. Rejected.
 - *Have `settle` poll a generic "is reader rendering" boolean every 50ms.* Polling has the same correctness hole as the 100ms sleep — the boolean only tells you "render in progress", not "first paint stable". Per-format hooks are the only correct shape.
 - *Make `eval` synchronous and return JS result via the URL response.* `simctl openurl` doesn't surface response payloads; the `Caches/DebugBridge/eval-<bridge>.json` file is the only available channel. Already what #44 implemented; keep it.
 - *Wrap `BookImporter` in a separate `DebugBookImporter` for fixture loads.* Means parallel implementations that drift. Reuse the production importer with `ImportSource.localCopy` (current behavior); just add the fixtures themselves.
@@ -177,35 +177,35 @@ Files in scope (current LOC in parens; column "Touch" = add / modify / new file)
 
 | File | LOC | Touch | What changes |
 |------|-----|-------|--------------|
-| `vreader/Services/DebugBridge/DebugBridge.swift` | 141 | modify | Add `DebugBridgeContextError.openPositionUnresolvable(format:position:)`, `.openPositionUnsupportedInUnifiedMode(format:)`, `.bridgeMismatch(requested:active:)`, `.evalUnsupported(bridge:)` (unknown bridge name), `.awaitReaderTimeout(fingerprintKey:)`. Update `stableErrorMessage(for:)` to map them. |
-| `vreader/Services/DebugBridge/DebugCommand.swift` | 195 | modify | Top-of-file DocC: rename `cfi=<position>` to `position=<string>`. Add a one-line note that `position` strings are format-specific (see WI-7 contract). No parser change. |
-| `vreader/Services/DebugBridge/DebugReaderRegistry.swift` | 82 | modify | `DebugReaderProbe` gains members for the new probes (TTS state, selection, render phase, settings provenance, seek). Default-implemented so existing adapters compile. Add `awaitReader(fingerprintKey:timeout:)` to the registry — keyed continuation map keyed by `fingerprintKey`. |
-| `vreader/Services/DebugBridge/DebugReaderProbeAdapter.swift` | 75 | modify | Add `seekStrategy`, `ttsStateProvider`, `ttsOffsetProvider`, `selectionProvider`, `renderPhaseProvider`, `settingsProvenanceProvider` closures. `settleStrategy` injection point already exists — host wires it on register. |
-| `vreader/Services/DebugBridge/DebugSnapshot.swift` | 96 | modify | Add fields: `ttsState: String?`, `ttsOffsetUTF16: Int?`, `selection: SelectionInfo?` (already exists; populate it), `settingsProvenance: String?` (`"global"` / `"per-book"`). Bump `currentSchemaVersion` to **2**. Update `partial[]` rules. **`renderPhase` wire value normalized to `"idle"` / `"loading"` / `"rendering"`** — `"settled"` is removed from production code (only test names retain it as a synonym). |
-| `vreader/Services/DebugBridge/RealDebugBridgeContext.swift` | 392 (>300 ⚠) | **split + modify** | Extract `eval` and `snapshot` into `RealDebugBridgeContext+Snapshot.swift` and `RealDebugBridgeContext+Eval.swift` (per `50-codebase-conventions.md` 300-line guideline). Implement `open(position:)` resolution + bridge-vs-format validation in `eval`. |
-| `vreader/Services/DebugBridge/RealDebugBridgeContext+Snapshot.swift` (NEW) | ~120 | new | Pulled-out snapshot writer + new fields. |
-| `vreader/Services/DebugBridge/RealDebugBridgeContext+Eval.swift` (NEW) | ~110 | new | Pulled-out eval writer with bridge-vs-format validation. |
-| `vreader/Services/DebugBridge/DebugFixtureCatalog.swift` | 56 | modify | Expand the catalog (see WI-9). |
-| `vreader/Services/DebugBridge/DebugPositionResolver.swift` (NEW) | ~120 | new | Pure parser: `(format, positionString) -> Locator?` covering TXT (`charOffsetUTF16=<int>`), PDF (`page=<int>`), EPUB (`epubcfi(...)` or `href=<href>;progression=<float>`), AZW3 (CFI). Throws `DebugPositionResolverError` on bad input. No SwiftData / WKWebView dependencies — pure tested function. |
-| `vreader/Services/DebugBridge/DebugBridgeFormatBridgeMap.swift` (NEW) | ~30 | new | Pure mapping `eval bridge name → expected book format` (`"epub" → "epub"`, `"foliate" → "azw3"`). Used by `RealDebugBridgeContext+Eval.swift` to validate. |
-| `vreader/Services/TTS/TTSService.swift` | (read) | modify | Add `#if DEBUG` extension at end with `TTSService.State.publicName: String` (`"idle" / "speaking" / "paused"`). ~10 LOC. |
-| `vreader/Views/Reader/ReaderContainerView.swift` | 376 | modify | In the `#if DEBUG` block: construct `DebugReaderProbeAdapter`, populate universal closures (`ttsStateProvider`, `ttsOffsetProvider`, `settingsProvenanceProvider`), pass each format host a `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)?` closure that runs the host-specific population (per-host contract in "Per-host probe injection contract" below). |
-| `vreader/Views/Reader/EPUBWebViewBridge.swift` | 252 | modify | Expose the live `WKWebView` to the host (via a `@MainActor onWebViewReady: (WKWebView) -> Void` callback). Inject a small "render-committed" JS that posts on `requestAnimationFrame` after the page paints. |
-| `vreader/Views/Reader/FoliateSpikeView.swift` | 203 | modify | Same pattern: add `onWebViewReady` and `onRenderCommitted` SwiftUI props plus a `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)?` stored property (all DEBUG-only, default nil so non-DEBUG callers compile). The Coordinator's existing `book-ready` and `relocate` handlers are extended to invoke `onRenderCommitted` (with the relocate-arming protocol — see Audit Fix on Foliate relocate arming). The dispatcher (`ReaderContainerView.nativeReaderView` switch arm for `"azw3"`) assigns `wireDebugProbe` and wires the probe's `settleStrategy` / `jsEvaluator` / `seekStrategy` from inside the closure. |
-| `vreader/Views/Reader/EPUBReaderHost` (in `ReaderFormatHosts.swift`) | 223 | modify | Add DEBUG-only `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)? = nil` init parameter. After receiving the WKWebView via `onWebViewReady`, invoke `wireDebugProbe?(adapter)` to populate the probe's evaluator, render-phase, selection, settle, and seek-by-CFI strategies. |
-| `vreader/Views/Reader/PDFReaderHost` (in `ReaderFormatHosts.swift`) | (in 223) | modify | Add DEBUG-only `wireDebugProbe` init parameter. Per-format settle strategy via `PDFView` first-layout signal; populated inside the host's `wireDebugProbe` callback. |
-| `vreader/Views/Reader/TXTReaderHost` (in `ReaderFormatHosts.swift`) | (in 223) | modify | Add DEBUG-only `wireDebugProbe` init parameter. TextKit `layoutManager(_:didCompleteLayoutFor:atEnd:)` settle strategy populated inside the callback. |
-| `vreader/Views/Reader/MDReaderHost` (in `ReaderFormatHosts.swift`) | (in 223) | modify | Same as TXT. |
-| `vreaderTests/Services/DebugBridge/DebugCommandTests.swift` | 358 | extend | Add a regression test asserting `?cfi=...` URL is rejected (parameter is `position` only). |
-| `vreaderTests/Services/DebugBridge/DebugSnapshotTests.swift` | 184 | extend | Round-trip new fields; schema version 2 bump test; rename test names from `"settled"` to `"idle"` for the wire value. |
-| `vreaderTests/Services/DebugBridge/DebugFixtureCatalogTests.swift` | 67 | extend | Asserts catalog matches bundled files (existing pattern), plus per-format coverage matrix. |
-| `vreaderTests/Services/DebugBridge/RealDebugBridgeContextTests.swift` | 819 | extend | Tests for `open(position:)` happy path, malformed position, awaitReader timeout, snapshot includes new fields, eval-via-mock-evaluator round-trip, eval bridge mismatch error. |
-| `vreaderTests/Services/DebugBridge/DebugReaderRegistryTests.swift` | (existing) | extend | Tests for `awaitReader(fingerprintKey:)`: (a) reader already present, (b) reader registers after wait, (c) wrong-key reader registers (still waiting), (d) timeout, (e) multiple waiters for same key. |
-| `vreaderTests/Services/DebugBridge/DebugPositionResolverTests.swift` (NEW) | ~140 | new | Per-format parse + invalid-input cases. |
-| `vreaderTests/Services/DebugBridge/DebugReaderProbeAdapterTests.swift` (NEW) | ~120 | new | New closure-based providers, settleStrategy precedence, default-implemented protocol fallthrough. |
-| `vreaderTests/Services/DebugBridge/DebugBridgeFormatBridgeMapTests.swift` (NEW) | ~40 | new | Bridge-name → format mapping happy path and unknown-bridge error. |
-| `vreader/Resources/DebugFixtures/` | (1 file) | add | Add `alice.epub`, `sample.pdf`, `sample.azw3`, `cjk.txt`. |
-| `project.yml` | (read) | modify | Add a `Run Script` build phase in the `vreader` target that copies `vreader/Resources/DebugFixtures/*` into `$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/` only when `${CONFIGURATION} = "Debug"`. The `DebugFixtures/` directory is removed from the target's `sources:` resource phase so it never ships in Release by default. Regenerate `project.pbxproj`. (Note: this only gates the *new* fixtures the calling agent files the pre-existing `war-and-peace.txt` leak as a separate bug; once that bug PR moves `war-and-peace.txt` into `DebugFixtures/`, the same script gates it.) |
+| `Shpindle/Services/DebugBridge/DebugBridge.swift` | 141 | modify | Add `DebugBridgeContextError.openPositionUnresolvable(format:position:)`, `.openPositionUnsupportedInUnifiedMode(format:)`, `.bridgeMismatch(requested:active:)`, `.evalUnsupported(bridge:)` (unknown bridge name), `.awaitReaderTimeout(fingerprintKey:)`. Update `stableErrorMessage(for:)` to map them. |
+| `Shpindle/Services/DebugBridge/DebugCommand.swift` | 195 | modify | Top-of-file DocC: rename `cfi=<position>` to `position=<string>`. Add a one-line note that `position` strings are format-specific (see WI-7 contract). No parser change. |
+| `Shpindle/Services/DebugBridge/DebugReaderRegistry.swift` | 82 | modify | `DebugReaderProbe` gains members for the new probes (TTS state, selection, render phase, settings provenance, seek). Default-implemented so existing adapters compile. Add `awaitReader(fingerprintKey:timeout:)` to the registry — keyed continuation map keyed by `fingerprintKey`. |
+| `Shpindle/Services/DebugBridge/DebugReaderProbeAdapter.swift` | 75 | modify | Add `seekStrategy`, `ttsStateProvider`, `ttsOffsetProvider`, `selectionProvider`, `renderPhaseProvider`, `settingsProvenanceProvider` closures. `settleStrategy` injection point already exists — host wires it on register. |
+| `Shpindle/Services/DebugBridge/DebugSnapshot.swift` | 96 | modify | Add fields: `ttsState: String?`, `ttsOffsetUTF16: Int?`, `selection: SelectionInfo?` (already exists; populate it), `settingsProvenance: String?` (`"global"` / `"per-book"`). Bump `currentSchemaVersion` to **2**. Update `partial[]` rules. **`renderPhase` wire value normalized to `"idle"` / `"loading"` / `"rendering"`** — `"settled"` is removed from production code (only test names retain it as a synonym). |
+| `Shpindle/Services/DebugBridge/RealDebugBridgeContext.swift` | 392 (>300 ⚠) | **split + modify** | Extract `eval` and `snapshot` into `RealDebugBridgeContext+Snapshot.swift` and `RealDebugBridgeContext+Eval.swift` (per `50-codebase-conventions.md` 300-line guideline). Implement `open(position:)` resolution + bridge-vs-format validation in `eval`. |
+| `Shpindle/Services/DebugBridge/RealDebugBridgeContext+Snapshot.swift` (NEW) | ~120 | new | Pulled-out snapshot writer + new fields. |
+| `Shpindle/Services/DebugBridge/RealDebugBridgeContext+Eval.swift` (NEW) | ~110 | new | Pulled-out eval writer with bridge-vs-format validation. |
+| `Shpindle/Services/DebugBridge/DebugFixtureCatalog.swift` | 56 | modify | Expand the catalog (see WI-9). |
+| `Shpindle/Services/DebugBridge/DebugPositionResolver.swift` (NEW) | ~120 | new | Pure parser: `(format, positionString) -> Locator?` covering TXT (`charOffsetUTF16=<int>`), PDF (`page=<int>`), EPUB (`epubcfi(...)` or `href=<href>;progression=<float>`), AZW3 (CFI). Throws `DebugPositionResolverError` on bad input. No SwiftData / WKWebView dependencies — pure tested function. |
+| `Shpindle/Services/DebugBridge/DebugBridgeFormatBridgeMap.swift` (NEW) | ~30 | new | Pure mapping `eval bridge name → expected book format` (`"epub" → "epub"`, `"foliate" → "azw3"`). Used by `RealDebugBridgeContext+Eval.swift` to validate. |
+| `Shpindle/Services/TTS/TTSService.swift` | (read) | modify | Add `#if DEBUG` extension at end with `TTSService.State.publicName: String` (`"idle" / "speaking" / "paused"`). ~10 LOC. |
+| `Shpindle/Views/Reader/ReaderContainerView.swift` | 376 | modify | In the `#if DEBUG` block: construct `DebugReaderProbeAdapter`, populate universal closures (`ttsStateProvider`, `ttsOffsetProvider`, `settingsProvenanceProvider`), pass each format host a `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)?` closure that runs the host-specific population (per-host contract in "Per-host probe injection contract" below). |
+| `Shpindle/Views/Reader/EPUBWebViewBridge.swift` | 252 | modify | Expose the live `WKWebView` to the host (via a `@MainActor onWebViewReady: (WKWebView) -> Void` callback). Inject a small "render-committed" JS that posts on `requestAnimationFrame` after the page paints. |
+| `Shpindle/Views/Reader/FoliateSpikeView.swift` | 203 | modify | Same pattern: add `onWebViewReady` and `onRenderCommitted` SwiftUI props plus a `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)?` stored property (all DEBUG-only, default nil so non-DEBUG callers compile). The Coordinator's existing `book-ready` and `relocate` handlers are extended to invoke `onRenderCommitted` (with the relocate-arming protocol — see Audit Fix on Foliate relocate arming). The dispatcher (`ReaderContainerView.nativeReaderView` switch arm for `"azw3"`) assigns `wireDebugProbe` and wires the probe's `settleStrategy` / `jsEvaluator` / `seekStrategy` from inside the closure. |
+| `Shpindle/Views/Reader/EPUBReaderHost` (in `ReaderFormatHosts.swift`) | 223 | modify | Add DEBUG-only `wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)? = nil` init parameter. After receiving the WKWebView via `onWebViewReady`, invoke `wireDebugProbe?(adapter)` to populate the probe's evaluator, render-phase, selection, settle, and seek-by-CFI strategies. |
+| `Shpindle/Views/Reader/PDFReaderHost` (in `ReaderFormatHosts.swift`) | (in 223) | modify | Add DEBUG-only `wireDebugProbe` init parameter. Per-format settle strategy via `PDFView` first-layout signal; populated inside the host's `wireDebugProbe` callback. |
+| `Shpindle/Views/Reader/TXTReaderHost` (in `ReaderFormatHosts.swift`) | (in 223) | modify | Add DEBUG-only `wireDebugProbe` init parameter. TextKit `layoutManager(_:didCompleteLayoutFor:atEnd:)` settle strategy populated inside the callback. |
+| `Shpindle/Views/Reader/MDReaderHost` (in `ReaderFormatHosts.swift`) | (in 223) | modify | Same as TXT. |
+| `ShpindleTests/Services/DebugBridge/DebugCommandTests.swift` | 358 | extend | Add a regression test asserting `?cfi=...` URL is rejected (parameter is `position` only). |
+| `ShpindleTests/Services/DebugBridge/DebugSnapshotTests.swift` | 184 | extend | Round-trip new fields; schema version 2 bump test; rename test names from `"settled"` to `"idle"` for the wire value. |
+| `ShpindleTests/Services/DebugBridge/DebugFixtureCatalogTests.swift` | 67 | extend | Asserts catalog matches bundled files (existing pattern), plus per-format coverage matrix. |
+| `ShpindleTests/Services/DebugBridge/RealDebugBridgeContextTests.swift` | 819 | extend | Tests for `open(position:)` happy path, malformed position, awaitReader timeout, snapshot includes new fields, eval-via-mock-evaluator round-trip, eval bridge mismatch error. |
+| `ShpindleTests/Services/DebugBridge/DebugReaderRegistryTests.swift` | (existing) | extend | Tests for `awaitReader(fingerprintKey:)`: (a) reader already present, (b) reader registers after wait, (c) wrong-key reader registers (still waiting), (d) timeout, (e) multiple waiters for same key. |
+| `ShpindleTests/Services/DebugBridge/DebugPositionResolverTests.swift` (NEW) | ~140 | new | Per-format parse + invalid-input cases. |
+| `ShpindleTests/Services/DebugBridge/DebugReaderProbeAdapterTests.swift` (NEW) | ~120 | new | New closure-based providers, settleStrategy precedence, default-implemented protocol fallthrough. |
+| `ShpindleTests/Services/DebugBridge/DebugBridgeFormatBridgeMapTests.swift` (NEW) | ~40 | new | Bridge-name → format mapping happy path and unknown-bridge error. |
+| `Shpindle/Resources/DebugFixtures/` | (1 file) | add | Add `alice.epub`, `sample.pdf`, `sample.azw3`, `cjk.txt`. |
+| `project.yml` | (read) | modify | Add a `Run Script` build phase in the `Shpindle` target that copies `Shpindle/Resources/DebugFixtures/*` into `$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/` only when `${CONFIGURATION} = "Debug"`. The `DebugFixtures/` directory is removed from the target's `sources:` resource phase so it never ships in Release by default. Regenerate `project.pbxproj`. (Note: this only gates the *new* fixtures the calling agent files the pre-existing `war-and-peace.txt` leak as a separate bug; once that bug PR moves `war-and-peace.txt` into `DebugFixtures/`, the same script gates it.) |
 | `scripts/verify-release-no-debugbridge.sh` | 113 | (no change) | Already enforces no-fixture-in-Release for `DebugFixtures/`. After WI-9 it will pass for the new fixtures. |
 
 Files explicitly **OUT of scope**:
@@ -276,13 +276,13 @@ The serialization rule (already documented in `DebugReaderProbeAdapter.swift`): 
 
 ```swift
 let wrappedJS = """
-(function(){try{return JSON.stringify((function(){return (\(userJS));})());}catch(e){return JSON.stringify({__vreaderError: String(e && e.message || e)});}})()
+(function(){try{return JSON.stringify((function(){return (\(userJS));})());}catch(e){return JSON.stringify({__shpindleError: String(e && e.message || e)});}})()
 """
 ```
 
-Errors land in a structured JSON object the bridge recognizes (`__vreaderError` key) and re-throws as `evalFailed`. Real JSON results (numbers, arrays, strings) round-trip cleanly.
+Errors land in a structured JSON object the bridge recognizes (`__shpindleError` key) and re-throws as `evalFailed`. Real JSON results (numbers, arrays, strings) round-trip cleanly.
 
-**Security note.** The eval surface is DEBUG-only and gated by the `vreader-debug://` URL scheme that's missing from Release Info.plist (per `DebugBridge.plist` exclusion). No new security surface is added in Release.
+**Security note.** The eval surface is DEBUG-only and gated by the `shpindle-debug://` URL scheme that's missing from Release Info.plist (per `DebugBridge.plist` exclusion). No new security surface is added in Release.
 
 ### Per-host probe injection contract (v3)
 
@@ -315,7 +315,7 @@ init(
 
 (For `FoliateSpikeView`, the SwiftUI struct gains a stored DEBUG-only optional property `var wireDebugProbe: ((DebugReaderProbeAdapter) -> Void)?` rather than an init param, because the spike's existing init takes only `bookURL: URL`. Same effect — the dispatcher assigns the closure inline before returning the view.)
 
-`ReaderContainerView.nativeReaderView` (the dispatcher at `vreader/Views/Reader/ReaderContainerView.swift:334-372`) is the single place that constructs the adapter and threads it through:
+`ReaderContainerView.nativeReaderView` (the dispatcher at `Shpindle/Views/Reader/ReaderContainerView.swift:334-372`) is the single place that constructs the adapter and threads it through:
 
 ```swift
 #if DEBUG
@@ -568,7 +568,7 @@ Tests cover:
 
 The audit confirmed that xcodegen's `excludes:` is not per-build-config. Three alternatives were considered:
 
-- **Debug-only target.** Requires duplicating most of the `vreader` target's settings; risks drift.
+- **Debug-only target.** Requires duplicating most of the `Shpindle` target's settings; risks drift.
 - **Separate XcodeGen spec generated only for Debug.** Invalidates the `xcodegen generate` workflow (which always uses one spec) and breaks the docs-sync rule (which assumes `project.yml` fully describes the project).
 - **Build-phase script that copies fixtures only when `${CONFIGURATION}` is `Debug`** — chosen.
 
@@ -576,9 +576,9 @@ Stanza shape in `project.yml` (v3 — `rsync -a` is idempotent and doesn't fail 
 
 ```yaml
 targets:
-  vreader:
+  Shpindle:
     sources:
-      - path: vreader
+      - path: Shpindle
         excludes:
           - "Resources/DebugFixtures/**"   # never goes through the regular Resources phase
     postBuildScripts:
@@ -594,14 +594,14 @@ targets:
             # explicit and matches Xcode's typical resource-copy idiom.
             # Trailing slash on source means "contents of DebugFixtures/", not
             # the directory itself — same shape as cp -R src/. dest/.
-            rsync -a "${SRCROOT}/vreader/Resources/DebugFixtures/" "$DEST/"
+            rsync -a "${SRCROOT}/Shpindle/Resources/DebugFixtures/" "$DEST/"
           fi
         name: Copy DebugFixtures (Debug only)
         # Reference the parent directory so Xcode invalidates this phase
         # when ANY fixture file under DebugFixtures/ changes. Listing
         # individual files would silently miss new fixtures added later.
         inputFiles:
-          - $(SRCROOT)/vreader/Resources/DebugFixtures
+          - $(SRCROOT)/Shpindle/Resources/DebugFixtures
         # outputFiles intentionally omitted: rsync is idempotent and
         # determining exact output paths from a wildcard source is fragile.
         # If incremental-build flakiness shows up, we'll add an explicit
@@ -612,21 +612,21 @@ targets:
 
 **Why `inputFiles` lists the parent directory, not individual files.** Xcode's input-file dependency tracker treats a directory entry as "anything under this directory." Listing individual files would miss new fixtures added in later PRs (WI-9 + future fixture additions); the directory entry self-updates.
 
-The test bundle (`vreaderTests`) lists the same directory under its own `sources:` so unit tests find fixtures via `Bundle(for: TestClass.self).url(forResource:withExtension:)` regardless of build configuration. Run-time loader in `DebugFixtureCatalog` reads from `Bundle.main` (DEBUG only — the catalog is `#if DEBUG`-gated).
+The test bundle (`ShpindleTests`) lists the same directory under its own `sources:` so unit tests find fixtures via `Bundle(for: TestClass.self).url(forResource:withExtension:)` regardless of build configuration. Run-time loader in `DebugFixtureCatalog` reads from `Bundle.main` (DEBUG only — the catalog is `#if DEBUG`-gated).
 
-**The pre-existing `war-and-peace.txt` Release leak is NOT fixed by this WI.** That's a separate bug. Once the bug PR moves `war-and-peace.txt` into `vreader/Resources/DebugFixtures/`, the same script gates it; the bug PR is the right place to do that move.
+**The pre-existing `war-and-peace.txt` Release leak is NOT fixed by this WI.** That's a separate bug. Once the bug PR moves `war-and-peace.txt` into `Shpindle/Resources/DebugFixtures/`, the same script gates it; the bug PR is the right place to do that move.
 
 ### URL grammar reconciliation: `position` is canonical
 
-The DocC at `DebugCommand.open` already says `position`; the DocC at the top of the file says `cfi`. Code uses `position` and tests assert `position`. Fix: update the top-of-file DocC + add a regression test that explicitly asserts `vreader-debug://open?bookId=X&cfi=Y` is rejected as `missingParam("position")` (so a future revert is caught).
+The DocC at `DebugCommand.open` already says `position`; the DocC at the top of the file says `cfi`. Code uses `position` and tests assert `position`. Fix: update the top-of-file DocC + add a regression test that explicitly asserts `shpindle-debug://open?bookId=X&cfi=Y` is rejected as `missingParam("position")` (so a future revert is caught).
 
 ## File-by-file changes
 
-### Modified: `vreader/Services/DebugBridge/DebugCommand.swift`
+### Modified: `Shpindle/Services/DebugBridge/DebugCommand.swift`
 
 Top-of-file DocC: change `open?bookId=<uuid>[&cfi=<position>]` to `open?bookId=<uuid>[&position=<string>]` and add a one-line link to `DebugPositionResolver` for the per-format grammar. No parser change — the existing implementation already requires `position`.
 
-### Modified: `vreader/Services/DebugBridge/DebugReaderRegistry.swift`
+### Modified: `Shpindle/Services/DebugBridge/DebugReaderRegistry.swift`
 
 ```swift
 @MainActor
@@ -670,7 +670,7 @@ enum DebugReaderProbeError: Error, Equatable {
 
 Add `awaitReader(fingerprintKey:timeout:)` to the registry per the design decision above. This **replaces** the v1 `awaitNextRegister`.
 
-### New: `vreader/Services/DebugBridge/DebugPositionResolver.swift` (~120 lines)
+### New: `Shpindle/Services/DebugBridge/DebugPositionResolver.swift` (~120 lines)
 
 ```swift
 #if DEBUG
@@ -709,7 +709,7 @@ enum DebugPositionResolverError: Error, Equatable {
 
 Tests: `DebugPositionResolverTests.swift` covers (1) every format's happy path, (2) malformed input per format, (3) a position-string for a format that doesn't accept that grammar (e.g., `page=5` on EPUB → `malformedPosition`), (4) Locator validation propagation (negative offset → `validationFailed(reason: "negativeUTF16Offset")`).
 
-### New: `vreader/Services/DebugBridge/DebugBridgeFormatBridgeMap.swift` (~30 lines)
+### New: `Shpindle/Services/DebugBridge/DebugBridgeFormatBridgeMap.swift` (~30 lines)
 
 ```swift
 #if DEBUG
@@ -732,15 +732,15 @@ enum DebugBridgeFormatBridgeMap {
 #endif
 ```
 
-### Modified: `vreader/Services/DebugBridge/DebugReaderProbeAdapter.swift`
+### Modified: `Shpindle/Services/DebugBridge/DebugReaderProbeAdapter.swift`
 
 Add stored closures matching the new probe protocol members, wire `seek(to:)` through `seekStrategy`. No behavior change for existing callers — every new closure is optional and the protocol's default implementation handles nil.
 
-### Modified: `vreader/Services/DebugBridge/DebugSnapshot.swift`
+### Modified: `Shpindle/Services/DebugBridge/DebugSnapshot.swift`
 
 Add fields per "Snapshot schema additions" table. Bump `currentSchemaVersion` to 2. Update `encode(to:)` to emit them. The `partial[]` builder lives in `RealDebugBridgeContext+Snapshot.swift` (extracted file). Wire value for `renderPhase` is `"idle"` / `"loading"` / `"rendering"` / `"unknown"` — never `"settled"`.
 
-### Modified + split: `vreader/Services/DebugBridge/RealDebugBridgeContext.swift`
+### Modified + split: `Shpindle/Services/DebugBridge/RealDebugBridgeContext.swift`
 
 `open(bookId:position:)` becomes (v4 — **validate fully before any side effect**, then post notification, then await reader and seek; references against the actual live types):
 
@@ -779,13 +779,13 @@ func open(bookId: String, position: String?) async throws {
         //    unsupported. `RealDebugBridgeContext` does NOT hold a
         //    ReaderSettingsStore — it stores `userDefaults: UserDefaults`
         //    (verified against the live code at
-        //    vreader/Services/DebugBridge/RealDebugBridgeContext.swift). To
+        //    Shpindle/Services/DebugBridge/RealDebugBridgeContext.swift). To
         //    read the reading mode, instantiate a transient store from those
         //    same defaults; same pattern that `theme(...)` already uses on
         //    this type.
         let store = ReaderSettingsStore(defaults: userDefaults)
         // FormatCapabilities.capabilities(for:) takes BookFormat (verified
-        // against the live signature at vreader/Models/FormatCapabilities.swift).
+        // against the live signature at Shpindle/Models/FormatCapabilities.swift).
         let caps = FormatCapabilities.capabilities(for: bookFormat)
         if store.readingMode == .unified && caps.contains(.unifiedReflow) {
             throw DebugBridgeContextError.openPositionUnsupportedInUnifiedMode(
@@ -843,7 +843,7 @@ case awaitReaderTimeout(fingerprintKey: String)
 
 `snapshot` and `eval` methods move into the new extension files. `eval` adds bridge-vs-format validation as the first step after fetching the active probe — see the `RealDebugBridgeContext+Eval.swift` description below.
 
-### Modified: `vreader/Views/Reader/EPUBWebViewBridge.swift`
+### Modified: `Shpindle/Views/Reader/EPUBWebViewBridge.swift`
 
 Add SwiftUI prop:
 
@@ -872,7 +872,7 @@ Invoke at end of `makeUIView`: `onWebViewReady?(webView)`. Inject one new user s
 
 Add `renderCommitted` channel to `userContentController.add(weakHandler, name:)`. Coordinator forwards to a new optional callback `onRenderCommitted: (() -> Void)?`.
 
-### Modified: `vreader/Views/Reader/FoliateSpikeView.swift` (live AZW3 renderer)
+### Modified: `Shpindle/Views/Reader/FoliateSpikeView.swift` (live AZW3 renderer)
 
 Add `#if DEBUG`-gated SwiftUI props on `FoliateSpikeView`:
 
@@ -910,7 +910,7 @@ case "azw3":
     #endif
 ```
 
-### Modified: `vreader/Views/Reader/ReaderContainerView.swift` (DEBUG-only block, v3)
+### Modified: `Shpindle/Views/Reader/ReaderContainerView.swift` (DEBUG-only block, v3)
 
 The dispatcher constructs the adapter and populates **universal** closures (those that don't need per-format machinery), then threads `wireDebugProbe` to each format host. The host invokes the closure once its underlying view is ready, populating **per-format** closures (`settleStrategy`, `jsEvaluator`, `renderPhaseProvider`, `selectionProvider`, `seekStrategy`). Full per-host contract: see "Per-host probe injection contract" design decision above.
 
@@ -977,7 +977,7 @@ func nativeReaderView(fingerprint: DocumentFingerprint) -> some View {
 
 (Note: `[weak ttsService]` is fine because `TTSService` is a class; `[weak currentLocator]` was wrong because `Locator` is a struct (Round-1 fix). v4 goes further: the v3 `[currentLocator]` capture-list pattern is also wrong because a value-type capture-list closure snapshots the value at registration time and never re-reads. The v4 pattern routes through a `@MainActor` class-backed `DebugLocatorHolder` that the host updates on every locator change; the closure captures the holder by reference (`[weak debugLocatorHolder]`) and reads `.value` live each call.)
 
-### Modified: `vreader/Services/TTS/TTSService.swift`
+### Modified: `Shpindle/Services/TTS/TTSService.swift`
 
 Append at end of file:
 
@@ -1025,10 +1025,10 @@ Each WI: RED test first, then GREEN, then REFACTOR. Each WI ships in its own PR 
 | 3 | **Per-format settle hooks (EPUB)**: `EPUBWebViewBridge` injects render-committed JS and exposes `onRenderCommitted`. `EPUBReaderHost` wires `probe.settleStrategy` and `probe.renderPhaseProvider`. Tests for the JS string shape + the coordinator routing. | `EPUBWebViewBridge.swift`, `EPUBReaderHost` (in `ReaderFormatHosts.swift`), `ReaderContainerView.swift`, EPUB bridge tests. | medium |
 | 4 | **Per-format settle hooks (AZW3 via `FoliateSpikeView`)**: spike adds `onRenderCommitted`, the Coordinator routes `book-ready` (first-paint latch) and adds the previously-absent `relocate` handler with the **arming protocol** (armed/armedTargetCFI/armedDeadline). Container-arm in `ReaderContainerView.nativeReaderView` wraps the spike to wire DEBUG callbacks. Tests via the existing message-handler test pattern + arming-state unit tests. | `FoliateSpikeView.swift`, `ReaderContainerView.swift`, new `FoliateSpikeViewArmingTests.swift`. | medium |
 | 5 | **Per-format settle hooks (PDF)**: PDF host wires settle to first-non-zero `documentView.bounds` + `PDFDocumentDidLoadNotification`. Tests via mock PDFView. | `PDFReaderHost` (in `ReaderFormatHosts.swift`), `PDFViewBridge.swift`, `ReaderContainerView.swift`. | medium |
-| 6 | **Live `eval` evaluator (EPUB + AZW3-Foliate)**: `EPUBWebViewBridge` and `FoliateSpikeView` expose `onWebViewReady`. Hosts populate `probe.jsEvaluator` with the `JSON.stringify`-wrapped evaluator. Add `DebugBridgeFormatBridgeMap` + bridge-vs-format validation in `RealDebugBridgeContext+Eval.swift`. Tests assert the JS wrapper shape, that thrown JS errors land as `__vreaderError`, and that mismatched `bridge=` writes `bridgeMismatch`. | `EPUBWebViewBridge.swift`, `FoliateSpikeView.swift`, `EPUBReaderHost`, `ReaderContainerView.swift` (azw3 case-arm), `DebugBridgeFormatBridgeMap.swift` (NEW), `RealDebugBridgeContext.swift` → `RealDebugBridgeContext+Eval.swift` (NEW), `RealDebugBridgeContextTests.swift`. | large |
+| 6 | **Live `eval` evaluator (EPUB + AZW3-Foliate)**: `EPUBWebViewBridge` and `FoliateSpikeView` expose `onWebViewReady`. Hosts populate `probe.jsEvaluator` with the `JSON.stringify`-wrapped evaluator. Add `DebugBridgeFormatBridgeMap` + bridge-vs-format validation in `RealDebugBridgeContext+Eval.swift`. Tests assert the JS wrapper shape, that thrown JS errors land as `__shpindleError`, and that mismatched `bridge=` writes `bridgeMismatch`. | `EPUBWebViewBridge.swift`, `FoliateSpikeView.swift`, `EPUBReaderHost`, `ReaderContainerView.swift` (azw3 case-arm), `DebugBridgeFormatBridgeMap.swift` (NEW), `RealDebugBridgeContext.swift` → `RealDebugBridgeContext+Eval.swift` (NEW), `RealDebugBridgeContextTests.swift`. | large |
 | 7 | **`open?position=` resolution + `awaitReader`**: `DebugPositionResolver` (pure parser) + `DebugPositionFormatter`. `DebugReaderRegistry.awaitReader(fingerprintKey:timeout:)` replaces v1 `awaitNextRegister`. `RealDebugBridgeContext.open` calls resolver, awaits keyed reader, calls `probe.seek(to:)`. Each reader's host populates `probe.seekStrategy`. Tests for resolver per format + `awaitReader` 5-case matrix + integration test for open→seek with a mock probe + native-vs-unified guard. | `DebugPositionResolver.swift` (NEW), `DebugReaderProbeAdapter.swift`, `DebugReaderRegistry.swift` (`awaitReader`), `DebugBridge.swift` (`stableErrorMessage`), `RealDebugBridgeContext.swift`, all four format hosts (`seekStrategy` capture). | large |
 | 8 | **Snapshot enrichment wiring**: hosts populate the new providers (TTS state, TTS offset, selection, render phase, settings provenance) and `RealDebugBridgeContext.snapshot` writes them. Tests assert each field populated under each scenario. | `RealDebugBridgeContext+Snapshot.swift` (NEW — extracted in same WI), `ReaderContainerView.swift`, four format hosts. | medium |
-| 9 | **Fixture catalog expansion + Debug-only build-phase script**: add `alice.epub`, `sample.pdf`, `sample.azw3`, `cjk.txt`. Update `DebugFixtureCatalog.entries`. Add `project.yml` build-phase script that copies fixtures only in Debug. Run `verify-release-no-debugbridge.sh` against a Release build, attach output to PR. **Does NOT fix the pre-existing `war-and-peace.txt` Release leak — that's a separate bug filed by the calling agent.** | `DebugFixtureCatalog.swift`, `project.yml`, `vreader.xcodeproj/project.pbxproj` (regenerated), `vreader/Resources/DebugFixtures/` (new files), `DebugFixtureCatalogTests.swift`. | medium |
+| 9 | **Fixture catalog expansion + Debug-only build-phase script**: add `alice.epub`, `sample.pdf`, `sample.azw3`, `cjk.txt`. Update `DebugFixtureCatalog.entries`. Add `project.yml` build-phase script that copies fixtures only in Debug. Run `verify-release-no-debugbridge.sh` against a Release build, attach output to PR. **Does NOT fix the pre-existing `war-and-peace.txt` Release leak — that's a separate bug filed by the calling agent.** | `DebugFixtureCatalog.swift`, `project.yml`, `Shpindle.xcodeproj/project.pbxproj` (regenerated), `Shpindle/Resources/DebugFixtures/` (new files), `DebugFixtureCatalogTests.swift`. | medium |
 | 10 | **`docs/architecture.md` + `docs/manual-test-checklist.md` updates**: document the new probe surface, fixture-loading recipe, and the verification entry points unlocked. Mark feature #48 → `DONE` (then `VERIFIED` after Gate 5 pass). | `docs/architecture.md`, `docs/manual-test-checklist.md`, `docs/features.md`. | small |
 
 **Critical path**: 0 → 1 → 7 (open/seek/awaitReader) and 1 → 8 (snapshot enrichment) are independent of 2-6 (per-format settle/eval). 9 (fixtures) blocks #45's verification flows but not anything inside #48. 10 closes the feature.
@@ -1062,8 +1062,8 @@ If the audit pushes back on the size, the cleanest split is: **#48a = WIs 0, 1, 
 | Mid-PR a Codex audit reveals the per-format hooks need protocol shape changes that ripple back through WI-1 (snapshot v2). | Each WI's PR audit is the firewall. WI-1 ships the schema; if a later WI needs a v3, that's a separate PR. The probe protocol's default implementations protect old adapters from breakage. |
 | `EPUBHighlightBridge.selectionTrackingJS` already posts to `selectionChanged` channel — the new selection probe must read the bridge's cached selection without double-handling the message. | The host's selection cache is updated by the existing `selectionChanged` handler; `probe.selectionProvider` reads the cache. No new message channel. |
 | `FoliateSpikeView` Coordinator currently doesn't handle the `relocate` channel — adding it might accidentally break existing AZW3 behavior. | WI-4 adds the `relocate` arm strictly as DEBUG-only behavior wrapped in `#if DEBUG`; non-DEBUG builds don't touch the new code path. The `relocate` channel was already added to `userContentController`, just not switched on — so the message was being silently dropped, not crashing. |
-| Foliate spontaneous `relocate` events between arming and the seek's actual relocate. | **Resolved by accepting the limitation (v3 Round-2 Fix #4, Option B):** `open?position=` for AZW3 is only supported from a clean reader state. Concretely: a `position=` seek must not be issued within 500ms of any prior interactive seek (user tap, programmatic navigation, reader-resume scroll). Verification flows always begin with `vreader-debug://reset` (which destroys the reader and tears down all Foliate state), so they never hit this case. The arming protocol still resolves the post-seek `relocate` correctly because there are no spontaneous relocates pending after a fresh load. Sequence-number disambiguation (Option A) was considered and deferred — its cost (sequence-number stamping in JS, predicate matching on every relocate) outweighs its benefit while the only consumer is verification flows that already start from `reset`. If a future consumer needs interleaved seek tolerance, file as a follow-up feature; the data WI-4 logs (arming + relocate pairs) will inform the design. |
-| Release verifier is not currently CI-gated — fix in WI-9 may regress silently if the next person doesn't run the script. | WI-9 also adds a one-line GitHub Actions step that runs the verifier post-Release-build. If the repo doesn't have GH Actions set up for vreader, the WI uses a `Run Script` build phase route as a tighter alternative (the verifier itself becomes a Release-only build phase). |
+| Foliate spontaneous `relocate` events between arming and the seek's actual relocate. | **Resolved by accepting the limitation (v3 Round-2 Fix #4, Option B):** `open?position=` for AZW3 is only supported from a clean reader state. Concretely: a `position=` seek must not be issued within 500ms of any prior interactive seek (user tap, programmatic navigation, reader-resume scroll). Verification flows always begin with `shpindle-debug://reset` (which destroys the reader and tears down all Foliate state), so they never hit this case. The arming protocol still resolves the post-seek `relocate` correctly because there are no spontaneous relocates pending after a fresh load. Sequence-number disambiguation (Option A) was considered and deferred — its cost (sequence-number stamping in JS, predicate matching on every relocate) outweighs its benefit while the only consumer is verification flows that already start from `reset`. If a future consumer needs interleaved seek tolerance, file as a follow-up feature; the data WI-4 logs (arming + relocate pairs) will inform the design. |
+| Release verifier is not currently CI-gated — fix in WI-9 may regress silently if the next person doesn't run the script. | WI-9 also adds a one-line GitHub Actions step that runs the verifier post-Release-build. If the repo doesn't have GH Actions set up for Shpindle, the WI uses a `Run Script` build phase route as a tighter alternative (the verifier itself becomes a Release-only build phase). |
 
 ## Backward compat
 
@@ -1081,7 +1081,7 @@ The `cfi` parameter rename was completed in #44 already (parser uses `position`)
 2. **TTS sentence index** (carved out, recorded for follow-up). Should `ttsCurrentSentenceIndex` ship in a follow-up gated by #45 actually needing it? If yes, what's the tokenizer policy (BCP-47-aware? CJK-aware?)? Suggest: defer; pick semantics when #45 specifies the verification flow that needs it.
 3. **`open?position=` for the unified renderer** (carved out). Confirmed native-mode-only in #48. Is that scoping acceptable to #45? Suggest: yes, native-mode is the higher-fidelity rendering path that verification cares about.
 4. **`awaitReader` timeout default.** 10s assumes worst-case device launch + reader navigation. Confirm against device measurements or accept 10s as a conservative starting point.
-5. **Foliate post-seek `relocate` arming** — **resolved in v3 Round-2 (Option B).** `open?position=` for AZW3 only supports clean-reader-state seeks (no prior interactive seek within 500ms of arming). Verification flows always begin with `vreader-debug://reset`, so this is invisible in practice. WI-4 still logs arming + relocate pairs so future consumers (if any) can revisit the limitation with empirical data; the sequence-number disambiguation alternative (Option A) is deferred until a real consumer hits the limitation.
+5. **Foliate post-seek `relocate` arming** — **resolved in v3 Round-2 (Option B).** `open?position=` for AZW3 only supports clean-reader-state seeks (no prior interactive seek within 500ms of arming). Verification flows always begin with `shpindle-debug://reset`, so this is invisible in practice. WI-4 still logs arming + relocate pairs so future consumers (if any) can revisit the limitation with empirical data; the sequence-number disambiguation alternative (Option A) is deferred until a real consumer hits the limitation.
 6. **Eval target for non-webview readers** — **resolved in v3 Round-2 Fix #5a; file path corrected in v4.** Unknown `bridge` value (anything not in `DebugBridgeFormatBridgeMap.knownBridges`, e.g. `bridge=banana`, `bridge=txt`, `bridge=pdf`) writes `evalUnsupported(bridge: <name>)` to `Caches/DebugBridge/eval-<bridge>.json` (the existing convention used by the live `RealDebugBridgeContext.eval`; `DebugCommand.eval` has no `dest=` parameter). The error JSON payload includes the list of known bridges for diagnostics. See "Live `eval` evaluator" design decision for the file shape.
 7. **Snapshot schema migration story.** Bumping `currentSchemaVersion` 1 → 2 is the chosen approach; consumers re-read the version field. Alternative was a `v2` sub-object; rejected because no live consumer needs v1 stability.
 8. **WI-6 (eval) test strategy.** Mock-WKWebView is harder than mocking other classes; tests today route through `DebugReaderProbeAdapter.jsEvaluator` closure which is already injectable. Closure-level testing is sufficient for the wrapper logic; a real-WebView integration test rides on the manual-test-checklist (WI-10).

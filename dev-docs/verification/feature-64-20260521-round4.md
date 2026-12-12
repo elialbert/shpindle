@@ -31,8 +31,8 @@ chain fix layers together:
 
 Round-3 evidence (`feature-64-20260521-round3.md`) ended with `result:
 partial` and an explicit inference-from-absence diagnostic: against v3.38.27,
-PR #1088's new `[com.vreader.app:epub] loadFileURL: ...` log line *did not
-appear* in the filtered `subsystem == "com.vreader.app"` stream — the
+PR #1088's new `[com.elialbert.shpindle:epub] loadFileURL: ...` log line *did not
+appear* in the filtered `subsystem == "com.elialbert.shpindle"` stream — the
 strongest inference was that `EPUBWebViewBridge.updateUIView` was never
 reached for `mini-epub3`. Bug #252 was filed targeting "the layer above the
 bridge". PR #1091 (this round's HEAD) delivers exactly that fix.
@@ -42,8 +42,8 @@ diagnostic round-3 hoped to see is now directly observed:
 
 1. **EPUB open chain repaired end-to-end.** On 2 independent attempts (full
    `terminate → launch → reset → seed → open → settle → highlight → snapshot`
-   cycles), `vreader-debug://settle` returned cleanly (no `error` key in the
-   ready-file) and `vreader-debug://highlight?start=0&end=20&color=yellow`
+   cycles), `shpindle-debug://settle` returned cleanly (no `error` key in the
+   ready-file) and `shpindle-debug://highlight?start=0&end=20&color=yellow`
    incremented `highlightCount: 0 → 1` with `lastError: null`. The PR #1088
    instrumentation that was *absent* in round-3 now appears: `[epub]
    loadFileURL: chapter1.xhtml` followed by `[epub] didFinish: url=chapter1.xhtml`,
@@ -65,7 +65,7 @@ diagnostic round-3 hoped to see is now directly observed:
    no-op for Foliate, clean settle) all match round-3's PASS shape with
    `lastError: null` and no error in the ready-file.
 4. **Bug #1089 (#252) close-gate satisfied.** This round's evidence runs the
-   exact `vreader-debug://reset → seed?fixture=mini-epub3 → open?bookId=epub:f284fd...:2198
+   exact `shpindle-debug://reset → seed?fixture=mini-epub3 → open?bookId=epub:f284fd...:2198
    → settle?token=...` repro recipe from Bug #252's GH issue body and observes
    the inverse of the round-3 symptom — clean settle, `loadFileURL` log
    present, `didFinish` log present, no settle-timeout, and the follow-on
@@ -92,7 +92,7 @@ the DebugBridge-observable acceptance threshold — see Observations §3).
 | 1 | Tap-on-highlight opens unified popover on MD | DebugBridge highlight-create succeeds (`highlightCount: 0 → 1`, `lastError: null` on snapshot `r4-md-after-hl.json`). | PASS (DebugBridge chain); popover-visual deferred (CU outage) |
 | 1 | Tap-on-highlight opens unified popover on PDF | No DebugBridge `highlight` support for PDF per `docs/subsystems/debug-bridge.md` (only TXT/MD/EPUB are wired). No PDF fixture in `DebugFixtureCatalog`. Cannot exercise DebugBridge-driven create-then-tap without CU. Parked harness-gap (already documented in round-3); does not block other formats from VERIFIED since they each pass independently. | DEFERRED (harness gap + CU blocker) |
 | 1 | Tap-on-highlight opens unified popover on EPUB | DebugBridge highlight-create succeeds. Settle returns cleanly (no `error` key in `ready-round4-epub-att1.json` / `ready-round4-epub-att2.json`), `highlightCount: 0 → 1`, `lastError: null` on snapshots `r4-epub-after-hl.json` + `r4-epub-att2.json`. Log shows `[epub] loadFileURL: chapter1.xhtml` → `[epub] didFinish: url=chapter1.xhtml` → `epub highlight observer: created highlight ...`. **The round-3 inferred upstream blocker (Bug #252) is fixed by PR #1091**: the PR #1088 instrumentation now appears in the filtered log stream, confirming the host now instantiates the bridge and `updateUIView` runs. | PASS (DebugBridge chain); popover-visual deferred (CU outage) |
-| 1 | Tap-on-highlight opens unified popover on AZW3 | Settle returns cleanly via Foliate WebView gate (`ready-round4-azw3.json`, no error). `vreader-debug://highlight` is a documented no-op on AZW3 (only TXT/MD/EPUB are wired in the observer); `highlightCount` stays at 0 by design, `lastError: null`, `format: azw3`. Foliate WebView readiness IS confirmed by clean settle. | PASS (Foliate settle); highlight-create + popover-visual deferred (harness gap + CU outage) |
+| 1 | Tap-on-highlight opens unified popover on AZW3 | Settle returns cleanly via Foliate WebView gate (`ready-round4-azw3.json`, no error). `shpindle-debug://highlight` is a documented no-op on AZW3 (only TXT/MD/EPUB are wired in the observer); `highlightCount` stays at 0 by design, `lastError: null`, `format: azw3`. Foliate WebView readiness IS confirmed by clean settle. | PASS (Foliate settle); highlight-create + popover-visual deferred (harness gap + CU outage) |
 | 2 | Popover shows correct excerpt, color swatch, note | Cannot observe popover visually (CU outage); the DebugBridge `snapshot` command does not currently expose popover-visible state. Parked as a follow-up DebugBridge feature ask. Indirect evidence: the unified popover `HighlightPopoverContent` value type is exercised in WI-1's 37 tests + Gate-4 Codex `019e4055` ship-as-is — but this is unit/component coverage, not on-device verification. | DEFERRED (CU outage + DebugBridge surface gap) |
 | 3 | Color change persists + repaints | DEFERRED — same as #2 (popover not observable). |
 | 4 | Note edit Save persists; reopen shows note; clear+save → empty state | DEFERRED — same as #2. |
@@ -104,14 +104,14 @@ the DebugBridge-observable acceptance threshold — see Observations §3).
 | — | DebugBridge highlight-driver creates highlight on MD (post-#1091) | Snapshot `r4-md-after-hl.json`: `highlightCount: 1`, `currentBookId: md:963155b0...:925`, `lastError: null`. | PASS (regression net) |
 | — | DebugBridge highlight-driver creates highlight on EPUB (post-#1091) | Snapshots `r4-epub-after-hl.json` + `r4-epub-att2.json`: BOTH show `highlightCount: 1`, `currentBookId: epub:f284fd07...:2198`, `lastError: null`. Log: `epub highlight observer: created highlight start=0 end=20 text=` on both attempts. **This is the round-3 → round-4 delta: PR #1091 unblocks the EPUB chain.** | PASS (Bug #1089 close-gate cleared) |
 | — | AZW3 (Foliate) settles cleanly under #1091 (Bug #1085 + #1088 regression net) | Snapshot `r4-azw3.json`: `highlightCount: 0`, `currentBookId: azw3:fadbaa44...:128650`, `format: azw3`, `lastError: null`. Settle returned in ~5s. | PASS (Bug #1085 + #1088 regression net intact post-#1091) |
-| — | PR #1088 Stage-1 instrumentation observable on EPUB load | **Now visible** in the filtered `subsystem == "com.vreader.app"` log stream on both EPUB attempts: `[epub] loadFileURL: chapter1.xhtml`, `[epub] didFinish: url=chapter1.xhtml`. This was the round-3 absence diagnostic — the round-4 presence proves PR #1091 fixes what round-3 inferred to be the missing layer. | PASS |
+| — | PR #1088 Stage-1 instrumentation observable on EPUB load | **Now visible** in the filtered `subsystem == "com.elialbert.shpindle"` log stream on both EPUB attempts: `[epub] loadFileURL: chapter1.xhtml`, `[epub] didFinish: url=chapter1.xhtml`. This was the round-3 absence diagnostic — the round-4 presence proves PR #1091 fixes what round-3 inferred to be the missing layer. | PASS |
 | — | PR #1088 Stage-1 early-settle fallback fires on EPUB load when budget elapses | Attempt 1: `[epub] earlySettleFallback: didFinish did not fire within 2.000000s — marking settled + registering WebView for epub:f284fd...:2198` at 03:25:11.388. `didFinish` arrived 0.67s later (03:25:12.055), which means in this concrete run the fallback genuinely was the first to mark-settled (defense-in-depth was the path taken). Attempt 2: `didFinish` arrived 0.93s after `loadFileURL` (within budget); fallback did NOT fire. Both paths produce a clean settle. | PASS — fallback exercised in att1, happy path exercised in att2 |
 
 ## Commands run
 
 ```bash
 UDID=1FAB9493-B97E-48F0-96C7-44A8E5AAA21E
-WORKTREE=/Users/ll/workspace/vreader/.claude/worktrees/agent-a5d25c9271a5d07e7
+WORKTREE=/Users/ll/workspace/Shpindle/.claude/worktrees/agent-a5d25c9271a5d07e7
 APP_CTR=/Users/ll/Library/Developer/CoreSimulator/Devices/$UDID/data/Containers/Data/Application/9BDAADDA-4C76-47F0-91A8-2AB4524F8F9D
 
 # 0. CU probe (skipped — CU still down per round-1/2/3 precedent;
@@ -121,7 +121,7 @@ APP_CTR=/Users/ll/Library/Developer/CoreSimulator/Devices/$UDID/data/Containers/
 # 1. Build v3.38.29 from worktree HEAD (d7e20496):
 cd "$WORKTREE"
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
-    -project vreader.xcodeproj -scheme vreader -configuration Debug \
+    -project Shpindle.xcodeproj -scheme Shpindle -configuration Debug \
     -destination "platform=iOS Simulator,id=$UDID" \
     -derivedDataPath build/round4
 # → ** BUILD SUCCEEDED **
@@ -129,11 +129,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
 # Resolve the .app via BUILT_PRODUCTS_DIR (avoid global newest-mtime find
 # that picks up sibling worktrees per feedback_simctl_install_wrong_derived_data):
 APP=$(DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-    xcodebuild -project vreader.xcodeproj -scheme vreader \
+    xcodebuild -project Shpindle.xcodeproj -scheme Shpindle \
     -destination "platform=iOS Simulator,id=$UDID" \
     -derivedDataPath build/round4 -showBuildSettings 2>/dev/null \
-    | awk -F'= ' '/^[[:space:]]*BUILT_PRODUCTS_DIR =/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')/vreader.app
-# → $WORKTREE/build/round4/Build/Products/Debug-iphonesimulator/vreader.app
+    | awk -F'= ' '/^[[:space:]]*BUILT_PRODUCTS_DIR =/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')/Shpindle.app
+# → $WORKTREE/build/round4/Build/Products/Debug-iphonesimulator/Shpindle.app
 
 plutil -p "$APP/Info.plist" | grep -E "CFBundle(Short)?Version"
 # → CFBundleShortVersionString = 3.38.29
@@ -141,95 +141,95 @@ plutil -p "$APP/Info.plist" | grep -E "CFBundle(Short)?Version"
 
 xcrun simctl install "$UDID" "$APP"
 bash scripts/grant-debug-scheme-approval.sh "$UDID"
-# → Granted vreader-debug:// → com.vreader.app (legacy plist + LSD SQLite)
+# → Granted shpindle-debug:// → com.elialbert.shpindle (legacy plist + LSD SQLite)
 
 # 2. EPUB attempt 1 — the round-3 blocker path
-xcrun simctl launch "$UDID" com.vreader.app && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://reset" && sleep 2
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=mini-epub3" && sleep 3
+xcrun simctl launch "$UDID" com.elialbert.shpindle && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://reset" && sleep 2
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=mini-epub3" && sleep 3
 KEY="epub:f284fd074ccd1d3c1a78985464d9e1be27975f4029f3c2ddef8428ca10684af4:2198"
 ENC=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$ENC" && sleep 8
-xcrun simctl openurl "$UDID" "vreader-debug://settle?token=round4-epub-att1"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$ENC" && sleep 8
+xcrun simctl openurl "$UDID" "shpindle-debug://settle?token=round4-epub-att1"
 # → ready-round4-epub-att1.json: NO "error" key (round-3 had error="settle timeout").
 #   Just {fingerprintKey, format=epub, position=null, token, ts} → CLEAN SETTLE.
-xcrun simctl openurl "$UDID" "vreader-debug://highlight?start=0&end=20&color=yellow" && sleep 3
-xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-epub-after-hl.json"
+xcrun simctl openurl "$UDID" "shpindle-debug://highlight?start=0&end=20&color=yellow" && sleep 3
+xcrun simctl openurl "$UDID" "shpindle-debug://snapshot?dest=r4-epub-after-hl.json"
 # → r4-epub-after-hl.json: highlightCount: 1, format: epub, lastError: null → PASS
 
 # Log capture for attempt 1:
 xcrun simctl spawn "$UDID" log show --last 120s \
-    --predicate 'subsystem == "com.vreader.app"' --info --debug --style compact
+    --predicate 'subsystem == "com.elialbert.shpindle"' --info --debug --style compact
 # → Captured (the round-3 absence is now PRESENT):
-#   03:25:03.590 I [com.vreader.app:DebugBridge] reset: removed 1 book(s)
-#   03:25:05.710 I [com.vreader.app:DebugBridge] seed: imported mini-epub3 → key=epub:f284fd...:2198 duplicate=false
-#   03:25:08.834 I [com.vreader.app:DebugBridge] open: posted notification for epub:f284fd...:2198
-#   03:25:09.166 I [com.vreader.app:epub] loadFileURL: chapter1.xhtml          ← NEW (was absent in round-3)
-#   03:25:11.388 I [com.vreader.app:epub] earlySettleFallback: didFinish did not fire within 2.000000s — marking settled + registering WebView for epub:f284fd...:2198   ← NEW
-#   03:25:12.055 I [com.vreader.app:epub] didFinish: url=chapter1.xhtml         ← NEW (fired 0.67s after fallback)
-#   03:25:16.987 I [com.vreader.app:DebugBridge] settle: wrote ready-round4-epub-att1.json   (NO "with error=...")
-#   03:26:11.450 I [com.vreader.app:DebugBridge] epub highlight observer: start=0 end=20 color=yellow fingerprint=epub:f284fd...:2198
-#   03:26:11.450 I [com.vreader.app:DebugBridge] highlight: posted notification start=0 end=20 color=yellow
-#   03:26:11.477 I [com.vreader.app:DebugBridge] epub highlight observer: created highlight start=0 end=20 text=
+#   03:25:03.590 I [com.elialbert.shpindle:DebugBridge] reset: removed 1 book(s)
+#   03:25:05.710 I [com.elialbert.shpindle:DebugBridge] seed: imported mini-epub3 → key=epub:f284fd...:2198 duplicate=false
+#   03:25:08.834 I [com.elialbert.shpindle:DebugBridge] open: posted notification for epub:f284fd...:2198
+#   03:25:09.166 I [com.elialbert.shpindle:epub] loadFileURL: chapter1.xhtml          ← NEW (was absent in round-3)
+#   03:25:11.388 I [com.elialbert.shpindle:epub] earlySettleFallback: didFinish did not fire within 2.000000s — marking settled + registering WebView for epub:f284fd...:2198   ← NEW
+#   03:25:12.055 I [com.elialbert.shpindle:epub] didFinish: url=chapter1.xhtml         ← NEW (fired 0.67s after fallback)
+#   03:25:16.987 I [com.elialbert.shpindle:DebugBridge] settle: wrote ready-round4-epub-att1.json   (NO "with error=...")
+#   03:26:11.450 I [com.elialbert.shpindle:DebugBridge] epub highlight observer: start=0 end=20 color=yellow fingerprint=epub:f284fd...:2198
+#   03:26:11.450 I [com.elialbert.shpindle:DebugBridge] highlight: posted notification start=0 end=20 color=yellow
+#   03:26:11.477 I [com.elialbert.shpindle:DebugBridge] epub highlight observer: created highlight start=0 end=20 text=
 
 # 3. TXT verification — regression net
-xcrun simctl terminate "$UDID" com.vreader.app && sleep 2
-xcrun simctl launch "$UDID" com.vreader.app && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://reset" && sleep 2
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=war-and-peace" && sleep 3
+xcrun simctl terminate "$UDID" com.elialbert.shpindle && sleep 2
+xcrun simctl launch "$UDID" com.elialbert.shpindle && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://reset" && sleep 2
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=war-and-peace" && sleep 3
 KEY="txt:bd8285a80f01df96dedd20a02178043afb85c0b499127e300baf57b7f1ed7508:1705"
 ENC=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$ENC" && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://settle?token=round4-txt"  # → clean
-xcrun simctl openurl "$UDID" "vreader-debug://highlight?start=0&end=20&color=yellow" && sleep 3
-xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-txt-after-hl.json"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$ENC" && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://settle?token=round4-txt"  # → clean
+xcrun simctl openurl "$UDID" "shpindle-debug://highlight?start=0&end=20&color=yellow" && sleep 3
+xcrun simctl openurl "$UDID" "shpindle-debug://snapshot?dest=r4-txt-after-hl.json"
 # → r4-txt-after-hl.json: highlightCount: 1, format: txt, lastError: null  → PASS
 
 # 4. MD verification — regression net
-xcrun simctl terminate "$UDID" com.vreader.app && sleep 2
-xcrun simctl launch "$UDID" com.vreader.app && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://reset" && sleep 2
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=mini-markdown" && sleep 3
+xcrun simctl terminate "$UDID" com.elialbert.shpindle && sleep 2
+xcrun simctl launch "$UDID" com.elialbert.shpindle && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://reset" && sleep 2
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=mini-markdown" && sleep 3
 KEY="md:963155b04610b17a19e93ecd96dcca4201dcd6b1d2b959dc462e8dfcd1487754:925"
 ENC=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$ENC" && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://settle?token=round4-md"  # → clean
-xcrun simctl openurl "$UDID" "vreader-debug://highlight?start=0&end=20&color=yellow" && sleep 3
-xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-md-after-hl.json"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$ENC" && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://settle?token=round4-md"  # → clean
+xcrun simctl openurl "$UDID" "shpindle-debug://highlight?start=0&end=20&color=yellow" && sleep 3
+xcrun simctl openurl "$UDID" "shpindle-debug://snapshot?dest=r4-md-after-hl.json"
 # → r4-md-after-hl.json: highlightCount: 1, format: md, lastError: null  → PASS
 
 # 5. AZW3 verification — Foliate regression net
-xcrun simctl terminate "$UDID" com.vreader.app && sleep 2
-xcrun simctl launch "$UDID" com.vreader.app && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://reset" && sleep 2
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=mini-azw3" && sleep 4
+xcrun simctl terminate "$UDID" com.elialbert.shpindle && sleep 2
+xcrun simctl launch "$UDID" com.elialbert.shpindle && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://reset" && sleep 2
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=mini-azw3" && sleep 4
 KEY="azw3:fadbaa44ae1f5130992b0c9fa795b90796900c6b56b9d19af4d49c5dccf27d33:128650"
 ENC=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$ENC" && sleep 10
-xcrun simctl openurl "$UDID" "vreader-debug://settle?token=round4-azw3"  # → clean
-xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-azw3.json"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$ENC" && sleep 10
+xcrun simctl openurl "$UDID" "shpindle-debug://settle?token=round4-azw3"  # → clean
+xcrun simctl openurl "$UDID" "shpindle-debug://snapshot?dest=r4-azw3.json"
 # → r4-azw3.json: highlightCount: 0 (documented no-op for AZW3), lastError: null, format: azw3  → PASS
 
 # 6. EPUB attempt 2 — independent re-attempt (full terminate/launch cycle)
-xcrun simctl terminate "$UDID" com.vreader.app && sleep 2
-xcrun simctl launch "$UDID" com.vreader.app && sleep 5
-xcrun simctl openurl "$UDID" "vreader-debug://reset" && sleep 2
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=mini-epub3" && sleep 3
+xcrun simctl terminate "$UDID" com.elialbert.shpindle && sleep 2
+xcrun simctl launch "$UDID" com.elialbert.shpindle && sleep 5
+xcrun simctl openurl "$UDID" "shpindle-debug://reset" && sleep 2
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=mini-epub3" && sleep 3
 KEY="epub:f284fd074ccd1d3c1a78985464d9e1be27975f4029f3c2ddef8428ca10684af4:2198"
 ENC=$(printf '%s' "$KEY" | sed 's/:/%3A/g')
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$ENC" && sleep 8
-xcrun simctl openurl "$UDID" "vreader-debug://settle?token=round4-epub-att2"  # → clean
-xcrun simctl openurl "$UDID" "vreader-debug://highlight?start=0&end=20&color=yellow" && sleep 3
-xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-epub-att2.json"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$ENC" && sleep 8
+xcrun simctl openurl "$UDID" "shpindle-debug://settle?token=round4-epub-att2"  # → clean
+xcrun simctl openurl "$UDID" "shpindle-debug://highlight?start=0&end=20&color=yellow" && sleep 3
+xcrun simctl openurl "$UDID" "shpindle-debug://snapshot?dest=r4-epub-att2.json"
 # → r4-epub-att2.json: highlightCount: 1, format: epub, lastError: null  → PASS
 
 # Log capture for attempt 2 (this time didFinish was inside the 2.0s budget):
-#   03:28:55.584 I [com.vreader.app:DebugBridge] open: posted notification for epub:f284fd...:2198
-#   03:28:55.750 I [com.vreader.app:epub] loadFileURL: chapter1.xhtml
-#   03:28:56.682 I [com.vreader.app:epub] didFinish: url=chapter1.xhtml   ← 0.93s, fallback NOT needed
-#   03:29:03.741 I [com.vreader.app:DebugBridge] settle: wrote ready-round4-epub-att2.json
-#   03:29:08.882 I [com.vreader.app:DebugBridge] epub highlight observer: start=0 end=20 color=yellow ...
-#   03:29:08.909 I [com.vreader.app:DebugBridge] epub highlight observer: created highlight ...
+#   03:28:55.584 I [com.elialbert.shpindle:DebugBridge] open: posted notification for epub:f284fd...:2198
+#   03:28:55.750 I [com.elialbert.shpindle:epub] loadFileURL: chapter1.xhtml
+#   03:28:56.682 I [com.elialbert.shpindle:epub] didFinish: url=chapter1.xhtml   ← 0.93s, fallback NOT needed
+#   03:29:03.741 I [com.elialbert.shpindle:DebugBridge] settle: wrote ready-round4-epub-att2.json
+#   03:29:08.882 I [com.elialbert.shpindle:DebugBridge] epub highlight observer: start=0 end=20 color=yellow ...
+#   03:29:08.909 I [com.elialbert.shpindle:DebugBridge] epub highlight observer: created highlight ...
 ```
 
 ## Observations
@@ -284,9 +284,9 @@ xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-epub-att2.json"
 
 4. **Bug #1089 (#252) close-gate is satisfied by this evidence file.** The
    round-3 evidence filed Bug #252 with explicit acceptance criteria:
-   - `vreader-debug://settle` on `mini-epub3` returns within 5s with no
+   - `shpindle-debug://settle` on `mini-epub3` returns within 5s with no
      error → **observed**, both attempts.
-   - Filtered `subsystem == "com.vreader.app"` log shows AT LEAST
+   - Filtered `subsystem == "com.elialbert.shpindle"` log shows AT LEAST
      `loadFileURL: <file>` from `EPUBWebViewBridge.updateUIView` → **observed**
      on both attempts.
    - then either `didFinish: url=<file>` (happy path) or
@@ -295,7 +295,7 @@ xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-epub-att2.json"
    - then `markReaderSettled` + `setActiveEPUBWebView` write events →
      **observed** (settle wrote ready-round4-epub-att{1,2}.json with no
      error).
-   - Subsequent `vreader-debug://highlight?start=0&end=20&color=yellow`
+   - Subsequent `shpindle-debug://highlight?start=0&end=20&color=yellow`
      increments `highlightCount` to 1 → **observed**: `highlightCount: 1`
      on both `r4-epub-after-hl.json` and `r4-epub-att2.json`.
    All Bug #252 acceptance criteria pass. GH #1089 closes per close-gate
@@ -341,8 +341,8 @@ xcrun simctl openurl "$UDID" "vreader-debug://snapshot?dest=r4-epub-att2.json"
   - `r4-epub-att2.json` (EPUB attempt 2 post-highlight: `highlightCount: 1`,
     `lastError: null`, `format: epub`)
 - Log captures (host machine, not exported):
-  - `/tmp/vreader-r4-logs/att1-logshow.log` — EPUB attempt 1 log show output
-  - `/tmp/vreader-r4-logs/att1-highlight.log` — EPUB attempt 1 highlight events
+  - `/tmp/shpindle-r4-logs/att1-logshow.log` — EPUB attempt 1 log show output
+  - `/tmp/shpindle-r4-logs/att1-highlight.log` — EPUB attempt 1 highlight events
 - Round-1 evidence: `dev-docs/verification/feature-64-20260520.md`
 - Round-2 evidence: `dev-docs/verification/feature-64-20260521-round2.md`
 - Round-3 evidence: `dev-docs/verification/feature-64-20260521-round3.md`

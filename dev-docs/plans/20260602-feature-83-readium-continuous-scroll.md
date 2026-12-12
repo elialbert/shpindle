@@ -18,7 +18,7 @@ regression of #71 from the Readium default flip (Feature #42 WI-14).
   3.9.0 does NOT expose the active `WKWebView`/`UIScrollView` publicly and DISABLES
   bounce/overscroll (`scrollView.bounces = false` in `EPUBReflowableSpreadView`), so
   UIKit overscroll is not a viable signal. BUT Readium's public `setupUserScripts`
-  hook (vreader already uses it in `ReadiumReaderCoordinator+Transparency`) makes a
+  hook (Shpindle already uses it in `ReadiumReaderCoordinator+Transparency`) makes a
   **no-fork JS boundary-intent** variant feasible. Also: `locationDidChange`/
   progression is a guard only (not "tried to scroll past end"); WI-1 must be a
   **feasibility spike**; acceptance is honestly "auto-advance at boundary," not
@@ -43,7 +43,7 @@ user must page-turn — the #309 regression of #71's stitched continuity.
 ## Prior art / approaches considered
 
 - **#71 legacy** (`EPUBContinuousScrollCoordinator` + `EPUBContinuousScrollJS`) — true
-  stitching of spine items into ONE `#vreader-scroll-root` column in vreader's OWN
+  stitching of spine items into ONE `#shpindle-scroll-root` column in Shpindle's OWN
   `EPUBWebViewBridge` WKWebView. Full DOM control → real seamless continuity. NOT
   portable to Readium (the navigator owns its WKWebViews; no stitch injection point).
 - **#76 AZW3** (Foliate windowed `paginator.js`) — windowed K-section mount in the
@@ -89,13 +89,13 @@ user must page-turn — the #309 regression of #71's stitched continuity.
   document edges; when the user drags past the top/bottom with the document already
   scrolled to that edge, posts `{href, edge: "top"|"bottom", dragDelta}` to a named
   message handler. Self-gating (no-op outside scroll layout).
-- **`vreader/Views/Reader/ReadiumContinuousScrollModel.swift`** — the testable
+- **`Shpindle/Views/Reader/ReadiumContinuousScrollModel.swift`** — the testable
   decision logic around the REAL signal shape: given `(href, edge, dragDelta,
   viewportProgressionNearEdge, layout, generation)`, decide `advance` / `retreat` /
   `none`. Debounce/generation-guarded so one boundary drag fires once; requires BOTH
   the JS edge-intent AND the `locationDidChange` progression guard (near 1.0 for
   bottom / near 0.0 for top).
-- **`vreader/Views/Reader/ReadiumEPUBHost+ContinuousScroll.swift`** — a weak
+- **`Shpindle/Views/Reader/ReadiumEPUBHost+ContinuousScroll.swift`** — a weak
   `WKScriptMessageHandler` proxy that receives the JS messages, runs them through the
   model, and calls `navCommander.goForward(animated:false)` / `goBackward` on
   `advance`/`retreat`. Gated by coordinator token + scroll layout + generation;

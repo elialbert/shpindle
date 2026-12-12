@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Task 0126: builds the read-aloud render fixtures in vreader/Resources/DebugFixtures.
+"""Task 0126: builds the read-aloud render fixtures in Shpindle/Resources/DebugFixtures.
 
 - reader-render-uneven.epub: one chapter whose first 30 lines (15% of the text)
   each carry a page-tall plate, so most of the rendered chapter is plates and a
@@ -11,7 +11,7 @@ Usage: scripts/make-read-aloud-fixtures.py  (deterministic: fixed zip dates)
 import os
 import zipfile
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "vreader", "Resources", "DebugFixtures")
+OUT = os.path.join(os.path.dirname(__file__), "..", "Shpindle", "Resources", "DebugFixtures")
 DATE = (1980, 1, 1, 0, 0, 0)
 
 CONTAINER = """<?xml version="1.0" encoding="UTF-8"?>
@@ -28,7 +28,7 @@ def opf(ident, title, lang, direction):
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:identifier id="bookid">{ident}</dc:identifier>
     <dc:title>{title}</dc:title>
-    <dc:creator>VReader Tests</dc:creator>
+    <dc:creator>Shpindle Tests</dc:creator>
     <dc:language>{lang}</dc:language>
     <meta property="dcterms:modified">2026-12-10T00:00:00Z</meta>
   </metadata>
@@ -86,13 +86,13 @@ def write(name, files):
 
 write("reader-render-uneven.epub", [
     ("META-INF/container.xml", CONTAINER),
-    ("OEBPS/content.opf", opf("vreader-debug-reader-render-uneven", "Reader Render Uneven", "en", None)),
+    ("OEBPS/content.opf", opf("shpindle-debug-reader-render-uneven", "Reader Render Uneven", "en", None)),
     ("OEBPS/nav.xhtml", nav("en", "The Uneven Watch")),
     ("OEBPS/chapter1.xhtml", uneven_chapter()),
 ])
 write("reader-render-rtl.epub", [
     ("META-INF/container.xml", CONTAINER),
-    ("OEBPS/content.opf", opf("vreader-debug-reader-render-rtl", "Reader Render RTL", "he", "rtl")),
+    ("OEBPS/content.opf", opf("shpindle-debug-reader-render-rtl", "Reader Render RTL", "he", "rtl")),
     ("OEBPS/nav.xhtml", nav("he", "המשמר הארוך")),
     ("OEBPS/chapter1.xhtml", rtl_chapter()),
 ])

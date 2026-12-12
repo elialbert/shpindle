@@ -65,7 +65,7 @@ Five classes (#11, #21, #37, #40, #41) ALL their methods still skip — these ar
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -testPlan Verification
 ```
@@ -90,7 +90,7 @@ Both warrant a focused round in a future verify-cron iteration. For this iterati
 
 ## Artifacts
 
-XCTest log captured at `/Users/ll/Library/Developer/Xcode/DerivedData/vreader-hdhlhcqmxppsadhececcxeadpkvz/Logs/Test/Test-vreader-2026.05.16_01-44-42-+0800.xcresult`.
+XCTest log captured at `/Users/ll/Library/Developer/Xcode/DerivedData/shpindle-hdhlhcqmxppsadhececcxeadpkvz/Logs/Test/Test-shpindle-2026.05.16_01-44-42-+0800.xcresult`.
 
 ## Verdict
 

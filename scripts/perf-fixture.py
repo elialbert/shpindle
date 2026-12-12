@@ -71,7 +71,7 @@ def generate(path):
         write(book, "book.opf",
                       '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
                       '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
-                      '<dc:identifier id="id">urn:vreader:perf:0061</dc:identifier>'
+                      '<dc:identifier id="id">urn:Shpindle:perf:0061</dc:identifier>'
                       '<dc:title>Large Performance Fixture</dc:title><dc:language>en</dc:language>'
                       '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
                       f'<manifest>{"".join(manifest)}</manifest><spine>{"".join(spine)}</spine></package>')

@@ -48,7 +48,7 @@ index fa809378e..dfd30f37e 100644
 +#if DEBUG
 +// Opt-in instrumentation for Shpindle's simulator benchmark.
 +@MainActor enum OpenBenchmark {
-+    static let enabled = ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil
++    static let enabled = ProcessInfo.processInfo.environment["SHPINDLE_PERF_LOG"] != nil
 +    static weak var webView: WKWebView?
 +    static var selected = false
 +    static var documentURL: URL?

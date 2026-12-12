@@ -17,7 +17,7 @@ result: partial
 
 Records the device verification of #71's CORE acceptance behavior — scroll-driven
 continuous extension + eviction + reverse-scroll prepend — using the new
-`vreader-debug://scroll-boundary` driver (v3.39.56) that posts an
+`shpindle-debug://scroll-boundary` driver (v3.39.56) that posts an
 `EPUBScrollBoundarySignal` directly to `EPUBContinuousScrollCoordinator.handleBoundarySignal`,
 bypassing the rAF-throttled `continuousScrollObserverJS` (which a real touch scroll drives
 but synthetic scroll on the virtual-display environment cannot — proven earlier this session).
@@ -38,14 +38,14 @@ extend/evict RESPONSE); the residual is the rAF observer FIRING on a real touch 
 
 ```bash
 UDID=61149F0E-DC18-4BE2-BB37-52659F1F4F62
-xcrun simctl launch "$UDID" com.vreader.app -com.vreader.featureFlags.epubContinuousScroll YES -readerEPUBLayout scroll
-xcrun simctl openurl "$UDID" "vreader-debug://reset"
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=multi-chapter-epub"
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=epub:426da955270547674786150e93e8dd79e7b1babc8aed29ae21a5ffde871d34af:4270"
-xcrun simctl openurl "$UDID" "vreader-debug://settle"
-xcrun simctl openurl "$UDID" "vreader-debug://scroll-boundary?spine=1&near=bottom"   # → [0,1,2]
-xcrun simctl openurl "$UDID" "vreader-debug://scroll-boundary?spine=2&near=bottom"   # → [1,2,3]
-xcrun simctl openurl "$UDID" "vreader-debug://scroll-boundary?spine=1&near=top"      # → [0,1,2]
+xcrun simctl launch "$UDID" com.elialbert.shpindle -com.vreader.featureFlags.epubContinuousScroll YES -readerEPUBLayout scroll
+xcrun simctl openurl "$UDID" "shpindle-debug://reset"
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=multi-chapter-epub"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=epub:426da955270547674786150e93e8dd79e7b1babc8aed29ae21a5ffde871d34af:4270"
+xcrun simctl openurl "$UDID" "shpindle-debug://settle"
+xcrun simctl openurl "$UDID" "shpindle-debug://scroll-boundary?spine=1&near=bottom"   # → [0,1,2]
+xcrun simctl openurl "$UDID" "shpindle-debug://scroll-boundary?spine=2&near=bottom"   # → [1,2,3]
+xcrun simctl openurl "$UDID" "shpindle-debug://scroll-boundary?spine=1&near=top"      # → [0,1,2]
 # probe sectionsInDOM via eval?bridge=epub&js=<base64> → eval-epub.json
 ```
 

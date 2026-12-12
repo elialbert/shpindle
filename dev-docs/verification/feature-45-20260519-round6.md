@@ -49,7 +49,7 @@ path — `agent-ae3766e47e5dfdd3d` — proving cross-agent pool sharing):
    excludes that signature as a regression).
 2. **Isolation re-run** (per procedure step 4): re-ran all 6 "failed"
    classes on a dedicated, freshly-created idle simulator
-   (`vreader-f45-round6-iso`, no other agent sharing it). Result:
+   (`shpindle-f45-round6-iso`, no other agent sharing it). Result:
    **`** TEST SUCCEEDED **` — Executed 12 tests, 7 skipped, 0
    failures.** Every one of the 6 contended-run failures resolved to
    PASS or to the standing harness-gap SKIP. A real regression
@@ -122,25 +122,25 @@ false-failed them.
 xcrun simctl erase 61149F0E-DC18-4BE2-BB37-52659F1F4F62
 xcrun simctl boot 61149F0E-DC18-4BE2-BB37-52659F1F4F62
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader -testPlan Verification \
+  -project Shpindle.xcodeproj -scheme Shpindle -testPlan Verification \
   -destination 'platform=iOS Simulator,id=61149F0E-DC18-4BE2-BB37-52659F1F4F62' \
   2>&1 | tee /tmp/feature45-round6.log
 # → 8 PASS / 13 SKIP / 6 FAIL (contention-contaminated; testmanagerd
 #   wedged 427 s on Feature28, cascade through Feature29/34/36/40/41)
 
 # 2. Isolation re-run of the 6 "failed" classes on a DEDICATED idle simulator
-xcrun simctl create "vreader-f45-round6-iso" "iPhone 17 Pro" \
+xcrun simctl create "shpindle-f45-round6-iso" "iPhone 17 Pro" \
   com.apple.CoreSimulator.SimRuntime.iOS-26-5
 xcrun simctl boot A6829375-631F-45F6-8A11-492BC63986EF
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader -testPlan Verification \
+  -project Shpindle.xcodeproj -scheme Shpindle -testPlan Verification \
   -destination 'platform=iOS Simulator,id=A6829375-631F-45F6-8A11-492BC63986EF' \
-  -only-testing:vreaderUITests/Feature28ChineseConversionVerificationTests \
-  -only-testing:vreaderUITests/Feature29WebDAVVerificationTests \
-  -only-testing:vreaderUITests/Feature34CollectionsVerificationTests \
-  -only-testing:vreaderUITests/Feature36OPDSVerificationTests \
-  -only-testing:vreaderUITests/Feature40TTSSentenceHighlightVerificationTests \
-  -only-testing:vreaderUITests/Feature41TTSAutoScrollVerificationTests \
+  -only-testing:ShpindleUITests/Feature28ChineseConversionVerificationTests \
+  -only-testing:ShpindleUITests/Feature29WebDAVVerificationTests \
+  -only-testing:ShpindleUITests/Feature34CollectionsVerificationTests \
+  -only-testing:ShpindleUITests/Feature36OPDSVerificationTests \
+  -only-testing:ShpindleUITests/Feature40TTSSentenceHighlightVerificationTests \
+  -only-testing:ShpindleUITests/Feature41TTSAutoScrollVerificationTests \
   2>&1 | tee /tmp/feature45-round6-iso.log
 # → ** TEST SUCCEEDED ** — Executed 12 tests, 7 skipped, 0 failures (174.8 s)
 ```
@@ -198,8 +198,8 @@ Plan run: ~21 min wall (build + tests, contended). Isolation run:
   ephemeral diagnostic, not committed).
 - `/tmp/feature45-round6-iso.log` — isolation-run xcodebuild stdout
   (`** TEST SUCCEEDED **`; ephemeral, not committed).
-- Plan-run xcresult: `~/Library/Developer/Xcode/DerivedData/vreader-ecfaliqpdarjpleewrynfwpoxcvh/Logs/Test/Test-vreader-2026.05.19_15-40-22-+0800.xcresult`
-- Isolation-run xcresult: `~/Library/Developer/Xcode/DerivedData/vreader-ecfaliqpdarjpleewrynfwpoxcvh/Logs/Test/Test-vreader-2026.05.19_15-59-22-+0800.xcresult`
+- Plan-run xcresult: `~/Library/Developer/Xcode/DerivedData/shpindle-ecfaliqpdarjpleewrynfwpoxcvh/Logs/Test/Test-shpindle-2026.05.19_15-40-22-+0800.xcresult`
+- Isolation-run xcresult: `~/Library/Developer/Xcode/DerivedData/shpindle-ecfaliqpdarjpleewrynfwpoxcvh/Logs/Test/Test-shpindle-2026.05.19_15-59-22-+0800.xcresult`
 
 ## VERIFIED gate status
 

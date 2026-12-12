@@ -12,7 +12,7 @@ clears the project's internal 3.0 secondary bar but **fails WCAG AA 4.5:1**.
 
 ## Decision (from the landed design — NOT invented here)
 
-`dev-docs/designs/vreader-fidelity-v1/project/design-notes/secondary-text-sub-token.md`
+`dev-docs/designs/shpindle-fidelity-v1/project/design-notes/secondary-text-sub-token.md`
 (delivered PR #1317): darken the **light-family `sub` token from ink @ 55% →
 ink @ 68%**. 0.68 is the smallest *unified* alpha clearing AA in both themes
 (Sepia is the binding case at 4.88:1; Paper lands at 5.81:1). Dark/OLED
@@ -26,13 +26,13 @@ AA too.
 
 ## Surface area
 
-- `vreader/Models/ReaderThemeV2.swift` — `subColor`: Paper `alpha: 0.55→0.68`,
+- `Shpindle/Models/ReaderThemeV2.swift` — `subColor`: Paper `alpha: 0.55→0.68`,
   Sepia `alpha: 0.55→0.68`. Update the token's doc comment. **2-value change.**
-- `vreaderTests/Views/Reader/ReaderSettingsPanelContrastTests.swift` — add the
+- `ShpindleTests/Views/Reader/ReaderSettingsPanelContrastTests.swift` — add the
   RED→GREEN AA test: Paper/Sepia secondary chrome ≥ 4.5:1 over
   `sheetSurfaceColor`. Update the convention docstring (light-family secondary is
   now full AA).
-- `vreaderTests/Views/Settings/SettingsSectionHeaderTests.swift` — bump the
+- `ShpindleTests/Views/Settings/SettingsSectionHeaderTests.swift` — bump the
   paper-header bar from ≥3.0 to ≥4.5 (it measures `paper.subColor` over the sheet
   — exactly this AA case).
 - **Design-pin test updates** (these pin the OLD 0.55 value, so they move to 0.68

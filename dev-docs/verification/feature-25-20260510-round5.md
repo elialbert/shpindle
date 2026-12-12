@@ -53,8 +53,8 @@ defers feature #21's `EPUBPaginationHelper.navigateToPageJS` slice
 SIM_ID=53F548AE-9C89-4CB6-A6F7-17D5550F52EB  # iPhone 17, iOS 26.4
 osascript -e 'tell application "System Events" to set visible of process "Code" to false'
 osascript -e 'tell application "Simulator" to activate'
-xcrun simctl openurl booted "vreader-debug://reset"
-xcrun simctl openurl booted "vreader-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl booted "shpindle-debug://reset"
+xcrun simctl openurl booted "shpindle-debug://seed?fixture=mini-epub3"
 
 # Open mini-epub3 — find card via AX
 swift /tmp/clickat.swift 626 319   # row center
@@ -120,7 +120,7 @@ swift /tmp/clickat.swift 790 600   # right → no observable change (fixture lim
 - **No bugs filed.** All observable behavior is correct. The deferred
   page-turn observability is structurally identical to feature #21's
   deferred slice — both unblock together when a multi-page EPUB fixture
-  lands in `vreader/Resources/DebugFixtures/`.
+  lands in `Shpindle/Resources/DebugFixtures/`.
 
 ## Artifacts
 

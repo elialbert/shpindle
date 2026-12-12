@@ -48,7 +48,7 @@ mkdir -p "$OUT"
 
 echo "[testflight] archiving build $BUILD_NUMBER"
 xcodebuild archive \
-  -project vreader.xcodeproj -scheme vreader -configuration Release \
+  -project Shpindle.xcodeproj -scheme Shpindle -configuration Release \
   -destination "generic/platform=iOS" \
   -archivePath "$ARCHIVE" \
   -derivedDataPath "${DERIVED_DATA:-.derived}" \

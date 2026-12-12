@@ -175,7 +175,7 @@ The ranges below are phase budgets or targets for an experiment. Several overlap
 From the repository root, create and boot a dedicated simulator. Supply the returned UDID explicitly and leave other simulators alone.
 
 ```sh
-xcrun simctl create vreader-perf "iPhone 17"
+xcrun simctl create shpindle-perf "iPhone 17"
 export TEST_UDID=<returned-udid>
 xcrun simctl boot "$TEST_UDID"
 PERF_RUNS=5 scripts/perf-run.sh

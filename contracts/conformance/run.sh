@@ -13,7 +13,7 @@ case "$WHICH" in
 esac
 
 echo "== Swift conformance (IdentityConformanceTests) =="
-if ( cd "$ROOT" && scripts/run-tests.sh --only vreaderTests/IdentityConformanceTests ); then
+if ( cd "$ROOT" && scripts/run-tests.sh --only ShpindleTests/IdentityConformanceTests ); then
     echo "CONFORMANCE RESULT: PASS"
     exit 0
 else

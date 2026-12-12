@@ -7,9 +7,9 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 - Shpindex: sign-in, position/highlight/ink sync, book download.
 
 ## Layout
-- vreader/App, Models (SwiftData, current schema in Models/Migration),
+- Shpindle/App, Models (SwiftData, current schema in Models/Migration),
   Services/{Readium,Ink,Shpindex,Search,Import,ShpindexUpload}, Views/.
-- vreaderTests (Swift Testing), vreaderUITests (XCUITest).
+- ShpindleTests (Swift Testing), ShpindleUITests (XCUITest).
 - project.yml is the source of truth: run `xcodegen` after editing it.
 
 ## Build and test (Mac only)
@@ -37,6 +37,8 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
 - No new third-party packages. Prefer system frameworks.
 - Tests assert behaviour, never read source files as text.
 - SwiftData changes need a new SchemaVn + migration test.
+- A few persisted ids keep the old "vreader" name (Keychain, defaults prefix,
+  `vreaderLocatorData`, Shpindex `client_data`); PersistedIdentifierTests pins them.
 - Untrusted input (books, server JSON): no force unwraps, bounded sizes.
 - Debug-only code lives behind #if DEBUG.
 

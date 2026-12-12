@@ -95,7 +95,7 @@ Nothing. Same 12-clean / 13-skipped status.
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -testPlan Verification 2>&1 | tee /tmp/feature-45-verify-20260516-round2.log
 ```
@@ -129,7 +129,7 @@ Total runtime: 410 s (~7 minutes). Single iPhone 17 Pro Simulator booted instanc
 
 - `/tmp/feature-45-verify-20260516-round2.log` — full xcodebuild stdout
   (not committed; ephemeral diagnostic).
-- Test run xcresult bundle: `~/Library/Developer/Xcode/DerivedData/vreader-hdhlhcqmxppsadhececcxeadpkvz/Logs/Test/Test-vreader-2026.05.16_11-43-45-+0800.xcresult`
+- Test run xcresult bundle: `~/Library/Developer/Xcode/DerivedData/shpindle-hdhlhcqmxppsadhececcxeadpkvz/Logs/Test/Test-shpindle-2026.05.16_11-43-45-+0800.xcresult`
 
 ## VERIFIED gate status
 

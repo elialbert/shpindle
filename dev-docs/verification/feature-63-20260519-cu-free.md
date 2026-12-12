@@ -97,11 +97,11 @@ git checkout -b test/feature-63-verification origin/main
 # 1. Re-run the 6 search-sheet UITests that bug #223/#224 fixed —
 #    confirm the #63 exit condition (all 6 green).
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:vreaderUITests/ReaderSearchSheetTests \
-  -only-testing:vreaderUITests/SearchSheetPlaceholderTests \
-  -only-testing:vreaderUITests/TXTSearchTapHighlightNavigationTests \
+  -only-testing:ShpindleUITests/ReaderSearchSheetTests \
+  -only-testing:ShpindleUITests/SearchSheetPlaceholderTests \
+  -only-testing:ShpindleUITests/TXTSearchTapHighlightNavigationTests \
   -derivedDataPath .dd
 # → Executed 6 tests, with 0 failures (0 unexpected) in 72.159 seconds
 # → ** TEST SUCCEEDED **
@@ -109,9 +109,9 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
 # 2. Run the new CU-free verification suite that closes the C2/C3/C4
 #    XCUITest-coverage gap (5 tests, all green).
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:vreaderUITests/Feature63SearchPanelVerificationTests \
+  -only-testing:ShpindleUITests/Feature63SearchPanelVerificationTests \
   -derivedDataPath .dd
 # → Executed 5 tests, with 0 failures (0 unexpected) in 76.664 seconds
 # → ** TEST SUCCEEDED **
@@ -169,11 +169,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
 - **No #63 product code was changed.** This run is verification-only:
   it adds one XCUITest suite (`Feature63SearchPanelVerificationTests`)
   and the evidence file, and flips the `docs/features.md` row. No
-  `vreader/` product code was touched.
+  `Shpindle/` product code was touched.
 
 ## Artifacts
 
-- `vreaderUITests/Verification/Feature63SearchPanelVerificationTests.swift`
+- `ShpindleUITests/Verification/Feature63SearchPanelVerificationTests.swift`
   — the new CU-free verification suite (5 tests, all green).
 - `dev-docs/verification/artifacts/feature-63-verify-01-reader-open-20260519.png`
   … `feature-63-verify-06-result-tap-navigated-20260519.png` — the prior

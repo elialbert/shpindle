@@ -55,20 +55,20 @@ SIM=61149F0E-DC18-4BE2-BB37-52659F1F4F62   # iPhone 17 Pro, iOS 26.4
 
 # Clean main build (commit 6936ccf, v3.27.23/437) installed (no uninstall — install replaces)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'id=61149F0E-DC18-4BE2-BB37-52659F1F4F62'
-xcrun simctl install "$SIM" .../Debug-iphonesimulator/vreader.app
+xcrun simctl install "$SIM" .../Debug-iphonesimulator/Shpindle.app
 
 # Launch with DebugBridge, reset, seed the EPUB fixture
-xcrun simctl launch "$SIM" com.vreader.app --uitesting
-xcrun simctl openurl "$SIM" "vreader-debug://reset"
-xcrun simctl openurl "$SIM" "vreader-debug://seed?fixture=mini-epub3"
-xcrun simctl openurl "$SIM" "vreader-debug://theme?mode=light&fontSize=34"
+xcrun simctl launch "$SIM" com.elialbert.shpindle --uitesting
+xcrun simctl openurl "$SIM" "shpindle-debug://reset"
+xcrun simctl openurl "$SIM" "shpindle-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl "$SIM" "shpindle-debug://theme?mode=light&fontSize=34"
 
 # State assertions
-xcrun simctl openurl "$SIM" "vreader-debug://snapshot?dest=f53r6-after-highlight.json"  # highlightCount: 1
-xcrun simctl openurl "$SIM" "vreader-debug://snapshot?dest=f53r6-after-delete.json"     # highlightCount: 0
-xcrun simctl openurl "$SIM" "vreader-debug://snapshot?dest=f53r6-final.json"            # highlightCount: 0
+xcrun simctl openurl "$SIM" "shpindle-debug://snapshot?dest=f53r6-after-highlight.json"  # highlightCount: 1
+xcrun simctl openurl "$SIM" "shpindle-debug://snapshot?dest=f53r6-after-delete.json"     # highlightCount: 0
+xcrun simctl openurl "$SIM" "shpindle-debug://snapshot?dest=f53r6-final.json"            # highlightCount: 0
 ```
 
 Gestures (long-press to create the highlight, tap-on-highlight,

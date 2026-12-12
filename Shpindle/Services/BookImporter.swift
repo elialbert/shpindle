@@ -1,0 +1,381 @@
+// Purpose: Main import orchestrator. Receives a file URL, validates format,
+// computes identity hash, checks for duplicates, copies to sandbox, extracts
+// metadata, persists the Book record, and emits an indexing trigger.
+//
+// Key decisions:
+// - Security-scoped URL access is wrapped with guaranteed cleanup (defer).
+// - Atomic copy: write to temp file first, then rename into final location.
+// - Only `BookFormat.importableFormats` are accepted; TXT/Markdown are refused.
+// - Duplicate detection happens after hashing, before copy.
+// - Indexing trigger is a Notification; the indexer is a separate concern.
+//
+// @coordinates-with: PersistenceActor.swift, ContentHasher.swift,
+//   MetadataExtractor.swift, ImportError.swift,
+//   CustomCoverStore.swift
+
+import Foundation
+import OSLog
+
+extension Notification.Name {
+    /// Posted by `BookImporter` after a successful import — both new-row and
+    /// duplicate-replace paths. `userInfo` carries `["fingerprintKey": String]`.
+    /// Library views observe this to refresh without polling.
+    ///
+    /// Bug #197: incoming-URL imports via FileURLImportRouter (Feature #59)
+    /// inserted the row but the library view (which uses an imperative
+    /// `loadBooks()` array, not a reactive `@Query`) never observed the
+    /// change. Posting this from the importer gives every import path —
+    /// in-app Files-picker, Share Sheet, future flows — a free refresh
+    /// signal without coupling the router to the view layer.
+    static let bookDidImport = Notification.Name("shpindle.import.bookDidImport")
+}
+
+/// Result of a successful import operation.
+struct ImportResult: Sendable, Equatable {
+    let fingerprintKey: String
+    let title: String
+    let author: String?
+    let fingerprint: DocumentFingerprint
+    let provenance: ImportProvenance
+    let isDuplicate: Bool
+    /// Feature #108: converted-Kindle cross-platform canonical identity
+    /// (`azw3:{sha256_of_source}:{bytes}`), or nil for native / non-Kindle imports.
+    var sourceCanonicalKey: String? = nil
+}
+
+/// Orchestrates the book import pipeline.
+final class BookImporter: BookImporting, Sendable {
+
+    private let persistence: any BookPersisting
+    private let sandboxBooksDirectory: URL
+
+    /// Metadata extractors by format.
+    private let extractors: [BookFormat: any MetadataExtractor]
+
+    private static let log = Logger(subsystem: "com.elialbert.shpindle", category: "BookImporter")
+
+    init(
+        persistence: any BookPersisting,
+        sandboxBooksDirectory: URL,
+        extractors: [BookFormat: any MetadataExtractor]? = nil
+    ) {
+        self.persistence = persistence
+        self.sandboxBooksDirectory = sandboxBooksDirectory
+        self.extractors = extractors ?? [
+            .epub: EPUBMetadataExtractor(),
+            .pdf: PDFMetadataExtractor(),
+        ]
+    }
+
+    /// Imports a file into the library.
+    ///
+    /// - Parameters:
+    ///   - fileURL: URL to the file to import. May be a security-scoped resource.
+    ///   - source: How the file was provided (Files app, share sheet, etc.).
+    ///   - titleOverride: Optional title that wins over the extractor's
+    ///     filename-derived title. Whitespace-trimmed before use; empty
+    ///     or whitespace-only strings are treated as nil (no override).
+    /// - Returns: The import result with book identity and metadata.
+    /// - Throws: `ImportError` for all failure modes.
+    func importFile(
+        at fileURL: URL,
+        source: ImportSource,
+        titleOverride: String? = nil
+    ) async throws -> ImportResult {
+        // Normalize the override once at the entry point so the same
+        // value reaches both the insert (new-row) and updateBookTitle
+        // (dedupe-hit) paths AND the returned `ImportResult.title`.
+        // Three rules, in order:
+        //   1. trim leading/trailing whitespace + newlines
+        //   2. empty (after trim) → nil (no override)
+        //   3. cap at 255 characters — matches `Book.init`'s defense-in-
+        //      depth truncation and `MetadataExtractor.maxTitleLength`.
+        //      Without this, an oversized manifest title would persist
+        //      truncated on insert but un-truncated on dedupe-update,
+        //      AND `ImportResult.title` would diverge from the DB row
+        //      on the new-row path.
+        let trimmedOverride: String? = {
+            guard let raw = titleOverride else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return String(trimmed.prefix(255))
+        }()
+        // Step 0: Reject non-file and directory URLs
+        guard fileURL.isFileURL else {
+            throw ImportError.fileNotReadable("Not a file URL")
+        }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDir), isDir.boolValue {
+            throw ImportError.fileNotReadable("Cannot import a directory")
+        }
+
+        // Step 1: Validate format
+        let format = try resolveFormat(fileURL: fileURL)
+        // Kindle files are only read after Shpindex converts them (task 0033).
+        if format == .azw3 {
+            throw ImportError.kindleNeedsShpindex
+        }
+
+        // Step 2: Access security-scoped resource
+        let accessGranted = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessGranted {
+                fileURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        // Step 3: Verify file is readable (security scope failure may cause this)
+        guard FileManager.default.isReadableFile(atPath: fileURL.path) else {
+            if !accessGranted {
+                throw ImportError.securityScopeAccessDenied
+            }
+            throw ImportError.fileNotReadable("File does not exist or is not readable")
+        }
+
+        // Step 5: Compute content hash
+        let hashResult = try await ContentHasher.hash(fileAt: fileURL)
+
+        // Step 6: Build fingerprint
+        guard let fingerprint = DocumentFingerprint.validated(
+            contentSHA256: hashResult.sha256Hex,
+            fileByteCount: hashResult.byteCount,
+            format: format
+        ) else {
+            throw ImportError.hashComputationFailed("Invalid hash result")
+        }
+
+        // Step 7: Check for duplicate
+        let fingerprintKey = fingerprint.canonicalKey
+        if let existing = try await persistence.findBook(byFingerprintKey: fingerprintKey) {
+            if source == .shpindex || existing.fileState != .local {
+                // The row may exist without its file (restored by an older build).
+                _ = try atomicCopyToSandbox(sourceURL: fileURL, fingerprintKey: fingerprintKey, format: format)
+                if let store = persistence as? PersistenceActor {
+                    try await store.setBookFileState(fingerprintKey: fingerprintKey, newState: .local)
+                }
+            }
+            // Replace provenance with the new import source.
+            let provenance = ImportProvenance(
+                source: source,
+                importedAt: Date(),
+                originalURLBookmarkData: nil
+            )
+            try await persistence.replaceProvenance(provenance, toBookWithKey: fingerprintKey)
+
+            // Bug #247: a title override also updates an existing row, so a
+            // stale title from an earlier import doesn't stick.
+            // We update only when the override actually differs — saves
+            // a SwiftData write on the common case where the user
+            // re-imports the same file from the same source.
+            let resolvedTitle: String
+            let resolvedAuthor: String?
+            if let override = trimmedOverride, override != existing.title {
+                try await persistence.updateBookTitle(
+                    fingerprintKey: fingerprintKey,
+                    title: override,
+                    author: nil  // Don't clobber an existing author on a routine dedupe.
+                )
+                resolvedTitle = override
+                resolvedAuthor = existing.author
+            } else {
+                resolvedTitle = existing.title
+                resolvedAuthor = existing.author
+            }
+
+            // Bug #197: duplicate path still surfaces the row so a user who
+            // re-shares an already-imported file sees the library reflect it
+            // (selection, scroll-to-row, or just confirmation that "it's
+            // already there"). The library observer treats this as a refresh
+            // signal, not a row-insertion signal.
+            NotificationCenter.default.post(
+                name: .bookDidImport,
+                object: nil,
+                userInfo: ["fingerprintKey": existing.fingerprintKey]
+            )
+
+            // Return the persisted identity and resolved metadata.
+            return ImportResult(
+                fingerprintKey: existing.fingerprintKey,
+                title: resolvedTitle,
+                author: resolvedAuthor,
+                fingerprint: existing.fingerprint,
+                provenance: provenance,
+                isDuplicate: true,
+                sourceCanonicalKey: existing.sourceCanonicalKey
+            )
+        }
+
+        // Step 8: Copy to sandbox (atomic: temp + rename).
+        let sandboxCopy = try atomicCopyToSandbox(
+            sourceURL: fileURL,
+            fingerprintKey: fingerprintKey,
+            format: format
+        )
+        let sandboxURL = sandboxCopy.url
+
+        /// Rollback helper: only delete sandbox file if this import created it.
+        /// Prevents deleting a valid file owned by a concurrent import.
+        func rollbackSandboxIfOwned() {
+            guard sandboxCopy.createdByThisImport else { return }
+            try? FileManager.default.removeItem(at: sandboxURL)
+        }
+
+        // Step 9: Extract metadata from the source URL (sandbox filename is
+        // hash-based).
+        let extractor = extractors[format]
+        let metadata: BookMetadata
+        do {
+            metadata = try await extractor?.extractMetadata(from: fileURL)
+                ?? .fromFilename(fileURL)
+        } catch let importErr as ImportError {
+            rollbackSandboxIfOwned()
+            throw importErr
+        } catch {
+            rollbackSandboxIfOwned()
+            throw ImportError.fileNotReadable("Metadata extraction failed: \(type(of: error))")
+        }
+
+        // Step 9.5: Extract and save cover image (non-fatal)
+        if !CustomCoverStore.hasCover(for: fingerprintKey) {
+            if let coverImage = await extractor?.extractCoverImage(from: sandboxURL) {
+                try? CustomCoverStore.saveCover(coverImage, for: fingerprintKey)
+            }
+        }
+
+        // Step 10: Build provenance.
+        let provenance = ImportProvenance(
+            source: source,
+            importedAt: Date(),
+            originalURLBookmarkData: nil
+        )
+
+        // Step 11: Persist book record
+        // Bug #247: a non-empty title override wins over the extractor's
+        // filename-derived title.
+        let resolvedTitle = trimmedOverride ?? metadata.title
+        let record = BookRecord(
+            fingerprintKey: fingerprintKey,
+            title: resolvedTitle,
+            author: metadata.author,
+            coverImagePath: metadata.coverImagePath,
+            fingerprint: fingerprint,
+            provenance: provenance,
+            addedAt: Date()
+        )
+
+        let persisted: BookRecord
+        do {
+            persisted = try await persistence.insertBook(record)
+        } catch let importErr as ImportError {
+            rollbackSandboxIfOwned()
+            try? CustomCoverStore.removeCover(for: fingerprintKey)
+            throw importErr
+        } catch {
+            rollbackSandboxIfOwned()
+            try? CustomCoverStore.removeCover(for: fingerprintKey)
+            throw ImportError.persistenceFailed
+        }
+
+        // Bug #139: Step 12 (indexing-trigger notification) removed. Lazy
+        // indexing on search-open is the actual production path.
+
+        // Bug #197: post the .bookDidImport refresh signal so any library
+        // view (regardless of which entry path triggered the import — in-app
+        // picker, Share Sheet via FileURLImportRouter, future flows) can
+        // reload its book list without polling. Posted AFTER persist so
+        // observers reading from SwiftData see the new row.
+        NotificationCenter.default.post(
+            name: .bookDidImport,
+            object: nil,
+            userInfo: ["fingerprintKey": persisted.fingerprintKey]
+        )
+
+        // Step 13: EPUB pre-extraction for instant open (WI-8)
+        if persisted.fingerprint.format == .epub {
+            Task.detached(priority: .utility) {
+                await EPUBPreExtractor.preExtract(epubURL: sandboxURL)
+            }
+        }
+
+        return ImportResult(
+            fingerprintKey: persisted.fingerprintKey,
+            title: persisted.title,
+            author: persisted.author,
+            fingerprint: persisted.fingerprint,
+            provenance: provenance,
+            isDuplicate: false,
+            sourceCanonicalKey: persisted.sourceCanonicalKey
+        )
+    }
+
+    // MARK: - Private
+
+    /// Resolves the BookFormat from the file extension.
+    private func resolveFormat(fileURL: URL) throws -> BookFormat {
+        let ext = fileURL.pathExtension.lowercased()
+
+        for format in BookFormat.allCases where format.isImportableV1 {
+            if format.fileExtensions.contains(ext) {
+                return format
+            }
+        }
+
+        throw ImportError.unsupportedFormat(ext)
+    }
+
+
+    /// Result of a sandbox copy operation.
+    private struct SandboxCopyResult {
+        let url: URL
+        /// True if this call created the file; false if it already existed.
+        let createdByThisImport: Bool
+    }
+
+    /// Atomically copies the source file to the sandbox directory.
+    /// Uses temp file + rename for crash safety.
+    private func atomicCopyToSandbox(
+        sourceURL: URL,
+        fingerprintKey: String,
+        format: BookFormat
+    ) throws -> SandboxCopyResult {
+        // Ensure sandbox directory exists
+        try FileManager.default.createDirectory(
+            at: sandboxBooksDirectory,
+            withIntermediateDirectories: true
+        )
+
+        let safeName = fingerprintKey.replacingOccurrences(of: ":", with: "_")
+        let ext = format.fileExtensions.first ?? "bin"
+        let finalURL = sandboxBooksDirectory
+            .appendingPathComponent(safeName)
+            .appendingPathExtension(ext)
+
+        // If already exists (re-import after crash or concurrent import), return existing
+        if FileManager.default.fileExists(atPath: finalURL.path) {
+            return SandboxCopyResult(url: finalURL, createdByThisImport: false)
+        }
+
+        let tempURL = sandboxBooksDirectory
+            .appendingPathComponent(".\(safeName)_\(UUID().uuidString).tmp")
+
+        do {
+            try FileManager.default.copyItem(at: sourceURL, to: tempURL)
+        } catch {
+            throw ImportError.sandboxCopyFailed("Copy failed: \(type(of: error))")
+        }
+
+        do {
+            try FileManager.default.moveItem(at: tempURL, to: finalURL)
+        } catch {
+            // Clean up temp file
+            try? FileManager.default.removeItem(at: tempURL)
+            // If finalURL now exists, a concurrent import won the race — not an error
+            if FileManager.default.fileExists(atPath: finalURL.path) {
+                return SandboxCopyResult(url: finalURL, createdByThisImport: false)
+            }
+            throw ImportError.sandboxCopyFailed("Rename failed")
+        }
+
+        return SandboxCopyResult(url: finalURL, createdByThisImport: true)
+    }
+}

@@ -3,8 +3,8 @@
 - **Feature row**: `docs/features.md` #61 (TODO)
 - **GH issue**: #800
 - **Design source** (committed, rule 51 satisfied):
-  `dev-docs/designs/vreader-fidelity-v1/project/vreader-book-details.jsx`
-  + `dev-docs/designs/vreader-fidelity-v1/project/design-notes/feature-60-followups.md` §1
+  `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-book-details.jsx`
+  + `dev-docs/designs/shpindle-fidelity-v1/project/design-notes/feature-60-followups.md` §1
 - **Author**: feature-cron (Gate 1), 2026-05-18
 - **Lineage**: v2 follow-on of feature #60 (VERIFIED). New feature per the
   close gate — not a #60 reopen.
@@ -16,7 +16,7 @@ ships, but its host-side handler is a stub: `ReaderContainerView+Sheets.swift`
 `case .bookDetails: showSettings = true` — it opens the reader **settings**
 panel as an interim because the real surface was undesigned when feature #60
 WI-6c landed. The design has since been delivered (#789 handoff →
-`vreader-book-details.jsx`). Users tapping "Book details" expect book
+`shpindle-book-details.jsx`). Users tapping "Book details" expect book
 metadata (format, size, pages, fingerprint, location) and book-scoped
 actions, not the global settings panel. This feature builds the real
 surface.
@@ -25,7 +25,7 @@ surface.
 
 ### New files
 
-- `vreader/Views/Reader/BookDetails/BookDetailsViewModel.swift`
+- `Shpindle/Views/Reader/BookDetails/BookDetailsViewModel.swift`
   - `struct BookDetailsViewModel` — a testable value type, mirroring the
     `BookInfoViewModel` precedent: a plain struct (no `@Observable`).
   - **`init(book: LibraryBookItem)`** — takes the value DTO, **not** the
@@ -46,36 +46,36 @@ surface.
   - **No `DetailsState` enum.** `longTitle` and `missingCover` co-occur,
     so they are two independent `Bool`s the view reads directly. The
     design's `remoteOnly` variant is out of scope — see §3.
-- `vreader/Views/Reader/BookDetails/BookDetailsSheet.swift` — the
+- `Shpindle/Views/Reader/BookDetails/BookDetailsSheet.swift` — the
   half-sheet, "stacked" layout only, presented with
   `.presentationDetents`.
-- `vreader/Views/Reader/BookDetails/BookDetailsMetadataRow.swift`,
+- `Shpindle/Views/Reader/BookDetails/BookDetailsMetadataRow.swift`,
   `BookDetailsActionRow.swift` — row sub-views (each file well under the
   ~300-line guideline).
-- `vreader/Views/Shared/CoverPickCoordinator.swift` — see WI-2 below.
+- `Shpindle/Views/Shared/CoverPickCoordinator.swift` — see WI-2 below.
 
 ### Modified files
 
-- `vreader/Views/Reader/ReaderContainerView.swift` — add
+- `Shpindle/Views/Reader/ReaderContainerView.swift` — add
   `@State private var showBookDetails = false` **here**, with the other
   `@State` vars (~line 43). Swift forbids stored properties in an
   extension, so it cannot live in `+Sheets.swift`.
-- `vreader/Views/Reader/ReaderContainerView+Sheets.swift` —
+- `Shpindle/Views/Reader/ReaderContainerView+Sheets.swift` —
   `case .bookDetails:` → `showBookDetails = true` (was `showSettings`);
   add the `.sheet(isPresented: $showBookDetails)` presenting
   `BookDetailsSheet`; update the stale "interim" doc-comment.
-- `vreader/Models/LibraryBookItem.swift` — add a `totalPageCount: Int`
+- `Shpindle/Models/LibraryBookItem.swift` — add a `totalPageCount: Int`
   stored field. It must be added to the `struct` *and* its explicit
   memberwise `init` with a back-compat default (`= 0`) — the same
   pattern `fileState`/`blobPath`/`collectionNames`/`progressFraction`
   already use so existing call sites keep compiling. (Cannot be an
   extension — `LibraryBookItem` is a `struct` and this is stored data;
-  the file is `vreader/Models/LibraryBookItem.swift`, not under
+  the file is `Shpindle/Models/LibraryBookItem.swift`, not under
   `Views/`.)
-- `vreader/Services/PersistenceActor+Library.swift` — the
+- `Shpindle/Services/PersistenceActor+Library.swift` — the
   `Book → LibraryBookItem` projection adds `totalPageCount:
   book.totalPageCount` (the `Book.totalPageCount` field already exists).
-- `vreader/Views/Reader/ReaderMoreMenuRow.swift` — remove the stale
+- `Shpindle/Views/Reader/ReaderMoreMenuRow.swift` — remove the stale
   "the Book Details sheet is undesigned" comment at `:25`. No
   enum/behavior change.
 
@@ -88,18 +88,18 @@ PhotosPickerItem?`, `bookForCover: LibraryBookItem?`,
 `.photosPicker` modifier in `LibraryViewSheets.body` and the
 `CustomCoverStore` persist. WI-2 extracts it:
 
-- **New** `vreader/Views/Shared/CoverPickCoordinator.swift` — an
+- **New** `Shpindle/Views/Shared/CoverPickCoordinator.swift` — an
   `@Observable @MainActor` type owning the picker state. API:
   `func present(for book: LibraryBookItem)`; `var coverVersion: Int`
   (observable — bump on a successful pick so cover views refresh);
   and a `ViewModifier`/`.coverPicker(_:)` helper that attaches the
   `.photosPicker` + runs the pick → `CustomCoverStore` persist.
-- **Modify** `vreader/Views/Library/LibraryView.swift` — replace the
+- **Modify** `Shpindle/Views/Library/LibraryView.swift` — replace the
   four cover `@State` vars with one `@State CoverPickCoordinator`.
-- **Modify** `vreader/Views/Library/LibraryViewSheets.swift` — drop the
+- **Modify** `Shpindle/Views/Library/LibraryViewSheets.swift` — drop the
   four cover `@Binding`s + the inline `.photosPicker`; attach the
   coordinator's modifier instead.
-- **Modify** `vreader/Views/Library/LibraryView+Body.swift` — the
+- **Modify** `Shpindle/Views/Library/LibraryView+Body.swift` — the
   context-menu "Set Cover" row calls `coordinator.present(for: book)`
   instead of setting `bookForCover`; "Remove Cover" is unchanged
   (`CustomCoverStore.removeCover` directly).
@@ -161,25 +161,25 @@ PhotosPickerItem?`, `bookForCover: LibraryBookItem?`,
 
 ## 5. Test catalogue
 
-- `vreaderTests/Views/Reader/BookDetails/BookDetailsViewModelTests.swift`
+- `ShpindleTests/Views/Reader/BookDetails/BookDetailsViewModelTests.swift`
   (WI-1): parameterized over format → `formatDisplay`; `fileSizeDisplay`;
   `fingerprintDisplay` middle-truncation + `fingerprintFull` round-trip
   against the real `fingerprintKey` form; `pagesDisplay` non-nil when
   `totalPageCount > 0`, nil at `0` (Risk 1); `isLongTitle` boundary +
   CJK / very-long titles; `hasCover` from `coverImagePath`; `tags` from
   `collectionNames`; `author` nil → fallback.
-- `vreaderTests/Views/Shared/CoverPickCoordinatorTests.swift` (WI-2): the
+- `ShpindleTests/Views/Shared/CoverPickCoordinatorTests.swift` (WI-2): the
   pick → `CustomCoverStore` persist contract + `coverVersion` bump; the
   existing library cover-swap tests are named in the WI-2 PR as
   must-stay-green regression guards.
-- `vreaderTests/Views/Reader/BookDetails/BookDetailsRouteTests.swift`
+- `ShpindleTests/Views/Reader/BookDetails/BookDetailsRouteTests.swift`
   (WI-3): the `.bookDetails` row drives `showBookDetails`, not
   `showSettings`.
 - WI-4: the Actions list exposes exactly three rows; the cover row label
   is "Add cover…" when `hasCover == false` else "Replace cover…";
   fingerprint-copy writes `fingerprintFull` to the pasteboard.
 - UI verification (Gate 5) —
-  `vreaderUITests/Verification/Feature61BookDetailsVerificationTests.swift`:
+  `ShpindleUITests/Verification/Feature61BookDetailsVerificationTests.swift`:
   open a seeded book → More ⋯ → Book details → assert `BookDetailsSheet`
   present, metadata + Actions rows resolve. DebugBridge-drivable, CU-free.
 
@@ -220,7 +220,7 @@ PhotosPickerItem?`, `bookForCover: LibraryBookItem?`,
 |---|---|---|
 | v1 | 2026-05-18 | Initial draft (feature-cron, Gate 1). |
 | v2 | 2026-05-18 | Gate-2 round-1 (Codex `019e39e3`): 8 findings applied — `@State` moved to `ReaderContainerView.swift` (Critical); VM takes `LibraryBookItem` not `Book` (High); `remoteOnly`/Download descoped (High); `Book.totalPageCount` exists, no `PDFDocument` recompute (Medium); `DetailsState` enum → two `Bool`s (Medium); cover-swap reuse → dedicated extraction WI-2 (Medium); `· year` removed (Medium); `BookFileState` not read (Low). 3 WIs → 4. |
-| v3 | 2026-05-18 | Gate-2 round-2 (Codex `019e39e3`): 2 Medium findings applied — WI-1 surface tightened (`totalPageCount` is a stored field added to `vreader/Models/LibraryBookItem.swift` + projected in `PersistenceActor+Library.swift`; `tags` map from the existing `collectionNames`; `fingerprint` uses the existing `fingerprintKey` — no new object); WI-2 surface made explicit (the `CoverPickCoordinator` API + the three library files — `LibraryView.swift`, `LibraryViewSheets.swift`, `LibraryView+Body.swift` — that adopt it). |
+| v3 | 2026-05-18 | Gate-2 round-2 (Codex `019e39e3`): 2 Medium findings applied — WI-1 surface tightened (`totalPageCount` is a stored field added to `Shpindle/Models/LibraryBookItem.swift` + projected in `PersistenceActor+Library.swift`; `tags` map from the existing `collectionNames`; `fingerprint` uses the existing `fingerprintKey` — no new object); WI-2 surface made explicit (the `CoverPickCoordinator` API + the three library files — `LibraryView.swift`, `LibraryViewSheets.swift`, `LibraryView+Body.swift` — that adopt it). |
 
 ### Gate 2 — Independent plan audit
 

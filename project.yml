@@ -1,4 +1,4 @@
-name: vreader
+name: Shpindle
 options:
   bundleIdPrefix: com.elialbert
   deploymentTarget:
@@ -18,7 +18,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
 
 # Feature #42 (Readium reader engine, Phase 1 WI-1): the Readium Swift Toolkit
-# (BSD-3-Clause) is vreader's first third-party SPM dependency. Phase 1 opens
+# (BSD-3-Clause) is the app's first third-party SPM dependency. Phase 1 opens
 # EPUB publications via AssetRetriever + PublicationOpener (Readium 3.x) — no
 # app-owned HTTP-server adapter. Only ReadiumShared (model/Locator) +
 # ReadiumStreamer (parsing/opening) + ReadiumNavigator (rendering) are linked;
@@ -29,11 +29,11 @@ packages:
     exactVersion: "3.9.0"
 
 targets:
-  vreader:
+  Shpindle:
     type: application
     platform: iOS
     sources:
-      - path: vreader
+      - path: Shpindle
         excludes:
           - "**/.gitkeep"
           # Added back below as a folder reference (Release drops it).
@@ -41,9 +41,9 @@ targets:
           # Fragment merged into Info-Debug.plist; neither is a resource.
           - "SupportingFiles/DebugBridge.plist"
           - "SupportingFiles/Info-Debug.plist"
-      # Folder reference: lands at vreader.app/DebugFixtures/, copied by Xcode's
+      # Folder reference: lands at Shpindle.app/DebugFixtures/, copied by Xcode's
       # own dependency tracking. Excluded from Release in settings below.
-      - path: vreader/Resources/DebugFixtures
+      - path: Shpindle/Resources/DebugFixtures
         type: folder
         buildPhase: resources
       # Task 0037: the Settings > Third-Party Notices screen reads this file.
@@ -65,22 +65,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.elialbert.shpindle
         CURRENT_PROJECT_VERSION: 1054
-        # Own numbering from 1.0.0 (3.72.0 was upstream VReader's). Keep this on its
+        # Own numbering from 1.0.0 (3.72.0 was upstream Shpindle's). Keep this on its
         # own unquoted line: the deploy script reads it, sets the patch to the merges
         # since this line last changed, and sets the build number to the commit count.
         MARKETING_VERSION: 1.0.0
       configs:
-        # Debug alone declares the vreader-debug:// scheme.
+        # Debug alone declares the shpindle-debug:// scheme.
         Debug:
-          INFOPLIST_FILE: vreader/SupportingFiles/Info-Debug.plist
+          INFOPLIST_FILE: Shpindle/SupportingFiles/Info-Debug.plist
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: DebugFixtures
     info:
-      # XcodeGen writes vreader/SupportingFiles/Info.plist with this content.
+      # XcodeGen writes Shpindle/SupportingFiles/Info.plist with this content.
       # We need a real Info.plist (not Xcode's auto-generated one) because
       # NSAppTransportSecurity is a nested dict — INFOPLIST_KEY_* build
       # settings only support flat key/value pairs.
-      path: vreader/SupportingFiles/Info.plist
+      path: Shpindle/SupportingFiles/Info.plist
       properties:
         CFBundleDisplayName: Shpindle
         # Task 0116: read-aloud keeps playing with the screen locked.
@@ -122,14 +122,14 @@ targets:
           - SourceSerif4-It.otf
           - SourceSerif4-Bold.otf
           - SourceSerif4-BoldIt.otf
-        # Feature #59 WI-1: register vreader as an alternate document handler
+        # Feature #59 WI-1: register Shpindle as an alternate document handler
         # for the supported formats so iOS Share Sheet / "Open in…" lists
         # the app. `LSHandlerRank: Alternate` keeps us a polite alternative,
         # not the default. `LSSupportsOpeningDocumentsInPlace: true` lets the
         # incoming file URL be opened in-place rather than copied first.
         # Tap-dispatch is wired by WI-2 (`FileURLImportRouter` + production
         # `.onOpenURL`); pre-WI-2 the Share Sheet entry appears but tapping
-        # vreader does nothing (intentional partial delivery per the plan).
+        # Shpindle does nothing (intentional partial delivery per the plan).
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: EPUB Book
@@ -171,8 +171,8 @@ targets:
                 - application/x-mobipocket-ebook
     scheme:
       testTargets:
-        - vreaderTests
-        - vreaderUITests
+        - ShpindleTests
+        - ShpindleUITests
       # Named test plans:
       # - All (default): full unit + UI test suite.
       # - Fast: unit tests minus DebugBridge and quarantined/flaky suites.
@@ -186,16 +186,16 @@ targets:
         - path: TestPlans/Verification.xctestplan
         - path: TestPlans/ReaderRender.xctestplan
 
-  vreaderTests:
+  ShpindleTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: vreaderTests
+      - path: ShpindleTests
         excludes:
           - "**/.gitkeep"
           - "ViewModels/LibraryViewModelPersistenceTests.swift"
     dependencies:
-      - target: vreader
+      - target: Shpindle
       # Feature #42 WI-1: the Readium open-smoke test imports ReadiumShared +
       # ReadiumStreamer directly, so the test target must link them explicitly
       # (relying on host-app transitive exposure is fragile — Gate-4 audit).
@@ -213,17 +213,17 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.elialbert.shpindle.tests
         GENERATE_INFOPLIST_FILE: YES
 
-  vreaderUITests:
+  ShpindleUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - path: vreaderUITests
+      - path: ShpindleUITests
         excludes:
           - "**/.gitkeep"
     dependencies:
-      - target: vreader
+      - target: Shpindle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.elialbert.shpindle.uitests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: vreader
+        TEST_TARGET_NAME: Shpindle

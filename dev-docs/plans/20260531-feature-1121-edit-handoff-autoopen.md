@@ -18,15 +18,15 @@ edit-open entry point. Standalone notes have no presentation path from the sheet
 
 ## Surface area (file-by-file)
 
-- **`vreader/Views/Reader/ReaderNotifications.swift`** — `ReaderHighlightTapEvent`
+- **`Shpindle/Views/Reader/ReaderNotifications.swift`** — `ReaderHighlightTapEvent`
   gains `openInEditMode: Bool = false` (Sendable/Equatable preserved; default keeps
   every existing call site unchanged). Add a new `Notification.Name`
   `.readerHighlightEditRequested` (payload: highlight `UUID`).
-- **`vreader/Views/Reader/HighlightPopoverModifier.swift`** — when presenting a card
+- **`Shpindle/Views/Reader/HighlightPopoverModifier.swift`** — when presenting a card
   for an event with `openInEditMode == true`, present in `mode = .editing` (and seed
   the `noteDraft` from the highlight's note). Extract the mode/draft seed into a pure
   helper `HighlightPopoverEditSeed.mode(for:)` for unit testing.
-- **`vreader/Views/Reader/Annotations/HighlightsSheet+Delete.swift`** — `edit()` for
+- **`Shpindle/Views/Reader/Annotations/HighlightsSheet+Delete.swift`** — `edit()` for
   a `.highlight` posts `.readerHighlightEditRequested(highlightID)` AFTER
   `onNavigate` (a pure router `HighlightEditHandoff.request(for:)` decides
   highlight-vs-standalone routing — testable). For `.standalone`, route to the note

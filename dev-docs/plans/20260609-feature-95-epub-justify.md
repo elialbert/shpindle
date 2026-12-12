@@ -34,7 +34,7 @@ the Readium flag is off. AZW3/MOBI → Foliate. So the three surfaces to cover a
 
 ## Surface area (file-by-file)
 
-1. **Legacy WKWebView EPUB** — `vreader/Models/ReaderThemeV2+EPUBCSS.swift`,
+1. **Legacy WKWebView EPUB** — `Shpindle/Models/ReaderThemeV2+EPUBCSS.swift`,
    `epubOverrideCSS(...)`. The same override CSS feeds legacy paged AND the #71
    continuous stitch (`EPUBReaderContainerView.swift:734-752`, `EPUBWebViewBridge.swift`).
    Add the justify rule:
@@ -59,7 +59,7 @@ the Readium flag is off. AZW3/MOBI → Foliate. So the three surfaces to cover a
      names are missed) — documented as such, not a complete alignment detector.
    - Headings (`h1–h6`), `figcaption`, table cells (`td/th`), and list items (`li`) are not `p` → untouched (list-item justify is low-value + looks odd, so it's out of scope).
 
-2. **Readium EPUB (default paged engine)** — `vreader/ViewModels/ReadiumEPUBReaderViewModel+Mapping.swift`,
+2. **Readium EPUB (default paged engine)** — `Shpindle/ViewModels/ReadiumEPUBReaderViewModel+Mapping.swift`,
    `EPUBPreferences(...)` (line 124). Add `textAlign: .justify`. `EPUBPreferences.textAlign:
    TextAlignment?` + `TextAlignment.justify` confirmed in the SPM checkout
    (`EPUBPreferences.swift:87`, `Preferences/Types.swift:109-114`). `publisherStyles:
@@ -68,7 +68,7 @@ the Readium flag is off. AZW3/MOBI → Foliate. So the three surfaces to cover a
    when justify is on (`ReadiumCSS-after.css`) — so Readium's justify will look
    BETTER than legacy/Foliate on Latin (see Risks).
 
-3. **AZW3/MOBI Foliate** — `vreader/Services/Foliate/FoliateStyleMapper.swift`,
+3. **AZW3/MOBI Foliate** — `Shpindle/Services/Foliate/FoliateStyleMapper.swift`,
    the `rules: [String]` list (line 40-44). Append the SAME guarded justify rule as
    legacy (consistent with this file's all-`!important` convention).
 

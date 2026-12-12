@@ -49,7 +49,7 @@ SOME="$TMP/some.sh";  printf '#!/usr/bin/env bash\necho 99999991\n' > "$SOME"; c
 
 run_wedged() { # $1=sibling-cmd
     env PATH="$BIN:$PATH" TEST_UDID="FAKE-UDID-0000" TIMEOUT_SECS=2 \
-        RUN_TESTS_SIBLING_CMD="$1" bash "$RUN" vreaderTests/Fake 2>&1
+        RUN_TESTS_SIBLING_CMD="$1" bash "$RUN" ShpindleTests/Fake 2>&1
 }
 
 echo "== run-tests.sh sibling-safe daemon kill =="
@@ -73,7 +73,7 @@ cat > "$BIN/xcodebuild" <<'EOF'
 echo "TEST SUCCEEDED"
 EOF
 chmod +x "$BIN/xcodebuild"
-OUT="$(env PATH="$BIN:$PATH" TEST_UDID="FAKE-UDID-0000" TIMEOUT_SECS=30 RUN_TESTS_SIBLING_CMD="$SOME" bash "$RUN" vreaderTests/Fake 2>&1)"; RC=$?
+OUT="$(env PATH="$BIN:$PATH" TEST_UDID="FAKE-UDID-0000" TIMEOUT_SECS=30 RUN_TESTS_SIBLING_CMD="$SOME" bash "$RUN" ShpindleTests/Fake 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && grep -q "RUN-TESTS RESULT: SUCCEEDED" <<<"$OUT"; then ok "natural finish → SUCCEEDED"; else fail "natural finish (rc=$RC): $(tail -2 <<<"$OUT")"; fi
 if [ ! -s "$PKILL_LOG" ]; then ok "natural finish → no pkill at all"; else fail "natural finish ran pkill: $(cat "$PKILL_LOG")"; fi
 
@@ -94,7 +94,7 @@ sleep 300
 EOF
 chmod +x "$BIN/xcodebuild"
 : > "$PKILL_LOG"
-OUT="$(env PATH="$BIN:$PATH" TEST_UDID="FAKE-UDID-0000" TIMEOUT_SECS=2 bash "$RUN" vreaderTests/Fake 2>&1)"; RC=$?
+OUT="$(env PATH="$BIN:$PATH" TEST_UDID="FAKE-UDID-0000" TIMEOUT_SECS=2 bash "$RUN" ShpindleTests/Fake 2>&1)"; RC=$?
 if grep -q -- "-x xcodebuild" "$PGREP_LOG"; then ok "default sibling check is 'pgrep -x xcodebuild'"; else fail "default shape: $(cat "$PGREP_LOG")"; fi
 if [ "$RC" -eq 3 ] && grep -q -- "-x SWBBuildService" "$PKILL_LOG"; then ok "default path: no sibling → daemon cleared"; else fail "default path (rc=$RC): $(cat "$PKILL_LOG")"; fi
 rm -f "$BIN/pgrep"
@@ -119,13 +119,13 @@ XB_LOG="$TMP/xcodebuild.log"
 stub_xcodebuild "echo \"\$1\" >> '$XB_LOG'"
 unset TEST_UDID
 : > "$XB_LOG"; stub_xcrun "exit 1"
-OUT="$(run vreaderTests/Fake)"; RC=$?
+OUT="$(run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 2 ] && grep -q "RESULT: BOOT_FAILED" <<<"$OUT" && [ ! -s "$XB_LOG" ]; then ok "boot error → BOOT_FAILED"; else fail "boot error (rc=$RC): $OUT"; fi
 stub_xcrun "sleep 300"
-START=$SECONDS; OUT="$(BOOT_TIMEOUT_SECS=2 run vreaderTests/Fake)"; RC=$?
+START=$SECONDS; OUT="$(BOOT_TIMEOUT_SECS=2 run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 2 ] && [ ! -s "$XB_LOG" ] && [ $((SECONDS-START)) -lt 30 ]; then ok "hung boot → bounded BOOT_FAILED"; else fail "hung boot (rc=$RC, $((SECONDS-START))s): $OUT"; fi
 stub_xcrun "exit 0"
-START=$SECONDS; OUT="$(run vreaderTests/Fake)"; RC=$?
+START=$SECONDS; OUT="$(run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 0 ] && [ $((SECONDS-START)) -lt 20 ]; then ok "good boot → runs, no lingering timers"; else fail "good boot (rc=$RC, $((SECONDS-START))s): $OUT"; fi
 rm -f "$BIN/xcrun"
 export TEST_UDID="FAKE-UDID-0000"
@@ -134,15 +134,15 @@ export TEST_UDID="FAKE-UDID-0000"
 CHILD="$TMP/child.pid"; rm -f "$CHILD"
 stub_xcodebuild "[ \"\$1\" = build-for-testing ] && exit 0
 bash -c 'sleep 300 & echo \$! > \"$CHILD\"; wait'"
-OUT="$(T=3 run vreaderTests/Fake)"; RC=$?
+OUT="$(T=3 run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 3 ] && [ -s "$CHILD" ] && ! kill -0 "$(cat "$CHILD")" 2>/dev/null; then ok "second-phase timeout kills the whole group"; else fail "second phase (rc=$RC, child=$(cat "$CHILD" 2>/dev/null))"; fi
 
 # 7. a success banner never overrides a nonzero exit; a signal exit is not TIMEOUT
 stub_xcodebuild 'echo "** TEST EXECUTE SUCCEEDED **"; exit 65'
-OUT="$(run vreaderTests/Fake)"; RC=$?
+OUT="$(run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 1 ] && grep -q "RESULT: FAILED (exit 65)" <<<"$OUT"; then ok "nonzero exit beats success banner"; else fail "banner override (rc=$RC): $OUT"; fi
 stub_xcodebuild 'exit 143'
-OUT="$(run vreaderTests/Fake)"; RC=$?
+OUT="$(run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 1 ]; then ok "exit 143 without watchdog → FAILED"; else fail "143 (rc=$RC): $OUT"; fi
 
 # 8. bad --only is a usage error
@@ -195,7 +195,7 @@ cancel_case() { # $1=label $2=hang tag; stubs already set
     mkdir -p "$priv"; rm -f "$PIDD/$tag"
     unset TEST_UDID
     env PATH="$BIN:$PATH" TMPDIR="$priv" TIMEOUT_SECS=60 BOOT_TIMEOUT_SECS=100 \
-        RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1 &
+        RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" ShpindleTests/Fake >/dev/null 2>&1 &
     local rp=$!
     wait_tag "$tag"
     if [ ! -s "$PIDD/$tag" ]; then kill -TERM "$rp" 2>/dev/null; wait "$rp" 2>/dev/null; fail "cancel $label: stub never ran (nothing to cancel)"; return; fi
@@ -236,7 +236,7 @@ early_case() { # $1=label $2=hang tag $3=pin|nopin
         rm -rf "$priv"; mkdir -p "$priv"; rm -f "$PIDD/$tag"
         if [ "$3" = pin ]; then export TEST_UDID="FAKE-UDID-0000"; else unset TEST_UDID; fi
         env PATH="$BIN:$PATH" TMPDIR="$priv" TIMEOUT_SECS=60 BOOT_TIMEOUT_SECS=100 \
-            RUN_TESTS_SIBLING_CMD="$NONE" bash "${EARLY_RUN:-$RUN}" vreaderTests/Fake >/dev/null 2>&1 &
+            RUN_TESTS_SIBLING_CMD="$NONE" bash "${EARLY_RUN:-$RUN}" ShpindleTests/Fake >/dev/null 2>&1 &
         rp=$!
         if [ "$d" = sync ]; then
             wait_tag "$tag"
@@ -288,17 +288,17 @@ STUB
 chmod +x "$BIN/xcrun"
 stub_xcodebuild "echo \"\$1\" >> '$XB_LOG'"
 : > "$XB_LOG"; unset TEST_UDID
-OUT="$(run vreaderTests/Fake)"; RC=$?
+OUT="$(run ShpindleTests/Fake)"; RC=$?
 if [ "$RC" -eq 2 ] && grep -q "RESULT: AMBIGUOUS_SIM" <<<"$OUT" && [ ! -s "$XB_LOG" ]; then ok "two booted sims, no TEST_UDID → AMBIGUOUS_SIM"; else fail "ambiguous (rc=$RC): $OUT"; fi
 rm -f "$BIN/xcrun"; export TEST_UDID="FAKE-UDID-0000"
 
 # 11. log file: removed after a clean run, kept after a failed one
 priv="$TMP/priv-log"; mkdir -p "$priv"
 stub_xcodebuild "exit 0"
-env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1
+env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" ShpindleTests/Fake >/dev/null 2>&1
 if [ -z "$(find "$priv" -mindepth 1 -maxdepth 1)" ]; then ok "clean run leaves no temp file"; else fail "clean run left: $(ls "$priv")"; fi
 stub_xcodebuild "exit 65"
-env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" vreaderTests/Fake >/dev/null 2>&1
+env PATH="$BIN:$PATH" TMPDIR="$priv" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" ShpindleTests/Fake >/dev/null 2>&1
 if [ "$(find "$priv" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" -eq 1 ]; then ok "failed run keeps its log"; else fail "failed run files: $(ls "$priv")"; fi
 
 # 12. parallel defaults (task 0163): the Fast and ReaderRender plans spread over
@@ -328,10 +328,10 @@ expect_par "--plan Verification, defaults" "-parallel-testing-enabled NO"
 expect_par "--plan Verification, PARALLEL=1" "-parallel-testing-enabled YES -parallel-testing-worker-count 3" PARALLEL=1
 ARGS=(--plan All)
 expect_par "--plan All, defaults" "-parallel-testing-enabled NO"
-ARGS=(--plan Fast --only vreaderTests/Fake)
+ARGS=(--plan Fast --only ShpindleTests/Fake)
 expect_par "--plan Fast --only, defaults" "-parallel-testing-enabled NO"
 expect_par "--plan Fast --only, PARALLEL=1" "-parallel-testing-enabled YES -parallel-testing-worker-count 3" PARALLEL=1
-ARGS=(--only vreaderTests/Fake)
+ARGS=(--only ShpindleTests/Fake)
 expect_par "--only, defaults" "-parallel-testing-enabled NO"
 expect_par "--only, PARALLEL=1 WORKERS=2" "-parallel-testing-enabled YES -parallel-testing-worker-count 2" PARALLEL=1 WORKERS=2
 ARGS=(--plan Fast)

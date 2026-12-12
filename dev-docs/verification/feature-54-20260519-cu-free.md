@@ -23,7 +23,7 @@ headless `simctl openurl` DebugBridge path could not commit the
 (computer-use is virtual-display-only on this host).
 
 This run replaces the DebugBridge headless-nav path with
-`vreaderUITests/Verification/Feature54ReadingModeRemovalVerificationTests.swift`
+`ShpindleUITests/Verification/Feature54ReadingModeRemovalVerificationTests.swift`
 — an XCUITest suite that drives the app entirely through the
 accessibility API (element queries + synthesized `.tap()` / `.swipeUp()`
 gestures). XCUITest does NOT need computer-use and does NOT depend on
@@ -54,7 +54,7 @@ unit/integration boundary.
 | 1 | No reading-mode picker in normal use | XCUITest opens a real book of each openable format (TXT/EPUB/MD), opens the reader Display panel, and scrolls it top-to-bottom (11 scroll positions, full 12-section panel). At **every** scroll position the suite asserts NO "Reading Mode" / "Tap Zones" / "Tap Zone" section header `staticText` and NO "Native" / "Unified" segment `button` exists. All 4 tests pass — the picker is provably absent from the live Display panel UI on all three formats. | **PASS** (end-to-end UI) |
 | 2 | Replacement rules work in native EPUB **and** MD without a mode switch — **MD half** | The MD book opens into the native `markdownNative` engine (UITextView via `TXTTextViewBridge`) and renders, with NO Reading Mode picker in the Display panel — the structural "no mode switch" contract. Transform-application correctness (replacement + simp/trad over the source text) is covered by the 20 real-boundary integration tests cited below. The reader-mount UI step that the prior evidence could not observe headlessly is now observed: `test_verify_feature_54_md_native_engine_no_reading_mode_picker` passes. | **PASS** (structural via XCUITest; transform correctness via integration tests) |
 | 3 | Replacement rules work in native EPUB without a mode switch — **EPUB half** | DEFERRED to Phase D (D-1) by the Gate-1/Gate-2 plan — native EPUB has no Swift string seam; it needs CFI-safe JS text-node preprocessing built against feature #42's engine decision. Out of #54's autonomous scope. Not implemented → no test can exercise it. | DEFERRED (by plan) |
-| 4 | `readerReadingMode` key removed with migration | Verified device-side + by unit tests in the prior evidence file (`feature-54-20260519.md`): after launch `readerReadingMode` is absent from `com.vreader.app.plist`; per-book JSON carries no `readingMode` field; 14 `ReadingModeMigration` tests pass. This is a UserDefaults / launch-migration concern with no UI surface, so it is outside the XCUITest scope — no re-verification needed here. | **PASS** (device + unit — prior evidence) |
+| 4 | `readerReadingMode` key removed with migration | Verified device-side + by unit tests in the prior evidence file (`feature-54-20260519.md`): after launch `readerReadingMode` is absent from `com.elialbert.shpindle.plist`; per-book JSON carries no `readingMode` field; 14 `ReadingModeMigration` tests pass. This is a UserDefaults / launch-migration concern with no UI surface, so it is outside the XCUITest scope — no re-verification needed here. | **PASS** (device + unit — prior evidence) |
 | 5 | All existing reader features unchanged | XCUITest opens TXT, EPUB, and MD books and asserts each opens into ITS native engine's rendering surface — TXT/MD into a `UITextView`/`UITableView` (`textNative` / `markdownNative`), EPUB into a `WKWebView` (`epubWKWebView`) — and the reader chrome (`readerBackButton`) is present. This proves `ReaderEngine.resolve` dispatch routes every openable format to its own native host after the `readingMode`-branch deletion. All 3 per-format tests pass. PDF (`pdfKit`) and AZW3/MOBI (`foliateWeb`) have no openable debug seed; their routing is covered by `ReaderEngineTests`. | **PASS** (end-to-end UI for TXT/EPUB/MD; unit for PDF/AZW3) |
 
 `result: partial` — criteria 1, 2 (MD), 4, 5 PASS; criterion 3 (native
@@ -76,9 +76,9 @@ xcodegen generate
 #    (UDID 61149F0E-... pinned for explicit simulator ownership while
 #    other agents run — rule 48).
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,id=61149F0E-DC18-4BE2-BB37-52659F1F4F62' \
-  -only-testing:vreaderUITests/Feature54ReadingModeRemovalVerificationTests
+  -only-testing:ShpindleUITests/Feature54ReadingModeRemovalVerificationTests
 # → Executed 4 tests, with 0 failures in 126.062 seconds. ** TEST SUCCEEDED **
 ```
 
@@ -96,11 +96,11 @@ re-run as part of the prior evidence file's `Commands run`:
 
 ```bash
 xcodebuild test \
-  -only-testing:vreaderTests/MDReaderReplacementRulesTests \
-  -only-testing:vreaderTests/MDReplacementRuleFetcherTests \
-  -only-testing:vreaderTests/MDFileLoaderTests \
-  -only-testing:vreaderTests/ReaderEngineTests \
-  -only-testing:vreaderTests/ReadingModeMigrationTests
+  -only-testing:ShpindleTests/MDReaderReplacementRulesTests \
+  -only-testing:ShpindleTests/MDReplacementRuleFetcherTests \
+  -only-testing:ShpindleTests/MDFileLoaderTests \
+  -only-testing:ShpindleTests/ReaderEngineTests \
+  -only-testing:ShpindleTests/ReadingModeMigrationTests
 # → 56 tests in 5 suites passed (prior evidence file).
 ```
 
@@ -108,7 +108,7 @@ xcodebuild test \
 
 - **The XCUITest approach is the right tool for the headless-nav gap.**
   The prior `feature-54-20260519.md` partial was caused by
-  `simctl openurl vreader-debug://open` returning `lastError: null`
+  `simctl openurl shpindle-debug://open` returning `lastError: null`
   (the book was found in persistence) while the `settle` ready file
   reported `"no active reader"` — the `.debugBridgeOpenBook` →
   `NavigationStack` push does not commit without a driven UI, and
@@ -157,9 +157,9 @@ xcodebuild test \
 ## Artifacts
 
 - New verification suite:
-  `vreaderUITests/Verification/Feature54ReadingModeRemovalVerificationTests.swift`
+  `ShpindleUITests/Verification/Feature54ReadingModeRemovalVerificationTests.swift`
   (4 tests; the pilot CU-free Gate-5 suite for task #236).
 - `.xcresult` bundle (passing run):
-  `~/Library/Developer/Xcode/DerivedData/vreader-cqkthfyebmvbymcmwcxowtxhnphm/Logs/Test/Test-vreader-2026.05.19_13-32-*.xcresult`
+  `~/Library/Developer/Xcode/DerivedData/shpindle-cqkthfyebmvbymcmwcxowtxhnphm/Logs/Test/Test-shpindle-2026.05.19_13-32-*.xcresult`
 - Prior (DebugBridge headless) evidence file:
   `dev-docs/verification/feature-54-20260519.md`.

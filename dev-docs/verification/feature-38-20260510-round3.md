@@ -42,8 +42,8 @@ SIM=$(xcrun simctl list devices booted | grep -oE '\([0-9A-F-]{36}\)' | tr -d '(
 # 53F548AE-9C89-4CB6-A6F7-17D5550F52EB (iPhone 17, iOS 26.4)
 
 # Build + install (already on merged main 41067e5):
-xcrun simctl openurl booted "vreader-debug://reset"
-xcrun simctl openurl booted "vreader-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl booted "shpindle-debug://reset"
+xcrun simctl openurl booted "shpindle-debug://seed?fixture=mini-epub3"
 
 # Open mini-epub3 from library: tap "Mini EPUB 3" card via accessibility coords
 # Reader opens at Chapter One, ~9m read.
@@ -113,10 +113,10 @@ xcrun simctl io booted screenshot after_tap.png
   Round-2's recommendation stands: bundle a 5-10KB nested-TOC fixture
   (`mini-nested-toc.epub` with Part/Chapter/Section nesting), then the
   remaining PARTIAL criteria flip to PASS and #38 can move to `VERIFIED`.
-- No bugs observed during this round. Earlier session-state issues (vreader
+- No bugs observed during this round. Earlier session-state issues (Shpindle
   process crash, macOS UserNotificationCenter dialog blocking the simulator)
   resolved cleanly via `osascript` button-click on "Ignore" + relaunch via
-  `simctl launch booted com.vreader.app`.
+  `simctl launch booted com.elialbert.shpindle`.
 
 ## Artifacts
 

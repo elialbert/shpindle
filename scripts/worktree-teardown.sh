@@ -55,7 +55,7 @@ fi
 # M5 DerivedData sweep: each worktree accrues ~5GB keyed on WorkspacePath.
 DD="$HOME/Library/Developer/Xcode/DerivedData"
 if [ -d "$DD" ]; then
-    for d in "$DD"/vreader-*; do
+    for d in "$DD"/*; do
         [ -e "$d/info.plist" ] || continue
         wsp="$(plutil -extract WorkspacePath raw "$d/info.plist" 2>/dev/null || true)"
         case "$wsp" in

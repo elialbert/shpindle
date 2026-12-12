@@ -24,10 +24,10 @@ criteria PASS; the 5th (theme switch on Dark) fails and is filed as
 **Bug #198 / GH #710**.
 
 PDF fixture: hand-staged `verify.pdf` (17 KB, 1-page text PDF with 3
-chapters mentioning highlighting + theming). Imported into vreader via
+chapters mentioning highlighting + theming). Imported into Shpindle via
 in-app Library → "+" → Document Picker → Browse → On My iPhone →
 Preview folder → select `verify` → Open. (Note: `simctl openurl
-file://...` for `.pdf` dispatches to system Preview, NOT vreader, because
+file://...` for `.pdf` dispatches to system Preview, NOT Shpindle, because
 \`LSHandlerRank: Alternate` — confirmed by observation. The in-app
 document-picker path is the right route. Also confirmed Feature #59's
 in-app import flow DOES live-refresh the library — Bug #197 affects
@@ -51,22 +51,22 @@ Fixture creation + install (host):
 
 ```bash
 # Generate a small text-based PDF via cupsfilter
-cat > /tmp/vreader-test-fixtures/verify.txt <<'EOT'
-VReader PDF Verification Fixture
+cat > /tmp/shpindle-test-fixtures/verify.txt <<'EOT'
+Shpindle PDF Verification Fixture
 ... (3 chapters) ...
 EOT
-cupsfilter /tmp/vreader-test-fixtures/verify.txt 2>/dev/null > /tmp/vreader-test-fixtures/verify.pdf
+cupsfilter /tmp/shpindle-test-fixtures/verify.txt 2>/dev/null > /tmp/shpindle-test-fixtures/verify.pdf
 ```
 
 App install (sim):
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
-APP=$(find /Users/ll/Library/Developer/Xcode/DerivedData/vreader-*/Build/Products/Debug-iphonesimulator -name vreader.app | head -1)
+APP=$(find /Users/ll/Library/Developer/Xcode/DerivedData/Shpindle-*/Build/Products/Debug-iphonesimulator -name Shpindle.app | head -1)
 xcrun simctl install booted "$APP"
-xcrun simctl launch booted com.vreader.app
+xcrun simctl launch booted com.elialbert.shpindle
 ```
 
 PDF import (in-app, CU-driven):
@@ -109,8 +109,8 @@ left_click (358, 467)  # tap verify PDF card
 
 ## Observations
 
-- **vreader's custom "Text Selection" menu** correctly shows `Highlight`, `Add Note`, `Copy` for PDF (matching the EPUB Native-mode menu shape per Bug #159's fix in May 2026).
-- **PDFKit native context menu** appears on tap-of-existing-highlight, with edit/delete/note icons. This is the PDFKit-default path; vreader's Feature #53 inline menu (just-shipped WI-1 + WI-2 infrastructure) will eventually replace this for the PDF format in WI-6.
+- **Shpindle's custom "Text Selection" menu** correctly shows `Highlight`, `Add Note`, `Copy` for PDF (matching the EPUB Native-mode menu shape per Bug #159's fix in May 2026).
+- **PDFKit native context menu** appears on tap-of-existing-highlight, with edit/delete/note icons. This is the PDFKit-default path; Shpindle's Feature #53 inline menu (just-shipped WI-1 + WI-2 infrastructure) will eventually replace this for the PDF format in WI-6.
 - **Multi-paragraph highlight**: my drag selection actually covered a large vertical span (mouse-down location was the previous cursor position from the "Open" button click at (371, 170), not at the page text area). The resulting 3-paragraph highlight is consistent with PDFKit creating one annotation per visual line rect — verified `addAnnotation` happened end-to-end. Not a bug.
 - **Sepia theme**: chrome + status bar + reader-margin area all flipped tan. Page rendering preserves the PDF's white background by design (PDFKit can't repaint embedded PDF content), but the wrapper visibly changed.
 - **Dark theme**: picker state changes (UserDefaults persists) but no visual flip. Sepia worked → theme pipeline isn't entirely broken; Dark specifically no-ops. Filed as Bug #198.

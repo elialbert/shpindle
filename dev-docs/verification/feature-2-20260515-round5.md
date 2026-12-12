@@ -25,8 +25,8 @@ post-tap screenshots were byte-identical, leaving open whether the highlight
 JS executed-and-produced-no-paint vs. never-fired.
 
 This round uses the recommended next step from round 4: query the EPUB
-WKWebView DOM directly via `vreader-debug://eval?bridge=epub` to detect
-the presence of the `.vreader_search_highlight` span, bypassing the
+WKWebView DOM directly via `shpindle-debug://eval?bridge=epub` to detect
+the presence of the `.shpindle_search_highlight` span, bypassing the
 visual-capture timing issue. Three probes at t≈0.8s, t≈2.3s, t≈5.3s
 post-tap all return `count: 0` — definitive evidence that the highlight
 span is **never injected** into the chapter-2 DOM following cross-chapter
@@ -42,7 +42,7 @@ effect: **bug #182 must be REOPENED**.
 | Search returns results for words in the EPUB | Search for "navigation" returns 1 hit (`chapter2` label, snippet "...hapter Two The second chapter exists so **navigation** between chapters can be tested. It is s..."). Bug #187 fix still healthy. | **PASS** |
 | Tapping the result navigates to the matched chapter | Reader's bottom chrome flips from "Chapter 1 of 2 — Chapter One" to "Chapter 2 of 2 — Chapter Two". DOM probe confirms `document.title === "Chapter Two"`. | **PASS** |
 | Matched word lands inside viewport after navigation | DOM probe at t≈5.3s: `scrollTop: 0`, `clientHeight === scrollHeight (2131)`. Chapter 2 content fits entirely in viewport; matched word "navigation" is in the first paragraph (probe returns paragraph 1 text starting "The second chapter exists so navigation between chapters can be tested..."). | **PASS** |
-| Yellow highlight `.vreader_search_highlight` span injected into DOM during the 3s window | DOM probe at **t≈0.8s**: `count: 0, firstOuterHTMLHead: null, texts: []`. DOM probe at **t≈2.3s**: identical `count: 0`. DOM probe at **t≈5.3s** (past 3s auto-clear window): identical `count: 0`. The highlight span is **never created** anywhere in the document. | **FAIL** |
+| Yellow highlight `.shpindle_search_highlight` span injected into DOM during the 3s window | DOM probe at **t≈0.8s**: `count: 0, firstOuterHTMLHead: null, texts: []`. DOM probe at **t≈2.3s**: identical `count: 0`. DOM probe at **t≈5.3s** (past 3s auto-clear window): identical `count: 0`. The highlight span is **never created** anywhere in the document. | **FAIL** |
 | Visual yellow paint on matched word | Post-tap screenshot (`artifacts/feature-2-r5-02-post-tap-chapter2-no-highlight-20260515.png`) shows reader on Chapter 2 (chrome label confirms), scrubber at far-right, no yellow paint anywhere. Consistent with `count: 0` DOM probe. | **FAIL** |
 | Auto-clear of highlight on next action | N/A — span never existed to clear. | **N/A** |
 
@@ -59,33 +59,33 @@ fix was supposed to produce does not occur.
 SIM_ID="1FAB9493-B97E-48F0-96C7-44A8E5AAA21E"
 
 # Confirm installed build has bug #182 fix (shipped v3.21.50, well below installed)
-APP_BUNDLE=$(xcrun simctl get_app_container booted com.vreader.app app)
+APP_BUNDLE=$(xcrun simctl get_app_container booted com.elialbert.shpindle app)
 plutil -extract CFBundleShortVersionString raw "$APP_BUNDLE/Info.plist"
 # → 3.22.8
 
 # Reset library + seed mini-epub3 fixture
-xcrun simctl openurl "$SIM_ID" "vreader-debug://reset"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://reset"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://seed?fixture=mini-epub3"
 ```
 
 Then via Simulator UI (driven through `mcp__computer-use__*`):
-1. Tap library row "VReader Mini EPUB Fixture" → reader opens at Chapter 1 of 2.
+1. Tap library row "Shpindle Mini EPUB Fixture" → reader opens at Chapter 1 of 2.
 2. Tap search icon (magnifying glass) → search panel appears.
 3. Set clipboard to "navigation" (`echo -n navigation | xcrun simctl pbcopy booted`); double-tap search field; tap "Paste" callout.
 4. Search returns 1 result with `chapter2` label.
 5. **Tap result row** at simulator coordinate (264, 192) — this is the moment of interest.
-6. Within ~0.8s, fire DOM probe via `vreader-debug://eval`:
+6. Within ~0.8s, fire DOM probe via `shpindle-debug://eval`:
 
 ```bash
-DATA_CONTAINER=$(xcrun simctl get_app_container booted com.vreader.app data)
+DATA_CONTAINER=$(xcrun simctl get_app_container booted com.elialbert.shpindle data)
 EVAL_PATH="$DATA_CONTAINER/Library/Caches/DebugBridge/eval-epub.json"
 
-PROBE_JS='(function(){var s=document.querySelectorAll(".vreader_search_highlight");var first=s[0];return {count:s.length,texts:Array.from(s).map(function(e){return e.textContent}),firstOuterHTMLHead:first?first.outerHTML.substring(0,200):null,docTitle:document.title||null,bodyTextHead:(document.body?document.body.textContent.substring(0,160):null)};})();'
+PROBE_JS='(function(){var s=document.querySelectorAll(".shpindle_search_highlight");var first=s[0];return {count:s.length,texts:Array.from(s).map(function(e){return e.textContent}),firstOuterHTMLHead:first?first.outerHTML.substring(0,200):null,docTitle:document.title||null,bodyTextHead:(document.body?document.body.textContent.substring(0,160):null)};})();'
 PROBE_B64=$(printf '%s' "$PROBE_JS" | base64 | tr -d '\n')
 
 # Probe at t≈0.8s, t≈2.3s, t≈5.3s post-tap
 rm -f "$EVAL_PATH"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://eval?bridge=epub&js=${PROBE_B64}"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://eval?bridge=epub&js=${PROBE_B64}"
 sleep 0.3 && cat "$EVAL_PATH"
 ```
 
@@ -125,7 +125,7 @@ Scroll state probe (separate JS, same eval path) at t≈9s:
 - **DOM probe is conclusive where screenshots were not.** Round 4's three
   byte-identical screenshots could have meant either "highlight painted
   but capture missed it" or "no highlight ever painted". Querying
-  `document.querySelectorAll('.vreader_search_highlight').length` removes
+  `document.querySelectorAll('.shpindle_search_highlight').length` removes
   the timing ambiguity — count=0 at three time points spanning the 3s
   auto-clear window means the JS-side span insertion path **did not run**
   (or ran but produced 0 matches; see next bullet).
@@ -170,7 +170,7 @@ cross-chapter search-result tap. Net effect on the tracker:
 
 - **Bug #182 (GH #621)**: REOPEN — the FIXED claim was code-complete but
   runtime-incomplete; the deferred-eval pendingHighlightJS path does not
-  in fact result in a `.vreader_search_highlight` span being injected
+  in fact result in a `.shpindle_search_highlight` span being injected
   into the chapter-2 DOM. Awaiting-device-verification label converts
   to a confirmed device-verify FAIL.
 - **Feature #2 row in `docs/features.md`**: stays DONE (the underlying

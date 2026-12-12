@@ -1,6 +1,6 @@
-# `contracts/` — vreader cross-platform identity & data contracts
+# `contracts/` — Shpindle cross-platform identity & data contracts
 
-The canonical, platform-neutral specification of vreader's **identity and
+The canonical, platform-neutral specification of Shpindle's **identity and
 data interop surface**: how a book is identified, how a reading position
 is located, and how the translation cache is keyed. It is the single source of truth that the iOS (Swift) and
 Android (Kotlin) apps must BOTH satisfy so "your library follows you
@@ -38,7 +38,7 @@ contracts/
 ├── README.md                 # this file (versioning + legal + status)
 ├── identity/
 │   ├── fingerprint.md        # DocumentFingerprint canonical key
-│   ├── locator.md            # Locator + VReaderLocator persisted envelope
+│   ├── locator.md            # Locator + ShpindleLocator persisted envelope
 │   └── cache-key.md          # ChapterTranslationRecord.lookupKey
 ├── vectors/                  # golden vectors (legally clean — derived only)
 ├── conformance/
@@ -86,7 +86,7 @@ vectors check in. A `contracts/` PR adding raw book bytes is a defect.
   exact-match (native fingerprint / cache-key / `Locator.canonicalJSON`) +
   CFI lossy-fallback.
 - **Swift conformance lane**: GREEN — `contracts/conformance/run.sh` runs the
-  Swift suite (`vreaderTests/IdentityConformanceTests`) against
+  Swift suite (`ShpindleTests/IdentityConformanceTests`) against
   `contracts/vectors/`.
 - **Follow-up**: the iOS source-bytes BookImporter implementation +
   migration is tracked as **feature #108** (the contract is ahead of the
