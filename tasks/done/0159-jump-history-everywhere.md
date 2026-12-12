@@ -34,8 +34,10 @@ Do:
 Small design calls are owner-may-flip; record them in the report.
 
 ## Acceptance
-- [ ] Unit tests: each jump source records; page turns don't; dedupe of same-place; cap 50;
+- [x] Unit tests: each jump source records; page turns don't; dedupe of same-place; cap 50;
       persistence round-trip; restore on reopen; sync jump records.
-- [ ] UI test or sim run: search → result → Back returns to the exact prior spot; same for an
+- [x] UI test or sim run: search → result → Back returns to the exact prior spot; same for an
       annotation list jump; history survives closing and reopening the book.
-- [ ] Fast + Render plans green; no change to open/turn timings beyond noise.
+- [x] Fast + Render plans green; no change to open/turn timings beyond noise.
+      (perf-run.sh main vs branch, 5 runs: opens and turns within noise; scrubber
+      jump median +11 ms, 31 -> 42 ms. Numbers are in the 0159 report.)
