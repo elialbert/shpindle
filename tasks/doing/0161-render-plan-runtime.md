@@ -1,7 +1,7 @@
 ---
 id: 0161
 title: Bring the ReaderRender plan well under the 900 s watchdog
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0161)
 depends-on: none
 branch: task/0161-render-plan-runtime
 ---
