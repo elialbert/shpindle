@@ -1,7 +1,7 @@
 ---
 id: 0163
 title: Make the test plans fast — parallel simulators, less serial work
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0163)
 depends-on: 0161 (ReaderRender runtime; land it first or rebase on it)
 branch: task/0163-parallel-tests
 ---
