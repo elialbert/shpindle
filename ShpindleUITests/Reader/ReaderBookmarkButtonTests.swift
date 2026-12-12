@@ -68,6 +68,11 @@ final class ReaderBookmarkButtonTests: ReaderRenderTestCase {
         assertBookmarkLabel(Self.add, "the next PDF page has no bookmark")
         jumpToFirstBookmark()
         assertBookmarkLabel(Self.remove, "the Bookmarks tab jumps back to the bookmarked PDF page")
+        // The Annotations sheet's Bookmarks chip lists it too and jumps the same way.
+        turnPDF(forward: true)
+        assertBookmarkLabel(Self.add, "turned away again")
+        jumpFromAnnotationsBookmarksChip()
+        assertBookmarkLabel(Self.remove, "the Annotations Bookmarks chip jumps back to the bookmarked PDF page")
 
         XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD")
         app.buttons[AccessibilityID.readerBackButton].tap()
@@ -173,6 +178,25 @@ final class ReaderBookmarkButtonTests: ReaderRenderTestCase {
         row.tap()
         waitForSheetToClose()
         XCTAssertFalse(tab.isHittable, "the bookmark row closes the sheet", file: file, line: line)
+    }
+
+    private func jumpFromAnnotationsBookmarksChip(file: StaticString = #filePath, line: UInt = #line) {
+        let notes = app.buttons[AccessibilityID.readerAnnotationsButton]
+        let chip = app.buttons[AccessibilityID.highlightsSheetFilterBookmarks]
+        for _ in 0..<3 where !chip.isHittable {
+            XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD", file: file, line: line)
+            if notes.waitForHittable(timeout: 5) { notes.tap() }
+            _ = chip.waitForHittable(timeout: 5)
+        }
+        XCTAssertTrue(chip.isHittable, "Bookmarks chip", file: file, line: line)
+        chip.tap()
+        let row = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'highlightsBookmarkRow-'")).firstMatch
+        XCTAssertTrue(row.waitForHittable(timeout: 10), "a bookmark row under the chip", file: file, line: line)
+        row.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: chip)
+        _ = XCTWaiter.wait(for: [gone], timeout: 5)
+        XCTAssertFalse(chip.isHittable, "the bookmark row closes the sheet", file: file, line: line)
     }
 
     /// The sheet is gone once its tab can no longer be tapped (the sheet's own

@@ -363,10 +363,17 @@ extension ReaderContainerView {
                 spineHrefs: tocSpineHrefs,
                 theme: settingsStore.theme,
                 initialFilter: initialFilter,
+                bookmarks: bookmarkController?.bookmarks ?? [],
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
                         userInfo: ReaderNavigationIntent.userInfo(.annotation)
+                    )
+                },
+                onBookmarkJump: { locator in
+                    NotificationCenter.default.post(
+                        name: .readerNavigateToLocator, object: locator,
+                        userInfo: ReaderNavigationIntent.userInfo(.bookmark)
                     )
                 },
                 onDismiss: { annotationsRoute = nil }
