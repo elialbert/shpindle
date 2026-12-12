@@ -242,7 +242,7 @@ final class ReaderJumpHistoryPersister<Place: ReaderHistoryPlace> {
     /// (task 0159 §3). `openedFromSync` must come from the saved position's
     /// provenance: a position this device saved (page turns, a save still in
     /// flight) may differ from `last` without anyone having moved the reader.
-    static func restored(
+    nonisolated static func restored(
         _ record: ReaderJumpHistoryRecord?, openingAt opening: Place?, openedFromSync: Bool,
         decode: (String) -> Place?
     ) -> ReaderJumpHistory<Place> {

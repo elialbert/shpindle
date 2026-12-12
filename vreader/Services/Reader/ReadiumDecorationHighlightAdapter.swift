@@ -100,7 +100,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         // the record and posts the cross-format `.readerHighlightTapped` — the
         // SAME event the legacy EPUB / Foliate / TXT paths post, which the host's
         // `unifiedHighlightPopoverPresenter` observes to open the edit popover.
-        navigator.observeDecorationInteractions(inGroup: Self.group) { event in
+        navigator.observeDecorationInteractions(inGroup: Self.group) { [weak self] event in
             guard let tapEvent = Self.tapEvent(
                 forDecorationId: event.decoration.id, rect: event.rect, point: event.point
             ) else { return }
@@ -108,9 +108,14 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             // highlight lookup runs, so any concurrent `didTapAt` cannot turn
             // the page or toggle chrome before the card mounts.
             ReaderTapZoneRouter.armDismissGrace()
-            NotificationCenter.default.post(
-                name: .readerHighlightTapped, object: tapEvent
-            )
+            Task { @MainActor in
+                // Task 0164: a spot covered by several annotations lists them all.
+                if let self, self.postOverlapIfAny(
+                    tapped: .own(tapEvent.highlightID), rect: tapEvent.sourceRect) { return }
+                NotificationCenter.default.post(
+                    name: .readerHighlightTapped, object: tapEvent
+                )
+            }
         }
     }
 
@@ -212,6 +217,22 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             guard let stored = Self.spineHref(for: record) else { return nil }
             return (Self.resolveHref(stored, against: spineHrefs) ?? stored, record.selectedText)
         }
+    }
+
+    /// Task 0164: every annotation (yours and teammates') sharing text with the
+    /// tapped one, for the overlap popover. True when it posted the popover event.
+    func postOverlapIfAny(tapped: AnnotationRef, rect: CGRect) -> Bool {
+        func href(_ stored: String?) -> String? {
+            stored.map { Self.resolveHref($0, against: spineHrefs) ?? $0 }
+        }
+        let own = Array(records.values)
+        let candidates =
+            own.map { AnnotationOverlap.candidate(own: $0, location: href(Self.spineHref(for: $0))) }
+            + teammateItems.map {
+                AnnotationOverlap.candidate(teammate: $0, location: href($0.annotation.href))
+            }
+        return AnnotationOverlap.postIfOverlapping(
+            tapped: tapped, candidates: candidates, own: own, teammates: teammateItems, rect: rect)
     }
 
     // MARK: - Pure mapping (unit-testable without a navigator)

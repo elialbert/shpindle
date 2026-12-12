@@ -345,9 +345,9 @@ struct ReadiumDecorationHighlightAdapterTests {
 
     // MARK: - Task 0099: teammate overlap routing
 
-    private func teammateItem(quote: String, href: String = "chapter1.xhtml") -> TeammateAnnotationDisplay {
+    private func teammateItem(id: String = "t1", quote: String, href: String = "chapter1.xhtml") -> TeammateAnnotationDisplay {
         .init(annotation: .init(
-            id: "t1", userId: "u", kind: .highlight, quote: quote, note: nil, href: href,
+            id: id, userId: "u", kind: .highlight, quote: quote, note: nil, href: href,
             progression: 0.4, totalProgression: nil, page: nil, textBefore: nil, textAfter: nil),
               member: TeamMember(id: "u", initial: "S", colorSlot: 4))
     }
@@ -373,7 +373,8 @@ struct ReadiumDecorationHighlightAdapterTests {
         let id = UUID()
         adapter.apply(record: record(id: id, locatorHref: "chapter1.xhtml", selectedText: "Lorem ipsum dolor sit amet"))
         #expect(teammateStyles(nav).highlight?.activable == false)
-        #expect(teammateStyles(nav).badge?.activable == false)
+        // Task 0164: the badge stays tappable so a fully covered teammate is reachable.
+        #expect(teammateStyles(nav).badge?.activable == true)
 
         adapter.remove(id: id)
         #expect(teammateStyles(nav).highlight?.activable == true)
@@ -404,7 +405,7 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(teammateStyles(nav).badge?.activable == true)
     }
 
-    @Test func teammate_overlapAtStart_badgeIsPassive() {
+    @Test func teammate_overlapAtStart_badgeStaysTappable() {
         let nav = FakeDecorableNavigator()
         let adapter = ReadiumDecorationHighlightAdapter()
         adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
@@ -413,7 +414,7 @@ struct ReadiumDecorationHighlightAdapterTests {
         let decorations = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
             .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
         #expect(decorations.map { $0.locator.text.highlight ?? "" } == ["Lorem ipsum", " dolor sit amet"])
-        #expect(teammateStyles(nav).badge?.activable == false)
+        #expect(teammateStyles(nav).badge?.activable == true)
     }
 
     /// Task 0123: a 3-character own quote ("the") occurs inside almost any teammate
@@ -511,6 +512,24 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(badge.hasPrefix("<div class=\"vr-tm\"><span"))
         #expect(badge.components(separatedBy: "data-activable").count == 2)
         #expect(badge.contains("<span class=\"vr-tm-badge\" data-activable=\"1\""))
+    }
+
+    @Test func badgeSlots_stackBadgesOfSharedText() {
+        typealias A = ReadiumDecorationHighlightAdapter
+        let a = teammateItem(id: "a", quote: "Lorem ipsum dolor sit amet")
+        let b = teammateItem(id: "b", quote: "ipsum dolor sit")
+        let c = teammateItem(id: "c", quote: "something else entirely")
+        let slots = A.badgeSlots(for: [a, b, c], spineHrefs: ["chapter1.xhtml"])
+        #expect(slots["a"] == nil)
+        #expect(slots["b"] == 1)
+        #expect(slots["c"] == nil)
+    }
+
+    @Test func badgeMarkup_slotShiftsBadgeSideways() {
+        let shifted = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true, slot: 2))
+        #expect(shifted.contains("left:29px;"))
+        let plain = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true))
+        #expect(!plain.contains("left:"))
     }
 
     @Test func quotesOverlap_cases() {
