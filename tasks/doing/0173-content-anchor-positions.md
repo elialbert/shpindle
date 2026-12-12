@@ -1,7 +1,7 @@
 ---
 id: 0173
 title: Content-anchor EPUB positions (cold reopen lands 1-2 pages back)
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0173-content-anchor-positions
 ---
