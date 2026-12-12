@@ -1,7 +1,7 @@
 ---
 id: 0164
 title: Teammate notes in the Highlights list, and every overlapping note reachable from the page
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0164)
 depends-on: none
 branch: task/0164-teammate-annotations
 ---
@@ -34,9 +34,9 @@ fetched about every 40 s and they draw on the page with an "S" badge), but:
   than a separate section; overlap popover ordered yours first, then teammates by position.
 
 ## Acceptance
-- [ ] Unit tests: list merge/order/filter/presence switch; overlap hit-test returns all annotations
+- [x] Unit tests: list merge/order/filter/presence switch; overlap hit-test returns all annotations
       at a point (own+teammate, teammate+teammate, full cover).
-- [ ] UI test with a fixture where a teammate highlight exactly covers yours: tap shows both,
+- [x] UI test with a fixture where a teammate highlight exactly covers yours: tap shows both,
       and the teammate note opens.
-- [ ] ReaderRender green; teammate badge visible under a full cover in a render probe.
+- [x] ReaderRender green; teammate badge visible under a full cover in a render probe.
 - [ ] Phone check for Eli in the report: Ch. 3 "YES. YOU ARE HIM, TOO" shows both notes.
