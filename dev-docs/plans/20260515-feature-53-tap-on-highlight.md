@@ -12,7 +12,7 @@ popup/contextMenu. Users expect a Kindle-style inline menu with at minimum
 Delete, with room to grow to Edit Color / Add Note.
 
 Background fact uncovered during plan research: the Foliate path at
-`vreader/Views/Reader/FoliateReaderContainerView+Highlights.swift:41`
+`Shpindle/Views/Reader/FoliateReaderContainerView+Highlights.swift:41`
 *currently* posts `.readerHighlightRequested` from `handleAnnotationShow`
 when the user taps an existing AZW3 highlight, but the modifier at
 `ReaderNotificationModifier.swift:48` is the **create** path — it requires
@@ -25,8 +25,8 @@ overload with a dedicated tap-show pipeline.
 
 ### New notification + payload
 
-- `vreader/Views/Reader/ReaderNotifications.swift`
-  - Add `static let readerHighlightTapped = Notification.Name("vreader.readerHighlightTapped")` —
+- `Shpindle/Views/Reader/ReaderNotifications.swift`
+  - Add `static let readerHighlightTapped = Notification.Name("shpindle.readerHighlightTapped")` —
     fired by reader bridges (text, EPUB JS bridge, Foliate, PDF) when the user
     taps an existing highlight.
   - Add struct:
@@ -41,7 +41,7 @@ overload with a dedicated tap-show pipeline.
 
 ### Tap-action enum
 
-- `vreader/ViewModels/HighlightTapAction.swift` (new file)
+- `Shpindle/ViewModels/HighlightTapAction.swift` (new file)
   ```swift
   enum HighlightTapAction: Sendable {
       case delete
@@ -51,7 +51,7 @@ overload with a dedicated tap-show pipeline.
 
 ### Presenter
 
-- `vreader/Views/Reader/HighlightActionPresenter.swift` (new file)
+- `Shpindle/Views/Reader/HighlightActionPresenter.swift` (new file)
   - `@MainActor protocol HighlightActionPresenting` with one method:
     `func present(for event: ReaderHighlightTapEvent, in view: UIView, completion: @MainActor @Sendable @escaping (HighlightTapAction?) -> Void)`
   - Default implementation `UIKitHighlightActionPresenter`: shows a `UIMenu`
@@ -61,7 +61,7 @@ overload with a dedicated tap-show pipeline.
 
 ### Coordinator routing
 
-- `vreader/ViewModels/HighlightCoordinator.swift` already has `remove(highlightId:)`.
+- `Shpindle/ViewModels/HighlightCoordinator.swift` already has `remove(highlightId:)`.
   Add a public:
   ```swift
   @MainActor
@@ -99,7 +99,7 @@ overload with a dedicated tap-show pipeline.
 - `.readerHighlightRequested` / `.readerHighlightRemoved` / `.readerHighlightsDidImport`
   pattern in `ReaderNotifications.swift` — bridge fires notification,
   modifier subscribes, coordinator does the work. Same shape used here.
-- `HighlightCoordinator` (`vreader/ViewModels/HighlightCoordinator.swift`)
+- `HighlightCoordinator` (`Shpindle/ViewModels/HighlightCoordinator.swift`)
   already centralizes create/restore/remove flows across all reader formats
   with `HighlightRenderer` protocol per-format adapters
   (`TextHighlightRenderer`, `EPUBHighlightRenderer`, `PDFHighlightRenderer`,
@@ -142,14 +142,14 @@ Total: 6 WIs, ~890 LOC across 22 files. Each WI is one PR.
 
 ### WI-1 (this iteration's scope)
 
-- `vreaderTests/Views/Reader/ReaderHighlightTapEventTests.swift` (new)
+- `ShpindleTests/Views/Reader/ReaderHighlightTapEventTests.swift` (new)
   - `event_isValueType_andSendable()`
   - `event_canBePostedAndReceived()` — round-trip through NotificationCenter
   - `event_sourceRectIsPreserved()` — popover anchoring depends on this
-- `vreaderTests/ViewModels/HighlightTapActionTests.swift` (new)
+- `ShpindleTests/ViewModels/HighlightTapActionTests.swift` (new)
   - `tapAction_delete_isExhaustiveSwitchable()` — enforce switch coverage
     so adding a case is a compile error in `handleTapAction`
-- `vreaderTests/Views/Reader/UIKitHighlightActionPresenterTests.swift` (new)
+- `ShpindleTests/Views/Reader/UIKitHighlightActionPresenterTests.swift` (new)
   - `presenter_builds_uiMenu_withDeleteItem()` — verify menu has a Delete
     item titled exactly "Delete Highlight" (acceptance criterion: at minimum
     a Delete option). Uses test double instead of presenting on real screen.
@@ -157,7 +157,7 @@ Total: 6 WIs, ~890 LOC across 22 files. Each WI is one PR.
     double-fire on rapid dismiss.
   - `presenter_dismissWithoutAction_callsCompletionNil()` — guard against
     leaking the completion when the user taps outside the menu.
-- `vreaderTests/ViewModels/HighlightCoordinatorTapHandlerTests.swift` (new)
+- `ShpindleTests/ViewModels/HighlightCoordinatorTapHandlerTests.swift` (new)
   - `handleTapAction_delete_callsRemove()` — uses existing
     `HighlightPersistingMock` (already present in test helpers) to assert
     `remove(highlightID:)` was invoked exactly once.
@@ -171,7 +171,7 @@ Total: 6 WIs, ~890 LOC across 22 files. Each WI is one PR.
 Each behavioral WI ships its own format-specific gesture/hit-test tests +
 the cross-format integration test:
 
-- `vreaderTests/Views/Reader/<Format>HighlightTapTests.swift` — hit-test
+- `ShpindleTests/Views/Reader/<Format>HighlightTapTests.swift` — hit-test
   against painted ranges, miss = no notification, hit = correct UUID in
   payload, multi-highlight overlap picks the topmost.
 
@@ -225,12 +225,12 @@ budget; manual-fallback is the documented alternative.
 
 ### Files read in full
 
-- `vreader/Views/Reader/ReaderNotifications.swift` (89 lines)
-- `vreader/Views/Reader/ReaderNotificationModifier.swift` (137 lines)
-- `vreader/Views/Reader/HighlightableTextView.swift` (125 lines)
-- `vreader/Views/Reader/FoliateReaderContainerView+Highlights.swift` (58 lines)
-- `vreader/Views/Reader/EPUBHighlightJS.swift` (around tap detection sites)
-- `vreader/ViewModels/HighlightListViewModel.swift` (around .readerHighlightRemoved poster)
+- `Shpindle/Views/Reader/ReaderNotifications.swift` (89 lines)
+- `Shpindle/Views/Reader/ReaderNotificationModifier.swift` (137 lines)
+- `Shpindle/Views/Reader/HighlightableTextView.swift` (125 lines)
+- `Shpindle/Views/Reader/FoliateReaderContainerView+Highlights.swift` (58 lines)
+- `Shpindle/Views/Reader/EPUBHighlightJS.swift` (around tap detection sites)
+- `Shpindle/ViewModels/HighlightListViewModel.swift` (around .readerHighlightRemoved poster)
 
 ### Files surveyed (grep, not full-read)
 
@@ -244,7 +244,7 @@ budget; manual-fallback is the documented alternative.
 - `HighlightCoordinator.remove(highlightId: UUID) async` — exists, used by `HighlightListViewModel.swift:108`
 - `HighlightingLayoutManager.highlightRanges: [NSRange]` — exists, public-on-class, can be hit-tested from a tap gesture in WI-2
 - `FoliateReaderContainerView.handleAnnotationShow(cfi: String)` — exists, currently misuses `.readerHighlightRequested`
-- `Notification.Name("vreader.readerHighlightTapped")` — not present in current codebase ✓ (no collision)
+- `Notification.Name("shpindle.readerHighlightTapped")` — not present in current codebase ✓ (no collision)
 - `HighlightTapAction` — not present ✓
 - `ReaderHighlightTapEvent` — not present ✓
 - `HighlightActionPresenting` protocol — not present ✓

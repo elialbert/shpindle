@@ -163,7 +163,7 @@ SIM=61149F0E-DC18-4BE2-BB37-52659F1F4F62   # iPhone 17 Pro, iOS 26.4
 
 # main at commit 9705693 (v3.27.27 build 441) — Verification xctestplan
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -testPlan Verification \
   -destination "id=$SIM" \
   -resultBundlePath /tmp/f45r5.xcresult

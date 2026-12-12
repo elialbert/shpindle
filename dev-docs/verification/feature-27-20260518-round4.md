@@ -40,18 +40,18 @@ confirms #839 did not regress #27.
 SIM=61149F0E-DC18-4BE2-BB37-52659F1F4F62
 
 # install merged-main v3.27.25 build (8cab12a) — replace binary, preserve data
-xcrun simctl install $SIM /tmp/v839-verify-dd/Build/Products/Debug-iphonesimulator/vreader.app
-xcrun simctl launch $SIM com.vreader.app
+xcrun simctl install $SIM /tmp/v839-verify-dd/Build/Products/Debug-iphonesimulator/Shpindle.app
+xcrun simctl launch $SIM com.elialbert.shpindle
 
 # clean library + seed the EPUB fixture via DebugBridge
-xcrun simctl openurl $SIM "vreader-debug://reset"
-xcrun simctl openurl $SIM "vreader-debug://seed?fixture=mini-epub3"
+xcrun simctl openurl $SIM "shpindle-debug://reset"
+xcrun simctl openurl $SIM "shpindle-debug://seed?fixture=mini-epub3"
 
 # UI (computer-use): Settings → Replacement Rules → edit "Lorem ipsum" rule,
 #   toggle "Regular Expression" ON, Save  → rule now shows the `regex` badge.
 # Reader: open mini-epub3 → Display panel → reading-mode segmented control → Unified.
 # Restart so the rule pipeline reloads at .task time:
-xcrun simctl terminate $SIM com.vreader.app && xcrun simctl launch $SIM com.vreader.app
+xcrun simctl terminate $SIM com.elialbert.shpindle && xcrun simctl launch $SIM com.elialbert.shpindle
 # Reopen mini-epub3 → Chapter One renders with the regex rule applied.
 
 # evidence screenshots

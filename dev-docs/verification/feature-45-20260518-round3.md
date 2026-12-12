@@ -92,7 +92,7 @@ reachable in-harness), `Feature35AnnotationsExportVerificationTests`
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-  -project vreader.xcodeproj -scheme vreader \
+  -project Shpindle.xcodeproj -scheme Shpindle \
   -testPlan Verification \
   -destination 'id=61149F0E-DC18-4BE2-BB37-52659F1F4F62'
 # → ** TEST SUCCEEDED **; Executed 27 tests, 15 skipped, 0 failures, 443 s

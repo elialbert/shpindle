@@ -37,7 +37,7 @@ criterion 8c is now PASS at v3.21.53.
 | Tap "Add Note" → AddNoteSheet presents | AddNoteSheet slides up with `Cancel \| Add Note \| Save (disabled)` toolbar, selected word as italic attribution (e.g. `"Lucca"`), empty TextEditor | **PASS** |
 | Type / paste note text → Save enables | Pasted "Italian port city — bug #181 verify" via `mcp__computer-use__write_clipboard` + `Cmd+V` → text appears in TextEditor → Save button enables (no longer greyed out) | **PASS** |
 | Tap Save → modal dismisses + AnnotationRecord persisted (Notes tab shows row) | Modal dismisses cleanly. Re-opening Annotations panel → Notes tab shows **"No Annotations"** empty state. SQLite `ZANNOTATIONNOTE` table: **0 rows**. | **FAIL** (regression from round-3 PASS) |
-| Tap Save → HighlightRecord persisted (bug #181 fix) so yellow background appears on annotated text (criterion 8c) | `vreader-debug://snapshot` reports `highlightCount: 0`. SQLite `ZHIGHLIGHT` table: **0 rows**. No yellow paint on "Lucca" / "Genoa". | **FAIL** (bug #181 fix not working) |
+| Tap Save → HighlightRecord persisted (bug #181 fix) so yellow background appears on annotated text (criterion 8c) | `shpindle-debug://snapshot` reports `highlightCount: 0`. SQLite `ZHIGHLIGHT` table: **0 rows**. No yellow paint on "Lucca" / "Genoa". | **FAIL** (bug #181 fix not working) |
 | Long-press existing note row → Edit / Delete menu | Could not exercise — no notes exist to long-press on (above FAIL means nothing was persisted). | **N/A** |
 
 **Overall: fail.** Both AnnotationRecord and HighlightRecord persistence are now broken on the Save path. This is a regression — round-3 verified the AnnotationRecord persistence was PASS at v3.21.8.
@@ -56,7 +56,7 @@ The failure is specifically in the **Add Note → Save** path that goes through 
 
 ## Root cause analysis
 
-Reading `vreader/Views/Annotations/AddNoteSheet.swift:45-48`:
+Reading `Shpindle/Views/Annotations/AddNoteSheet.swift:45-48`:
 
 ```swift
 Button("Save") {
@@ -67,7 +67,7 @@ Button("Save") {
 
 The Save button calls `onSave()` synchronously, then `dismiss()` synchronously.
 
-`onSave` (after my bug #181 fix in `vreader/Views/Reader/ReaderNotificationModifier.swift:91-99`) is:
+`onSave` (after my bug #181 fix in `Shpindle/Views/Reader/ReaderNotificationModifier.swift:91-99`) is:
 
 ```swift
 onSave: {
@@ -119,14 +119,14 @@ Filed as Bug #188 (regression of Bug #181 fix). See `docs/bugs.md` and GH issue.
 
 ```bash
 SIM_ID="1FAB9493-B97E-48F0-96C7-44A8E5AAA21E"
-BUILD_DIR="/Users/ll/Library/Developer/Xcode/DerivedData/vreader-hdhlhcqmxppsadhececcxeadpkvz/Build/Products/Debug-iphonesimulator"
+BUILD_DIR="/Users/ll/Library/Developer/Xcode/DerivedData/shpindle-hdhlhcqmxppsadhececcxeadpkvz/Build/Products/Debug-iphonesimulator"
 
-xcrun simctl install "$SIM_ID" "$BUILD_DIR/vreader.app"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://reset"
-xcrun simctl openurl "$SIM_ID" "vreader-debug://seed?fixture=war-and-peace"
+xcrun simctl install "$SIM_ID" "$BUILD_DIR/Shpindle.app"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://reset"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://seed?fixture=war-and-peace"
 # (tap cover via computer-use)
 # (long-press "Lucca" → Add Note → paste → Save → modal dismisses)
-xcrun simctl openurl "$SIM_ID" "vreader-debug://snapshot?dest=after-save.json"
+xcrun simctl openurl "$SIM_ID" "shpindle-debug://snapshot?dest=after-save.json"
 # snapshot output: highlightCount: 0
 
 # Inspect SwiftData store directly

@@ -51,15 +51,15 @@ SIM=FDF2EA2A-532E-48D4-9022-ADEB6CD053CC
 
 # Build + install merged main (v3.15.1, commit 639b5fa)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
-    -project vreader.xcodeproj -scheme vreader \
+    -project Shpindle.xcodeproj -scheme Shpindle \
     -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
-xcrun simctl install $SIM /Users/ll/Library/Developer/Xcode/DerivedData/vreader-*/Build/Products/Debug-iphonesimulator/vreader.app
+xcrun simctl install $SIM /Users/ll/Library/Developer/Xcode/DerivedData/Shpindle-*/Build/Products/Debug-iphonesimulator/Shpindle.app
 
 # Pre-state: confirm Layout=Paged persisted from prior session.
-DATA=$(xcrun simctl get_app_container $SIM com.vreader.app data)
-plutil -extract readerEPUBLayout raw "$DATA/Library/Preferences/com.vreader.app.plist"
+DATA=$(xcrun simctl get_app_container $SIM com.elialbert.shpindle data)
+plutil -extract readerEPUBLayout raw "$DATA/Library/Preferences/com.elialbert.shpindle.plist"
 # → paged
-plutil -extract readerReadingMode raw "$DATA/Library/Preferences/com.vreader.app.plist"
+plutil -extract readerReadingMode raw "$DATA/Library/Preferences/com.elialbert.shpindle.plist"
 # → native
 
 # Library imported Alice EPUB still present from prior verify-cron.
@@ -67,8 +67,8 @@ ls "$DATA/Library/Application Support/ImportedBooks/"
 # → epub_48f70fb664bc6f7b7e8a0804d5d97321ccc4dc00b2ffa4cc948171f4c538e86c_137516.epub
 
 # Relaunch.
-xcrun simctl terminate $SIM com.vreader.app
-xcrun simctl launch $SIM com.vreader.app
+xcrun simctl terminate $SIM com.elialbert.shpindle
+xcrun simctl launch $SIM com.elialbert.shpindle
 
 # CU-substitute: tap Alice book row to open reader.
 osascript -e 'tell application "Simulator" to activate'
@@ -82,13 +82,13 @@ swift .claude/skills/sim-drive-fallback/scripts/clickat.swift 804 933
 
 # Eval probe: confirm body now overflows viewport horizontally.
 JS='JSON.stringify({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, sl: document.documentElement.scrollLeft, bsw: document.body.scrollWidth, bsl: document.body.scrollLeft, bcw: document.body.clientWidth, colWidth: getComputedStyle(document.body).columnWidth, colGap: getComputedStyle(document.body).columnGap, overflow: getComputedStyle(document.body).overflow})'
-xcrun simctl openurl $SIM "vreader-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
+xcrun simctl openurl $SIM "shpindle-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
 cat "$DATA/Library/Caches/DebugBridge/eval-epub.json"
 # → result: {"sw":980,"cw":980,"sl":0,"bsw":1458,"bsl":0,"bcw":980,"colWidth":"362px","colGap":"40px","overflow":"hidden"}
 
 # Exercise navigateToPageJS contract — set body.scrollLeft = viewport*1.
 JS='(function() { document.documentElement.scrollLeft = 980; document.body.scrollLeft = 980; return JSON.stringify({afterSl: document.body.scrollLeft, htmlSl: document.documentElement.scrollLeft, bsw: document.body.scrollWidth, bcw: document.body.clientWidth}); })()'
-xcrun simctl openurl $SIM "vreader-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
+xcrun simctl openurl $SIM "shpindle-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
 # → result: {"afterSl":478, ...}  ← clamped to maxScroll = scrollWidth − clientWidth = 1458 − 980 = 478
 
 # Visual confirmation (page 2): screenshot shows Contents table now in
@@ -98,14 +98,14 @@ xcrun simctl io booted screenshot feature-21-r2-08-page2-rendered-20260511.png
 
 # Round-trip back to page 0.
 JS='(function() { document.documentElement.scrollLeft = 0; document.body.scrollLeft = 0; return JSON.stringify({afterSl: document.body.scrollLeft}); })()'
-xcrun simctl openurl $SIM "vreader-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
+xcrun simctl openurl $SIM "shpindle-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
 # → result: {"afterSl":0}
 xcrun simctl io booted screenshot feature-21-r2-09-back-to-page1-20260511.png
 # → identical to chapter-2 first-tap view: license-text-left + Contents-right
 
 # Total pages query.
 JS='Math.ceil(document.body.scrollWidth / document.body.clientWidth)'
-xcrun simctl openurl $SIM "vreader-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
+xcrun simctl openurl $SIM "shpindle-debug://eval?bridge=epub&js=$(printf %s "$JS" | base64 | tr -d '\n')"
 # → result: 2
 
 # Reading Settings panel — confirm EPUB Layout = Paged surfaces in UI
@@ -131,7 +131,7 @@ osascript -e 'tell application "System Events" to tell process "Simulator" to en
   **DebugBridge `eval` is the only verifier-driveable path** for
   exercising `EPUBPaginationHelper.navigateToPageJS` against the real
   bridge. The primitive itself works correctly — the gesture-vs-primitive
-  gap is a verification-tooling limitation, not a vreader defect.
+  gap is a verification-tooling limitation, not a Shpindle defect.
 - **scrollLeft clamping is browser-level, expected, and testable.** I
   set `body.scrollLeft = 980` (viewport width), but the read-back
   returned `478`. That's not a bug: `body.scrollWidth (1458) − clientWidth
@@ -150,7 +150,7 @@ osascript -e 'tell application "System Events" to tell process "Simulator" to en
 - **`document.documentElement.scrollLeft` vs `body.scrollLeft` diverge
   post-write.** When I set both to 980, the read-back showed
   `documentElement.scrollLeft = 980` but `body.scrollLeft = 478`. The
-  vreader pagination helper sets BOTH (per
+  Shpindle pagination helper sets BOTH (per
   `EPUBPaginationHelper.swift:74-75`); the actual rendered horizontal
   position tracks `body.scrollLeft` (clamped). The dual-write is correct
   defensive programming — different browsers/iOS-WebKit versions read
@@ -205,15 +205,15 @@ Out-of-scope clarifications (not regressions, not blockers):
 
 - `dev-docs/verification/feature-21-20260506.md` — round-1 (5/6 PASS,
   multi-page nav deferred)
-- `vreader/Views/Reader/EPUBPaginationHelper.swift:69-78` —
+- `Shpindle/Views/Reader/EPUBPaginationHelper.swift:69-78` —
   `navigateToPageJS(page:viewportWidth:)`
-- `vreader/Views/Reader/EPUBPaginationHelper.swift:87-93` —
+- `Shpindle/Views/Reader/EPUBPaginationHelper.swift:87-93` —
   `totalPagesJS(viewportWidth:)`
-- `vreader/Views/Reader/EPUBWebViewBridge.swift:254` — production
+- `Shpindle/Views/Reader/EPUBWebViewBridge.swift:254` — production
   callsite for navigateToPageJS
-- `vreader/Views/Reader/ReaderSettingsPanel.swift:316-328` —
+- `Shpindle/Views/Reader/ReaderSettingsPanel.swift:316-328` —
   `epubLayoutSection`
-- `vreader/Views/Reader/ReaderSettingsPanel.swift:62` — `Page Turn
+- `Shpindle/Views/Reader/ReaderSettingsPanel.swift:62` — `Page Turn
   Animation` section conditional on `store.epubLayout == .paged`
 - GH #405 — feature mirror
 - Feature #36 round-5 — same Alice fixture; OPDS → import path

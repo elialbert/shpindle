@@ -128,7 +128,7 @@ git log --oneline -3
 # 897a459 fix(#695): Feature #29 WebDAV verify test — traverse multi-profile path (#701)
 
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
-    -project vreader.xcodeproj -scheme vreader \
+    -project Shpindle.xcodeproj -scheme Shpindle \
     -testPlan Verification \
     -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
     2>&1 | tee /tmp/verify-cron-post-bug196-fix-v3223.log
@@ -141,7 +141,7 @@ for f in Feature11EPUBHighlight Feature21PaginatedMode Feature37PerBookSettings 
          Feature40TTSSentenceHighlight Feature41TTSAutoScroll; do
     echo "=== $f ==="
     grep -nE "XCTSkip|throw XCTSkip" \
-        vreaderUITests/Verification/${f}VerificationTests.swift | head -10
+        ShpindleUITests/Verification/${f}VerificationTests.swift | head -10
 done
 ```
 

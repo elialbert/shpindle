@@ -6,7 +6,7 @@
 
 ## Problem
 
-The app logs via OSLog `Logger` (subsystem `com.vreader.app`, ~75 sites) but those
+The app logs via OSLog `Logger` (subsystem `com.elialbert.shpindle`, ~75 sites) but those
 entries go ONLY to the system unified log — no in-app way for the user to view or
 export them on-device, no app-owned log file. When a bug happens on device the user
 can't capture the runtime context to report it.
@@ -37,7 +37,7 @@ decision) — NOT this OSLogStore foundation.
 
 ## Surface area (WI-1, file-by-file)
 
-New files under `vreader/Services/Diagnostics/`:
+New files under `Shpindle/Services/Diagnostics/`:
 
 1. **`DiagnosticsLogEntry.swift`** — value type: `{ date: Date, level: DiagnosticsLevel,
    category: String, message: String }`. `DiagnosticsLevel` **mirrors `OSLogEntryLog.Level`
@@ -50,7 +50,7 @@ New files under `vreader/Services/Diagnostics/`:
 3. **`OSLogDiagnosticsSource.swift`** — the real source, **nonisolated / off-main** (Gate-2
    Medium: `OSLogStore` enumeration is synchronous + blocking, so it must NOT run on `@MainActor`).
    Exact retrieval contract: `OSLogStore(scope: .currentProcessIdentifier)` → `store.position(date:)`
-   → `store.getEntries(with:at:matching:)` with a `subsystem == "com.vreader.app"` `NSPredicate`
+   → `store.getEntries(with:at:matching:)` with a `subsystem == "com.elialbert.shpindle"` `NSPredicate`
    → `compactMap { $0 as? OSLogEntryLog }` (category from `OSLogEntryWithPayload.category`,
    level from `OSLogEntryLog.level`). The OS boundary (mocked behind the protocol; not deeply
    unit-tested). No entitlement needed for `.currentProcessIdentifier` on iOS (target is 17.0).
@@ -64,7 +64,7 @@ New files under `vreader/Services/Diagnostics/`:
    `secret=` / `x-api-key:` values, JWTs (`aaa.bbb.ccc`), `user:pass@host` URL creds, and iOS
    container paths (`/private/var/mobile/Containers/…`, `/Users/…`, `file:///…` → `‹path›`).
    It does NOT blanket-redact long hex/base64 runs (those over-redact hashes/IDs); a keychain
-   ACCOUNT LABEL like `com.vreader.ai.apiKey.<UUID>` is an identifier, not the secret, and is
+   ACCOUNT LABEL like `com.shpindle.ai.apiKey.<UUID>` is an identifier, not the secret, and is
    left intact. Fully unit-tested — the export-leak guard.
 5. **`DiagnosticsLogStore.swift`** — `@MainActor @Observable` façade: `func load(limit:) async`
    awaits the off-main source, holds `entries: [DiagnosticsLogEntry]`, pure level/category
@@ -74,17 +74,17 @@ New files under `vreader/Services/Diagnostics/`:
 ### Files OUT of scope (WI-1)
 
 - Any SwiftUI view / Settings row (that's WI-2, needs-design).
-- The DebugBridge (`vreader-debug://`) — DEBUG-only dev harness, distinct from this Release user feature.
+- The DebugBridge (`shpindle-debug://`) — DEBUG-only dev harness, distinct from this Release user feature.
 - Changing any of the 75 existing `Logger` call sites (WI-1 reads them back as-is).
 
 ## Surface area (WI-2 — UNBLOCKED 2026-06-10, #1597 design landed)
 
-Design source: `dev-docs/designs/vreader-fidelity-v1/project/vreader-diagnostics.jsx`
+Design source: `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-diagnostics.jsx`
 + `design-notes/diagnostics-log-viewer.md` (committed PR #1603). The viewer binds
 to WI-1's already-built, already-tested `DiagnosticsLogStore` — no change to the
 WI-1 capture/redact/export layer.
 
-New files under `vreader/Views/Settings/Diagnostics/`:
+New files under `Shpindle/Views/Settings/Diagnostics/`:
 
 1. **`DiagnosticsLevelStyle.swift`** — PURE (Foundation-only, render-free so it
    unit-tests without SwiftUI). `DiagnosticsLevelTint {error,info,neutral}` +
@@ -97,7 +97,7 @@ New files under `vreader/Views/Settings/Diagnostics/`:
    + the level/category filter selection + the expanded-row identity. Derives
    `filteredEntries`, `daySections(now:)`, per-chip `count(for:)`, `categories`,
    `exportText()` (redacted, filter-narrowed), `exportFileName(now:)`
-   (`vreader-log-YYYY-MM-DD.txt`), and `footerScope`. Changing a filter collapses
+   (`shpindle-log-YYYY-MM-DD.txt`), and `footerScope`. Changing a filter collapses
    the expanded row.
 3. **`DiagnosticsLogRow.swift`** — one row (design `DiagLogRow`): mono timestamp ·
    colored uppercase level · category pill over a 3-line-clamped monospace
@@ -206,7 +206,7 @@ change. Nothing migrated.
 ## Acceptance criteria
 
 **WI-1 (this plan):**
-1. `DiagnosticsLogStore.load()` reads back `com.vreader.app` `Logger` entries via the source.
+1. `DiagnosticsLogStore.load()` reads back `com.elialbert.shpindle` `Logger` entries via the source.
 2. `exportText()` produces a readable log with EVERY message redacted of API keys / tokens / creds / file paths.
 3. Bounded (count + time window); resilient to a throwing/empty source (no crash, empty state).
 

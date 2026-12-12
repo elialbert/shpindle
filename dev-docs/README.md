@@ -19,7 +19,7 @@ current app. For that, read `docs/architecture.md` and `AGENTS.md`.
 
 - **Permanent reference**: anything an outsider or future agent would
   read to understand the codebase belongs in `docs/`. Subsystem
-  references (e.g. the DEBUG-only `vreader-debug://` URL scheme) live at
+  references (e.g. the DEBUG-only `shpindle-debug://` URL scheme) live at
   `docs/subsystems/<name>.md`.
 - **Live trackers**: task files live in `tasks/` (`ready/`, `doing/`,
   `done/`); `docs/tasks.md` is the frozen early log.

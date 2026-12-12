@@ -32,15 +32,15 @@ persisted-key sites (`profileKey` on Highlight/Bookmark/AnnotationNote;
 
 ## Surface area (file-by-file)
 
-- **`vreader/Models/Locator.swift`** — add `private func nfc(_:) -> String`
+- **`Shpindle/Models/Locator.swift`** — add `private func nfc(_:) -> String`
   (`precomposedStringWithCanonicalMapping`); wrap the 5 string fields in
   `canonicalJSON()` (cfi/href/textQuote/textContext{Before,After}) with `nfc(...)`
   (NFC before line-ending-normalize/escape). This is the canonicalization change
   that makes iOS match the contract + the Kotlin reference.
-- **`vreader/Models/Migration/SchemaV10.swift`** (new) — `VersionedSchema`,
+- **`Shpindle/Models/Migration/SchemaV10.swift`** (new) — `VersionedSchema`,
   version `(10,0,0)`, same model set as V9 (no column change — derived keys are
   existing columns).
-- **`vreader/Models/Migration/V9toV10Migration.swift`** (new) — a `.custom`
+- **`Shpindle/Models/Migration/V9toV10Migration.swift`** (new) — a `.custom`
   `MigrationStage` whose `didMigrate` iterates every `Highlight`, `Bookmark`,
   `AnnotationNote`, `ReadingPosition` and, for each row:
   1. **Repairs a preexisting INVALID stored `locator`** (Gate-2 Medium — V9 stores
@@ -60,17 +60,17 @@ persisted-key sites (`profileKey` on Highlight/Bookmark/AnnotationNote;
   backup-restore path share one code path. **Backup restore** (`PersistenceActor+Backup`)
   must run the same repair+recompute on the decoded `locatorJSON`, so a pre-V10
   backup containing an invalid locator restores repaired.
-- **`vreader/Models/Migration/SchemaV1.swift`** — register `SchemaV10` in
-  `VReaderMigrationPlan.schemas` + add the V9→V10 `MigrationStage` to `stages`.
+- **`Shpindle/Models/Migration/SchemaV1.swift`** — register `SchemaV10` in
+  `ShpindleMigrationPlan.schemas` + add the V9→V10 `MigrationStage` to `stages`.
 - **WI-2 persistence-boundary guarding — the FULL set (Gate-2 High: scope was
   incomplete).** Add a `locator.validate() == nil` guard at every persistence
   entry point, and remove/guard every persistence-bound `?? Locator(...)`
   invalid-locator fallback (audit-confirmed sites):
-  - `vreader/Services/PersistenceActor+Highlights.swift`,
+  - `Shpindle/Services/PersistenceActor+Highlights.swift`,
     `+Bookmarks.swift`, `+Annotations.swift` (`addAnnotation` persists without
     `validate()`), `+Backup.swift`, and the position-save path.
   - `?? Locator(...)` fallbacks that recreate + persist invalid locators:
-    `vreader/ViewModels/EPUBReaderViewModel.swift`,
+    `Shpindle/ViewModels/EPUBReaderViewModel.swift`,
     `ReadiumEPUBReaderViewModel+Mapping.swift`, `PDFReaderViewModel.swift`,
     `TXTReaderViewModel.swift`, `MDReaderViewModel.swift`. Each: drop/repair an
     invalid locator, never hash+persist it.
@@ -90,7 +90,7 @@ persisted-key sites (`profileKey` on Highlight/Bookmark/AnnotationNote;
 ## Prior art / project precedent / rejected alternatives
 
 - **Precedent**: SwiftData versioned-schema migrations live in
-  `vreader/Models/Migration/SchemaV*.swift` + `VReaderMigrationPlan`
+  `Shpindle/Models/Migration/SchemaV*.swift` + `ShpindleMigrationPlan`
   (`SchemaMigrationPlan`). All prior migrations (V1→V9) were lightweight
   (`stages = []`); V9→V10 is the FIRST custom data-transform stage —
   `V1toV2Migration.swift` already documents exactly how to add one
@@ -130,17 +130,17 @@ collision, which exists today regardless of WI-1).
 
 ## Test catalogue
 
-- **`vreaderTests/Models/LocatorCanonicalHashTests.swift`** (extend) — NFC: an
+- **`ShpindleTests/Models/LocatorCanonicalHashTests.swift`** (extend) — NFC: an
   NFD-text locator and its NFC twin produce the SAME `canonicalJSON`/`canonicalHash`;
   ASCII/NFC locators unchanged (regression: existing golden hashes hold).
-- **`vreaderTests/Contracts/IdentityConformanceTests.swift`** — the PROMOTED
+- **`ShpindleTests/Contracts/IdentityConformanceTests.swift`** — the PROMOTED
   shared NFD vector (Kotlin-only → shared) now asserts Swift == expected NFC.
-- **`vreaderTests/Models/Migration/SchemaV10MigrationTests.swift`** (new) —
+- **`ShpindleTests/Models/Migration/SchemaV10MigrationTests.swift`** (new) —
   **DISK-BACKED** per this repo's migration-test convention (Gate-2 High; follow
   `SchemaV9MigrationTests.swift`): write a temp on-disk store under `SchemaV9`,
   seed (a) ASCII rows, (b) NFD-text rows, (c) an NFD/NFC same-position pair,
   (d) a row with a preexisting INVALID (non-finite progression) stored locator;
-  close; REOPEN under `ModelContainer(... migrationPlan: VReaderMigrationPlan)`
+  close; REOPEN under `ModelContainer(... migrationPlan: ShpindleMigrationPlan)`
   with the V10 schema; assert: ASCII keys UNCHANGED; NFD keys recomputed to the NFC
   key with the stored `locator` text untouched; the NFD/NFC pair coexists
   (keep-both, no unique violation); the invalid row REPAIRED (non-finite field
@@ -150,11 +150,11 @@ collision, which exists today regardless of WI-1).
 - **Backup-restore case** — restoring a pre-V10 backup whose `locatorJSON` decodes
   to (i) NFD text and (ii) an invalid locator yields NFC-recomputed + repaired rows
   (same `recomputeKey()`/`repairedLocator()` path as the migration).
-- **`vreaderTests/Models/LocatorCanonicalHashTests.swift`** (extend) — NFC twins
+- **`ShpindleTests/Models/LocatorCanonicalHashTests.swift`** (extend) — NFC twins
   hash identically; **canonical-singleton** equivalence folds; **compatibility-only**
   characters are NOT over-normalized (NFC ≠ NFK*C); KEEP the existing empty-string
   regression (already present, not new coverage); ASCII golden hashes unchanged.
-- **`vreaderTests/.../PersistenceActor+{Highlights,Bookmarks,Annotations}Tests`
+- **`ShpindleTests/.../PersistenceActor+{Highlights,Bookmarks,Annotations}Tests`
   / position tests** (extend) — saving a locator that fails `validate()`
   (non-finite) is rejected (not persisted with a colliding key); valid persists.
 - **Duplicate-coexistence test** — after the migration produces two same-`profileKey`
@@ -209,7 +209,7 @@ collision, which exists today regardless of WI-1).
   backup-format change needed. (Confirm in WI-1's tests that restore goes through
   the same `recomputeKey()` path.)
 - **Downgrade**: not supported (forward-only schema), consistent with all prior
-  vreader migrations.
+  Shpindle migrations.
 
 ## Acceptance criteria
 
@@ -262,7 +262,7 @@ collision, which exists today regardless of WI-1).
   patchable bug. **Resolution**: drop `SchemaV10` + `V9toV10Migration`; keep V9 as
   the head schema with empty stages. The recompute ships as
   `LocatorKeyBackfillMigration` — a synchronous, UserDefaults-gated (`…locatorKeyNFC.v1`),
-  idempotent one-shot launch backfill invoked from `VReaderApp.init()` before any
+  idempotent one-shot launch backfill invoked from `ShpindleApp.init()` before any
   store consumer is constructed (mirrors the `ReadingModeMigration` precedent's
   race-free synchronous-launch rationale). Same paged/repair/keep-both semantics;
   now in-memory + (via the same code path) disk verifiable, and the non-finite

@@ -3,7 +3,7 @@
 - **Feature row**: `docs/features.md` #66 (TODO)
 - **GH issue**: #824
 - **Design source** (committed, rule 51 satisfied):
-  `dev-docs/designs/vreader-fidelity-v1/project/vreader-panels.jsx` —
+  `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-panels.jsx` —
   `SliderRow`, `ReaderSettingsSheet`.
 - **Author**: feature-cron (Gate 1), 2026-05-18
 - **Lineage**: v2 follow-on of feature #60 (VERIFIED).
@@ -14,7 +14,7 @@
 #60 WI-11), but its typography sub-controls are still native iOS:
 **font-size** and **line-spacing** are plain `Slider`s, and
 **font-family** is a native segmented `Picker`. The committed design
-(`vreader-panels.jsx`) specifies a custom accent-track `SliderRow`
+(`shpindle-panels.jsx`) specifies a custom accent-track `SliderRow`
 (22 pt thumb, leading/trailing glyphs) and a typeface-preview pill
 toggle. (Feature #60 acceptance item 7 — "Reader Settings sheet matches
 design" — recorded `result: pass` at Gate 5b although the sub-controls
@@ -32,7 +32,7 @@ the surface:
   the conditional **background-opacity** slider (`store.backgroundOpacity`,
   `0.05...1` step `0.05`) in `themeBackgroundSection`.
 - **There is NO margins control** anywhere — confirmed by audit. The
-  design's margins `SliderRow` has no VReader counterpart; adding one
+  design's margins `SliderRow` has no Shpindle counterpart; adding one
   would be a new capability, not a re-skin. Out of scope, definitively.
 
 **Corrected scope**: re-skin exactly the two real typography sliders
@@ -60,7 +60,7 @@ mismatch") for `/triage`.
 
 ### New files
 
-- `vreader/Views/Reader/Settings/SettingsSliderRow.swift` —
+- `Shpindle/Views/Reader/Settings/SettingsSliderRow.swift` —
   `struct SettingsSliderRow: View`, the custom accent-track slider
   mirroring the design's `SliderRow`. **`CGFloat`-native** API (the
   real bindings are `CGFloat`, not `Double` — round-1 finding 3):
@@ -70,7 +70,7 @@ mismatch") for `/triage`.
   4): backed by `.accessibilityRepresentation { Slider(...) }` so
   VoiceOver/assistive tech get genuine native slider semantics (label,
   value, adjustable action); 44 pt minimum hit target.
-- `vreader/Views/Reader/Settings/TypefacePillToggle.swift` —
+- `Shpindle/Views/Reader/Settings/TypefacePillToggle.swift` —
   `struct TypefacePillToggle: View`, a pill toggle presenting the
   **current** `fontFamilySection` option set (§2), each option rendered
   in its own typeface. `.accessibilityRepresentation` of a `Picker` for
@@ -78,7 +78,7 @@ mismatch") for `/triage`.
 
 ### Modified files
 
-- `vreader/Views/Reader/ReaderSettingsPanel.swift` (843 lines today —
+- `Shpindle/Views/Reader/ReaderSettingsPanel.swift` (843 lines today —
   already over the ~300 guideline). Replace the `fontSizeSection` and
   `lineSpacingSection` native `Slider`s with `SettingsSliderRow`
   (`store.typography.fontSize` / `lineSpacing`, ranges
@@ -132,12 +132,12 @@ mismatch") for `/triage`.
 
 ## 6. Test catalogue
 
-- `vreaderTests/Views/Reader/Settings/SettingsSliderRowTests.swift`
+- `ShpindleTests/Views/Reader/Settings/SettingsSliderRowTests.swift`
   (WI-1): the `Binding<CGFloat>` round-trips against the real
   `TypographySettings.fontSizeRange` / `lineSpacingRange`; `step`
   quantization; min/max boundaries; the accessibility representation
   exposes label + value.
-- `vreaderTests/Views/Reader/Settings/TypefacePillToggleTests.swift`
+- `ShpindleTests/Views/Reader/Settings/TypefacePillToggleTests.swift`
   (WI-2): selecting each option in the current `ReaderFontFamily` set
   updates the binding; the bound value pre-selects the matching pill.
 - Existing `ReaderSettingsPanel` tests re-run as regression guards in

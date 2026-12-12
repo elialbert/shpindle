@@ -4,7 +4,7 @@
 **GH issue**: #145
 **Phase**: 2 of 2 (phase 1 = feature #46, VERIFIED in v3.11.1)
 **Depends on**: feature #46 — VERIFIED in v3.11.1. The blob layout
-(`VReader/books/<format>/<sha256>_<byteCount>.<ext>`), `BackupLibraryEntry`
+(`Shpindle/books/<format>/<sha256>_<byteCount>.<ext>`), `BackupLibraryEntry`
 manifest schema, `BookFileMaterializer`, and `WebDAVBlobStore` already exist
 and are reused as-is.
 **Status**: v3 — Round-2 surface fixes applied (5 items). Plan is implementation-ready for Gate 3.
@@ -25,7 +25,7 @@ and are reused as-is.
 | 2 | Blob-verifier ownership unclear: v2 said collector uses `BackupBlobReading.existsWithSize`, but `BackupDataCollector` has no blob-store dependency and `WebDAVProviderFactory` builds collector before `WebDAVProvider` owns `WebDAVBlobStore`. | **Move state-aware manifest filtering into `WebDAVProvider`, not `BackupDataCollector`.** The collector emits a "raw" manifest of every Book row with `fileState`. The provider, which owns `WebDAVBlobStore`, applies the policy table during the upload phase: for each row, calls `existsWithSize(at: blobPath)` and decides emit/skip. Avoids cross-actor dependency injection through the factory. Manifest serialization happens after the policy filter, before ZIP archive write. |
 | 3 | `BackgroundDownloadSessionFactory -> URLSession` test seam too concrete — tests can't realistically synthesize delegate events through a real `URLSession`. | **Replace factory with `BackgroundDownloadSessioning` protocol.** Surface: `func allTasks() async -> [URLSessionDownloadTask]`, `func downloadTask(with: URLRequest) -> URLSessionDownloadTask`, `func cancel(_ task: URLSessionDownloadTask)`, `func invalidateAndCancel()`. Production `URLSessionBackgroundSession` wraps a real `URLSession`. Mock `MockBackgroundSession` supports `simulateProgress(taskID: bytesWritten:)`, `simulateCompletion(taskID:tempURL:)`, `simulateError(taskID:Error)` — gives tests deterministic control over the lifecycle without round-tripping through real URLSession. |
 | 4 | `LazyDownloadTaskMeta` forward compat: future required fields will break persisted in-flight tasks (URLSession persists across launches + OS upgrades). | **Add `schemaVersion: Int` to `LazyDownloadTaskMeta`.** Decoder accepts schemaVersion 1 (this release) onwards. Future versions add fields as Optional with safe defaults. On schemaVersion mismatch (e.g., a v1 client sees a v2 task because user downgraded), the coordinator treats the task as orphaned: cancel it, mark the row `.failed`, user retries. |
-| 5 | Lazy download lacks WebDAV authenticated request construction. v2 extracts the finalizer but doesn't show how `LazyDownloadCoordinator.enqueue` builds an authenticated `URLRequest` from `blobPath` + saved Keychain credentials. | **New `WebDAVDownloadRequestBuilder`** in `vreader/Services/Backup/` (~40 LOC). Takes `WebDAVClient` (which already owns serverURL + credentials), exposes `func authenticatedRequest(for blobPath: String) -> URLRequest` that mirrors `WebDAVClient.buildGETRequest(path:)` shape. `LazyDownloadCoordinator.enqueue(_ entry:)` calls `requestBuilder.authenticatedRequest(for: entry.blobPath)` then passes the URLRequest to `session.downloadTask(with:)`. The coordinator's init takes the request builder; `\.lazyDownloadCoordinator` Environment key wiring in `VReaderApp` constructs both from the live Keychain creds. |
+| 5 | Lazy download lacks WebDAV authenticated request construction. v2 extracts the finalizer but doesn't show how `LazyDownloadCoordinator.enqueue` builds an authenticated `URLRequest` from `blobPath` + saved Keychain credentials. | **New `WebDAVDownloadRequestBuilder`** in `Shpindle/Services/Backup/` (~40 LOC). Takes `WebDAVClient` (which already owns serverURL + credentials), exposes `func authenticatedRequest(for blobPath: String) -> URLRequest` that mirrors `WebDAVClient.buildGETRequest(path:)` shape. `LazyDownloadCoordinator.enqueue(_ entry:)` calls `requestBuilder.authenticatedRequest(for: entry.blobPath)` then passes the URLRequest to `session.downloadTask(with:)`. The coordinator's init takes the request builder; `\.lazyDownloadCoordinator` Environment key wiring in `ShpindleApp` constructs both from the live Keychain creds. |
 
 ## Audit fixes applied — Round 1 (Codex 2026-05-03)
 
@@ -39,7 +39,7 @@ and are reused as-is.
 | 6 | Coordinator can't reuse `BookFileMaterializer.download` directly: WebDAV downloads need base URL + Basic auth from `WebDAVClient`; materializer only downloads `Data` via `BackupBlobReading`. | Medium | **v2 extracts `BookFileImportFinalizer`** (verify + write + import) from `BookFileMaterializer`. Both `BookFileMaterializer` (in-memory `Data` path, restore-all) and `LazyDownloadCoordinator` (file-URL path, background streaming) call the finalizer on completion. |
 | 7 | WI-3 + WI-4 too crammed; WI-3 hides session lifecycle + network policy + notifications + reattach + cancellation + retry + tests; WI-4 hides catalog + selective restore + manifest extraction + metadata ordering + provider API. | Medium | **v2 de-crams**: WI-3 → WI-3a (delegate split + happy-path enqueue/cancel), WI-3b (lifecycle persistence: taskDescription / reattach / crash recovery), WI-3c (`WebDAVNetworkPolicy` + Wi-Fi gating). WI-4 → WI-4a (`RemoteBookCatalog`), WI-4b (`SelectiveRestoreCoordinator`). |
 | 8 | `RemoteBookCatalog` references `ZIPWriter.extractEntry` with wrong API — actual is static `ZIPWriter.extractEntry(named:from:)`. | Low | **v2 uses the correct static API**: `try ZIPWriter.extractEntry(named: "library-manifest.json", from: zipData)`. |
-| 9 | `WebDAVProviderFactory` cannot just "wire coordinator into provider"; reader/library UI need an environment/service owner. | Medium | **v2 introduces `\.lazyDownloadCoordinator` SwiftUI Environment key** (mirrors `BookImporterEnvironment`); `VReaderApp` constructs and injects; Library/Reader read it. `LazyDownloadCoordinator` is **not** wired through `WebDAVProviderFactory.make(...)` (that factory builds the on-demand backup/restore provider, which has nothing to do with persistent download lifecycle). |
+| 9 | `WebDAVProviderFactory` cannot just "wire coordinator into provider"; reader/library UI need an environment/service owner. | Medium | **v2 introduces `\.lazyDownloadCoordinator` SwiftUI Environment key** (mirrors `BookImporterEnvironment`); `ShpindleApp` constructs and injects; Library/Reader read it. `LazyDownloadCoordinator` is **not** wired through `WebDAVProviderFactory.make(...)` (that factory builds the on-demand backup/restore provider, which has nothing to do with persistent download lifecycle). |
 | 10 | Materializer `classify` using `originalExtension` imperfect for MOBI/PRC duplicates — canonical extension wins for same-content imports. | Low | **No change** — same trade-off as feature #46. `originalExtension` is best-effort metadata; canonical extension drives sandbox path uniqueness. |
 | 11 | `BackupBookProjection.originalExtension` non-optional vs `Book.originalExtension` optional: projection coalesces. | Low | **No change** — intentional, audited in feature #46. |
 
@@ -70,42 +70,42 @@ Files in scope (current line counts; touch type):
 
 | File | Lines | Touch |
 |------|-------|-------|
-| `vreader/Models/Book.swift` | 148 | **modified** — add `var fileState: String` (default `"local"`) and `var blobPath: String?`. New SchemaV6 introduces these columns. |
-| `vreader/Models/BookFileState.swift` (NEW) | ~50 | enum + helpers (`raw`, transitions, `isReadable`, `canDownload`). Sendable + Codable. |
-| `vreader/Models/Migration/SchemaV6.swift` (NEW) | ~30 | additive lightweight migration; existing rows default `fileState = "local"`, `blobPath = nil`. |
-| `vreader/Models/Migration/SchemaV1.swift` | 86 | **modified** — append `SchemaV6.self` to `VReaderMigrationPlan.schemas`. |
-| `vreader/Models/LibraryBookItem.swift` | 77 | **modified** — add `fileState: BookFileState` and `blobPath: String?`. |
-| `vreader/Services/PersistenceActor.swift` | 182 | **modified** — `BookRecord` adds `fileState: BookFileState`, `blobPath: String?`. `bookToRecord` populates them. `insertBook` accepts them (defaults `.local` / `nil`). |
-| `vreader/Services/PersistenceActor+Library.swift` | 94 | **modified** — `fetchAllLibraryBooks` exposes `fileState` and `blobPath`. |
-| `vreader/Services/PersistenceActor+RemoteOnly.swift` (NEW) | ~80 | feature-local extension: `insertRemoteOnlyBookRecords(_:)`, `setBookFileState(...)`, `setBookBlobPath(...)`. |
-| `vreader/Services/PersistenceActor+Backup.swift` | 451 | **modified** — `BackupBookProjection` adds `fileState: BookFileState` and `blobPath: String?`. `fetchAllBooksForBackup()` reads both. |
-| `vreader/Services/Backup/BackupDataCollector.swift` | 205+ | **modified** — `collectLibraryManifest()` filters projections per the manifest emit policy table below. Uses `BackupBlobReading.existsWithSize(at:)` to verify presence for `.remoteOnly` / `.failed` rows. |
-| `vreader/Services/Backup/BookFileImportFinalizer.swift` (NEW) | ~120 | extracted from `BookFileMaterializer.materializeOne`: takes `(localTempURL, manifestEntry) -> ImportResult` and runs SHA-256 verify + extension write + `BookImporter.importFile`. Both materializer and lazy coordinator call it. |
-| `vreader/Services/Backup/BookFileMaterializer.swift` | 268 | **modified** — `materializeOne` becomes thin: download `Data` → write to temp → delegate to `BookFileImportFinalizer.finalize(localTempURL:entry:)`. Existing tests still pass; finalizer gets new tests. |
-| `vreader/Services/Backup/RemoteBookCatalog.swift` (NEW) | ~80 | given a backup ID, decodes its `library-manifest.json` and returns `[BackupLibraryEntry]`. Uses `ZIPWriter.extractEntry(named:from:)` (the **correct** static API). |
-| `vreader/Services/Backup/LazyDownloadDelegate.swift` (NEW) | ~120 | `final class LazyDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable` (nonisolated). Receives URLSession callbacks; holds `weak var coordinator: LazyDownloadCoordinator?`; forwards to MainActor. |
-| `vreader/Services/Backup/LazyDownloadCoordinator.swift` (NEW) | ~220 | `@MainActor @Observable final class`. Owns the background `URLSession`, in-memory progress dictionary, enqueue/cancel API, and reattach-on-launch. Receives forwarded events from delegate. |
-| `vreader/Services/Backup/LazyDownloadTaskMeta.swift` (NEW) | ~50 | `Codable Sendable` payload encoded in `URLSessionDownloadTask.taskDescription` so identity (`fingerprintKey`, `blobPath`, `expectedSHA256`, `expectedByteCount`, `originalExtension`) survives crash + relaunch. |
-| `vreader/Services/Backup/BackgroundDownloadSessionFactory.swift` (NEW) | ~40 | protocol so tests can swap a deterministic mock for `URLSession.background(...)`. Production impl wraps `URLSession(configuration:delegate:delegateQueue:)`. |
-| `vreader/Services/Backup/SelectiveRestoreCoordinator.swift` (NEW) | ~150 | given user's selection set, calls `BookFileMaterializer.materialize` on chosen subset and `insertRemoteOnlyBookRecords` for the rest. Then runs metadata restore via existing `BackupDataRestoring` path. |
-| `vreader/Services/Backup/WebDAVNetworkPolicy.swift` (NEW) | ~80 | `NWPathMonitor`-backed `@MainActor @Observable` with `interface: .none / .cellular / .wifi`, `wifiOnly: Bool` UserDefault, `shouldStart() -> Bool`. |
-| `vreader/Services/Backup/WebDAVProvider.swift` | 508 (>300 ⚠ pre-existing) | **modified** — adds `loadManifest(backupId:)` (returns `[BackupLibraryEntry]?`) and `restoreSelectively(backupId:selectedKeys:progress:)`. Net delta ≤ 80 LOC. |
-| `vreader/Services/Backup/WebDAVProviderFactory.swift` | 101 | **unchanged** — factory does NOT receive `LazyDownloadCoordinator`. (Per finding #9.) |
-| `vreader/App/VReaderApp.swift` | 200+ | **modified** — constructs the live `LazyDownloadCoordinator` (with `bookImporter`, `WebDAVNetworkPolicy`) and `WebDAVNetworkPolicy`, injects via `.environment(\.lazyDownloadCoordinator, ...)`. Adopts `UIApplicationDelegateAdaptor` for `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. ≤ 60 LOC delta. |
-| `vreader/App/VReaderAppDelegate.swift` (NEW) | ~50 | `UIApplicationDelegate` adapter for `handleEventsForBackgroundURLSession` — stores completion handler keyed by session identifier; `LazyDownloadCoordinator` retrieves it on `urlSessionDidFinishEvents`. |
-| `vreader/Utils/LazyDownloadCoordinatorEnvironment.swift` (NEW) | ~25 | mirrors `BookImporterEnvironment`. `EnvironmentKey` + `var lazyDownloadCoordinator: LazyDownloadCoordinator?`. |
-| `vreader/Utils/WebDAVNetworkPolicyEnvironment.swift` (NEW) | ~25 | same pattern for the policy object. |
-| `vreader/Views/Reader/ReaderNotifications.swift` | (read) | **modified** — add `bookFileStateDidChange` and `bookDownloadProgress`. |
-| `vreader/Views/BookRowView.swift` | 121 | **modified** — branch on `book.fileState`. |
-| `vreader/Views/Library/ShareSheet.swift` | 41 | **unchanged** internally — but the **call site** in the Library context menu gates on `book.fileState == .local`. |
-| `vreader/Views/Library/LibraryView.swift` (or wherever the context menu lives) | (read) | **modified** — context menu's "Share" item is conditioned on `book.fileState == .local`; for non-local rows the item is absent (cleaner than disabled-with-grey-out for SwiftUI menus). |
-| `vreader/ViewModels/LibraryViewModel.swift` | 254 | **modified** — observes `bookFileStateDidChange`; adds `requestDownload(fingerprintKey:)` / `cancelDownload(fingerprintKey:)`. |
-| `vreader/Views/Reader/ReaderContainerView.swift` | 376 | **modified** — open-flow gate: if `!book.fileState.isReadable`, present `BookDownloadSheet`. |
-| `vreader/Views/Library/BookDownloadSheet.swift` (NEW) | ~120 | progress sheet shown when opening a non-local book. |
-| `vreader/Views/Settings/WebDAVSettingsView.swift` | 398 (>300 ⚠ pre-existing) | **modified** — adds "Restore selectively…", "Wi-Fi only" toggle. ≤ 70 LOC delta (GC entry deferred to #51). |
-| `vreader/Views/Settings/SelectiveRestorePicker.swift` (NEW) | ~200 | sheet with `LazyVStack` over `[BackupLibraryEntry]`. |
-| `vreader/ViewModels/SelectiveRestoreViewModel.swift` (NEW) | ~150 | owns the picker's mutable selection set, sort/filter, computed totals. |
-| `vreader/ViewModels/BackupViewModel.swift` | 172 | **modified** — adds `loadRemoteCatalog(backupId:)`, `performSelectiveRestore(backupId:selectedKeys:)`. ≤ 60 LOC delta. |
+| `Shpindle/Models/Book.swift` | 148 | **modified** — add `var fileState: String` (default `"local"`) and `var blobPath: String?`. New SchemaV6 introduces these columns. |
+| `Shpindle/Models/BookFileState.swift` (NEW) | ~50 | enum + helpers (`raw`, transitions, `isReadable`, `canDownload`). Sendable + Codable. |
+| `Shpindle/Models/Migration/SchemaV6.swift` (NEW) | ~30 | additive lightweight migration; existing rows default `fileState = "local"`, `blobPath = nil`. |
+| `Shpindle/Models/Migration/SchemaV1.swift` | 86 | **modified** — append `SchemaV6.self` to `ShpindleMigrationPlan.schemas`. |
+| `Shpindle/Models/LibraryBookItem.swift` | 77 | **modified** — add `fileState: BookFileState` and `blobPath: String?`. |
+| `Shpindle/Services/PersistenceActor.swift` | 182 | **modified** — `BookRecord` adds `fileState: BookFileState`, `blobPath: String?`. `bookToRecord` populates them. `insertBook` accepts them (defaults `.local` / `nil`). |
+| `Shpindle/Services/PersistenceActor+Library.swift` | 94 | **modified** — `fetchAllLibraryBooks` exposes `fileState` and `blobPath`. |
+| `Shpindle/Services/PersistenceActor+RemoteOnly.swift` (NEW) | ~80 | feature-local extension: `insertRemoteOnlyBookRecords(_:)`, `setBookFileState(...)`, `setBookBlobPath(...)`. |
+| `Shpindle/Services/PersistenceActor+Backup.swift` | 451 | **modified** — `BackupBookProjection` adds `fileState: BookFileState` and `blobPath: String?`. `fetchAllBooksForBackup()` reads both. |
+| `Shpindle/Services/Backup/BackupDataCollector.swift` | 205+ | **modified** — `collectLibraryManifest()` filters projections per the manifest emit policy table below. Uses `BackupBlobReading.existsWithSize(at:)` to verify presence for `.remoteOnly` / `.failed` rows. |
+| `Shpindle/Services/Backup/BookFileImportFinalizer.swift` (NEW) | ~120 | extracted from `BookFileMaterializer.materializeOne`: takes `(localTempURL, manifestEntry) -> ImportResult` and runs SHA-256 verify + extension write + `BookImporter.importFile`. Both materializer and lazy coordinator call it. |
+| `Shpindle/Services/Backup/BookFileMaterializer.swift` | 268 | **modified** — `materializeOne` becomes thin: download `Data` → write to temp → delegate to `BookFileImportFinalizer.finalize(localTempURL:entry:)`. Existing tests still pass; finalizer gets new tests. |
+| `Shpindle/Services/Backup/RemoteBookCatalog.swift` (NEW) | ~80 | given a backup ID, decodes its `library-manifest.json` and returns `[BackupLibraryEntry]`. Uses `ZIPWriter.extractEntry(named:from:)` (the **correct** static API). |
+| `Shpindle/Services/Backup/LazyDownloadDelegate.swift` (NEW) | ~120 | `final class LazyDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable` (nonisolated). Receives URLSession callbacks; holds `weak var coordinator: LazyDownloadCoordinator?`; forwards to MainActor. |
+| `Shpindle/Services/Backup/LazyDownloadCoordinator.swift` (NEW) | ~220 | `@MainActor @Observable final class`. Owns the background `URLSession`, in-memory progress dictionary, enqueue/cancel API, and reattach-on-launch. Receives forwarded events from delegate. |
+| `Shpindle/Services/Backup/LazyDownloadTaskMeta.swift` (NEW) | ~50 | `Codable Sendable` payload encoded in `URLSessionDownloadTask.taskDescription` so identity (`fingerprintKey`, `blobPath`, `expectedSHA256`, `expectedByteCount`, `originalExtension`) survives crash + relaunch. |
+| `Shpindle/Services/Backup/BackgroundDownloadSessionFactory.swift` (NEW) | ~40 | protocol so tests can swap a deterministic mock for `URLSession.background(...)`. Production impl wraps `URLSession(configuration:delegate:delegateQueue:)`. |
+| `Shpindle/Services/Backup/SelectiveRestoreCoordinator.swift` (NEW) | ~150 | given user's selection set, calls `BookFileMaterializer.materialize` on chosen subset and `insertRemoteOnlyBookRecords` for the rest. Then runs metadata restore via existing `BackupDataRestoring` path. |
+| `Shpindle/Services/Backup/WebDAVNetworkPolicy.swift` (NEW) | ~80 | `NWPathMonitor`-backed `@MainActor @Observable` with `interface: .none / .cellular / .wifi`, `wifiOnly: Bool` UserDefault, `shouldStart() -> Bool`. |
+| `Shpindle/Services/Backup/WebDAVProvider.swift` | 508 (>300 ⚠ pre-existing) | **modified** — adds `loadManifest(backupId:)` (returns `[BackupLibraryEntry]?`) and `restoreSelectively(backupId:selectedKeys:progress:)`. Net delta ≤ 80 LOC. |
+| `Shpindle/Services/Backup/WebDAVProviderFactory.swift` | 101 | **unchanged** — factory does NOT receive `LazyDownloadCoordinator`. (Per finding #9.) |
+| `Shpindle/App/ShpindleApp.swift` | 200+ | **modified** — constructs the live `LazyDownloadCoordinator` (with `bookImporter`, `WebDAVNetworkPolicy`) and `WebDAVNetworkPolicy`, injects via `.environment(\.lazyDownloadCoordinator, ...)`. Adopts `UIApplicationDelegateAdaptor` for `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. ≤ 60 LOC delta. |
+| `Shpindle/App/ShpindleAppDelegate.swift` (NEW) | ~50 | `UIApplicationDelegate` adapter for `handleEventsForBackgroundURLSession` — stores completion handler keyed by session identifier; `LazyDownloadCoordinator` retrieves it on `urlSessionDidFinishEvents`. |
+| `Shpindle/Utils/LazyDownloadCoordinatorEnvironment.swift` (NEW) | ~25 | mirrors `BookImporterEnvironment`. `EnvironmentKey` + `var lazyDownloadCoordinator: LazyDownloadCoordinator?`. |
+| `Shpindle/Utils/WebDAVNetworkPolicyEnvironment.swift` (NEW) | ~25 | same pattern for the policy object. |
+| `Shpindle/Views/Reader/ReaderNotifications.swift` | (read) | **modified** — add `bookFileStateDidChange` and `bookDownloadProgress`. |
+| `Shpindle/Views/BookRowView.swift` | 121 | **modified** — branch on `book.fileState`. |
+| `Shpindle/Views/Library/ShareSheet.swift` | 41 | **unchanged** internally — but the **call site** in the Library context menu gates on `book.fileState == .local`. |
+| `Shpindle/Views/Library/LibraryView.swift` (or wherever the context menu lives) | (read) | **modified** — context menu's "Share" item is conditioned on `book.fileState == .local`; for non-local rows the item is absent (cleaner than disabled-with-grey-out for SwiftUI menus). |
+| `Shpindle/ViewModels/LibraryViewModel.swift` | 254 | **modified** — observes `bookFileStateDidChange`; adds `requestDownload(fingerprintKey:)` / `cancelDownload(fingerprintKey:)`. |
+| `Shpindle/Views/Reader/ReaderContainerView.swift` | 376 | **modified** — open-flow gate: if `!book.fileState.isReadable`, present `BookDownloadSheet`. |
+| `Shpindle/Views/Library/BookDownloadSheet.swift` (NEW) | ~120 | progress sheet shown when opening a non-local book. |
+| `Shpindle/Views/Settings/WebDAVSettingsView.swift` | 398 (>300 ⚠ pre-existing) | **modified** — adds "Restore selectively…", "Wi-Fi only" toggle. ≤ 70 LOC delta (GC entry deferred to #51). |
+| `Shpindle/Views/Settings/SelectiveRestorePicker.swift` (NEW) | ~200 | sheet with `LazyVStack` over `[BackupLibraryEntry]`. |
+| `Shpindle/ViewModels/SelectiveRestoreViewModel.swift` (NEW) | ~150 | owns the picker's mutable selection set, sort/filter, computed totals. |
+| `Shpindle/ViewModels/BackupViewModel.swift` | 172 | **modified** — adds `loadRemoteCatalog(backupId:)`, `performSelectiveRestore(backupId:selectedKeys:)`. ≤ 60 LOC delta. |
 | **Test files** | — | see "Test catalogue" below |
 
 Files explicitly **OUT** of scope:
@@ -124,7 +124,7 @@ Files explicitly **OUT** of scope:
 
 - The `@Observable` `@MainActor` ViewModel pattern is established (see `BackupViewModel`, `LibraryViewModel`).
 - `NotificationCenter` is the cross-component bus (see `bookmarkAdded`, `readerDidClose`); using it for `bookFileStateDidChange` matches existing convention.
-- `BookImporterEnvironment` (#46) demonstrates the `EnvironmentKey` pattern for thread-safe `@MainActor` service injection from `VReaderApp`. v2's `LazyDownloadCoordinatorEnvironment` mirrors it line-for-line.
+- `BookImporterEnvironment` (#46) demonstrates the `EnvironmentKey` pattern for thread-safe `@MainActor` service injection from `ShpindleApp`. v2's `LazyDownloadCoordinatorEnvironment` mirrors it line-for-line.
 - `BookFileMaterializer.classify(_:)` already separates "alreadyLocal" vs "needsDownload" via SHA-256 — phase 2 reuses it for both selective restore and lazy download paths.
 - `BookFileImportFinalizer` extraction follows the same separation-of-concerns precedent that produced `BackupBlobReading` / `BackupBlobWriting` in #46.
 
@@ -154,7 +154,7 @@ Files explicitly **OUT** of scope:
 
 ### Where `BookFileState` lives
 
-**Decision**: enum lives in `vreader/Models/BookFileState.swift`. Stored on `Book` as `var fileState: String` (raw value, defaulting to `"local"`). Surfaced on `LibraryBookItem` as a typed `BookFileState`. `BookRecord` carries it as the typed enum.
+**Decision**: enum lives in `Shpindle/Models/BookFileState.swift`. Stored on `Book` as `var fileState: String` (raw value, defaulting to `"local"`). Surfaced on `LibraryBookItem` as a typed `BookFileState`. `BookRecord` carries it as the typed enum.
 
 ```swift
 enum BookFileState: String, Sendable, Codable, CaseIterable, Equatable {
@@ -170,7 +170,7 @@ Storing as a raw `String` on the SwiftData model matches `Book.format`'s pattern
 
 ### Migration V5 → V6 (additive lightweight)
 
-`Book.fileState` (String, default `"local"`) and `Book.blobPath` (optional String) are added. SwiftData lightweight migration handles additive changes with defaults / optional fields. `VReaderMigrationPlan.schemas` appends `SchemaV6.self`. `stages` stays empty.
+`Book.fileState` (String, default `"local"`) and `Book.blobPath` (optional String) are added. SwiftData lightweight migration handles additive changes with defaults / optional fields. `ShpindleMigrationPlan.schemas` appends `SchemaV6.self`. `stages` stays empty.
 
 **Verification path**: existing user's library on v3.11.x ships with `fileState == nil` rows; SchemaV6's default of `"local"` lights every existing book as `.local` post-upgrade. No reader/importer code path changes for the upgrade case.
 
@@ -409,8 +409,8 @@ When iOS launches the app to deliver background download events, it calls
 `UIApplicationDelegate.application(_:handleEventsForBackgroundURLSession:completionHandler:)`. The completion handler **must be invoked** before iOS will release the app's background-launch grace period. SwiftUI's `App` lifecycle doesn't expose this hook directly, so v2 adopts `UIApplicationDelegateAdaptor`:
 
 ```swift
-// VReaderAppDelegate.swift
-final class VReaderAppDelegate: NSObject, UIApplicationDelegate {
+// ShpindleAppDelegate.swift
+final class ShpindleAppDelegate: NSObject, UIApplicationDelegate {
     static var backgroundCompletionHandlers: [String: () -> Void] = [:]
 
     func application(
@@ -422,17 +422,17 @@ final class VReaderAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-// VReaderApp.swift
+// ShpindleApp.swift
 @main
 @MainActor
-struct VReaderApp: App {
-    @UIApplicationDelegateAdaptor(VReaderAppDelegate.self) private var appDelegate
+struct ShpindleApp: App {
+    @UIApplicationDelegateAdaptor(ShpindleAppDelegate.self) private var appDelegate
     // ...
 }
 
 // LazyDownloadCoordinator.didFinishBackgroundEvents()
 func didFinishBackgroundEvents() {
-    let handler = VReaderAppDelegate.backgroundCompletionHandlers.removeValue(
+    let handler = ShpindleAppDelegate.backgroundCompletionHandlers.removeValue(
         forKey: session.configuration.identifier ?? "")
     handler?()
 }
@@ -565,7 +565,7 @@ Wi-Fi-only also gates "Restore all" — disabled with tooltip when on cellular.
 
 ### `\.lazyDownloadCoordinator` SwiftUI Environment (Round-1 finding #9)
 
-`vreader/Utils/LazyDownloadCoordinatorEnvironment.swift`:
+`Shpindle/Utils/LazyDownloadCoordinatorEnvironment.swift`:
 
 ```swift
 private struct LazyDownloadCoordinatorKey: EnvironmentKey {
@@ -580,13 +580,13 @@ extension EnvironmentValues {
 }
 ```
 
-`VReaderApp` constructs the coordinator once in `init()` (alongside the existing `bookImporterRef`):
+`ShpindleApp` constructs the coordinator once in `init()` (alongside the existing `bookImporterRef`):
 
 ```swift
-// in VReaderApp.init():
+// in ShpindleApp.init():
 let policy = WebDAVNetworkPolicy()
 let finalizer = BookFileImportFinalizer(importer: importer)
-let factory = ProductionBackgroundDownloadSessionFactory(identifier: "com.vreader.app.book-downloads")
+let factory = ProductionBackgroundDownloadSessionFactory(identifier: "com.elialbert.shpindle.book-downloads")
 let coordinator = LazyDownloadCoordinator(
     sessionFactory: factory,
     finalizer: finalizer,
@@ -606,7 +606,7 @@ content
     .environment(\.webDAVNetworkPolicy, networkPolicyRef)
 ```
 
-Library + Reader views read `@Environment(\.lazyDownloadCoordinator)`. **Lifecycle**: coordinator is owned by `VReaderApp` for the lifetime of the process. The on-demand `WebDAVProvider` (built per backup/restore action via `WebDAVProviderFactory.make(...)`) does **not** receive or own the coordinator — those are independent concerns.
+Library + Reader views read `@Environment(\.lazyDownloadCoordinator)`. **Lifecycle**: coordinator is owned by `ShpindleApp` for the lifetime of the process. The on-demand `WebDAVProvider` (built per backup/restore action via `WebDAVProviderFactory.make(...)`) does **not** receive or own the coordinator — those are independent concerns.
 
 ### Selective-restore preplant
 
@@ -636,7 +636,7 @@ The sheet shows: title, author, format icon, byte size, `ProgressView(value:)` b
 
 ## File-by-file changes
 
-### New: `vreader/Models/BookFileState.swift` (~50 lines)
+### New: `Shpindle/Models/BookFileState.swift` (~50 lines)
 
 ```swift
 enum BookFileState: String, Sendable, Codable, CaseIterable, Equatable {
@@ -651,29 +651,29 @@ enum BookFileState: String, Sendable, Codable, CaseIterable, Equatable {
 }
 ```
 
-### Modified: `vreader/Models/Book.swift`
+### Modified: `Shpindle/Models/Book.swift`
 
 - Add `var fileState: String = "local"`.
 - Add `var blobPath: String?`.
 - Update `init(...)` to accept both.
 
-### New: `vreader/Models/Migration/SchemaV6.swift` (~30 lines)
+### New: `Shpindle/Models/Migration/SchemaV6.swift` (~30 lines)
 
 Mirrors SchemaV5; lists the same models with `fileState` + `blobPath` added to `Book`.
 
-### Modified: `vreader/Models/Migration/SchemaV1.swift`
+### Modified: `Shpindle/Models/Migration/SchemaV1.swift`
 
-Append `SchemaV6.self` to `VReaderMigrationPlan.schemas`.
+Append `SchemaV6.self` to `ShpindleMigrationPlan.schemas`.
 
-### Modified: `vreader/Models/LibraryBookItem.swift`
+### Modified: `Shpindle/Models/LibraryBookItem.swift`
 
 Add `fileState: BookFileState` + `blobPath: String?`. `resolvedFileURL` returns the same URL regardless of state — but callers must check `fileState` first.
 
-### Modified: `vreader/Services/PersistenceActor.swift`
+### Modified: `Shpindle/Services/PersistenceActor.swift`
 
 `BookRecord` adds `fileState: BookFileState` (default `.local`) and `blobPath: String?` (default `nil`). `bookToRecord` reads from `Book`. `insertBook` writes both.
 
-### New: `vreader/Services/PersistenceActor+RemoteOnly.swift` (~80 lines)
+### New: `Shpindle/Services/PersistenceActor+RemoteOnly.swift` (~80 lines)
 
 ```swift
 extension PersistenceActor {
@@ -686,27 +686,27 @@ extension PersistenceActor {
 
 `fingerprintKeys(withFileState:)` is used by the coordinator's reattach reconciliation.
 
-### Modified: `vreader/Services/PersistenceActor+Library.swift`
+### Modified: `Shpindle/Services/PersistenceActor+Library.swift`
 
 `fetchAllLibraryBooks` populates `LibraryBookItem.fileState` + `blobPath`. `deleteBook` is **unchanged** (sandbox-file-removal is a pre-existing latent issue; see Open Questions).
 
-### Modified: `vreader/Services/PersistenceActor+Backup.swift`
+### Modified: `Shpindle/Services/PersistenceActor+Backup.swift`
 
 `BackupBookProjection` adds `fileState: BookFileState` + `blobPath: String?`. `fetchAllBooksForBackup()` reads them from `Book`.
 
-### Modified: `vreader/Services/Backup/BackupDataCollector.swift`
+### Modified: `Shpindle/Services/Backup/BackupDataCollector.swift`
 
 `collectLibraryManifest` now (a) takes a `BackupBlobReading` parameter (already injected, just reused for the existence check), and (b) filters projections per the manifest emit policy table. Emits a per-skipped-row debug log.
 
-### New: `vreader/Services/Backup/BookFileImportFinalizer.swift` (~120 lines)
+### New: `Shpindle/Services/Backup/BookFileImportFinalizer.swift` (~120 lines)
 
 See "BookFileImportFinalizer extraction" above. Owns: SHA-256 verify, BookImporter call, fingerprint-mismatch check.
 
-### Modified: `vreader/Services/Backup/BookFileMaterializer.swift`
+### Modified: `Shpindle/Services/Backup/BookFileMaterializer.swift`
 
 `materializeOne` becomes thin: download bytes, byte-count check, write to temp, delegate to `finalizer.finalize(localTempURL:entry:)`. Net delta: −60 LOC moved out, +5 LOC plumbing.
 
-### New: `vreader/Services/Backup/RemoteBookCatalog.swift` (~80 lines)
+### New: `Shpindle/Services/Backup/RemoteBookCatalog.swift` (~80 lines)
 
 ```swift
 struct RemoteBookCatalog: Sendable {
@@ -721,23 +721,23 @@ Implementation:
 3. Decode JSON.
 4. Cache by `backupId` in-memory; cache cleared on `BackupViewModel.loadBackups()` refresh.
 
-### New: `vreader/Services/Backup/LazyDownloadTaskMeta.swift` (~50 lines)
+### New: `Shpindle/Services/Backup/LazyDownloadTaskMeta.swift` (~50 lines)
 
 See above. Codable Sendable struct serializing identity into `taskDescription`.
 
-### New: `vreader/Services/Backup/BackgroundDownloadSessionFactory.swift` (~40 lines)
+### New: `Shpindle/Services/Backup/BackgroundDownloadSessionFactory.swift` (~40 lines)
 
 Protocol + production impl. See above.
 
-### New: `vreader/Services/Backup/LazyDownloadDelegate.swift` (~120 lines)
+### New: `Shpindle/Services/Backup/LazyDownloadDelegate.swift` (~120 lines)
 
 Nonisolated `URLSessionDownloadDelegate` adapter. See "Lazy download orchestration" above.
 
-### New: `vreader/Services/Backup/LazyDownloadCoordinator.swift` (~220 lines)
+### New: `Shpindle/Services/Backup/LazyDownloadCoordinator.swift` (~220 lines)
 
 `@MainActor @Observable`. See "Lazy download orchestration" above.
 
-### New: `vreader/Services/Backup/SelectiveRestoreCoordinator.swift` (~150 lines)
+### New: `Shpindle/Services/Backup/SelectiveRestoreCoordinator.swift` (~150 lines)
 
 ```swift
 struct SelectiveRestoreCoordinator: Sendable {
@@ -757,11 +757,11 @@ struct SelectiveRestoreCoordinator: Sendable {
 
 Phases: preplant remote-only rows (0 → 0.10) → materialize selected (0.10 → 0.85) → metadata restore (0.85 → 1.0).
 
-### New: `vreader/Services/Backup/WebDAVNetworkPolicy.swift` (~80 lines)
+### New: `Shpindle/Services/Backup/WebDAVNetworkPolicy.swift` (~80 lines)
 
 `@MainActor @Observable` with `NWPathMonitor`. UserDefault key `com.vreader.webdav.wifiOnly` (default `true`).
 
-### Modified: `vreader/Services/Backup/WebDAVProvider.swift`
+### Modified: `Shpindle/Services/Backup/WebDAVProvider.swift`
 
 Net adds:
 - `func loadManifest(backupId: UUID) async throws -> [BackupLibraryEntry]?`
@@ -769,44 +769,44 @@ Net adds:
 
 If the file grows past 600 LOC, extract `WebDAVProvider+Restore.swift`.
 
-### Unchanged: `vreader/Services/Backup/WebDAVProviderFactory.swift`
+### Unchanged: `Shpindle/Services/Backup/WebDAVProviderFactory.swift`
 
 Per finding #9 — factory does NOT receive `LazyDownloadCoordinator`.
 
-### Modified: `vreader/App/VReaderApp.swift`
+### Modified: `Shpindle/App/ShpindleApp.swift`
 
 Construct `WebDAVNetworkPolicy`, `BookFileImportFinalizer`, `LazyDownloadCoordinator` in `init()`. Inject via Environment. Adopt `UIApplicationDelegateAdaptor`.
 
-### New: `vreader/App/VReaderAppDelegate.swift` (~50 lines)
+### New: `Shpindle/App/ShpindleAppDelegate.swift` (~50 lines)
 
 `UIApplicationDelegate` adapter for `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. Stores handler in static dictionary keyed by session identifier.
 
-### New: `vreader/Utils/LazyDownloadCoordinatorEnvironment.swift` (~25 lines)
+### New: `Shpindle/Utils/LazyDownloadCoordinatorEnvironment.swift` (~25 lines)
 
 `EnvironmentKey` mirroring `BookImporterEnvironment`.
 
-### New: `vreader/Utils/WebDAVNetworkPolicyEnvironment.swift` (~25 lines)
+### New: `Shpindle/Utils/WebDAVNetworkPolicyEnvironment.swift` (~25 lines)
 
 Same.
 
-### Modified: `vreader/Views/Reader/ReaderNotifications.swift`
+### Modified: `Shpindle/Views/Reader/ReaderNotifications.swift`
 
 ```swift
 extension Notification.Name {
-    static let bookFileStateDidChange = Notification.Name("vreader.book.fileState.didChange")
-    static let bookDownloadProgress = Notification.Name("vreader.book.download.progress")
+    static let bookFileStateDidChange = Notification.Name("shpindle.book.fileState.didChange")
+    static let bookDownloadProgress = Notification.Name("shpindle.book.download.progress")
 }
 ```
 
-### Modified: `vreader/Views/BookRowView.swift`
+### Modified: `Shpindle/Views/BookRowView.swift`
 
 Branch on `book.fileState`. Cloud icon for `.remoteOnly`, spinner for `.downloading`, retry hint for `.failed`, "removed from server" hint for `.missingRemote`.
 
-### Modified: `vreader/Views/Library/LibraryView.swift` (or context-menu host)
+### Modified: `Shpindle/Views/Library/LibraryView.swift` (or context-menu host)
 
 Conditional Share menu item: only present when `book.fileState == .local`.
 
-### Modified: `vreader/Views/Reader/ReaderContainerView.swift`
+### Modified: `Shpindle/Views/Reader/ReaderContainerView.swift`
 
 ```swift
 if book.fileState.isReadable {
@@ -816,15 +816,15 @@ if book.fileState.isReadable {
 }
 ```
 
-### New: `vreader/Views/Library/BookDownloadSheet.swift` (~120 lines)
+### New: `Shpindle/Views/Library/BookDownloadSheet.swift` (~120 lines)
 
 Full-screen sheet bound to coordinator state. Auto-dismisses on `.local`.
 
-### Modified: `vreader/ViewModels/LibraryViewModel.swift`
+### Modified: `Shpindle/ViewModels/LibraryViewModel.swift`
 
 Adds `requestDownload(fingerprintKey:)`, `cancelDownload(fingerprintKey:)`, observes `bookFileStateDidChange`.
 
-### New: `vreader/ViewModels/SelectiveRestoreViewModel.swift` (~150 lines)
+### New: `Shpindle/ViewModels/SelectiveRestoreViewModel.swift` (~150 lines)
 
 Owns picker state.
 
@@ -844,18 +844,18 @@ final class SelectiveRestoreViewModel {
 }
 ```
 
-### New: `vreader/Views/Settings/SelectiveRestorePicker.swift` (~200 lines)
+### New: `Shpindle/Views/Settings/SelectiveRestorePicker.swift` (~200 lines)
 
 `LazyVStack` over `viewModel.filtered`. Each row: format icon, title, author, byte size, last-opened date, checkbox. Footer: "Restore N (X MB)" CTA.
 
-### Modified: `vreader/Views/Settings/WebDAVSettingsView.swift`
+### Modified: `Shpindle/Views/Settings/WebDAVSettingsView.swift`
 
 - Add Wi-Fi-only toggle row.
 - Add "Restore selectively…" button per backup row.
 - (GC entry deferred to feature #51.)
 - If file > 500 LOC after edits, extract `WebDAVMaintenanceSection.swift`.
 
-### Modified: `vreader/ViewModels/BackupViewModel.swift`
+### Modified: `Shpindle/ViewModels/BackupViewModel.swift`
 
 ```swift
 func loadRemoteCatalog(backupId: UUID) async -> [BackupLibraryEntry]
@@ -915,11 +915,11 @@ Each WI: RED test first, then GREEN, REFACTOR. Each WI ships its own PR with ver
 | 1 | foundational | `BookFileState` enum + `Book.fileState` + `Book.blobPath` + SchemaV6 + migration plan append. Tests cover migration. | 5 prod, 2 test | small |
 | 2 | foundational | `BookRecord` + `LibraryBookItem` carry `fileState`/`blobPath`. `PersistenceActor+RemoteOnly` (insertRemoteOnly, setFileState, setBlobPath, fingerprintKeys-by-state). `BackupBookProjection` extension + manifest emit policy in `BackupDataCollector`. Tests. | 5 prod, 3 test | medium |
 | 3a | behavioral | `LazyDownloadDelegate` + `LazyDownloadCoordinator` skeleton. `LazyDownloadTaskMeta`. `BackgroundDownloadSessionFactory`. Happy-path enqueue/cancel. NO lifecycle persistence yet, NO Wi-Fi gating yet. Tests use the factory mock. | 4 prod, 3 test | medium |
-| 3b | behavioral | Lifecycle persistence: `taskDescription` mapping wired in, `URLSession.getAllTasks()` reattach, crash recovery for `.downloading` rows, `VReaderAppDelegate` + `UIApplicationDelegateAdaptor`, `handleEventsForBackgroundURLSession` storage and invocation. Tests with deterministic factory mock. | 2 prod, 1 test | small-medium |
+| 3b | behavioral | Lifecycle persistence: `taskDescription` mapping wired in, `URLSession.getAllTasks()` reattach, crash recovery for `.downloading` rows, `ShpindleAppDelegate` + `UIApplicationDelegateAdaptor`, `handleEventsForBackgroundURLSession` storage and invocation. Tests with deterministic factory mock. | 2 prod, 1 test | small-medium |
 | 3c | behavioral | `WebDAVNetworkPolicy` + Wi-Fi-only toggle wiring + `webDAVNetworkPolicy` Environment key. Coordinator gates `enqueue` on `policy.shouldStart()`. UserDefault round-trip. | 2 prod, 1 test | small |
 | 4a | behavioral | `BookFileImportFinalizer` extraction from `BookFileMaterializer`. Existing materializer tests must still pass; new finalizer tests. `RemoteBookCatalog` (using correct `ZIPWriter.extractEntry(named:from:)` API). **WI-3a follow-up:** enqueue path must serialise downloads per `fingerprintKey` (or thread `taskIdentifier` through coordinator state) so a stale callback from an older same-key task can't be accepted into a new attempt after `prepareToDownload(fingerprintKey:)` clears `terminalKeys`. | 3 prod (mod+new), 2 test | small-medium |
 | 4b | behavioral | `SelectiveRestoreCoordinator` + `WebDAVProvider.loadManifest` + `restoreSelectively`. Coordinator wires materializer + finalizer + `insertRemoteOnlyBookRecords` + metadata restore. **Slice verify**: pick 2 of 5 → assert 2 local + 3 remoteOnly + positions restored. | 2 prod, 2 test | medium |
-| 5 | behavioral | `BookRowView` branching; `LibraryViewModel` observes notifications; **Library context-menu Share gating** (omit when not `.local`); `ReaderContainerView` gate; `BookDownloadSheet`; `\.lazyDownloadCoordinator` Environment in `VReaderApp`. **Slice verify**: tap a remote-only row, watch the sheet, watch the row flip. | 6 prod, 2 test | medium |
+| 5 | behavioral | `BookRowView` branching; `LibraryViewModel` observes notifications; **Library context-menu Share gating** (omit when not `.local`); `ReaderContainerView` gate; `BookDownloadSheet`; `\.lazyDownloadCoordinator` Environment in `ShpindleApp`. **Slice verify**: tap a remote-only row, watch the sheet, watch the row flip. | 6 prod, 2 test | medium |
 | 6 | behavioral | `SelectiveRestoreViewModel` + `SelectiveRestorePicker` + `WebDAVSettingsView` integration (picker entry + Wi-Fi toggle row). **Slice verify**: open picker on a 5-book backup → check 2 → restore. | 4 prod, 1 test | medium |
 | 7 | final | Docker integration tests (lazy download, share-gating, app-relaunch resume); `docs/architecture.md` Backup section update; manual-test-checklist recipe; row #47 → DONE. **Full acceptance pass**. | 1 mod, 2 test | small |
 
@@ -944,7 +944,7 @@ WI-3 and WI-4 stacks can ship in either order or in parallel — surfaces don't 
 | `BookFileState` migration on a large library could block app launch | Migration is column-add with a default + optional; SwiftData handles in O(rows). Worst-case 10k rows ≈ tens of ms. Tested in WI-1. |
 | Selective picker on 10k-book backup loads slowly | Manifest is small (~150 bytes/entry → 1.5 MB for 10k books). Cached in `RemoteBookCatalog`. `LazyVStack` virtualizes display. |
 | `handleEventsForBackgroundURLSession` not called → app gets killed without delivering events | Confirmed pattern; `UIApplicationDelegateAdaptor` is the SwiftUI-blessed way to receive it. WI-3b adds a focused test. |
-| Background download completion when app is suspended | `sessionSendsLaunchEvents = true`; iOS launches the app to deliver. `VReaderAppDelegate.backgroundCompletionHandlers` retains the handler until `urlSessionDidFinishEvents`. |
+| Background download completion when app is suspended | `sessionSendsLaunchEvents = true`; iOS launches the app to deliver. `ShpindleAppDelegate.backgroundCompletionHandlers` retains the handler until `urlSessionDidFinishEvents`. |
 | `NWPathMonitor` reports `.cellular` for tethering; user expects that to count as Wi-Fi | Document: Wi-Fi-only follows iOS's interface classification. |
 | Cover images are absent for `.remoteOnly` rows | `BackupLibraryEntry` already carries title + author. Cover comes back when the book downloads. Acceptable phase-2 limitation. |
 | `URLSessionDownloadTask` writes to a temp file iOS may evict before we copy it out | `LazyDownloadDelegate.urlSession(_:downloadTask:didFinishDownloadingTo:)` synchronously moves the file to a coordinator-owned stable URL **before** dispatching to MainActor. The MainActor leg then runs `finalizer.finalize(localTempURL: stableURL, ...)`. |

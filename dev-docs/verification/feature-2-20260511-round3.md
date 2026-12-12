@@ -77,8 +77,8 @@ real fix. Feature #2 stays at status DONE pending either.
 
 ```bash
 # Boot + seed
-xcrun simctl openurl booted "vreader-debug://reset"
-xcrun simctl openurl booted "vreader-debug://seed?fixture=war-and-peace"
+xcrun simctl openurl booted "shpindle-debug://reset"
+xcrun simctl openurl booted "shpindle-debug://seed?fixture=war-and-peace"
 
 # Dismiss leftover Reading Settings sheet (drag-down on grabber)
 swift .claude/skills/sim-drive-fallback/scripts/dragat.swift 625 600 625 950

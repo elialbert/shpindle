@@ -26,12 +26,12 @@ This evidence file captures a 4-class sampling run to characterize the post-fix 
 Batch invocation:
 
 ```bash
-xcodebuild test -project vreader.xcodeproj -scheme vreader \
+xcodebuild test -project Shpindle.xcodeproj -scheme Shpindle \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:vreaderUITests/Feature27ReplacementRulesVerificationTests \
-  -only-testing:vreaderUITests/Feature34CollectionsVerificationTests \
-  -only-testing:vreaderUITests/Feature35AnnotationsExportVerificationTests \
-  -only-testing:vreaderUITests/Feature36OPDSVerificationTests
+  -only-testing:ShpindleUITests/Feature27ReplacementRulesVerificationTests \
+  -only-testing:ShpindleUITests/Feature34CollectionsVerificationTests \
+  -only-testing:ShpindleUITests/Feature35AnnotationsExportVerificationTests \
+  -only-testing:ShpindleUITests/Feature36OPDSVerificationTests
 ```
 
 Total wall-clock: 99.4s. Total tests: 7. Pass: 5. Skip: 1. Fail: 1.
@@ -85,7 +85,7 @@ The fail is `XCTAssertTrue failed - OPDS catalogs view should show either the ca
 
 | # | Criterion | Observed | Pass/fail |
 |---|---|---|---|
-| 1 | Feature #45 WI-6 acceptance ("xcodebuild test -only-testing:vreaderUITests/Verification exits 0 in under 8 minutes") — now meaningful post-Bug-192-fix | 4-class sample: 99s total, 1 real failure surfaced (Feature36). The 8-minute budget is provisional; full 13-class run will take longer. | **partial** — meaningful for the first time; full-suite measurement deferred |
+| 1 | Feature #45 WI-6 acceptance ("xcodebuild test -only-testing:ShpindleUITests/Verification exits 0 in under 8 minutes") — now meaningful post-Bug-192-fix | 4-class sample: 99s total, 1 real failure surfaced (Feature36). The 8-minute budget is provisional; full 13-class run will take longer. | **partial** — meaningful for the first time; full-suite measurement deferred |
 | 2 | At least one Verification class produces real pass evidence (proving the harness functions end-to-end) | Three classes (#27, #34, #35) produced real PASS evidence for 5 methods total. | **pass** |
 | 3 | Any newly-visible failures filed as separate bugs (NOT fixed in verify-cron) | Bug #193 (GH #689) filed for Feature #36 element-class mismatch. | **pass** |
 

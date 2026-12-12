@@ -41,10 +41,10 @@ v3.40.0 build:
 |---|---|---|---|
 | 1 | Scrolling past a chapter end **continuously reveals the next chapter** | `realscroll` evidence file — real swipe-up drags drove `scrollTop` 0 → 393 → 2946 → 10047 → 25977 → 29057 across the multi-chapter-epub fixture; window `[0,1]` → `[0,1,2]` → `[1,2,3]` as the rAF observer reported `nearBottomBoundary:true` on each crossing; visible content flowed `ALPHA → BRAVO → CHARLIE → DELTA` without interruption. "Chapter 1 of 4" → "Chapter 4 of 4" progress indicator updated live. | ✅ |
 | 2 | **No manual tap** required | No chapter-button taps were issued during the realscroll run — pure swipe-up touch gestures only. | ✅ |
-| 3 | **No visible reload flash** at the seam | Stitched into ONE `WKWebView` bootstrap document (`#vreader-scroll-root`); chapter sections appended/prepended via `appendChapterSectionJS` / `prependChapterSectionJS` (no `loadFileURL`); the realscroll screenshot shows DELTA's "Paragraph 38/39/40" rendered in the same document chrome with no flash. | ✅ |
+| 3 | **No visible reload flash** at the seam | Stitched into ONE `WKWebView` bootstrap document (`#shpindle-scroll-root`); chapter sections appended/prepended via `appendChapterSectionJS` / `prependChapterSectionJS` (no `loadFileURL`); the realscroll screenshot shows DELTA's "Paragraph 38/39/40" rendered in the same document chrome with no flash. | ✅ |
 | 4 | **Position persists + restores across the seam** | On re-open mid-session after the realscroll navigation, the merged build restored to `scrollTop:9970` of window `[0,1,2]` (mid-BRAVO position) via `WI-6b-iii`'s `restoreFraction` thread + `materializeInitialWindow`. The container's `onWindowedPosition` callback (WI-6b-i re-audit Critical-fix) persists the `{visibleSpineIndex, intraFraction}` synchronously on every observer report. Unit-verified by 25+ coordinator tests + `WI-6b-iii` restore tests. | ✅ |
-| 5 | **Existing EPUB paged-mode unregressed** | Relaunched v3.40.0 with `-readerEPUBLayout paged` (no flag override) → eval result: `{continuousActive:false, bodyHTMLBytes:14011, firstParagraph:"Paragraph 1 of the ALPHA chapter...", title:"Chapter One"}` — `#vreader-scroll-root` absent (the guard `epubLayout == .scroll` keeps paged mode on its legacy single-chapter `loadFileURL` path); chapter 1 rendered correctly via the paged renderer. Confirms `buildContinuousScrollConfig`'s short-circuit for non-scroll layout. | ✅ |
-| 6 | **EPUB highlight + search unregressed** | Per-section highlight restore handled by `restoreHighlightsInSectionJS` + the `.vreader-chapter-content` wrapper (WI-6b-ii), unit-tested. CSS scoper collapses the section-root selector onto the wrapper so existing per-chapter highlight anchoring survives the seam. Search remains locator-based (no continuous-scroll-specific code path), unregressed by design — confirmed by full vreaderTests suite passing 0/0 failures across XCTest (528) + Swift Testing (7433 started) on PR #1216's pre-merge build. | ✅ |
+| 5 | **Existing EPUB paged-mode unregressed** | Relaunched v3.40.0 with `-readerEPUBLayout paged` (no flag override) → eval result: `{continuousActive:false, bodyHTMLBytes:14011, firstParagraph:"Paragraph 1 of the ALPHA chapter...", title:"Chapter One"}` — `#shpindle-scroll-root` absent (the guard `epubLayout == .scroll` keeps paged mode on its legacy single-chapter `loadFileURL` path); chapter 1 rendered correctly via the paged renderer. Confirms `buildContinuousScrollConfig`'s short-circuit for non-scroll layout. | ✅ |
+| 6 | **EPUB highlight + search unregressed** | Per-section highlight restore handled by `restoreHighlightsInSectionJS` + the `.shpindle-chapter-content` wrapper (WI-6b-ii), unit-tested. CSS scoper collapses the section-root selector onto the wrapper so existing per-chapter highlight anchoring survives the seam. Search remains locator-based (no continuous-scroll-specific code path), unregressed by design — confirmed by full ShpindleTests suite passing 0/0 failures across XCTest (528) + Swift Testing (7433 started) on PR #1216's pre-merge build. | ✅ |
 
 ## Default-ON activation check
 
@@ -52,21 +52,21 @@ The terminal WI's specific contract: with **no** `-com.vreader.featureFlags.epub
 
 ```
 v3.40.0 / 681 installed on iPhone 17 Pro Sim
-xcrun simctl launch <UDID> com.vreader.app -readerEPUBLayout scroll
-xcrun simctl openurl <UDID> "vreader-debug://reset"
-xcrun simctl openurl <UDID> "vreader-debug://seed?fixture=multi-chapter-epub"
-xcrun simctl openurl <UDID> "vreader-debug://open?bookId=epub:426da955…:4270"
-xcrun simctl openurl <UDID> "vreader-debug://settle"
+xcrun simctl launch <UDID> com.elialbert.shpindle -readerEPUBLayout scroll
+xcrun simctl openurl <UDID> "shpindle-debug://reset"
+xcrun simctl openurl <UDID> "shpindle-debug://seed?fixture=multi-chapter-epub"
+xcrun simctl openurl <UDID> "shpindle-debug://open?bookId=epub:426da955…:4270"
+xcrun simctl openurl <UDID> "shpindle-debug://settle"
 → eval: {"continuousActive":true,"sectionsInDOM":[0,1],"scrollTop":0,"maxScroll":19087}
 ```
 
-`#vreader-scroll-root` present → continuous mode active by default. Two
+`#shpindle-scroll-root` present → continuous mode active by default. Two
 chapters stitched (lazy ±1 window) → the multi-chapter document model is
 live without any user/debug override. ✅
 
 ## Codex audit gate (Gate 4)
 
-`/Users/ll/workspace/vreader/.claude/codex-audits/feat-feature-71-flag-default-on-audit.md`
+`/Users/ll/workspace/Shpindle/.claude/codex-audits/feat-feature-71-flag-default-on-audit.md`
 — 3 rounds, final verdict `ship-as-is`. The audit's most important catch was
 **not** in the flag flip itself but in a downstream consumer the flip newly
 exposed: nested-EPUB cross-directory `<link href="../css/x.css">` stylesheet
@@ -84,20 +84,20 @@ UDID=61149F0E-DC18-4BE2-BB37-52659F1F4F62
 FP="epub:426da955270547674786150e93e8dd79e7b1babc8aed29ae21a5ffde871d34af:4270"
 
 # Default-ON acceptance (scroll layout, no flag override)
-xcrun simctl install "$UDID" /…/Build/Products/Debug-iphonesimulator/vreader.app
-xcrun simctl launch  "$UDID" com.vreader.app -readerEPUBLayout scroll
-xcrun simctl openurl "$UDID" "vreader-debug://reset"
-xcrun simctl openurl "$UDID" "vreader-debug://seed?fixture=multi-chapter-epub"
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$FP"
-xcrun simctl openurl "$UDID" "vreader-debug://settle"
-xcrun simctl openurl "$UDID" "vreader-debug://eval?bridge=epub&js=…"
+xcrun simctl install "$UDID" /…/Build/Products/Debug-iphonesimulator/Shpindle.app
+xcrun simctl launch  "$UDID" com.elialbert.shpindle -readerEPUBLayout scroll
+xcrun simctl openurl "$UDID" "shpindle-debug://reset"
+xcrun simctl openurl "$UDID" "shpindle-debug://seed?fixture=multi-chapter-epub"
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$FP"
+xcrun simctl openurl "$UDID" "shpindle-debug://settle"
+xcrun simctl openurl "$UDID" "shpindle-debug://eval?bridge=epub&js=…"
 # → {continuousActive:true, sectionsInDOM:[0,1], scrollTop:0, maxScroll:19087}
 
 # Paged-mode regression check (paged layout, no flag override)
-xcrun simctl launch  "$UDID" com.vreader.app -readerEPUBLayout paged
-xcrun simctl openurl "$UDID" "vreader-debug://open?bookId=$FP"
-xcrun simctl openurl "$UDID" "vreader-debug://settle"
-xcrun simctl openurl "$UDID" "vreader-debug://eval?bridge=epub&js=…"
+xcrun simctl launch  "$UDID" com.elialbert.shpindle -readerEPUBLayout paged
+xcrun simctl openurl "$UDID" "shpindle-debug://open?bookId=$FP"
+xcrun simctl openurl "$UDID" "shpindle-debug://settle"
+xcrun simctl openurl "$UDID" "shpindle-debug://eval?bridge=epub&js=…"
 # → {continuousActive:false, bodyHTMLBytes:14011, firstParagraph:"Paragraph 1 of the ALPHA chapter…", title:"Chapter One"}
 
 # Real-touch scroll (computer-use left_click_drag swipes on the booted sim window)

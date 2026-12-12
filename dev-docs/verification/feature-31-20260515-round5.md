@@ -64,12 +64,12 @@ marked.
 SIM_ID="1FAB9493-B97E-48F0-96C7-44A8E5AAA21E"
 
 # Same setup as Bug #191 verify (defaults that pre-fix caused crash)
-xcrun simctl spawn booted defaults write com.vreader.app readerAutoPageTurn -bool true
-xcrun simctl spawn booted defaults write com.vreader.app readerAutoPageTurnInterval -float 3.0
+xcrun simctl spawn booted defaults write com.elialbert.shpindle readerAutoPageTurn -bool true
+xcrun simctl spawn booted defaults write com.elialbert.shpindle readerAutoPageTurnInterval -float 3.0
 
 # Launch with paged layout + seed
-xcrun simctl terminate booted com.vreader.app   # benign noop if not running
-xcrun simctl launch booted com.vreader.app \
+xcrun simctl terminate booted com.elialbert.shpindle   # benign noop if not running
+xcrun simctl launch booted com.elialbert.shpindle \
   --uitesting --seed-md-multi-page --reader-default-layout=paged
 # → app launches, library shows seeded book
 
@@ -80,8 +80,8 @@ xcrun simctl launch booted com.vreader.app \
 # 4. observe: Scroll/Paged shows Paged; Auto Page Turn: ON; Interval: 3s
 
 # DebugBridge snapshot for state inspection
-xcrun simctl openurl booted "vreader-debug://snapshot?dest=f31-r5-after-6s-wait.json"
-cat "$(xcrun simctl get_app_container booted com.vreader.app data)/Library/Caches/DebugBridge/f31-r5-after-6s-wait.json"
+xcrun simctl openurl booted "shpindle-debug://snapshot?dest=f31-r5-after-6s-wait.json"
+cat "$(xcrun simctl get_app_container booted com.elialbert.shpindle data)/Library/Caches/DebugBridge/f31-r5-after-6s-wait.json"
 # → currentBookId set, format=md, renderPhase=idle
 ```
 
@@ -143,7 +143,7 @@ behavior — are still unobservable in a casual 6s screenshot wait. No
 new bug filed: round-5's evidence is consistent with the
 already-documented round-3 finding that MD-paged-mode chrome
 behavior + at-last-page short-circuit need a more targeted
-verification path (right-side-tap probe, or a `vreader-debug://`
+verification path (right-side-tap probe, or a `shpindle-debug://`
 extension that snapshots `MDReaderContainerView.isPagedMode` +
 `AutoPageTurner.state`). Status stays DONE pending a follow-up round
 that can distinguish "auto-turn fired but didn't visibly advance"
@@ -152,8 +152,8 @@ from "auto-turn never fired because the page-count is 1".
 **Suggested round-6 recipe** (out of scope for this round): same
 launch setup, then within the reader (a) tap right side of viewport
 and screenshot — if page advances, paged-mode render is real; (b)
-fire `vreader-debug://snapshot` mid-3s-interval and inspect a future
-`autoPageTurnerState` field (would require a `vreader-debug://`
+fire `shpindle-debug://snapshot` mid-3s-interval and inspect a future
+`autoPageTurnerState` field (would require a `shpindle-debug://`
 extension); (c) capture `xcrun simctl spawn booted log stream
---predicate 'process == "vreader"'` during the wait to see if
+--predicate 'process == "Shpindle"'` during the wait to see if
 `AutoPageTurner.fireAdvance` is invoked.

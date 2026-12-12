@@ -3,7 +3,7 @@
 - **Feature row**: `docs/features.md` #63 (TODO)
 - **GH issue**: #802
 - **Design source** (committed, rule 51 satisfied):
-  `dev-docs/designs/vreader-fidelity-v1/project/vreader-search.jsx`
+  `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-search.jsx`
   + `.../design-notes/reader-search-and-more-menu.md`
 - **Author**: feature-cron (Gate 1), 2026-05-18
 - **Lineage**: v2 follow-on of feature #60 (VERIFIED). New feature per the
@@ -15,7 +15,7 @@
 pre-v2 chrome — a `NavigationStack` + `.searchable` + a plain `List`.
 Feature #60's plan listed "search results panel" as out-of-scope-for-v1;
 no row picked it up; #60 reached `VERIFIED` without it. The committed
-design (`vreader-search.jsx`) brings the surface onto the v2 visual
+design (`shpindle-search.jsx`) brings the surface onto the v2 visual
 language: a custom search bar, results grouped by location with serif
 snippets, and styled empty / no-results states.
 
@@ -49,7 +49,7 @@ This stays a **pure view-layer re-skin** — no `SearchService` /
 
 ## 3. Data model — what the re-skin can actually render
 
-Production `SearchResult` (`vreader/Services/Search/SearchService.swift`)
+Production `SearchResult` (`Shpindle/Services/Search/SearchService.swift`)
 is `{ id, snippet, locator, sourceContext }`:
 
 - **`sourceContext`** is a single pre-formatted location string —
@@ -72,23 +72,23 @@ re-skin with no foundational data WI.
 
 ### Modified files
 
-- `vreader/Views/Search/SearchView.swift` (142 lines today) — replace
+- `Shpindle/Views/Search/SearchView.swift` (142 lines today) — replace
   `NavigationStack` + `.searchable` with the design's custom in-sheet
   search bar (search glyph + text field + clear button + "Cancel");
   replace the plain `List` with the grouped results view; restyle the
   loading / no-results / empty states. Inputs (`@Bindable viewModel:
   SearchViewModel`, `onNavigate: (Locator) -> Void`, `onDismiss: () ->
   Void`) unchanged — that is why the re-skin is behavior-preserving.
-- `vreader/Views/Search/SearchResultRow.swift` — restyle to the design's
+- `Shpindle/Views/Search/SearchResultRow.swift` — restyle to the design's
   serif snippet treatment. **Keeps using `HighlightedSnippet.highlight(…)`**
-  (`vreader/Utils/HighlightedSnippet.swift`) for match emphasis — that
+  (`Shpindle/Utils/HighlightedSnippet.swift`) for match emphasis — that
   utility already strips FTS5 `<b>…</b>` tags and handles CJK / multi-word
   matches and has existing tests. The v1 plan's invented `**match**`
   renderer is dropped (Gate-2 round-1 finding 3).
 
 ### New files
 
-- `vreader/Views/Search/SearchResultsGroupedList.swift` — the
+- `Shpindle/Views/Search/SearchResultsGroupedList.swift` — the
   grouped-by-`sourceContext` results list, extracted so `SearchView.swift`
   stays under the ~300-line guideline.
 
@@ -98,9 +98,9 @@ The current UITests assert a system `XCUIElementTypeSearchField` (from
 `.searchable`) and a `"Done"` dismiss button. Removing `.searchable`
 breaks them — they must migrate to the custom text field + `"Cancel"`:
 
-- `vreaderUITests/Reader/TXTSearchTapHighlightNavigationTests.swift`
-- `vreaderUITests/Reader/ReaderSearchSheetTests.swift`
-- `vreaderUITests/Search/SearchSheetPlaceholderTests.swift`
+- `ShpindleUITests/Reader/TXTSearchTapHighlightNavigationTests.swift`
+- `ShpindleUITests/Reader/ReaderSearchSheetTests.swift`
+- `ShpindleUITests/Search/SearchSheetPlaceholderTests.swift`
 
 WI-1 owns this migration (the bar + dismiss change is WI-1's).
 
@@ -149,11 +149,11 @@ WI-1 owns this migration (the bar + dismiss change is WI-1's).
 
 ## 7. Test catalogue
 
-- `vreaderTests/Views/Search/SearchResultsGroupedListTests.swift` (WI-2):
+- `ShpindleTests/Views/Search/SearchResultsGroupedListTests.swift` (WI-2):
   grouping a fixture result set by `sourceContext` preserves document
   order; single-group, many-groups, one-result-per-group; the
   match-count-per-group label; empty `sourceContext` fallback.
-- `vreaderTests/Views/Search/SearchViewReskinTests.swift` (WI-1): the
+- `ShpindleTests/Views/Search/SearchViewReskinTests.swift` (WI-1): the
   custom bar's clear button empties `viewModel.query`; "Cancel" invokes
   `onDismiss`; a result tap still invokes `onNavigate` with the result's
   `Locator` (the behavior-preserving guard).
@@ -161,7 +161,7 @@ WI-1 owns this migration (the bar + dismiss change is WI-1's).
   `TXTSearchTapHighlightNavigationTests`, `ReaderSearchSheetTests`,
   `SearchSheetPlaceholderTests` to the custom text field's a11y id +
   the `"Cancel"` dismiss path; they must stay green in the WI-1 PR.
-- Gate 5 — `vreaderUITests/Verification/Feature63SearchReskinVerificationTests.swift`:
+- Gate 5 — `ShpindleUITests/Verification/Feature63SearchReskinVerificationTests.swift`:
   open a seeded book → Search → assert the custom bar + grouped results
   resolve and a result tap navigates. DebugBridge-drivable, CU-free.
 - `HighlightedSnippet` keeps its existing tests — no new snippet
