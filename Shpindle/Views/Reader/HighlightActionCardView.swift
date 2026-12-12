@@ -237,6 +237,7 @@ struct HighlightNoteDraftEditor: View {
     let onCancel: () -> Void
     let onSave: (String) -> Void
     @State private var draftText: String
+    @FocusState private var noteFocused: Bool
 
     init(
         initialDraft: String,
@@ -270,6 +271,7 @@ struct HighlightNoteDraftEditor: View {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(Color(theme.accentColor).opacity(0.27), lineWidth: 1)
                 )
+                .autoFocusNoteField($noteFocused)
                 .accessibilityIdentifier("highlightPopoverNoteEditor")
                 .onChange(of: draftText) { _, newValue in
                     onDraftChange(newValue)

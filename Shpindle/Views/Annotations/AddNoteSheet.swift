@@ -11,6 +11,7 @@ struct AddNoteSheet: View {
     let onCancel: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var noteFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -27,6 +28,7 @@ struct AddNoteSheet: View {
 
                 TextEditor(text: $noteText)
                     .padding(.horizontal, 12)
+                    .autoFocusNoteField($noteFocused)
                     .accessibilityIdentifier("addNoteTextEditor")
             }
             .navigationTitle("Add Note")
