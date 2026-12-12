@@ -156,7 +156,8 @@ extension ReadiumReaderCoordinator {
             // location reported from here on carries an anchor).
             if Self.isProgressionOnly(target, in: navigator), let progression = target.locations.progression {
                 for _ in 0..<5 {
-                    guard let self else { return }
+                    // Cancelled (the reader turned or jumped): no further move.
+                    guard let self, !Task.isCancelled else { return }
                     let went = await self.goForRestore(to: target, in: navigator)
                     guard !Task.isCancelled else { return }
                     if went, await self.isShowing(progression: progression, in: navigator) { break }

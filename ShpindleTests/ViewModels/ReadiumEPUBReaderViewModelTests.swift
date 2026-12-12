@@ -477,4 +477,60 @@ struct PersistenceActorShpindleLocatorTests {
         #expect(try await persistence.loadShpindleLocator(bookFingerprintKey: fp.canonicalKey)?
             .legacyLocator?.progression == 0.47)
     }
+
+    /// PR #184 round 2: a failed write is not "saved": the place stays
+    /// pending for the next flush, and a later report of the same place (a
+    /// relayout) is saved again rather than skipped.
+    @MainActor
+    @Test func failedWriteOfAPlaceIsRetried() async throws {
+        let fp = fingerprint()
+        func locator(_ progression: Double) throws -> ReadiumShared.Locator {
+            let anchor = try #require(ContentAnchor(offset: 1200, length: 9_000, prefix: "before ", suffix: "after"))
+            return anchor.attached(to: ReadiumShared.Locator(
+                href: RelativeURL(path: "ch3.xhtml")!, mediaType: .xhtml,
+                locations: ReadiumShared.Locator.Locations(progression: progression)))
+        }
+        func vm(_ store: FlakyLocatorStore) -> ReadiumEPUBReaderViewModel {
+            ReadiumEPUBReaderViewModel(
+                fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fp,
+                persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        }
+
+        // A later report of the same place saves again.
+        let store = FlakyLocatorStore(failures: 1)
+        let reader = vm(store)
+        reader.save(readiumLocator: try locator(0.33))
+        await reader.onBackground()
+        reader.save(readiumLocator: try locator(0.41))
+        await reader.closeAndFlush()
+        #expect(await store.savedProgressions == [0.41])
+
+        // With no later report, the next flush writes the kept one.
+        let other = FlakyLocatorStore(failures: 1)
+        let second = vm(other)
+        second.save(readiumLocator: try locator(0.33))
+        await second.onBackground()
+        await second.closeAndFlush()
+        #expect(await other.savedProgressions == [0.33])
+    }
+}
+
+/// Fails its first `failures` writes, then records them.
+private actor FlakyLocatorStore: ShpindleLocatorPersisting {
+    private var failures: Int
+    private(set) var savedProgressions: [Double?] = []
+
+    init(failures: Int) { self.failures = failures }
+
+    func saveShpindleLocator(
+        bookFingerprintKey: String, shpindleLocator: ShpindleLocator, legacyLocator: Shpindle.Locator, deviceId: String
+    ) async throws {
+        if failures > 0 {
+            failures -= 1
+            throw CocoaError(.fileWriteUnknown)
+        }
+        savedProgressions.append(legacyLocator.progression)
+    }
+
+    func loadShpindleLocator(bookFingerprintKey: String) async throws -> ShpindleLocator? { nil }
 }

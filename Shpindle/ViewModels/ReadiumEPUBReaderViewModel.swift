@@ -60,8 +60,11 @@ final class ReadiumEPUBReaderViewModel {
     private let persistence: (any ShpindleLocatorPersisting)?
     private let deviceId: String
     private let positionSaveDebounceNs: UInt64
-    /// The place last saved or restored (task 0173: see `save`).
+    /// The place last scheduled for saving or restored (task 0173: see `save`).
     private var lastSavedPlace: ReadiumShared.Locator?
+    /// The place last written or restored: what `lastSavedPlace` goes back to
+    /// when a write fails.
+    private var persistedPlace: ReadiumShared.Locator?
     private let positionSaveSleep: DebounceSleep
 
     /// Debounced save task — coalesces rapid `locationDidChange` calls so only
@@ -307,7 +310,10 @@ final class ReadiumEPUBReaderViewModel {
         )
         guard let envelope else { return nil }
         let locator = ReadiumEPUBReaderViewModel.readiumLocator(from: envelope)
-        if lastSavedPlace == nil { lastSavedPlace = locator }
+        if lastSavedPlace == nil {
+            lastSavedPlace = locator
+            persistedPlace = locator
+        }
         return locator
     }
 
@@ -337,10 +343,16 @@ final class ReadiumEPUBReaderViewModel {
                 deviceId: deviceId
             )
             saved = true
+            persistedPlace = readiumLocator
         } catch {
             log.error(
                 "ReadiumEPUB position save failed: \(String(describing: error), privacy: .public)"
             )
+            // Task 0173: not written, so not "saved" for the relayout check:
+            // the next report of this place saves again, and it stays pending
+            // for the next flush unless a newer one is.
+            lastSavedPlace = persistedPlace
+            if pendingReadiumLocator == nil { pendingReadiumLocator = readiumLocator }
         }
     }
 }
