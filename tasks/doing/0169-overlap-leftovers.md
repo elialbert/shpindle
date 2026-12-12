@@ -1,7 +1,7 @@
 ---
 id: 0169
 title: Teammate overlap leftovers (0166 round-2 P2s): FXL iframe hit test, total-only ordering scale
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0169)
 depends-on: 0166
 branch: task/0169-overlap-leftovers
 ---
@@ -19,6 +19,6 @@ Deferred P2s from PR #171 round 2 (`logs/vreader-pr171-review-2.md`, review-roun
    first). Use one consistent position scale; add that regression test.
 
 ## Acceptance
-- [ ] FXL EPUB fixture: text tap returns the overlap list.
-- [ ] Unit test for the unequal-chapter mixed-position ordering case.
-- [ ] Fast green.
+- [x] FXL EPUB fixture: text tap returns the overlap list.
+- [x] Unit test for the unequal-chapter mixed-position ordering case.
+- [x] Fast green.
