@@ -1,7 +1,7 @@
 ---
 id: 0166
 title: Teammate annotations precision (0164 leftovers): tap-position overlaps, badge-first PDF taps, spine order
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0166)
 depends-on: none
 branch: task/0166-annotation-overlap-precision
 ---
