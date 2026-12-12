@@ -48,7 +48,18 @@ final class ContentAnchorSpikeTests: XCTestCase {
         var fields = fields
         fields["readiumPatched"] = Self.patched
         if let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) {
-            print("SPIKE0173 " + String(decoding: data, as: UTF8.self))
+            let line = "SPIKE0173 " + String(decoding: data, as: UTF8.self)
+            print(line)
+            // A host path (the simulator shares the Mac's file system).
+            if let out = ProcessInfo.processInfo.environment["SHPINDLE_SPIKE_0173_OUT"],
+               let handle = FileHandle(forWritingAtPath: out) ?? {
+                   FileManager.default.createFile(atPath: out, contents: nil)
+                   return FileHandle(forWritingAtPath: out)
+               }() {
+                handle.seekToEndOfFile()
+                handle.write(Data((line + "\n").utf8))
+                try? handle.close()
+            }
         }
     }
 
