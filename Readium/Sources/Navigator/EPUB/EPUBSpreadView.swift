@@ -45,6 +45,26 @@ protocol EPUBSpreadViewDelegate: AnyObject {
     func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck)
 }
 
+#if DEBUG
+// Shpindle (0063, vendored in 0177): open-trace phases for the app's DEBUG perf
+// log, posted synchronously on the main actor. Only active when the
+// benchmark log is on (SHPINDLE_PERF_LOG), which `ReaderPerformance` observes.
+// Traces the first spread's WebView of each open: positions, allocation, load
+// call, provisional navigation, document request/served, spread-load waits,
+// showSpread.
+@MainActor enum OpenBenchmark {
+    static let enabled = ProcessInfo.processInfo.environment["SHPINDLE_PERF_LOG"] != nil
+    static weak var webView: WKWebView?
+    static var selected = false
+    static var documentURL: URL?
+
+    static func mark(_ name: String, for view: WKWebView? = nil) {
+        guard enabled, view == nil || view === webView else { return }
+        NotificationCenter.default.post(name: Notification.Name("ShpindleReadiumOpenPhase"), object: name)
+    }
+}
+#endif
+
 class EPUBSpreadView: UIView, Loggable, PageView {
     weak var delegate: EPUBSpreadViewDelegate?
     let viewModel: EPUBNavigatorViewModel
@@ -84,8 +104,18 @@ class EPUBSpreadView: UIView, Loggable, PageView {
             config.writingToolsBehavior = .none
         }
 
+        #if DEBUG
+        if !OpenBenchmark.selected { OpenBenchmark.mark("webViewAllocationStart") }
+        #endif
         webView = WebView(editingActions: viewModel.editingActions, configuration: config)
 
+        #if DEBUG
+        if OpenBenchmark.enabled, !OpenBenchmark.selected {
+            OpenBenchmark.selected = true
+            OpenBenchmark.webView = webView
+            OpenBenchmark.mark("webViewAllocated", for: webView)
+        }
+        #endif
         super.init(frame: .zero)
 
         isOpaque = false
@@ -401,6 +431,9 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private func spreadDidLoad(_ body: Any) {
         spreadLoadTask?.cancel()
         spreadLoadTask = Task { @MainActor in
+            #if DEBUG
+            OpenBenchmark.mark("spreadLoadedMessage", for: webView)
+            #endif
             isSpreadLoaded = true
             applySettings()
             await spreadDidLoad()
@@ -437,6 +470,9 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     }
 
     func showSpread() {
+        #if DEBUG
+        OpenBenchmark.mark("showSpread", for: webView)
+        #endif
         activityIndicatorView?.stopAnimating()
         activityIndicatorStopWorkItem?.cancel()
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
@@ -646,6 +682,12 @@ extension EPUBSpreadView: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         log(.error, error)
     }
+
+    #if DEBUG
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        OpenBenchmark.mark("provisionalNavigation", for: webView)
+    }
+    #endif
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         setNeedsStopActivityIndicator()

@@ -420,7 +420,11 @@ open class EPUBNavigatorViewController: InputObservableViewController,
 
     private func initialize() async {
         #if DEBUG
-        Self.postOpenPhase("positionsStart")
+        // A new open picks its own first WebView to trace.
+        OpenBenchmark.selected = false
+        OpenBenchmark.webView = nil
+        OpenBenchmark.documentURL = nil
+        OpenBenchmark.mark("positionsStart")
         #endif
         do {
             positionsByReadingOrder = try await loadPositionsByReadingOrder().get()
@@ -428,7 +432,7 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             log(.error, DebugError("Failed to load positions.", cause: error))
         }
         #if DEBUG
-        Self.postOpenPhase("positionsEnd")
+        OpenBenchmark.mark("positionsEnd")
         #endif
 
         paginationView = makePaginationView(
@@ -445,15 +449,6 @@ open class EPUBNavigatorViewController: InputObservableViewController,
 
         onInitializedCallbacks.complete()
     }
-
-    #if DEBUG
-    /// Shpindle (0177): open-trace phase for the app's DEBUG perf log. Posted
-    /// synchronously on the main actor; `ReaderPerformance` observes it only
-    /// while benchmarking, so it costs nothing otherwise.
-    private static func postOpenPhase(_ name: String) {
-        NotificationCenter.default.post(name: Notification.Name("ShpindleReadiumOpenPhase"), object: name)
-    }
-    #endif
 
     private let onInitializedCallbacks = CompletionList()
 
