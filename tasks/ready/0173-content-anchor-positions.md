@@ -34,3 +34,10 @@ branch: task/0173-content-anchor-positions
 - [ ] Perf numbers in the report, with no regression.
 - [ ] Fast green; ReaderRender (and the reopen plan from 0171, if merged) green.
 - [ ] Phone check for Eli: read to the middle of a chapter, force-quit, reopen 5 times → same top line each time; change the font size and back → same top line.
+
+## Spike first: app-side vs inside Readium (Eli 2026-12-12: "see if building it into readium itself makes it more performant")
+Readium is an unforked SPM dependency (`readium/swift-toolkit`). Before building the full design, prototype the save/restore core both ways and measure:
+- **App-side:** our own injected JS plus Swift glue, with Readium `go` called on a progression computed from the live layout.
+- **Inside Readium:** patch a local copy of swift-toolkit's EPUB navigator (Swift plus its bundled JS) so the anchor resolves during Readium's own initial load and pagination, before first paint. Use it as a local package override for the measurement only.
+Measure the time to the first correct page on cold reopen, whether there's a visible jump/flash (wrong page shown and then corrected), page-turn latency, and chapter-load time. Report the numbers, plus the upkeep cost of a fork (how much is patched, and how hard upstream merges would be).
+**If the Readium patch wins clearly**, stop after the spike and report: creating a fork repo is Eli's call. **Otherwise**, continue with the app-side design in this task.
