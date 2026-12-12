@@ -318,4 +318,174 @@ struct PDFJumpHistoryDurabilityTests {
         history.install(saved.record, key: "closed", openingAt: 30, openedFromSync: false, store: store)
         #expect(!history.isOpeningKnown)
     }
+
+    // MARK: Task 0165 (PR #169 round 2)
+
+    /// A position store whose writes wait until the test opens `gate`.
+    private actor GatedPositionStore: ReadingPositionPersisting {
+        let inner = MockPositionStore()
+        let gate: Gate
+        init(gate: Gate) { self.gate = gate }
+        func loadPosition(bookFingerprintKey: String) async throws -> vreader.Locator? {
+            try await inner.loadPosition(bookFingerprintKey: bookFingerprintKey)
+        }
+        func savePosition(bookFingerprintKey: String, locator: vreader.Locator, deviceId: String) async throws {
+            await gate.wait()
+            try await inner.savePosition(bookFingerprintKey: bookFingerprintKey, locator: locator, deviceId: deviceId)
+        }
+        func updateLastOpened(bookFingerprintKey: String, date: Date) async throws {}
+    }
+
+    /// 1. Previous on the first page, before the saved place is read, does not
+    /// move: it is not navigation. Closing then keeps the saved page, and the
+    /// late open still restores it.
+    @Test func boundaryTurnBeforeRestoreIsNotNavigation() async {
+        let key = fingerprint.canonicalKey
+        let positionStore = MockPositionStore()
+        await positionStore.seed(bookFingerprintKey: key, locator: page(25))
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        let history = PDFJumpHistory()
+        let gate = Gate()
+        history.beginSession(key: "boundary-\(UUID())", store: tempStore()) {
+            await gate.wait()
+            return PDFOpening(position: .init(locator: await vm.loadSavedLocator()))
+        }
+        let navigator = PDFPageNavigator()
+        let turned = PDFReaderContainerView.turnPage(
+            navigator: navigator, viewModel: vm, history: history) { $0.previousPage() }
+        #expect(turned == nil)
+        #expect(!history.readerMoved(earlyRevealPage: nil, currentPage: vm.currentPageIndex))
+        #expect(!vm.isOpenPositionSettled)
+        // Closed at once: the saved page stays.
+        await history.endSession { await vm.close() }?.value
+        #expect(await positionStore.position(forKey: key)?.page == 25)
+
+        // Next on the last page is no move either; a real turn is.
+        let last = PDFPageNavigator()
+        last.syncCurrentPage(99, totalPages: 100)
+        let other = PDFJumpHistory()
+        #expect(PDFReaderContainerView.turnPage(
+            navigator: last, viewModel: vm, history: other) { $0.nextPage() } == nil)
+        #expect(other.navigations == 0)
+        #expect(PDFReaderContainerView.turnPage(
+            navigator: last, viewModel: vm, history: other) { $0.previousPage() } == 98)
+        #expect(other.navigations == 1)
+        gate.open()
+    }
+
+    /// 1 (restore side): after a boundary turn the late open still places
+    /// the reader on the saved page.
+    @Test func boundaryTurnThenDelayedRestorePlacesTheSavedPage() {
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        let history = PDFJumpHistory()
+        _ = PDFReaderContainerView.turnPage(
+            navigator: PDFPageNavigator(), viewModel: vm, history: history) { $0.previousPage() }
+        let moved = history.readerMoved(earlyRevealPage: nil, currentPage: vm.currentPageIndex)
+        #expect(vm.restorePosition(from: page(25), readerMoved: moved) == 25)
+    }
+
+    /// 2. Closed, then reopened while the closed reader's position save is
+    /// still landing: the reopen reads the saved place only after it lands.
+    @Test func reopenWaitsForThePreviousReadersPositionSave() async {
+        let key = "reopen-position-\(UUID())"
+        let store = tempStore()
+        let writeGate = Gate()
+        let positionStore = GatedPositionStore(gate: writeGate)
+        await positionStore.inner.seed(bookFingerprintKey: fingerprint.canonicalKey, locator: page(25))
+        let vm = PDFReaderViewModel(
+            bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t", positionSaveDebounceNs: 0)
+        vm.documentDidLoad(totalPages: 100)
+        let first = PDFJumpHistory()
+        let session = first.beginSession(key: key, store: store) {
+            PDFOpening(position: .init(locator: await vm.loadSavedLocator()))
+        }
+        let opened = await first.openingLoad?.value
+        #expect(vm.restorePosition(from: opened?.position.locator) == 25)
+        first.install(nil, key: key, openingAt: 25, openedFromSync: false, session: session, store: store)
+        vm.navigate(to: 70)
+        let closed = first.endSession { await vm.close() }
+        #expect(closed != nil)
+
+        let reopened = PDFJumpHistory()
+        let bookKey = fingerprint.canonicalKey
+        reopened.beginSession(key: key, store: store) {
+            PDFOpening(position: .init(locator: try? await positionStore.loadPosition(bookFingerprintKey: bookKey)))
+        }
+        writeGate.open()
+        let loaded = await reopened.openingLoad?.value
+        #expect(loaded?.position.locator?.page == 70)
+        await closed?.value
+    }
+
+    /// 3. An open's read of the saved place, delayed behind an earlier
+    /// session's save, does not read this reader's own write: the departure
+    /// page stays the saved one and goes on Back.
+    @Test func delayedSnapshotDoesNotReadItsOwnPositionWrite() async {
+        let key = "own-write-\(UUID())"
+        let store = tempStore()
+        let positionStore = MockPositionStore()
+        await positionStore.seed(bookFingerprintKey: fingerprint.canonicalKey, locator: page(25))
+
+        // An earlier reader of the book closed with a save still pending.
+        let priorGate = Gate()
+        let prior = PDFJumpHistory()
+        prior.beginSession(key: key, store: store) {
+            await priorGate.wait()
+            return PDFOpening()
+        }
+        prior.recordJump(from: nil, to: 5, source: .search)
+        let priorSave = prior.endSession()
+        #expect(priorSave != nil)
+
+        let vm = PDFReaderViewModel(
+            bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t", positionSaveDebounceNs: 0)
+        vm.documentDidLoad(totalPages: 100)
+        let history = PDFJumpHistory()
+        let session = history.beginSession(key: key, store: store) {
+            PDFOpening(position: .init(locator: await vm.loadSavedLocator()))
+        }
+        guard let load = history.openingLoad else { Issue.record("no open"); return }
+        vm.holdPositionWrites(until: Task { _ = await load.value })
+
+        // A Go while the saved place loads, saved at once (going to the background).
+        history.recordJump(from: history.jumpOrigin(currentPage: 0), to: 60, source: .goToPage)
+        vm.navigate(to: 60)
+        let backgroundSave = Task { await vm.onBackground() }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(await positionStore.position(forKey: fingerprint.canonicalKey)?.page == 25)
+
+        priorGate.open()
+        let opening = await load.value
+        #expect(opening.position.locator?.page == 25)
+        let moved = history.readerMoved(earlyRevealPage: nil, currentPage: vm.currentPageIndex)
+        #expect(vm.restorePosition(from: opening.position.locator, readerMoved: moved) == nil)
+        history.install(opening.record, key: key, openingAt: opening.position.locator?.page,
+                        openedFromSync: false, readerMoved: moved, session: session, store: store)
+        #expect(history.history.back.last == 25)
+        await backgroundSave.value
+        #expect(await positionStore.position(forKey: fingerprint.canonicalKey)?.page == 60)
+    }
+
+    /// 3 (order): writes held behind the open's read land in call order.
+    @Test func heldPositionWritesLandInOrder() async {
+        let positionStore = MockPositionStore()
+        let vm = PDFReaderViewModel(
+            bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t", positionSaveDebounceNs: 0)
+        vm.documentDidLoad(totalPages: 100)
+        let gate = Gate()
+        vm.holdPositionWrites(until: Task { await gate.wait() })
+        vm.navigate(to: 10)
+        let first = Task { await vm.onBackground() }
+        for _ in 0..<5 { await Task.yield() }
+        vm.navigate(to: 20)
+        let second = Task { await vm.close() }
+        for _ in 0..<5 { await Task.yield() }
+        #expect(await positionStore.position(forKey: fingerprint.canonicalKey) == nil)
+        gate.open()
+        await first.value
+        await second.value
+        #expect(await positionStore.position(forKey: fingerprint.canonicalKey)?.page == 20)
+    }
 }

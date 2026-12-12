@@ -1,7 +1,7 @@
 ---
 id: 0165
 title: PDF position/history close-reopen ordering (0160 leftovers)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0165)
 depends-on: none
 branch: task/0165-pdf-position-ordering
 ---
