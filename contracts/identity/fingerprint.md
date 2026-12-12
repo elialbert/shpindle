@@ -3,7 +3,7 @@
 **Canonical · level: breaking-sensitive** (the fingerprint IS the book
 identity; any change orphans every library/backup reference).
 
-Reference: `vreader/Models/DocumentFingerprint.swift`.
+Reference: `Shpindle/Models/DocumentFingerprint.swift`.
 
 ## Canonical key
 

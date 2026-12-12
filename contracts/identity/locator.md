@@ -1,9 +1,9 @@
-# Contract: `Locator` + `VReaderLocator` — reading position
+# Contract: `Locator` + `ShpindleLocator` — reading position
 
 **level: breaking-sensitive** (saved positions + cross-engine/cross-device
 resume depend on this envelope).
 
-Reference: `vreader/Models/Locator.swift`, `vreader/Models/VReaderLocator.swift`.
+Reference: `Shpindle/Models/Locator.swift`, `Shpindle/Models/ShpindleLocator.swift`.
 
 Each field is classified **canonical** (must agree cross-platform for
 cross-device resume), **platform-local** (may legitimately differ — not
@@ -65,7 +65,7 @@ the cross-platform hash diverges:
   re-introducing the collision.
 - **Float format** is POSIX/US-locale `%.6f`; **line endings** `\r\n`/`\r` → `\n`.
 
-## `VReaderLocator` (the persisted envelope)
+## `ShpindleLocator` (the persisted envelope)
 
 | Field | Type | Class | Notes |
 |---|---|---|---|
@@ -95,7 +95,7 @@ lost.
 ## Golden vectors / conformance
 
 `contracts/vectors/locator-*.json`: full serialized `Locator` /
-`VReaderLocator` shapes (every field) → expected canonical JSON + parse
+`ShpindleLocator` shapes (every field) → expected canonical JSON + parse
 round-trip. Swift conformance (WI-2) asserts the iOS impl serializes /
 parses the FULL shapes (not a reduced subset) so a vector can't go green
 while ignoring stored fields.

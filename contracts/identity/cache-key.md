@@ -3,7 +3,7 @@
 **Canonical · level: breaking-sensitive** (the key is the dedupe identity
 of a cached translation; changing it strands every cached row).
 
-Reference: `vreader/Models/ChapterTranslationRecord.swift`.
+Reference: `Shpindle/Models/ChapterTranslationRecord.swift`.
 
 ## Canonical key
 

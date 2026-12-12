@@ -11,12 +11,12 @@ contracts/conformance/run.sh          # run Swift conformance suites
 contracts/conformance/run.sh swift    # same (explicit)
 ```
 
-Runs `vreaderTests/IdentityConformanceTests` via `scripts/run-tests.sh` on an iOS
+Runs `ShpindleTests/IdentityConformanceTests` via `scripts/run-tests.sh` on an iOS
 Simulator.
 
 ## Suites
 
-- **Identity** (`vreaderTests/Contracts/IdentityConformanceTests.swift`) —
+- **Identity** (`ShpindleTests/Contracts/IdentityConformanceTests.swift`) —
   verifies `DocumentFingerprint.canonicalKey` / `validated(...)` and
   `Locator.canonicalJSON()` against `contracts/vectors/{fingerprint,locator}.json`.
 The suite reads `contracts/vectors/` directly via `#filePath` (single source
