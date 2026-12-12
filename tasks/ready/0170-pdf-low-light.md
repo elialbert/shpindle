@@ -17,6 +17,7 @@ brightness ("PDF page brightest at b0").
    than the dimmed page, and must not be dimmed twice.
 3. Do it without re-rendering or moving the page, so the visible page and position stay put while
    the slider moves.
+4. Check whether nested SVG/foreignObject images in EPUBs get dimmed twice in low light (0157 follow-up). Fix it if they do, with a test; if they don't, say so in the report.
 
 ## Acceptance
 - [ ] Unit test of the dim amount for a PDF at b0 / b0.3 / b1.0 through the production path; red first.
