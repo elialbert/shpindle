@@ -7,7 +7,7 @@ struct MergedAnnotationListTests {
     private let fp = DocumentFingerprint(
         contentSHA256: String(repeating: "b", count: 64), fileByteCount: 10, format: .epub)
 
-    private func locator(total: Double?, page: Int? = nil, href: String = "ch1.xhtml", progression: Double = 0.1) -> Locator {
+    private func locator(total: Double?, page: Int? = nil, href: String = "ch1.xhtml", progression: Double? = 0.1) -> Locator {
         Locator(bookFingerprint: fp, href: href, progression: progression, totalProgression: total,
                 cfi: nil, page: page, charOffsetUTF16: nil, charRangeStartUTF16: nil,
                 charRangeEndUTF16: nil, textQuote: nil, textContextBefore: nil, textContextAfter: nil)
@@ -21,7 +21,7 @@ struct MergedAnnotationListTests {
 
     private func theirs(_ id: String, user: String = "u1", kind: TeammateAnnotation.Kind = .highlight,
                         note: String? = nil, total: Double?, page: Int? = nil,
-                        href: String = "ch1.xhtml", progression: Double = 0.1)
+                        href: String = "ch1.xhtml", progression: Double? = 0.1)
         -> TeammateAnnotationDisplay {
         let member = TeamMember(id: user, initial: String(user.prefix(1)).uppercased(), colorSlot: 1,
                                 username: user)
@@ -127,6 +127,31 @@ struct MergedAnnotationListTests {
                         theirs("early", total: 0.3, href: "OEBPS/unknown.xhtml")],
             filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
         #expect(ids(result) == ["early", "own", "late"])
+    }
+
+    @Test func aRowWithOnlyBookProgressKeepsItsBookOrder() {
+        // Review round 1: no place in the chapter must not mean "chapter start".
+        let spine = ["OEBPS/ch1.xhtml"]
+        let onlyTotal = makeHighlightRecord(locator: locator(total: 0.8, href: "ch1.xhtml", progression: nil))
+        let result = MergedAnnotationList.rows(
+            highlights: [onlyTotal], annotations: [],
+            teammates: [theirs("both", total: 0.2, href: "OEBPS/ch1.xhtml", progression: 0.2),
+                        theirs("late", total: 0.9, href: "OEBPS/ch1.xhtml", progression: 0.9)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["both", "own", "late"])
+        let noSpine = rows([onlyTotal], [theirs("both", total: 0.2, progression: 0.2)])
+        #expect(ids(noSpine) == ["both", "own"])
+    }
+
+    @Test func onlyBookProgressStaysInsideItsChapter() {
+        // Book progress says chapter 1, the href says chapter 2: the href wins.
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]
+        let result = MergedAnnotationList.rows(
+            highlights: [], annotations: [],
+            teammates: [theirs("ch2", total: 0.1, href: "OEBPS/ch2.xhtml", progression: nil),
+                        theirs("ch1", total: 0.4, href: "OEBPS/ch1.xhtml", progression: 0.9)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["ch1", "ch2"])
     }
 
     @Test func withoutASpineMissingBookProgressSortsLast() {

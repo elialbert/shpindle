@@ -102,4 +102,15 @@ struct AnnotationOverlapTests {
         #expect(ReadiumDecorationHighlightAdapter.annotationRef(forDecorationId: "team:abc:badge") == .teammate("abc"))
         #expect(ReadiumDecorationHighlightAdapter.annotationRef(forDecorationId: "search-1") == nil)
     }
+
+    @Test func hitIdsCollapseToOneRefPerAnnotationBeforeTheBound() {
+        // Review round 1: one teammate's many segments must not use up the bound.
+        let segments = (0..<600).map { "team:wide:part\($0)" }
+        let ids = segments + ["team:other", own1.uuidString, "team:wide"]
+        let refs = ReadiumDecorationHighlightAdapter.annotationRefs(forDecorationIds: ids)
+        #expect(refs == [.teammate("wide"), .teammate("other"), .own(own1)])
+        let many = (0..<700).map { "team:t\($0)" }
+        #expect(ReadiumDecorationHighlightAdapter.annotationRefs(forDecorationIds: many).count
+                == ReadiumDecorationHighlightAdapter.maxHits)
+    }
 }

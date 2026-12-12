@@ -13,9 +13,13 @@
 // - The script reads Readium's own decoration groups (`readium.getDecorations`)
 //   and runs through `callAsyncJavaScript` with the point and id as arguments, so
 //   no untrusted id is pasted into script text.
-// - When the page cannot be asked (no point, no web view there, a fixed-layout
-//   wrapper without Readium's groups, a script error), the overlap falls back to
+// - Fixed layout: Readium's wrapper page holds each resource (and its
+//   decoration groups) in an iframe; the script finds the iframe under the point
+//   and hit-tests there, in that iframe's coordinates.
+// - When the page cannot be asked (no point, no web view there, no frame with
+//   Readium's groups under the point, a script error), the overlap falls back to
 //   quote text (task 0164's rule).
+// - Hit ids are collapsed to one per annotation before they are bounded.
 // - Taps resolved after the reader closed or rebound its navigator are dropped.
 //
 // @coordinates-with: ReadiumDecorationHighlightAdapter.swift,
@@ -49,7 +53,7 @@ extension ReadiumDecorationHighlightAdapter {
                 at: point, in: host, badgeId: decorationId.hasSuffix(ReadiumTeammateBadge.suffix) ? decorationId : nil)
             // The reader closed or rebound while the page answered: the tap is stale.
             guard let self, let current = self.navigator, (current as AnyObject) === boundTo else { return }
-            let refs = hit.map { $0.compactMap(Self.annotationRef(forDecorationId:)) }
+            let refs = hit.map(Self.annotationRefs(forDecorationIds:))
             if self.postOverlapIfAny(tapped: tapped, hit: refs, rect: rect) { return }
             single()
         }
@@ -59,10 +63,17 @@ extension ReadiumDecorationHighlightAdapter {
     /// badge's annotation for a badge tap. Nil when the page cannot be asked.
     static func renderedHits(at point: CGPoint?, in host: UIView?, badgeId: String?) async -> [String]? {
         guard let point, let host, let webView = webView(at: point, in: host) else { return nil }
-        let client = webView.convert(point, from: host)
+        let local = webView.convert(point, from: host)
+        // Fixed layout: Readium's wrapper page is zoomed to fit and holds each
+        // resource in an iframe. Its point is the wrapper's document coordinates
+        // scaled by the zoom, less the scroll offset; undo that for the wrapper.
+        let scroll = webView.scrollView
+        let zoom = scroll.zoomScale > 0 ? scroll.zoomScale : 1
         let arguments: [String: Any] = [
-            "x": Double(client.x), "y": Double(client.y), "badge": badgeId ?? "",
-            "groups": [group, teammateGroup],
+            "x": Double(local.x), "y": Double(local.y),
+            "px": Double((local.x + scroll.contentOffset.x) / zoom),
+            "py": Double((local.y + scroll.contentOffset.y) / zoom),
+            "badge": badgeId ?? "", "groups": [group, teammateGroup],
         ]
         return await withCheckedContinuation { continuation in
             webView.callAsyncJavaScript(hitTestScript, arguments: arguments, in: nil, in: .page) { result in
@@ -70,12 +81,25 @@ extension ReadiumDecorationHighlightAdapter {
                     continuation.resume(returning: nil)
                     return
                 }
-                continuation.resume(returning: Array(ids.prefix(Self.maxHits)))
+                continuation.resume(returning: ids)
             }
         }
     }
 
-    /// Bounded: a page has at most a few hundred decorations.
+    /// The annotations behind hit decoration ids: one per annotation (a teammate's
+    /// segments collapse), in hit order, then bounded.
+    nonisolated static func annotationRefs(forDecorationIds ids: [String]) -> [AnnotationRef] {
+        var seen = Set<AnnotationRef>()
+        var refs: [AnnotationRef] = []
+        for id in ids {
+            guard let ref = annotationRef(forDecorationId: id), seen.insert(ref).inserted else { continue }
+            refs.append(ref)
+            if refs.count == maxHits { break }
+        }
+        return refs
+    }
+
+    /// Bounded: a spot has at most a handful of annotations; a page a few hundred.
     nonisolated static let maxHits = 500
 
     /// The shown web view under `point`. Readium keeps neighbouring chapters loaded
@@ -104,50 +128,71 @@ extension ReadiumDecorationHighlightAdapter {
         return true
     }
 
-    /// Body for `callAsyncJavaScript` (arguments `x`, `y`, `badge`, `groups`).
-    /// Returns the ids of decorations whose text range has a client rect under the
-    /// point (1px slop, as Readium's own hit test), skipping badges; for a badge
-    /// tap, those whose range overlaps the badge's. Null when Readium's groups are
-    /// not in this frame.
+    /// Body for `callAsyncJavaScript` (arguments `x`, `y`: the point in this
+    /// frame's viewport; `px`, `py`: in this frame's document, for a fixed-layout
+    /// wrapper; `badge`; `groups`). Returns the ids of decorations whose text range
+    /// has a client rect under the point (1px slop, as Readium's own hit test),
+    /// skipping badges and collapsing a teammate's segments; for a badge tap, those
+    /// whose range overlaps the badge's. Readium's groups live in this frame for a
+    /// reflowable resource, in the resource iframe under the point for fixed
+    /// layout. Null when neither has them.
     nonisolated static let hitTestScript = """
-    if (!window.readium || typeof readium.getDecorations !== 'function') { return null; }
-    var slop = 1;
-    function under(range) {
-        var rects = range.getClientRects();
-        for (var i = 0; i < rects.length; i++) {
-            var r = rects[i];
-            if (r.width <= 0 && r.height <= 0) { continue; }
-            if (x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop) {
-                return true;
-            }
-        }
-        return false;
-    }
-    function overlaps(a, b) {
+    function groupsIn(win) {
         try {
-            return a.compareBoundaryPoints(Range.END_TO_START, b) < 0
-                && a.compareBoundaryPoints(Range.START_TO_END, b) > 0;
-        } catch (e) { return false; }
+            return win && win.readium && typeof win.readium.getDecorations === 'function' ? win : null;
+        } catch (e) { return null; }
     }
-    var items = [];
-    groups.forEach(function (name) {
-        var group = readium.getDecorations(name);
-        (group && group.items || []).forEach(function (item) {
-            if (item && item.range && item.decoration) { items.push(item); }
+    function hitTest(win, x, y) {
+        var slop = 1;
+        function under(range) {
+            var rects = range.getClientRects();
+            for (var i = 0; i < rects.length; i++) {
+                var r = rects[i];
+                if (r.width <= 0 && r.height <= 0) { continue; }
+                if (x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        function overlaps(a, b) {
+            try {
+                return a.compareBoundaryPoints(win.Range.END_TO_START, b) < 0
+                    && a.compareBoundaryPoints(win.Range.START_TO_END, b) > 0;
+            } catch (e) { return false; }
+        }
+        var items = [];
+        groups.forEach(function (name) {
+            var group = win.readium.getDecorations(name);
+            (group && group.items || []).forEach(function (item) {
+                if (item && item.range && item.decoration) { items.push(item); }
+            });
         });
-    });
-    var anchor = null;
-    if (badge) {
-        items.forEach(function (item) { if (item.decoration.id === badge) { anchor = item.range; } });
-        if (!anchor) { return null; }
+        var anchor = null;
+        if (badge) {
+            items.forEach(function (item) { if (item.decoration.id === badge) { anchor = item.range; } });
+            if (!anchor) { return null; }
+        }
+        var out = [], seen = {};
+        items.forEach(function (item) {
+            var id = String(item.decoration.id);
+            if (id.slice(-6) === ':badge') { return; }
+            var key = id.replace(/:part[0-9]+$/, '');
+            if (seen[key]) { return; }
+            if (anchor ? overlaps(item.range, anchor) : under(item.range)) { seen[key] = true; out.push(id); }
+        });
+        return out;
     }
-    var out = [];
-    items.forEach(function (item) {
-        var id = String(item.decoration.id);
-        if (id.slice(-6) === ':badge') { return; }
-        if (anchor ? overlaps(item.range, anchor) : under(item.range)) { out.push(id); }
-    });
-    return out;
+    if (groupsIn(window)) { return hitTest(window, x, y); }
+    var cx = px - window.scrollX, cy = py - window.scrollY;
+    var frames = document.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+        var r = frames[i].getBoundingClientRect();
+        if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) { continue; }
+        var win = groupsIn(frames[i].contentWindow);
+        if (win) { return hitTest(win, cx - r.left, cy - r.top); }
+    }
+    return null;
     """
 }
 #endif

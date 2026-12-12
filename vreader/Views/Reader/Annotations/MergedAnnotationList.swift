@@ -193,20 +193,29 @@ enum MergedAnnotationList {
     }
 
     /// PDF rows order by page. EPUB rows by spine position plus place in the
-    /// chapter; a row whose chapter is not in the spine by its book progress
-    /// scaled onto the spine; with no spine, by book progress. Unknown sorts last.
+    /// chapter; a row without a place in the chapter by its book progress, kept
+    /// inside its chapter; a row whose chapter is not in the spine by its book
+    /// progress scaled onto the spine; with no spine, by book progress. Unknown
+    /// sorts last.
     private static func sortKey(_ row: MergedListRow, spine: SpineIndex) -> SortKey {
         let spot = spot(row)
-        let within = (spot.progression?.isFinite == true) ? min(max(spot.progression ?? 0, 0), 1) : 0
+        let local = (spot.progression?.isFinite == true) ? spot.progression.map { min(max($0, 0), 1) } : nil
+        let within = local ?? 0
         if let page = spot.page { return SortKey(primary: Double(page), secondary: within, id: row.id) }
-        let total = (spot.total?.isFinite == true) ? min(max(spot.total ?? 0, 0), 1) : nil
+        let total = (spot.total?.isFinite == true) ? spot.total.map { min(max($0, 0), 1) } : nil
+        let scale = spine.count > 0 ? Double(spine.count) : 1
+        // Just under the next chapter, so the end of one never passes the next.
+        let below = 0.999_999
         if let index = spine.index(of: spot.href) {
-            // Just under the next chapter, so the end of one never passes the next.
-            return SortKey(primary: Double(index) + min(within, 0.999_999), secondary: total ?? within, id: row.id)
+            let start = Double(index)
+            if let local { return SortKey(primary: start + min(local, below), secondary: total ?? local, id: row.id) }
+            if let total {
+                return SortKey(primary: min(max(total * scale, start), start + below), secondary: total, id: row.id)
+            }
+            return SortKey(primary: start, secondary: 0, id: row.id)
         }
         if let total {
-            let scale = spine.count > 0 ? Double(spine.count) : 1
-            return SortKey(primary: min(total * scale, scale - 0.000_001), secondary: within, id: row.id)
+            return SortKey(primary: min(total * scale, scale - 1 + below), secondary: within, id: row.id)
         }
         return SortKey(primary: .greatestFiniteMagnitude, secondary: within, id: row.id)
     }
