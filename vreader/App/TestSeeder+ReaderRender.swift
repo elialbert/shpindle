@@ -201,7 +201,7 @@ extension TestSeeder {
             )
             _ = try await persistence.addHighlight(
                 locator: locator, anchor: nil, selectedText: quote,
-                color: "yellow", note: nil, toBookWithKey: fingerprint.canonicalKey
+                color: NamedHighlightColor.allCases[index % NamedHighlightColor.allCases.count].rawValue, note: nil, toBookWithKey: fingerprint.canonicalKey
             )
         }
     }

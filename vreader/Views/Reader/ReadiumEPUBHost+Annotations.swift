@@ -30,6 +30,8 @@ struct ReadiumAnnotationObservers: ViewModifier {
     @Binding var noteText: String
     /// The selected text shown read-only at the top of the note sheet.
     let selectedText: String
+    /// Task 0157: the reader theme's `supportsLowLight`.
+    let isLowLight: Bool
     let onAnnotationRequested: (Notification) -> Void
     let onSave: () -> Void
     let onCancel: () -> Void
@@ -53,6 +55,7 @@ struct ReadiumAnnotationObservers: ViewModifier {
                     onSave: onSave,
                     onCancel: onCancel
                 )
+                .lowLightDimmed(.overlay, isActive: isLowLight)
                 // Match the established AddNoteSheet mounts (TXT/MD + legacy EPUB).
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
@@ -70,6 +73,7 @@ extension ReadiumEPUBHost {
             showNoteSheet: $showReadiumNoteSheet,
             noteText: $readiumNoteText,
             selectedText: pendingReadiumNoteSelection?.locator.text.highlight ?? "",
+            isLowLight: settingsStore.theme.supportsLowLight,
             onAnnotationRequested: { handleReadiumAnnotationRequested($0) },
             onSave: { handleReadiumNoteSave() },
             onCancel: { handleReadiumNoteCancel() }

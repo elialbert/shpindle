@@ -82,6 +82,40 @@ final class LowLightScreenshotTests: XCTestCase {
         }
     }
 
+    /// Task 0157: highlight washes (every colour), ink, and both popovers.
+    func testHighlightsInkAndPopovers() throws {
+        for level in Self.levels {
+            var app = launch(["--seed-reader-render", "--render-position=highlight"], level: level.value)
+            openFirstBook(app)
+            XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30))
+            settle(app, seconds: 3)
+            try save("highlights-all-colours", level: level.name)
+            // The highlight-action popover: tap highlighted text.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.216)).tap()
+            settle(app)
+            try save("popover-highlight-action", level: level.name)
+            app.terminate()
+
+            app = launch(["--seed-reader-render", "--render-position=plain"], level: level.value)
+            openFirstBook(app)
+            let text = app.webViews.staticTexts.firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 30))
+            settle(app, seconds: 3)
+            // The selection popover: press and hold a word.
+            text.press(forDuration: 1.2)
+            settle(app)
+            try save("popover-selection", level: level.name)
+            app.terminate()
+
+            app = launch(["--seed-reader-render", "--render-position=ink"], level: level.value)
+            openFirstBook(app)
+            XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30))
+            settle(app, seconds: 3)
+            try save("ink-page", level: level.name)
+            app.terminate()
+        }
+    }
+
     func testPDFPage() throws {
         for level in Self.levels {
             let app = launch(["--seed-reader-render", "--perf-seed-pdf"], level: level.value)

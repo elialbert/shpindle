@@ -60,6 +60,8 @@ struct TeammateAnnotationCard: View {
 /// in the controller's current (setting-filtered) set, so a stale tap shows nothing.
 struct TeammateAnnotationCardPresenter: ViewModifier {
     let controller: TeamPresenceController
+    /// Task 0157: the reader theme's `supportsLowLight`.
+    var isLowLight = false
     @State private var shown: TeammateAnnotationCardContent?
 
     func body(content: Content) -> some View {
@@ -75,6 +77,7 @@ struct TeammateAnnotationCardPresenter: ViewModifier {
                 set: { if $0 == nil { shown = nil } }
             )) { item in
                 TeammateAnnotationCard(content: item.content)
+                    .lowLightDimmed(.overlay, isActive: isLowLight)
                     .presentationDetents([.height(220), .medium])
                     .presentationDragIndicator(.visible)
             }
@@ -87,7 +90,9 @@ struct TeammateAnnotationCardPresenter: ViewModifier {
 }
 
 extension View {
-    func teammateAnnotationCardPresenter(controller: TeamPresenceController) -> some View {
-        modifier(TeammateAnnotationCardPresenter(controller: controller))
+    func teammateAnnotationCardPresenter(
+        controller: TeamPresenceController, isLowLight: Bool = false
+    ) -> some View {
+        modifier(TeammateAnnotationCardPresenter(controller: controller, isLowLight: isLowLight))
     }
 }

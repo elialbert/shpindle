@@ -79,8 +79,9 @@ final class ReaderRenderRecorder: NSObject {
 
     /// Task 0152: the low-light values the visible page computes (first link's
     /// colour, first image's filter brightness) and its document id (changes on reload).
-    static func lowLight(link: String, image: Double, doc: String) {
-        current?.write(["event": "lowLight", "linkColor": link, "imageBrightness": image, "doc": doc])
+    static func lowLight(link: String, image: Double, highlight: Double, doc: String) {
+        current?.write(["event": "lowLight", "linkColor": link, "imageBrightness": image,
+                        "highlightBrightness": highlight, "doc": doc])
     }
 
     /// Task 0126: a read-aloud line (`start` with the start offset and text

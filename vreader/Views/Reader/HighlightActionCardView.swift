@@ -31,12 +31,17 @@ struct HighlightActionCardView: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        switch form {
-        case .card:
-            cardShell
-        case .sheet:
-            sheetShell
+        // Task 0157: the card is presented by UIKit (popover / sheet), outside
+        // the reader's dimmed hierarchy, so it dims itself by the same rule.
+        Group {
+            switch form {
+            case .card:
+                cardShell
+            case .sheet:
+                sheetShell
+            }
         }
+        .lowLightDimmed(form == .sheet ? .overlay : .multiply, isActive: theme.supportsLowLight)
     }
 
     // MARK: - Outer shells
