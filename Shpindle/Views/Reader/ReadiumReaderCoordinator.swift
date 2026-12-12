@@ -74,6 +74,9 @@ final class ReadiumReaderCoordinator: NSObject {
     static var webFrameProbeCalls = 0
     #endif
     #if DEBUG
+    /// Task 0173: content-anchor checks that found the anchor off the page.
+    var anchorInvariantFailuresForTests = 0
+    var anchorChecksForTests: [ContentAnchorCheck] = []
     var openingPerformance: ReaderPerformance?
     let performanceDocuments = NSMapTable<WKWebView, NSURL>.weakToStrongObjects()
     /// Task 0127: saved, restored and shown positions of a reopen, for the log.
@@ -109,34 +112,24 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Task 0081: the layout typography line fits are remembered under.
     var typographySignature: String?
 
-    /// Task 0047: the saved position still to be applied (see `+Restore`).
+    /// Task 0047: the saved position being reopened, until its page is
+    /// uncovered (see `+Restore`; Readium places it, task 0173).
     var restoreTarget: ReadiumShared.Locator?
     var restoreTask: Task<Void, Never>?
-    var restoreGo: Task<Bool, Never>?
-    /// Task 0058: the quick check on open and its time limit (see `+OpenRestore`).
-    var openProbeTask: Task<Void, Never>?
-    var openProbeDeadline: Task<Void, Never>?
-    /// The page opened on, until Readium reports it.
-    var openedPage: OpenedPage?
-    /// How long a cover waits for a restore to start. Tests shorten it.
+    /// How long a cover waits for a restore to end. Tests shorten it.
     var revealFallbackDelay: UInt64 = 10_000_000_000
     /// How many page scripts in a row have run out of time (see `+Script`).
-    var unansweredScripts = 0 {
-        didSet { if unansweredScripts >= 2, revealFallbackAwaitsStall { revealFromFallback() } }
-    }
+    var unansweredScripts = 0
     var isScriptUnanswered: Bool { unansweredScripts > 0 }
-    /// Task 0109: the cover's fallback is due, but holds while a restore runs.
-    /// It ends as soon as that restore stops getting answers (see `+Restore`).
-    var revealFallbackAwaitsStall = false
     /// Where line fits are remembered. Tests use their own.
     var lineFitDefaults = UserDefaults.standard
-    /// Task 0056: where a width change returns to.
+    /// The last position passed on to the host.
     var lastDeliveredLocation: ReadiumShared.Locator?
     /// False until the first reveal: only the opening page waits for its highlights.
     var hasRevealedPage = false
     var widthObservation: NSKeyValueObservation?
     var observedWidth: CGFloat = 0
-    /// Task 0050: uncovers the page if a restore never gets going.
+    /// Task 0050: uncovers the page if a restore never ends.
     var revealFallbackTask: Task<Void, Never>?
     /// Task 0077: the last-page picture shown until the page is uncovered.
     weak var snapshotModel: OpenSnapshotModel?
@@ -233,7 +226,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTarget = restoring
         if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
-        let hasSavedLineFit = seedLineFit(on: navigator)
+        seedLineFit(on: navigator)
         if restoring != nil { coverPageUntilRestored(navigator) }
         #if DEBUG
         openingPerformance = ReaderOpenTrace.performance
@@ -242,7 +235,7 @@ final class ReadiumReaderCoordinator: NSObject {
         #endif
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
-        restoreOnWidthChange(of: navigator)
+        refitOnWidthChange(of: navigator)
         installPageTurns(on: navigator)
         pageTurnPan?.isEnabled = !isDrawModeActive
         // WI-9a: bind the host's nav sink to this coordinator's nav methods so
@@ -294,9 +287,6 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.onRefreshInkPagination = { [weak self] in
             self?.measureRenderedPagination(delay: 200_000_000)
         }
-        // With an empty fit cache, measure on the first location callback,
-        // while Readium is still building the initial decorations.
-        if hasSavedLineFit { restoreOnOpen() }
     }
 
     /// High (bug #252 lesson): host-teardown hook called from the
@@ -326,8 +316,6 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
-        cancelOpenProbe()
-        openedPage = nil
         widthObservation = nil
         lastDeliveredLocation = nil
         ReaderOpenTrace.end(completed: false)
@@ -436,6 +424,14 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         return false
     }
 
+    /// Task 0173: after a restore or a relayout, Readium reports where the
+    /// content anchor is. DEBUG: it must be on the page on screen.
+    func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck) {
+        #if DEBUG
+        noteContentAnchor(check)
+        #endif
+    }
+
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else { return }
@@ -458,10 +454,10 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
             foreground.mark("location")
             probeWebFrame(in: epub, trace: foreground)
         }
-        if restoreTarget == nil {
-            if openedPage?.isReported(by: locator) != true { deliver(locator) }
-            openedPage = nil
-        }
+        // Task 0173: Readium attaches the content anchor to the locator; while
+        // the reader has not moved it is the same anchor a relayout keeps on
+        // screen, so a relayout's location cannot move the saved place.
+        if restoreTarget == nil { deliver(locator) }
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
         lastRenderedHref = normalizedHref
@@ -473,9 +469,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // the same origin (the self-gating applier alone would honor the stale
         // value). Idempotent + cheap; the `+Transparency` extension owns it.
         syncTransparentState()
-        // The open probe owns the fit until it confirms the page or hands
-        // off to the slow restore.
-        if openProbeTask == nil { refitLines() }
+        refitLines()
         restoreAfterLineFit()
         refreshLinkRects()
         // Bug #340: assert the themed ::selection style into the freshly

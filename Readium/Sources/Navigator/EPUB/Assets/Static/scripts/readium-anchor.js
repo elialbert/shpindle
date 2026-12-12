@@ -1,17 +1,19 @@
-// Task 0173 spike: a reading position as a place in the chapter's text.
+// Shpindle (task 0173): a reading position as a place in the chapter's text.
+// Not part of upstream Readium; hand-written, not built by webpack.
 //
 // The anchor is a character offset of the first visible character, counted in
 // the chapter's normalized text: text nodes in document order, whitespace runs
 // collapsed to one space, each replaced element (img, svg, video, ...) one
 // U+FFFC. About 32 characters either side verify (and repair) it.
 //
-// The same file runs two ways (see docs/spikes/0173-content-anchor.md):
-//  - app side: injected by the app, driven from Swift, Readium `go` moves;
-//  - inside Readium: copied into a patched swift-toolkit, which resolves the
-//    anchor in its own spread load before the page is first shown.
+// EPUBReflowableSpreadView injects it into each reflowable resource. It
+// resolves a locator's anchor during the spread load, before the page is
+// shown, and captures one for every location the navigator reports. Until the
+// reader moves, the anchor is "sticky": a relayout (late fonts or settings,
+// insets, rotation) puts its page back on screen. Every move (a turn, a drag, a
+// jump) unsticks it first, and the next reported location sticks the new one.
 //
-// Everything is on `window.__vrAnchor`. It is plain DOM work, so it runs in
-// whichever content world loads it.
+// Everything is on `window.__vrAnchor`; it is plain DOM work.
 (() => {
     if (window.__vrAnchor) return;
 
@@ -280,7 +282,6 @@
             v: 1, offset, length: index.length,
             prefix: text.slice(Math.max(0, offset - CONTEXT), offset),
             suffix: text.slice(offset, offset + CONTEXT),
-            ms: stats.lastCaptureMs,
         };
     }
 
@@ -326,12 +327,16 @@
                  ms: performance.now() - t0 };
     }
 
-    // Resolves after web fonts and two frames without a layout change.
-    async function settle(maxFrames = 30) {
-        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    // Resolves after web fonts and two frames without a layout change, or
+    // after `maxMs` at most: a web view that is not drawing (off screen, app in
+    // the background) gets no animation frames.
+    async function settle(maxMs = 1000) {
+        const deadline = performance.now() + maxMs;
+        const timeout = (ms) => new Promise((done) => setTimeout(done, Math.max(0, ms)));
+        if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, timeout(maxMs)]);
         let last = "", same = 0;
-        for (let i = 0; i < maxFrames && same < 2; i++) {
-            await new Promise((done) => requestAnimationFrame(() => done()));
+        while (same < 2 && performance.now() < deadline) {
+            await Promise.race([new Promise((done) => requestAnimationFrame(() => done())), timeout(50)]);
             const L = layout();
             const key = L.width + ":" + L.height + ":" + L.scrollWidth + ":" + L.scrollHeight;
             same = key === last ? same + 1 : 0;
@@ -352,6 +357,24 @@
     let pendingFrame = 0;
     const relayouts = { count: 0, moved: 0 };
 
+    // Scrolls to the anchor's page if another one is on screen.
+    function place(anchor) {
+        const r = resolve(anchor);
+        if (!r) return null;
+        const L = layout();
+        if (r.page !== L.page) { relayouts.moved++; scrollToPage(r.page, L); }
+        return r;
+    }
+
+    // Tells the navigator where the anchor is now (its DEBUG invariant).
+    function report(reason, anchor) {
+        const handler = window.webkit && window.webkit.messageHandlers
+            && window.webkit.messageHandlers.anchorChecked;
+        if (!handler || !anchor) return;
+        const c = check(anchor);
+        if (c) handler.postMessage(Object.assign({ reason }, c));
+    }
+
     function onRelayout() {
         if (!sticky || pendingFrame) return;
         pendingFrame = requestAnimationFrame(() => {
@@ -360,10 +383,8 @@
                 pendingFrame = 0;
                 if (!sticky) return;
                 relayouts.count++;
-                const r = resolve(sticky);
-                if (!r) return;
-                const L = layout();
-                if (r.page !== L.page) { relayouts.moved++; scrollToPage(r.page, L); }
+                place(sticky);
+                report("relayout", sticky);
             });
         });
     }
@@ -394,16 +415,29 @@
     window.__vrAnchor = {
         capture, resolve, check, settle,
         // Restore in one call: settle, resolve, scroll, stick.
-        async restore(anchor, { move = true } = {}) {
+        async restore(anchor) {
             const t0 = performance.now();
             await settle();
-            const r = resolve(anchor);
-            if (r && move) {
-                const L = layout();
-                if (r.page !== L.page) scrollToPage(r.page, L);
-            }
+            const r = place(anchor);
             sticky = anchor;
+            report("restore", anchor);
             return r && Object.assign(r, { totalMs: performance.now() - t0 });
+        },
+        // The anchor of the page on screen, for a reported location: the
+        // sticky one (put back on screen if a relayout is still pending), else
+        // the first visible character, which then sticks.
+        current() {
+            if (sticky) { place(sticky); return sticky; }
+            const a = capture();
+            if (a) sticky = a;
+            return a;
+        },
+        // After layout has settled: the sticky anchor placed and checked.
+        async settled() {
+            await settle();
+            if (!sticky) return null;
+            place(sticky);
+            return check(sticky);
         },
         stick(anchor) { sticky = anchor; },
         unstick() { sticky = null; },

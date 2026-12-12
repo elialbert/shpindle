@@ -55,8 +55,9 @@ class ReadiumEPUBReopenPageTestCase: XCTestCase {
             Frame.Page(index: expected.index, count: expected.count)
         ])
         XCTAssertEqual(defaults.double(forKey: key), fit, accuracy: 0.001)
+        // Task 0173: corrected under the cover, without the fallback.
         let marks = ReaderOpenTrace.marks.dropFirst(start).map(\.name)
-        XCTAssertTrue(marks.contains("fastRefitMatch"), "open marks: \(marks)")
+        XCTAssertFalse(marks.contains("restoreFallback"), "open marks: \(marks)")
     }
 
     /// Reads on 40 pages and closes, returning where that was.
@@ -389,106 +390,47 @@ final class ReadiumEPUBReopenStaleFitTests: ReadiumEPUBReopenPageTestCase {
 @MainActor
 final class ReadiumEPUBReopenCoverTests: ReadiumEPUBReopenPageTestCase {
 
-    /// Task 0058: on a loaded machine the restore outlasts the cover's
-    /// fallback, which must not uncover the page it has yet to move from.
-    /// Without a remembered line fit the restore is the slow one.
-    func testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage() async throws {
-        let publication = try await openFixture()
-        let size = CGSize(width: 402, height: driftingHeights[0])
-        let (left, saved) = try await leave(publication, size: size)
-        forgetLineFits()
-
-        // The restore is held by a gate on its page scripts, so it is slow by
-        // construction, not by the machine's load. The scripts' time limit is
-        // long too: two unanswered in a row uncover the page on purpose
-        // (task 0109), which is a different test.
-        let gate = ScriptGate()
-        let reader = try await Reader(
-            defaults: defaults, publication: publication, size: size,
-            initialLocation: saved, settle: false,
-            scriptLimit: 600_000_000_000, scriptGate: { await gate.wait() })
-        try await reader.waitUntil("the slow restore to start") { reader.isRestoringSlowly }
-        // The fallback falls due with the restore still under way: the page
-        // stays covered, since the restore has yet to move it.
-        reader.restartCover(fallback: 50_000_000)
-        try await reader.waitUntil("the fallback to fall due") { reader.isFallbackDue }
-        XCTAssertTrue(reader.isCovered)
-        XCTAssertTrue(reader.isRestoringSlowly)
-        XCTAssertTrue(reader.frames.compactMap(\.shown).isEmpty)
-        gate.open()
-        _ = try await reader.settledPage()
-        XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
-        reader.close()
-    }
-
     /// Task 0058: as when Readium replaces the page view a script waits on.
-    func testScriptThatNeverReturnsDoesNotStopTheRestore() async throws {
+    /// Task 0173: the line-fit pulls are the only page scripts left in a
+    /// restore; with none answered it still ends on the saved page.
+    func testPageIsUncoveredOnTheSavedPageWhenNoScriptReturns() async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
         let (left, saved) = try await leave(publication, size: size)
 
-        var scripts = 0
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
-            initialLocation: saved, settle: false,
-            scriptHangs: { _ in scripts += 1; return scripts == 1 })
+            initialLocation: saved, settle: false, scriptHangs: { _ in true }, scriptLimit: 300_000_000)
         try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
         let page = try await reader.settledPage()
         XCTAssertEqual(page.index, left.index)
+        XCTAssertEqual(reader.frames.compactMap(\.shown).removingRepeats(), [left])
         XCTAssertEqual(reader.locators.first?.locations.progression, saved.locations.progression)
-        reader.close()
-    }
-
-    /// Not even the slow restore can then run, so the fallback must.
-    func testPageIsUncoveredWhenNoScriptReturns() async throws {
-        let publication = try await openFixture()
-        let size = CGSize(width: 402, height: driftingHeights[0])
-        let (_, saved) = try await leave(publication, size: size)
-
-        let reader = try await Reader(
-            defaults: defaults, publication: publication, size: size,
-            initialLocation: saved, settle: false,
-            revealFallbackDelay: 4_000_000_000, scriptHangs: { _ in true })
-        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
-        // The slow restore may start later and cover it once more, for no
-        // longer than before. Once it runs (or has ended) nothing covers it
-        // again, so wait for that rather than for a fixed time.
-        try await reader.waitUntil("the slow restore to start and the page to stay uncovered") {
-            !reader.isCovered && (reader.isRestoringSlowly || reader.restoreFinished)
-        }
-        XCTAssertEqual(reader.locators.count, 0)
         // And a turn is not blocked.
         await reader.swipeForward()
-        try await reader.waitUntil("the turn to be reported") { !reader.locators.isEmpty }
+        let turned = try await reader.settledPage()
+        XCTAssertEqual(turned.index, left.index + 1)
         reader.close()
     }
 
-    /// Task 0109: on a busy device the cover's fallback can fall due while the
-    /// slow restore has fewer than two scripts in a row unanswered, say just
-    /// after one late answer. When the next two go unanswered too, the page
-    /// is uncovered then, not after the 180 s last resort.
-    func testCoverLiftsWhenARestoreStopsGettingAnswersAfterTheFallbackIsDue() async throws {
+    /// Task 0050: a restore that never ends (here, a line fit held forever)
+    /// is uncovered by the fallback, and passes nothing on.
+    func testFallbackUncoversARestoreThatNeverEnds() async throws {
         let publication = try await openFixture()
         let size = CGSize(width: 402, height: driftingHeights[0])
         let (_, saved) = try await leave(publication, size: size)
+        forgetLineFits()
 
-        final class OneAnswer { var due = false }
-        let oneAnswer = OneAnswer()
+        let gate = ScriptGate()
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: size,
-            initialLocation: saved, settle: false,
-            scriptHangs: { _ in
-                if oneAnswer.due { oneAnswer.due = false; return false }
-                return true
-            })
-        try await reader.waitUntil("the slow restore to start") { reader.isRestoringSlowly }
-        oneAnswer.due = true
-        try await reader.waitUntil("one late answer") { !oneAnswer.due && !reader.isScriptUnanswered }
-        XCTAssertTrue(reader.isRestoringSlowly)
-        // The fallback falls due now, with no script unanswered.
-        reader.restartCover(fallback: 0)
-        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+            initialLocation: saved, settle: false, revealFallbackDelay: 4_000_000_000)
+        reader.holdLineFits { await gate.wait() }
+        try await reader.waitUntil("the line fit to be held") { gate.waiting > 0 }
+        XCTAssertTrue(reader.isCovered)
+        try await reader.waitUntil("the fallback to uncover the page") { !reader.isCovered }
         XCTAssertEqual(reader.locators.count, 0)
+        gate.open()
         reader.close()
     }
 }
@@ -747,8 +689,6 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         reader.startSettingsRefit()
         try await reader.waitUntil("the settings fit to pull") { !reader.isLineFitDelayed }
         reader.resize(to: CGSize(width: 688, height: 402))
-        try await reader.waitUntil("the rotation to cover") { reader.isCovered }
-        try await reader.waitUntil("the page to come back") { !reader.isCovered }
         _ = try await reader.settledPage()
         await reader.lineFitSettled()
         try await reader.waitUntil("the rotation fit to end") { !reader.isLineFitDelayed }
@@ -784,7 +724,6 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         reader.resize(to: CGSize(width: 600, height: 402))
         try await reader.waitUntil("the second rotation fit to be held") { gate.waiting >= 2 }
         gate.open()
-        try await reader.waitUntil("the page to come back") { !reader.isCovered }
         _ = try await reader.settledPage()
         await reader.lineFitSettled()
         try await reader.waitUntil("the rotation fit to end") { !reader.isLineFitDelayed }
@@ -834,39 +773,34 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         XCTAssertEqual(reader.lineFitExtra, chapterTwo, accuracy: 0.001, "chapter two kept chapter one's fit")
     }
 
-    /// Task 0056: a turn under the rotation cover would start from whatever
-    /// page Readium reloaded, so it is dropped.
-    func testTurnWhileRotationCoversThePageIsIgnored() async throws {
+    /// Task 0173 (was 0056's rotation cover): rotating the open book keeps
+    /// the text that was at the top on the page, with nothing covering it,
+    /// and a turn afterwards moves on from there.
+    func testRotationKeepsTheTextAndATurnMovesOn() async throws {
         let publication = try await openFixture()
         let first = try await Reader(
             defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
         await first.turnForward(40)
         _ = try await first.settledPage()
+        let top = try await first.topOfPage(saved: nil)
         let saved = try XCTUnwrap(first.locators.last)
         first.close()
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: saved)
 
         reader.resize(to: CGSize(width: 688, height: 402))
-        XCTAssertTrue(reader.isCovered)
-        let before = reader.locators.count
-        await reader.swipeForward()
-        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        XCTAssertFalse(reader.isCovered)
         let rotated = try await reader.settledPage()
+        let probe = try await reader.topOfPage(saved: top.first)
+        XCTAssertTrue(probe.savedOnPage, "rotated: \"\(top.firstText)\" is not on the page; top is \"\(probe.firstText)\"")
+        XCTAssertEqual(reader.anchorInvariantFailures, 0)
 
-        let wanted = try XCTUnwrap(saved.locations.progression)
-        XCTAssertEqual(rotated.index, Int(wanted * Double(rotated.count) + 0.002))
-        XCTAssertEqual(
-            Set(reader.locators.dropFirst(before).compactMap(\.locations.progression)), [wanted])
-
-        // Uncovered, the same swipe turns.
         await reader.swipeForward()
         let turned = try await reader.settledPage()
         XCTAssertEqual(turned.index, rotated.index + 1)
         reader.close()
     }
 }
-
 
 /// Task 0173: cold-reopen stress. A position is saved mid-chapter, then the
 /// layout changes between the save and the reopen (or just after it) the way
@@ -899,6 +833,7 @@ class ReadiumEPUBReopenStressTestCase: ReadiumEPUBReopenPageTestCase {
         _ = try await reader.settledPage()
         let probe = try await reader.topOfPage(saved: nil)
         let locator = try XCTUnwrap(reader.locators.last)
+        XCTAssertNotNil(ContentAnchor(locator: locator), "the saved position has no content anchor")
         return Saved(locator: locator, offset: probe.first, text: probe.firstText)
     }
 
@@ -931,6 +866,14 @@ class ReadiumEPUBReopenStressTestCase: ReadiumEPUBReopenPageTestCase {
                 "\(scenario), after the late change: saved \"\(saved.text)\" is not on the page; "
                     + "top is \"\(probe.firstText)\"")
         }
+        // The DEBUG invariant: every restore and relayout check found the
+        // anchor on the page on screen.
+        if ContentAnchor(locator: saved.locator) != nil {
+            XCTAssertFalse(reader.anchorChecks.isEmpty, "\(scenario): no anchor check was reported")
+        }
+        XCTAssertEqual(
+            reader.anchorInvariantFailures, 0,
+            "\(scenario): \(reader.anchorChecks.filter { !$0.isVisible })")
         return probe
     }
 
@@ -1064,6 +1007,16 @@ final class ReadiumEPUBReopenLateLayoutTests: ReadiumEPUBReopenStressTestCase {
         let saved = try await save(publication, size: phone)
         try await assertReopenKeepsTheText(saved, publication: publication, size: phone, sameLayout: true, "images same")
         try await assertReopenKeepsTheText(saved, publication: publication, size: phone, fontSize: 24, "images font 24")
+    }
+
+    /// A position saved before content anchors (progression only) still
+    /// opens on its page (migration: the progression is the fallback).
+    func testOldPositionWithoutAnAnchorOpensOnItsPage() async throws {
+        let publication = try await openFixture()
+        let saved = try await save(publication, size: phone)
+        let old = Saved(locator: ContentAnchor.removed(from: saved.locator), offset: saved.offset, text: saved.text)
+        XCTAssertNil(ContentAnchor(locator: old.locator))
+        try await assertReopenKeepsTheText(old, publication: publication, size: phone, sameLayout: true, "old position")
     }
 
     func testRightToLeftKeepsTheText() async throws {
@@ -1215,16 +1168,10 @@ private final class Reader {
 
     var isCovered: Bool { navigator.view.layer.mask != nil }
     var restoreFinished: Bool { coordinator.restoreTask == nil && coordinator.restoreTarget == nil }
-    var isRestoringSlowly: Bool { coordinator.restoreTask != nil }
-    /// The cover's fallback fell due while the restore was under way.
-    var isFallbackDue: Bool { coordinator.revealFallbackAwaitsStall }
-    /// The last page script ran out of time.
-    var isScriptUnanswered: Bool { coordinator.isScriptUnanswered }
-
-    func restartCover(fallback: UInt64) {
-        coordinator.revealFallbackDelay = fallback
-        coordinator.coverPageUntilRestored(navigator)
-    }
+    /// Task 0173: content-anchor checks that found the anchor off the page,
+    /// and every check reported.
+    var anchorInvariantFailures: Int { coordinator.anchorInvariantFailuresForTests }
+    var anchorChecks: [ContentAnchorCheck] { coordinator.anchorChecksForTests }
 
     /// A font size picked in the Display sheet, applied as the representable
     /// does, with the trace it hands the coordinator.

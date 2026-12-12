@@ -31,7 +31,6 @@
     {
       "parallelizable" : false,
       "skippedTests" : [
-        "ContentAnchorSpikeTests",
         "DebugBridgeTests",
         "DebugCommandTests",
         "DebugFixtureCatalogTests",

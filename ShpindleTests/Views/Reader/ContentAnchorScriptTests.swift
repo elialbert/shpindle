@@ -1,9 +1,12 @@
-// Purpose: Task 0173 spike — the content-anchor page script in a real web view:
+// Purpose: Task 0173 — Readium's content-anchor page script in a real web view:
 // the normalized text it counts in, saving the first visible character of a
 // paginated page and finding that page again, repairing an anchor whose text
-// moved, and ignoring the elements the reader itself adds to a chapter.
+// moved, ignoring the elements the reader itself adds to a chapter, the sticky
+// anchor that reported locations carry, and that a saved or synced locator
+// keeps the anchor.
 //
-// @coordinates-with: content-anchor.js, ContentAnchor.swift
+// @coordinates-with: Readium/Sources/Navigator/EPUB/Assets/Static/scripts/readium-anchor.js,
+//   Readium/Sources/Navigator/EPUB/ContentAnchor.swift
 
 #if canImport(UIKit)
 import Testing
@@ -11,6 +14,7 @@ import Foundation
 import WebKit
 import UIKit
 import ReadiumShared
+import ReadiumNavigator
 @testable import Shpindle
 
 @MainActor
@@ -48,7 +52,7 @@ struct ContentAnchorScriptTests {
             waiter.onFinish = { done.resume() }
             webView.loadHTMLString(html, baseURL: nil)
         }
-        _ = try await webView.evaluateJavaScript(ContentAnchorScript.source + ";1")
+        _ = try await webView.evaluateJavaScript(ContentAnchor.scriptSource + ";1")
         // A web view put on screen resets its scroll once it first lays out.
         _ = try await webView.callAsyncJavaScript("await __vrAnchor.settle()", contentWorld: .page)
         try await Task.sleep(for: .milliseconds(300))
@@ -169,6 +173,69 @@ struct ContentAnchorScriptTests {
         let decoded = try #require(try ReadiumShared.Locator(jsonString: json))
         #expect(ContentAnchor(locator: decoded) == anchor)
         #expect(decoded.locations.progression == 0.25)
+        #expect(ContentAnchor(locator: ContentAnchor.removed(from: decoded)) == nil)
+    }
+
+    /// A reported location carries the sticky anchor until the reader moves:
+    /// a relayout puts its page back, and only after `unstick` (a turn, a
+    /// drag, a jump) does `current` take the new top of the page.
+    @Test func currentAnchorSticksUntilTheReaderMoves() async throws {
+        let webView = try await load(paragraphs(120))
+        try await scroll(webView, toPage: 5)
+        let first = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.current()")))
+        // Bigger type: the relayout moves the text to a later page, and the
+        // sticky anchor follows it there.
+        _ = try await call(webView, "document.documentElement.style.fontSize = '24px'; return 1")
+        _ = try await call(webView, "await __vrAnchor.settle(); await __vrAnchor.settle(); return 1")
+        let check = try #require(try await call(webView,
+            "return __vrAnchor.check(a)", arguments: ["a": first.json]) as? [String: Any])
+        #expect(check["visible"] as? Bool == true, "\(check)")
+        #expect(check["current"] as? Int ?? 0 > 5)
+        #expect(ContentAnchor(json: try await call(webView, "return __vrAnchor.current()")) == first)
+        // The reader turns: the next location is the new page's.
+        _ = try await call(webView, "__vrAnchor.unstick(); return 1")
+        let page = try #require(check["current"] as? Int)
+        try await scroll(webView, toPage: page + 1)
+        let turned = try #require(ContentAnchor(json: try await call(webView, "return __vrAnchor.current()")))
+        #expect(turned.offset > first.offset)
+    }
+
+    /// A web view that draws nothing gets no animation frames: the settle
+    /// must still end (Readium waits on it before showing a chapter).
+    @Test func settleEndsWithoutAnimationFrames() async throws {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        let waiter = AnchorLoadWaiter()
+        webView.navigationDelegate = waiter
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            waiter.onFinish = { done.resume() }
+            webView.loadHTMLString("<html><body><p>Off screen.</p></body></html>", baseURL: nil)
+        }
+        _ = try await webView.evaluateJavaScript(ContentAnchor.scriptSource + ";1")
+        let started = ContinuousClock.now
+        _ = try await call(webView, "await __vrAnchor.settle(); return 1")
+        #expect(ContinuousClock.now - started < .seconds(3))
+    }
+
+    /// The saved envelope and the synced position keep the anchor: the local
+    /// store keeps the whole locator JSON, and sync normalizes only the
+    /// numbers it knows (the server stores the JSON as it is).
+    @Test func savedAndSyncedPositionsKeepTheAnchor() throws {
+        let anchor = try #require(ContentAnchor(offset: 4321, length: 50_000, prefix: "before ", suffix: "after"))
+        let locator = anchor.attached(to: .init(
+            href: try #require(AnyURL(string: "OEBPS/c1.xhtml")), mediaType: .xhtml,
+            locations: .init(progression: 0.4, totalProgression: 0.2)))
+        let fingerprint = DocumentFingerprint(
+            contentSHA256: String(repeating: "a", count: 64), fileByteCount: 10, format: .epub)
+        let envelope = try #require(ReadiumEPUBReaderViewModel.makeShpindleLocator(
+            from: locator, fingerprintKey: fingerprint.canonicalKey, fingerprint: fingerprint, originalFormat: .epub))
+        let restored = try #require(ReadiumEPUBReaderViewModel.readiumLocator(from: envelope))
+        #expect(ContentAnchor(locator: restored) == anchor)
+
+        let json = try #require(try locator.jsonString().data(using: .utf8))
+        let synced = try #require(ShpindexPositionLocator.normalize(json))
+        let pulled = try #require(try ReadiumShared.Locator(jsonString: String(decoding: synced, as: UTF8.self)))
+        #expect(ContentAnchor(locator: pulled) == anchor)
+        #expect(pulled.locations.progression == 0.4)
     }
 }
 

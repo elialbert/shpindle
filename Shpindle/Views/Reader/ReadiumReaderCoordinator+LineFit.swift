@@ -255,7 +255,7 @@ extension ReadiumReaderCoordinator {
     private func endLineFitRun(_ run: Int, measuredHref: String?, measured: Bool) {
         let followUp = lineFitGate.finish(
             run: run, measuredHref: measuredHref, currentHref: expectedLineFitHref, measured: measured)
-        guard followUp, boundNavigator != nil, openProbeTask == nil else { return }
+        guard followUp, boundNavigator != nil else { return }
         #if DEBUG
         lineFitFollowUpsForTests += 1
         #endif
@@ -349,6 +349,7 @@ extension ReadiumReaderCoordinator {
 
     /// Task 0058: the fit last used for this book, else for any book. A guess
     /// that the open restore checks against a fresh measurement.
+    @discardableResult
     func seedLineFit(on navigator: EPUBNavigatorViewController) -> Bool {
         guard navigator.publication.metadata.layout != .fixed else { return false }
         // Task 0081: this typography's fit. The unkeyed one (older builds, or a
@@ -372,12 +373,6 @@ extension ReadiumReaderCoordinator {
         // Older builds and unseen typography read the unkeyed entry.
         lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(fingerprintKey))
         lineFitDefaults.set(Double(extra), forKey: Self.lineFitKey(nil))
-    }
-
-    func rememberOpenLineFit(_ extra: CGFloat) {
-        let key = ReaderLineFitMemory.key(book: fingerprintKey, signature: typographySignature)
-        guard lineFitDefaults.object(forKey: key) as? Double != Double(extra) else { return }
-        rememberLineFit(extra)
     }
 
     /// Refit even when only the inset rounding changes with the viewport.
@@ -427,12 +422,6 @@ extension ReadiumReaderCoordinator {
         return layout != current
     }
 
-    /// Only reflowable text repaginates under a preference change, so only it
-    /// needs the place restored. Fixed layout keeps its pages.
-    nonisolated static func restoresPlaceAfterPreferenceChange(layout: ReadiumShared.Layout?) -> Bool {
-        layout != .fixed
-    }
-
     /// Refits when a submitted preference changes layout.
     func preferencesChanged(_ preferences: EPUBPreferences) {
         defer { lastFitPreferences = preferences }
@@ -440,15 +429,10 @@ extension ReadiumReaderCoordinator {
         typographySignature = ReaderLineFitMemory.signature(of: preferences)
         guard let last = lastFitPreferences,
               Self.requiresLayoutRefit(from: last, to: preferences) else { return }
-        if let navigator = boundNavigator,
-           Self.restoresPlaceAfterPreferenceChange(layout: navigator.publication.metadata.layout),
-           restoreTarget ?? lastDeliveredLocation != nil {
-            // The restore's reveal measures the pagination again.
-            restoreAfterReflow(afterRotation: false)
-        } else {
-            refitLines(delay: 600_000_000, afterPreferences: true)
-            measureRenderedPagination(delay: 350_000_000)
-        }
+        // Task 0173: the place is Readium's to keep (the sticky content
+        // anchor); here only the lines are refitted and the pages remeasured.
+        refitLines(delay: 600_000_000, afterPreferences: true)
+        measureRenderedPagination(delay: 350_000_000)
         remeasureLinkRects()
     }
 

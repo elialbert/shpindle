@@ -17,10 +17,16 @@ import WebKit
     // MARK: - WebView Customization
 
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController)
+
+    /// Shpindle 0173: where the content anchor of the spread on screen is,
+    /// after a restore or a relayout (for a DEBUG invariant).
+    func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck)
 }
 
 public extension EPUBNavigatorDelegate {
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {}
+
+    func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck) {}
 }
 
 public typealias EPUBContentInsets = (top: CGFloat, bottom: CGFloat)
@@ -690,7 +696,25 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             tableOfContentsTitleByHref: tableOfContentsTitleByHref,
             fallbackLocator: { [publication] in await publication.locate($0) }
         )
+        // Shpindle 0173: the place in the text travels with the location.
+        if
+            let locator,
+            let reflowable = spreadView as? EPUBReflowableSpreadView,
+            let anchor = await reflowable.currentContentAnchor()
+        {
+            return (anchor.attached(to: locator), viewport)
+        }
         return (locator, viewport)
+    }
+
+    /// Shpindle 0173: once the layout of the spread on screen has settled,
+    /// where its content anchor is (put back on its page first). Nil without
+    /// a sticky anchor (scroll mode, fixed layout, or the reader moved).
+    public func settledContentAnchor() async -> ContentAnchorCheck? {
+        guard let spreadView = paginationView?.currentView as? EPUBReflowableSpreadView else {
+            return nil
+        }
+        return await spreadView.settledContentAnchor()
     }
 
     public func firstVisibleElementLocator() async -> Locator? {
@@ -1238,6 +1262,11 @@ extension EPUBNavigatorViewController: EPUBSpreadViewDelegate {
 
     func spreadViewDidTerminate() {
         reloadSpreads()
+    }
+
+    func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck) {
+        guard paginationView?.currentView == spreadView else { return }
+        delegate?.navigator(self, didCheckContentAnchor: check)
     }
 }
 
