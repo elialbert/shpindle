@@ -29,7 +29,15 @@ Personal iOS reader (fork of VReader, Readium 3.9). One user. Syncs with Shpinde
   PersistenceActor saves) with `addObserver(..., queue: .main)`: the poster
   then waits for the main thread (this deadlocked the parallel run). Use
   `addMainActorObserver`.
-- Full: --plan All. UI flows: --plan Verification.
+- Fast leaves out the real-WebKit reopen classes (0171): `ReadiumEPUBReopen{Page,StaleFit,Cover,
+  Typography,Resize}Tests`, `PDFReopenPageTests`, `ReadiumHighlightPageTurnTests`. They are the
+  `ReaderIntegration` plan (`scripts/run-tests.sh --plan ReaderIntegration`, about 7 min, serial:
+  3 workers saved only ~5%).
+  A brief that touches reader open, reopen, position restore, pagination or highlight page turns
+  must run `--plan ReaderIntegration` as well as Fast. A new test goes in Fast unless it needs a
+  real WKWebView/PDFView reopen; then add its class to ReaderIntegration's `selectedTests` and to
+  `skippedTests` in Fast and CI (otherwise it is in both plans).
+- Full: --plan All (everything). UI flows: --plan Verification.
 - Each worktree has its own DerivedData; do not share simulators.
 
 ## Rules
@@ -48,7 +56,8 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
 - `ShpindexDeviceLibraryTests.tapDownloadFailureAfterImportRestoresRemoteOnly`:
   failed once under load (~86) in parallel Fast. Last seen: 0163 (2026-12).
 - `ReadiumEPUBReopenPageTests.testFontSizeChangeKeepsThePlaceNotThePageNumber`:
-  failed once, passed on rerun. Last seen: 0158 review round 2 (2026-12).
+  failed once, passed on rerun. Runs in ReaderIntegration now (0171), not Fast.
+  Last seen: 0158 review round 2 (2026-12).
 - `Task0010ReadiumSelectionMenuTests.test_highlightColorTap_persistsHighlight_acrossReopen`:
   fails only in the parallel Verification plan. Last seen: 0163 (2026-12).
 
@@ -60,9 +69,11 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   Last seen: 2026-12-12.
 
 ## Before any phone deploy (required while `ci` is off)
-- Run scripts/run-tests.sh --plan ReaderRender; it must pass. It checks what the
+- Run scripts/deploy-gate.sh. It runs `--plan ReaderRender` then `--plan ReaderIntegration` and
+  stops non-zero at the first failure; both must pass. ReaderRender checks what the
   reader shows on open, re-layout and return, and that touches on highlights,
-  ink and links leave it responding.
+  ink and links leave it responding. ReaderIntegration is the real-WebKit reopen classes.
+  The factory's deploy script must call scripts/deploy-gate.sh, not run-tests.sh directly.
 - The tests read ReaderRenderRecorder's log (DEBUG only). Wait on its events,
   never sleep. An XCTExpectFailure there marks a known open bug.
 
