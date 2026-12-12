@@ -165,6 +165,8 @@ extension ReadiumEPUBHost {
                     href: locator.href.string, progression: locator.locations.progression,
                     position: locator.locations.position)
                 inkSession?.notifyPageChanged()
+                // Task 0182: the bookmark icon follows the page on screen.
+                bookmarks?.pageDidChange()
                 // Feature #85 WI-1: record the freshest engine-neutral position
                 // for the next host to read on a mode toggle / reopen.
                 if let neutral = ReadiumEPUBReaderViewModel.makeShpindleLocator(

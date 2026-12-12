@@ -1,0 +1,267 @@
+// Purpose: Task 0182 — the reader's top-right bookmark button. Owns the open
+// book's bookmarks and whether the page on screen carries one (the filled
+// icon), and toggles a bookmark there.
+//
+// Key decisions:
+// - Format-agnostic. The format host attaches a `ReaderBookmarkPage`: the
+//   locator to save for the page on screen, and which bookmarks are on it.
+//   EPUB answers from the text on the page (a bookmark keeps its place through
+//   a reflow), PDF from the page index.
+// - "On this page" is asked of the host, never matched by locator hash: a
+//   bookmark saved before a font change, or pulled from another device, has a
+//   different locator from the page's current one.
+// - Tapping a filled icon removes every bookmark on the page on screen.
+// - Each refresh, toggle, page change and detach bumps `epoch`; an answer that
+//   arrives after a newer one started is dropped, so a late probe can never
+//   undo a tap or show the previous page's state.
+// - The list and the icon reload on
+//   `.readerAnnotationsDidChange` (local edits and sync pulls), observed with
+//   `addMainActorObserver` because the store posts it off the main thread.
+//
+// @coordinates-with: ReaderContainerView.swift, ReaderTopChrome.swift,
+//   ReadiumEPUBHost+Bookmarks.swift, PDFReaderContainerView.swift,
+//   PersistenceActor+Bookmarks.swift, TOCSheet.swift
+
+import Foundation
+
+/// What a format host tells the bookmark button about the page on screen.
+struct ReaderBookmarkPage {
+    /// The locator to save for the page on screen; nil while it is not known.
+    let currentTarget: @MainActor () async -> Locator?
+    /// The ids of `bookmarks` that are on the page or spread on screen.
+    let visibleIds: @MainActor (_ bookmarks: [BookmarkRecord]) async -> Set<UUID>
+}
+
+@Observable
+@MainActor
+final class ReaderBookmarkController {
+    /// The filled icon: the page on screen carries a bookmark.
+    private(set) var isPageBookmarked = false
+    /// The book's bookmarks (store order; the Bookmarks tab sorts them).
+    private(set) var bookmarks: [BookmarkRecord] = []
+    /// Titles new bookmarks (chapter, else page label). Set by the container.
+    @ObservationIgnored var titleForLocator: @MainActor (Locator) -> String? = { _ in nil }
+
+    @ObservationIgnored private let bookKey: String
+    @ObservationIgnored private let store: any BookmarkPersisting
+    @ObservationIgnored private var page: ReaderBookmarkPage?
+    @ObservationIgnored private var pageToken: UUID?
+    @ObservationIgnored private var epoch = 0
+    @ObservationIgnored private var isToggling = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var observer: NSObjectProtocol?
+    @ObservationIgnored private let center: NotificationCenter
+
+    init(bookKey: String, store: any BookmarkPersisting, center: NotificationCenter = .default) {
+        self.bookKey = bookKey
+        self.store = store
+        self.center = center
+    }
+
+    /// The reader closed: no more reloads.
+    func stop() {
+        refreshTask?.cancel()
+        epoch += 1
+        if let observer { center.removeObserver(observer) }
+        observer = nil
+    }
+
+    // MARK: - Host attachment
+
+    /// The host's page is ready. Returns a token for `detach`.
+    @discardableResult
+    func attach(_ page: ReaderBookmarkPage) -> UUID {
+        let token = UUID()
+        self.page = page
+        pageToken = token
+        if observer == nil {
+            observer = center.addMainActorObserver(forName: .readerAnnotationsDidChange) { [weak self] in
+                self?.scheduleReload()
+            }
+        }
+        scheduleReload()
+        return token
+    }
+
+    /// The host went away. A stale token (a newer host attached) is ignored.
+    func detach(_ token: UUID) {
+        guard pageToken == token else { return }
+        page = nil
+        pageToken = nil
+        epoch += 1
+        refreshTask?.cancel()
+        isPageBookmarked = false
+    }
+
+    // MARK: - Updates
+
+    /// The page on screen changed (turn, jump, relayout).
+    func pageDidChange() {
+        scheduleRefresh()
+    }
+
+    private func scheduleRefresh() {
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in await self?.refresh() }
+    }
+
+    private func scheduleReload() {
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in await self?.reload() }
+    }
+
+    /// Reloads the list, then the icon.
+    func reload() async {
+        epoch += 1
+        let started = epoch
+        guard let loaded = try? await store.fetchBookmarks(forBookWithKey: bookKey),
+              epoch == started else { return }
+        bookmarks = loaded
+        await refresh()
+    }
+
+    /// Asks the host which bookmarks are on the page on screen.
+    func refresh() async {
+        epoch += 1
+        let started = epoch
+        guard let page else {
+            isPageBookmarked = false
+            return
+        }
+        let visible = bookmarks.isEmpty ? [] : await page.visibleIds(bookmarks)
+        guard epoch == started, !Task.isCancelled else { return }
+        isPageBookmarked = !visible.isEmpty
+    }
+
+    // MARK: - Toggle
+
+    /// The button: remove the bookmarks on the page on screen, or add one there.
+    /// Returns what it did (nil: nothing, e.g. the page is not ready or a
+    /// toggle is already running).
+    @discardableResult
+    func toggle() async -> ToggleResult? {
+        guard !isToggling, let page else { return nil }
+        isToggling = true
+        defer { isToggling = false }
+        refreshTask?.cancel()
+        epoch += 1
+        let started = epoch
+
+        let visible = bookmarks.isEmpty ? [] : await page.visibleIds(bookmarks)
+        let result: ToggleResult
+        if !visible.isEmpty {
+            for id in visible {
+                try? await store.removeBookmark(bookmarkId: id)
+            }
+            bookmarks.removeAll { visible.contains($0.bookmarkId) }
+            result = .removed
+        } else {
+            guard let locator = await page.currentTarget() else { return nil }
+            guard let record = try? await store.addBookmark(
+                locator: locator, title: titleForLocator(locator), toBookWithKey: bookKey
+            ) else { return nil }
+            if !bookmarks.contains(where: { $0.bookmarkId == record.bookmarkId }) {
+                bookmarks.append(record)
+            }
+            result = .added
+        }
+        // Moved on while saving: the icon is the new page's, so ask again.
+        if epoch == started, self.page != nil {
+            isPageBookmarked = result == .added
+        } else {
+            scheduleRefresh()
+        }
+        return result
+    }
+
+    enum ToggleResult: Equatable { case added, removed }
+
+    // MARK: - Order
+
+    /// Sorts bookmarks by position in the book: PDF page; EPUB spine index,
+    /// then progression in the chapter (a reflow keeps that order), with the
+    /// whole-book progression for a chapter the spine does not list. Ties keep
+    /// creation order.
+    nonisolated static func sorted(_ records: [BookmarkRecord], spineHrefs: [String]) -> [BookmarkRecord] {
+        func key(_ record: BookmarkRecord) -> (Double, Double, Double) {
+            let locator = record.locator
+            if let page = locator.page { return (Double(page), 0, 0) }
+            let total = locator.totalProgression ?? 0
+            if let href = locator.epubResourceHref, !spineHrefs.isEmpty {
+                let resolved = ReadiumDecorationHighlightAdapter.resolveHref(href, against: spineHrefs) ?? href
+                if let index = spineHrefs.firstIndex(of: resolved) {
+                    return (Double(index), locator.progression ?? 0, total)
+                }
+                return (Double(spineHrefs.count) + total, 0, 0)
+            }
+            return (total, locator.progression ?? 0, 0)
+        }
+        return records.enumerated().sorted { lhs, rhs in
+            let (a, b) = (key(lhs.element), key(rhs.element))
+            if a != b { return a < b }
+            if lhs.element.createdAt != rhs.element.createdAt {
+                return lhs.element.createdAt < rhs.element.createdAt
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    // MARK: - Title
+
+    /// A new bookmark's title: the chapter it is in, else its page label
+    /// ("Page 12"), else nil (the list then shows its text).
+    nonisolated static func title(
+        for locator: Locator, tocEntries: [TOCEntry], spineHrefs: [String], pageMap: ReaderPageMap?
+    ) -> String? {
+        if let index = TOCSheet.matchedEntryIndex(for: locator, in: tocEntries, spineHrefs: spineHrefs) {
+            let title = tocEntries[index].title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty { return title }
+        }
+        if let page = locator.page { return "Page \(page + 1)" }
+        if let total = locator.totalProgression, let label = pageMap?.label(forFraction: total) {
+            return "Page \(label)"
+        }
+        return nil
+    }
+}
+
+// MARK: - EPUB visibility
+
+/// Task 0182: which EPUB bookmarks are on the page on screen.
+enum ReaderBookmarkVisibility {
+    /// What the page script reports for one quoted bookmark.
+    enum QuoteResult: Equatable {
+        case onPage, offPage, notFound
+    }
+
+    /// The bookmarks in the chapter on screen, resolved against Readium's
+    /// reading-order hrefs (local bookmarks store the OPF-relative form, pulled
+    /// ones the container-relative form).
+    nonisolated static func inChapter(
+        _ bookmarks: [BookmarkRecord], currentHref: String, readingOrder: [String]
+    ) -> [BookmarkRecord] {
+        bookmarks.filter { record in
+            guard let href = record.locator.epubResourceHref, !href.isEmpty else { return false }
+            let resolved = ReadiumDecorationHighlightAdapter.resolveHref(href, against: readingOrder) ?? href
+            return resolved == currentHref
+        }
+    }
+
+    /// Whether a bookmark with this quote result and progression is on the page.
+    /// The text decides when the page script found it; otherwise the saved
+    /// progression against the page's progression range (half open, so a
+    /// bookmark at the next page's first line is not on this one).
+    nonisolated static func isOnPage(
+        quote: QuoteResult?, progression: Double?, visible: ClosedRange<Double>?
+    ) -> Bool {
+        switch quote {
+        case .onPage: return true
+        case .offPage: return false
+        case .notFound, nil:
+            guard let progression, let visible else { return false }
+            let epsilon = 0.0005
+            if visible.upperBound >= 1 - epsilon { return progression >= visible.lowerBound - epsilon }
+            return progression >= visible.lowerBound - epsilon && progression < visible.upperBound - epsilon
+        }
+    }
+}

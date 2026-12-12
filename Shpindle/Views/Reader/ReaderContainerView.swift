@@ -96,6 +96,9 @@ struct ReaderContainerView: View {
     @State var ttsService = TTSService()
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
+    /// Task 0182: the top-right bookmark button (filled icon, toggle). Made
+    /// once per reader; the format host attaches its page to it.
+    @State var bookmarkController: ReaderBookmarkController?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
     @State var ttsBookText: TTSBookText?
     /// Task 0101: the open Shpindex position offer for this book, if any.
@@ -288,7 +291,7 @@ struct ReaderContainerView: View {
                 showMorePopover, isChromeVisible, annotationsRoute != nil,
             ])))
         .modifier(ReaderLookupTranslateAttachment())
-        .onAppear { attachTTSRemote() }
+        .onAppear { attachTTSRemote(); setUpBookmarks() }
         .modifier(ReaderReadAloudObserver(
             speakSelection: { info in
                 // Task 0126: EPUB reads the book on from the selection (the
@@ -516,6 +519,7 @@ struct ReaderContainerView: View {
         .marksBookOpen(book.fingerprintKey)
         .onDisappear {
             ttsService.attachRemote(nil)
+            bookmarkController?.stop()
             #if DEBUG
             debugBridgeSearchTask?.cancel()
             debugBridgeSearchTask = nil
@@ -749,7 +753,8 @@ struct ReaderContainerView: View {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isDrawModeActive = false
                     }
-                }
+                },
+                bookmarks: bookmarkController
             )
         case .pdfKit:
             PDFReaderHost(
@@ -758,7 +763,8 @@ struct ReaderContainerView: View {
                 modelContainer: modelContext.container,
                 ttsService: ttsService,
                 settingsStore: settingsStore,
-                isChromeVisible: isChromeVisible
+                isChromeVisible: isChromeVisible,
+                bookmarks: bookmarkController
             )
         case .unsupportedKindle:
             unsupportedKindleView

@@ -64,6 +64,14 @@ final class ReadiumNavCommander {
     var firstVisibleText: (@MainActor () async -> ReadAloudVisibleText?)?
     /// Task 0133: read aloud's follow-along on the page on screen.
     var readAloud: ReadAloudPageActions?
+    /// Task 0182: the navigator's current location (the page on screen).
+    var currentLocation: (@MainActor () -> ReadiumShared.Locator?)?
+    /// Task 0182: the first words on the page on screen, without the read-aloud
+    /// DEBUG checks (a bookmark saves them).
+    var pageFirstText: (@MainActor () async -> ReadAloudVisibleText?)?
+    /// Task 0182: whether each bookmark quote is on the page on screen.
+    var bookmarkQuotesOnPage: (@MainActor ([ReadiumReaderCoordinator.BookmarkQuote]) async
+        -> [ReaderBookmarkVisibility.QuoteResult]?)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -113,6 +121,9 @@ final class ReadiumNavCommander {
         visibleProgressions = nil
         firstVisibleText = nil
         readAloud = nil
+        currentLocation = nil
+        pageFirstText = nil
+        bookmarkQuotesOnPage = nil
         // Task 0159: the stacks outlive the navigator (they are the book's).
         linkHistory.cancelPending()
     }

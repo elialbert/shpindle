@@ -69,6 +69,7 @@ final class ReaderBookmarkButtonTests: ReaderRenderTestCase {
         jumpToFirstBookmark()
         assertBookmarkLabel(Self.remove, "the Bookmarks tab jumps back to the bookmarked PDF page")
 
+        XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD")
         app.buttons[AccessibilityID.readerBackButton].tap()
         openPDF()
         assertBookmarkLabel(Self.remove, "reopened on the bookmarked PDF page")
@@ -114,23 +115,30 @@ final class ReaderBookmarkButtonTests: ReaderRenderTestCase {
     private func assertBookmarkLabel(
         _ label: String, _ why: String, file: StaticString = #filePath, line: UInt = #line
     ) {
-        XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD", file: file, line: line)
-        let match = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", label), object: bookmarkButton)
-        let result = XCTWaiter.wait(for: [match], timeout: 10)
-        XCTAssertEqual(
-            result, .completed, "\(why): bookmark button says '\(bookmarkButton.label)', expected '\(label)'",
-            file: file, line: line)
+        // Polled (not a once-a-second predicate wait), re-showing the HUD if a
+        // tap or turn put it away: the label is only there while it is up.
+        let deadline = Date().addingTimeInterval(15)
+        var seen = ""
+        repeat {
+            if !bookmarkButton.isHittable { showReaderHUD(in: app, at: blankOffset(), timeout: 5) }
+            if bookmarkButton.exists { seen = bookmarkButton.label }
+            if seen == label { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        XCTAssertEqual(seen, label, "\(why): bookmark button label", file: file, line: line)
         hideHUD()
     }
 
     private func openBookmarksTab(file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD", file: file, line: line)
         let contents = app.buttons[AccessibilityID.readerContentsButton]
-        XCTAssertTrue(contents.waitForHittable(timeout: 10), "Contents button", file: file, line: line)
-        contents.tap()
         let tab = app.buttons[AccessibilityID.tocSheetBookmarksTab]
-        XCTAssertTrue(tab.waitForHittable(timeout: 10), "Bookmarks tab", file: file, line: line)
+        // A tap while the HUD is fading can miss the button: retry.
+        for _ in 0..<3 where !tab.isHittable {
+            XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD", file: file, line: line)
+            if contents.waitForHittable(timeout: 5) { contents.tap() }
+            _ = tab.waitForHittable(timeout: 5)
+        }
+        XCTAssertTrue(tab.isHittable, "Bookmarks tab", file: file, line: line)
         tab.tap()
     }
 
@@ -149,9 +157,7 @@ final class ReaderBookmarkButtonTests: ReaderRenderTestCase {
         }
         let count = bookmarkRows.count
         app.buttons[AccessibilityID.sheetCloseButton].firstMatch.tap()
-        let sheet = app.otherElements[AccessibilityID.tocSheet]
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: sheet)
-        _ = XCTWaiter.wait(for: [gone], timeout: 5)
+        waitForSheetToClose()
         return count
     }
 
@@ -159,9 +165,21 @@ final class ReaderBookmarkButtonTests: ReaderRenderTestCase {
         openBookmarksTab(file: file, line: line)
         let row = bookmarkRows.firstMatch
         XCTAssertTrue(row.waitForHittable(timeout: 10), "a bookmark row", file: file, line: line)
+        // A tap while the sheet is still sliding up can miss the row: retry
+        // while the sheet stays up.
+        let tab = app.buttons[AccessibilityID.tocSheetBookmarksTab]
+        // The row's middle (empty space between its text and chevron) must
+        // take the tap: `tap()` aims at the element's centre.
         row.tap()
-        let sheet = app.otherElements[AccessibilityID.tocSheet]
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: sheet)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "sheet closes", file: file, line: line)
+        waitForSheetToClose()
+        XCTAssertFalse(tab.isHittable, "the bookmark row closes the sheet", file: file, line: line)
+    }
+
+    /// The sheet is gone once its tab can no longer be tapped (the sheet's own
+    /// element can linger in the accessibility tree while it animates away).
+    private func waitForSheetToClose() {
+        let tab = app.buttons[AccessibilityID.tocSheetBookmarksTab]
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: tab)
+        _ = XCTWaiter.wait(for: [gone], timeout: 5)
     }
 }
