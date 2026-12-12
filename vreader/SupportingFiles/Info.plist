@@ -74,6 +74,10 @@
 		<string>SourceSerif4-Bold.otf</string>
 		<string>SourceSerif4-BoldIt.otf</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

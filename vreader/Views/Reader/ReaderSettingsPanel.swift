@@ -52,7 +52,8 @@ struct ReaderSettingsPanel: View {
     @State private var isPerBookEnabled = false
     @State private var fontSizeDraft = DebouncedSliderValue()
     @State private var lineSpacingDraft = DebouncedSliderValue()
-    @State private var screenBrightness = Double(UIScreen.main.brightness)
+    private var screenBrightness: Double { ScreenBrightness.shared.level }
+    @Environment(\.colorScheme) private var lowLightColorScheme
     /// Photo picker state for theme background (feature #32).
     @State private var backgroundPickerItem: PhotosPickerItem?
     /// Bug #134: surface theme-background load/save/remove failures.
@@ -262,7 +263,7 @@ struct ReaderSettingsPanel: View {
             textBrightnessSection
         }
         themeBackgroundSection
-        if Self.showsLayoutPicker(for: bookFormat) { epubLayoutSection }
+        if Self.showsLayoutPicker(for: bookFormat, embedded: embedded) { layoutSection }
         if embedded || Self.isPagedLayout(store.epubLayout, for: bookFormat) {
             pageTurnSection
             timeLeftSection
@@ -530,10 +531,16 @@ struct ReaderSettingsPanel: View {
     // MARK: - Layout (TXT / MD / PDF / AZW3)
 
     /// Task 0001: EPUB is paged-only, so the shared Scroll/Paged picker is
-    /// hidden for EPUB books. Other formats keep their own scroll mode. A nil
-    /// format (previews/tests) keeps the picker.
-    static func showsLayoutPicker(for format: BookFormat?) -> Bool {
-        format != .epub
+    /// hidden for EPUB books. Other formats (PDF) keep their own scroll mode.
+    /// Task 0118: the embedded global Settings page has no book, so it never
+    /// shows the picker. A nil format outside Settings (previews/tests) keeps it.
+    static func showsLayoutPicker(for format: BookFormat?, embedded: Bool = false) -> Bool {
+        !embedded && format != .epub
+    }
+
+    /// Accessibility label for the layout picker.
+    static func layoutPickerLabel(for format: BookFormat?) -> String {
+        format == .pdf ? "PDF layout" : "Page layout"
     }
 
     /// Whether the reader renders paged for this format. EPUB always does
@@ -544,17 +551,17 @@ struct ReaderSettingsPanel: View {
     }
 
     @ViewBuilder
-    private var epubLayoutSection: some View {
+    private var layoutSection: some View {
         Section {
             ThemedSegmentedPicker(
                 options: [("Scroll", EPUBLayoutPreference.scroll),
                           ("Paged", EPUBLayoutPreference.paged)],
                 selection: $store.epubLayout,
                 theme: sheetTheme,
-                accessibilityLabel: "EPUB layout"
+                accessibilityLabel: Self.layoutPickerLabel(for: bookFormat)
             )
         } footer: {
-            sectionFooter("Scroll uses continuous vertical scrolling. Paged uses horizontal page turns.")
+            sectionFooter("Page layout: Scroll uses continuous vertical scrolling. Paged uses horizontal page turns.")
         }
     }
 
@@ -580,7 +587,7 @@ struct ReaderSettingsPanel: View {
             } header: {
                 sectionHeader("Progress")
             } footer: {
-                sectionFooter("Estimates the time left in the book from how fast you read. Appears after a few page turns.")
+                sectionFooter("Estimates the time left in the book from how fast you read. Appears after two page turns.")
             }
         }
     }
@@ -789,16 +796,19 @@ struct ReaderSettingsPanel: View {
         } header: {
             sectionHeader("Preview")
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIScreen.brightnessDidChangeNotification)) { _ in
-            screenBrightness = Double(UIScreen.main.brightness)
-        }
     }
 
     private var previewInk: Color {
         guard showsEPUBTextBrightness else { return Color(store.uiTextColor) }
-        return Color(store.theme.epubTextColor(
-            screenBrightness: screenBrightness, offset: store.epubTextBrightnessOffset
-        ))
+        // Task 0152: the sheet itself is dimmed by the low-light overlay (in the
+        // reader: Dark theme; in app Settings: dark appearance). Undo that for
+        // the sample text so it shows the shade the page really uses.
+        let overlayActive = embedded ? lowLightColorScheme == .dark : store.theme.supportsLowLight
+        let shade = store.theme.epubTextRGB(
+            screenBrightness: screenBrightness, offset: store.epubTextBrightnessOffset).red
+        let channel = LowLight.compensated(
+            channel: shade, factor: LowLight.factor(isActive: overlayActive, screenBrightness: screenBrightness))
+        return Color(.sRGB, white: Double(channel) / 255, opacity: 1)
     }
 
     private var previewText: String {

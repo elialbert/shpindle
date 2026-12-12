@@ -396,6 +396,69 @@ struct ShpindexLibraryTests {
         #expect(model.downloads.isEmpty)
     }
 
+    @Test func tapOnABookThatLooksReadableMidDownloadWaitsInsteadOfOpening() async throws {
+        let fixture = Fixture()
+        await fixture.signIn()
+        let book = try Self.book()
+        let fingerprint = try #require(book.file?.fingerprint)
+        let store = try await fixture.store(holding: nil)
+        let sandbox = ImportedBookFileURL.resolve(fingerprintKey: fingerprint, format: "epub")
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        // The transfer never ends on its own: it suspends until the test releases
+        // `hold` (teardown) or the download task is cancelled. The latch fires once
+        // the transport has been entered.
+        let (entered, enter) = AsyncStream.makeStream(of: Void.self)
+        let (hold, release) = AsyncStream.makeStream(of: Void.self)
+        defer { release.finish() }
+        fixture.transport.stream = { _, _ in
+            enter.yield()
+            for await _ in hold {}   // ends on finish() or cancellation
+            try Task.checkCancellation()
+        }
+        let model = ShpindexLibraryModel(client: fixture.client, store: store, importer: StubImporter(store: store))
+        model.isVisible = true
+
+        await model.select(book)
+        #expect(model.isDownloading(book.id))
+        // Wait (bounded) for the transfer to be under way before the copy appears.
+        let didEnter = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                var iterator = entered.makeAsyncIterator()
+                return await iterator.next() != nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(30))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        guard didEnter else {
+            Issue.record("the transport was never entered")
+            model.cancel(book.id)
+            await model.waitForDownloads()
+            return
+        }
+        // The importer has put a readable copy in place; verify and link have not finished.
+        try FileManager.default.createDirectory(at: sandbox.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("abc".utf8).write(to: sandbox)
+        _ = try await store.insertBook(.init(
+            fingerprintKey: fingerprint, title: "Mid-download", author: nil, coverImagePath: nil,
+            fingerprint: try #require(DocumentFingerprint(canonicalKey: fingerprint)),
+            provenance: .init(source: .shpindex, importedAt: Date(), originalURLBookmarkData: nil), addedAt: Date()
+        ))
+        await model.restore([])   // refreshes the model's view of the local books
+        #expect(model.readableCopy(of: book) != nil)
+
+        await model.select(book)
+
+        #expect(model.bookToOpen == nil)
+        #expect(model.downloads.count == 1)
+        model.cancel(book.id)
+        await model.waitForDownloads()
+    }
+
     @Test func tapDownloadsVerifiesImportsLinksAndOpens() async throws {
         let fixture = Fixture()
         await fixture.signIn()
@@ -421,6 +484,86 @@ struct ShpindexLibraryTests {
         #expect(refreshes == 1)
         #expect(model.bookToOpen?.fingerprintKey == book.file?.fingerprint)
         #expect(try await store.fetchSyncedBooks().map(\.bookId) == [book.bookID])
+    }
+
+    @Test func onlyAUserDownloadRecordsAManualPin() async throws {
+        for restore in [false, true] {
+            let fixture = Fixture()
+            await fixture.signIn()
+            let book = try Self.book()
+            let store = try await fixture.store(holding: nil)
+            let sandbox = ImportedBookFileURL.resolve(fingerprintKey: try #require(book.file?.fingerprint), format: "epub")
+            defer { try? FileManager.default.removeItem(at: sandbox) }
+            fixture.transport.stream = { _, receive in
+                try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
+                try await receive(.bytes(Data("abc".utf8)))
+            }
+            var pinned: [UUID] = []
+            let model = ShpindexLibraryModel(
+                client: fixture.client, store: store, importer: StubImporter(store: store),
+                onDownloaded: { pinned.append($0) }
+            )
+            if restore { await model.restore([book]) } else { await model.select(book) }
+            await model.waitForDownloads()
+            #expect(pinned == (restore ? [] : [book.id]))
+        }
+    }
+
+    @Test func tappingARunningRestoreDownloadRecordsThePin() async throws {
+        @MainActor final class Tapper { var tap: (@MainActor @Sendable () async -> Void)? }
+        struct TappingImporter: BookImporting {
+            let inner: any BookImporting
+            let tapper: Tapper
+            func importFile(at fileURL: URL, source: ImportSource, titleOverride: String?) async throws -> ImportResult {
+                await tapper.tap?()   // the user taps while the restore transfer is still running
+                return try await inner.importFile(at: fileURL, source: source, titleOverride: titleOverride)
+            }
+        }
+        let fixture = Fixture()
+        await fixture.signIn()
+        let book = try Self.book()
+        let store = try await fixture.store(holding: nil)
+        let sandbox = ImportedBookFileURL.resolve(fingerprintKey: try #require(book.file?.fingerprint), format: "epub")
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        fixture.transport.stream = { _, receive in
+            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
+            try await receive(.bytes(Data("abc".utf8)))
+        }
+        let tapper = await Tapper()
+        var pinned: [UUID] = []
+        let model = ShpindexLibraryModel(
+            client: fixture.client, store: store,
+            importer: TappingImporter(inner: StubImporter(store: store), tapper: tapper),
+            onDownloaded: { pinned.append($0) }
+        )
+        await MainActor.run { tapper.tap = { await model.select(book) } }
+        await model.restore([book])
+        await model.waitForDownloads()
+        #expect(pinned == [book.id])
+    }
+
+    @Test func theManualPinIsRecordedBeforeTheCopyIsImported() async throws {
+        struct Failing: BookImporting {
+            func importFile(at fileURL: URL, source: ImportSource, titleOverride: String?) async throws -> ImportResult {
+                throw ShpindexLibraryError.importFailed
+            }
+        }
+        let fixture = Fixture()
+        await fixture.signIn()
+        let book = try Self.book()
+        let store = try await fixture.store(holding: nil)
+        fixture.transport.stream = { _, receive in
+            try await receive(.response(.init(statusCode: 200, headers: ["ETag": "\"sha256:\(book.file?.sha256 ?? "")\""])))
+            try await receive(.bytes(Data("abc".utf8)))
+        }
+        var pinned: [UUID] = []
+        let model = ShpindexLibraryModel(
+            client: fixture.client, store: store, importer: Failing(), onDownloaded: { pinned.append($0) }
+        )
+        await model.select(book)
+        await model.waitForDownloads()
+        #expect(pinned == [book.id])
+        #expect(try await store.fetchSyncedBooks().isEmpty)
     }
 
     @Test func dedupesByRenditionIdentity() throws {

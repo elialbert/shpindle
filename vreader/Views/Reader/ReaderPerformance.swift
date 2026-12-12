@@ -9,7 +9,7 @@ final class ReaderPerformance {
         case openCold, openSame, openDifferent
         case tapForward, tapBackward, swipeForward, swipeBackward
         case chapterTapForward, chapterTapBackward, chapterSwipeForward, chapterSwipeBackward
-        case contents, search, annotation, scrubber, link, jump
+        case contents, search, annotation, scrubber, scrubberDrag, link, jump
         case fontSize, theme, preferences, rotation, foreground, backgroundSave, positionSave, inkSync
         case selectionMenu
         #if DEBUG

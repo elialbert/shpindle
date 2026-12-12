@@ -345,9 +345,9 @@ struct ReadiumDecorationHighlightAdapterTests {
 
     // MARK: - Task 0099: teammate overlap routing
 
-    private func teammateItem(quote: String, href: String = "chapter1.xhtml") -> TeammateAnnotationDisplay {
+    private func teammateItem(id: String = "t1", quote: String, href: String = "chapter1.xhtml") -> TeammateAnnotationDisplay {
         .init(annotation: .init(
-            id: "t1", userId: "u", kind: .highlight, quote: quote, note: nil, href: href,
+            id: id, userId: "u", kind: .highlight, quote: quote, note: nil, href: href,
             progression: 0.4, totalProgression: nil, page: nil, textBefore: nil, textAfter: nil),
               member: TeamMember(id: "u", initial: "S", colorSlot: 4))
     }
@@ -373,7 +373,8 @@ struct ReadiumDecorationHighlightAdapterTests {
         let id = UUID()
         adapter.apply(record: record(id: id, locatorHref: "chapter1.xhtml", selectedText: "Lorem ipsum dolor sit amet"))
         #expect(teammateStyles(nav).highlight?.activable == false)
-        #expect(teammateStyles(nav).badge?.activable == false)
+        // Task 0164: the badge stays tappable so a fully covered teammate is reachable.
+        #expect(teammateStyles(nav).badge?.activable == true)
 
         adapter.remove(id: id)
         #expect(teammateStyles(nav).highlight?.activable == true)
@@ -404,7 +405,7 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(teammateStyles(nav).badge?.activable == true)
     }
 
-    @Test func teammate_overlapAtStart_badgeIsPassive() {
+    @Test func teammate_overlapAtStart_badgeStaysTappable() {
         let nav = FakeDecorableNavigator()
         let adapter = ReadiumDecorationHighlightAdapter()
         adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
@@ -413,7 +414,70 @@ struct ReadiumDecorationHighlightAdapterTests {
         let decorations = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
             .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
         #expect(decorations.map { $0.locator.text.highlight ?? "" } == ["Lorem ipsum", " dolor sit amet"])
-        #expect(teammateStyles(nav).badge?.activable == false)
+        #expect(teammateStyles(nav).badge?.activable == true)
+    }
+
+    /// Task 0123: a 3-character own quote ("the") occurs inside almost any teammate
+    /// quote; it must not turn all of those occurrences passive.
+    @Test func teammate_shortOwnQuote_doesNotMakeTheTeammateQuotePassive() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        adapter.setTeammateAnnotations([teammateItem(quote: "the cat and the other hat")])
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "the"))
+        #expect(teammateStyles(nav).highlight?.activable == true)
+        #expect(teammateStyles(nav).badge?.activable == true)
+        let decorations = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
+            .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
+        #expect(decorations.count == 1)
+        // The minimum itself still overlaps.
+        let four = TeammateQuoteText("the cat and then")
+        #expect(four.overlaps(with: [TeammateQuoteText("then")]).map(four.text) == ["then"])
+        #expect(four.overlaps(with: [TeammateQuoteText("the")]).isEmpty)
+    }
+
+    /// Task 0123: the minimum holds for a whole-quote match too: a 3-character own
+    /// quote equal to (or inside) a teammate's is not a shared passage.
+    @Test func quoteText_shortEqualQuotesDoNotOverlap() {
+        let short = TeammateQuoteText("the")
+        #expect(short.overlaps(with: [TeammateQuoteText("the")]).isEmpty)
+        #expect(short.overlaps(with: [TeammateQuoteText("is the one")]).isEmpty)
+        // At the minimum the whole quote overlaps.
+        let four = TeammateQuoteText("then")
+        #expect(four.overlaps(with: [TeammateQuoteText("then")]) == [0..<4])
+        #expect(four.overlaps(with: [TeammateQuoteText("and then some")]) == [0..<4])
+    }
+
+    /// Task 0123: a teammate quote can span inline elements (`<em>`, links), so its
+    /// text has whitespace runs and typography where the elements meet. This checks
+    /// the text the adapter hands Readium, on a fake navigator: each part's highlight
+    /// with its before/after context spells the whole quote. It does not check that
+    /// Readium's own JavaScript anchors the parts in real HTML across elements; that
+    /// needs a rendered fixture (not covered, see the task report).
+    @Test func teammate_quoteWithTypographyAndLineBreaks_partsSpellTheQuoteWithContext() {
+        let nav = FakeDecorableNavigator()
+        let adapter = ReadiumDecorationHighlightAdapter()
+        adapter.attach(navigator: nav, spineHrefs: ["chapter1.xhtml"])
+        let quote = "She said \u{201C}never\u{201D}\n  and then left"
+        adapter.setTeammateAnnotations([.init(
+            annotation: .init(
+                id: "t1", userId: "u", kind: .highlight, quote: quote, note: nil, href: "chapter1.xhtml",
+                progression: 0.4, totalProgression: nil, page: nil, textBefore: "Before. ", textAfter: " After."),
+            member: TeamMember(id: "u", initial: "S", colorSlot: 4))])
+        // The own highlight is typed with straight quotes and one space: same text, other typography.
+        adapter.apply(record: record(locatorHref: "chapter1.xhtml", selectedText: "\"never\" and"))
+
+        let parts = (nav.appliedByGroup[ReadiumDecorationHighlightAdapter.teammateGroup] ?? [])
+            .filter { $0.style.id == ReadiumTeammateHighlight.styleId }
+        #expect(parts.count == 3)
+        #expect(parts.map(\.locator.text.highlight).map { $0 ?? "" }.joined() == quote)
+        #expect(parts.map { ($0.style.config as? ReadiumTeammateHighlight.Config)?.activable } == [true, false, true])
+        for part in parts {
+            let text = part.locator.text
+            #expect((text.before ?? "") + (text.highlight ?? "") + (text.after ?? "") == "Before. " + quote + " After.")
+        }
+        // The overlapped part is exactly the span across the quote marks and line break.
+        #expect(parts[1].locator.text.highlight == "\u{201C}never\u{201D}\n  and")
     }
 
     @Test func teammateAnnotationId_parsesPartsAndBadges() {
@@ -448,6 +512,24 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(badge.hasPrefix("<div class=\"vr-tm\"><span"))
         #expect(badge.components(separatedBy: "data-activable").count == 2)
         #expect(badge.contains("<span class=\"vr-tm-badge\" data-activable=\"1\""))
+    }
+
+    @Test func badgeSlots_stackBadgesOfSharedText() {
+        typealias A = ReadiumDecorationHighlightAdapter
+        let a = teammateItem(id: "a", quote: "Lorem ipsum dolor sit amet")
+        let b = teammateItem(id: "b", quote: "ipsum dolor sit")
+        let c = teammateItem(id: "c", quote: "something else entirely")
+        let slots = A.badgeSlots(for: [a, b, c], spineHrefs: ["chapter1.xhtml"])
+        #expect(slots["a"] == nil)
+        #expect(slots["b"] == 1)
+        #expect(slots["c"] == nil)
+    }
+
+    @Test func badgeMarkup_slotShiftsBadgeSideways() {
+        let shifted = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true, slot: 2))
+        #expect(shifted.contains("left:29px;"))
+        let plain = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true))
+        #expect(!plain.contains("left:"))
     }
 
     @Test func quotesOverlap_cases() {
@@ -487,11 +569,11 @@ struct ReadiumDecorationHighlightAdapterTests {
     /// Long quotes stay linear: two 20k-character quotes that share only their
     /// edges are compared without the old quadratic suffix/prefix scan.
     @Test func quoteText_longQuotesAreCheap() {
-        let a = TeammateQuoteText(String(repeating: "a", count: 20_000) + "xyz")
-        let b = TeammateQuoteText("xyz" + String(repeating: "b", count: 20_000))
+        let a = TeammateQuoteText(String(repeating: "a", count: 20_000) + "wxyz")
+        let b = TeammateQuoteText("wxyz" + String(repeating: "b", count: 20_000))
         let clock = ContinuousClock()
         let elapsed = clock.measure { _ = b.overlaps(with: [a]) }
-        #expect(b.overlaps(with: [a]).map(b.text) == ["xyz"])
+        #expect(b.overlaps(with: [a]).map(b.text) == ["wxyz"])
         #expect(elapsed < .seconds(1))
     }
 }

@@ -230,10 +230,13 @@ struct ReadiumBottomChromeOverlay: View {
             ),
             timeLeftLabel: preview == nil ? timeLeft?.compact : nil,
             timeLeftAccessibilityLabel: timeLeft?.spoken,
+            timeLeftIsEstimating: timeLeft?.isEstimating ?? false,
             goToPageEnabled: (pageMap?.count ?? 0) > 0,
             supportsInkDrawing: true,
             teammates: teammates
         )
+        // Task 0152: the bar dims with the page in the Dark theme.
+        .lowLightDimmed(.multiply, isActive: theme.supportsLowLight)
     }
 }
 
@@ -283,7 +286,8 @@ extension ReadiumEPUBHost {
         readingProgress = ReadiumBottomChromeSeek.progress(from: locator, previous: readingProgress)
         hasReadingLocation = true
         // Task 0108: assign only on change, so a page turn within the same
-        // minute does not touch view state again.
+        // minute does not touch view state again. Task 0120: the tracker also
+        // holds the figure between refreshes (every second sample).
         let readout = navCommander.speedTracker.relocated(progress: readingProgress)
         if readout != timeLeft { timeLeft = readout }
         teamPresence.noteLocation(href: locator.href.string)
@@ -294,7 +298,8 @@ extension ReadiumEPUBHost {
     /// Hold the release target through lookup and navigation. Any rejection or
     /// cancellation drops only its own request and restores the actual position.
     @MainActor
-    func seekBottomChrome(toFraction fraction: Double) {
+    /// Task 0159: `.goToPage` (Go to page) always records Back; `.scrubber` only across chapters.
+    func seekBottomChrome(toFraction fraction: Double, source: ReaderJumpSource = .scrubber) {
         guard let request = progressSeek.state.handle(.released(fraction)) else { return }
         let trace = ReaderPerformance(.scrubber)
         let previousTask = progressSeekTask
@@ -327,7 +332,7 @@ extension ReadiumEPUBHost {
                 request, targetHref: target.href.string, targetProgression: target.locations.progression,
                 alsoHrefs: spread.map { [$0] } ?? [])
             let seek = progressSeek
-            guard await navCommander.seek(to: target, performance: trace, willGo: {
+            guard await navCommander.seek(to: target, source: source, performance: trace, willGo: {
                 seek.state.didStartJump(request)
             }), !Task.isCancelled else { return }
             // Readium deduplicates location callbacks when a jump lands on the

@@ -57,17 +57,29 @@ enum ReaderPageMapCache {
 extension ReadiumEPUBHost {
     struct TimeLeftSetup: Hashable { let ready: Bool; let on: Bool }
 
-    /// Task 0108: the readout runs only when the setting is on AND the layout is
-    /// paged (scroll has no page turns, and the toggle is offered only when paged).
+    /// Task 0108: the readout runs while the setting is on. Task 0120: EPUB is
+    /// always paged, so the stored layout (default `.scroll`, synced across
+    /// devices) no longer switches it off behind the toggle's back.
     var timeLeftActive: Bool {
-        settingsStore.showTimeLeft && settingsStore.epubLayout == .paged
+        TimeLeftGate.isActive(
+            showTimeLeft: settingsStore.showTimeLeft, layout: settingsStore.epubLayout, format: .epub)
     }
 
     /// Task 0108: switches the estimator with the setting. Off clears the readout.
+    /// Task 0120: turned on mid-book, the page on screen starts the clock, so
+    /// two turns are enough for a figure.
     func configureTimeLeft(enabled: Bool) {
-        navCommander.speedTracker.configure(bookKey: fingerprint.canonicalKey)
-        navCommander.speedTracker.setEnabled(enabled)
-        timeLeft = enabled ? navCommander.speedTracker.readout(progress: readingProgress) : nil
+        let tracker = navCommander.speedTracker
+        ReadingSpeedTracker.log("""
+            gate showTimeLeft=\(settingsStore.showTimeLeft) \
+            storedLayout=\(settingsStore.epubLayout.rawValue) active=\(enabled)
+            """)
+        tracker.configure(bookKey: fingerprint.canonicalKey)
+        tracker.setEnabled(enabled)
+        guard enabled else { timeLeft = nil; return }
+        timeLeft = hasReadingLocation
+            ? tracker.relocated(progress: readingProgress)
+            : tracker.readout(progress: readingProgress)
     }
 
     /// Task 0108: book length in Readium positions (~1024 chars each), fetched
@@ -94,7 +106,7 @@ extension ReadiumEPUBHost {
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
                 guard let fraction = note.object as? Double, isPublicationReady else { return }
-                seekBottomChrome(toFraction: fraction)
+                seekBottomChrome(toFraction: fraction, source: .goToPage)
             }
     }
 

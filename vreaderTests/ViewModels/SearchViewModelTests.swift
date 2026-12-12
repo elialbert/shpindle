@@ -89,6 +89,18 @@ struct SearchViewModelTests {
 
     // MARK: - Empty Query
 
+    /// Types `text`, lets the debounce elapse (`clock` fires it), then waits until `done` holds.
+    @MainActor
+    private func typeAndSettle(
+        _ vm: SearchViewModel, _ clock: ManualSleeper, _ text: String,
+        until done: @MainActor () -> Bool
+    ) async {
+        vm.query = text
+        await clock.waitUntilSleeping()
+        await clock.fireAll()
+        await pollUntil { done() }
+    }
+
     @Test @MainActor func emptyQueryClearsResults() async {
         let stub = StubSearchService()
         let vm = SearchViewModel(
@@ -104,6 +116,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func settingQueryToEmptyAfterSearchClearsResults() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         let results = Self.makeResults(count: 3)
         await stub.setStubPage(SearchResultPage(
             results: results, page: 0, hasMore: false, totalEstimate: 3
@@ -112,11 +125,11 @@ struct SearchViewModelTests {
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "test"
-        try? await Task.sleep(for: .milliseconds(50))
+        await typeAndSettle(vm, clock, "test") { !vm.results.isEmpty }
 
         vm.query = ""
         #expect(vm.results.isEmpty)
@@ -126,6 +139,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func queryTriggersSearchAfterDebounce() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         let results = Self.makeResults(count: 2)
         await stub.setStubPage(SearchResultPage(
             results: results, page: 0, hasMore: false, totalEstimate: 2
@@ -134,11 +148,11 @@ struct SearchViewModelTests {
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "hello"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "hello") { vm.results.count == 2 }
 
         #expect(vm.results.count == 2)
         let count = await stub.searchCallCount
@@ -149,6 +163,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func noResultsFoundTrue() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         await stub.setStubPage(SearchResultPage(
             results: [], page: 0, hasMore: false, totalEstimate: 0
         ))
@@ -156,11 +171,11 @@ struct SearchViewModelTests {
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "nonexistent"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "nonexistent") { vm.noResultsFound }
 
         #expect(vm.noResultsFound)
     }
@@ -181,6 +196,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func loadMoreIncrementsPage() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         let results = Self.makeResults(count: 3)
         await stub.setStubPage(SearchResultPage(
             results: results, page: 0, hasMore: true, totalEstimate: nil
@@ -190,11 +206,11 @@ struct SearchViewModelTests {
             searchService: stub,
             bookFingerprint: Self.testFP,
             pageSize: 3,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "test"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "test") { vm.hasMore }
 
         #expect(vm.hasMore)
 
@@ -212,6 +228,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func loadMoreDoesNothingWhenNoMore() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         let results = Self.makeResults(count: 1)
         await stub.setStubPage(SearchResultPage(
             results: results, page: 0, hasMore: false, totalEstimate: 1
@@ -220,11 +237,11 @@ struct SearchViewModelTests {
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "test"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "test") { vm.results.count == 1 }
 
         let countBefore = await stub.searchCallCount
         await vm.loadMore()
@@ -237,32 +254,34 @@ struct SearchViewModelTests {
 
     @Test @MainActor func searchErrorSetsErrorMessage() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         await stub.setThrow(true)
 
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "test"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "test") { vm.errorMessage != nil }
 
         #expect(vm.errorMessage != nil)
     }
 
     @Test @MainActor func clearErrorResetsMessage() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         await stub.setThrow(true)
 
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "test"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "test") { vm.errorMessage != nil }
 
         vm.clearError()
         #expect(vm.errorMessage == nil)
@@ -272,6 +291,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func rapidQueryChangesDebounced() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         let results = Self.makeResults(count: 1)
         await stub.setStubPage(SearchResultPage(
             results: results, page: 0, hasMore: false, totalEstimate: 1
@@ -280,7 +300,8 @@ struct SearchViewModelTests {
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(50)
+            debounceInterval: .milliseconds(50),
+            sleep: clock.sleep
         )
 
         // Rapid changes — only the last should trigger a search
@@ -290,8 +311,12 @@ struct SearchViewModelTests {
         vm.query = "hell"
         vm.query = "hello"
 
-        try? await Task.sleep(for: .milliseconds(150))
+        await clock.waitUntilRequested(count: 5)
+        await clock.fireAll()
+        await pollUntil { await stub.searchCallCount >= 1 }
 
+        // Only the last keystroke's debounce survived; the others were cancelled
+        #expect(await clock.requested.count == 5)
         // Should only have searched once (for "hello")
         let count = await stub.searchCallCount
         #expect(count == 1)
@@ -303,6 +328,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func newQueryCancelsPreviousSearch() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         await stub.setDelay(.milliseconds(200))
 
         let results = Self.makeResults(count: 1)
@@ -313,15 +339,20 @@ struct SearchViewModelTests {
         let vm = SearchViewModel(
             searchService: stub,
             bookFingerprint: Self.testFP,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
         vm.query = "first"
-        try? await Task.sleep(for: .milliseconds(30))
+        await clock.waitUntilSleeping()
+        await clock.fireAll()
+        await pollUntil { await stub.lastQuery == "first" }   // the first search is in flight
 
         // Change query before first search completes
         vm.query = "second"
-        try? await Task.sleep(for: .milliseconds(300))
+        await clock.waitUntilSleeping()
+        await clock.fireAll()
+        await pollUntil { await stub.lastQuery == "second" && !vm.isSearching }
 
         // Should have results from "second" search, not "first"
         let lastQuery = await stub.lastQuery
@@ -332,6 +363,7 @@ struct SearchViewModelTests {
 
     @Test @MainActor func loadMoreRollsBackPageOnError() async {
         let stub = StubSearchService()
+        let clock = ManualSleeper()
         let results = Self.makeResults(count: 3)
         await stub.setStubPage(SearchResultPage(
             results: results, page: 0, hasMore: true, totalEstimate: nil
@@ -341,11 +373,11 @@ struct SearchViewModelTests {
             searchService: stub,
             bookFingerprint: Self.testFP,
             pageSize: 3,
-            debounceInterval: .milliseconds(10)
+            debounceInterval: .milliseconds(10),
+            sleep: clock.sleep
         )
 
-        vm.query = "test"
-        try? await Task.sleep(for: .milliseconds(100))
+        await typeAndSettle(vm, clock, "test") { vm.results.count == 3 }
         #expect(vm.results.count == 3)
 
         // Make next search fail
@@ -378,7 +410,6 @@ struct SearchViewModelTests {
         )
 
         vm.query = "   "
-        try? await Task.sleep(for: .milliseconds(50))
 
         #expect(vm.results.isEmpty)
         #expect(!vm.isSearching)

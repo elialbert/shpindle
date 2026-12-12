@@ -122,6 +122,14 @@ struct BookRowViewVisualTests {
         #expect(view.accessibilityHintForTesting == "Double tap to open")
     }
 
+    @Test("Row label says the file is missing when it isn't on this device")
+    func rowLabelMentionsMissingFile() {
+        let local = BookRowView(book: makeBook()).accessibilityLabelForTesting
+        #expect(!local.contains("file missing"))
+        let missing = BookRowView(book: makeBook(fileState: .remoteOnly)).accessibilityLabelForTesting
+        #expect(missing.hasSuffix(", file missing"))
+    }
+
     @Test("Row builds for a book with no author")
     func rowBuildsWithoutAuthor() {
         let view = BookRowView(book: makeBook(author: nil))
@@ -130,13 +138,26 @@ struct BookRowViewVisualTests {
 
     // MARK: - File-state badge
 
-    nonisolated private static let nonLocalStates = BookFileState.allCases.filter { $0 != .local }
+    nonisolated private static let nonLocalStates = BookFileState.allCases.filter { $0 != .local && $0 != .remoteOnly }
 
     @Test("A book without a local file is badged Missing", arguments: nonLocalStates)
     func nonLocalStateShowsMissingBadge(_ state: BookFileState) {
         let view = BookRowView(book: makeBook(fileState: state))
         #expect(view.fileStateBadgeTextForTesting == "Missing")
         #expect(view.fileStateBadgeSymbolForTesting == "exclamationmark.triangle")
+    }
+
+    @Test("A not-downloaded book shows a cloud badge, not a warning")
+    func remoteOnlyShowsCloudBadge() {
+        let view = BookRowView(book: makeBook(fileState: .remoteOnly))
+        #expect(view.fileStateBadgeTextForTesting == "Not downloaded")
+        #expect(view.fileStateBadgeSymbolForTesting == "icloud.and.arrow.down")
+    }
+
+    @Test("A downloading book shows progress in its badge")
+    func downloadingShowsProgressBadge() {
+        let view = BookRowView(book: makeBook(fileState: .remoteOnly), isDownloading: true)
+        #expect(view.fileStateBadgeTextForTesting == "Downloading…")
     }
 
     @Test("Local file-state shows the format badge, not Missing")

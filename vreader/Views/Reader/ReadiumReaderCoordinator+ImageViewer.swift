@@ -147,7 +147,10 @@ extension ReadiumReaderCoordinator {
                   navigator.currentSelection == nil, !ReaderTapZoneRouter.isSuppressed(),
                   !isDrawModeActive else { return }
 
-            navigator.present(EPUBImageViewerController(image: image), animated: true)
+            // Task 0152 r1 #5: dimmed with the page in the Dark theme (the
+            // page's low-light style is active exactly then).
+            navigator.present(
+                EPUBImageViewerController(image: image, lowLight: lowLight.style.isActive), animated: true)
         }
     }
 

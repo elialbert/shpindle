@@ -38,11 +38,12 @@ extension LibraryView {
         ) {
             ForEach(displayedBooks) { book in
                 Button {
-                    openBook(book)
+                    tapBook(book)
                 } label: {
                     BookCardView(
                         book: book,
-                        coverVersion: coverPickCoordinator.coverVersion)
+                        coverVersion: coverPickCoordinator.coverVersion,
+                        isDownloading: viewModel.downloadingKeys.contains(book.fingerprintKey))
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -52,9 +53,10 @@ extension LibraryView {
                 .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
                     title: book.title,
                     author: book.author,
-                    format: book.format
+                    format: book.format,
+                    isFileMissing: !book.fileState.isReadable
                 ))
-                .accessibilityHint("Double tap to open")
+                .accessibilityHint(book.isReadable ? "Double tap to open" : "Double tap to download and open")
             }
         }
         .padding(.horizontal, LibraryCardTokens.shellContentPadding)
@@ -98,27 +100,48 @@ extension LibraryView {
     /// the context menu, and the trailing swipe-to-delete action.
     private func listRow(for book: LibraryBookItem) -> some View {
         Button {
-            openBook(book)
+            tapBook(book)
         } label: {
-            BookRowView(book: book, coverVersion: coverPickCoordinator.coverVersion)
+            BookRowView(
+                book: book,
+                coverVersion: coverPickCoordinator.coverVersion,
+                isDownloading: viewModel.downloadingKeys.contains(book.fingerprintKey))
         }
         .buttonStyle(.plain)
         .contextMenu {
             bookContextMenu(for: book)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) {
+            // NOT `role: .destructive`: UIKit removes a destructive swipe
+            // row from the collection view the moment it is tapped, but
+            // the book is only deleted after the confirmation alert. The
+            // two row counts then disagree and UICollectionView aborts
+            // ("Invalid number of items in section", task 0121).
+            Button {
                 bookToDelete = book
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+            .tint(.red)
             .accessibilityIdentifier("bookRowDelete_\(book.fingerprintKey)")
+
+            if book.canRemoveDownload {
+                // Not destructive: the row stays, so no UIKit row removal (task 0121).
+                Button {
+                    Task { await viewModel.removeDownload(fingerprintKey: book.fingerprintKey) }
+                } label: {
+                    Label("Remove download", systemImage: "icloud.and.arrow.down")
+                }
+                .tint(.orange)
+                .accessibilityIdentifier("bookRowRemoveDownload_\(book.fingerprintKey)")
+            }
         }
         .accessibilityIdentifier("bookRow_\(book.fingerprintKey)")
         .accessibilityLabel(AccessibilityFormatters.accessibleBookDescription(
             title: book.title,
             author: book.author,
-            format: book.format
+            format: book.format,
+            isFileMissing: !book.fileState.isReadable
         ))
         .accessibilityHint("Double tap to open")
     }
@@ -210,6 +233,15 @@ extension LibraryView {
         }
 
         Divider()
+
+        if book.canRemoveDownload {
+            Button {
+                Task { await viewModel.removeDownload(fingerprintKey: book.fingerprintKey) }
+            } label: {
+                Label("Remove download", systemImage: "icloud.and.arrow.down")
+            }
+            .accessibilityIdentifier("bookRemoveDownload_\(book.fingerprintKey)")
+        }
 
         Button(role: .destructive) {
             bookToDelete = book

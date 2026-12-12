@@ -58,7 +58,7 @@ struct SearchWiringTests {
         viewModel.query = "Swift"
 
         // Wait for search to complete (no debounce)
-        try await Task.sleep(for: .milliseconds(50))
+        await pollUntil { !viewModel.results.isEmpty }
 
         #expect(!viewModel.results.isEmpty)
         #expect(viewModel.results.first?.snippet.localizedCaseInsensitiveContains("Swift") == true)
@@ -76,7 +76,7 @@ struct SearchWiringTests {
         )
 
         viewModel.query = "anything"
-        try await Task.sleep(for: .milliseconds(50))
+        await pollUntil { viewModel.noResultsFound }   // the search finished, found nothing
 
         #expect(viewModel.results.isEmpty)
     }
@@ -85,7 +85,7 @@ struct SearchWiringTests {
     func backgroundIndexingCoordinatorIndexesBook() async throws {
         let store = try SearchIndexStore()
         let service = SearchService(store: store)
-        let coordinator = BackgroundIndexingCoordinator(searchService: service, priority: .medium)
+        let coordinator = BackgroundIndexingCoordinator(searchService: service)
         let fingerprint = Self.makeFingerprint()
 
         let textUnits = [

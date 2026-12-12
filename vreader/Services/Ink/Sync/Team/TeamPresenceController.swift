@@ -69,6 +69,23 @@ final class TeamPresenceController {
     /// Task 0099: what the reader paints as teammate annotations. Empty when the
     /// setting is off, the user is solo or nothing is known.
     func annotationDisplays(defaults: UserDefaults = .standard) -> [TeammateAnnotationDisplay] {
+        #if DEBUG
+        // Task 0135: the render harness paints fixed teammate quotes (no server).
+        if ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes") {
+            let member = TeamMember(id: "render-teammate", initial: "T", colorSlot: 0)
+            // Task 0164: `--render-teammate-cover` gives the first quote a note to open.
+            let noted = ProcessInfo.processInfo.arguments.contains("--render-teammate-cover")
+            return TestSeeder.renderTeammateQuotes.enumerated().map { index, row in
+                TeammateAnnotationDisplay(
+                    annotation: TeammateAnnotation(
+                        id: row.id, userId: member.id, kind: .highlight, quote: row.quote,
+                        note: row.note ?? (noted && index == 0 ? "Teammate note on the shared line" : nil),
+                        href: "OEBPS/chapter1.xhtml", progression: nil, totalProgression: nil, page: nil,
+                        textBefore: row.before, textAfter: row.after),
+                    member: member)
+            }
+        }
+        #endif
         guard let model else { return [] }
         return TeammateAnnotationPolicy.displays(for: model.snapshot, enabled: Self.isEnabled(defaults))
     }

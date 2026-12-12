@@ -1,0 +1,69 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 11 0 R >> >> /Contents 7 0 R /Annots [12 0 R] >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 11 0 R >> >> /Contents 8 0 R >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 11 0 R >> >> /Contents 9 0 R >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 11 0 R >> >> /Contents 10 0 R >>
+endobj
+7 0 obj
+<< /Length 144 >>
+stream
+BT /F1 28 Tf 72 700 Td (Link fixture page 1) Tj ET 0 0 1 RG 4 w 72 250 468 300 re S BT /F1 24 Tf 110 390 Td (Tap this box to go to page 4) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Length 50 >>
+stream
+BT /F1 28 Tf 72 700 Td (Link fixture page 2) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Length 50 >>
+stream
+BT /F1 28 Tf 72 700 Td (Link fixture page 3) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Length 50 >>
+stream
+BT /F1 28 Tf 72 700 Td (Link fixture page 4) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 250 540 550] /Border [0 0 0] /Dest [6 0 R /Fit] >>
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000133 00000 n 
+0000000277 00000 n 
+0000000404 00000 n 
+0000000531 00000 n 
+0000000659 00000 n 
+0000000854 00000 n 
+0000000954 00000 n 
+0000001054 00000 n 
+0000001155 00000 n 
+0000001226 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+1334
+%%EOF

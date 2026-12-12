@@ -98,7 +98,8 @@ extension ReadiumEPUBHost {
         let info = TextSelectionInfo(
             selectedText: highlight,
             startUTF16: 0,
-            endUTF16: highlight.utf16.count
+            endUTF16: highlight.utf16.count,
+            ttsAnchor: readAloudAnchor(for: selection)
         )
         SelectionPopoverRequest.post(selection: info, requestToken: token, selectionRect: rect)
     }

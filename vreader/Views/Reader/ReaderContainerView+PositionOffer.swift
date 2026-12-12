@@ -41,8 +41,21 @@ extension ReaderContainerView {
         // answer re-reads when it is done.
         guard let ticket = positionOfferGate.beginRefresh() else { return }
         let persistence = PersistenceActor(modelContainer: modelContext.container)
-        let offer = try? await persistence.openPositionOffer(bookFingerprintKey: book.fingerprintKey)
-        guard !Task.isCancelled, positionOfferGate.accepts(ticket), offer != positionOffer else { return }
+        var offer: ShpindexPositionOfferInfo?
+        switch try? await persistence.readPositionOffer(bookFingerprintKey: book.fingerprintKey) {
+        case .offer(let info)?:
+            offer = info
+        case .unfitting(let bookId, let rev, let locatorData)?:
+            // Task 0123: the read never writes; closing the offer is its own step.
+            try? await persistence.closeUnfittingPositionOffer(bookId: bookId, rev: rev, locatorData: locatorData)
+        case .none?, nil:
+            break
+        }
+        guard !Task.isCancelled, positionOfferGate.accepts(ticket) else { return }
+        // Task 0123: an offer for the place the user just went to is not asked again
+        // (a failed store or a replaced offer would bring the same banner back).
+        if let shown = offer, positionOfferGate.suppresses(shown.locatorData) { offer = nil }
+        guard offer != positionOffer else { return }
         withAnimation { positionOffer = offer }
     }
 
@@ -58,7 +71,11 @@ extension ReaderContainerView {
             // Go always navigates: the user asked to be there, whether or not the
             // answer could be stored (a failed store keeps the offer; it is re-read below).
             if ShpindexPositionOfferGate.navigates(after: answer) {
-                NotificationCenter.default.post(name: .readerNavigateToLocator, object: offer.locator)
+                positionOfferGate.noteNavigated(to: offer.locatorData)
+                // Task 0159: the spot this device was reading goes on Back.
+                NotificationCenter.default.post(
+                    name: .readerNavigateToLocator, object: offer.locator,
+                    userInfo: ReaderNavigationIntent.userInfo(.sync))
             }
             if !answered {
                 Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")
@@ -79,6 +96,19 @@ struct ShpindexPositionOfferGate: Equatable {
 
     private(set) var answering = false
     private var generation = 0
+    /// Locators of offers the user went to this session (task 0123).
+    private var navigated: [Data] = []
+
+    /// Remembers that the user went to the offered place.
+    mutating func noteNavigated(to locatorData: Data) {
+        navigated.append(locatorData)
+        if navigated.count > 8 { navigated.removeFirst() }
+    }
+
+    /// Whether an offer at `locatorData` is for a place the user just went to.
+    func suppresses(_ locatorData: Data) -> Bool {
+        navigated.contains { ShpindexPositionLocator.samePlace($0, locatorData) }
+    }
 
     /// Nil while an answer is in flight (its completion refreshes).
     func beginRefresh() -> Ticket? {

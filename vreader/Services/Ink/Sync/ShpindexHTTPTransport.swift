@@ -192,3 +192,22 @@ enum ShpindexSyncError: Error, Sendable, Equatable {
         }
     }
 }
+
+extension Error {
+    /// Task 0145: what sync logs may say about a failure. Server error bodies
+    /// (`httpError.message`, decode details) can hold server text, so only the
+    /// status code or the case name is logged.
+    var shpindexLogSummary: String {
+        guard let error = self as? ShpindexSyncError else { return String(describing: type(of: self)) }
+        switch error {
+        case .httpError(let status, _): return "httpError(\(status))"
+        case .retryAfter(let status, _): return "retryAfter(\(status))"
+        case .decodingError: return "decodingError"
+        case .invalidURL: return "invalidURL"
+        case .invalidHTTPResponse: return "invalidHTTPResponse"
+        case .unauthorized: return "unauthorized"
+        case .cursorExpired(let reason): return "cursorExpired(\(reason.rawValue))"
+        case .recoveryLoopExceeded: return "recoveryLoopExceeded"
+        }
+    }
+}

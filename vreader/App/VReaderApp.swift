@@ -180,6 +180,12 @@ struct VReaderApp: App {
                         if let path = ProcessInfo.processInfo.environment["VREADER_PERF_FIXTURE"] {
                             await TestSeeder.seedPerformanceFixture(path: path, persistence: persistence)
                         }
+                        if ProcessInfo.processInfo.arguments.contains(TestSeeder.performancePDFArgument) {
+                            await TestSeeder.seedPerformancePDF(persistence: persistence)
+                        }
+                    } else if seedConfig.seedKeepExisting {
+                        // Task 0127: a relaunch may lay the book out anew.
+                        TestSeeder.applyRenderFontSizeOverride()
                     } else if seedConfig.seedTwoBooks {
                         await TestSeeder.seedTwoBooks(persistence: persistence)
                     } else if seedConfig.seedBooks {
@@ -221,7 +227,11 @@ struct VReaderApp: App {
             let shpindex = ShpindexSyncCoordinator(store: persistence)
             #endif
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
-            shpindex.attachDeviceLibrary(ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer))
+            let deviceLibrary = ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer)
+            shpindex.attachDeviceLibrary(deviceLibrary)
+            libraryViewModel.willDeleteBook = { await deviceLibrary.recordLocalDelete(fingerprintKey: $0) }
+            libraryViewModel.removeDownloadHandler = { await deviceLibrary.removeDownload(fingerprintKey: $0) }
+            libraryViewModel.downloadBookHandler = { await deviceLibrary.downloadBook(fingerprintKey: $0) }
             self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
             _shpindexSync = State(initialValue: shpindex)
@@ -267,7 +277,12 @@ struct VReaderApp: App {
                 .environment(\.shpindexSync, shpindexSync)
                 .task { shpindexSync?.requestSync(reconcileLibrary: true) }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { shpindexSync?.requestSync(reconcileLibrary: true) }
+                    if phase == .active {
+                        // Task 0111 (§23.8 rule 2): pulled settings apply on foreground,
+                        // unless a book is on screen.
+                        shpindexSync?.prefs?.applyStaged(reason: .foreground)
+                        shpindexSync?.requestSync(reconcileLibrary: true)
+                    }
                     if phase == .background { flushShpindexPushInBackground() }
                 }
                 .background {
@@ -283,7 +298,7 @@ struct VReaderApp: App {
     /// Task 92 (booksync §16.5): a position or ink push still waiting on its
     /// debounce goes out now, under a background task, before iOS suspends us.
     private func flushShpindexPushInBackground() {
-        guard let task = shpindexSync?.flushPendingPush(reason: "app background", force: false) else { return }
+        guard let task = shpindexSync?.flushPendingPush(reason: ShpindexSyncCoordinator.appBackgroundReason, force: false) else { return }
         let backgroundTask = BackgroundTaskGuard(name: "Shpindex push flush")
         Task {
             await task.value

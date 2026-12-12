@@ -123,3 +123,11 @@ struct ShpindexAccountView: View {
         }
     }
 }
+
+extension ShpindexSyncCoordinator {
+    /// The Settings › Account row: the account when signed in, a sign-in prompt
+    /// when signed out or when the server has asked for a fresh login.
+    var settingsRowTitle: String {
+        account != nil && !requiresSignIn ? "Shpindex Account" : "Sign in to Shpindex"
+    }
+}

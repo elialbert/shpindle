@@ -12,6 +12,9 @@ enum ReaderOpenBooks {
         counts[fingerprintKey, default: 0] > 0
     }
 
+    /// Task 0111: pulled preferences never apply while any book is on screen.
+    static var isAnyOpen: Bool { !counts.isEmpty }
+
     static func opened(_ fingerprintKey: String) {
         counts[fingerprintKey, default: 0] += 1
     }

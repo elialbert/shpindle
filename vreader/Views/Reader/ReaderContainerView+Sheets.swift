@@ -29,32 +29,66 @@ extension ReaderContainerView {
             return
         }
 
-        // Use already-loaded text content if available (any format).
-        if let text = ttsLoadedText, !text.isEmpty {
-            speakLoadedText()
-            return
-        }
+        startReadAloud(at: nil)
+    }
 
+    /// Task 0116: lock-screen controls + now-playing for this book (idempotent).
+    @MainActor
+    func attachTTSRemote() {
+        guard ttsService.remote == nil else { return }
+        let key = book.fingerprintKey
+        let metadata = TTSNowPlayingMetadata(
+            bookTitle: book.title, author: book.author,
+            cover: { CustomCoverStore.loadCover(for: key) })
+        ttsService.attachRemote(TTSRemoteController(service: ttsService, metadata: metadata))
+    }
+
+    /// Task 0126: starts read aloud at `anchor` (a selection), or, when nil, at
+    /// the page on screen. EPUB positions carry no UTF-16 offset, so the start
+    /// is resolved against the spine spans of the text being read; it used to
+    /// fall back to 0, the start of the book.
+    @MainActor
+    func startReadAloud(at anchor: TTSStartAnchor?) {
         Task {
-            let format = book.format.lowercased()
-            let text = await ReaderTTSTextLoader.loadText(fileURL: resolvedFileURL, format: format)
-            if let text, !text.isEmpty {
-                ttsLoadedText = text
-                speakLoadedText()
+            guard let bookText = await loadTTSBookText() else { return }
+            // Each candidate is tried in turn: one whose href doesn't resolve to
+            // a spine with text falls through to the page on screen.
+            var candidates: [TTSStartAnchor] = []
+            if let anchor {
+                candidates.append(anchor)
+            } else if let shown = await ttsService.startAnchorProvider?() {
+                candidates.append(shown)
+            }
+            if let locator = currentLocator, let href = locator.epubResourceHref {
+                candidates.append(TTSStartAnchor(href: href, progression: locator.progression))
+            }
+            let offset = candidates.lazy.compactMap { TTSStartOffset.offset(for: $0, in: bookText) }.first
+                ?? currentLocator?.charOffsetUTF16 ?? 0
+            #if DEBUG
+            // Task 0133: a phone log shows what the page started with and what is read.
+            let ns = bookText.text as NSString
+            let spoken = offset < ns.length
+                ? ns.substring(with: NSRange(location: offset, length: min(60, ns.length - offset))) : ""
+            AppLogger.tts.info("""
+                read aloud start: anchor=\(candidates.first?.href ?? "none", privacy: .public) \
+                quote="\(String((candidates.first?.quote ?? "").prefix(60)), privacy: .public)" \
+                offset=\(offset, privacy: .public) reads="\(spoken, privacy: .public)"
+                """)
+            #endif
+            withAnimation(.easeInOut(duration: 0.2)) {
+                ttsService.startReading(text: bookText.text, fromOffset: offset)
             }
         }
     }
 
-    /// Feature #57: speak `ttsLoadedText` from the current position.
-    /// Every text-ready path (cached, file-load) starts
-    /// speech through this one helper.
+    /// The book's read-aloud text, loaded once per reader.
     @MainActor
-    private func speakLoadedText() {
-        guard let text = ttsLoadedText, !text.isEmpty else { return }
-        let offset = currentLocator?.charOffsetUTF16 ?? 0
-        withAnimation(.easeInOut(duration: 0.2)) {
-            ttsService.startSpeaking(text: text, fromOffset: offset)
-        }
+    private func loadTTSBookText() async -> TTSBookText? {
+        if let ttsBookText { return ttsBookText }
+        let loaded = await ReaderTTSTextLoader.loadBookText(
+            fileURL: resolvedFileURL, format: book.format.lowercased())
+        if ttsBookText == nil { ttsBookText = loaded }
+        return ttsBookText
     }
 
     // MARK: - Deferred Setup (bug #64)
@@ -119,7 +153,7 @@ extension ReaderContainerView {
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator,
-                        object: locator, userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.search]
+                        object: locator, userInfo: ReaderNavigationIntent.userInfo(.search)
                     )
                     showSearch = false
                 },
@@ -281,13 +315,14 @@ extension ReaderContainerView {
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
-                        userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.annotation]
+                        // TOCSheet's `onNavigate` is its bookmarks tab.
+                        userInfo: ReaderNavigationIntent.userInfo(.bookmark)
                     )
                 },
                 onNavigateContents: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
-                        userInfo: [ReaderNavigationIntent.contentsKey: true]
+                        userInfo: ReaderNavigationIntent.userInfo(.contents)
                     )
                 },
                 onOpenSearch: {
@@ -303,12 +338,13 @@ extension ReaderContainerView {
                 bookFingerprintKey: book.fingerprintKey,
                 modelContainer: modelContext.container,
                 tocEntries: tocEntries,
+                spineHrefs: tocSpineHrefs,
                 theme: settingsStore.theme,
                 initialFilter: initialFilter,
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
-                        userInfo: [ReaderNavigationIntent.performanceKey: ReaderPerformance.Operation.annotation]
+                        userInfo: ReaderNavigationIntent.userInfo(.annotation)
                     )
                 },
                 onDismiss: { annotationsRoute = nil }

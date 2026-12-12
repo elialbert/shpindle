@@ -1,6 +1,6 @@
 // Purpose: Feature #42 WI-10b — unit tests for `ReadiumTTSFollowMapper`, the
 // pure flat-UTF16-offset → (spine href, intra-spine fraction) mapper + the
-// follow-throttle decision that drives the Readium navigator to track the
+// spine ordering the forward-only follow-along uses to track the
 // spoken position. The mapping is the crux + most bug-prone part (off-by-one at
 // spine boundaries, the extraction-alignment contract), so this is the
 // highest-value test in the WI.
@@ -163,44 +163,15 @@ struct ReadiumTTSFollowMapperTests {
         #expect(m.locate(offset: 10)?.fraction == 1.0) // past end clamps
     }
 
-    // MARK: - Throttle decision
-
-    @Test func shouldFollow_firstEverPosition_isTrue() {
-        // No previous followed position → always follow.
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: nil,
-            current: (href: "a.xhtml", fraction: 0.0),
-            fractionThreshold: 0.08))
-    }
-
-    @Test func shouldFollow_sameSpine_smallDrift_isFalse() {
-        #expect(!ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.50),
-            current: (href: "a.xhtml", fraction: 0.55),
-            fractionThreshold: 0.08))
-    }
-
-    @Test func shouldFollow_sameSpine_largeDrift_isTrue() {
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.50),
-            current: (href: "a.xhtml", fraction: 0.62),
-            fractionThreshold: 0.08))
-    }
-
-    @Test func shouldFollow_spineChange_alwaysTrue_evenSmallFraction() {
-        // Crossing a spine boundary always follows, regardless of fraction delta.
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.99),
-            current: (href: "b.xhtml", fraction: 0.0),
-            fractionThreshold: 0.08))
-    }
-
-    @Test func shouldFollow_backwardDrift_isTrueWhenLarge() {
-        // A backward jump (e.g. user seeked TTS back) past the threshold follows.
-        #expect(ReadiumTTSFollowMapper.shouldFollow(
-            previous: (href: "a.xhtml", fraction: 0.60),
-            current: (href: "a.xhtml", fraction: 0.40),
-            fractionThreshold: 0.08))
+    @Test func spineIndex_ordersChaptersWithText() {
+        let m = ReadiumTTSFollowMapper(entries: [
+            .init(href: "a.xhtml", start: 0, length: 100),
+            .init(href: "b.xhtml", start: 102, length: 100),
+        ])
+        #expect(m.spineIndex("a.xhtml") == 0)
+        #expect(m.spineIndex("b.xhtml") == 1)
+        #expect(m.spineIndex("gone.xhtml") == nil)
+        #expect(m.sectionRange(forHref: "b.xhtml") == NSRange(location: 102, length: 100))
     }
 
     // MARK: - Extraction-alignment contract (the crux risk)

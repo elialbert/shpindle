@@ -192,7 +192,6 @@ struct DebugSnapshot: Codable, Equatable {
         try Self.encodeOptional(ttsState, forKey: .ttsState, in: &c)
         try Self.encodeOptional(ttsOffsetUTF16, forKey: .ttsOffsetUTF16, in: &c)
         try Self.encodeOptional(settingsProvenance, forKey: .settingsProvenance, in: &c)
-        // v3 fields (feature #74)
     }
 
     private static func encodeOptional<T: Encodable>(

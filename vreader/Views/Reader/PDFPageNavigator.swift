@@ -34,4 +34,12 @@ final class PDFPageNavigator: BasePageNavigator {
         guard clamped != currentPage else { return }
         jumpToPage(clamped)
     }
+
+    /// Task 0160 review: syncs against the document's page count, set first.
+    /// The open places the restored page before the reveal; synced against a
+    /// count still zero it clamped to page 0, and Next then went to page 1.
+    func syncCurrentPage(_ pageIndex: Int, totalPages: Int) {
+        if self.totalPages != totalPages { self.totalPages = totalPages }
+        syncCurrentPage(pageIndex)
+    }
 }

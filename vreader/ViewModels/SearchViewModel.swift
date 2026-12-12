@@ -51,6 +51,8 @@ final class SearchViewModel {
     private let bookFingerprint: DocumentFingerprint
     private let pageSize: Int
     private let debounceInterval: Duration
+    private let sleep: DebounceSleep
+    private let history: SearchHistoryStore
 
     private var currentPage = 0
     private var searchTask: Task<Void, Never>?
@@ -62,12 +64,60 @@ final class SearchViewModel {
         searchService: any SearchProviding,
         bookFingerprint: DocumentFingerprint,
         pageSize: Int = 20,
-        debounceInterval: Duration = .milliseconds(300)
+        debounceInterval: Duration = .milliseconds(300),
+        historyDefaults: UserDefaults = .standard,
+        sleep: @escaping DebounceSleep = DebounceSleeper.system
     ) {
         self.searchService = searchService
         self.bookFingerprint = bookFingerprint
         self.pageSize = pageSize
         self.debounceInterval = debounceInterval
+        self.sleep = sleep
+        self.history = SearchHistoryStore(
+            defaults: historyDefaults, bookKey: bookFingerprint.canonicalKey
+        )
+        self.recentSearches = history.entries()
+    }
+
+    // MARK: - Recent searches
+
+    /// Recent queries for this book, newest first. Shown while the field is empty.
+    private(set) var recentSearches: [String]
+
+    /// The (trimmed) query that produced the currently displayed `results`.
+    /// Differs from `query` during the typing debounce.
+    private(set) var resultsQuery: String?
+
+    /// Records the field text (keyboard submit).
+    func recordCurrentQuery() {
+        history.record(query)
+        recentSearches = history.entries()
+    }
+
+    /// Records the query that produced the displayed results (a result was opened).
+    func recordResultsQuery() {
+        guard let resultsQuery else { return }
+        history.record(resultsQuery)
+        recentSearches = history.entries()
+    }
+
+    /// Tap on a history row: fill the field and run it like a submit.
+    func useRecentSearch(_ text: String) {
+        query = text
+        history.record(text)
+        recentSearches = history.entries()
+        // Run now rather than waiting out the typing debounce.
+        retriggerIfNeeded()
+    }
+
+    func removeRecentSearch(_ text: String) {
+        history.remove(text)
+        recentSearches = history.entries()
+    }
+
+    func clearRecentSearches() {
+        history.clear()
+        recentSearches = []
     }
 
     // MARK: - Actions
@@ -111,6 +161,7 @@ final class SearchViewModel {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             results = []
+            resultsQuery = nil
             hasMore = false
             currentPage = 0
             isSearching = false
@@ -120,9 +171,9 @@ final class SearchViewModel {
         }
 
         // Debounced search
-        searchTask = Task { [weak self, debounceInterval] in
+        searchTask = Task { [weak self, debounceInterval, sleep] in
             do {
-                try await Task.sleep(for: debounceInterval)
+                try await sleep(debounceInterval)
             } catch {
                 return // Cancelled
             }
@@ -133,6 +184,7 @@ final class SearchViewModel {
     private func resetAndSearch() async {
         currentPage = 0
         results = []
+        resultsQuery = nil
         hasMore = false
         await performSearch(appendResults: false)
     }
@@ -163,6 +215,7 @@ final class SearchViewModel {
             } else {
                 results = page.results
             }
+            resultsQuery = currentQuery
             hasMore = page.hasMore
             hasSearched = true
         } catch {

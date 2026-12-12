@@ -51,6 +51,8 @@ final class ShpindexSyncCoordinator {
     private(set) var uploads: ShpindexBookUploader?
     /// Honours device-library intents after launch and foreground syncs (task 0107).
     @ObservationIgnored private(set) var deviceLibrary: ShpindexDeviceLibrary?
+    /// Syncs reader and library settings (task 0111, spec §23).
+    @ObservationIgnored private(set) var prefs: ShpindexPrefsSync?
     /// A launch or foreground asked for a device-library pass after the next good sync.
     @ObservationIgnored private var libraryReconcileDue = false
     var needsInkResetConfirmation: Bool { pendingSignIn != nil && !isUpdatingAccount }
@@ -89,11 +91,15 @@ final class ShpindexSyncCoordinator {
         store: PersistenceActor,
         defaults: UserDefaults = .standard,
         tokens: any ShpindexTokenStoring = ShpindexKeychain(),
-        transport: any ShpindexHTTPTransport = URLSessionShpindexTransport()
+        transport: any ShpindexHTTPTransport = URLSessionShpindexTransport(),
+        prefsDefaults: UserDefaults = .standard
     ) {
+        // Task 0111: reader/library settings live in the app's defaults; the sync
+        // state for them is kept with the account in the coordinator's defaults.
+        let prefs = ShpindexPrefsSync(prefsDefaults: prefsDefaults, stateDefaults: defaults, durableFile: .appSupport(), deviceType: .current)
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
-                baseURL: url, bearerToken: token, transport: transport, store: store
+                baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
@@ -102,22 +108,32 @@ final class ShpindexSyncCoordinator {
             try await store.positionRestoreBookIds(now: Date())
         })
         uploads = ShpindexBookUploader(sync: self, store: store)
-        positionObserver = NotificationCenter.default.addObserver(
-            forName: .shpindexPositionDidChange, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.localPositionDidChange() }
+        attachPrefs(prefs)
+        // Not `queue: .main`: PersistenceActor posts these off main, and must
+        // not wait for the main thread (task 0163).
+        positionObserver = NotificationCenter.default.addMainActorObserver(
+            forName: .shpindexPositionDidChange
+        ) { [weak self] in
+            _ = self?.localPositionDidChange()
         }
         // Task 0095: a highlight, note or bookmark change syncs after the edit debounce (§16.5).
-        annotationObserver = NotificationCenter.default.addObserver(
-            forName: .shpindexAnnotationDidChange, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.localInkDidChange() }
+        annotationObserver = NotificationCenter.default.addMainActorObserver(
+            forName: .shpindexAnnotationDidChange
+        ) { [weak self] in
+            _ = self?.localInkDidChange()
         }
     }
 
     /// Test seam: attaches an uploader built with test doubles.
     func attachUploads(_ uploader: ShpindexBookUploader) {
         uploads = uploader
+    }
+
+    /// Task 0111: preference sync for the signed-in account. Test seam too.
+    func attachPrefs(_ engine: ShpindexPrefsSync) {
+        prefs = engine
+        engine.setAccount(requiresSignIn ? nil : account?.tokenKey)
+        engine.onLocalChange = { [weak self] in _ = self?.localInkDidChange() }
     }
 
     func attachDeviceLibrary(_ library: ShpindexDeviceLibrary) {
@@ -185,6 +201,7 @@ final class ShpindexSyncCoordinator {
             let info: ShpindexServerInfo = try await api.decode(ShpindexAccountAPI.request("GET", url, "/v1/server"), server: url)
             serverName = info.name
             guard info.supportsSyncProtocol(1) else { throw ShpindexAccountError.incompatibleProtocol }
+            prefs?.noteServerFeatures(url, features: info.features)
 
             var devices = defaults.dictionary(forKey: Self.devicesKey) as? [String: String] ?? [:]
             if let account { devices[account.tokenKey] = account.deviceID }
@@ -251,6 +268,7 @@ final class ShpindexSyncCoordinator {
         defaults.set(devices, forKey: Self.devicesKey)
         defaults.removeObject(forKey: Self.reLoginKey)
         if account?.tokenKey != saved.tokenKey {
+            clearRestoreIds()
             lastSync = nil
             defaults.removeObject(forKey: Self.lastSyncKey)
         }
@@ -262,6 +280,7 @@ final class ShpindexSyncCoordinator {
         consecutiveFailures = 0
         sync = makeSync(saved.serverURL, token)
         uploads?.accountDidSignIn(saved)
+        prefs?.accountDidSignIn(saved.tokenKey)
     }
 
     func signOut() async {
@@ -295,6 +314,8 @@ final class ShpindexSyncCoordinator {
             try await tokens.delete(for: account.tokenKey)
             defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
+            clearRestoreIds()
+            prefs?.accountDidSignOut()
             requiresSignIn = false
             serverName = nil
             lastSync = nil
@@ -408,6 +429,9 @@ final class ShpindexSyncCoordinator {
     /// its final save, whose change notification may still be queued on main.
     @discardableResult
     func flushPendingPush(reason: String, force: Bool) -> Task<Void, Never>? {
+        // Task 0145: an open reader flushes itself (forced, after its final save) on
+        // background; the app-level flush would start a second cycle for the same move.
+        if !force, reason == Self.appBackgroundReason, backgroundFlushers > 0 { return nil }
         let pending = positionTimer != nil || editTimer != nil
         guard force || pending else { return nil }
         if let skip = skipReason {
@@ -422,6 +446,28 @@ final class ShpindexSyncCoordinator {
         return requestInkSync()
     }
 
+    static let appBackgroundReason = "app background"
+    /// Open readers that flush on background themselves.
+    /// A reader that goes away without unregistering (its view torn down before
+    /// `onDisappear`) must not keep the app-level flush standing down: when it names
+    /// an `owner`, its entry lapses once the owner is released.
+    private struct Flusher { weak var owner: AnyObject?; let hasOwner: Bool }
+    private var flushers: [UUID: Flusher] = [:]
+    var backgroundFlushers: Int {
+        flushers = flushers.filter { !$0.value.hasOwner || $0.value.owner != nil }
+        return flushers.count
+    }
+    func registerBackgroundFlusher(_ id: UUID, owner: AnyObject? = nil) {
+        flushers[id] = Flusher(owner: owner, hasOwner: owner != nil)
+    }
+    func unregisterBackgroundFlusher(_ id: UUID) { flushers[id] = nil }
+
+    /// Restore ids belong to the account that chose them.
+    private func clearRestoreIds() {
+        pendingRestoreBookIds = []
+        defaults.removeObject(forKey: Self.restorePendingIdsKey)
+    }
+
     /// Hands the restore list to the library; later calls return [] until the next
     /// sync re-offers it. The ids stay persisted until `restoreDidQueue()`.
     func takeRestoreBookIds() -> [String] {
@@ -431,9 +477,20 @@ final class ShpindexSyncCoordinator {
     }
 
     /// The library queued the restore downloads: restore is done for this device.
-    func restoreDidQueue() {
-        defaults.removeObject(forKey: Self.restorePendingIdsKey)
-        defaults.set(true, forKey: Self.restoreEvaluatedKey)
+    /// `retrying`: ids whose book lookup failed. They stay pending (persisted, and
+    /// re-offered after the next sync) and restore is not yet done; only the ids that
+    /// were handled are cleared.
+    /// `session` is the `librarySession` the restore started under; a result that
+    /// finishes after sign-out or an account switch is discarded so it cannot write
+    /// the old account's ids back.
+    func restoreDidQueue(retrying: [String] = [], session: UUID? = nil) {
+        if let session, session != librarySession { return }
+        if retrying.isEmpty {
+            defaults.removeObject(forKey: Self.restorePendingIdsKey)
+            defaults.set(true, forKey: Self.restoreEvaluatedKey)
+        } else {
+            defaults.set(retrying, forKey: Self.restorePendingIdsKey)
+        }
     }
 
     /// After a successful sync, picks recent unfinished books to download when the

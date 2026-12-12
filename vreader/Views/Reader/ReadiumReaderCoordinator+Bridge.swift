@@ -7,7 +7,7 @@ extension ReadiumReaderCoordinator {
     func bridgeAvailable(in navigator: EPUBNavigatorViewController) -> Bool {
         #if DEBUG
         // A script fault injected by the restore tests exercises the pull path.
-        if scriptHangsForTests != nil { return false }
+        if scriptHangsForTests != nil || scriptGateForTests != nil { return false }
         #endif
         return ReaderBridge.enabled && navigator.publication.metadata.layout != .fixed
     }

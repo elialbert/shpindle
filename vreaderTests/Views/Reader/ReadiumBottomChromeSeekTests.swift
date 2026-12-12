@@ -384,3 +384,95 @@ struct ReaderProgressSeekModelIsolationTests {
         #expect(try await hostBodiesDuringDrag(readsPreview: true) >= 5)
     }
 }
+
+/// Task 0114: a PDF scrubber drag moves only the preview, which only the PDF
+/// chrome reads; the container (and the PDFView bridge under it) must not
+/// re-render per tick.
+@MainActor @Suite(.serialized)
+struct PDFBottomChromeIsolationTests {
+    final class Counter { var host = 0; var chrome = 0 }
+
+    private struct Probe: View {
+        let preview: ReaderScrubPreviewModel
+        let counter: Counter
+
+        var body: some View {
+            counter.chrome += 1
+            return Text(preview.progress.map { "\($0)" } ?? "-")
+        }
+    }
+
+    private struct Host: View {
+        let preview: ReaderScrubPreviewModel
+        let counter: Counter
+        let readsPreview: Bool
+
+        var body: some View {
+            counter.host += 1
+            if readsPreview { _ = preview.progress }
+            return VStack {
+                Probe(preview: preview, counter: counter)
+                PDFBottomChromeOverlay(
+                    theme: .paper, readingProgress: 0.1, currentPageIndex: 3, totalPages: 40,
+                    preview: preview, onSeek: { _ in }, bookFingerprintKey: "pdf-isolation-test",
+                    jumpHistory: PDFJumpHistory(), onHistoryMove: { _ in })
+            }
+        }
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            #expect(ContinuousClock.now < deadline, "timed out waiting for a render")
+            guard ContinuousClock.now < deadline else { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func hostBodiesDuringDrag(readsPreview: Bool) async throws -> Int {
+        let preview = ReaderScrubPreviewModel()
+        let counter = Counter()
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 300)
+        window.rootViewController = UIHostingController(
+            rootView: Host(preview: preview, counter: counter, readsPreview: readsPreview))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await waitUntil { counter.host > 0 && counter.chrome > 0 }
+        let before = counter.host
+        for page in 10..<15 {
+            let renders = counter.chrome
+            preview.progress = Double(page) / 39
+            try await waitUntil { counter.chrome > renders }
+        }
+        return counter.host - before
+    }
+
+    @Test func dragTicksDoNotReRenderTheContainer() async throws {
+        #expect(try await hostBodiesDuringDrag(readsPreview: false) == 0)
+    }
+
+    /// Control: proves the counter would catch a container that reads the preview.
+    @Test func containerReadingThePreviewWouldReRender() async throws {
+        #expect(try await hostBodiesDuringDrag(readsPreview: true) >= 5)
+    }
+
+    @Test func pagesLeftFollowsThePage() {
+        #expect(PDFBottomChromeOverlay.pagesLeftReadout(currentPageIndex: 0, totalPages: 40) == "39 pages left in book")
+        #expect(PDFBottomChromeOverlay.pagesLeftReadout(currentPageIndex: 38, totalPages: 40) == "1 page left in book")
+        #expect(PDFBottomChromeOverlay.pagesLeftReadout(currentPageIndex: 39, totalPages: 40) == "0 pages left in book")
+    }
+
+    /// A 300-page PDF changes page within one percent: each step is published.
+    @Test func steppedScrubberPublishesEveryStep() {
+        let pageA = 99.0 / 299, pageB = 100.0 / 299
+        #expect((pageA * 100).rounded() == (pageB * 100).rounded())
+        #expect(!ReaderScrubPreview.shouldPublish(pageB, previous: pageA))
+        #expect(ReaderScrubPreview.shouldPublish(pageB, previous: pageA, stepped: true))
+        #expect(!ReaderScrubPreview.shouldPublish(pageB, previous: pageB, stepped: true))
+    }
+}

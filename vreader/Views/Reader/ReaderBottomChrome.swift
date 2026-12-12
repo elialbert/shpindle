@@ -61,9 +61,12 @@ struct ReaderBottomChrome: View {
     var linkHistoryControls: ReaderLinkHistoryControls? = nil
 
     /// Task 0108: "2h 10m left" between the position and trailing readouts.
-    /// nil = off or still learning; nothing renders.
+    /// nil = off; nothing renders.
     var timeLeftLabel: String? = nil
     var timeLeftAccessibilityLabel: String? = nil
+    /// Task 0120: the label is "Estimating pace…" (no figure yet). Same styling;
+    /// only the accessibility identifier differs.
+    var timeLeftIsEstimating: Bool = false
 
     /// Task 0078: when true the leading page label opens Go to page.
     var goToPageEnabled: Bool = false
@@ -81,24 +84,29 @@ struct ReaderBottomChrome: View {
     /// Feature #101: the current readout. Seeded from the persisted
     /// per-book choice on appear; toggled by tapping the trailing label.
     @State private var metricsReadout: ReaderMetricsReadout = .pages
+    /// Text scales with Dynamic Type; the rows grow instead of overlapping.
+    @ScaledMetric(relativeTo: .caption2) private var statusFontSize: CGFloat = 11
+    @ScaledMetric(relativeTo: .caption2) private var toolbarLabelSize: CGFloat = 10
+    @ScaledMetric(relativeTo: .body) private var toolbarIconSize: CGFloat = 17
 
     var body: some View {
-        VStack(spacing: 2) {
-            Color.clear
-                .frame(height: ReaderLinkHistoryControls.targetHeight)
-                .overlay {
-                    // History shares the progress row's height. Only the
-                    // width available to the progress controls changes.
-                    // The 14-point scrubber thumb extends 7 points past the track.
-                    HStack(spacing: 12) {
-                        linkHistoryControls
-                        scrubberSection
-                    }
-                    .padding(.horizontal, 16)
-                }
+        // Three rows, each with its own height (task 0131): scrubber, status
+        // labels, toolbar. Nothing is overlaid, so no row can draw on another.
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                linkHistoryControls
+                trackArea
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, teammates.markers.isEmpty ? 4 : 6)
+            .frame(minHeight: ReaderLinkHistoryControls.targetHeight)
+            statusRow
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
             toolbar
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
         .background(theme.readerChromeBackground, ignoresSafeAreaEdges: [.bottom, .horizontal])
         .overlay(alignment: .top) {
             Color(theme.ruleColor).frame(height: 0.5)
@@ -107,9 +115,9 @@ struct ReaderBottomChrome: View {
 
     // MARK: - Scrubber + labels
 
-    private var scrubberSection: some View {
-        VStack(spacing: 4) {
-            if !teammates.markers.isEmpty { TeammateTrackMarkers(markers: teammates.markers) }
+    /// The scrubber, with teammate ticks and chips drawn inside its own row.
+    private var trackArea: some View {
+        ZStack(alignment: .bottom) {
             ReaderScrubber(
                 theme: theme,
                 progress: $progress,
@@ -118,58 +126,75 @@ struct ReaderBottomChrome: View {
                 seekPreview: seekPreview,
                 valueLabel: scrubberValueLabel
             )
-            HStack {
-                leadingText
-                if !teammates.onPage.isEmpty { TeammateOnPageChips(members: teammates.onPage) }
-                Spacer(minLength: 8)
-                if let timeLeftLabel {
-                    Text(timeLeftLabel)
+            .frame(height: 24)
+            if !teammates.markers.isEmpty { TeammateTrackMarkers(markers: teammates.markers) }
+        }
+    }
+
+    private var statusRow: some View {
+        HStack {
+            leadingText
+            if !teammates.onPage.isEmpty { TeammateOnPageChips(members: teammates.onPage) }
+            Spacer(minLength: 16)
+            if let timeLeftLabel {
+                Text(timeLeftLabel)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+                    .accessibilityLabel(timeLeftAccessibilityLabel ?? timeLeftLabel)
+                    .accessibilityIdentifier(
+                        timeLeftIsEstimating ? "readerTimeLeftEstimating" : "readerTimeLeft")
+            }
+            // Feature #101: the trailing label is a tap target cycling
+            // page ↔ time readouts (design RTMetricsLine). It never
+            // wraps; the leading label truncates instead.
+            if ReaderMetricsReadout.isShown(label: trailingLabel) {
+                Button {
+                    let next = metricsReadout.toggled(
+                        hasTimeReadout: timeTrailingLabel != nil)
+                    guard next != metricsReadout else { return }
+                    metricsReadout = next
+                    persistReadoutChoice(next)
+                } label: {
+                    Text(metricsReadout.displayLabel(
+                        pages: trailingLabel, time: timeTrailingLabel))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
-                        .accessibilityLabel(timeLeftAccessibilityLabel ?? timeLeftLabel)
-                        .accessibilityIdentifier("readerTimeLeft")
+                        .accessibilityLabel(metricsReadout.displayLabel(
+                            pages: trailingAccessibilityLabel ?? trailingLabel, time: timeTrailingLabel))
                 }
-                // Feature #101: the trailing label is a tap target cycling
-                // page ↔ time readouts (design RTMetricsLine). It never
-                // wraps; the leading label truncates instead.
-                if ReaderMetricsReadout.isShown(label: trailingLabel) {
-                    Button {
-                        let next = metricsReadout.toggled(
-                            hasTimeReadout: timeTrailingLabel != nil)
-                        guard next != metricsReadout else { return }
-                        metricsReadout = next
-                        persistReadoutChoice(next)
-                    } label: {
-                        Text(metricsReadout.displayLabel(
-                            pages: trailingLabel, time: timeTrailingLabel))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .accessibilityLabel(metricsReadout.displayLabel(
-                                pages: trailingAccessibilityLabel ?? trailingLabel, time: timeTrailingLabel))
-                    }
-                    // Gate-4 r1 Medium: with no time readout the tap is inert —
-                    // suppress the pressed flash too, not just the cycle.
-                    .buttonStyle(MetricsReadoutButtonStyle(
-                        theme: theme, showsPressedFill: timeTrailingLabel != nil))
-                    .layoutPriority(1)
-                    .accessibilityIdentifier("readerMetricsReadout")
-                }
+                // Gate-4 r1 Medium: with no time readout the tap is inert —
+                // suppress the pressed flash too, not just the cycle.
+                .buttonStyle(MetricsReadoutButtonStyle(
+                    theme: theme, showsPressedFill: timeTrailingLabel != nil))
+                .layoutPriority(1)
+                .accessibilityIdentifier("readerMetricsReadout")
             }
-            .font(.system(size: 11))
-            .monospacedDigit()
-            .foregroundStyle(Color(theme.subColor))
-            .onAppear { resolvePersistedReadout() }
-            // Gate-4 r1 Medium: the chrome instance can be reused for a
-            // different book (host swap under the same container) — re-resolve
-            // the persisted choice when the book identity changes.
-            .onChange(of: bookFingerprintKey) { resolvePersistedReadout() }
         }
+        .font(.system(size: min(statusFontSize, 20)))
+        .monospacedDigit()
+        .foregroundStyle(Color(theme.subColor))
+        .onAppear { resolvePersistedReadout() }
+        // Gate-4 r1 Medium: the chrome instance can be reused for a
+        // different book (host swap under the same container) — re-resolve
+        // the persisted choice when the book identity changes.
+        .onChange(of: bookFingerprintKey) { resolvePersistedReadout() }
+    }
+
+    /// Debug-only: `-hudLongLeadingLabel` swaps in a very long chapter label so the
+    /// UI tests can check truncation (task 0131). Release builds always use the real label.
+    private var displayedLeadingLabel: String {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-hudLongLeadingLabel") {
+            return "\(leadingLabel) · The Adventure of the Extraordinarily Long Chapter Title That Never Seems to End"
+        }
+        #endif
+        return leadingLabel
     }
 
     @ViewBuilder
     private var leadingText: some View {
-        let label = Text(leadingLabel)
+        let label = Text(displayedLeadingLabel)
             .lineLimit(1)
             .truncationMode(.tail)
         if goToPageEnabled {
@@ -247,14 +272,16 @@ struct ReaderBottomChrome: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: Self.symbol(for: button))
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.system(size: min(toolbarIconSize, 28), weight: .regular))
                     .foregroundStyle(iconColor)
                 Text(Self.label(for: button))
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: min(toolbarLabelSize, 18), weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(labelColor)
             }
-            .padding(.vertical, 2)
-            .frame(minHeight: 36)
+            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier(button.accessibilityIdentifier)

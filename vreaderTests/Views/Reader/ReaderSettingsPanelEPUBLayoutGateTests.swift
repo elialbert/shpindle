@@ -17,6 +17,17 @@ struct ReaderSettingsPanelEPUBLayoutGateTests {
         #expect(ReaderSettingsPanel.showsLayoutPicker(for: format) == true)
     }
 
+    @Test func layoutPicker_hiddenWhenEmbeddedInSettings() {
+        #expect(ReaderSettingsPanel.showsLayoutPicker(for: nil, embedded: true) == false)
+        #expect(ReaderSettingsPanel.showsLayoutPicker(for: .pdf, embedded: true) == false)
+    }
+
+    @Test func layoutPicker_shownForPDFWithPDFLabel() {
+        #expect(ReaderSettingsPanel.showsLayoutPicker(for: .pdf, embedded: false) == true)
+        #expect(ReaderSettingsPanel.layoutPickerLabel(for: .pdf) == "PDF layout")
+        #expect(ReaderSettingsPanel.layoutPickerLabel(for: .pdf) != "EPUB layout")
+    }
+
     @Test func epub_withStoredScroll_isTreatedAsPaged() {
         #expect(ReaderSettingsPanel.isPagedLayout(.scroll, for: .epub) == true)
         #expect(ReaderSettingsPanel.isPagedLayout(.paged, for: .epub) == true)

@@ -17,6 +17,11 @@ final class ReaderLifecycleHelper {
         self.positionStore = positionStore
     }
 
+    #if DEBUG
+    /// The pending debounced position save, for tests.
+    var pendingPositionSaveForTests: Task<Void, Never>? { positionService.debounceTaskForTests }
+    #endif
+
     func updateLastOpened() async {
         try? await positionStore.updateLastOpened(bookFingerprintKey: bookFingerprintKey, date: Date())
     }
@@ -30,6 +35,11 @@ final class ReaderLifecycleHelper {
         if let locator {
             await positionService.saveNow(locator: locator)
         }
+    }
+
+    /// Task 0165: see `ReaderPositionService.holdWrites(until:)`.
+    func holdPositionWrites(until barrier: Task<Void, Never>) {
+        positionService.holdWrites(until: barrier)
     }
 
     func schedulePositionSave(locator: Locator) {

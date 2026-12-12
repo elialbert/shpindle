@@ -43,9 +43,17 @@ struct HighlightsSheet: View {
     /// Empty for books that ship no TOC; the card meta then degrades to
     /// the page (or nothing) per the design's graceful fallback.
     let tocEntries: [TOCEntry]
+    /// Task 0166: the publication's reading order, so teammate rows merge in
+    /// real spine order. Empty for PDF or before the book's spine is read.
+    let spineHrefs: [String]
     let theme: ReaderThemeV2
     let onNavigate: (Locator) -> Void
     let onDismiss: () -> Void
+    /// Task 0164: the teammate annotations the open reader is drawing.
+    let teammateFeed: TeammateAnnotationFeed
+    @AppStorage(TeamPresenceController.enabledKey) var presenceEnabled = true
+    /// Whose annotations the list shows (All / Mine / one teammate).
+    @State var person: TeamListPerson = .all
 
     // `@State` kept `internal` so the `+Export` / `+Support` extensions
     // can read it (the `+Sheets.swift` cross-file pattern).
@@ -66,14 +74,18 @@ struct HighlightsSheet: View {
         bookFingerprintKey: String,
         modelContainer: ModelContainer,
         tocEntries: [TOCEntry] = [],
+        spineHrefs: [String] = [],
         theme: ReaderThemeV2,
         initialFilter: HighlightsSheetFilter = .all,
         onNavigate: @escaping (Locator) -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        teammateFeed: TeammateAnnotationFeed = .shared
     ) {
+        self.teammateFeed = teammateFeed
         self.bookFingerprintKey = bookFingerprintKey
         self.modelContainer = modelContainer
         self.tocEntries = tocEntries
+        self.spineHrefs = spineHrefs
         self.theme = theme
         self.onNavigate = onNavigate
         self.onDismiss = onDismiss
@@ -91,6 +103,7 @@ struct HighlightsSheet: View {
         ) {
             VStack(spacing: 0) {
                 filterChipRow
+                peopleChipRow
                 ScrollView {
                     streamBody
                 }
@@ -210,6 +223,48 @@ struct HighlightsSheet: View {
         .accessibilityIdentifier("highlightsSheetFilter\(filter.rawValue)")
     }
 
+    /// Task 0164: All / Mine / each teammate. Only when teammates have rows.
+    @ViewBuilder
+    private var peopleChipRow: some View {
+        let members = MergedAnnotationList.people(in: shownTeammates)
+        if !members.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    personChip("Everyone", id: "All", target: .all, member: nil)
+                    personChip("Mine", id: "Mine", target: .mine, member: nil)
+                    ForEach(members) { member in
+                        personChip(member.username ?? "\(member.initial) (teammate)",
+                                   id: member.id, target: .teammate(member.id), member: member)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+            }
+            .accessibilityIdentifier("highlightsSheetPeopleRow")
+        }
+    }
+
+    @ViewBuilder
+    private func personChip(_ title: String, id: String, target: TeamListPerson, member: TeamMember?) -> some View {
+        let isActive = resolvedPerson == target
+        Button {
+            person = target
+            dismissRowState()
+        } label: {
+            HStack(spacing: 5) {
+                if let member { TeammateChip(text: member.initial, colorSlot: member.colorSlot, size: 16) }
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(chipForeground(isActive: isActive))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(chipBackground(isActive: isActive)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("highlightsSheetPerson\(id)")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
     private func chipForeground(isActive: Bool) -> Color {
         if isActive {
             return theme.isDark
@@ -228,11 +283,14 @@ struct HighlightsSheet: View {
 
     @ViewBuilder
     private var streamBody: some View {
-        let stream = currentStream
-        if !stream.isEmpty {
+        let rows = currentRows
+        if !rows.isEmpty {
             LazyVStack(spacing: 0) {
-                ForEach(stream) { item in
-                    card(for: item)
+                ForEach(rows) { row in
+                    switch row {
+                    case .own(let item): card(for: item)
+                    case .teammate(let display): teammateCard(for: display)
+                    }
                 }
             }
             .padding(.horizontal, 18)
@@ -269,5 +327,21 @@ struct HighlightsSheet: View {
         ) {
             cardContent(for: item, phase: phase)
         }
+    }
+
+    /// A teammate's row: read-only; a tap jumps to it like any list jump.
+    @ViewBuilder
+    func teammateCard(for display: TeammateAnnotationDisplay) -> some View {
+        let locator = MergedAnnotationList.jumpLocator(for: display, bookFingerprintKey: bookFingerprintKey)
+        TeammateListCard(
+            theme: theme,
+            display: display,
+            metaLabel: locator.map(metaLabel(for:)) ?? "",
+            onJump: {
+                guard let locator else { return }
+                onNavigate(locator)
+                onDismiss()
+            }
+        )
     }
 }

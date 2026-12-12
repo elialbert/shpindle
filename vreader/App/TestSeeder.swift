@@ -110,6 +110,18 @@ enum TestSeeder {
 
         do {
             _ = try await persistence.insertBook(record)
+            // Task 0159: a highlight on the last footnote page, for a list jump.
+            if arguments.contains("--jump-history-highlight") {
+                let quote = "History Note 3"
+                _ = try await persistence.addHighlight(
+                    locator: Locator(
+                        bookFingerprint: fingerprint, href: "page3.xhtml", progression: 0,
+                        totalProgression: nil, cfi: nil, page: nil,
+                        charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                        textQuote: quote, textContextBefore: nil, textContextAfter: nil),
+                    anchor: nil, selectedText: quote, color: "yellow", note: nil,
+                    toBookWithKey: fingerprint.canonicalKey)
+            }
         } catch {
             AppLogger.general.warning("failed to seed \(resourceName): \(error)")
         }
@@ -252,7 +264,11 @@ enum TestSeeder {
         "readerChineseConversion",
         "readerTapZoneConfig",
         "readerShowTimeLeft",
+        // Task 0134: Settings › Reading › Brightness gesture
+        "readerBrightnessGestureEnabled",
         "readerSpeed.global",
+        // Task 0111: Settings › Sync settings
+        "shpindex.syncSettings",
     ]
 
     /// Removes every key in `knownPreferenceKeys` from the supplied
@@ -266,6 +282,13 @@ enum TestSeeder {
     ///   the host's real preferences.
     static func clearKnownPreferences(in defaults: UserDefaults = .standard) {
         for key in knownPreferenceKeys {
+            defaults.removeObject(forKey: key)
+        }
+        // Task 0159: saved Back/Forward history, so a fresh start has none.
+        ReaderJumpHistoryStore.shared.removeAllForTesting()
+        // Task 0120: per-book reading speeds, so a fresh start really estimates.
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix(ReadingSpeedStore.bookKeyPrefix) {
             defaults.removeObject(forKey: key)
         }
     }

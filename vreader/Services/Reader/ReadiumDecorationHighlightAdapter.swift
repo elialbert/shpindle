@@ -54,6 +54,8 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// owned by the representable's controller lifecycle — so the adapter never
     /// outlives a torn-down navigator and there is no retain cycle past teardown.
     var navigator: (any DecorableNavigator)?
+    /// Called after decorations on the page were replaced (the open picture is stale then).
+    var onDecorationsChanged: (() -> Void)?
 
     /// The active highlight set, keyed by id. The full `"highlights"` group is
     /// recomputed from this on every mutation because Readium's apply replaces
@@ -98,7 +100,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         // the record and posts the cross-format `.readerHighlightTapped` — the
         // SAME event the legacy EPUB / Foliate / TXT paths post, which the host's
         // `unifiedHighlightPopoverPresenter` observes to open the edit popover.
-        navigator.observeDecorationInteractions(inGroup: Self.group) { event in
+        navigator.observeDecorationInteractions(inGroup: Self.group) { [weak self] event in
             guard let tapEvent = Self.tapEvent(
                 forDecorationId: event.decoration.id, rect: event.rect, point: event.point
             ) else { return }
@@ -106,9 +108,14 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             // highlight lookup runs, so any concurrent `didTapAt` cannot turn
             // the page or toggle chrome before the card mounts.
             ReaderTapZoneRouter.armDismissGrace()
-            NotificationCenter.default.post(
-                name: .readerHighlightTapped, object: tapEvent
-            )
+            // Task 0164/0166: a spot covered by several annotations lists them all;
+            // what is under the tap is asked of the page itself.
+            self?.presentTap(
+                tapped: .own(tapEvent.highlightID), decorationId: event.decoration.id,
+                point: event.point, rect: tapEvent.sourceRect
+            ) {
+                NotificationCenter.default.post(name: .readerHighlightTapped, object: tapEvent)
+            }
         }
     }
 
@@ -141,6 +148,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     /// after the host leaves the hierarchy.
     func detach() {
         navigator = nil
+        onDecorationsChanged = nil
         teammateApplied = false
         teammateSubmitted = []
         decoratedHrefs.removeAll()
@@ -198,6 +206,7 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         decoratedHrefs = Set(decorations.map { InkAnchorBuilder.normalizeHref($0.locator.href.string) })
         guard clearingEmptyGroup || !decorations.isEmpty else { return }
         navigator.apply(decorations: decorations, in: Self.group)
+        onDecorationsChanged?()
         // Which teammate annotations are tappable depends on the own set.
         applyTeammateDecorations()
     }
@@ -208,6 +217,23 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
             guard let stored = Self.spineHref(for: record) else { return nil }
             return (Self.resolveHref(stored, against: spineHrefs) ?? stored, record.selectedText)
         }
+    }
+
+    /// Task 0164: every annotation (yours and teammates') at the tapped spot, for
+    /// the overlap popover. `hit` is what the page found under the tap (task 0166);
+    /// nil falls back to quote overlap. True when it posted the popover event.
+    func postOverlapIfAny(tapped: AnnotationRef, hit: [AnnotationRef]? = nil, rect: CGRect) -> Bool {
+        func href(_ stored: String?) -> String? {
+            stored.map { Self.resolveHref($0, against: spineHrefs) ?? $0 }
+        }
+        let own = Array(records.values)
+        let candidates =
+            own.map { AnnotationOverlap.candidate(own: $0, location: href(Self.spineHref(for: $0))) }
+            + teammateItems.map {
+                AnnotationOverlap.candidate(teammate: $0, location: href($0.annotation.href))
+            }
+        return AnnotationOverlap.postIfOverlapping(
+            tapped: tapped, hit: hit, candidates: candidates, own: own, teammates: teammateItems, rect: rect)
     }
 
     // MARK: - Pure mapping (unit-testable without a navigator)

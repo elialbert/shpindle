@@ -121,8 +121,8 @@ enum InkHighlightColor: String, Codable, CaseIterable, Sendable {
         return parseHexRGB(hexString) ?? (0.941, 0.824, 0.353)
     }
 
-    static func swiftUIColor(for storedColor: String) -> Color {
-        let rgb = resolvedRGB(for: storedColor)
+    static func swiftUIColor(for storedColor: String, lowLightFactor: Double = 1) -> Color {
+        let rgb = LowLight.dimmed(resolvedRGB(for: storedColor), factor: lowLightFactor)
         return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 

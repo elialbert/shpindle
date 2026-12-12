@@ -34,11 +34,17 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
     let sizeClass: Int
     /// A custom background photo is on: the page is see-through then.
     let customBackground: Bool
+    /// EPUB dark-theme text brightness offset, in hundredths.
+    let textBrightness: Int
+    /// Task 0152: the low-light dim factor in 5% steps (20 = undimmed). A picture
+    /// taken in daylight is never shown at night (and vice versa).
+    let lowLight: Int
 
     init(
         book: String, href: String, progression: Double, theme: String, fontFamily: String,
         fontSize: Double, lineSpacing: Double, cjkSpacing: Bool,
-        size: CGSize, scale: CGFloat, sizeClass: Int, customBackground: Bool = false
+        size: CGSize, scale: CGFloat, sizeClass: Int, customBackground: Bool = false,
+        textBrightnessOffset: Double = 0, lowLightFactor: Double = 1
     ) {
         self.book = book
         self.href = href
@@ -53,6 +59,8 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
         self.scale = Int(scale.rounded())
         self.sizeClass = sizeClass
         self.customBackground = customBackground
+        self.textBrightness = Int((textBrightnessOffset.isFinite ? textBrightnessOffset * 100 : 0).rounded())
+        self.lowLight = Int(((lowLightFactor.isFinite ? min(1, max(0, lowLightFactor)) : 1) * 20).rounded())
     }
 }
 

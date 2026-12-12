@@ -45,11 +45,24 @@ struct BookCardViewVisualTests {
 
     // MARK: - Missing badge (task 0106)
 
-    nonisolated private static let nonLocalStates = BookFileState.allCases.filter { $0 != .local }
+    nonisolated private static let nonLocalStates = BookFileState.allCases.filter { $0 != .local && $0 != .remoteOnly }
 
     @Test("A book without a local file is badged Missing in the grid", arguments: nonLocalStates)
     func nonLocalStateShowsMissingBadge(_ state: BookFileState) {
         #expect(BookCardView(book: makeBook(fileState: state)).missingBadgeTextForTesting == "Missing")
+    }
+
+    @Test("A not-downloaded book is badged with a cloud in the grid")
+    func remoteOnlyShowsCloudBadge() {
+        let card = BookCardView(book: makeBook(fileState: .remoteOnly))
+        #expect(card.missingBadgeTextForTesting == "Not downloaded")
+        #expect(card.missingBadgeSymbolForTesting == "icloud.and.arrow.down")
+    }
+
+    @Test("A downloading card says so")
+    func downloadingCardShowsProgress() {
+        let card = BookCardView(book: makeBook(fileState: .remoteOnly), isDownloading: true)
+        #expect(card.missingBadgeTextForTesting == "Downloading…")
     }
 
     @Test("A local book has no Missing badge in the grid")
@@ -140,6 +153,14 @@ struct BookCardViewVisualTests {
         )
         #expect(view.accessibilityLabelForTesting == expected)
         #expect(view.accessibilityHintForTesting == "Double tap to open")
+    }
+
+    @Test("Card label says the file is missing when it isn't on this device")
+    func cardLabelMentionsMissingFile() {
+        let local = BookCardView(book: makeBook()).accessibilityLabelForTesting
+        #expect(!local.contains("file missing"))
+        let missing = BookCardView(book: makeBook(fileState: .remoteOnly)).accessibilityLabelForTesting
+        #expect(missing.hasSuffix(", file missing"))
     }
 
     @Test("Card builds for a book with no author")

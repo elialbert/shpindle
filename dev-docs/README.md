@@ -4,54 +4,35 @@ Working notes during a feature's active development cycle.
 
 ## What lives here
 
-| Path              | Contents                                                            |
-| ----------------- | ------------------------------------------------------------------- |
-| `dev-docs/plans/` | Active implementation plans (one file per WIP feature or refactor). |
+| Path                     | Contents                                                              |
+| ------------------------ | --------------------------------------------------------------------- |
+| `dev-docs/plans/`        | Implementation plans (one file per feature or refactor).              |
+| `dev-docs/designs/`      | Design notes and the design-fidelity reference.                       |
+| `dev-docs/verification/` | Evidence files for acceptance runs (format: `verification/SCHEMA.md`). |
+
+Many files here are historical: they describe features since removed
+(WebDAV backup, TXT/Markdown reading, in-app Kindle conversion, AI, the
+Android port). They are kept as records, not as a description of the
+current app. For that, read `docs/architecture.md` and `AGENTS.md`.
 
 ## What does NOT live here
 
-- **Permanent reference** — anything an outsider or future agent would
-  read to understand the codebase belongs in `docs/` instead. Subsystem
+- **Permanent reference**: anything an outsider or future agent would
+  read to understand the codebase belongs in `docs/`. Subsystem
   references (e.g. the DEBUG-only `vreader-debug://` URL scheme) live at
   `docs/subsystems/<name>.md`.
-- **Live trackers** — bug / feature / task lists live in `docs/`
-  (`bugs.md`, `features.md`, `tasks.md`).
-- **Frozen history** — shipped, abandoned, or superseded plans rotate to
-  the top-level `archive/plans/` directory. Old plans should not stay in
-  `dev-docs/plans/` once they're no longer driving current work.
+- **Live trackers**: task files live in `tasks/` (`ready/`, `doing/`,
+  `done/`); `docs/tasks.md` is the frozen early log.
 
-## Lifecycle for a plan file
+## Plan files
 
-```
-dev-docs/plans/<date>-<slug>.md
-        │
-        ├── (active development on this feature)
-        │
-        ▼
-        Feature ships, is abandoned, or is superseded
-        │
-        ▼
-archive/plans/<same-filename>.md
-```
-
-When you create a plan file:
-
-1. Use a `YYYYMMDD-<slug>.md` naming scheme so chronological order is obvious.
-2. Reference the feature/bug tracker row(s) it implements (`features.md` /
-   `bugs.md` / GH issue #).
-3. Update the plan as decisions evolve — don't write a follow-up file for
-   the same feature.
-
-When the work the plan covers is done (or definitively dropped):
-
-1. Move the file: `git mv dev-docs/plans/<file>.md archive/plans/<file>.md`.
-2. Land the move in the same PR as the feature's final commit, or as a
-   follow-up cleanup PR if the feature shipped without one.
+1. Name them `YYYYMMDD-<slug>.md` so chronological order is obvious.
+2. Update the plan as decisions evolve; don't write a follow-up file for
+   the same work.
+3. When the work ships or is dropped, delete the plan in the same PR (or
+   a cleanup PR). Git history keeps it.
 
 ## See also
 
-- `docs/architecture.md` — canonical architecture reference (read first).
-- `docs/subsystems/` — subsystem references (DebugBridge, etc.).
-- `.claude/rules/24-doc-sync.md` — when to update `docs/architecture.md` and `README.md`.
-- `.claude/rules/20-logging-and-docs.md` — keep one source of truth per topic.
-
+- `docs/architecture.md`: canonical architecture reference (read first).
+- `docs/subsystems/`: subsystem references (DebugBridge, etc.).

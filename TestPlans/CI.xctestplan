@@ -1,0 +1,64 @@
+{
+  "configurations" : [
+    {
+      "id" : "D3A5C7E9-1B2F-4A6C-8E0D-5F7B9C1A3E24",
+      "name" : "CI",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "VREADER_FAST_PLAN",
+        "value" : "1"
+      },
+      {
+        "key" : "VREADER_FORCE_PALETTE",
+        "value" : "lcd"
+      },
+      {
+        "key" : "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH",
+        "value" : "1"
+      }
+    ],
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:vreader.xcodeproj",
+      "identifier" : "EBA1124C87F46CD360E5071F",
+      "name" : "vreader"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "skippedTests" : [
+        "DebugBridgeTests",
+        "DebugCommandTests",
+        "DebugFixtureCatalogTests",
+        "DebugPositionResolverTests",
+        "DebugReaderProbeAdapterTests",
+        "DebugReaderRegistryTests",
+        "DebugSnapshotTests",
+        "ReadiumDebugProbeTests",
+        "RealDebugBridgeContextTests"
+      ],
+      "target" : {
+        "containerPath" : "container:vreader.xcodeproj",
+        "identifier" : "4FB56454C67D08501FAA4E7A",
+        "name" : "vreaderTests"
+      }
+    },
+    {
+      "parallelizable" : false,
+      "selectedTests" : [
+        "SettingsRootTests",
+        "ErrorScreenTests"
+      ],
+      "target" : {
+        "containerPath" : "container:vreader.xcodeproj",
+        "identifier" : "35CF62F8DE93E01EBFCE3BA0",
+        "name" : "vreaderUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

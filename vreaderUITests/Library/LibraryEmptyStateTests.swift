@@ -31,7 +31,7 @@ final class LibraryEmptyStateTests: XCTestCase {
 
         // Title text
         let title = app.staticTexts["Your Library is Empty"]
-        XCTAssertTrue(title.exists, "Empty state title should be visible")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Empty state title should be visible")
 
         // Description text
         let description = app.staticTexts["Import books to start reading. Supports EPUB, PDF, and Kindle formats."]
@@ -51,12 +51,13 @@ final class LibraryEmptyStateTests: XCTestCase {
         )
     }
 
-    /// Verifies the navigation title is "Library".
+    /// Verifies the title is "Library". Since the feature #60 re-skin the
+    /// system navigation bar is hidden and the title is a static text.
     func testNavigationTitleIsLibrary() {
-        let navTitle = app.navigationBars["Library"]
+        let title = app.staticTexts["Library"]
         XCTAssertTrue(
-            navTitle.waitForExistence(timeout: 5),
-            "Navigation title should be 'Library'"
+            title.waitForExistence(timeout: 5),
+            "Library title should be shown"
         )
     }
 

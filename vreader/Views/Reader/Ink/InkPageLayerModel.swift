@@ -29,6 +29,8 @@ final class InkPageLayerModel {
     /// content box and blend as the host's draw-mode overlay.
     var contentBox: CGRect = .zero
     var isDarkTheme = false
+    /// Task 0157: `LowLight.factor` for stroke colours; 1 outside the Dark theme.
+    var lowLightFactor = 1.0
 
     private var locatorHref: String?
     private var locatorProgression: Double?

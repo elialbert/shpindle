@@ -35,6 +35,8 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
         content
             .sheet(isPresented: $isPresented, onDismiss: openSelectedBook) {
                 sheetContent
+                    // Task 0152: dims with the screen in the dark appearance.
+                    .lowLightDimmed(.overlay)
             }
             .onChange(of: isPresented) { _, presented in
                 if presented { ensureModelIfSignedIn() }
@@ -55,32 +57,39 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
     private func startRestore() {
         guard let sync else { return }
         ensureModelIfSignedIn()
-        let ids = sync.takeRestoreBookIds().compactMap(UUID.init(uuidString:))
+        let ids = sync.takeRestoreBookIds().compactMap { raw in UUID(uuidString: raw).map { (raw, $0) } }
         guard !ids.isEmpty else { return }
         guard let model, model.client.session == sync.librarySession else {
             // The ids stay persisted in the coordinator and come back after the next sync.
             Self.logger.notice("Restore: library not ready, \(ids.count, privacy: .public) downloads deferred to next sync")
             return
         }
+        let session = sync.librarySession
         Task {
             var books: [ShpindexLibraryBook] = []
-            var failed = 0
-            for id in ids {
+            var failedIds: [String] = []
+            for (raw, id) in ids {
                 do {
                     if let book = try await model.client.book(id: id) { books.append(book) }
                 } catch {
-                    failed += 1
+                    failedIds.append(raw)
                 }
             }
+            // Signed out or switched account while looking up: drop the result.
+            guard session == sync.librarySession else {
+                Self.logger.notice("Restore: account changed during lookup, result discarded")
+                return
+            }
+            let failed = failedIds.count
             let queued = await model.restore(books)
             Self.logger.notice(
                 "Restore: queued \(queued, privacy: .public) of \(ids.count, privacy: .public) downloads, \(failed, privacy: .public) lookups failed"
             )
-            // Every lookup failing (e.g. offline) keeps the restore pending for the next sync.
-            if failed < ids.count {
-                sync.restoreDidQueue()
-            } else {
-                Self.logger.notice("Restore: all lookups failed, retrying after next sync")
+            // Failed lookups (e.g. offline) stay pending for the next sync; only the
+            // handled ids are cleared.
+            sync.restoreDidQueue(retrying: failedIds, session: session)
+            if !failedIds.isEmpty {
+                Self.logger.notice("Restore: \(failed, privacy: .public) lookups failed, retrying after next sync")
             }
         }
     }
@@ -157,7 +166,8 @@ struct ShpindexLibrarySheetModifier: ViewModifier {
                 client: ShpindexLibraryClient(sync: sync),
                 store: store,
                 importer: importer,
-                onImported: onImported
+                onImported: onImported,
+                onDownloaded: { [weak sync] id in sync?.deviceLibrary?.recordManualPin(bookID: id) }
             )
         }
     }

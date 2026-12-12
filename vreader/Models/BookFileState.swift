@@ -34,4 +34,15 @@ public enum BookFileState: String, Sendable, Codable, CaseIterable, Equatable, H
     public var isReadable: Bool {
         self == .local
     }
+
+    /// Chip text for a book whose file is not on this device.
+    var unavailableBadgeText: String {
+        self == .remoteOnly ? "Not downloaded" : "Missing"
+    }
+
+    /// Chip symbol for a book whose file is not on this device: a cloud for a book the server can
+    /// serve again (task 0128), a warning for the legacy states.
+    var unavailableBadgeSymbol: String {
+        self == .remoteOnly ? "icloud.and.arrow.down" : "exclamationmark.triangle"
+    }
 }

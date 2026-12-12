@@ -55,7 +55,17 @@ enum ReadiumTeammateBadge {
     static var styleId: Decoration.Style.Id { "teammate-badge" }
     static let suffix = ":badge"
 
-    struct Config: Hashable { let initial: String; let hex: UInt32; let activable: Bool }
+    /// `slot` offsets the badge sideways so badges of teammate highlights sharing
+    /// text sit side by side instead of on top of each other (task 0164).
+    struct Config: Hashable {
+        let initial: String
+        let hex: UInt32
+        let activable: Bool
+        var slot: Int = 0
+    }
+
+    static let slotWidth = 16
+    static let maxSlot = 5
 
     static var template: HTMLDecorationTemplate {
         HTMLDecorationTemplate(
@@ -63,7 +73,7 @@ enum ReadiumTeammateBadge {
             element: { decoration in markup(for: decoration.style.config as? Config) },
             stylesheet: """
             .vr-tm { position: relative; pointer-events: none; }
-            .vr-tm-badge { position: absolute; left: -3px; top: -9px; min-width: 14px; height: 14px;
+            .vr-tm-badge { position: absolute; left: -3px; top: -9px; min-width: 14px; height: 14px; z-index: 2147483000;
                 padding: 0 3px; box-sizing: border-box; border-radius: 7px; color: #fff;
                 font: 600 9px/14px -apple-system, sans-serif; text-align: center;
                 border: 1px solid rgba(255,255,255,.85); }
@@ -75,8 +85,10 @@ enum ReadiumTeammateBadge {
         let text = escape(config?.initial ?? "?")
         let hex = String(format: "%06X", config?.hex ?? TeammateColor.fallbackHex)
         let active = config?.activable ?? false
+        let slot = min(max(config?.slot ?? 0, 0), maxSlot)
+        let left = slot == 0 ? "" : "left:\(-3 + slot * slotWidth)px;"
         return "<div class=\"vr-tm\"><span class=\"vr-tm-badge\"\(ReadiumTeammateClickable.attribute(active)) "
-            + "style=\"background:#\(hex)\">\(text)</span>\(ReadiumTeammateClickable.parked(active))</div>"
+            + "style=\"\(left)background:#\(hex)\">\(text)</span>\(ReadiumTeammateClickable.parked(active))</div>"
     }
 
     nonisolated static func escape(_ text: String) -> String {
@@ -99,23 +111,28 @@ extension ReadiumDecorationHighlightAdapter {
         guard let navigator else { return }
         // Task 0105: each own quote is normalised once per pass, not once per pair.
         let own = ownSpans.map { (href: $0.href, text: TeammateQuoteText($0.quote)) }
+        let slots = Self.badgeSlots(for: teammateItems, spineHrefs: spineHrefs)
         let decorations = teammateItems.flatMap {
-            Self.teammateDecorations(for: $0, spineHrefs: spineHrefs, own: own)
+            Self.teammateDecorations(for: $0, spineHrefs: spineHrefs, own: own, badgeSlot: slots[$0.id] ?? 0)
         }
         guard decorations != teammateSubmitted, teammateApplied || !decorations.isEmpty else { return }
         teammateSubmitted = decorations
         teammateApplied = !decorations.isEmpty
         navigator.apply(decorations: decorations, in: Self.teammateGroup)
+        onDecorationsChanged?()
     }
 
     func observeTeammateInteractions(on navigator: any DecorableNavigator) {
-        navigator.observeDecorationInteractions(inGroup: Self.teammateGroup) { event in
+        navigator.observeDecorationInteractions(inGroup: Self.teammateGroup) { [weak self] event in
             guard let id = Self.teammateAnnotationId(fromDecorationId: event.decoration.id) else { return }
             let rect = event.rect
                 ?? event.point.map { CGRect(origin: $0, size: CGSize(width: 1, height: 1)) } ?? .zero
             // A teammate decoration that overlaps an own highlight is passive, so this
-            // only fires where the user has no highlight of their own.
-            Task { @MainActor in
+            // only fires where the user has no highlight of their own, or on a badge.
+            // Task 0164/0166: a spot shared with others lists them all.
+            self?.presentTap(
+                tapped: .teammate(id), decorationId: event.decoration.id, point: event.point, rect: rect
+            ) {
                 NotificationCenter.default.post(
                     name: .teammateAnnotationTapped,
                     object: TeammateAnnotationTapEvent(annotationId: id, sourceRect: rect))
@@ -149,7 +166,8 @@ extension ReadiumDecorationHighlightAdapter {
     /// (drawn at the quote's start) is tappable only when that segment is.
     nonisolated static func teammateDecorations(
         for item: TeammateAnnotationDisplay, spineHrefs: [String] = [],
-        own: [(href: String, text: TeammateQuoteText)] = []
+        own: [(href: String, text: TeammateQuoteText)] = [],
+        badgeSlot: Int = 0
     ) -> [Decoration] {
         let annotation = item.annotation
         guard !annotation.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -185,8 +203,31 @@ extension ReadiumDecorationHighlightAdapter {
         decorations.append(Decoration(
             id: item.decorationId + ReadiumTeammateBadge.suffix, locator: locator(nil),
             style: .init(id: ReadiumTeammateBadge.styleId, config: ReadiumTeammateBadge.Config(
-                initial: item.member.initial, hex: hex, activable: segments.first?.active ?? true))))
+                // Task 0164: always tappable, so a teammate highlight fully covered by
+                // another annotation can still be reached; the tap lists everything there.
+                initial: item.member.initial, hex: hex, activable: true, slot: badgeSlot))))
         return decorations
+    }
+
+    /// Task 0164: for each teammate annotation, how many earlier ones share its
+    /// text in the same resource. Its badge moves sideways by that many slots.
+    nonisolated static func badgeSlots(
+        for items: [TeammateAnnotationDisplay], spineHrefs: [String]
+    ) -> [String: Int] {
+        let prepared: [(id: String, href: String?, text: TeammateQuoteText)] = items.map {
+            let href = $0.annotation.href.map { resolveHref($0, against: spineHrefs) ?? $0 }
+            return ($0.id, href, TeammateQuoteText($0.annotation.quote))
+        }
+        var slots: [String: Int] = [:]
+        for (index, item) in prepared.enumerated() where item.href != nil {
+            let earlier = prepared[..<index].filter { other in
+                other.href == item.href
+                    && (!item.text.overlaps(with: [other.text]).isEmpty
+                        || !other.text.overlaps(with: [item.text]).isEmpty)
+            }
+            if !earlier.isEmpty { slots[item.id] = min(earlier.count, ReadiumTeammateBadge.maxSlot) }
+        }
+        return slots
     }
 
     /// Whether two quotes from the same resource can share text (see
@@ -252,7 +293,7 @@ struct TeammateQuoteText: Sendable, Equatable {
     /// Original-quote ranges that any of `others` shares text with, sorted and
     /// merged: every occurrence of another inside this quote, the whole quote when
     /// another contains it, and an end of this quote that is the opposite end of
-    /// another (3+ scalars). Linear time per pair (KMP), so long quotes stay cheap.
+    /// another. Shared text shorter than `minimumOverlap` scalars is ignored. Linear time per pair (KMP), so long quotes stay cheap.
     func overlaps(with others: [TeammateQuoteText]) -> [Range<Int>] {
         let n = normalized.count
         guard n > 0 else { return [] }
@@ -260,20 +301,22 @@ struct TeammateQuoteText: Sendable, Equatable {
         for other in others {
             let m = other.normalized.count
             guard m > 0 else { continue }
-            if m >= n, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
+            if m >= n, n >= Self.minimumOverlap, !Self.occurrences(of: normalized, in: other.normalized).isEmpty {
                 return [0..<original.count]
             }
-            if m < n {
+            // Task 0123: a very short own quote (a letter, "the") matches inside
+            // almost any teammate quote, which would make all of it passive.
+            if m < n, m >= Self.minimumOverlap {
                 for start in Self.occurrences(of: other.normalized, in: normalized) {
                     found.append(originalRange(start..<(start + m)))
                 }
             }
             // This quote's start is the other's end.
             let head = Self.matchedPrefixAtEnd(of: other.normalized, pattern: normalized)
-            if head >= 3, head < n { found.append(originalRange(0..<head)) }
+            if head >= Self.minimumOverlap, head < n { found.append(originalRange(0..<head)) }
             // This quote's end is the other's start.
             let tail = Self.matchedPrefixAtEnd(of: normalized, pattern: other.normalized)
-            if tail >= 3, tail < m { found.append(originalRange((n - tail)..<n)) }
+            if tail >= Self.minimumOverlap, tail < m { found.append(originalRange((n - tail)..<n)) }
         }
         return Self.merged(found)
     }
@@ -312,6 +355,10 @@ struct TeammateQuoteText: Sendable, Equatable {
         }
         return result
     }
+
+    /// Shortest shared text that counts as an overlap (task 0123). Own quotes of 3
+    /// characters or fewer cannot be told from the teammate's text by content.
+    static let minimumOverlap = 4
 
     // MARK: - Private
 

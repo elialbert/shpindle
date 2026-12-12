@@ -174,6 +174,8 @@ struct InkPullChangeBatch: Sendable {
     /// Ids of live annotation rows the server sent that failed to parse. A sweep must
     /// treat them as seen, never as absent (task 0098).
     var unparsedAnnotationIds: Set<UUID> = []
+    /// Own-feed `pref` rows (task 0111, §23.7).
+    var prefs: [ShpindexPulledPref] = []
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

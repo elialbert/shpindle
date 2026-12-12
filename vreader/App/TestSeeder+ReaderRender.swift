@@ -10,6 +10,13 @@
 // - The position is saved as a Readium envelope, the form the reader itself
 //   writes, so reopening goes through the real restore path.
 // - Fixed ink ids: deleting a book keeps its ink, so reseeding must upsert.
+// - Task 0126: `--render-book=uneven|rtl` seeds a read-aloud fixture instead
+//   (no highlights or ink): `reader-render-inline.epub` (task 0135: inline markup
+//   for teammate quotes), `reader-render-uneven.epub` (a page-tall plate after
+//   each of the first 30 lines) or `reader-render-rtl.epub` (Hebrew, rtl).
+// - Task 0166: `--render-book=repeat` (`reader-render-repeat.epub`): one sentence
+//   twice, highlighted by you both times and shared by a teammate only the second
+//   time, plus a 3-character overlap between yours and a teammate's.
 //
 // @coordinates-with: VReaderApp.swift, ReaderRenderRecorder.swift,
 //   vreaderUITests/Reader/ReaderRenderTestCase.swift
@@ -18,6 +25,7 @@
 
 import Foundation
 import ReadiumShared
+import UIKit
 
 extension TestSeeder {
 
@@ -29,7 +37,104 @@ extension TestSeeder {
 
     private static let renderPositions: [String: Double] = [
         "ink": 0.30, "highlight": 0.55, "link": 0.70, "plain": 0.85,
+        // Task 0152: the chapter's opening page, which holds the tide chart.
+        "image": 0.0,
+        // Task 0126 read-aloud books (layout progressions).
+        "uneven": 0.85, "rtl": 0.50, "inline": 0.0, "repeat": 0.0,
     ]
+
+    /// A book the render harness can seed.
+    private struct RenderBook {
+        let resource: String
+        let title: String
+        /// Fake content hash: each book its own fingerprint.
+        let sha: String
+        let decorated: Bool
+    }
+
+    private static var renderBookName: String? {
+        ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix("--render-book=") }?
+            .split(separator: "=").last.map(String.init)
+    }
+
+    private static var renderBook: RenderBook {
+        switch renderBookName {
+        case "repeat":
+            return RenderBook(
+                resource: "reader-render-repeat", title: "Reader Render Repeat",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01264", decorated: false)
+        case "uneven":
+            return RenderBook(
+                resource: "reader-render-uneven", title: "Reader Render Uneven",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01261", decorated: false)
+        case "inline":
+            return RenderBook(
+                resource: "reader-render-inline", title: "Reader Render Inline",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01263", decorated: false)
+        case "rtl":
+            return RenderBook(
+                resource: "reader-render-rtl", title: "Reader Render RTL",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01262", decorated: false)
+        default:
+            return RenderBook(
+                resource: "reader-render", title: "Reader Render Fixture",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b00051", decorated: true)
+        }
+    }
+
+    /// Task 0135: teammate quotes for the `inline` book, worded as the server
+    /// reports them (plain text, no soft hyphen, line break as a space). Each
+    /// spans inline elements in `reader-render-inline.epub`.
+    static var renderTeammateQuotes: [RenderTeammateQuote] {
+        if renderBookName == "repeat" { return repeatTeammateQuotes }
+        return [
+            .init(id: "inline-1", quote: "The lighthouse keeper counts the tidemarks each evening"),
+            .init(id: "inline-2", quote: "checks the rope and the lantern before dusk"),
+        ]
+    }
+
+    struct RenderTeammateQuote {
+        let id: String
+        let quote: String
+        var before: String?
+        var after: String?
+        var note: String?
+    }
+
+    /// Task 0166: the `repeat` book's sentence, said twice.
+    static let repeatSentence = "The keeper rings the bell at noon."
+
+    /// Task 0166: the teammate shares the second copy only, and overlaps your
+    /// "low and the dog" by "low".
+    private static let repeatTeammateQuotes: [RenderTeammateQuote] = [
+        .init(id: "repeat-shared", quote: repeatSentence, before: "Second time. ", after: " Then supper.",
+              note: "Teammate note on the second bell"),
+        .init(id: "repeat-short", quote: "The tide was low", before: "Short overlap. ", after: " and the dog",
+              note: "Teammate note on the tide"),
+    ]
+
+    /// Task 0166: yours on both copies of the sentence and across the short overlap.
+    private static func seedRenderRepeat(
+        persistence: PersistenceActor, fingerprint: DocumentFingerprint
+    ) async throws {
+        let rows: [(quote: String, before: String, after: String, note: String)] = [
+            (repeatSentence, "First time. ", " Then lunch.", "My note on the first bell"),
+            (repeatSentence, "Second time. ", " Then supper.", "My note on the second bell"),
+            ("low and the dog", "Short overlap. The tide was ", " sat still.", "My note on the dog"),
+        ]
+        for row in rows {
+            let locator = Locator(
+                bookFingerprint: fingerprint, href: renderHref,
+                progression: nil, totalProgression: nil, cfi: nil, page: nil,
+                charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: row.quote, textContextBefore: row.before, textContextAfter: row.after)
+            _ = try await persistence.addHighlight(
+                locator: locator, anchor: nil, selectedText: row.quote,
+                color: NamedHighlightColor.yellow.rawValue, note: row.note,
+                toBookWithKey: fingerprint.canonicalKey)
+        }
+    }
 
     static func seedReaderRender(persistence: PersistenceActor) async {
         await clearAllBooks(persistence: persistence)
@@ -42,14 +147,15 @@ extension TestSeeder {
         }
         seedRenderPreferences()
 
+        let book = renderBook
         guard let url = Bundle.main.url(
-            forResource: "reader-render", withExtension: "epub", subdirectory: "DebugFixtures"
+            forResource: book.resource, withExtension: "epub", subdirectory: "DebugFixtures"
         ), let data = try? Data(contentsOf: url) else {
-            AppLogger.general.warning("reader-render.epub not found in DebugFixtures bundle")
+            AppLogger.general.warning("\(book.resource).epub not found in DebugFixtures bundle")
             return
         }
         let fingerprint = DocumentFingerprint(
-            contentSHA256: "00000000000000000000000000000000000000000000000000000000e9b00051",
+            contentSHA256: book.sha,
             fileByteCount: Int64(data.count),
             format: .epub
         )
@@ -64,7 +170,7 @@ extension TestSeeder {
                 .appendingPathExtension("epub"))
             _ = try await persistence.insertBook(BookRecord(
                 fingerprintKey: key,
-                title: "Reader Render Fixture",
+                title: book.title,
                 author: "VReader Tests",
                 coverImagePath: nil,
                 fingerprint: fingerprint,
@@ -73,9 +179,28 @@ extension TestSeeder {
                 ),
                 addedAt: Date()
             ))
-            try await seedRenderHighlights(persistence: persistence, fingerprint: fingerprint)
-            try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
+            if book.decorated {
+                try await seedRenderHighlights(persistence: persistence, fingerprint: fingerprint)
+                try await seedRenderInk(persistence: persistence, fingerprint: fingerprint)
+            }
+            if renderBookName == "repeat" {
+                try await seedRenderRepeat(persistence: persistence, fingerprint: fingerprint)
+            }
+            if ProcessInfo.processInfo.arguments.contains("--render-teammate-cover") {
+                try await seedRenderCover(persistence: persistence, fingerprint: fingerprint)
+            }
             try await seedRenderPosition(persistence: persistence, fingerprint: fingerprint)
+            if ProcessInfo.processInfo.arguments.contains("--tts-test-mode") {
+                // Task 0158: a cover, so read-aloud's now-playing info carries art.
+                let size = CGSize(width: 120, height: 180)
+                let cover = UIGraphicsImageRenderer(size: size).image { ctx in
+                    UIColor.systemTeal.setFill()
+                    ctx.fill(CGRect(origin: .zero, size: size))
+                }
+                try CustomCoverStore.saveCover(cover, for: key)
+                // A known starting speed, whatever an earlier run persisted.
+                TTSPreferences().rate = 0.5
+            }
             if ProcessInfo.processInfo.environment["VREADER_PERF_LOG"] != nil {
                 try await seedPerformanceBookmark(persistence: persistence, fingerprint: fingerprint, href: renderHref)
             }
@@ -101,6 +226,23 @@ extension TestSeeder {
         }
     }
 
+    /// Task 0127: a `--uitesting-no-seed` relaunch with `--render-font-size=<n>`
+    /// keeps the library and its saved position but lays the book out anew, as
+    /// a settings change or a new build can between two sessions.
+    static func applyRenderFontSizeOverride() {
+        guard let requested = ProcessInfo.processInfo.arguments
+            .first(where: { $0.hasPrefix("--render-font-size=") })?
+            .split(separator: "=").last.flatMap({ Double($0) }) else { return }
+        let defaults = UserDefaults.standard
+        var typography = defaults.data(forKey: "readerTypography")
+            .flatMap { try? JSONDecoder().decode(TypographySettings.self, from: $0) }
+            ?? TypographySettings(fontSize: TypographySettings.defaultFontSize, lineSpacing: 1.5)
+        typography.fontSize = CGFloat(requested)
+        if let data = try? JSONEncoder().encode(typography) {
+            defaults.set(data, forKey: "readerTypography")
+        }
+    }
+
     private static func seedRenderHighlights(
         persistence: PersistenceActor, fingerprint: DocumentFingerprint
     ) async throws {
@@ -120,9 +262,26 @@ extension TestSeeder {
             )
             _ = try await persistence.addHighlight(
                 locator: locator, anchor: nil, selectedText: quote,
-                color: "yellow", note: nil, toBookWithKey: fingerprint.canonicalKey
+                color: NamedHighlightColor.allCases[index % NamedHighlightColor.allCases.count].rawValue, note: nil, toBookWithKey: fingerprint.canonicalKey
             )
         }
+    }
+
+    /// Task 0164: your own highlight on exactly the first teammate quote, so the
+    /// teammate's highlight is fully covered by yours.
+    private static func seedRenderCover(
+        persistence: PersistenceActor, fingerprint: DocumentFingerprint
+    ) async throws {
+        guard let quote = renderTeammateQuotes.first?.quote else { return }
+        let locator = Locator(
+            bookFingerprint: fingerprint, href: renderHref,
+            progression: nil, totalProgression: nil, cfi: nil, page: nil,
+            charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: quote, textContextBefore: nil, textContextAfter: nil)
+        _ = try await persistence.addHighlight(
+            locator: locator, anchor: nil, selectedText: quote,
+            color: NamedHighlightColor.yellow.rawValue, note: "My note on the shared line",
+            toBookWithKey: fingerprint.canonicalKey)
     }
 
     private static func seedRenderInk(

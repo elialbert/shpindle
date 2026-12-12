@@ -37,6 +37,29 @@ final class ReaderRenderRecorder: NSObject {
     private var stableFrames = 0
     private var reportedSettled = false
     private var probing = false
+    /// Task 0127: the top-of-page text probe runs only for tests that read it,
+    /// so it never adds script traffic under the others.
+    private let probesText =
+        ProcessInfo.processInfo.environment["VREADER_RENDER_TEXT"] != nil
+    private var probingText = false
+    /// Task 0135: the teammate-highlight text probe, only for tests that read it.
+    private let probesTeammates =
+        ProcessInfo.processInfo.environment["VREADER_RENDER_TEAMMATES"] != nil
+    private var probingTeammates = false
+    private var lastTeammates = ""
+    /// Task 0166: words a test wants to tap (`|`-separated), found on the page.
+    private let aimWords = ProcessInfo.processInfo.environment["VREADER_RENDER_AIMS"]?
+        .split(separator: "|").map(String.init).filter { !$0.isEmpty } ?? []
+    private var probingAims = false
+    private var lastAims = ""
+    /// Bumped whenever the page line changes. A text sample belongs to the
+    /// generation it was asked for; a reply that comes back under another one
+    /// may describe the page before a turn and is dropped (review round 2).
+    private var pageGeneration = 0
+    /// The generation of the newest completed text sample.
+    private var textGeneration = -1
+    private var lastText = ""
+    private var frames = 0
     /// Off for timing runs: a script per frame slows the open being timed.
     private let probesDecorations =
         ProcessInfo.processInfo.environment["VREADER_RENDER_TIMING"] == nil
@@ -55,6 +78,65 @@ final class ReaderRenderRecorder: NSObject {
         guard current?.coordinator === coordinator else { return }
         current?.finish()
         current = nil
+    }
+
+    static var isRecording: Bool { current != nil }
+
+    /// Task 0152: the low-light values the visible page computes (first link's
+    /// colour, first image's filter brightness) and its document id (changes on reload).
+    static func lowLight(link: String, image: Double, highlight: Double, doc: String) {
+        current?.write(["event": "lowLight", "linkColor": link, "imageBrightness": image,
+                        "highlightBrightness": highlight, "doc": doc])
+    }
+
+    /// Task 0126: a read-aloud line (`start` with the start offset and text
+    /// length, `spoken` with each spoken offset). No-op when not recording.
+    static func readAloud(_ name: String, offset: Int, length: Int? = nil) {
+        var line: [String: Any] = ["event": "tts", "name": name, "offset": offset]
+        if let length { line["length"] = length }
+        current?.write(line)
+    }
+
+    /// Task 0158: a read-aloud engine line. `utterance`: the chunk handed to the
+    /// speech engine (`length` UTF-16 units, `rate` = AVSpeechUtterance.rate,
+    /// `speed` = the saved speed setting). `state`: the service state in `source`.
+    /// `nowPlaying`: the lock-screen info was published (`check` = it carries
+    /// cover art). `artwork`: the art closure was called off the main thread
+    /// (`check` = it returned an image). `remote`: a remote command ran, its
+    /// name in `source` and the resulting state in `detail`.
+    static func readAloudEngine(
+        _ name: String, source: String? = nil, check: Bool? = nil, detail: String? = nil,
+        length: Int? = nil, rate: Double? = nil, speed: Double? = nil
+    ) {
+        var line: [String: Any] = ["event": "tts", "name": name]
+        if let source { line["source"] = source }
+        if let check { line["check"] = check }
+        if let detail { line["detail"] = detail }
+        if let length { line["length"] = length }
+        if let rate { line["rate"] = rate }
+        if let speed { line["speed"] = speed }
+        current?.write(line)
+    }
+
+    /// Task 0126: a read-aloud check against the words on the page: `anchor`
+    /// (source of the start text; `check` = it is the page's first words) and
+    /// `followed` (`text` or `progression` navigation; `check` = the spoken words
+    /// are on the page).
+    static func readAloudCheck(_ name: String, source: String, passed: Bool, detail: String = "") {
+        current?.write(["event": "tts", "name": name, "source": source, "check": passed, "detail": detail])
+    }
+
+    /// Task 0133: a follow-along move (`follow`, its step in `source`, `check` =
+    /// the page moved), then `followed` (`check` = the spoken words are on the
+    /// page once it has finished drawing).
+    static func readAloudFollow(_ step: String, moved: Bool, quote: String?) {
+        guard let current else { return }
+        current.write(["event": "tts", "name": "follow", "source": step, "check": moved])
+        guard let quote, let coordinator = current.coordinator else { return }
+        Task { @MainActor in
+            let shown = await coordinator.waitUntilVisibleForTests(quote)
+            readAloudCheck("followed", source: step, passed: shown)
+        }
     }
 
     private init(coordinator: ReadiumReaderCoordinator, output: FileHandle) {
@@ -113,13 +195,25 @@ final class ReaderRenderRecorder: NSObject {
         let signature = Self.encode(line)
         if signature != lastPage {
             lastPage = signature
+            pageGeneration += 1
             write(line)
             noteChange()
         }
         if let webView, probesDecorations { probeDecorations(webView, covered: covered) }
+        if let webView, probesTeammates, frames % 6 == 0 { probeTeammates(webView) }
+        if let webView, !aimWords.isEmpty, frames % 6 == 3 { probeAims(webView) }
+        // Task 0127: re-read every few frames, so a reflow that keeps the page
+        // index (fonts arriving, a late inset) still shows as a change.
+        frames += 1
+        if let webView, probesText, frames % 6 == 0,
+           let href = line["href"] as? String, let page = line["page"] as? Int {
+            probeText(webView, covered: covered, href: href, page: page)
+        }
 
         stableFrames += 1
-        if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil,
+        // With text probing on, settled also means the page's text was read.
+        let textIsCurrent = !probesText || textGeneration == pageGeneration
+        if !reportedSettled, !covered, webView != nil, coordinator.restoreTarget == nil, textIsCurrent,
            stableFrames >= 30, CACurrentMediaTime() - changedAt >= 1.5 {
             reportedSettled = true
             write(["event": "settled"])
@@ -196,6 +290,153 @@ final class ReaderRenderRecorder: NSObject {
             let signature = Self.encode(line)
             guard signature != self.lastDecorations else { return }
             self.lastDecorations = signature
+            self.write(line)
+            self.noteChange()
+        }
+    }
+
+    /// Task 0135: for each drawn teammate highlight, the page text its boxes
+    /// cover (soft hyphens dropped), written when it changes.
+    private func probeTeammates(_ webView: WKWebView) {
+        guard !probingTeammates else { return }
+        probingTeammates = true
+        webView.evaluateJavaScript(Self.teammateScript) { [weak self] value, _ in
+            guard let self, self.link != nil else { return }
+            self.probingTeammates = false
+            guard let reply = value as? [String: Any], let covered = reply["texts"] as? [String] else { return }
+            let line: [String: Any] = [
+                "event": "teammates", "texts": covered, "badges": reply["badges"] as? [Bool] ?? [],
+            ]
+            let signature = Self.encode(line)
+            guard signature != self.lastTeammates else { return }
+            self.lastTeammates = signature
+            self.write(line)
+            self.noteChange()
+        }
+    }
+
+    /// Task 0166: the screen centre of every on-page occurrence of each aim word
+    /// (in document order), written when it changes.
+    private func probeAims(_ webView: WKWebView) {
+        guard !probingAims else { return }
+        probingAims = true
+        webView.callAsyncJavaScript(Self.aimScript, arguments: ["words": aimWords], in: nil, in: .page) { [weak self] result in
+            guard let self, self.link != nil else { return }
+            self.probingAims = false
+            guard case .success(let value) = result, let found = value as? [String: [[Double]]] else { return }
+            let origin = webView.convert(CGPoint.zero, to: nil)
+            let aims = found.mapValues { points in
+                points.compactMap { point in
+                    point.count == 2 ? [(origin.x + point[0]).rounded(), (origin.y + point[1]).rounded()] : nil
+                }
+            }
+            let line: [String: Any] = ["event": "aims", "aims": aims]
+            let signature = Self.encode(line)
+            guard signature != self.lastAims else { return }
+            self.lastAims = signature
+            self.write(line)
+            self.noteChange()
+        }
+    }
+
+    /// Body for `callAsyncJavaScript` (argument `words`): for each word, the
+    /// viewport centre of each occurrence inside one text node that is on screen.
+    private static let aimScript = """
+    var out = {};
+    var width = window.innerWidth, height = window.innerHeight;
+    words.forEach(function(word) { out[word] = []; });
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var range = document.createRange();
+    var node;
+    while ((node = walker.nextNode())) {
+        if (node.parentElement && node.parentElement.closest('[data-group]')) { continue; }
+        words.forEach(function(word) {
+            var from = 0, at;
+            while ((at = node.data.indexOf(word, from)) >= 0) {
+                from = at + word.length;
+                range.setStart(node, at);
+                range.setEnd(node, at + word.length);
+                var r = range.getClientRects()[0];
+                if (!r || r.right < 0 || r.left > width || r.bottom < 0 || r.top > height) { continue; }
+                out[word].push([r.left + r.width / 2, r.top + r.height / 2]);
+            }
+        });
+    }
+    return out;
+    """
+
+    /// One string per teammate highlight container: the characters of the page
+    /// whose centre lies inside one of its boxes. Whitespace is collapsed.
+    private static let teammateScript = """
+    (function() {
+        var containers = Array.prototype.slice.call(
+            document.querySelectorAll('[data-style="teammate-highlight"]'));
+        if (containers.length === 0) { return {texts: [], badges: []}; }
+        // Task 0164: is each badge the top-most thing at its own centre (not hidden under a highlight)?
+        var badges = Array.prototype.map.call(document.querySelectorAll('.vr-tm-badge'), function(b) {
+            var r = b.getBoundingClientRect();
+            if (r.width === 0) { return false; }
+            // The badge is pointer-events:none (Readium finds taps by geometry), so
+            // allow hits for the moment this single synchronous lookup takes.
+            var saved = b.style.pointerEvents;
+            b.style.pointerEvents = 'auto';
+            var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            b.style.pointerEvents = saved;
+            return hit === b;
+        });
+        var boxes = containers.map(function(c) {
+            return Array.prototype.map.call(c.querySelectorAll('*'), function(b) {
+                return b.getBoundingClientRect();
+            }).filter(function(r) { return r.width > 0 && r.height > 0; });
+        });
+        var out = boxes.map(function() { return ''; });
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+            acceptNode: function(n) {
+                return containers.some(function(c) { return c.contains(n); })
+                    ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+            }
+        });
+        var range = document.createRange();
+        var node;
+        while ((node = walker.nextNode())) {
+            var text = node.data;
+            for (var i = 0; i < text.length; i++) {
+                var code = text.charCodeAt(i);
+                if (code === 173 || code === 160 || code <= 32) { continue; }
+                range.setStart(node, i);
+                range.setEnd(node, i + 1);
+                var r = range.getClientRects()[0];
+                if (!r) { continue; }
+                var x = r.left + r.width / 2, y = r.top + r.height / 2;
+                boxes.forEach(function(list, k) {
+                    if (list.some(function(b) {
+                        return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+                    })) { out[k] += text[i]; }
+                });
+            }
+        }
+        return {texts: out, badges: badges};
+    })();
+    """
+
+    /// Task 0127: the text at the top of the page, written when it changes.
+    /// Labelled with the page it was asked for, and kept only if that page is
+    /// still the one on screen when the reply comes back.
+    private func probeText(_ webView: WKWebView, covered: Bool, href: String, page: Int) {
+        guard !probingText else { return }
+        probingText = true
+        let generation = pageGeneration
+        webView.evaluateJavaScript(ReaderFirstVisibleText.script) { [weak self] value, _ in
+            guard let self, self.link != nil else { return }
+            self.probingText = false
+            guard generation == self.pageGeneration, let text = value as? String else { return }
+            self.textGeneration = generation
+            let line: [String: Any] = [
+                "event": "text", "covered": covered, "href": href, "page": page, "text": text,
+            ]
+            let signature = Self.encode(line)
+            guard signature != self.lastText else { return }
+            self.lastText = signature
             self.write(line)
             self.noteChange()
         }

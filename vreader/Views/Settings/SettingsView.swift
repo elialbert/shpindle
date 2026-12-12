@@ -5,17 +5,30 @@ import UIKit
 struct SettingsView: View {
     @Environment(\.shpindexSync) private var shpindexSync
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage(ReaderSettingsStore.keepScreenAwakeKey) private var keepScreenAwake = KeepAwakeSetting.default
+    /// Task 0134: hold-and-slide brightness on the page's right edge.
+    @AppStorage(EdgeBrightnessGesture.enabledKey) private var brightnessGesture = true
+    /// Task 0111: sync reader and library settings with Shpindex. On by default.
+    @AppStorage(ShpindexPrefsSync.enabledKey) private var syncSettings = true
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
     /// here are what the Display sheet and the next opened book read.
     @State private var displayStore = ReaderSettingsStore()
+    /// Task 0115: standalone service, used only for voice choice + previews here.
+    @State private var ttsService = TTSService()
     @State private var isCopyingLogs = false
     @State private var logsCopy = LogCopyFeedback.idle
     @State private var performanceLogCopy = LogCopyFeedback.idle
+    @State private var logsReset = CopyResetTimer()
+    @State private var performanceReset = CopyResetTimer()
 
-    private var theme: ReaderThemeV2 { .chromeTheme(for: colorScheme) }
+    /// Task 0144: follows the stored reader theme live. The environment colour
+    /// scheme did not reach an already-presented sheet until it was reopened.
+    private var theme: ReaderThemeV2 { Self.chromeTheme(forReaderTheme: displayStore.theme) }
+
+    static func chromeTheme(forReaderTheme readerTheme: ReaderThemeV2) -> ReaderThemeV2 {
+        .chromeTheme(for: readerTheme.preferredColorScheme)
+    }
 
     var body: some View {
         ReaderSheetChrome(
@@ -41,15 +54,16 @@ struct SettingsView: View {
                 .toolbar(.hidden, for: .navigationBar)
             }
         }
+        .preferredColorScheme(displayStore.theme.preferredColorScheme)
         .accessibilityIdentifier("settingsView")
     }
 
     /// Returns a copy-log row to its idle title after a couple of seconds.
-    private func scheduleCopyReset(_ state: Binding<LogCopyFeedback>) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            state.wrappedValue = .idle
-        }
+    /// A second tap restarts the row's timer, so it gets its own full 2 s.
+    private func scheduleCopyReset(
+        _ state: Binding<LogCopyFeedback>, timer: CopyResetTimer
+    ) {
+        timer.restart { state.wrappedValue = .idle }
     }
 
     private var accountSection: some View {
@@ -58,9 +72,20 @@ struct SettingsView: View {
                 NavigationLink {
                     ShpindexAccountView(coordinator: shpindexSync)
                 } label: {
-                    Label("Shpindex Account", systemImage: "person.crop.circle")
+                    Label(shpindexSync.settingsRowTitle, systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("settingsShpindexAccount")
+                if shpindexSync.account != nil, !shpindexSync.requiresSignIn {
+                    SettingsToggleRow(
+                        theme: theme,
+                        icon: Image(systemName: "arrow.triangle.2.circlepath"),
+                        iconBackground: SettingsRowPalette.version.background.color,
+                        title: "Sync settings",
+                        detail: "Theme, fonts, layout and library view on all your devices. Keep screen awake and brightness stay on this one.",
+                        isOn: $syncSettings,
+                        toggleAccessibilityIdentifier: "settingsSyncSettingsToggle"
+                    )
+                }
             }
         } header: {
             SettingsSectionHeader(theme: theme, title: "Account")
@@ -96,6 +121,19 @@ struct SettingsView: View {
                 ForEach(KeepAwakeSetting.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .accessibilityIdentifier("keepScreenAwakePicker")
+            Toggle("Brightness gesture", isOn: $brightnessGesture)
+                .accessibilityIdentifier("brightnessGestureToggle")
+            NavigationLink {
+                TTSVoicePickerView(ttsService: ttsService, language: TTSService.deviceLanguageCode)
+            } label: {
+                HStack {
+                    Text("Read aloud")
+                    Spacer()
+                    Text(ttsService.effectiveVoice(forLanguage: TTSService.deviceLanguageCode)?.name ?? "System")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("settingsReadAloud")
         } header: {
             SettingsSectionHeader(theme: theme, title: "Reading")
         }
@@ -134,7 +172,7 @@ struct SettingsView: View {
                         store.exportText(), hasLines: !store.entries.isEmpty
                     ) { UIPasteboard.general.string = $0 }
                     isCopyingLogs = false
-                    scheduleCopyReset($logsCopy)
+                    scheduleCopyReset($logsCopy, timer: logsReset)
                 }
             } label: {
                 SettingsIconRow(
@@ -152,7 +190,7 @@ struct SettingsView: View {
                 performanceLogCopy = LogCopyFeedback.copy(text, hasLines: !text.isEmpty) {
                     UIPasteboard.general.string = $0
                 }
-                scheduleCopyReset($performanceLogCopy)
+                scheduleCopyReset($performanceLogCopy, timer: performanceReset)
             } label: {
                 SettingsIconRow(
                     theme: theme,

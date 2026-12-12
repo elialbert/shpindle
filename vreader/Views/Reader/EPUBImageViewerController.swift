@@ -9,12 +9,15 @@ final class EPUBImageViewerController: UIViewController, UIScrollViewDelegate {
     private let scrollView = UIScrollView()
     private let imageView: UIView
     private var viewportSize: CGSize = .zero
+    /// Task 0152 r1 #5: dims the image and its controls with the screen (Dark theme).
+    private let lowLightOverlay: LowLightOverlayView
     #if DEBUG
     private let reportsScrollOffset = ProcessInfo.processInfo.arguments.contains("--uitesting")
     #endif
 
-    init(image: EPUBViewerImage) {
+    init(image: EPUBViewerImage, lowLight: Bool = false) {
         self.image = image
+        lowLightOverlay = LowLightOverlayView(isActive: lowLight)
         switch image.content {
         case let .bitmap(bitmap):
             let view = UIImageView(image: bitmap)
@@ -83,6 +86,9 @@ final class EPUBImageViewerController: UIViewController, UIScrollViewDelegate {
         close.addTarget(self, action: #selector(closeViewer), for: .touchUpInside)
         close.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(close)
+        // Last, so it covers the image and the close button; it takes no touches.
+        lowLightOverlay.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(lowLightOverlay)
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -92,7 +98,11 @@ final class EPUBImageViewerController: UIViewController, UIScrollViewDelegate {
             close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             close.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             close.widthAnchor.constraint(equalToConstant: 44),
-            close.heightAnchor.constraint(equalToConstant: 44)
+            close.heightAnchor.constraint(equalToConstant: 44),
+            lowLightOverlay.topAnchor.constraint(equalTo: view.topAnchor),
+            lowLightOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            lowLightOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            lowLightOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
     }
 

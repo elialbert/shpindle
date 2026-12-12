@@ -100,6 +100,12 @@ actor PersistenceActor: BookPersisting {
     /// (e.g. PersistenceActor+Library.swift) cannot access private members.
     let modelContainer: ModelContainer
 
+    /// Position sync: when each pending op was last claimed for a push, so retries
+    /// rotate (least recently tried first). In memory only; an op never claimed since
+    /// launch sorts first. See `claimPositionOpsForPush`.
+    var positionClaimSequence: UInt64 = 0
+    var positionLastClaimed: [UUID: UInt64] = [:]
+
     /// Core Data error codes indicating unique constraint violations.
     /// - 133021: NSManagedObjectConstraintMergeError (constraint merge conflict)
     /// - 1550–1560: NSManagedObjectValidationError range (includes multi-error wrapper)

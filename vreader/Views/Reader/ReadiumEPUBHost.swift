@@ -131,7 +131,10 @@ struct ReadiumEPUBHost: View {
     /// normal same-engine envelope restore.
     @State var pendingCrossEngineRestore: Locator?
 
-    @State var screenBrightness = Double(UIScreen.main.brightness)
+    /// Task 0152: the app-wide live level (notification, foreground, edge
+    /// gesture). Read in `body`, so a change re-submits the text colour and
+    /// pushes the link / image style without a reload.
+    var screenBrightness: Double { ScreenBrightness.shared.level }
 
     /// WI-7 photo/custom-background compositing: tracks whether a decorative
     /// background image is stored for the current theme. Reloaded on appear and
@@ -145,7 +148,8 @@ struct ReadiumEPUBHost: View {
 
     /// Per-spine offset table (offset→href+fraction); throttle cursor. See `+TTSFollow`.
     @State var ttsFollowMapper: ReadiumTTSFollowMapper?
-    @State var lastFollowedTTSTarget: ReadiumTTSFollowMapper.Target?
+    /// Task 0133: the read-aloud follow-along's state (queued offset, underline, Back).
+    @State var ttsFollow = ReadAloudFollowState()
 
     // MARK: - Bug #299: bottom-chrome state
 
@@ -168,6 +172,7 @@ struct ReadiumEPUBHost: View {
 
     @Environment(\.persistenceActor) var sharedInkPersistence
     @Environment(\.shpindexSync) var shpindexSync
+    @State var flusherId = UUID()
     @State var inkSession: InkDrawingSession?
     /// Task 0026: page state + rendering inputs of the ink layer mounted
     /// inside the navigator view (it holds the rendered pagination maps).
@@ -189,6 +194,9 @@ struct ReadiumEPUBHost: View {
         // wrapper + reload observers live in `ReadiumEPUBHost+Background` for the
         // 300-line budget.
         // Task 0042: the chrome and draw toolbar are drawn over the page.
+        #if DEBUG
+        let _ = ReaderScrubDragTrace.hostBodyEvaluated()
+        #endif
         withPageMap(readerContent).overlay(alignment: .bottom) {
             bottomChromeOverlay
                 .readerChromeVisible(isBottomChromeVisible)
@@ -213,7 +221,9 @@ struct ReadiumEPUBHost: View {
         .modifier(highlightObservers)
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: fingerprint))
         // Task 0099: teammates' read-only annotations, in their own decoration group.
-        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [highlightAdapter] in
+        .modifier(TeammateAnnotationsPainter(
+            controller: teamPresence, isLowLight: settingsStore.theme.supportsLowLight
+        ) { [highlightAdapter] in
             highlightAdapter.setTeammateAnnotations($0)
         })
         .onChange(of: isDrawModeActive) { _, active in
@@ -254,6 +264,8 @@ struct ReadiumEPUBHost: View {
                     theme: settingsStore.theme, progress: readingProgress, hasLocation: hasReadingLocation,
                     showPercent: settingsStore.showMarginPercent,
                     showClock: settingsStore.showMarginClock)
+                // Task 0152: the margin readout dims with the page.
+                .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                 .transition(ReaderChromeTiming.transition)
             }
         }

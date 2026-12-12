@@ -1,9 +1,7 @@
 // Purpose: Feature #42 WI-10b — the pure, value-type core of TTS speaking-position
 // FOLLOW for the Readium EPUB host. Maps the flat UTF-16 offset the TTS engine
 // reports (`TTSService.currentOffsetUTF16`) back to a (spine href, intra-spine
-// fraction) the Readium navigator can `go(to:)`, and decides WHEN a position
-// change is worth navigating (the throttle — so the navigator tracks the spoken
-// text without thrashing on every word).
+// fraction), and orders spine documents for the forward-only follow-along.
 //
 // CRITICAL extraction-alignment contract: the per-spine offset table MUST be
 // built from the SAME concatenation the TTS engine reads. For EPUB that text is
@@ -20,11 +18,8 @@
 // - `locate(offset:)` clamps out-of-range offsets to the nearest valid position
 //   (negative → first spine f=0; separator gap → preceding spine f=1.0; past end
 //   → last spine f=1.0) so the follow never stalls on a boundary offset.
-// - The throttle (`shouldFollow`) navigates on ANY spine change, or an intra-spine
-//   fraction drift beyond `fractionThreshold` — mirroring the legacy TXT path's
-//   "keep the spoken sentence visible" intent (the legacy path re-scrolls per
-//   sentence; for a paginated/scrolled web navigator we coarsen to ~chapter-eighth
-//   so the navigator isn't driven on every `willSpeakRange` word callback).
+// - When to move the page is decided against the rendered page, not here
+//   (task 0133, `ReadAloudFollowStep`); this only says which chapter is spoken.
 //
 // @coordinates-with vreader/Views/Reader/ReadiumEPUBHost+TTSFollow.swift,
 //   vreader/Views/Reader/ReaderAICoordinator.swift (loadBookTextContent),
@@ -32,10 +27,9 @@
 
 import Foundation
 
-/// Pure mapper + throttle for Readium TTS speaking-position follow (feature #42
-/// WI-10b). Maps a flat UTF-16 offset into the concatenated spine text back to a
-/// (spine href, intra-spine fraction) and decides whether a position change is
-/// worth driving the navigator.
+/// Pure mapper for Readium TTS speaking-position follow (feature #42 WI-10b).
+/// Maps a flat UTF-16 offset into the concatenated spine text back to a
+/// (spine href, intra-spine fraction).
 struct ReadiumTTSFollowMapper: Sendable, Equatable {
 
     /// One non-empty spine document's span within the concatenated TTS text.
@@ -148,22 +142,23 @@ struct ReadiumTTSFollowMapper: Sendable, Equatable {
         return (href: last.href, fraction: 1.0)
     }
 
-    // MARK: - Throttle
+    /// 1-based position of the spine document holding `offset`, and the total count.
+    func sectionPosition(offset: Int) -> (index: Int, count: Int)? {
+        guard let target = locate(offset: offset),
+              let i = entries.firstIndex(where: { $0.href == target.href }) else { return nil }
+        return (i + 1, entries.count)
+    }
 
-    /// Decides whether a newly-resolved spoken `current` target is worth driving
-    /// the navigator to, given the LAST target we actually followed to.
-    ///
-    /// Follows when: there is no previous target (first follow), the spine href
-    /// changed (always — a chapter crossing), or the intra-spine fraction moved by
-    /// more than `fractionThreshold` (forward OR backward). This keeps the spoken
-    /// text on screen without re-navigating on every `willSpeakRange` word.
-    static func shouldFollow(
-        previous: Target?,
-        current: Target,
-        fractionThreshold: Double
-    ) -> Bool {
-        guard let previous else { return true }
-        if previous.href != current.href { return true }
-        return abs(current.fraction - previous.fraction) > fractionThreshold
+    /// Task 0126 r2: the UTF-16 span of a spine's text in the spoken text.
+    func sectionRange(forHref href: String) -> NSRange? {
+        entries.first { $0.href == href }.map { NSRange(location: $0.start, length: $0.length) }
+    }
+
+    /// Spine hrefs with text, in reading order.
+    var hrefs: [String] { entries.map(\.href) }
+
+    /// Reading-order index of a spine href with text, or nil.
+    func spineIndex(_ href: String) -> Int? {
+        entries.firstIndex { $0.href == href }
     }
 }

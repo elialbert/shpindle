@@ -14,8 +14,7 @@
 //
 // @coordinates-with: SchemaV9.swift, Book.swift (sourceCanonicalKey),
 //   SchemaV1.swift (VReaderMigrationPlan registration),
-//   contracts/identity/DECISION.md,
-//   (Kindle source-bytes identity key; plan removed in #112; see git history)
+//   contracts/identity/DECISION.md
 
 import Foundation
 import SwiftData

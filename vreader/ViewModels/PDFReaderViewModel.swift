@@ -46,6 +46,21 @@ final class PDFReaderViewModel {
     /// be saved over the real position.
     private(set) var isOpenPositionSettled = false
 
+    /// Task 0165 (item 4): the page the open placed, held against PDFKit's
+    /// own layout. PDFKit can report its first page (0) after the placement,
+    /// even after it reached the placed page; that must not move the reader
+    /// off the saved page. Ends when the reader moves the page (a scroll,
+    /// pinch, link, turn or jump), after a few corrections, or after
+    /// `placementHold`.
+    @ObservationIgnored private var heldPlacement: (page: Int, corrections: Int, until: ContinuousClock.Instant)?
+    static let maxPlacementCorrections = 3
+    @ObservationIgnored var placementHold: Duration = .seconds(3)
+    /// The page the open placed, while it is held.
+    var heldPlacementPage: Int? {
+        guard let held = heldPlacement, ContinuousClock.now < held.until else { return nil }
+        return held.page
+    }
+
     // MARK: - Computed State
 
     /// Total progression through the document (0.0 to 1.0). Nil for empty PDFs.
@@ -76,7 +91,8 @@ final class PDFReaderViewModel {
         bookFingerprint: DocumentFingerprint,
         positionStore: any ReadingPositionPersisting,
         deviceId: String,
-        positionSaveDebounceNs: UInt64 = 2_000_000_000
+        positionSaveDebounceNs: UInt64 = 2_000_000_000,
+        positionSaveSleep: @escaping DebounceSleep = DebounceSleeper.uptime
     ) {
         self.bookFingerprint = bookFingerprint
         self.bookFingerprintKey = bookFingerprint.canonicalKey
@@ -85,7 +101,8 @@ final class PDFReaderViewModel {
             bookFingerprintKey: bookFingerprint.canonicalKey,
             deviceId: deviceId,
             persistence: positionStore,
-            debounceNanoseconds: positionSaveDebounceNs
+            debounceNanoseconds: positionSaveDebounceNs,
+            sleep: positionSaveSleep
         )
         self.lifecycle = ReaderLifecycleHelper(
             bookFingerprint: bookFingerprint,
@@ -93,6 +110,11 @@ final class PDFReaderViewModel {
             positionStore: positionStore
         )
     }
+
+    #if DEBUG
+    /// The pending debounced position save, for tests to await.
+    var pendingPositionSaveForTests: Task<Void, Never>? { lifecycle.pendingPositionSaveForTests }
+    #endif
 
     // MARK: - Document Lifecycle (called by bridge)
 
@@ -138,15 +160,39 @@ final class PDFReaderViewModel {
     /// Returns nil when the reader already moved to another page while the
     /// position was loading: the late saved page must not pull them back.
     func restorePosition() async -> Int? {
-        let savedLocator = try? await positionStore.loadPosition(
-            bookFingerprintKey: bookFingerprintKey
-        )
+        restorePosition(from: await loadSavedLocator())
+    }
+
+    /// The saved position, nil if none or unreadable.
+    func loadSavedLocator() async -> Locator? {
+        try? await positionStore.loadPosition(bookFingerprintKey: bookFingerprintKey)
+    }
+
+    /// Task 0160: applies a saved position read elsewhere (the open's one
+    /// snapshot). Nil when nothing is saved, or the reader already moved
+    /// (`readerMoved`, or a page change settled the position): an open never
+    /// pulls the reader back. Either way the opening position is settled.
+    func restorePosition(from savedLocator: Locator?, readerMoved: Bool = false) -> Int? {
         // A failed or empty load leaves the opening page 0 as the position.
         defer { isOpenPositionSettled = true }
-        guard !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
+        guard !readerMoved, !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
         let clamped = clampPage(savedPage)
         currentPageIndex = clamped
+        heldPlacement = (clamped, 0, ContinuousClock.now.advanced(by: placementHold))
         return clamped
+    }
+
+    /// Task 0165: the reader moves the page themselves (a scroll, pinch or
+    /// link): PDFKit's reports are theirs now.
+    func readerMovedPage() {
+        heldPlacement = nil
+    }
+
+    /// Task 0165: this reader's position writes land only after `barrier`
+    /// (the open's read of the saved place), so a delayed read never takes
+    /// the reader's own write for the saved place it left from.
+    func holdPositionWrites(until barrier: Task<Void, Never>) {
+        lifecycle.holdPositionWrites(until: barrier)
     }
 
     /// Updates the lastOpenedAt timestamp for this book.
@@ -169,17 +215,44 @@ final class PDFReaderViewModel {
 
     // MARK: - Page Changes (called by bridge)
 
-    /// Called when the visible page changes in PDFView.
-    func pageDidChange(to pageIndex: Int) {
-        guard isDocumentLoaded, totalPages > 0 else { return }
+    /// Called when the visible page changes in PDFView. Returns the page
+    /// PDFKit must go to instead (task 0165): while the open's placement is
+    /// held, a report of another page is PDFKit's own layout, not the reader.
+    @discardableResult
+    func pageDidChange(to pageIndex: Int) -> Int? {
+        guard isDocumentLoaded, totalPages > 0 else { return nil }
         let clamped = clampPage(pageIndex)
+        if let page = heldPlacementPage, let held = heldPlacement, clamped != page {
+            guard held.corrections < Self.maxPlacementCorrections else {
+                // PDFKit keeps showing another page: follow what is on screen.
+                heldPlacement = nil
+                return applyPageChange(clamped)
+            }
+            heldPlacement = (page, held.corrections + 1, held.until)
+            return page
+        }
+        return applyPageChange(clamped)
+    }
+
+    private func applyPageChange(_ clamped: Int) -> Int? {
         if !isOpenPositionSettled {
             // PDFKit re-reporting the opening page is not the reader moving.
-            guard clamped != currentPageIndex else { return }
+            guard clamped != currentPageIndex else { return nil }
             isOpenPositionSettled = true
         }
         currentPageIndex = clamped
         lifecycle.schedulePositionSave(locator: makeCurrentLocator())
+        return nil
+    }
+
+    /// Task 0160 review: the reader chose this page (a jump, Back/Forward, a
+    /// page turn). Settles the opening position even when the page equals the
+    /// placeholder (a Go to page 0), so closing saves it.
+    func navigate(to pageIndex: Int) {
+        guard isDocumentLoaded, totalPages > 0 else { return }
+        isOpenPositionSettled = true
+        heldPlacement = nil
+        pageDidChange(to: pageIndex)
     }
 
     // MARK: - Locator Construction (internal for testing)

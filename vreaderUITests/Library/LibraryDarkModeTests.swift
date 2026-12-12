@@ -41,7 +41,7 @@ final class LibraryDarkModeTests: XCTestCase {
         XCTAssertTrue(importButton.exists, "Import button should be visible in dark mode")
 
         let title = app.staticTexts["Your Library is Empty"]
-        XCTAssertTrue(title.exists, "Empty state title should be visible in dark mode")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Empty state title should be visible in dark mode")
     }
 
     /// Verifies the populated state is visible with books in dark mode.

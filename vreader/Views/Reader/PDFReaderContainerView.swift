@@ -47,8 +47,12 @@ struct PDFReaderContainerView: View {
     @State var password: String = ""
     @State var submittedPassword: String?
     @State var passwordAttemptId: Int = 0
-    @State var restoredPage: Int?
+    /// The page to show; a new request (even for the same page) navigates.
+    @State var restoredPage: PDFPageRequest?
     @State var readingProgress: Double = 0
+    /// Task 0114: the scrubber's drag preview. Read only by the chrome, so a
+    /// drag tick does not re-render this view or the PDF bridge.
+    @State var scrubPreview = ReaderScrubPreviewModel()
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// Mirrors ReaderContainerView's chrome toggle so the bottom overlay hides with the nav bar.
@@ -83,8 +87,16 @@ struct PDFReaderContainerView: View {
     /// Page navigator for tap zone integration (WI-B09).
     @State private var pageNavigator = PDFPageNavigator()
     @State private var pageTurnHaptic = PageTurnHaptic()
+    /// Task 0159: Back/Forward over jumps, saved per book.
+    @State var jumpHistory = PDFJumpHistory()
+    /// Task 0159: the page the open deadline revealed early; a later move
+    /// means the reader navigated.
+    @State var earlyRevealPage: Int?
 
     var body: some View {
+        #if DEBUG
+        let _ = ReaderScrubDragTrace.hostBodyEvaluated()
+        #endif
         ZStack {
             // Bug #214 / GH #834: scope `pdfReaderContainer` to the PDF
             // content bridge ONLY. A container `.accessibilityIdentifier`
@@ -122,8 +134,16 @@ struct PDFReaderContainerView: View {
                     layout: settingsStore?.epubLayout
                 )
                 .accessibilityIdentifier("pdfReaderContent")
+                // Task 0159: PDFKit follows internal links itself; the bridge reports them.
+                .onReceive(NotificationCenter.default.publisher(for: .readerPDFLinkFollowed)) {
+                    recordLinkFollowed($0)
+                }
             }
             .accessibilityIdentifier("pdfReaderContainer")
+            // Task 0152: in the Dark theme the page (the biggest bright area in
+            // the app) dims with the screen. One black layer; highlights and ink
+            // dim with the page, so they keep their contrast against it.
+            .lowLightDimmed(.overlay, isActive: (settingsStore?.theme ?? .default).supportsLowLight)
             .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             // Overlays on top of the bridge — separate ZStack siblings so
             // `pdfReaderContainer` does not propagate onto their own
@@ -160,7 +180,9 @@ struct PDFReaderContainerView: View {
             theme: settingsStore?.theme ?? .default
         )
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: viewModel.bookFingerprint))
-        .modifier(TeammateAnnotationsPainter(controller: teamPresence) { [teammateRenderer, highlightRenderer] in
+        .modifier(TeammateAnnotationsPainter(
+            controller: teamPresence, isLowLight: (settingsStore?.theme ?? .default).supportsLowLight
+        ) { [teammateRenderer, highlightRenderer] in
             teammateRenderer.ownAnnotations = { highlightRenderer.annotationMap.values.flatMap { $0 } }
             teammateRenderer.setDisplays($0)
         })
@@ -175,26 +197,14 @@ struct PDFReaderContainerView: View {
         }
         .task {
             viewModel.beginLoading()
+            // Task 0160: the saved place and history load with the document.
+            beginOpeningIfNeeded()
         }
-        .onDisappear {
-            let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-            Task {
-                await viewModel.close()
-                if bgTaskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskID)
-                }
-            }
-        }
+        .onDisappear { closeSaving() }
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:
-                let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
-                Task {
-                    await viewModel.onBackground()
-                    if bgTaskID != .invalid {
-                        UIApplication.shared.endBackgroundTask(bgTaskID)
-                    }
-                }
+                backgroundSaving()
             case .active:
                 break
             @unknown default:
@@ -230,8 +240,7 @@ struct PDFReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
             guard let locator = notification.object as? Locator,
                   let page = locator.page else { return }
-            restoredPage = page
-            viewModel.pageDidChange(to: page)
+            jump(toPage: page, source: ReaderNavigationIntent.source(from: notification.userInfo))
             // Show search highlight at the match location (bug #43)
             if let textQuote = locator.textQuote,
                !textQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -245,8 +254,7 @@ struct PDFReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
             guard viewModel.isDocumentLoaded, let fraction = note.object as? Double else { return }
             let page = PDFProgressHelper.pageForSeekValue(seekValue: fraction, totalPages: viewModel.totalPages)
-            restoredPage = page
-            viewModel.pageDidChange(to: page)
+            jump(toPage: page, source: .goToPage)
         }
         .onChange(of: viewModel.currentPageIndex) { _, newPage in
             readingProgress = PDFProgressHelper.progressForPage(
@@ -254,8 +262,9 @@ struct PDFReaderContainerView: View {
                 totalPages: viewModel.totalPages
             )
             // Keep page navigator in sync with PDFView scroll (WI-B09)
-            pageNavigator.syncCurrentPage(newPage)
+            pageNavigator.syncCurrentPage(newPage, totalPages: viewModel.totalPages)
             // Notify ReaderContainerView of the live position.
+            jumpHistory.noteLocation(newPage)
             let locator = viewModel.makeCurrentLocator()
             NotificationCenter.default.post(
                 name: .readerPositionDidChange, object: locator
@@ -300,6 +309,38 @@ struct PDFReaderContainerView: View {
         )
         .sheet(isPresented: $showNoteSheet) {
             pdfNoteInputSheet
+                .lowLightDimmed(.overlay, isActive: (settingsStore?.theme ?? .default).supportsLowLight)
+        }
+    }
+
+    /// Leaving the PDF: closes the view model; task 0159: history writes land first.
+    private func closeSaving() {
+        // Task 0159: an open still in flight must not install now. Task 0160:
+        // jumps made during it are saved once its saved place is read.
+        // Task 0165: the position save joins the reopen barrier too.
+        let viewModel = viewModel
+        let saved = jumpHistory.endSession { await viewModel.close() }
+        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        Task {
+            await saved?.value
+            await ReaderJumpHistoryStore.shared.flushed()
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+            }
+        }
+    }
+
+    /// Going to the background: saves; task 0159: history writes land first.
+    private func backgroundSaving() {
+        let earlyJumps = jumpHistory.flush()
+        let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+        Task {
+            await viewModel.onBackground()
+            await earlyJumps?.value
+            await ReaderJumpHistoryStore.shared.flushed()
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+            }
         }
     }
 
@@ -314,42 +355,80 @@ struct PDFReaderContainerView: View {
     private func restoreOnOpen() async {
         guard viewModel.isDocumentLoaded, savedHighlightRecords == nil, !isRestoringOnOpen else { return }
         isRestoringOnOpen = true
+        let opening = beginOpeningIfNeeded()
+        let historySession = jumpHistory.currentSession
+        let key = viewModel.bookFingerprintKey
         let persistence = modelContainer.map { PersistenceActor(modelContainer: $0) }
         if let persistence {
             highlightCoordinator = HighlightCoordinator(
                 renderer: highlightRenderer,
                 persistence: persistence,
-                bookFingerprintKey: viewModel.bookFingerprintKey
+                bookFingerprintKey: key
             )
         }
         // Unstructured tasks: a cancelled `.task` must not leave the page covered.
         openRevealDeadlineTask = Task {
             try? await Task.sleep(for: Self.openRevealDeadline)
             guard !Task.isCancelled else { return }
-            revealOpenedPDF(page: nil, records: [])
+            revealOpenedPDF(records: [])
+            earlyRevealPage = viewModel.currentPageIndex
         }
         Task {
-            // Nil if the reader turned the page while this was loading.
-            async let savedPage = viewModel.restorePosition()
-            let records = await (try? persistence?.fetchHighlights(
-                forBookWithKey: viewModel.bookFingerprintKey
-            )) ?? []
+            async let records = (try? persistence?.fetchHighlights(forBookWithKey: key)) ?? []
+            // Task 0160: the page shown and the history come from one read,
+            // placed as soon as it lands (not after the highlights), so the
+            // history is installed before the page is revealed.
+            placeOpenedPDF(await opening.value, session: historySession)
+            let loadedRecords = await records
             openRevealDeadlineTask?.cancel()
             openRevealDeadlineTask = nil
-            revealOpenedPDF(page: await savedPage, records: records)
+            revealOpenedPDF(records: loadedRecords)
             isRestoringOnOpen = false
             await viewModel.updateLastOpened()
         }
     }
 
-    /// Shows the page at its restored position with its highlights. If the
-    /// deadline already showed it, adds the highlights that arrived late.
-    private func revealOpenedPDF(page: Int?, records: [HighlightRecord]) {
-        pageNavigator.totalPages = viewModel.totalPages
-        if let page {
-            restoredPage = page
-            pageNavigator.syncCurrentPage(page)
+    /// Task 0160: starts reading the book's saved place and history (one
+    /// snapshot), once per reader.
+    @discardableResult
+    private func beginOpeningIfNeeded() -> Task<PDFOpening, Never> {
+        if let load = jumpHistory.openingLoad { return load }
+        let key = viewModel.bookFingerprintKey
+        let persistence = modelContainer.map { PersistenceActor(modelContainer: $0) }
+        let viewModel = viewModel
+        jumpHistory.beginSession(key: key) {
+            await Self.loadOpening(key: key, persistence: persistence) { await viewModel.loadSavedLocator() }
         }
+        guard let load = jumpHistory.openingLoad else { return Task { PDFOpening() } }
+        // Task 0165: the read sees the saved place, never this reader's own write.
+        viewModel.holdPositionWrites(until: Task { _ = await load.value })
+        return load
+    }
+
+    /// Task 0160: moves to the saved page unless the reader already navigated
+    /// (a jump, a link, scrolling after the deadline reveal), then installs
+    /// the history. The page is set under the cover; the reveal never moves it.
+    private func placeOpenedPDF(_ opening: PDFOpening, session: Int) {
+        let maxPage = max(viewModel.totalPages - 1, 0)
+        let savedPage = opening.position.locator?.page.map { min(max($0, 0), maxPage) }
+        let readerMoved = jumpHistory.readerMoved(
+            earlyRevealPage: earlyRevealPage, currentPage: viewModel.currentPageIndex)
+        let opened = viewModel.restorePosition(from: opening.position.locator, readerMoved: readerMoved)
+        if let opened {
+            restoredPage = PDFPageRequest(page: opened)
+            pageNavigator.syncCurrentPage(opened, totalPages: viewModel.totalPages)
+        }
+        jumpHistory.install(
+            opening.record, key: viewModel.bookFingerprintKey,
+            openingAt: savedPage, openedFromSync: opening.position.cameFromSync,
+            location: opened,
+            readerMoved: readerMoved, session: session)
+    }
+
+    /// Shows the page with its highlights. If the deadline already showed it,
+    /// adds the highlights that arrived late. Never moves the page.
+    private func revealOpenedPDF(records: [HighlightRecord]) {
+        pageNavigator.totalPages = viewModel.totalPages
         guard let shown = savedHighlightRecords else {
             savedHighlightRecords = records
             return
@@ -364,10 +443,12 @@ struct PDFReaderContainerView: View {
 
     /// A tap-zone page turn. Restores and jumps set the page directly.
     private func turnPage(_ move: (BasePageNavigator) -> Void) {
-        pageTurnHaptic.turn(pageNavigator, enabled: settingsStore?.hapticOnPageTurn == true, move)
-        let page = pageNavigator.currentPage
-        restoredPage = page
-        viewModel.pageDidChange(to: page)
+        let haptic = pageTurnHaptic
+        let enabled = settingsStore?.hapticOnPageTurn == true
+        guard let page = Self.turnPage(
+            navigator: pageNavigator, viewModel: viewModel, history: jumpHistory,
+            turn: { haptic.turn($0, enabled: enabled, move) }) else { return }
+        restoredPage = PDFPageRequest(page: page)
     }
 }
 #endif

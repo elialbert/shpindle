@@ -2,11 +2,13 @@
 // circular pill buttons over the warm-paper shell, replacing the
 // system `.navigationBar` toolbar `LibraryView` used pre-#60.
 //
-// Layout keeps 1 leading pill and at most 3 trailing pills:
+// Layout keeps 1 leading pill, the decorative spool mark right beside
+// it, and at most 3 trailing pills:
 //
-//   [Settings]            [Search?] [Shpindex library] [More …]
+//   [Settings] [spool]    [Search?] [Shpindex library] [More …]
 //
-// the trailing "…" menu.
+// The spool is a plain, non-interactive image (hidden from VoiceOver) the
+// same height as a pill. The trailing "…" menu holds less-frequent actions.
 //
 // @coordinates-with: LibraryView.swift, LibraryCardTokens.swift,
 //   LibraryPillButton.swift, ShpindexLibraryEntry.swift
@@ -19,6 +21,8 @@ struct LibraryNavBar: View {
     static let shpindexAccessibilityLabel = "Shpindex library"
     static let shpindexAccessibilityIdentifier = "shpindexLibraryButton"
     static let moreMenuAccessibilityIdentifier = "libraryMoreMenuButton"
+    /// Asset-catalogue name of the decorative spool mark.
+    static let markAssetName = "LibraryMark"
 
     /// Active library view mode — drives the grid/list toggle glyph.
     let viewMode: LibraryViewMode
@@ -42,6 +46,18 @@ struct LibraryNavBar: View {
                 accessibilityIdentifier: "settingsToolbarButton",
                 action: onSettings
             )
+
+            // Decoration only: no action, hidden from VoiceOver. A plain
+            // view so chrome-dimming modifiers can apply to it.
+            Image(Self.markAssetName)
+                .resizable()
+                .scaledToFit()
+                .frame(
+                    width: LibraryCardTokens.navPillSize,
+                    height: LibraryCardTokens.navPillSize
+                )
+                .accessibilityHidden(true)
+                .accessibilityIdentifier("libraryMark")
 
             Spacer(minLength: 0)
 

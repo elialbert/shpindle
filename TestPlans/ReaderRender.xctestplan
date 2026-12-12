@@ -27,7 +27,13 @@
       "selectedTests" : [
         "ReaderRenderFrameTests",
         "ReaderRenderGestureTests",
-        "ReaderRenderOpenTests"
+        "ReaderRenderLowLightHighlightTests",
+        "ReaderRenderLowLightTests",
+        "ReaderRenderOpenTests",
+        "ReaderRenderReadAloudSmokeTests",
+        "ReaderRenderReadAloudTests",
+        "ReaderRenderReopenTests",
+        "ReaderRenderTeammateQuoteTests"
       ],
       "target" : {
         "containerPath" : "container:vreader.xcodeproj",

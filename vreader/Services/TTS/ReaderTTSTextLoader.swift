@@ -4,6 +4,9 @@
 // Key decisions:
 // - PDF via PDFKit page strings, EPUB via spine items + HTML strip.
 // - AZW3/MOBI has no reader (task 0033), so no text is loaded for it.
+// - Task 0126: EPUB also returns each spine's span in the text, so read-aloud can
+//   start at the page on screen instead of offset 0. Spans come from
+//   `ReadiumTTSFollowMapper.buildEntries`, the same table the follow-along uses.
 //
 // @coordinates-with: ReaderContainerView+Sheets.swift
 
@@ -12,10 +15,11 @@ import PDFKit
 
 enum ReaderTTSTextLoader {
 
-    /// Returns the plain text of the book at `fileURL`, or nil when the format is
-    /// unsupported or the file has no extractable text.
-    static func loadText(fileURL: URL, format: String) async -> String? {
-        let text: String? = await Task.detached {
+    /// The text read aloud for the book at `fileURL` plus, for EPUB, each spine
+    /// document's span in it. Nil when the format is unsupported or the file has
+    /// no extractable text.
+    static func loadBookText(fileURL: URL, format: String) async -> TTSBookText? {
+        let book: TTSBookText? = await Task.detached {
             switch format {
             case "pdf":
                 guard let doc = PDFKit.PDFDocument(url: fileURL) else { return nil }
@@ -25,33 +29,43 @@ enum ReaderTTSTextLoader {
                         pages.append(text)
                     }
                 }
-                return pages.joined(separator: "\n\n")
+                return TTSBookText(text: pages.joined(separator: "\n\n"), sections: [])
             case "epub":
                 return await epubText(fileURL: fileURL)
             default:
                 return nil
             }
         }.value
-        guard let text, !text.isEmpty else { return nil }
-        return text
+        guard let book, !book.text.isEmpty else { return nil }
+        return book
     }
 
-    private static func epubText(fileURL: URL) async -> String? {
+    private static func epubText(fileURL: URL) async -> TTSBookText? {
         let parser = EPUBParser()
         do {
             let metadata = try await parser.open(url: fileURL)
-            var parts: [String] = []
+            var spineTexts: [(href: String, text: String)] = []
             for item in metadata.spineItems {
                 guard let xhtml = try? await parser.contentForSpineItem(href: item.href) else { continue }
-                let plain = EPUBTextExtractor.stripHTML(xhtml)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !plain.isEmpty { parts.append(plain) }
+                spineTexts.append((href: item.href, text: EPUBTextExtractor.stripHTML(xhtml)))
             }
             await parser.close()
-            return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+            return book(fromSpineTexts: spineTexts)
         } catch {
             await parser.close()
             return nil
         }
+    }
+
+    /// Joins per-spine stripped text the way read-aloud speaks it (trim, skip
+    /// empties, "\n\n" between) and records where each spine lands.
+    static func book(fromSpineTexts spineTexts: [(href: String, text: String)]) -> TTSBookText? {
+        let parts = spineTexts
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        return TTSBookText(
+            text: parts.joined(separator: "\n\n"),
+            sections: ReadiumTTSFollowMapper.buildEntries(spineTexts: spineTexts))
     }
 }

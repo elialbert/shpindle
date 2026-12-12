@@ -97,7 +97,7 @@ struct ReaderContainerView: View {
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
-    @State var ttsLoadedText: String?
+    @State var ttsBookText: TTSBookText?
     /// Task 0101: the open Shpindex position offer for this book, if any.
     @State var positionOffer: ShpindexPositionOfferInfo?
     /// Task 0101: the offer rev the reader closed without answering (until next open).
@@ -156,23 +156,37 @@ struct ReaderContainerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Task 0133: nor on the read-aloud bar, which is drawn over the
+            // page. Insetting the page for it re-paginated the chapter, so the
+            // page jumped when reading started and jumped back on Stop.
             .padding(.top, ReaderMarginInfo.pageTopInset(
                 safeTop: outerGeometry.safeAreaInsets.top))
 
             // Drawn over the page.
             readerTopChrome(topSafeArea: outerGeometry.safeAreaInsets.top)
+                .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                 .readerChromeVisible(isChromeVisible && !isDrawModeActive)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .zIndex(1)
 
             // TTS control bar at the bottom (WI-B03)
-            if ttsService.state != .idle {
+            // Review r2/r3: tucked away (not stopped) while the spoken line is
+            // under it, even with the chrome up; back after the next page turn
+            // or when paused.
+            if ttsService.state != .idle, !ttsService.isReadAloudBarCollapsed || ttsService.state == .paused {
                 VStack {
                     Spacer()
                     TTSControlBar(
                         ttsService: ttsService,
                         settingsStore: settingsStore
                     )
+                    .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
+                    // Task 0133: the follow-along turns the page before the
+                    // spoken line goes under the bar.
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                        ttsService.readAloudBarTop = $0
+                    }
+                    .onDisappear { ttsService.readAloudBarTop = nil }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(2)
@@ -184,6 +198,7 @@ struct ReaderContainerView: View {
             // so hiding the chrome dismisses it.
             if showMorePopover && isChromeVisible {
                 readerMorePopoverOverlay(topSafeArea: outerGeometry.safeAreaInsets.top)
+                    .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
                     .transition(.opacity)
                     .zIndex(3)
             }
@@ -193,12 +208,15 @@ struct ReaderContainerView: View {
                 bottomSafeArea: outerGeometry.safeAreaInsets.bottom,
                 hidden: isDrawModeActive || showMorePopover
             )
+            .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
             .zIndex(2.5)
         }
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
+        .edgeBrightnessGesture(isEnabled: !isDrawModeActive && !showMorePopover,
+                               lowLight: settingsStore.theme.supportsLowLight)
         }
         .task(id: shpindexSync?.inkRevision) {
             await refreshPositionOffer()
@@ -270,8 +288,17 @@ struct ReaderContainerView: View {
                 showMorePopover, isChromeVisible, annotationsRoute != nil,
             ])))
         .modifier(ReaderLookupTranslateAttachment())
+        .onAppear { attachTTSRemote() }
         .modifier(ReaderReadAloudObserver(
-            speakSelection: { ttsService.startSpeaking(text: $0, fromOffset: 0) }
+            speakSelection: { info in
+                // Task 0126: EPUB reads the book on from the selection (the
+                // follow-along maps whole-book offsets); others speak the text.
+                if let anchor = info.ttsAnchor {
+                    startReadAloud(at: anchor)
+                } else {
+                    ttsService.startReading(text: info.selectedText, fromOffset: 0)
+                }
+            }
         ))
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
@@ -396,6 +423,12 @@ struct ReaderContainerView: View {
                 await searchCoordinator.prepareEagerly(fingerprint: fp)
             }
         }
+        // Task 0115: hosted here, not in the TTS bar, so previewing a voice
+        // (which stops read-aloud and removes the bar) can't dismiss it.
+        .sheet(isPresented: $ttsService.isVoicePickerPresented) {
+            TTSVoicePickerSheet(ttsService: ttsService)
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
+        }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsPanel(
                 store: settingsStore,
@@ -404,6 +437,7 @@ struct ReaderContainerView: View {
                 formatCapabilities: BookFormat(rawValue: book.format.lowercased())?.capabilities,
                 bookFormat: BookFormat(rawValue: book.format.lowercased())
             )
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.medium, .large])
                 .presentationContentInteraction(.resizes)
                 .presentationDragIndicator(.visible)
@@ -423,11 +457,13 @@ struct ReaderContainerView: View {
             }
         }) { route in
             annotationsSheet(for: route)
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSearch) {
             searchSheet
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -455,6 +491,7 @@ struct ReaderContainerView: View {
             // at 660pt — a tall partial sheet, not full-height; `.large`
             // is offered so the user can expand it.
             bookDetailsSheet
+                .lowLightDimmed(.overlay, isActive: settingsStore.theme.supportsLowLight)
                 .presentationDetents([.height(660), .large])
                 .presentationDragIndicator(.visible)
         }
@@ -478,6 +515,7 @@ struct ReaderContainerView: View {
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)
         .onDisappear {
+            ttsService.attachRemote(nil)
             #if DEBUG
             debugBridgeSearchTask?.cancel()
             debugBridgeSearchTask = nil
@@ -789,18 +827,17 @@ struct ReaderContainerView: View {
 /// Dedicated `ViewModifier` for the selection-popover "Read"
 /// (`.readerReadAloudRequested`) action. Factored out of
 /// `ReaderContainerView.body` so the body stays under SwiftUI's
-/// type-inference budget. "Read" speaks the selection via TTS (preempts the
-/// book session, no resume).
+/// type-inference budget. "Read" starts read aloud at the selection (preempts
+/// the current session).
 private struct ReaderReadAloudObserver: ViewModifier {
-    let speakSelection: (String) -> Void
+    let speakSelection: (TextSelectionInfo) -> Void
 
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .readerReadAloudRequested)) { notification in
                 guard let info = notification.object as? TextSelectionInfo else { return }
-                let text = info.selectedText
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                speakSelection(text)
+                guard !info.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                speakSelection(info)
             }
     }
 }

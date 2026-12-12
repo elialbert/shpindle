@@ -18,7 +18,7 @@ struct TTSServiceStateTransitionTests {
 
     @Test @MainActor
     func startSpeaking_beginsFromCurrentPosition() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello, world!", fromOffset: 5)
         #expect(service.state == .speaking)
         #expect(service.currentOffsetUTF16 == 5)
@@ -32,13 +32,13 @@ struct TTSServiceStateTransitionTests {
         // the service as its delegate target. Pre-WI-0 the type-cased wiring
         // left this nil; this guards the generic wiring the HTTP adapter needs.
         let mock = MockSpeechSynthesizer()
-        let service = TTSService(synthesizerFactory: { mock })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         #expect(mock.delegateTarget === service)
     }
 
     @Test @MainActor
     func startSpeaking_fromZeroOffset_defaultParameter() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello")
         #expect(service.state == .speaking)
         #expect(service.currentOffsetUTF16 == 0)
@@ -46,7 +46,7 @@ struct TTSServiceStateTransitionTests {
 
     @Test @MainActor
     func pauseSpeech_pausesSynthesizer() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello, world!")
         service.pause()
         #expect(service.state == .paused)
@@ -54,7 +54,7 @@ struct TTSServiceStateTransitionTests {
 
     @Test @MainActor
     func resumeSpeech_continuesSpeaking() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello, world!")
         service.pause()
         service.resume()
@@ -63,7 +63,7 @@ struct TTSServiceStateTransitionTests {
 
     @Test @MainActor
     func stopSpeech_stopsSynthesizer() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello, world!")
         service.stop()
         #expect(service.state == .idle)
@@ -71,28 +71,28 @@ struct TTSServiceStateTransitionTests {
 
     @Test @MainActor
     func pause_whenIdle_remainsIdle() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.pause()
         #expect(service.state == .idle)
     }
 
     @Test @MainActor
     func resume_whenIdle_remainsIdle() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.resume()
         #expect(service.state == .idle)
     }
 
     @Test @MainActor
     func stop_whenAlreadyIdle_remainsIdle() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.stop()
         #expect(service.state == .idle)
     }
 
     @Test @MainActor
     func startSpeaking_whileAlreadySpeaking_restarts() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "First text")
         service.startSpeaking(text: "Second text", fromOffset: 10)
         #expect(service.state == .speaking)
@@ -107,34 +107,34 @@ struct TTSServiceSpeedControlTests {
 
     @Test @MainActor
     func speedControl_defaultRate() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         #expect(service.rate == 0.5)
     }
 
     @Test @MainActor
     func speedControl_setsRate_low() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.rate = 0.25
         #expect(service.rate == 0.25)
     }
 
     @Test @MainActor
     func speedControl_setsRate_high() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.rate = 0.75
         #expect(service.rate == 0.75)
     }
 
     @Test @MainActor
     func speedControl_clampsAboveMax() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
-        service.rate = 1.5
-        #expect(service.rate == 1.0, "Rate should be clamped to 1.0 max")
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
+        service.rate = 5
+        #expect(service.rate == TTSService.maxRate, "Rate should be clamped to the 3x max")
     }
 
     @Test @MainActor
     func speedControl_clampsBelowMin() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.rate = -0.1
         #expect(service.rate == 0.0, "Rate should be clamped to 0.0 min")
     }
@@ -142,10 +142,10 @@ struct TTSServiceSpeedControlTests {
     @Test @MainActor
     func speedControl_rateAppliedToUtterance() async {
         let mock = MockSpeechSynthesizer()
-        let service = TTSService(synthesizerFactory: { mock })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.rate = 0.75
         service.startSpeaking(text: "Test text")
-        #expect(mock.lastUtteranceRate == 0.75, "Utterance rate should match service rate")
+        #expect(mock.lastUtteranceRate == TTSService.utteranceRate(forSpeed: 0.75))
     }
 
     /// Bug #226 / GH #910: a post-init assignment of an already in-range value
@@ -158,7 +158,7 @@ struct TTSServiceSpeedControlTests {
     /// Mirrors `ReaderSettingsStoreTests.settingsStore_autoPageTurnInterval_inRangeAssignmentDoesNotRecurse`.
     @Test @MainActor
     func speedControl_inRangeAssignmentDoesNotRecurse() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.rate = 0.5
         #expect(service.rate == 0.5)
         // A same-value re-assignment is the tightest recursion repro — pre-fix
@@ -175,14 +175,14 @@ struct TTSServicePositionTrackingTests {
 
     @Test @MainActor
     func positionTracking_initialOffset() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         #expect(service.currentOffsetUTF16 == 0)
     }
 
     @Test @MainActor
     func positionTracking_updatesCurrentOffset() async {
         let mock = MockSpeechSynthesizer()
-        let service = TTSService(synthesizerFactory: { mock })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "Hello, world!")
 
         // Simulate delegate callback for position tracking
@@ -193,7 +193,7 @@ struct TTSServicePositionTrackingTests {
     @Test @MainActor
     func positionTracking_withNonZeroStartOffset() async {
         let mock = MockSpeechSynthesizer()
-        let service = TTSService(synthesizerFactory: { mock })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "Hello, world!", fromOffset: 100)
 
         // Simulate delegate: range is relative to utterance text, offset adds base
@@ -209,14 +209,14 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func emptyText_doesNotCrash() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "")
         #expect(service.state == .idle, "Empty text should not start speaking")
     }
 
     @Test @MainActor
     func whitespaceOnlyText_doesNotSpeak() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "   \n\t  ")
         #expect(service.state == .idle, "Whitespace-only text should not start speaking")
     }
@@ -235,7 +235,7 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func rapidStartStop_doesNotCrash() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         for _ in 0..<10 {
             service.startSpeaking(text: "Rapid test")
             service.stop()
@@ -245,7 +245,7 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func rapidPauseResume_doesNotCrash() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Rapid test")
         for _ in 0..<10 {
             service.pause()
@@ -256,7 +256,7 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func stopAfterPause_goesToIdle() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello")
         service.pause()
         #expect(service.state == .paused)
@@ -266,28 +266,28 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func startSpeaking_cjkText_works() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "你好世界，这是一段中文。")
         #expect(service.state == .speaking)
     }
 
     @Test @MainActor
     func startSpeaking_emojiText_works() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello 🌍🎉 World")
         #expect(service.state == .speaking)
     }
 
     @Test @MainActor
     func negativeOffset_treatedAsZero() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hello", fromOffset: -5)
         #expect(service.currentOffsetUTF16 == 0, "Negative offset should be clamped to 0")
     }
 
     @Test @MainActor
     func offsetBeyondText_doesNotCrash() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Hi", fromOffset: 1000)
         #expect(service.state == .idle, "Offset beyond text length should not start speaking")
     }
@@ -299,7 +299,7 @@ struct TTSServiceEdgeCaseTests {
         // "Hello 🌍 World" — 🌍 is a surrogate pair at UTF-16 positions 6-7.
         // Offset 7 lands between the high and low surrogate.
         let text = "Hello 🌍 World"
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         // Should not crash — must align to nearest valid character boundary
         service.startSpeaking(text: text, fromOffset: 7)
         // Either speaking from aligned position, or idle if alignment pushes past end
@@ -312,7 +312,7 @@ struct TTSServiceEdgeCaseTests {
         // "A𝄞B" — 𝄞 (U+1D11E, musical symbol) is a surrogate pair at UTF-16 positions 1-2.
         // Offset 2 lands at the low surrogate.
         let text = "A\u{1D11E}B"
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: text, fromOffset: 2)
         #expect(service.state == .speaking || service.state == .idle,
                 "Should handle offset inside surrogate pair gracefully")
@@ -322,7 +322,7 @@ struct TTSServiceEdgeCaseTests {
     func startSpeaking_multipleEmoji_offsetMidSurrogate_doesNotCrash() async {
         // Several surrogate pairs in sequence
         let text = "🎵🎶🎷🎸🎹"
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         // Each emoji is 2 UTF-16 code units. Offset 3 is mid-surrogate pair.
         service.startSpeaking(text: text, fromOffset: 3)
         #expect(service.state == .speaking || service.state == .idle,
@@ -333,7 +333,7 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func didCancel_duringRestart_doesNotClearState() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "First text", fromOffset: 0)
         #expect(service.state == .speaking)
 
@@ -353,7 +353,7 @@ struct TTSServiceEdgeCaseTests {
 
     @Test @MainActor
     func didCancel_afterRealStop_clearsState() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
         service.startSpeaking(text: "Test text", fromOffset: 0)
         let gen = service.currentGeneration
         service.stop()
@@ -373,13 +373,13 @@ struct TTSServiceEdgeCaseTests {
     /// in `.speaking` with no audio.
     @Test @MainActor
     func delegateDidCancel_whileSpeaking_withoutRestart_returnsToIdle() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let mock = MockSpeechSynthesizer()
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "Speaking text", fromOffset: 0)
         #expect(service.state == .speaking)
 
-        // No intervening startSpeaking, so no pending restart-cancel is armed.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "Speaking text"))
+        // Cancel of the ACTIVE utterance with no restart: terminal.
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[0])
         for _ in 0..<100 where service.state != .idle { await Task.yield() }
         #expect(service.state == .idle, "a non-restart didCancel (failure) returns to idle")
     }
@@ -390,25 +390,24 @@ struct TTSServiceEdgeCaseTests {
     /// that both looked identical (`state == .speaking`).
     @Test @MainActor
     func delegateDidCancel_restartThenTerminal_ignoresFirst_clearsOnSecond() async {
-        let service = TTSService(synthesizerFactory: { MockSpeechSynthesizer() })
+        let mock = MockSpeechSynthesizer()
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "First", fromOffset: 0)
         #expect(service.state == .speaking)
 
-        // Restart arms exactly one pending restart-cancel (state was .speaking).
+        // Restart: the first utterance is no longer the active one.
         service.startSpeaking(text: "Second", fromOffset: 0)
         #expect(service.state == .speaking)
 
         // The outgoing utterance's late didCancel must be ignored.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "First"))
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[0])
         for _ in 0..<100 { await Task.yield() }
         #expect(service.state == .speaking, "restart-cancel of the outgoing utterance is ignored")
 
         // A genuine terminal cancel of the new utterance then returns to idle.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "Second"))
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[1])
         for _ in 0..<100 where service.state != .idle { await Task.yield() }
-        #expect(service.state == .idle, "after the restart-cancel is consumed, a real terminal cancel clears state")
+        #expect(service.state == .idle, "a real terminal cancel of the active utterance clears state")
     }
 
     /// Codex Gate-4 round-2 H1: a restart issued just after the backend finished
@@ -420,7 +419,7 @@ struct TTSServiceEdgeCaseTests {
     @Test @MainActor
     func restartAfterBackendQuietlyFinished_doesNotLeakRestartCancel() async {
         let mock = MockSpeechSynthesizer()
-        let service = TTSService(synthesizerFactory: { mock })
+        let service = TTSService(preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock })
         service.startSpeaking(text: "First", fromOffset: 0)
         #expect(service.state == .speaking)
 
@@ -434,8 +433,7 @@ struct TTSServiceEdgeCaseTests {
 
         // A terminal cancel of "Second" must still clear state — it would be
         // swallowed if a phantom restart-cancel had leaked.
-        service.speechSynthesizer(AVSpeechSynthesizer(),
-                                  didCancel: AVSpeechUtterance(string: "Second"))
+        service.speechSynthesizer(AVSpeechSynthesizer(), didCancel: mock.spokenUtterances[1])
         for _ in 0..<100 where service.state != .idle { await Task.yield() }
         #expect(service.state == .idle, "no leaked restart-cancel swallowed the terminal cancel")
     }
@@ -452,6 +450,11 @@ final class MockSpeechSynthesizer: SpeechSynthesizing {
     private(set) var stopCalled = false
     private(set) var lastUtteranceRate: Float?
     private(set) var lastUtteranceText: String?
+    private(set) var lastUtteranceVoiceID: String?
+    /// Every utterance spoken, in order (text, voice id).
+    private(set) var spoken: [(text: String, voiceID: String?)] = []
+    /// The utterance objects, so tests can deliver delegate callbacks for them.
+    private(set) var spokenUtterances: [AVSpeechUtterance] = []
 
     var isSpeaking: Bool = false
     var isPaused: Bool = false
@@ -466,6 +469,9 @@ final class MockSpeechSynthesizer: SpeechSynthesizing {
         isPaused = false
         lastUtteranceRate = utterance.rate
         lastUtteranceText = utterance.speechString
+        lastUtteranceVoiceID = utterance.voiceIdentifier
+        spoken.append((utterance.speechString, utterance.voiceIdentifier))
+        if let u = utterance as? AVSpeechUtterance { spokenUtterances.append(u) }
     }
 
     func pauseSpeaking() -> Bool {
@@ -497,5 +503,68 @@ final class MockSpeechSynthesizer: SpeechSynthesizing {
         isSpeaking = false
         isPaused = false
         return wasActive
+    }
+}
+
+@Suite("TTS 3x rate mapping (0151)")
+struct TTSRateMappingTests {
+    @Test func oneXAndSlowerUnchanged() {
+        #expect(TTSService.utteranceRate(forSpeed: 0.0) == 0.0)
+        #expect(TTSService.utteranceRate(forSpeed: Float(1) / 3) == Float(1) / 3)
+        #expect(TTSService.utteranceRate(forSpeed: 0.5) == 0.5)
+    }
+    @Test func threeXReachesSystemMaximum() {
+        #expect(TTSService.utteranceRate(forSpeed: TTSService.maxRate) == 1.0)
+        #expect(TTSControlBar.speedLabel(for: TTSService.maxRate) == "3x")
+    }
+    @Test func monotonicAndValid() {
+        var last: Float = -1
+        for i in 0...40 {
+            let r = TTSService.utteranceRate(forSpeed: Float(i) * 0.05)
+            #expect(r >= last && r >= 0 && r <= 1)
+            last = r
+        }
+    }
+    @Test func outOfRangeClamped() {
+        #expect(TTSService.utteranceRate(forSpeed: 9) == 1.0)
+        #expect(TTSService.utteranceRate(forSpeed: -3) == 0.0)
+        #expect(TTSService.utteranceRate(forSpeed: .nan) == 0.5)
+    }
+    @Test func labelsUnchangedBelowOldMax() {
+        #expect(TTSControlBar.speedLabel(for: 0) == "0.5x")
+        #expect(TTSControlBar.speedLabel(for: 1.0) == "2x")
+    }
+    @MainActor @Test func savedAboveOldMaxIsKept() {
+        let prefs = TTSPreferences.ephemeral()
+        prefs.rate = 1.67
+        let s = TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { MockSpeechSynthesizer() })
+        #expect(s.rate == 1.67)
+    }
+}
+
+@Suite("TTS speed shared between Settings and reader (0151)")
+struct TTSSharedSpeedTests {
+    @MainActor private func make(_ prefs: TTSPreferences) -> (TTSService, MockSpeechSynthesizer) {
+        let mock = MockSpeechSynthesizer()
+        return (TTSService(preferences: prefs, previewSynthesizerFactory: { MockSpeechSynthesizer() }, synthesizerFactory: { mock }), mock)
+    }
+
+    @MainActor @Test func settingsChangeShowsInReaderAndAppliesOnNextStart() {
+        let prefs = TTSPreferences.ephemeral()
+        let (reader, mock) = make(prefs)
+        let (settings, _) = make(prefs)
+        settings.rate = TTSService.maxRate
+        #expect(reader.rate == TTSService.maxRate)
+        reader.startSpeaking(text: "Hello there")
+        #expect(mock.lastUtteranceRate == 1.0)
+    }
+
+    @MainActor @Test func readerChangeShowsInSettings() {
+        let prefs = TTSPreferences.ephemeral()
+        let (reader, _) = make(prefs)
+        let (settings, _) = make(prefs)
+        reader.rate = 0.25
+        #expect(settings.rate == 0.25)
+        #expect(TTSControlBar.speedLabel(for: settings.rate) == TTSControlBar.speedLabel(for: reader.rate))
     }
 }

@@ -41,6 +41,14 @@ extension PersistenceActor {
             offer.deviceName = "iPad"
             offer.clientTime = Date()
             context.insert(offer)
+            // Task 0159: this device was reading chapter 2, so Back after Go has
+            // a known destination.
+            if ProcessInfo.processInfo.arguments.contains("--seed-local-position-bravo") {
+                _ = try writeLocalPosition(
+                    book: book,
+                    locatorData: Data(#"{"href":"OEBPS/chapter2.xhtml","type":"application/xhtml+xml","locations":{"progression":0.5,"totalProgression":0.37}}"#.utf8),
+                    updatedAt: Date(), deviceId: "debug-local", in: context)
+            }
         }
         try context.save()
     }

@@ -17,8 +17,16 @@ extension PersistenceActor: LibraryPersisting {
 
         let bookDescriptor = FetchDescriptor<Book>()
         let books = try context.fetch(bookDescriptor)
+        // Books whose local file is the server's EPUB: only these can drop the file safely (task 0125).
+        var removable = Set<String>()
+        for link in try context.fetch(FetchDescriptor<ShpindexSyncedBook>(predicate: #Predicate { !$0.purged && !$0.removed })) {
+            if let key = link.fingerprintKey, let sha = link.fileSha256 { removable.insert(key + "|" + sha.lowercased()) }
+        }
 
         return books.map { book in
+            let canRemove = book.format == BookFormat.epub.rawValue
+                && book.fileState == BookFileState.local.rawValue
+                && removable.contains(book.fingerprintKey + "|" + book.fingerprint.contentSHA256.lowercased())
             return LibraryBookItem(
                 fingerprintKey: book.fingerprintKey,
                 title: book.title,
@@ -33,7 +41,8 @@ extension PersistenceActor: LibraryPersisting {
                 fileState: BookFileState(rawValue: book.fileState) ?? .local,
                 tags: book.tags,
                 progressFraction: book.readingPosition?.locator.totalProgression,
-                totalPageCount: book.totalPageCount
+                totalPageCount: book.totalPageCount,
+                canRemoveDownload: canRemove
             )
         }
     }
@@ -64,6 +73,8 @@ extension PersistenceActor: LibraryPersisting {
         // Remove custom cover file (if any). Non-fatal — don't block book deletion.
         try? CustomCoverStore.removeCover(for: fingerprintKey)
         OpenSnapshotStore.shared.remove(book: fingerprintKey)
+        // Task 0168: the book's local "recent searches" go with it.
+        SearchHistoryStore(bookKey: fingerprintKey).clear()
 
         try context.save()
 

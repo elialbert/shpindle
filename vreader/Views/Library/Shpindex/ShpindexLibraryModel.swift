@@ -36,6 +36,8 @@ final class ShpindexLibraryModel: Identifiable {
         var state = State.queued
         /// Queued from select mode: it never opens itself, not even on retry.
         var isBatch = false
+        /// The user asked for this download (tap or select mode); restore is automatic.
+        var isManual = true
 
         enum State {
             case queued
@@ -66,6 +68,10 @@ final class ShpindexLibraryModel: Identifiable {
     private let store: PersistenceActor
     private let importer: any BookImporting
     private let onImported: @MainActor () async -> Void
+    /// A book was downloaded from this sheet (a manual pin, §21.2).
+    private let onDownloaded: @MainActor (UUID) -> Void
+    /// Runs inside the transfer gate when a transfer fails, so a rollback finishes before a waiting caller looks.
+    private let rollback: (@MainActor (ShpindexLibraryBook) async -> Void)?
     private var workers: [UUID: (task: Task<Void, Never>, fingerprint: String?)] = [:]
     /// Only the most recently tapped book opens itself when its download finishes.
     private var openID: UUID?
@@ -74,12 +80,16 @@ final class ShpindexLibraryModel: Identifiable {
 
     init(
         client: ShpindexLibraryClient, store: PersistenceActor, importer: any BookImporting,
-        onImported: @escaping @MainActor () async -> Void = {}
+        onImported: @escaping @MainActor () async -> Void = {},
+        onDownloaded: @escaping @MainActor (UUID) -> Void = { _ in },
+        rollback: (@MainActor (ShpindexLibraryBook) async -> Void)? = nil
     ) {
+        self.rollback = rollback
         self.client = client
         self.store = store
         self.importer = importer
         self.onImported = onImported
+        self.onDownloaded = onDownloaded
     }
 
     func close() {
@@ -190,7 +200,7 @@ final class ShpindexLibraryModel: Identifiable {
         var queued = 0
         for book in chosen where book.hasFile && readableCopy(of: book) == nil && !isDownloading(book.id) {
             downloads.removeAll { $0.id == book.id }
-            downloads.append(Download(book: book, isBatch: true))
+            downloads.append(Download(book: book, isBatch: true, isManual: false))
             queued += 1
         }
         if queued > 0 { startDownloads() }
@@ -273,14 +283,26 @@ final class ShpindexLibraryModel: Identifiable {
     /// A tap on a server book: opens the phone's copy at once, otherwise queues a download.
     func select(_ book: ShpindexLibraryBook) async {
         guard book.hasFile else { return }
-        if let local = readableCopy(of: book) {
+        // A copy that is mid-download may already look readable (imported, not yet verified and
+        // linked): wait for the download rather than opening it early.
+        if let index = downloads.firstIndex(where: { $0.id == book.id }), isDownloading(book.id) {
+            openID = book.id
+            downloads[index].isManual = true
+            return
+        }
+        // A library tap may be downloading this book in another model: its imported `.local` copy
+        // is not verified or linked yet and may roll back, so queue behind it on the transfer gate.
+        if !ShpindexTransferGate.shared.isBusy(book.bookID), let local = readableCopy(of: book) {
             openID = nil
             await link(book, to: local)
             bookToOpen = local
             return
         }
         openID = book.id
-        guard !downloads.contains(where: { $0.id == book.id }) else { return }
+        if let index = downloads.firstIndex(where: { $0.id == book.id }) {
+            downloads[index].isManual = true   // the user asked now, even if restore queued it
+            return
+        }
         downloads.append(Download(book: book))
         startDownloads()
     }
@@ -344,7 +366,10 @@ final class ShpindexLibraryModel: Identifiable {
                 startDownloads()
             }
             do {
-                let local = try await obtainLocalCopy(next.book)
+                let local = try await obtainLocalCopy(next.book) { [weak self] in
+                    // Read when asked: a tap on a running restore download makes it manual.
+                    self?.downloads.first { $0.id == next.id }?.isManual ?? next.isManual
+                }
                 try client.checkSession()
                 downloads.removeAll { $0.id == next.id }
                 await onImported()
@@ -357,7 +382,21 @@ final class ShpindexLibraryModel: Identifiable {
         workers[next.id] = (task, next.book.file?.fingerprint)
     }
 
-    private func obtainLocalCopy(_ book: ShpindexLibraryBook) async throws -> LibraryBookItem {
+    /// One transfer per server book at a time, across every model: the Shpindex sheet and a
+    /// library tap share the same temp file. The later caller waits, then finds the finished copy.
+    private func obtainLocalCopy(_ book: ShpindexLibraryBook, isManual: @MainActor () -> Bool) async throws -> LibraryBookItem {
+        let key = book.bookID
+        await ShpindexTransferGate.shared.acquire(key)
+        defer { ShpindexTransferGate.shared.release(key) }
+        do {
+            return try await transferLocalCopy(book, isManual: isManual)
+        } catch {
+            await rollback?(book)
+            throw error
+        }
+    }
+
+    private func transferLocalCopy(_ book: ShpindexLibraryBook, isManual: @MainActor () -> Bool) async throws -> LibraryBookItem {
         try client.checkSession()
         localBooks = try await store.fetchAllLibraryBooks()
         if let local = readableCopy(of: book) {
@@ -371,11 +410,45 @@ final class ShpindexLibraryModel: Identifiable {
         }
         return try await client.withDownload(book, progress: progress) { file in
             try client.checkSession()
+            // §21.2: the user's choice is durable before the copy is imported and linked.
+            var recorded = false
+            if isManual() { onDownloaded(book.id); recorded = true }
             _ = try await importer.importFile(at: file, source: .shpindex, titleOverride: book.title)
             localBooks = try await store.fetchAllLibraryBooks()
             guard let local = book.localCopy(in: localBooks) else { throw ShpindexLibraryError.importFailed }
-            try await client.link(book, to: local, store: store)
+            try await client.linkImported(book, to: local, store: store)
+            // Tapped while the transfer ran: still the user's choice.
+            if !recorded, isManual() { onDownloaded(book.id) }
             return local
         }
+    }
+}
+
+/// Serializes downloads of the same server book (task 0128 review): a second caller waits for
+/// the first to finish instead of opening the same partial file.
+@MainActor
+final class ShpindexTransferGate {
+    static let shared = ShpindexTransferGate()
+    private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    func acquire(_ key: String) async {
+        if waiters[key] == nil {
+            waiters[key] = []
+            return
+        }
+        await withCheckedContinuation { waiters[key, default: []].append($0) }
+    }
+
+    /// True while a transfer of this server book holds the gate (or others wait for it).
+    func isBusy(_ key: String) -> Bool { waiters[key] != nil }
+
+    func release(_ key: String) {
+        guard var queue = waiters[key], !queue.isEmpty else {
+            waiters[key] = nil
+            return
+        }
+        let next = queue.removeFirst()
+        waiters[key] = queue
+        next.resume()
     }
 }

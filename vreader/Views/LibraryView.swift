@@ -41,6 +41,7 @@ struct LibraryView: View {
     @State private var navigationPath = NavigationPath()
     /// Set before appending to navigationPath so the chrome hides before the push animation starts (bug #72).
     @State private var isPushingReader = false
+    @Environment(\.shpindexSync) private var shpindexSync
 
     init(viewModel: LibraryViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -61,6 +62,12 @@ struct LibraryView: View {
                 }
             }
             .navigationBarHidden(true)
+            .overlay(alignment: .bottom) { transientToast }
+            // Task 0152: in the dark appearance the whole library (covers, the
+            // Continue reading rail, titles, pills, progress, badges, toast)
+            // dims with the screen by the low-light rule. One black layer over
+            // the root screen only, so the pushed reader is not dimmed twice.
+            .lowLightDimmed(.overlay)
             .navigationDestination(for: LibraryBookItem.self) { book in
                 ReaderContainerView(book: book)
             }
@@ -80,11 +87,30 @@ struct LibraryView: View {
                 }
             }
             .onChange(of: navigationPath) { _, newPath in
+                if !newPath.isEmpty { viewModel.cancelPendingOpen() }
                 // Reset chrome visibility when returning from reader (bug #72)
                 if newPath.isEmpty {
                     isPushingReader = false
                     OpenBookRestore().clear()
                 }
+            }
+            .onChange(of: isShowingShpindexLibrary) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: coverPickCoordinator.isPickerPresented) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: isShowingSettings) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: isShowingImporter) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: bookForInfo?.id) { _, id in
+                if id != nil { viewModel.cancelPendingOpen() }
+            }
+            .onChange(of: bookToShare?.id) { _, id in
+                if id != nil { viewModel.cancelPendingOpen() }
             }
             .onChange(of: viewModel.isEmpty) { _, isEmpty in
                 // When the last book is removed, the Search pill is
@@ -115,6 +141,29 @@ struct LibraryView: View {
                 onImported: { await viewModel.refresh(force: true) },
                 onOpen: { openBook($0) }
             )
+        }
+    }
+
+    // MARK: - Toast (task 0128)
+
+    @ViewBuilder
+    private var transientToast: some View {
+        if let message = viewModel.transientMessage {
+            Text(message)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 24)
+                .padding(.horizontal, 24)
+                .transition(.opacity)
+                .accessibilityIdentifier("libraryToast")
+                .task(id: message) {
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    // Only this toast's own message: a newer one has its own timer.
+                    if viewModel.transientMessage == message { viewModel.clearTransientMessage() }
+                }
         }
     }
 
@@ -264,7 +313,7 @@ struct LibraryView: View {
                 ContinueReadingRail(
                     books: sortedContinueReading(inProgress),
                     coverVersion: coverPickCoordinator.coverVersion,
-                    onOpen: openBook
+                    onOpen: tapBook
                 )
             }
         }
@@ -310,6 +359,11 @@ struct LibraryView: View {
     /// Hides the library chrome before pushing to the reader. Only rows
     /// whose file is on this device open; others explain what to do.
     /// Not `private` — `LibraryView+Body.swift`'s grid/list buttons call it.
+    /// A tap on a grid card or list row. A not-downloaded book downloads first (task 0128).
+    func tapBook(_ book: LibraryBookItem) {
+        Task { await viewModel.tapBook(book) { openBook($0) } }
+    }
+
     func openBook(_ book: LibraryBookItem) {
         guard book.isReadable else {
             viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
@@ -318,6 +372,9 @@ struct LibraryView: View {
         if book.format.lowercased() == "epub" {
             ReaderOpenTrace.begin(book: book)
         }
+        // Task 0111 (§23.8 rule 2): settings pulled from another device take
+        // effect as a book opens, before the reader reads them.
+        shpindexSync?.prefs?.applyStaged(reason: .bookOpen)
         isPushingReader = true
         navigationPath.append(book)
     }

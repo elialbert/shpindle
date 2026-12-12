@@ -59,6 +59,15 @@ extension PersistenceActor {
         return holdings
     }
 
+    /// Server book ids this local book is linked to.
+    func shpindexBookIDs(fingerprintKey key: String) throws -> [String] {
+        let context = ModelContext(modelContainer)
+        let links = try context.fetch(FetchDescriptor<ShpindexSyncedBook>(
+            predicate: #Predicate { $0.fingerprintKey == key && !$0.purged }
+        ))
+        return links.map { $0.bookId.lowercased() }
+    }
+
     /// True while this book has a position, highlight, note, bookmark or ink change
     /// that is not yet acknowledged by the server (§21.6 step 6 `unsynced_data`).
     func shpindexBookHasUnsyncedData(bookID: String, fingerprintKey key: String) throws -> Bool {

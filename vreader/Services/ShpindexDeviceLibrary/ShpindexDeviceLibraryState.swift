@@ -33,8 +33,31 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
         var retryAt: Date
     }
 
+    /// A manual pin or evict (§21.2) waiting to be sent. It keeps its `op_id`, so a retry never
+    /// becomes a new intent ahead of a later choice. `context` is the library context it was
+    /// made in; nil until a completed read exists, then bound when first sent.
+    struct PendingIntent: Codable, Sendable, Equatable {
+        let opID: UUID
+        let bookID: String
+        let state: ShpindexDesiredState
+        var context: ShpindexLibraryContext?
+        /// When it was made; nil in a file that predates the field (treated as fresh).
+        var queuedAt: Date?
+    }
+
+    /// An op_id is only safe to resend for this long (§21.4 dedupe window).
+    static let manualIntentLifetime: TimeInterval = 30 * 24 * 3600
+
+    /// Passes stop until `retryAt` after the server answered `410 gone` (this device was revoked).
+    struct GoneBackoff: Codable, Sendable, Equatable {
+        var attempts: Int
+        var retryAt: Date
+    }
+
     static let firstRetryDelay: TimeInterval = 60
     static let maxRetryDelay: TimeInterval = 6 * 60 * 60
+    static let firstGoneDelay: TimeInterval = 60 * 60
+    static let maxGoneDelay: TimeInterval = 24 * 60 * 60
 
     /// Epoch and tenant of the stored snapshot.
     var context: ShpindexLibraryContext?
@@ -49,6 +72,68 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
     var failures: [String: Failure] = [:]
     /// The context in which a self-report was accepted (capability registration, §21.5).
     var registeredContext: ShpindexLibraryContext?
+    /// Manual pin/evict actions not yet accepted by the server, oldest first (§21.2).
+    var manualIntents: [PendingIntent] = []
+    var goneBackoff: GoneBackoff?
+
+    // Custom decoding: state files written before these fields existed still load.
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        context = try c.decodeIfPresent(ShpindexLibraryContext.self, forKey: .context)
+        headRev = try c.decodeIfPresent(Int64.self, forKey: .headRev) ?? 0
+        intents = try c.decodeIfPresent([String: ShpindexDesiredIntent].self, forKey: .intents) ?? [:]
+        lastObservationSeq = try c.decodeIfPresent(Int64.self, forKey: .lastObservationSeq) ?? 0
+        outbox = try c.decodeIfPresent([PendingReport].self, forKey: .outbox) ?? []
+        reportedPresent = try c.decodeIfPresent(Set<String>.self, forKey: .reportedPresent) ?? []
+        failures = try c.decodeIfPresent([String: Failure].self, forKey: .failures) ?? [:]
+        registeredContext = try c.decodeIfPresent(ShpindexLibraryContext.self, forKey: .registeredContext)
+        manualIntents = try c.decodeIfPresent([PendingIntent].self, forKey: .manualIntents) ?? []
+        goneBackoff = try c.decodeIfPresent(GoneBackoff.self, forKey: .goneBackoff)
+    }
+
+    /// Queues a manual action; a newer one for the same book supersedes an unsent older one.
+    mutating func queueManualIntent(bookID: String, state: ShpindexDesiredState, now: Date = Date()) {
+        manualIntents.removeAll { $0.bookID == bookID }
+        manualIntents.append(.init(opID: UUID(), bookID: bookID, state: state, context: context, queuedAt: now))
+    }
+
+    /// Drops actions older than the dedupe window; the user's next action gets a fresh op_id.
+    /// Returns true when something was dropped.
+    mutating func dropStaleManualIntents(now: Date) -> Bool {
+        var changed = false
+        // An entry without a time (older file) starts its 30 days now.
+        for index in manualIntents.indices where manualIntents[index].queuedAt == nil {
+            manualIntents[index].queuedAt = now
+            changed = true
+        }
+        let before = manualIntents.count
+        manualIntents.removeAll { entry in
+            guard let at = entry.queuedAt else { return false }
+            return now.timeIntervalSince(at) > Self.manualIntentLifetime
+        }
+        return changed || manualIntents.count != before
+    }
+
+    func hasQueuedPin(_ bookID: String) -> Bool {
+        manualIntents.contains { $0.bookID == bookID && $0.state == .pinned }
+    }
+
+    func hasQueuedEviction(_ bookID: String) -> Bool {
+        manualIntents.contains { $0.bookID == bookID && $0.state == .evicted }
+    }
+
+    func isGoneBackingOff(now: Date) -> Bool {
+        guard let goneBackoff else { return false }
+        return now < goneBackoff.retryAt
+    }
+
+    mutating func recordGone(now: Date) {
+        let attempts = (goneBackoff?.attempts ?? 0) + 1
+        let delay = min(Self.firstGoneDelay * pow(2, Double(attempts - 1)), Self.maxGoneDelay)
+        goneBackoff = .init(attempts: attempts, retryAt: now.addingTimeInterval(delay))
+    }
 
     mutating func nextObservationSeq(now: Date) -> Int64 {
         let clock = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
@@ -68,6 +153,8 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
             outbox = []
             failures = [:]
             registeredContext = nil
+            // §21.2/D1: a fresh manual action is needed after recovery; never replay into a new context.
+            manualIntents.removeAll { $0.context != nil && $0.context != newContext }
         }
         context = newContext
         headRev = newHead

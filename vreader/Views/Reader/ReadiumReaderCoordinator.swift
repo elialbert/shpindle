@@ -14,6 +14,8 @@ import UIKit
 import QuartzCore
 import WebKit
 import OSLog
+// Still needed (checked in task 0114): `Publication` is not Sendable, and the
+// link follow sends it into an async `locate(link)` call.
 @preconcurrency import ReadiumShared
 import ReadiumNavigator
 
@@ -74,13 +76,35 @@ final class ReadiumReaderCoordinator: NSObject {
     #if DEBUG
     var openingPerformance: ReaderPerformance?
     let performanceDocuments = NSMapTable<WKWebView, NSURL>.weakToStrongObjects()
+    /// Task 0127: saved, restored and shown positions of a reopen, for the log.
+    var reopenDiagnostics = ReaderReopenDiagnostics()
     #endif
     /// Bumped whenever a pending measurement must be discarded (new refit,
     /// inset applied, detach).
     var lineFitGeneration = 0
     var lineFitTask: Task<Void, Never>?
+    /// Task 0149: which line-fit runs may start, and the one held back.
+    var lineFitGate = LineFitRefitGate()
     /// True while a delayed (rotation/prefs) refit is waiting to measure.
-    var lineFitDelayPending = false
+    var lineFitDelayPending: Bool { lineFitGate.delayedPending }
+    /// Task 0149: waits for CSS that lands after an early settings pull.
+    var lineFitLateWatch: Task<Void, Never>?
+    /// The chapter that watch is for.
+    var lineFitLateWatchHref: String?
+    /// When that watch's window ends.
+    var lineFitLateWatchDeadline: ContinuousClock.Instant?
+    #if DEBUG
+    /// Test seam: the late watch's window, in place of the settings wait.
+    var lateWatchWindowForTests: Duration?
+    /// Test seam: a line-fit run waits here after its bridge wait, before it measures.
+    var lineFitHoldForTests: (@MainActor () async -> Void)?
+    /// Refits run because the chapter changed under a delayed one.
+    var lineFitFollowUpsForTests = 0
+    /// Refits run because the typography changed after an early settings pull.
+    var lateTypographyRefitsForTests = 0
+    /// How each line-fit run that got to a result measured.
+    var lineFitRunsForTests: [LineFitRunRecord] = []
+    #endif
     var lastFitPreferences: EPUBPreferences?
     /// Task 0081: the layout typography line fits are remembered under.
     var typographySignature: String?
@@ -97,8 +121,13 @@ final class ReadiumReaderCoordinator: NSObject {
     /// How long a cover waits for a restore to start. Tests shorten it.
     var revealFallbackDelay: UInt64 = 10_000_000_000
     /// How many page scripts in a row have run out of time (see `+Script`).
-    var unansweredScripts = 0
+    var unansweredScripts = 0 {
+        didSet { if unansweredScripts >= 2, revealFallbackAwaitsStall { revealFromFallback() } }
+    }
     var isScriptUnanswered: Bool { unansweredScripts > 0 }
+    /// Task 0109: the cover's fallback is due, but holds while a restore runs.
+    /// It ends as soon as that restore stops getting answers (see `+Restore`).
+    var revealFallbackAwaitsStall = false
     /// Where line fits are remembered. Tests use their own.
     var lineFitDefaults = UserDefaults.standard
     /// Task 0056: where a width change returns to.
@@ -118,6 +147,8 @@ final class ReadiumReaderCoordinator: NSObject {
     /// no themed selection injected.
     var selectionAccentCSS = ""
     var selectionTextCSS = ""
+    /// Task 0152: link colours + image brightness on the page (`+LowLight`).
+    let lowLight = EPUBLowLightInjector()
 
     /// WI-9a: the host-owned navigation sink. `attach` binds this coordinator's
     /// nav methods into it; `detach` clears it so a late page-turn / jump intent
@@ -145,8 +176,16 @@ final class ReadiumReaderCoordinator: NSObject {
     /// is unit-testable without a rendered spine WebView. Returns the raw value
     /// Readium's `Result<Any, Error>.success` would carry (`nil` = JS undefined).
     var evaluatorForTests: ((String) async -> Any?)?
-    /// Test seam: a page script for which this is true never returns.
-    var scriptHangsForTests: (() -> Bool)?
+    /// Test seam: a page script (given its source) for which this is true
+    /// never returns.
+    var scriptHangsForTests: ((String) -> Bool)?
+    /// Test seam: how long a page script may take before it counts as
+    /// unanswered. A test that is not about stalls sets it high, so a loaded
+    /// machine cannot trip the two-unanswered-scripts rule (task 0109).
+    var scriptLimitForTests: UInt64?
+    /// Test seam: every page script waits here before it runs, so a test can hold
+    /// a restore still and release it when it chooses.
+    var scriptGateForTests: (@MainActor () async -> Void)?
     #endif
 
     init(
@@ -182,6 +221,9 @@ final class ReadiumReaderCoordinator: NSObject {
     func deliver(_ locator: ReadiumShared.Locator) {
         lastDeliveredLocation = locator
         onLocationChange?(locator)
+        #if DEBUG
+        reopenDiagnosticsDelivered()
+        #endif
     }
 
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
@@ -196,6 +238,7 @@ final class ReadiumReaderCoordinator: NSObject {
         #if DEBUG
         openingPerformance = ReaderOpenTrace.performance
         ReaderRenderRecorder.start(self)
+        reopenDiagnosticsBegin(restoring: restoring)
         #endif
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
@@ -208,11 +251,12 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.bind(
             next: { [weak self] in self?.goToNextPage() },
             previous: { [weak self] in self?.goToPreviousPage() },
-            navigate: { [weak self] locator in self?.navigate(to: locator) },
+            // Its only caller is the cross-engine restore on open.
+            navigate: { [weak self] locator in self?.navigate(to: locator, source: .restore) },
             clearSelection: { [weak self] in self?.clearActiveSelection() },
-            seek: { [weak self] locator, trace, willGo in
+            seek: { [weak self] locator, source, trace, willGo in
                 await self?.performNavigation(
-                    to: locator, source: .scrubber, performance: trace, willGo: willGo) ?? false
+                    to: locator, source: source, performance: trace, willGo: willGo) ?? false
             }
         )
         navCommander?.tracedNavigate = { [weak self] locator, source, trace in
@@ -230,6 +274,19 @@ final class ReadiumReaderCoordinator: NSObject {
                     uniquingKeysWith: { first, _ in first })
             }
         }
+        navCommander?.firstVisibleText = { [weak self] in
+            await self?.firstVisibleText()
+        }
+        navCommander?.readAloud = ReadAloudPageActions(
+            shown: { [weak self] in self?.boundNavigator?.currentLocation },
+            place: { [weak self] span, barTop in await self?.placeSpoken(span, barTop: barTop) },
+            underline: { [weak self] quote, chapter in self?.underlineSpoken(quote, href: chapter) },
+            turnForward: { [weak self] isCurrent in
+                await self?.turnForwardForReadAloud(isCurrent: isCurrent) ?? false
+            },
+            jump: { [weak self] locator, fallback, isCurrent in
+                await self?.jumpForReadAloud(to: locator, fallback: fallback, isCurrent: isCurrent) ?? false
+            })
         navCommander?.onForeground = { [weak self] in self?.traceReturnToReader() }
         navCommander?.onHistoryMove = { [weak self] direction in
             self?.moveInHistory(direction)
@@ -264,6 +321,7 @@ final class ReadiumReaderCoordinator: NSObject {
         webFrameProbeID = nil
         #if DEBUG
         ReaderRenderRecorder.stop(self)
+        reopenDiagnosticsClose()
         #endif
         restoreTask?.cancel()
         restoreTask = nil
@@ -366,13 +424,14 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // only for this jump, after the navigator accepts it.
         // The Back entry is the page the link was tapped on: read it now,
         // before the task and the async lookup, during which a page turn may finish.
-        ReadiumLinkFollow.start {
+        ReadiumLinkFollow.start(history: navCommander?.linkHistory) {
             navigator.currentLocation
         } resolve: { [weak navigator] in
             await navigator?.publication.locate(link)
-        } jump: { [weak self, weak navigator] target, origin in
+        } jump: { [weak self, weak navigator] target, origin, tap in
             guard let self, let navigator, self.boundNavigator === navigator else { return false }
-            return await self.performNavigation(to: target, source: .link, options: .init(), origin: origin)
+            return await self.performNavigation(
+                to: target, source: .link, options: .init(), origin: origin, linkTap: tap)
         }
         return false
     }
@@ -422,6 +481,8 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // Bug #340: assert the themed ::selection style into the freshly
         // rendered spread (same per-spread cadence as the transparency sync).
         syncSelectionStyle()
+        // Task 0152: and the low-light link / image values.
+        syncLowLightStyle()
         // WI-4 probe wiring: register the active navigator + signal settle the
         // first time a spine is rendered and a location is reported, so the
         // DebugBridge eval/settle probes (eval?bridge=epub) reach this host.

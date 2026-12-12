@@ -65,65 +65,74 @@ struct ReaderPositionServiceTests {
         #expect(count == 1)
     }
 
-    // MARK: - scheduleSave (zero debounce for determinism)
+    // MARK: - scheduleSave (clock-injected: the test decides when the debounce elapses)
 
-    @Test @MainActor func scheduleSaveWithZeroDebounceEventuallySaves() async throws {
+    @Test @MainActor func scheduleSaveSavesOnceTheDebounceElapses() async {
         let store = MockPositionStore()
+        let clock = ManualSleeper()
         let service = ReaderPositionService(
             bookFingerprintKey: "test-key",
             deviceId: "device-1",
             persistence: store,
-            debounceNanoseconds: 0
+            debounceNanoseconds: 2_000_000_000,
+            sleep: clock.sleep
         )
 
         service.scheduleSave(locator: makeLocator(offset: 200))
-        // Give the Task a chance to run
-        try await Task.sleep(for: .milliseconds(50))
+        await clock.waitUntilSleeping()
+        #expect(await store.saveCallCount == 0)   // nothing before the debounce elapses
+        #expect(await clock.requested == [.seconds(2)])
 
-        let count = await store.saveCallCount
-        #expect(count == 1)
+        await clock.fireAll()
+        await pollUntil { await store.saveCallCount >= 1 }
+        #expect(await store.saveCallCount == 1)
+        #expect(await store.position(forKey: "test-key")?.charOffsetUTF16 == 200)
     }
 
-    @Test @MainActor func scheduleSaveCoalescesRapidCalls() async throws {
+    @Test @MainActor func scheduleSaveCoalescesRapidCalls() async {
         let store = MockPositionStore()
+        let clock = ManualSleeper()
         let service = ReaderPositionService(
             bookFingerprintKey: "test-key",
             deviceId: "device-1",
             persistence: store,
-            debounceNanoseconds: 100_000_000 // 100ms
+            debounceNanoseconds: 100_000_000,
+            sleep: clock.sleep
         )
 
         // Rapid scheduling — only the last should persist
         service.scheduleSave(locator: makeLocator(offset: 10))
         service.scheduleSave(locator: makeLocator(offset: 20))
         service.scheduleSave(locator: makeLocator(offset: 30))
+        await clock.waitUntilSleeping()
+        await clock.fireAll()
 
-        try await Task.sleep(for: .milliseconds(200))
-
-        let count = await store.saveCallCount
-        #expect(count == 1)
-        let saved = await store.position(forKey: "test-key")
-        #expect(saved?.charOffsetUTF16 == 30)
+        await pollUntil { await store.saveCallCount >= 1 }
+        #expect(await store.saveCallCount == 1)
+        #expect(await store.position(forKey: "test-key")?.charOffsetUTF16 == 30)
     }
 
     // MARK: - cancel
 
-    @Test @MainActor func cancelPreventsScheduledSave() async throws {
+    @Test @MainActor func cancelPreventsScheduledSave() async {
         let store = MockPositionStore()
+        let clock = ManualSleeper()
         let service = ReaderPositionService(
             bookFingerprintKey: "test-key",
             deviceId: "device-1",
             persistence: store,
-            debounceNanoseconds: 100_000_000 // 100ms
+            debounceNanoseconds: 100_000_000,
+            sleep: clock.sleep
         )
 
         service.scheduleSave(locator: makeLocator(offset: 300))
+        await clock.waitUntilSleeping()
         service.cancel()
+        await pollUntil { await clock.cancelledCount == 1 }
+        await clock.fireAll()
 
-        try await Task.sleep(for: .milliseconds(200))
-
-        let count = await store.saveCallCount
-        #expect(count == 0)
+        #expect(await clock.cancelledCount == 1)
+        #expect(await store.saveCallCount == 0)
     }
 
     @Test @MainActor func cancelDoesNotSuppressSubsequentSaveNow() async {
@@ -169,8 +178,9 @@ struct ReaderPositionServiceTests {
 
     // MARK: - deinit
 
-    @Test @MainActor func deinitCancelsPendingTask() async throws {
+    @Test @MainActor func deinitCancelsPendingTask() async {
         let store = MockPositionStore()
+        let clock = ManualSleeper()
 
         // Create and immediately destroy
         do {
@@ -178,15 +188,18 @@ struct ReaderPositionServiceTests {
                 bookFingerprintKey: "test-key",
                 deviceId: "device-1",
                 persistence: store,
-                debounceNanoseconds: 500_000_000
+                debounceNanoseconds: 500_000_000,
+                sleep: clock.sleep
             )
             service.scheduleSave(locator: makeLocator(offset: 999))
+            await clock.waitUntilSleeping()
             // service goes out of scope here
         }
 
-        try await Task.sleep(for: .milliseconds(100))
+        await pollUntil { await clock.cancelledCount == 1 }
+        await clock.fireAll()
 
-        let count = await store.saveCallCount
-        #expect(count == 0)
+        #expect(await clock.cancelledCount == 1)
+        #expect(await store.saveCallCount == 0)
     }
 }

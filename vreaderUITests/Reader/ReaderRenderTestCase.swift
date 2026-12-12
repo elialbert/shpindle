@@ -43,6 +43,37 @@ struct RenderEvent: Decodable, Equatable {
     let drag: [Double]?
     /// Screen x of the left and right edge of the link on the page.
     let linkEdges: [Double]?
+    /// Task 0166: an `aims` line's screen points of each requested word, in document order.
+    let aims: [String: [[Double]]]?
+    /// A `tts` line's UTF-16 offset into the text read aloud (task 0126).
+    let offset: Int?
+    /// A `tts` `start` line's UTF-16 length of the text read aloud.
+    let length: Int?
+    /// A `tts` `anchor` line's source of the page text (`page`, `element`,
+    /// `none`), or a `followed` line's navigation (`text`, `progression`).
+    let source: String?
+    /// A `tts` check line's result: the start is the page's first words
+    /// (`anchor`), or the spoken words are on the page (`followed`).
+    let check: Bool?
+    /// A `tts` check line's evidence (the page's first words, the start text).
+    let detail: String?
+    /// A `text` line's first characters at the top of the page (task 0127).
+    let text: String?
+    /// A `teammates` line's covered page text, one entry per teammate highlight (task 0135).
+    let texts: [String]?
+    /// A `teammates` line's flags: is each teammate badge the top-most thing at its centre (task 0164).
+    let badges: [Bool]?
+    /// A `lowLight` line's computed colour of the page's first link (task 0152).
+    let linkColor: String?
+    /// A `lowLight` line's filter brightness of the page's first image (1 = none).
+    let imageBrightness: Double?
+    /// A `lowLight` line's filter brightness of the page's first highlight wash (1 = none, -1 = no highlight).
+    let highlightBrightness: Double?
+    /// A `tts` `utterance` line's `AVSpeechUtterance.rate` and the saved speed setting (task 0158).
+    let rate: Double?
+    let speed: Double?
+    /// A `lowLight` line's document id: a reload gives the page a new one.
+    let doc: String?
 }
 
 /// A page as the reader shows it.
@@ -86,6 +117,8 @@ class ReaderRenderTestCase: XCTestCase {
     var app: XCUIApplication!
     /// Extra environment for the app, set by a subclass before `launch`.
     var launchEnvironment: [String: String] = [:]
+    /// Extra launch arguments for the app, set by a subclass before `launch`.
+    var extraLaunchArguments: [String] = []
     private var logURL: URL!
     /// The portrait screen size, asked once: each query costs a UI snapshot.
     private(set) lazy var screen: CGSize = app.frame.size
@@ -121,14 +154,21 @@ class ReaderRenderTestCase: XCTestCase {
     }
 
     /// Kills the app and starts it again on the same library.
-    func relaunch() {
+    /// Kills the app and starts it again on the same library, at another font
+    /// size when one is given (task 0127: a new layout for the saved position).
+    /// With `restoringOpenBook`, the launch itself reopens the book that was
+    /// open when the app died, as it does outside tests (task 0127).
+    func relaunch(fontSize: Int? = nil, restoringOpenBook: Bool = false) {
         app.terminate()
-        launch(arguments: ["--uitesting-no-seed"])
+        var arguments = ["--uitesting-no-seed"]
+        if let fontSize { arguments.append("--render-font-size=\(fontSize)") }
+        if restoringOpenBook { arguments.append("--restore-open-book") }
+        launch(arguments: arguments)
     }
 
     private func launch(arguments: [String]) {
         app = XCUIApplication()
-        app.launchArguments = ["--uitesting"] + arguments
+        app.launchArguments = ["--uitesting"] + arguments + extraLaunchArguments
         app.launchEnvironment["VREADER_RENDER_LOG"] = logURL.path
         for (key, value) in launchEnvironment { app.launchEnvironment[key] = value }
         app.launch()
@@ -191,7 +231,7 @@ class ReaderRenderTestCase: XCTestCase {
         return point(blank[0], blank[1])
     }
 
-    private func blankOffset() -> CGVector {
+    func blankOffset() -> CGVector {
         guard let blank = touchPoints()?.blank else {
             return CGVector(dx: 0.5, dy: 0.5)
         }

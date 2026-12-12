@@ -39,6 +39,9 @@
             reference = "container:TestPlans/Fast.xctestplan">
          </TestPlanReference>
          <TestPlanReference
+            reference = "container:TestPlans/CI.xctestplan">
+         </TestPlanReference>
+         <TestPlanReference
             reference = "container:TestPlans/Verification.xctestplan">
          </TestPlanReference>
          <TestPlanReference

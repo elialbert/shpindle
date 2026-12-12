@@ -10,7 +10,7 @@
 // - Selection change notification via PDFViewSelectionChanged — posts ReaderSelectionEvent.
 // - Zoom level configurable; defaults to autoScale for fit-width.
 // - Non-editable: read-only display mode.
-// - restorePage applied once after document loads.
+// - restorePage (a PDFPageRequest) applied once per request.
 // - Tap gesture gated on currentSelection == nil to avoid clearing active selection.
 // - Highlight restoration and creation processed via updateUIView from container state.
 //
@@ -21,10 +21,18 @@
 import SwiftUI
 import PDFKit
 
+/// A request to show a page. Each request has its own identity, so asking
+/// again for the page last asked for (after the reader scrolled away)
+/// navigates again; re-rendering with the same request does not.
+struct PDFPageRequest: Equatable, Sendable {
+    let page: Int
+    let id = UUID()
+}
+
 /// SwiftUI wrapper for PDFKit's PDFView.
 struct PDFViewBridge: UIViewRepresentable {
     let url: URL
-    var restorePage: Int?
+    var restorePage: PDFPageRequest?
     var password: String?
     /// Incremented on each password submission to trigger re-unlock even with same password.
     var passwordAttemptId: Int = 0
@@ -161,7 +169,7 @@ struct PDFViewBridge: UIViewRepresentable {
                 let totalPages = document.pageCount
                 viewModel.passwordAccepted(totalPages: totalPages)
                 // Restore page after unlock
-                if let page = restorePage,
+                if let page = restorePage?.page,
                    page < document.pageCount,
                    let pdfPage = document.page(at: page) {
                     pdfView.go(to: pdfPage)
@@ -176,15 +184,10 @@ struct PDFViewBridge: UIViewRepresentable {
             pdfView.clearSelection()
         }
 
-        // Navigate to page if requested and not yet applied
-        if let page = restorePage,
-           context.coordinator.lastRestoredPage != page,
-           let document = pdfView.document,
-           !document.isLocked {
-            context.coordinator.lastRestoredPage = page
-            if page < document.pageCount, let pdfPage = document.page(at: page) {
-                pdfView.go(to: pdfPage)
-            }
+        // Navigate to the requested page once per request.
+        if let document = pdfView.document, !document.isLocked {
+            context.coordinator.lastRestoreRequest = Self.applyPageRequest(
+                restorePage, to: pdfView, last: context.coordinator.lastRestoreRequest)
         }
 
         // Bind the live, unlocked PDFDocument into the renderer as soon as it's
@@ -211,6 +214,9 @@ struct PDFViewBridge: UIViewRepresentable {
                 PDFAnnotationBridge.restoreHighlights(for: document, from: records)
             }
             pdfView.alpha = 1
+            // Task 0165: page reports were dropped until now; check PDFKit
+            // reached the page the open placed.
+            context.coordinator.reportCurrentPage()
         }
 
         // Create visible annotation for a newly persisted highlight
@@ -301,14 +307,31 @@ struct PDFViewBridge: UIViewRepresentable {
                     let totalPages = document.pageCount
                     viewModel.documentDidLoad(totalPages: totalPages)
 
-                    if let page = restorePage, page < totalPages,
-                       let pdfPage = document.page(at: page) {
-                        coordinator.lastRestoredPage = page
+                    if let restorePage, restorePage.page < totalPages,
+                       let pdfPage = document.page(at: restorePage.page) {
+                        coordinator.lastRestoreRequest = restorePage
                         pdfView.go(to: pdfPage)
                     }
                 }
             }
         }
+    }
+
+    // MARK: - Page requests
+
+    /// Goes to `request`'s page unless it is the request already applied
+    /// (`last`). Compared by identity, not page number: a new seek to the
+    /// page sought last time must navigate even though the number is the
+    /// same (PR #126 review). Returns the request now applied.
+    static func applyPageRequest(
+        _ request: PDFPageRequest?, to pdfView: PDFView, last: PDFPageRequest?
+    ) -> PDFPageRequest? {
+        guard let request, request != last else { return last }
+        if let document = pdfView.document, request.page >= 0, request.page < document.pageCount,
+           let page = document.page(at: request.page) {
+            pdfView.go(to: page)
+        }
+        return request
     }
 
     // MARK: - Theme application (bug #198)
@@ -349,8 +372,8 @@ struct PDFViewBridge: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var viewModel: PDFReaderViewModel?
         weak var pdfView: PDFView?
-        /// Tracks the last restored page to avoid re-applying on every updateUIView.
-        var lastRestoredPage: Int?
+        /// The page request last applied, so `updateUIView` applies each once.
+        var lastRestoreRequest: PDFPageRequest?
         /// Tracks the last password attempt ID to detect retries (including same password).
         var lastPasswordAttemptId: Int = 0
         /// Whether saved highlights have been restored on this document.
@@ -396,14 +419,106 @@ struct PDFViewBridge: UIViewRepresentable {
         /// to `.readerContentTapped`.
         var pagedLayout: EPUBLayoutPreference?
 
+        /// Task 0159: a link touched at touch-down, recorded when PDFKit moves.
+        var linkTracker = PDFLinkTracker()
+
         @objc func pageDidChange(_ notification: Notification) {
+            reportCurrentPage()
+        }
+
+        /// Reports PDFKit's page to the view model. Task 0165: if the open's
+        /// placement is still held, PDFKit is sent back to it.
+        func reportCurrentPage() {
+            observeLinkTouchGestures()
             guard didRestoreHighlights, let pdfView,
                   let currentPage = pdfView.currentPage,
                   let document = pdfView.document else {
                 return
             }
             let pageIndex = document.index(for: currentPage)
-            viewModel?.pageDidChange(to: pageIndex)
+            // Task 0160: the reader's own scrolling or zooming is not a link.
+            if let scrollView = linkGestureScrollView,
+               scrollView.isDragging || scrollView.isZooming || scrollView.isDecelerating {
+                linkTracker.gestureBegan()
+                viewModel?.readerMovedPage()
+            }
+            if let link = linkTracker.pageChanged(to: pageIndex, at: CACurrentMediaTime()) {
+                NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
+            }
+            if let placed = viewModel?.pageDidChange(to: pageIndex), let page = document.page(at: placed) {
+                // Not from inside PDFKit's own page-change notification.
+                // A touch meanwhile releases the hold: then the page is theirs.
+                DispatchQueue.main.async { [weak self, weak pdfView] in
+                    self?.applyCorrection(to: page, placed: placed, in: pdfView)
+                }
+            }
+        }
+
+        /// Task 0165 review: sends PDFKit back to the placed page if the hold
+        /// still stands. If it ended meanwhile (expired, or the reader moved),
+        /// the page PDFKit shows is the reader's: the view model takes it, so
+        /// the chrome and saves never keep the held page while another shows.
+        func applyCorrection(to page: PDFPage, placed: Int, in pdfView: PDFView?) {
+            guard let pdfView, let viewModel else { return }
+            if viewModel.heldPlacementPage == placed {
+                pdfView.go(to: page)
+            } else if let current = pdfView.currentPage, let document = pdfView.document {
+                let index = document.index(for: current)
+                if index != NSNotFound { viewModel.pageDidChange(to: index) }
+            }
+        }
+
+        /// Task 0159: notes an internal link under a touch as it begins, before
+        /// PDFKit's own recognizers can follow it and change the layout.
+        func noteLinkTouch(_ touch: UITouch) {
+            guard let pdfView else { return }
+            noteTouch(at: touch.location(in: pdfView))
+        }
+
+        /// A touch beginning at `location` (in `pdfView` coordinates).
+        func noteTouch(at location: CGPoint) {
+            guard let pdfView, let document = pdfView.document,
+                  let page = pdfView.page(for: location, nearest: false),
+                  let annotation = page.annotation(at: pdfView.convert(location, to: page)) else { return }
+            // Task 0165: PDFKit may follow it (a GoTo link, or a named page
+            // action such as Next Page): its page is then the reader's.
+            if Self.movesPage(annotation) { viewModel?.readerMovedPage() }
+            guard let link = Self.internalLink(annotation, on: page, in: document) else { return }
+            linkTracker.linkTouched(onPage: link.fromPage, at: CACurrentMediaTime())
+            observeLinkTouchGestures()
+        }
+
+        /// Task 0165 review: whether PDFKit moves the page when this annotation
+        /// is tapped: an internal link or a named page-navigation action.
+        static func movesPage(_ annotation: PDFAnnotation) -> Bool {
+            if annotation.action is PDFActionGoTo || annotation.destination != nil { return true }
+            guard let named = annotation.action as? PDFActionNamed else { return false }
+            switch named.name {
+            case .nextPage, .previousPage, .firstPage, .lastPage, .goToPage, .goBack, .goForward:
+                return true
+            default:
+                return false
+            }
+        }
+
+        /// Task 0160: the scroll view whose pan and pinch end a link touch.
+        private weak var linkGestureScrollView: UIScrollView?
+
+        /// Task 0160: a link touch that becomes a drag or pinch is scrolling,
+        /// not a link tap. Watches the PDF scroll view's own recognizers.
+        private func observeLinkTouchGestures() {
+            guard let pdfView, let scrollView = Self.scrollView(in: pdfView),
+                  scrollView !== linkGestureScrollView else { return }
+            linkGestureScrollView = scrollView
+            scrollView.panGestureRecognizer.addTarget(self, action: #selector(scrollGestureChanged(_:)))
+            scrollView.pinchGestureRecognizer?.addTarget(self, action: #selector(scrollGestureChanged(_:)))
+        }
+
+        @objc func scrollGestureChanged(_ gesture: UIGestureRecognizer) {
+            guard gesture.state == .began else { return }
+            linkTracker.gestureBegan()
+            // Task 0165: the reader scrolls or zooms: PDFKit's page is theirs.
+            viewModel?.readerMovedPage()
         }
 
         @objc func selectionDidChange(_ notification: Notification) {
@@ -494,8 +609,30 @@ struct PDFViewBridge: UIViewRepresentable {
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            handleTap(at: gesture.location(in: pdfView ?? UIView()), now: CACurrentMediaTime())
+        }
+
+        /// The tap at `location` (in `pdfView` coordinates). Split from the
+        /// gesture handler so tests drive the same path with a known point.
+        func handleTap(at location: CGPoint, now: CFTimeInterval) {
             // Gate tap on no active selection to avoid clearing selection
             if let pdfView, pdfView.currentSelection != nil {
+                return
+            }
+
+            // Task 0159: PDFKit follows an internal link on its own (recorded
+            // from `pageDidChange`); the tap does not also toggle the chrome.
+            if linkTracker.suppressesTap(at: now) { return }
+
+            // Task 0166: a teammate's badge is that teammate's, even where it sits
+            // over shared text or near your own highlight. Resolved before the
+            // overlap list and your highlight's tolerance band can claim the tap.
+            if let pdfView, let renderer = teammateRenderer,
+               let page = pdfView.page(for: location, nearest: false),
+               let hit = renderer.badgeHit(atPagePoint: pdfView.convert(location, to: page), onPage: page) {
+                NotificationCenter.default.post(
+                    name: .teammateAnnotationTapped,
+                    object: TeammateAnnotationTapEvent(annotationId: hit.id, sourceRect: pdfView.convert(hit.rect, from: page)))
                 return
             }
 
@@ -506,7 +643,11 @@ struct PDFViewBridge: UIViewRepresentable {
             // `.readerContentTapped`. WI-7 removed feature #53's long-press
             // delete `UIMenu` and feature #55's read-only note preview — a tap
             // now opens the unified popover.
-            if let event = resolveHighlightTapEvent(at: gesture.location(in: pdfView ?? UIView())) {
+            // Task 0164: more than one annotation at the point (yours and/or
+            // teammates') opens one popover listing every one of them.
+            if postOverlapIfAny(at: location) { return }
+
+            if let event = resolveHighlightTapEvent(at: location) {
                 NotificationCenter.default.post(
                     name: .readerHighlightTapped, object: event
                 )
@@ -516,8 +657,8 @@ struct PDFViewBridge: UIViewRepresentable {
             // Task 0099: a teammate's highlight. Checked after the user's own, so an
             // overlap keeps the user's own menu. Read-only card, no chrome toggle.
             if let pdfView, let renderer = teammateRenderer,
-               let page = pdfView.page(for: gesture.location(in: pdfView), nearest: false),
-               let hit = renderer.annotationId(atPagePoint: pdfView.convert(gesture.location(in: pdfView), to: page), onPage: page) {
+               let page = pdfView.page(for: location, nearest: false),
+               let hit = renderer.annotationId(atPagePoint: pdfView.convert(location, to: page), onPage: page) {
                 NotificationCenter.default.post(
                     name: .teammateAnnotationTapped,
                     object: TeammateAnnotationTapEvent(annotationId: hit.id, sourceRect: pdfView.convert(hit.rect, from: page)))
@@ -530,7 +671,6 @@ struct PDFViewBridge: UIViewRepresentable {
             // In Scroll layout (or nil), the router collapses to
             // `.readerContentTapped` — the legacy chrome-toggle behavior.
             if let pdfView {
-                let location = gesture.location(in: pdfView)
                 ReaderTapZoneRouter.dispatch(
                     x: location.x,
                     totalWidth: pdfView.bounds.width,
@@ -539,6 +679,59 @@ struct PDFViewBridge: UIViewRepresentable {
             } else {
                 NotificationCenter.default.post(name: .readerContentTapped, object: nil)
             }
+        }
+
+        /// Task 0164: posts `.annotationOverlapTapped` when two or more annotations
+        /// (own and teammate) sit under `location`. False leaves the tap to the
+        /// single-annotation paths.
+        private func postOverlapIfAny(at location: CGPoint) -> Bool {
+            guard let pdfView, let page = pdfView.page(for: location, nearest: false) else { return false }
+            let point = pdfView.convert(location, to: page)
+            let ownIds = highlightRenderer.map {
+                PDFHighlightTapResolver.allHighlightIDs(atPagePoint: point, onPage: page, annotationMap: $0.annotationMap)
+            } ?? []
+            let teamIds = teammateRenderer?.annotationIds(atPagePoint: point, onPage: page) ?? []
+            guard ownIds.count + teamIds.count > 1 else { return false }
+            let own = ownIds.compactMap { highlightRenderer?.records[$0] }
+            let displays = teamIds.compactMap { id in teammateRenderer?.displays.first { $0.id == id } }
+            let pageName = document(page: page)
+            let candidates = own.map { AnnotationOverlap.candidate(own: $0, location: pageName) }
+                + displays.map { AnnotationOverlap.candidate(teammate: $0, location: pageName) }
+            let refs = AnnotationOverlap.order(candidates).map(\.ref)
+            let entries = AnnotationOverlap.entries(for: refs, own: own, teammates: displays)
+            guard entries.count > 1 else { return false }
+            var rect = pdfView.convert(CGRect(origin: point, size: .zero), from: page)
+            rect = rect.insetBy(dx: -8, dy: -8)
+            NotificationCenter.default.post(
+                name: .annotationOverlapTapped,
+                object: AnnotationOverlapEvent(entries: entries, sourceRect: rect))
+            return true
+        }
+
+        private func document(page: PDFPage) -> String? {
+            guard let doc = page.document else { return nil }
+            let index = doc.index(for: page)
+            return index == NSNotFound ? nil : "page-\(index)"
+        }
+
+        /// Task 0159: the internal link annotation under a point (a GoTo action
+        /// or a destination), as the page it is on and the page it goes to.
+        static func internalLink(at location: CGPoint, in pdfView: PDFView) -> PDFLinkJump? {
+            guard let document = pdfView.document,
+                  let page = pdfView.page(for: location, nearest: false),
+                  let annotation = page.annotation(at: pdfView.convert(location, to: page)) else { return nil }
+            return internalLink(annotation, on: page, in: document)
+        }
+
+        /// The jump an annotation's internal link makes: a GoTo action's
+        /// destination, else the annotation's own destination. Nil for any
+        /// other annotation (URL links, highlights).
+        static func internalLink(_ annotation: PDFAnnotation, on page: PDFPage, in document: PDFDocument) -> PDFLinkJump? {
+            guard let destination = (annotation.action as? PDFActionGoTo)?.destination ?? annotation.destination,
+                  let target = destination.page else { return nil }
+            let from = document.index(for: page), to = document.index(for: target)
+            guard from != NSNotFound, to != NSNotFound else { return nil }
+            return PDFLinkJump(fromPage: from, toPage: to)
         }
 
         /// Resolves a point in `pdfView` coordinates to a `ReaderHighlightTapEvent`
@@ -593,6 +786,13 @@ struct PDFViewBridge: UIViewRepresentable {
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
             true
+        }
+
+        nonisolated func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
+        ) -> Bool {
+            MainActor.assumeIsolated { noteLinkTouch(touch) }
+            return true
         }
 
         deinit {

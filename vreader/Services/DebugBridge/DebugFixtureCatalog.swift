@@ -53,6 +53,9 @@ enum DebugFixtureCatalog {
         // fixture unblocks open / render / theme verification, not the
         // gesture-driven highlight criterion.
         DebugFixture(name: "multi-page-pdf", format: .pdf, resourceName: "multi-page-pdf", resourceExtension: "pdf"),
+        // Task 0159: 4 pages; page 1 holds a large internal link (GoTo page 4),
+        // for following a native PDF link and stepping Back.
+        DebugFixture(name: "pdf-links", format: .pdf, resourceName: "pdf-links", resourceExtension: "pdf"),
         // Feature #42 WI-13: the Readium Phase-1 acceptance corpus. The
         // English EPUB3 dimension is already covered by mini-epub3 +
         // multi-chapter-epub; these three add the missing corpus dimensions so

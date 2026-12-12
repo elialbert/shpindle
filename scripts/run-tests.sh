@@ -4,19 +4,20 @@
 # lingers for hours).
 #
 # Guarantees:
-#  - Pins the destination by UDID (TEST_UDID env, else first booted sim).
+#  - Pins the destination by UDID (TEST_UDID env, else the single booted sim;
+#    several booted sims without TEST_UDID is an error, not a guess).
 #  - HARD wall-clock timeout: a wedged run is killed (process tree) after
 #    TIMEOUT_SECS (default 900s = 15min) instead of ghosting indefinitely.
 #  - Waits on the EXACT pid (identity, not likeness). One job, one owner, one
 #    completion channel. The watchdog is cancelled the instant the test
 #    finishes first, so it never outlives this invocation.
-#  - Emits one unambiguous final line: "RUN-TESTS RESULT: SUCCEEDED|FAILED|TIMEOUT|NO_BOOTED_SIM|BOOT_FAILED".
+#  - Emits one unambiguous final line: "RUN-TESTS RESULT: SUCCEEDED|FAILED|TIMEOUT|NO_BOOTED_SIM|AMBIGUOUS_SIM|BOOT_FAILED".
 #    SUCCEEDED requires xcodebuild to exit 0 and no watchdog timeout.
 #
 # Usage:
 #   scripts/run-tests.sh                              # unit tests (vreaderTests)
 #   scripts/run-tests.sh --build-only                 # build app for iOS Simulator
-#   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|All|Verification)
+#   scripts/run-tests.sh --plan Fast                  # run named test plan (Fast|CI|All|Verification|ReaderRender)
 #   scripts/run-tests.sh --only vreaderTests/DocumentFingerprintTests [--only ...]
 #   scripts/run-tests.sh vreaderTests/Foo             # positional == --only (back-compat)
 #   scripts/run-tests.sh --no-build --only X          # rerun WITHOUT rebuilding
@@ -24,7 +25,11 @@
 #   BOOT_TIMEOUT_SECS=<n>                             # fallback sim boot (default 120)
 #   TEST_UDID=<udid>  scripts/run-tests.sh ...        # pin a simulator
 #   DERIVED_DATA=<dir>                                # default: ./.derived (gitignored)
-#   PARALLEL=1|0                                      # override parallel XCTest workers
+#   PARALLEL=1|0                                      # parallel XCTest workers; default 1 for
+#                                                     # --plan Fast|ReaderRender, else 0 (0163)
+#   WORKERS=<n>                                       # parallel workers (default 3; each runs
+#                                                     # on its own simulator clone, made and
+#                                                     # removed by xcodebuild for the run)
 #
 # Fast path (task 0019): `build-for-testing` into a FIXED derivedDataPath
 # (incremental: ~no-op when nothing changed), then `test-without-building`.
@@ -78,14 +83,28 @@ if [ "$BUILD_ONLY" -eq 0 ] && [ "${#ONLY_ARGS[@]}" -eq 0 ] && [ "${#PLAN_ARGS[@]
 fi
 
 DERIVED_DATA="${DERIVED_DATA:-.derived}"
-PAR=()
-if [ -n "${PARALLEL:-}" ]; then
-  if [ "$PARALLEL" = "1" ]; then
-    PAR=(-parallel-testing-enabled YES)
-  else
-    PAR=(-parallel-testing-enabled NO)
+# Parallel defaults (task 0163): the Fast and ReaderRender plans run on WORKERS
+# simulator clones (default 3, measured on the shared mini: Fast 500 s -> ~310 s,
+# ReaderRender 1000 s -> ~450 s). Other plans and --only runs stay serial: the
+# UI plan gained little and clone setup costs more than a few classes take
+# (so --only stays serial even with --plan).
+# PARALLEL=0|1 overrides either way.
+if [ -z "${PARALLEL:-}" ]; then
+  PARALLEL=0
+  # A targeted run inside a plan (--plan Fast --only X) is still targeted.
+  if [ "${#ONLY_ARGS[@]}" -eq 0 ]; then
+    case "$PLAN_NAME" in
+      Fast|ReaderRender) PARALLEL=1 ;;
+    esac
   fi
-elif [ -z "$PLAN_NAME" ]; then
+fi
+PAR=()
+if [ "$PARALLEL" = "1" ]; then
+  case "${WORKERS:-3}" in
+    [1-9]|[1-9][0-9]) PAR=(-parallel-testing-enabled YES -parallel-testing-worker-count "${WORKERS:-3}") ;;
+    *) usage "WORKERS must be a number from 1 to 99, got '$WORKERS'" ;;
+  esac
+else
   PAR=(-parallel-testing-enabled NO)
 fi
 
@@ -93,13 +112,78 @@ fi
 # group and `kill -- -PID` reaches everything it spawned, including a child
 # forked a moment earlier. Own groups do not receive the terminal's Ctrl-C,
 # so forward interrupts here.
+#
+# EVERY background job (test run, its watchdog, the boot and the post-boot
+# query and their watchdogs) must be registered in JOB_PGIDS and EVERY temp
+# file in TMPFILES, so a signal at any point (mid-boot included) leaves no
+# `sleep` child, simctl process or temp file behind (task 0112).
 pid=""
 wd=""
+JOB_PGIDS=()
+TMPFILES=()
+KEEP_LOG=0
+LOG=""
 kill_groups() {
+  local g
   [ -n "$pid" ] && kill -9 -- -"$pid" 2>/dev/null
   [ -n "$wd" ] && kill -9 -- -"$wd" 2>/dev/null
+  for g in ${JOB_PGIDS[@]+"${JOB_PGIDS[@]}"}; do kill -9 -- -"$g" 2>/dev/null; done
+  JOB_PGIDS=()
 }
-trap 'kill_groups; exit 130' HUP INT TERM
+cleanup_files() {
+  local f
+  for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done
+  TMPFILES=()
+  if [ -n "$LOG" ]; then
+    rm -f "$LOG.timedout"
+    # The log is the evidence for a failed/timed-out run; a clean or
+    # cancelled run leaves nothing behind.
+    [ "$KEEP_LOG" -eq 1 ] || rm -f "$LOG"
+  fi
+}
+on_signal() { kill_groups; cleanup_files; exit 130; }
+# Spawn windows (job started, pgid not yet recorded) must not run on_signal
+# with an empty registry: defer_signals records the signal, release_signals
+# re-arms the trap and acts on a signal that arrived in the window.
+SIG_PENDING=0
+defer_signals() { SIG_PENDING=0; trap 'SIG_PENDING=1' HUP INT TERM; }
+release_signals() { trap on_signal HUP INT TERM; [ "$SIG_PENDING" -eq 0 ] || on_signal; }
+trap on_signal HUP INT TERM
+# mk_tmp NAME [log]: create a temp file and record it for cleanup in one
+# signal-deferred step, so no signal can land between creation and
+# registration. Result in MKTMP_OUT. With `log` it becomes $LOG instead (kept
+# on failure, see cleanup_files).
+mk_tmp() {
+  defer_signals
+  MKTMP_OUT="$(mktemp "${TMPDIR:-/tmp}/run-tests$1.XXXXXX")"
+  if [ "${2:-}" = log ]; then LOG="$MKTMP_OUT"; else TMPFILES+=("$MKTMP_OUT"); fi
+  release_signals
+}
+trap 'kill_groups; cleanup_files' EXIT
+
+# run_bounded SECS OUTFILE CMD... : run CMD in its own process group with a
+# hard wall-clock limit. Both groups are registered before the first `wait`,
+# so the signal trap can reach them. Returns CMD's exit code (137 if killed).
+run_bounded() {
+  local secs="$1" out="$2" bpid bwd rc
+  shift 2
+  defer_signals
+  set -m
+  "$@" </dev/null >"$out" 2>&1 &
+  bpid=$!
+  ( sleep "$secs"; kill -9 -- -"$bpid" ) >/dev/null 2>&1 &
+  bwd=$!
+  set +m
+  JOB_PGIDS+=("$bpid" "$bwd")
+  release_signals
+  wait "$bpid" 2>/dev/null
+  rc=$?
+  kill -9 -- -"$bwd" 2>/dev/null   # the group, so its `sleep` goes too
+  wait "$bwd" 2>/dev/null
+  kill -9 -- -"$bpid" 2>/dev/null  # any straggler the command forked
+  JOB_PGIDS=()
+  return "$rc"
+}
 
 DEST_ARG=""
 UDID="${TEST_UDID:-}"
@@ -107,40 +191,38 @@ if [ "$BUILD_ONLY" -eq 1 ] && [ -z "$UDID" ]; then
   DEST_ARG="generic/platform=iOS Simulator"
 else
   if [ -z "$UDID" ]; then
-    UDID="$(xcrun simctl list devices booted 2>/dev/null | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
+    # Several sims are normally booted at once on the shared mini (one per
+    # worker, plus CI's). Taking "the first" would run on someone else's
+    # simulator, so more than one booted sim needs an explicit TEST_UDID.
+    # Bounded and signal-safe: a plain $(...) would defer a trap until a hung
+    # simctl returned.
+    mk_tmp -sims; BOOTED_OUT="$MKTMP_OUT"
+    run_bounded 15 "$BOOTED_OUT" xcrun simctl list devices booted
+    BOOTED="$(grep -Eo '[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}' "$BOOTED_OUT")"
+    if [ "$(printf '%s' "$BOOTED" | grep -c .)" -gt 1 ]; then
+      echo "RUN-TESTS RESULT: AMBIGUOUS_SIM ($(printf '%s' "$BOOTED" | grep -c .) booted simulators; set TEST_UDID to the one you created)"
+      exit 2
+    fi
+    UDID="$(printf '%s' "$BOOTED" | head -1)"
   fi
   if [ -z "$UDID" ]; then
     # Reuse an existing (shut down) iPhone 17 Pro rather than creating/erasing one.
-    UDID="$(xcrun simctl list devices available 2>/dev/null | grep 'iPhone 17 Pro (' | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
+    mk_tmp -sims; AVAIL_OUT="$MKTMP_OUT"
+    run_bounded 15 "$AVAIL_OUT" xcrun simctl list devices available
+    UDID="$(grep 'iPhone 17 Pro (' "$AVAIL_OUT" | grep -Eo '[0-9A-Fa-f-]{36}' | head -1)"
     if [ -n "$UDID" ]; then
       # Bounded: this runs before the test watchdog exists.
-      set -m
-      xcrun simctl boot "$UDID" </dev/null &
-      pid=$!
-      ( sleep "${BOOT_TIMEOUT_SECS:-120}"; kill -9 -- -"$pid" ) >/dev/null 2>&1 &
-      wd=$!
-      set +m
-      wait "$pid"
+      mk_tmp -boot; BOOT_OUT="$MKTMP_OUT"
+      run_bounded "${BOOT_TIMEOUT_SECS:-120}" "$BOOT_OUT" xcrun simctl boot "$UDID"
       boot_rc=$?
       booted_now=""
       if [ "$boot_rc" -ne 0 ]; then
         # A concurrent run may have booted it first; that is not a failure.
         # Bounded too (15 s): a hung simctl query must not hang the wrapper.
-        q="$(mktemp -t run-tests-boot.XXXXXX)"
-        xcrun simctl list devices booted >"$q" 2>/dev/null </dev/null &
-        qp=$!
-        ( sleep 15; kill -9 "$qp" ) >/dev/null 2>&1 &
-        qw=$!
-        wait "$qp" 2>/dev/null
-        kill "$qw" 2>/dev/null
-        wait "$qw" 2>/dev/null
-        grep -q "$UDID" "$q" && booted_now=1
-        rm -f "$q"
+        mk_tmp -boot; Q_OUT="$MKTMP_OUT"
+        run_bounded 15 "$Q_OUT" xcrun simctl list devices booted
+        grep -q "$UDID" "$Q_OUT" && booted_now=1
       fi
-      kill_groups
-      wait "$wd" 2>/dev/null
-      pid=""
-      wd=""
       if [ "$boot_rc" -ne 0 ] && [ -z "$booted_now" ]; then
         echo "RUN-TESTS RESULT: BOOT_FAILED (simctl boot $UDID exit $boot_rc)"
         exit 2
@@ -154,11 +236,9 @@ else
   DEST_ARG="platform=iOS Simulator,id=$UDID"
 fi
 
-LOG="$(mktemp -t run-tests.XXXXXX)"
-# The timeout sentinel must not outlive this run (Gate-4 Low: an abnormal
-# wrapper exit after the watchdog created it would leak it; a leaked sentinel
-# is harmless to LATER runs — the path is per-mktemp — but untidy).
-trap 'rm -f "$LOG.timedout"' EXIT
+mk_tmp "" log
+# The EXIT trap (cleanup_files) removes the timeout sentinel and, unless the
+# run failed or timed out, the log.
 echo "[run-tests] mode=$([ "$BUILD_ONLY" -eq 1 ] && echo build-only || echo test) plan=${PLAN_NAME:-none} targets=${ONLY_ARGS[*]:-(plan)} dest=$DEST_ARG timeout=${TIMEOUT_SECS}s log=$LOG"
 
 COMMON=(-project "$PROJECT" -scheme "$SCHEME" -destination "$DEST_ARG" -derivedDataPath "$DERIVED_DATA")
@@ -167,6 +247,7 @@ RESULT_ARGS=()
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 # One backgrounded job (build then test) so the watchdog owns a single
 # process group. The sentinel check stops a new phase starting after a timeout.
+defer_signals
 set -m
 (
   if [ "$BUILD_ONLY" -eq 1 ]; then
@@ -218,6 +299,7 @@ pid=$!
 ) &
 wd=$!
 set +m
+release_signals
 
 wait "$pid"
 rc=$?
@@ -233,11 +315,15 @@ else
   kill -- -"$wd" 2>/dev/null   # the group, so its `sleep` goes too
   wait "$wd" 2>/dev/null
 fi
+# Both are reaped: the EXIT trap must not signal a recycled pid.
+pid=""
+wd=""
 
 echo "----- last log lines -----"
 tail -12 "$LOG"
 echo "--------------------------"
 
+if [ "$rc" -ne 0 ] || [ "$timed_out" -eq 1 ]; then KEEP_LOG=1; fi
 if [ "$timed_out" -eq 1 ]; then
   echo "RUN-TESTS RESULT: TIMEOUT (killed after ${TIMEOUT_SECS}s — sim likely contended; do not drive the sim during tests)"
   exit 3

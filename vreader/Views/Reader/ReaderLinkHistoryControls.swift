@@ -4,7 +4,8 @@ struct ReaderLinkHistoryControls: View {
     static let targetHeight: CGFloat = 44
 
     let theme: ReaderThemeV2
-    let history: ReadiumLinkHistoryRouter
+    /// Task 0159: the EPUB router or the PDF history.
+    let history: any ReaderHistoryNavigating
     let onMove: (ReadiumHistoryDirection) -> Void
 
     var body: some View {
