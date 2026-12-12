@@ -1,7 +1,7 @@
 ---
 id: 0179
 title: Drop the fixed 0.1 s snapshot sleep on non-animated page moves
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: 0173 (same Readium vendoring; separate file, no overlap with the spread-load sleeps)
 branch: task/0179-frame-ready-snapshot
 ---
