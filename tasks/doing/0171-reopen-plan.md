@@ -1,7 +1,7 @@
 ---
 id: 0171
 title: Move reopen/WebKit integration tests out of Fast into their own plan
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0171)
 depends-on: none
 branch: task/0171-reopen-plan
 ---
@@ -23,6 +23,6 @@ HighlightPageTurn (~400 s of real WebKit) move out of Fast. The goal is Fast at 
    call `fireAll`.
 
 ## Acceptance
-- [ ] Fast timed 3x before/after (report the numbers); new plan green 2x.
-- [ ] Deploy script runs the new plan; a deliberately failing reopen test blocks the deploy (show it, then revert).
-- [ ] No test lost: the union of the plans' test lists before and after is the same (show the diff).
+- [x] Fast timed 3x before/after (report the numbers); new plan green 2x.
+- [x] Deploy script runs the new plan; a deliberately failing reopen test blocks the deploy (show it, then revert).
+- [x] No test lost: the union of the plans' test lists before and after is the same (show the diff).
