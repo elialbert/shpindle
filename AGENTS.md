@@ -69,6 +69,11 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   `ReadiumEPUBReopenCoverTests.testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage`:
   each failed in one parallel Fast run (another worker was building), passed alone. Last seen: 0170 (2026-12).
 
+- iPhone 16 sim (iOS 27.2) only: `ReaderRenderGestureTests.testGesturesOverDecoratedPages`,
+  `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` and
+  `ReadiumEPUBReopenStaleFitTests` fail deterministically (also on the pre-change commit); all pass
+  on iPhone 17 Pro, which the deploy gate uses. Use an iPhone 17 Pro sim. Last seen: 0175 (2026-12).
+
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
   `tapDownloadsVerifiesImportsLinksAndOpens`,
