@@ -552,6 +552,12 @@ struct PDFViewBridge: UIViewRepresentable {
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            handleTap(at: gesture.location(in: pdfView ?? UIView()), now: CACurrentMediaTime())
+        }
+
+        /// The tap at `location` (in `pdfView` coordinates). Split from the
+        /// gesture handler so tests drive the same path with a known point.
+        func handleTap(at location: CGPoint, now: CFTimeInterval) {
             // Gate tap on no active selection to avoid clearing selection
             if let pdfView, pdfView.currentSelection != nil {
                 return
@@ -559,7 +565,19 @@ struct PDFViewBridge: UIViewRepresentable {
 
             // Task 0159: PDFKit follows an internal link on its own (recorded
             // from `pageDidChange`); the tap does not also toggle the chrome.
-            if linkTracker.suppressesTap(at: CACurrentMediaTime()) { return }
+            if linkTracker.suppressesTap(at: now) { return }
+
+            // Task 0166: a teammate's badge is that teammate's, even where it sits
+            // over shared text or near your own highlight. Resolved before the
+            // overlap list and your highlight's tolerance band can claim the tap.
+            if let pdfView, let renderer = teammateRenderer,
+               let page = pdfView.page(for: location, nearest: false),
+               let hit = renderer.badgeHit(atPagePoint: pdfView.convert(location, to: page), onPage: page) {
+                NotificationCenter.default.post(
+                    name: .teammateAnnotationTapped,
+                    object: TeammateAnnotationTapEvent(annotationId: hit.id, sourceRect: pdfView.convert(hit.rect, from: page)))
+                return
+            }
 
             // Feature #64 WI-7: check whether the tap hit an existing
             // highlight annotation before the chrome-toggle path. If it did,
@@ -570,9 +588,9 @@ struct PDFViewBridge: UIViewRepresentable {
             // now opens the unified popover.
             // Task 0164: more than one annotation at the point (yours and/or
             // teammates') opens one popover listing every one of them.
-            if postOverlapIfAny(at: gesture.location(in: pdfView ?? UIView())) { return }
+            if postOverlapIfAny(at: location) { return }
 
-            if let event = resolveHighlightTapEvent(at: gesture.location(in: pdfView ?? UIView())) {
+            if let event = resolveHighlightTapEvent(at: location) {
                 NotificationCenter.default.post(
                     name: .readerHighlightTapped, object: event
                 )
@@ -582,8 +600,8 @@ struct PDFViewBridge: UIViewRepresentable {
             // Task 0099: a teammate's highlight. Checked after the user's own, so an
             // overlap keeps the user's own menu. Read-only card, no chrome toggle.
             if let pdfView, let renderer = teammateRenderer,
-               let page = pdfView.page(for: gesture.location(in: pdfView), nearest: false),
-               let hit = renderer.annotationId(atPagePoint: pdfView.convert(gesture.location(in: pdfView), to: page), onPage: page) {
+               let page = pdfView.page(for: location, nearest: false),
+               let hit = renderer.annotationId(atPagePoint: pdfView.convert(location, to: page), onPage: page) {
                 NotificationCenter.default.post(
                     name: .teammateAnnotationTapped,
                     object: TeammateAnnotationTapEvent(annotationId: hit.id, sourceRect: pdfView.convert(hit.rect, from: page)))
@@ -596,7 +614,6 @@ struct PDFViewBridge: UIViewRepresentable {
             // In Scroll layout (or nil), the router collapses to
             // `.readerContentTapped` — the legacy chrome-toggle behavior.
             if let pdfView {
-                let location = gesture.location(in: pdfView)
                 ReaderTapZoneRouter.dispatch(
                     x: location.x,
                     totalWidth: pdfView.bounds.width,

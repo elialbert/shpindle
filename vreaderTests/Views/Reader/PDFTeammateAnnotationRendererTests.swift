@@ -57,16 +57,23 @@ struct PDFTeammateAnnotationRendererTests {
         #expect(hit?.id == "p1")
     }
 
-    @Test func multiHitListsEveryTeammateAndTheBadge() throws {
+    /// Task 0166: the overlap list is about text; a badge is resolved on its own
+    /// (`badgeHit`, exact bounds) before it.
+    @Test func multiHitListsTeammateTextAndBadgeHitIsSeparate() throws {
         let (view, renderer) = try fixture()
         let page = try #require(view.document?.page(at: 0))
         renderer.setDisplays([Self.item(page: 0, quote: "quick brown fox")])
         let rect = try #require(renderer.annotationMap["p1"]?.first(where: { $0.type != "FreeText" })?.bounds)
         let mid = CGPoint(x: rect.midX, y: rect.midY)
         #expect(renderer.annotationIds(atPagePoint: mid, onPage: page) == ["p1"])
-        let badge = try #require(renderer.annotationMap["p1"]?.first(where: { $0.type == "FreeText" })?.bounds)
-        #expect(renderer.annotationIds(atPagePoint: CGPoint(x: badge.midX, y: badge.midY), onPage: page) == ["p1"])
+        #expect(renderer.badgeHit(atPagePoint: mid, onPage: page) == nil)
+        let badge = try #require(renderer.badgeMap["p1"]?.bounds)
+        let top = CGPoint(x: badge.midX, y: badge.maxY - 1)
+        #expect(renderer.annotationIds(atPagePoint: top, onPage: page).isEmpty)
+        #expect(renderer.badgeHit(atPagePoint: top, onPage: page)?.id == "p1")
         #expect(renderer.annotationIds(atPagePoint: CGPoint(x: -500, y: -500), onPage: page).isEmpty)
+        renderer.setDisplays([])
+        #expect(renderer.badgeMap.isEmpty)
     }
 
     @Test func usersOwnAnnotationsStayOnTopOfTeammates() throws {

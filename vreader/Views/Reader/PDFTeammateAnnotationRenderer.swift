@@ -15,6 +15,8 @@ final class PDFTeammateAnnotationRenderer {
     /// Annotation id -> the PDFKit annotations drawn for it.
     private(set) var annotationMap: [String: [PDFAnnotation]] = [:]
     private(set) var displays: [TeammateAnnotationDisplay] = []
+    /// Task 0166: annotation id -> its initial badge, drawn last of its annotations.
+    private(set) var badgeMap: [String: PDFAnnotation] = [:]
     weak var pdfView: PDFView?
     /// The user's own highlight annotations. After every redraw they are re-added so
     /// they keep drawing on top of the teammate ones (PDFKit paints in add order).
@@ -53,6 +55,7 @@ final class PDFTeammateAnnotationRenderer {
             }
             let drawn = draw(item, rects: located[item.id]?.rects ?? [], on: page)
             if !drawn.isEmpty { annotationMap[item.id] = drawn }
+            if let badge = drawn.last, drawn.count > 1 { badgeMap[item.id] = badge }
         }
         raiseOwnAnnotations()
     }
@@ -70,6 +73,19 @@ final class PDFTeammateAnnotationRenderer {
             for annotation in annotations { annotation.page?.removeAnnotation(annotation) }
         }
         annotationMap = [:]
+        badgeMap = [:]
+    }
+
+    /// Task 0166: the teammate whose badge is under a page point (exact bounds, no
+    /// slop, so text next to a badge still reaches what is drawn there). The badge
+    /// drawn last wins, as it is the one on top.
+    func badgeHit(atPagePoint point: CGPoint, onPage page: PDFPage) -> (id: String, rect: CGRect)? {
+        var hit: (id: String, rect: CGRect)?
+        for item in displays {
+            guard let badge = badgeMap[item.id], badge.page === page, badge.bounds.contains(point) else { continue }
+            hit = (item.id, badge.bounds)
+        }
+        return hit
     }
 
     /// The teammate annotation under a page point, if any (the first match in no set order).
@@ -85,12 +101,15 @@ final class PDFTeammateAnnotationRenderer {
         return nil
     }
 
-    /// Every teammate annotation under a page point, badges included (task 0164: a
-    /// badge under the user's own highlight must stay reachable). Sorted by id.
+    /// Every teammate highlight under a page point. Sorted by id. Badges are left
+    /// out (task 0166): a tap on a badge opens its own card first (`badgeHit`), and
+    /// a tap beside one is about the text there.
     func annotationIds(atPagePoint point: CGPoint, onPage page: PDFPage) -> [String] {
         annotationMap.compactMap { id, annotations -> String? in
-            annotations.contains {
-                $0.page === page && $0.bounds.insetBy(dx: -Self.tapSlop, dy: -Self.tapSlop).contains(point)
+            let badge = badgeMap[id]
+            return annotations.contains {
+                $0 !== badge && $0.page === page
+                    && $0.bounds.insetBy(dx: -Self.tapSlop, dy: -Self.tapSlop).contains(point)
             } ? id : nil
         }.sorted()
     }
