@@ -1,4 +1,11 @@
-# 0160 — PDF jump history: never lose early jumps; open races
+---
+id: 0160
+title: PDF jump history durability and open races
+owner: claude-opus (coordinator t1b)
+depends-on: none
+branch: task/0160-pdf-history-durability
+---
+
 
 Follow-up to #166 (0159). The Codex round-3 P2s were deferred under the round cap; details are in
 `logs/vreader-pr166-review-3.md` (coordinator) and `logs/vreader-pr166-disposition.md`.
