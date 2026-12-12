@@ -1,7 +1,7 @@
 ---
 id: 0174
 title: Copy Logs button does nothing when tapped
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0174)
 depends-on: none
 branch: task/0174-copy-logs-button
 ---
