@@ -46,6 +46,15 @@ final class PDFReaderViewModel {
     /// be saved over the real position.
     private(set) var isOpenPositionSettled = false
 
+    /// Task 0165 (item 4): the page the open placed, held until PDFKit
+    /// reports it. PDFKit can report its first-layout page (0) after the
+    /// placement, which must not move the reader off the saved page. Ends
+    /// at the reader's first touch or navigation, or after a few corrections.
+    @ObservationIgnored private var heldPlacement: (page: Int, corrections: Int)?
+    static let maxPlacementCorrections = 3
+    /// The page the open placed, while it is held.
+    var heldPlacementPage: Int? { heldPlacement?.page }
+
     // MARK: - Computed State
 
     /// Total progression through the document (0.0 to 1.0). Nil for empty PDFs.
@@ -156,7 +165,13 @@ final class PDFReaderViewModel {
         guard !readerMoved, !isOpenPositionSettled, let savedPage = savedLocator?.page else { return nil }
         let clamped = clampPage(savedPage)
         currentPageIndex = clamped
+        heldPlacement = (clamped, 0)
         return clamped
+    }
+
+    /// Task 0165: the reader touched the page: PDFKit's reports are theirs now.
+    func userTouched() {
+        heldPlacement = nil
     }
 
     /// Task 0165: this reader's position writes land only after `barrier`
@@ -186,17 +201,32 @@ final class PDFReaderViewModel {
 
     // MARK: - Page Changes (called by bridge)
 
-    /// Called when the visible page changes in PDFView.
-    func pageDidChange(to pageIndex: Int) {
-        guard isDocumentLoaded, totalPages > 0 else { return }
+    /// Called when the visible page changes in PDFView. Returns the page
+    /// PDFKit must go to instead (task 0165): while the open's placement is
+    /// held, a report of another page is PDFKit's own layout, not the reader.
+    @discardableResult
+    func pageDidChange(to pageIndex: Int) -> Int? {
+        guard isDocumentLoaded, totalPages > 0 else { return nil }
         let clamped = clampPage(pageIndex)
+        if let held = heldPlacement {
+            if clamped == held.page {
+                heldPlacement = nil
+            } else if held.corrections < Self.maxPlacementCorrections {
+                heldPlacement = (held.page, held.corrections + 1)
+                return held.page
+            } else {
+                // PDFKit keeps showing another page: follow what is on screen.
+                heldPlacement = nil
+            }
+        }
         if !isOpenPositionSettled {
             // PDFKit re-reporting the opening page is not the reader moving.
-            guard clamped != currentPageIndex else { return }
+            guard clamped != currentPageIndex else { return nil }
             isOpenPositionSettled = true
         }
         currentPageIndex = clamped
         lifecycle.schedulePositionSave(locator: makeCurrentLocator())
+        return nil
     }
 
     /// Task 0160 review: the reader chose this page (a jump, Back/Forward, a
@@ -205,6 +235,7 @@ final class PDFReaderViewModel {
     func navigate(to pageIndex: Int) {
         guard isDocumentLoaded, totalPages > 0 else { return }
         isOpenPositionSettled = true
+        heldPlacement = nil
         pageDidChange(to: pageIndex)
     }
 
