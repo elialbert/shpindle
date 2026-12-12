@@ -289,10 +289,14 @@ struct TTSLiveRateTests {
         await clock.waitUntilRequested(count: 1)
         let pendingRestart = service.rateApplyTaskForTests
         service.stop()
-        await pendingRestart?.value   // the cancelled restart has finished
-        await pollUntil { await clock.cancelledCount >= 1 }   // and its wait was cancelled
+        // Bounded waits, asserted before anything is awaited: if stop() stops cancelling
+        // the restart, this fails instead of hanging on a task parked in the manual clock.
+        await pollUntil(timeout: .seconds(5)) { pendingRestart?.isCancelled == true }
+        #expect(pendingRestart?.isCancelled == true)
+        await pollUntil(timeout: .seconds(5)) { await clock.cancelledCount >= 1 }
         #expect(await clock.cancelledCount >= 1)
         await clock.fireAll()
+        await pendingRestart?.value   // the cancelled restart has finished
         #expect(mock.spokenUtterances.count == 1)
         #expect(service.state == .idle)
     }

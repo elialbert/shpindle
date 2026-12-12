@@ -11,6 +11,9 @@ final class DiagnosticsLogStore {
     /// True once a load has completed at least once (drives an empty-vs-unloaded
     /// distinction for the viewer).
     private(set) var hasLoaded = false
+    /// Why the last load failed (nil when it succeeded). A failure is not the
+    /// same as an empty log, and the UI says which it was.
+    private(set) var loadError: String?
 
     private let source: DiagnosticsLogSource
     private let maxEntries: Int
@@ -20,13 +23,19 @@ final class DiagnosticsLogStore {
         self.maxEntries = max(1, maxEntries)
     }
 
-    /// Loads recent entries. A throwing/empty source yields an empty list (a
-    /// normal runtime outcome — never a crash). `since` bounds the time window.
+    /// Loads recent entries. A throwing source yields an empty list and sets
+    /// `loadError` (never a crash). `since` bounds the time window.
     func load(since: Date? = nil, limit: Int? = nil) async {
         // Gate-4 Medium: clamp to a non-negative cap — a negative `limit` would
         // reach `Array.suffix(_:)` in the source and trap.
         let cap = max(0, min(limit ?? maxEntries, maxEntries))
-        let fetched = (try? await source.recentEntries(since: since, limit: cap)) ?? []
+        var fetched: [DiagnosticsLogEntry] = []
+        do {
+            fetched = try await source.recentEntries(since: since, limit: cap)
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
         entries = fetched.count > maxEntries ? Array(fetched.suffix(maxEntries)) : fetched
         hasLoaded = true
     }

@@ -131,6 +131,10 @@ struct PDFViewBridge: UIViewRepresentable {
             object: pdfView
         )
 
+        #if DEBUG
+        PDFRenderRecorder.attach(to: pdfView)
+        #endif
+
         loadDocument(into: pdfView, coordinator: context.coordinator)
 
         return pdfView

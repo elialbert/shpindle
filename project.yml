@@ -178,6 +178,8 @@ targets:
       # - Fast: unit tests minus DebugBridge and quarantined/flaky suites.
       # - CI: Fast plus a few cheap, stable UI classes (what ci.yml runs).
       # - Verification: core UI flows for Shpindle.
+      # - ReaderRender: UI render checks. ReaderIntegration: real-WebKit reopen unit classes
+      #   (left out of Fast and CI, 0171); the deploy gate runs both.
       testPlans:
         - path: TestPlans/All.xctestplan
           defaultPlan: true
@@ -185,6 +187,7 @@ targets:
         - path: TestPlans/CI.xctestplan
         - path: TestPlans/Verification.xctestplan
         - path: TestPlans/ReaderRender.xctestplan
+        - path: TestPlans/ReaderIntegration.xctestplan
 
   ShpindleTests:
     type: bundle.unit-test

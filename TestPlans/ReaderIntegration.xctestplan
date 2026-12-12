@@ -1,0 +1,46 @@
+{
+  "configurations" : [
+    {
+      "id" : "C2D8F1A6-7B3E-4D59-8A10-0171A0510171",
+      "name" : "ReaderIntegration",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "SHPINDLE_FORCE_PALETTE",
+        "value" : "lcd"
+      },
+      {
+        "key" : "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH",
+        "value" : "1"
+      }
+    ],
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Shpindle.xcodeproj",
+      "identifier" : "E2345719DAB5A27A27541822",
+      "name" : "Shpindle"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "selectedTests" : [
+        "PDFReopenPageTests",
+        "ReadiumEPUBReopenCoverTests",
+        "ReadiumEPUBReopenPageTests",
+        "ReadiumEPUBReopenResizeTests",
+        "ReadiumEPUBReopenStaleFitTests",
+        "ReadiumEPUBReopenTypographyTests",
+        "ReadiumHighlightPageTurnTests"
+      ],
+      "target" : {
+        "containerPath" : "container:Shpindle.xcodeproj",
+        "identifier" : "E29DF8215F8ED646DB03C601",
+        "name" : "ShpindleTests"
+      }
+    }
+  ],
+  "version" : 1
+}

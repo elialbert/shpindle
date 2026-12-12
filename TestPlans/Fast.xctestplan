@@ -3,9 +3,7 @@
     {
       "id" : "A4C6B0E1-3E7D-4C2B-9A14-8F2E5C9D7B01",
       "name" : "Fast",
-      "options" : {
-
-      }
+      "options" : {}
     }
   ],
   "defaultOptions" : {
@@ -40,7 +38,14 @@
         "DebugReaderProbeAdapterTests",
         "DebugReaderRegistryTests",
         "DebugSnapshotTests",
+        "PDFReopenPageTests",
         "ReadiumDebugProbeTests",
+        "ReadiumEPUBReopenCoverTests",
+        "ReadiumEPUBReopenPageTests",
+        "ReadiumEPUBReopenResizeTests",
+        "ReadiumEPUBReopenStaleFitTests",
+        "ReadiumEPUBReopenTypographyTests",
+        "ReadiumHighlightPageTurnTests",
         "RealDebugBridgeContextTests"
       ],
       "target" : {

@@ -48,11 +48,12 @@ struct ReadiumOverlapFXLHitTestTests {
         }
         do { _ = try await web.evaluateJavaScript(fillFrame(id: id)) } catch { Issue.record("fill: \(error)") }
         // Layout of the fresh page can lag the script; wait on the answer, not a delay.
+        // Bounded by the clock, not a yield count: under parallel Fast 60 yields can pass
+        // before layout does (flaked in 0169).
         var answer: [String]?
-        for _ in 0..<60 {
+        await pollUntil(timeout: .seconds(10), interval: .milliseconds(10)) {
             answer = await ReadiumDecorationHighlightAdapter.renderedHits(at: point, in: host, badgeId: nil)
-            if answer != nil, !untilHit || answer?.isEmpty == false { break }
-            await Task.yield()
+            return answer != nil && (!untilHit || answer?.isEmpty == false)
         }
         return answer
     }
