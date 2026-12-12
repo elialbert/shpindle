@@ -5,7 +5,9 @@
 // - With no teammate rows (presence off, solo, none in this book) the list is
 //   exactly what `AnnotationStreamBuilder` gives: newest first.
 // - With teammate rows, everything is in reading order, so a teammate note sits
-//   next to the passage it is about.
+//   next to the passage it is about. EPUB reading order is the publication's
+//   spine plus the place in the chapter (task 0166), never a guess from book
+//   progress or a file name.
 // - People filter: All / Mine / one teammate. Mine hides teammate rows; a
 //   teammate hides yours.
 // - Teammate rows are read-only values; nothing here touches the store.
@@ -52,13 +54,17 @@ enum MergedAnnotationList {
         return teammates.contains { $0.member.id == id } ? person : .all
     }
 
+    /// `spineHrefs` is the publication's reading order (any href form). With it,
+    /// EPUB rows order by spine position then place in the chapter; without it
+    /// (PDF, or before the book's spine is known) by book progress.
     static func rows(
         highlights: [HighlightRecord],
         annotations: [AnnotationRecord],
         teammates: [TeammateAnnotationDisplay],
         filter: HighlightsSheetFilter,
         person: TeamListPerson,
-        presenceEnabled: Bool
+        presenceEnabled: Bool,
+        spineHrefs: [String] = []
     ) -> [MergedListRow] {
         let shownTeammates = presenceEnabled ? teammates : []
         let person = resolved(person, teammates: shownTeammates)
@@ -80,10 +86,9 @@ enum MergedAnnotationList {
         }
         guard !theirRows.isEmpty else { return ownRows.map(MergedListRow.own) }
         let merged = ownRows.map(MergedListRow.own) + theirRows.map(MergedListRow.teammate)
-        let starts = chapterStarts(merged)
-        return merged.sorted { lhs, rhs in
-            sortKey(lhs, starts: starts) < sortKey(rhs, starts: starts)
-        }
+        let spine = SpineIndex(spineHrefs)
+        let keyed = merged.map { (row: $0, key: sortKey($0, spine: spine)) }
+        return keyed.sorted { $0.key < $1.key }.map(\.row)
     }
 
     /// Chip counts for the rows the current person filter would show.
@@ -96,6 +101,7 @@ enum MergedAnnotationList {
     ) -> [HighlightsSheetFilter: Int] {
         var result: [HighlightsSheetFilter: Int] = [:]
         for filter in [HighlightsSheetFilter.all, .highlights, .notes, .bookmarks] {
+            // Order does not change a count, so no spine is needed here.
             result[filter] = rows(
                 highlights: highlights, annotations: annotations, teammates: teammates,
                 filter: filter, person: person, presenceEnabled: presenceEnabled).count
@@ -149,34 +155,67 @@ enum MergedAnnotationList {
         }
     }
 
-    /// Hrefs are compared by file name: yours are spine-relative, teammates' container-relative.
-    private static func hrefKey(_ href: String?) -> String? {
-        href.flatMap { $0.split(separator: "/").last.map(String.init) }
-    }
+    /// The reading order, looked up from any href form: yours are stored
+    /// OPF-relative (legacy engine), teammates' container-relative, either may be
+    /// percent-encoded or carry a fragment. A fuzzy match must be unique.
+    struct SpineIndex {
+        let count: Int
+        private let hrefs: [String]
+        private let exact: [String: Int]
 
-    /// Where each chapter starts in the book (the smallest book progress seen in it),
-    /// learnt from rows that have both. A row without book progress is placed at its
-    /// chapter's start plus its place in the chapter, so it lands among the right neighbours
-    /// instead of after everything.
-    private static func chapterStarts(_ rows: [MergedListRow]) -> [String: Double] {
-        var starts: [String: Double] = [:]
-        for row in rows {
-            let spot = spot(row)
-            guard spot.page == nil, let key = hrefKey(spot.href), let total = spot.total, total.isFinite else { continue }
-            let start = max(0, total - ((spot.progression?.isFinite == true) ? (spot.progression ?? 0) : 0) * 0.05)
-            starts[key] = min(starts[key] ?? start, start)
+        init(_ spineHrefs: [String]) {
+            hrefs = spineHrefs.map(Self.plain)
+            count = hrefs.count
+            exact = Dictionary(hrefs.enumerated().map { ($0.element, $0.offset) },
+                               uniquingKeysWith: { first, _ in first })
         }
-        return starts
+
+        func index(of href: String?) -> Int? {
+            guard let href, count > 0 else { return nil }
+            let stored = Self.plain(href)
+            guard !stored.isEmpty else { return nil }
+            if let hit = exact[stored] { return hit }
+            let nested = hrefs.indices.filter {
+                hrefs[$0].hasSuffix("/" + stored) || stored.hasSuffix("/" + hrefs[$0])
+            }
+            if nested.count == 1 { return nested[0] }
+            if nested.count > 1 { return nil }
+            let base = (stored as NSString).lastPathComponent
+            let named = hrefs.indices.filter { (hrefs[$0] as NSString).lastPathComponent == base }
+            return named.count == 1 ? named[0] : nil
+        }
+
+        private static func plain(_ href: String) -> String {
+            let path = String(href.prefix { $0 != "#" })
+            let decoded = path.removingPercentEncoding ?? path
+            return decoded.hasPrefix("/") ? String(decoded.dropFirst()) : decoded
+        }
     }
 
-    /// PDF rows order by page; EPUB rows by book progress, else chapter start. Unknown sorts last.
-    private static func sortKey(_ row: MergedListRow, starts: [String: Double]) -> SortKey {
+    /// PDF rows order by page. EPUB rows by spine position plus place in the
+    /// chapter; a row without a place in the chapter by its book progress, kept
+    /// inside its chapter; a row whose chapter is not in the spine by its book
+    /// progress scaled onto the spine; with no spine, by book progress. Unknown
+    /// sorts last.
+    private static func sortKey(_ row: MergedListRow, spine: SpineIndex) -> SortKey {
         let spot = spot(row)
-        let within = (spot.progression?.isFinite == true) ? (spot.progression ?? 0) : 0
+        let local = (spot.progression?.isFinite == true) ? spot.progression.map { min(max($0, 0), 1) } : nil
+        let within = local ?? 0
         if let page = spot.page { return SortKey(primary: Double(page), secondary: within, id: row.id) }
-        if let total = spot.total, total.isFinite { return SortKey(primary: total, secondary: within, id: row.id) }
-        if let key = hrefKey(spot.href), let start = starts[key] {
-            return SortKey(primary: start + within * 0.05, secondary: within, id: row.id)
+        let total = (spot.total?.isFinite == true) ? spot.total.map { min(max($0, 0), 1) } : nil
+        let scale = spine.count > 0 ? Double(spine.count) : 1
+        // Just under the next chapter, so the end of one never passes the next.
+        let below = 0.999_999
+        if let index = spine.index(of: spot.href) {
+            let start = Double(index)
+            if let local { return SortKey(primary: start + min(local, below), secondary: total ?? local, id: row.id) }
+            if let total {
+                return SortKey(primary: min(max(total * scale, start), start + below), secondary: total, id: row.id)
+            }
+            return SortKey(primary: start, secondary: 0, id: row.id)
+        }
+        if let total {
+            return SortKey(primary: min(total * scale, scale - 1 + below), secondary: within, id: row.id)
         }
         return SortKey(primary: .greatestFiniteMagnitude, secondary: within, id: row.id)
     }

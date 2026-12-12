@@ -43,6 +43,9 @@ struct HighlightsSheet: View {
     /// Empty for books that ship no TOC; the card meta then degrades to
     /// the page (or nothing) per the design's graceful fallback.
     let tocEntries: [TOCEntry]
+    /// Task 0166: the publication's reading order, so teammate rows merge in
+    /// real spine order. Empty for PDF or before the book's spine is read.
+    let spineHrefs: [String]
     let theme: ReaderThemeV2
     let onNavigate: (Locator) -> Void
     let onDismiss: () -> Void
@@ -71,6 +74,7 @@ struct HighlightsSheet: View {
         bookFingerprintKey: String,
         modelContainer: ModelContainer,
         tocEntries: [TOCEntry] = [],
+        spineHrefs: [String] = [],
         theme: ReaderThemeV2,
         initialFilter: HighlightsSheetFilter = .all,
         onNavigate: @escaping (Locator) -> Void,
@@ -81,6 +85,7 @@ struct HighlightsSheet: View {
         self.bookFingerprintKey = bookFingerprintKey
         self.modelContainer = modelContainer
         self.tocEntries = tocEntries
+        self.spineHrefs = spineHrefs
         self.theme = theme
         self.onNavigate = onNavigate
         self.onDismiss = onDismiss
