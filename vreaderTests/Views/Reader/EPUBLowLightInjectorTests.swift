@@ -118,6 +118,39 @@ struct EPUBLowLightInjectorTests {
         #expect(try await string(webView, opacity) == "0.3")
     }
 
+    @Test func publisherFilterComposesWithTheLowLightFilter() async throws {
+        let injector = EPUBLowLightInjector(style: full)
+        let (webView, container) = makeWebView(injector)
+        await load(page("""
+            <style>.dim{filter:brightness(0.2)}</style>
+            <img id="inline" style="filter:grayscale(1)" width="40" height="40">
+            <img id="sheet" class="dim" width="40" height="40">
+            """), into: webView)
+        func filter(_ id: String) -> String { "getComputedStyle(document.getElementById('\(id)')).filter" }
+        #expect(try await string(webView, filter("sheet")) == "brightness(0.2)")
+
+        injector.update(minimum, in: container)
+        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2) brightness(0.444)")
+                == "brightness(0.2) brightness(0.444)")
+        #expect(try await string(webView, filter("inline")) == "grayscale(1) brightness(0.444)")
+
+        // Back and forth never stacks the dim on itself or loses the publisher's filter.
+        injector.update(full, in: container)
+        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2)") == "brightness(0.2)")
+        injector.update(minimum, in: container)
+        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2) brightness(0.444)")
+                == "brightness(0.2) brightness(0.444)")
+    }
+
+    @Test func unfilteredImageInsideAFilteredParentDoesNotInheritItsFilter() async throws {
+        let injector = EPUBLowLightInjector(style: full)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<div style="--vr-ll-pub: grayscale(1)"><img id="i" width="40" height="40"></div>"#), into: webView)
+        injector.update(minimum, in: container)
+        let filter = "getComputedStyle(document.getElementById('i')).filter"
+        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+    }
+
     @Test func readiumInvertedImagesStayInverted() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
         let (webView, _) = makeWebView(injector)

@@ -210,9 +210,10 @@ extension ReadiumEPUBHost {
             transparentBackground: shouldRenderTransparentBackground,
             // Bug #340: themed selection wash + accent handles (parity with the
             // legacy engine's ::selection rule and #324's UITextView tint).
-            selectionAccentCSS: settingsStore.theme.selectionCSSColors.accent,
-            selectionTextCSS: settingsStore.theme.selectionCSSColors.text,
-            selectionTintColor: settingsStore.theme.accentColor,
+            // Task 0168: dimmed with the screen in low light.
+            selectionAccentCSS: settingsStore.theme.selectionCSSColors(screenBrightness: screenBrightness).accent,
+            selectionTextCSS: settingsStore.theme.selectionCSSColors(screenBrightness: screenBrightness).text,
+            selectionTintColor: settingsStore.theme.selectionAccentColor(screenBrightness: screenBrightness),
             // Task 0152: link colours + image opacity follow the body text.
             lowLightStyle: settingsStore.theme.epubLowLightStyle(
                 screenBrightness: screenBrightness, offset: settingsStore.epubTextBrightnessOffset),
