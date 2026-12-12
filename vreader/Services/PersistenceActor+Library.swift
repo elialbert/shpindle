@@ -73,6 +73,8 @@ extension PersistenceActor: LibraryPersisting {
         // Remove custom cover file (if any). Non-fatal — don't block book deletion.
         try? CustomCoverStore.removeCover(for: fingerprintKey)
         OpenSnapshotStore.shared.remove(book: fingerprintKey)
+        // Task 0168: the book's local "recent searches" go with it.
+        SearchHistoryStore(bookKey: fingerprintKey).clear()
 
         try context.save()
 
