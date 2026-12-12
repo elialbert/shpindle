@@ -6,6 +6,7 @@
 //   ShpindexInkSyncClient+Positions.swift, ShpindexPositionState.swift
 
 import Foundation
+import ReadiumNavigator
 
 extension Notification.Name {
     /// Posted after a local reading position was queued for push (debounced sync trigger).
@@ -114,9 +115,23 @@ enum ShpindexPositionLocator {
         )
     }
 
-    /// Two locators point at the same place (same href, progression and position).
+    /// The valid content anchor (task 0173) a locator's JSON carries, if any.
+    static func contentAnchor(of data: Data?) -> ContentAnchor? {
+        guard let data,
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let locations = object["locations"] as? [String: Any] else { return nil }
+        return ContentAnchor(json: locations[ContentAnchor.key])
+    }
+
+    /// Two locators point at the same place. With a valid content anchor on
+    /// both, the chapter and the anchor decide: the progression depends on the
+    /// layout it was read in (task 0173). Otherwise the same href, progression
+    /// and position.
     static func samePlace(_ lhs: Data?, _ rhs: Data?) -> Bool {
         guard let a = summary(of: lhs), let b = summary(of: rhs) else { return false }
+        if let x = contentAnchor(of: lhs), let y = contentAnchor(of: rhs) {
+            return a.href == b.href && x == y
+        }
         func close(_ x: Double?, _ y: Double?) -> Bool {
             switch (x, y) {
             case (nil, nil): true

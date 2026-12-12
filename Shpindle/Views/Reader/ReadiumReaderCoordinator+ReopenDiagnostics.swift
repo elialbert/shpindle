@@ -14,6 +14,7 @@
 //   `evaluateWithoutNoting`, so they never count as unanswered for a restore.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+Restore.swift,
+//   Readium ContentAnchor (task 0173),
 //   ReaderFirstVisibleText.swift
 
 #if DEBUG && canImport(UIKit)
@@ -26,10 +27,7 @@ import ReadiumShared
 struct ReaderReopenDiagnostics {
     static let log = Logger(subsystem: "com.elialbert.shpindle", category: "reopen")
     /// Steps of the open trace that say which restore path ran.
-    static let pathMarks: Set<String> = [
-        "snapshotShown", "bridgeFastMatch", "fastMatch", "fastRefitMatch", "openLineFitNudge",
-        "slowPath", "matched", "restoreFallback",
-    ]
+    static let pathMarks: Set<String> = ["snapshotShown", "matched", "restoreFallback"]
 
     /// The locator a reopen was asked to restore, until its page is uncovered.
     var saved: ReadiumShared.Locator?
@@ -45,7 +43,32 @@ struct ReaderReopenDiagnostics {
         let progression = locator.locations.progression.map { String(format: "%.6f", $0) } ?? "nil"
         let total = locator.locations.totalProgression.map { String(format: "%.6f", $0) } ?? "nil"
         let position = locator.locations.position.map(String.init) ?? "nil"
-        return "\(locator.href.string) p=\(progression) total=\(total) pos=\(position)"
+        // Task 0173: the place in the text, when the locator carries one.
+        let anchor = ContentAnchor(locator: locator).map {
+            "\($0.offset)/\($0.length) \"\($0.suffix.prefix(24))\""
+        } ?? "none"
+        return "\(locator.href.string) p=\(progression) total=\(total) pos=\(position) anchor=\(anchor)"
+    }
+}
+
+extension ReadiumReaderCoordinator {
+    /// Task 0173: the content-anchor invariant. After every restore and
+    /// relayout the anchor's character must be on the page on screen; a
+    /// failure is logged loudly under `reopen`.
+    func noteContentAnchor(_ check: ContentAnchorCheck) {
+        anchorChecksForTests.append(check)
+        let page = check.page.map { String($0 + 1) } ?? "?"
+        let line = """
+            anchor \(check.reason) \(check.href) visible=\(check.isVisible) \
+            page=\(page) shown=\(check.currentPage + 1)/\(check.pageCount) \
+            offset=\(check.offset) mode=\(check.mode) first=\(check.firstVisibleOffset.map(String.init) ?? "?")
+            """
+        if check.isVisible {
+            ReaderReopenDiagnostics.log.notice("\(line, privacy: .public)")
+        } else {
+            anchorInvariantFailuresForTests += 1
+            ReaderReopenDiagnostics.log.fault("ANCHOR INVARIANT FAILED: \(line, privacy: .public)")
+        }
     }
 }
 

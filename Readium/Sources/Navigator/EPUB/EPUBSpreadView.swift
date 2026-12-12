@@ -40,6 +40,9 @@ protocol EPUBSpreadViewDelegate: AnyObject {
 
     /// Called when WKWebview terminates
     func spreadViewDidTerminate()
+
+    /// Shpindle 0173: where a content anchor is after a restore or relayout.
+    func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck)
 }
 
 class EPUBSpreadView: UIView, Loggable, PageView {

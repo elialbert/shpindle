@@ -246,6 +246,9 @@ enum ReaderNavigationIntent {
     static let contentsKey = "fromContents"
     /// Task 0159: a `ReaderJumpSource`. Absent means `.other` (still recorded).
     static let sourceKey = "readerJumpSource"
+    /// Task 0173: the server locator JSON (`Data`) of a synced position. Its
+    /// content anchor is carried into the jump; the legacy locator has none.
+    static let locatorDataKey = "readerLocatorData"
 
     /// The jump's source, from a `.readerNavigateToLocator` post's userInfo.
     static func source(from userInfo: [AnyHashable: Any]?) -> ReaderJumpSource {
