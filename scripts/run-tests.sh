@@ -86,13 +86,17 @@ DERIVED_DATA="${DERIVED_DATA:-.derived}"
 # Parallel defaults (task 0163): the Fast and ReaderRender plans run on WORKERS
 # simulator clones (default 3, measured on the shared mini: Fast 500 s -> ~310 s,
 # ReaderRender 1000 s -> ~450 s). Other plans and --only runs stay serial: the
-# UI plan gained little and clone setup costs more than a few classes take.
+# UI plan gained little and clone setup costs more than a few classes take
+# (so --only stays serial even with --plan).
 # PARALLEL=0|1 overrides either way.
 if [ -z "${PARALLEL:-}" ]; then
-  case "$PLAN_NAME" in
-    Fast|ReaderRender) PARALLEL=1 ;;
-    *) PARALLEL=0 ;;
-  esac
+  PARALLEL=0
+  # A targeted run inside a plan (--plan Fast --only X) is still targeted.
+  if [ "${#ONLY_ARGS[@]}" -eq 0 ]; then
+    case "$PLAN_NAME" in
+      Fast|ReaderRender) PARALLEL=1 ;;
+    esac
+  fi
 fi
 PAR=()
 if [ "$PARALLEL" = "1" ]; then

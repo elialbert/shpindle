@@ -328,11 +328,14 @@ expect_par "--plan Verification, defaults" "-parallel-testing-enabled NO"
 expect_par "--plan Verification, PARALLEL=1" "-parallel-testing-enabled YES -parallel-testing-worker-count 3" PARALLEL=1
 ARGS=(--plan All)
 expect_par "--plan All, defaults" "-parallel-testing-enabled NO"
+ARGS=(--plan Fast --only vreaderTests/Fake)
+expect_par "--plan Fast --only, defaults" "-parallel-testing-enabled NO"
+expect_par "--plan Fast --only, PARALLEL=1" "-parallel-testing-enabled YES -parallel-testing-worker-count 3" PARALLEL=1
 ARGS=(--only vreaderTests/Fake)
 expect_par "--only, defaults" "-parallel-testing-enabled NO"
 expect_par "--only, PARALLEL=1 WORKERS=2" "-parallel-testing-enabled YES -parallel-testing-worker-count 2" PARALLEL=1 WORKERS=2
 ARGS=(--plan Fast)
-OUT="$(env WORKERS=x PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" --plan Fast 2>&1)"; RC=$?
+OUT="$(env -u PARALLEL WORKERS=x PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" --plan Fast 2>&1)"; RC=$?
 if [ "$RC" -eq 64 ] && grep -q "WORKERS must be" <<<"$OUT"; then ok "bad WORKERS is a usage error"; else fail "bad WORKERS (rc=$RC): $OUT"; fi
 unset ARGS
 
