@@ -1,7 +1,7 @@
 ---
 id: 0182
 title: Make the reader's bookmark button work end to end (save, show, jump, sync)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0182)
 depends-on: 0173
 branch: task/0182-bookmarks
 ---
