@@ -159,6 +159,13 @@ final class PDFReaderViewModel {
         return clamped
     }
 
+    /// Task 0165: this reader's position writes land only after `barrier`
+    /// (the open's read of the saved place), so a delayed read never takes
+    /// the reader's own write for the saved place it left from.
+    func holdPositionWrites(until barrier: Task<Void, Never>) {
+        lifecycle.holdPositionWrites(until: barrier)
+    }
+
     /// Updates the lastOpenedAt timestamp for this book.
     func updateLastOpened() async {
         await lifecycle.updateLastOpened()
