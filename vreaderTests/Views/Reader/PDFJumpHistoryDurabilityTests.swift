@@ -488,4 +488,67 @@ struct PDFJumpHistoryDurabilityTests {
         await second.value
         #expect(await positionStore.position(forKey: fingerprint.canonicalKey)?.page == 20)
     }
+
+    // MARK: 4. PDFKit's first-layout page after the open placed the saved page
+
+    /// Found here (pre-existing): PDFKit reported page 0 after the open
+    /// placed page 25; the settled view model took it, the reader saw page 1
+    /// and closing saved it. The report is sent back to the placed page.
+    @Test func pdfKitFirstLayoutReportDoesNotMoveThePlacedPage() async {
+        let key = fingerprint.canonicalKey
+        let positionStore = MockPositionStore()
+        await positionStore.seed(bookFingerprintKey: key, locator: page(25))
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        #expect(vm.restorePosition(from: page(25)) == 25)
+        #expect(vm.pageDidChange(to: 0) == 25)
+        #expect(vm.currentPageIndex == 25)
+        #expect(vm.heldPlacementPage == 25)
+        // PDFKit reaches the placed page: from then on its reports count.
+        #expect(vm.pageDidChange(to: 25) == nil)
+        #expect(vm.heldPlacementPage == nil)
+        #expect(vm.pageDidChange(to: 26) == nil)
+        #expect(vm.currentPageIndex == 26)
+
+        // Closed while PDFKit still reported page 0: the saved page stays.
+        let other = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: positionStore, deviceId: "t")
+        other.documentDidLoad(totalPages: 100)
+        _ = other.restorePosition(from: page(40))
+        _ = other.pageDidChange(to: 0)
+        await other.close()
+        #expect(await positionStore.position(forKey: key)?.page == 40)
+    }
+
+    /// The hold never yanks a reader who moved: a touch, or a jump/turn,
+    /// releases it, and so does PDFKit insisting on another page.
+    @Test func placementHoldEndsAtTheReadersFirstMove() {
+        let vm = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        vm.documentDidLoad(totalPages: 100)
+        _ = vm.restorePosition(from: page(25))
+        vm.userTouched()
+        #expect(vm.pageDidChange(to: 3) == nil)
+        #expect(vm.currentPageIndex == 3)
+
+        let jumped = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        jumped.documentDidLoad(totalPages: 100)
+        _ = jumped.restorePosition(from: page(25))
+        jumped.navigate(to: 60)
+        #expect(jumped.heldPlacementPage == nil)
+        #expect(jumped.currentPageIndex == 60)
+
+        let stubborn = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        stubborn.documentDidLoad(totalPages: 100)
+        _ = stubborn.restorePosition(from: page(25))
+        for _ in 0..<PDFReaderViewModel.maxPlacementCorrections {
+            #expect(stubborn.pageDidChange(to: 0) == 25)
+        }
+        #expect(stubborn.pageDidChange(to: 0) == nil)
+        #expect(stubborn.currentPageIndex == 0)
+
+        // No saved page: nothing is held.
+        let fresh = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
+        fresh.documentDidLoad(totalPages: 100)
+        #expect(fresh.restorePosition(from: nil) == nil)
+        #expect(fresh.heldPlacementPage == nil)
+    }
 }
