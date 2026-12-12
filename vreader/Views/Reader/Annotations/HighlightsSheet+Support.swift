@@ -25,7 +25,26 @@ extension HighlightsSheet {
     /// The four filter-chip counts, computed by the pure
     /// `AnnotationStreamBuilder` per the #860 design semantics.
     var filterCounts: [HighlightsSheetFilter: Int] {
-        AnnotationStreamBuilder.counts(highlights: highlights, annotations: annotations)
+        MergedAnnotationList.counts(
+            highlights: highlights, annotations: annotations, teammates: shownTeammates,
+            person: person, presenceEnabled: presenceEnabled)
+    }
+
+    /// Teammate rows the open reader is drawing; empty when the setting is off.
+    var shownTeammates: [TeammateAnnotationDisplay] {
+        presenceEnabled ? teammateFeed.displays : []
+    }
+
+    /// The selected person, or All when that teammate is no longer there.
+    var resolvedPerson: TeamListPerson {
+        MergedAnnotationList.resolved(person, teammates: shownTeammates)
+    }
+
+    /// The rows for the active filter and person: yours and teammates', merged.
+    var currentRows: [MergedListRow] {
+        MergedAnnotationList.rows(
+            highlights: highlights, annotations: annotations, teammates: shownTeammates,
+            filter: activeFilter, person: person, presenceEnabled: presenceEnabled)
     }
 
     /// The card stream for the active filter — newest-first, interleaved.

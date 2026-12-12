@@ -118,4 +118,13 @@ struct MergedAnnotationListTests {
                  theirs("c", user: "u1", total: 0.3)]
         #expect(MergedAnnotationList.people(in: t).map(\.id) == ["u1", "u2"])
     }
+
+    @Test func teammateRowJumpsToItsSpot() {
+        let d = theirs("x", total: 0.4)
+        let loc = MergedAnnotationList.jumpLocator(for: d, bookFingerprintKey: fp.canonicalKey)
+        #expect(loc?.href == "ch1.xhtml")
+        #expect(loc?.totalProgression == 0.4)
+        #expect(loc?.textQuote == "q x")
+        #expect(MergedAnnotationList.jumpLocator(for: d, bookFingerprintKey: "nonsense") == nil)
+    }
 }

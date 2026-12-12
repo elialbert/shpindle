@@ -149,3 +149,24 @@ enum MergedAnnotationList {
         return SortKey(primary: .greatestFiniteMagnitude, secondary: within, id: id)
     }
 }
+
+// MARK: - Jump target
+
+extension MergedAnnotationList {
+    /// Where tapping a teammate row goes. Nil when the book key is not a valid
+    /// fingerprint. The href stays container-relative; the reader maps it onto the
+    /// reading order the same way as every other jump.
+    static func jumpLocator(for display: TeammateAnnotationDisplay, bookFingerprintKey: String) -> Locator? {
+        guard let fingerprint = DocumentFingerprint(canonicalKey: bookFingerprintKey) else { return nil }
+        let a = display.annotation
+        return Locator.validated(
+            bookFingerprint: fingerprint,
+            href: a.href,
+            progression: a.progression,
+            totalProgression: a.totalProgression,
+            page: a.page,
+            textQuote: a.quote.isEmpty ? nil : a.quote,
+            textContextBefore: a.textBefore,
+            textContextAfter: a.textAfter)
+    }
+}

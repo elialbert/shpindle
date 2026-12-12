@@ -25,11 +25,17 @@ struct TeammateAnnotationsPainter: ViewModifier {
     /// Task 0157: the reader theme's `supportsLowLight`, for the card sheet.
     var isLowLight = false
     let apply: ([TeammateAnnotationDisplay]) -> Void
+    /// Task 0164: where the Highlights list reads the same rows from.
+    var feed: TeammateAnnotationFeed = .shared
     @AppStorage(TeamPresenceController.enabledKey) private var enabled = true
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: displays, initial: true) { _, items in apply(items) }
+            .onChange(of: displays, initial: true) { _, items in
+                apply(items)
+                feed.publish(items, owner: ObjectIdentifier(controller))
+            }
+            .onDisappear { feed.clear(owner: ObjectIdentifier(controller)) }
             .teammateAnnotationCardPresenter(controller: controller, isLowLight: isLowLight)
     }
 
