@@ -426,6 +426,11 @@ struct PDFViewBridge: UIViewRepresentable {
                 return
             }
             let pageIndex = document.index(for: currentPage)
+            // Task 0160: the reader's own scrolling or zooming is not a link.
+            if let scrollView = linkGestureScrollView,
+               scrollView.isDragging || scrollView.isZooming || scrollView.isDecelerating {
+                linkTracker.gestureBegan()
+            }
             if let link = linkTracker.pageChanged(to: pageIndex, at: CACurrentMediaTime()) {
                 NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
             }
@@ -439,6 +444,24 @@ struct PDFViewBridge: UIViewRepresentable {
             let location = touch.location(in: pdfView)
             guard let link = Self.internalLink(at: location, in: pdfView) else { return }
             linkTracker.linkTouched(onPage: link.fromPage, at: CACurrentMediaTime())
+            observeLinkTouchGestures()
+        }
+
+        /// Task 0160: the scroll view whose pan and pinch end a link touch.
+        private weak var linkGestureScrollView: UIScrollView?
+
+        /// Task 0160: a link touch that becomes a drag or pinch is scrolling,
+        /// not a link tap. Watches the PDF scroll view's own recognizers.
+        private func observeLinkTouchGestures() {
+            guard let pdfView, let scrollView = Self.scrollView(in: pdfView),
+                  scrollView !== linkGestureScrollView else { return }
+            linkGestureScrollView = scrollView
+            scrollView.panGestureRecognizer.addTarget(self, action: #selector(scrollGestureChanged(_:)))
+            scrollView.pinchGestureRecognizer?.addTarget(self, action: #selector(scrollGestureChanged(_:)))
+        }
+
+        @objc func scrollGestureChanged(_ gesture: UIGestureRecognizer) {
+            if gesture.state == .began { linkTracker.gestureBegan() }
         }
 
         @objc func selectionDidChange(_ notification: Notification) {

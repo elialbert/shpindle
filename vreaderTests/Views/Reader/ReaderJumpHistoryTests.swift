@@ -279,7 +279,7 @@ struct ReaderJumpHistoryTests {
     @Test func pdfJumpBeforeOpeningPlaceKnownLeavesFromIt() async {
         let store = tempStore()
         let history = PDFJumpHistory()
-        let session = history.beginSession()
+        let session = history.beginSession(key: "pdf-session", store: store) { PDFOpening() }
         history.recordJump(from: nil, to: 60, source: .sync)
         history.recordJump(from: nil, to: 80, source: .search)
         #expect(history.history.back == [60])  // the second leaves from the first's target
@@ -295,7 +295,7 @@ struct ReaderJumpHistoryTests {
     @Test func pdfClosedSessionDoesNotInstallOrSave() async {
         let store = tempStore()
         let history = PDFJumpHistory()
-        let session = history.beginSession()
+        let session = history.beginSession(key: "pdf-session", store: store) { PDFOpening() }
         history.endSession()
         history.install(ReaderJumpHistoryRecord(back: ["1"], forward: [], last: "1"), key: "pdf-stale",
                         openingAt: 1, openedFromSync: false, session: session, store: store)
