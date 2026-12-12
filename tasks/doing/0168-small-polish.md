@@ -1,7 +1,7 @@
 ---
 id: 0168
 title: Small polish: prune search history on book delete, low-light filter composes with publisher CSS, selection handles dim
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0168-small-polish
 ---
