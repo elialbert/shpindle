@@ -1,7 +1,7 @@
 ---
 id: 0169
 title: Teammate overlap leftovers (0166 round-2 P2s): FXL iframe hit test, total-only ordering scale
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: 0166
 branch: task/0169-overlap-leftovers
 ---
