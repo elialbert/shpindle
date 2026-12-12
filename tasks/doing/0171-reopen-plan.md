@@ -1,7 +1,7 @@
 ---
 id: 0171
 title: Move reopen/WebKit integration tests out of Fast into their own plan
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: none
 branch: task/0171-reopen-plan
 ---
