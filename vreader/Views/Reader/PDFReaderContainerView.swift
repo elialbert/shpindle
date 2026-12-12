@@ -317,11 +317,12 @@ struct PDFReaderContainerView: View {
     private func closeSaving() {
         // Task 0159: an open still in flight must not install now. Task 0160:
         // jumps made during it are saved once its saved place is read.
-        let earlyJumps = jumpHistory.endSession()
+        // Task 0165: the position save joins the reopen barrier too.
+        let viewModel = viewModel
+        let saved = jumpHistory.endSession { await viewModel.close() }
         let bgTaskID = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
         Task {
-            await viewModel.close()
-            await earlyJumps?.value
+            await saved?.value
             await ReaderJumpHistoryStore.shared.flushed()
             if bgTaskID != .invalid {
                 UIApplication.shared.endBackgroundTask(bgTaskID)
@@ -398,7 +399,10 @@ struct PDFReaderContainerView: View {
         jumpHistory.beginSession(key: key) {
             await Self.loadOpening(key: key, persistence: persistence) { await viewModel.loadSavedLocator() }
         }
-        return jumpHistory.openingLoad ?? Task { PDFOpening() }
+        guard let load = jumpHistory.openingLoad else { return Task { PDFOpening() } }
+        // Task 0165: the read sees the saved place, never this reader's own write.
+        viewModel.holdPositionWrites(until: Task { _ = await load.value })
+        return load
     }
 
     /// Task 0160: moves to the saved page unless the reader already navigated
@@ -439,13 +443,12 @@ struct PDFReaderContainerView: View {
 
     /// A tap-zone page turn. Restores and jumps set the page directly.
     private func turnPage(_ move: (BasePageNavigator) -> Void) {
-        jumpHistory.noteNavigation()
-        // Task 0160 review: a turn can come before the reveal sets the count.
-        if pageNavigator.totalPages != viewModel.totalPages { pageNavigator.totalPages = viewModel.totalPages }
-        pageTurnHaptic.turn(pageNavigator, enabled: settingsStore?.hapticOnPageTurn == true, move)
-        let page = pageNavigator.currentPage
+        let haptic = pageTurnHaptic
+        let enabled = settingsStore?.hapticOnPageTurn == true
+        guard let page = Self.turnPage(
+            navigator: pageNavigator, viewModel: viewModel, history: jumpHistory,
+            turn: { haptic.turn($0, enabled: enabled, move) }) else { return }
         restoredPage = PDFPageRequest(page: page)
-        viewModel.navigate(to: page)
     }
 }
 #endif

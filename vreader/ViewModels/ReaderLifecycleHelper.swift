@@ -32,6 +32,11 @@ final class ReaderLifecycleHelper {
         }
     }
 
+    /// Task 0165: see `ReaderPositionService.holdWrites(until:)`.
+    func holdPositionWrites(until barrier: Task<Void, Never>) {
+        positionService.holdWrites(until: barrier)
+    }
+
     func schedulePositionSave(locator: Locator) {
         positionService.scheduleSave(locator: locator)
     }
