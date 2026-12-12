@@ -35,7 +35,10 @@ enum ReaderOpenTrace {
         }
         performance = trace
         #if DEBUG
-        if ReaderPerformance.isBenchmarking { _ = ReaderPerformance.readiumOpenObserver }
+        if ReaderPerformance.isBenchmarking {
+            _ = ReaderPerformance.readiumOpenObserver
+            _ = ReaderPerformance.readiumNeighbourObserver
+        }
         tappedAt = CACurrentMediaTime()
         marks = []
         #endif

@@ -115,6 +115,28 @@ final class ReadingPerformanceTests: XCTestCase {
         XCTFail("Expected \(repetitions) crossings in each direction and gesture, got \(outcomes)")
     }
 
+    /// Task 0178: the first turns straight after the page is shown, across the
+    /// chapter edge, where the next spread must be loaded. Each run is a fresh
+    /// launch on the last page of chapter 1; the turns start as soon as the
+    /// open's sample lands (the page uncovered).
+    func testTurnsRightAfterOpen() throws {
+        try start("open-turns", position: "chapterEnd")
+        for run in 0..<repetitions {
+            if run > 0 {
+                app.terminate()
+                app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+                app.launch()
+            }
+            let card = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@", "Reader Render Fixture"
+            )).firstMatch
+            XCTAssertTrue(card.waitForHittable(timeout: 30))
+            try measure("openCold") { card.tap() }
+            try measure("chapterTapForward") { driveTurn(true, swipe: false) }
+            try measure("chapterTapBackward") { driveTurn(false, swipe: false) }
+        }
+    }
+
     func testJumps() throws {
         try start("jumps", position: "ink", large: useLargeFixture)
         try open(fixtureTitle, as: "openCold")

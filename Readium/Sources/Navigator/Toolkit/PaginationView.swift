@@ -207,6 +207,9 @@ final class PaginationView: UIView, Loggable {
         loadingIndexQueue.removeAll()
 
         setCurrentIndex(index, location: location)
+        #if DEBUG
+        isInitialLoad = true
+        #endif
     }
 
     /// Updates the current and pre-loaded views.
@@ -222,6 +225,9 @@ final class PaginationView: UIView, Loggable {
         let location = location ?? (movingBackward ? .end : .start)
 
         currentIndex = index
+        #if DEBUG
+        isInitialLoad = false
+        #endif
 
         // To make sure that the views the most likely to be visible are loaded first, we first load
         // the current one, then the next ones and to finish the previous ones.
@@ -269,8 +275,29 @@ final class PaginationView: UIView, Loggable {
         }
 
         await view.go(to: location, animated: false)
+        #if DEBUG
+        if index != currentIndex {
+            Self.postNeighbourLoaded(offset: index - currentIndex, initial: isInitialLoad)
+        }
+        #endif
         await loadNextPage()
     }
+
+    #if DEBUG
+    /// Shpindle 0178: set by `reloadAtIndex` until the reader moves, so the app's
+    /// DEBUG perf log can time the open's neighbour loads apart from later ones.
+    private var isInitialLoad = false
+
+    /// Shpindle 0178: a neighbour spread (`offset` from the current one, in
+    /// reading order) finished loading. Posted on the main actor; the app
+    /// observes it only while benchmarking.
+    private static func postNeighbourLoaded(offset: Int, initial: Bool) {
+        NotificationCenter.default.post(
+            name: Notification.Name("ShpindleReadiumNeighbourLoaded"), object: nil,
+            userInfo: ["offset": offset, "initial": initial]
+        )
+    }
+    #endif
 
     /// Queue views to be loaded until reaching the given number of pre-loaded positions.
     ///
