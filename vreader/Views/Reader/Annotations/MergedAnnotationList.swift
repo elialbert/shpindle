@@ -87,7 +87,7 @@ enum MergedAnnotationList {
         guard !theirRows.isEmpty else { return ownRows.map(MergedListRow.own) }
         let merged = ownRows.map(MergedListRow.own) + theirRows.map(MergedListRow.teammate)
         let spine = SpineIndex(spineHrefs)
-        let anchors = chapterAnchors(merged, spine: spine)
+        let anchors = calibration(merged, spine: spine)
         let keyed = merged.map { (row: $0, key: sortKey($0, spine: spine, anchors: anchors)) }
         return keyed.sorted { $0.key < $1.key }.map(\.row)
     }
@@ -199,42 +199,60 @@ enum MergedAnnotationList {
         let local: Double
     }
 
-    /// Per spine chapter, its rows with both positions, by book progress.
-    private static func chapterAnchors(_ rows: [MergedListRow], spine: SpineIndex) -> [Int: [Anchor]] {
-        var result: [Int: [Anchor]] = [:]
+    /// What the rows say about where each chapter sits in the book.
+    private struct Calibration {
+        var anchors: [Int: [Anchor]] = [:]
+        /// Book progress of every row in a known chapter, by chapter.
+        var totals: [(chapter: Int, total: Double)] = []
+    }
+
+    private static func calibration(_ rows: [MergedListRow], spine: SpineIndex) -> Calibration {
+        var result = Calibration()
         for row in rows {
             let spot = spot(row)
             guard spot.page == nil, let index = spine.index(of: spot.href),
-                  let total = spot.total, total.isFinite,
-                  let local = spot.progression, local.isFinite else { continue }
-            result[index, default: []].append(
-                Anchor(total: min(max(total, 0), 1), local: min(max(local, 0), 1)))
+                  let total = spot.total, total.isFinite else { continue }
+            let t = min(max(total, 0), 1)
+            result.totals.append((index, t))
+            if let local = spot.progression, local.isFinite {
+                result.anchors[index, default: []].append(Anchor(total: t, local: min(max(local, 0), 1)))
+            }
         }
-        return result.mapValues { $0.sorted { $0.total < $1.total } }
+        result.anchors = result.anchors.mapValues { $0.sorted { $0.total < $1.total } }
+        return result
     }
 
-    /// Where in its chapter a row with only book progress sits: interpolated between
-    /// the chapter's rows that have both, else in proportion to the nearest one.
-    /// Nil with none to go by.
-    private static func estimatedPlace(total: Double, anchors: [Anchor]) -> Double? {
-        guard !anchors.isEmpty else { return nil }
+    /// Where in its chapter a row with only book progress sits, on the chapter's own
+    /// scale (not the book's): the chapter's rows that have both positions give its
+    /// slope (outermost two, so it extrapolates on the same line). With one such row
+    /// the chapter's length is the longest that keeps its start after the previous
+    /// chapters' rows and its end before the next chapters'. Nil with none to go by.
+    private static func estimatedPlace(
+        total: Double, chapter: Int, calibration: Calibration
+    ) -> Double? {
+        let anchors = calibration.anchors[chapter] ?? []
+        guard let first = anchors.first, let last = anchors.last else { return nil }
         let t = min(max(total, 0), 1)
-        let below = anchors.last { $0.total <= t }
-        let above = anchors.first { $0.total > t }
-        switch (below, above) {
-        case let (lo?, hi?):
-            let span = hi.total - lo.total
-            guard span > 0 else { return lo.local }
-            return lo.local + (hi.local - lo.local) * (t - lo.total) / span
-        case let (lo?, nil):
-            let room = 1 - lo.total
-            guard room > 0 else { return lo.local }
-            return lo.local + (1 - lo.local) * (t - lo.total) / room
-        case let (nil, hi?):
-            return hi.total > 0 ? hi.local * t / hi.total : 0
-        default:
-            return nil
+        var slope: Double? = nil
+        if last.total - first.total > 1e-9, last.local > first.local {
+            // Interpolate inside, extrapolate with the outer slope outside.
+            if t > first.total, t < last.total,
+               let lo = anchors.last(where: { $0.total <= t }),
+               let hi = anchors.first(where: { $0.total > t }), hi.total > lo.total {
+                return lo.local + (hi.local - lo.local) * (t - lo.total) / (hi.total - lo.total)
+            }
+            slope = (last.local - first.local) / (last.total - first.total)
+        } else {
+            let before = calibration.totals.filter { $0.chapter < chapter }.map(\.total).max() ?? 0
+            let after = calibration.totals.filter { $0.chapter > chapter }.map(\.total).min() ?? 1
+            var length = Double.greatestFiniteMagnitude
+            if first.local > 0 { length = min(length, (first.total - before) / first.local) }
+            if first.local < 1 { length = min(length, (after - first.total) / (1 - first.local)) }
+            if length > 1e-9, length < .greatestFiniteMagnitude { slope = 1 / length }
         }
+        guard let slope else { return first.local }
+        let anchor = t >= last.total ? last : first
+        return min(max(anchor.local + (t - anchor.total) * slope, 0), 1)
     }
 
     /// PDF rows order by page. EPUB rows by spine position plus place in the
@@ -243,7 +261,7 @@ enum MergedAnnotationList {
     /// progress scaled onto the spine; with no spine, by book progress. Unknown
     /// sorts last.
     private static func sortKey(
-        _ row: MergedListRow, spine: SpineIndex, anchors: [Int: [Anchor]]
+        _ row: MergedListRow, spine: SpineIndex, anchors: Calibration
     ) -> SortKey {
         let spot = spot(row)
         let local = (spot.progression?.isFinite == true) ? spot.progression.map { min(max($0, 0), 1) } : nil
@@ -259,7 +277,7 @@ enum MergedAnnotationList {
             if let total {
                 // Same scale as rows with a place in the chapter: read the place off
                 // the chapter's own rows that have both, not off total * spine.count.
-                if let estimate = estimatedPlace(total: total, anchors: anchors[index] ?? []) {
+                if let estimate = estimatedPlace(total: total, chapter: index, calibration: anchors) {
                     return SortKey(primary: start + min(estimate, below), secondary: total, id: row.id)
                 }
                 return SortKey(primary: min(max(total * scale, start), start + below), secondary: total, id: row.id)

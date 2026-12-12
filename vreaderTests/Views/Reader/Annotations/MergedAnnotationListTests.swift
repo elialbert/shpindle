@@ -112,6 +112,35 @@ struct MergedAnnotationListTests {
         #expect(ids(result) == ["totalOnly", "placed", "after"])
     }
 
+    @Test func totalOnlyExtrapolatesOnTheChaptersOwnScale() {
+        // Review: ch1 is 90% of the book, so total 0.72 is place 0.8, after a
+        // local-only row at 0.78 (stored with no book progress).
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]
+        let localOnly = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.78))
+        let result = MergedAnnotationList.rows(
+            highlights: [localOnly], annotations: [],
+            teammates: [theirs("anchor", total: 0.54, href: "OEBPS/ch1.xhtml", progression: 0.6),
+                        theirs("totalOnly", total: 0.72, href: "OEBPS/ch1.xhtml", progression: nil),
+                        theirs("next", total: 0.91, href: "OEBPS/ch2.xhtml", progression: 0.1)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["anchor", "own", "totalOnly", "next"])
+    }
+
+    @Test func totalOnlyBeforeTheFirstAnchorKeepsTheChapterSlope() {
+        // Two anchors give slope 1/0.9 (start 0.0). Total 0.09 is place 0.1, which is
+        // after a local-only row at 0.05 and before one at 0.15.
+        let spine = ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]
+        let early = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.05))
+        let late = makeHighlightRecord(locator: locator(total: nil, href: "ch1.xhtml", progression: 0.15))
+        let result = MergedAnnotationList.rows(
+            highlights: [early, late], annotations: [],
+            teammates: [theirs("a1", total: 0.18, href: "OEBPS/ch1.xhtml", progression: 0.2),
+                        theirs("a2", total: 0.63, href: "OEBPS/ch1.xhtml", progression: 0.7),
+                        theirs("totalOnly", total: 0.09, href: "OEBPS/ch1.xhtml", progression: nil)],
+            filter: .all, person: .all, presenceEnabled: true, spineHrefs: spine)
+        #expect(ids(result) == ["own", "totalOnly", "own", "a1", "a2"])
+    }
+
     @Test func sameFileNameInTwoFoldersIsNotOneChapter() {
         let spine = ["OEBPS/a/ch.xhtml", "OEBPS/b/ch.xhtml"]
         let result = MergedAnnotationList.rows(
