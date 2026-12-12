@@ -30,6 +30,7 @@
         "ReaderRenderLowLightHighlightTests",
         "ReaderRenderLowLightTests",
         "ReaderRenderOpenTests",
+        "ReaderRenderPDFLowLightTests",
         "ReaderRenderReadAloudSmokeTests",
         "ReaderRenderReadAloudTests",
         "ReaderRenderReopenTests",
