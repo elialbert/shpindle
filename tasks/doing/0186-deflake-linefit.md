@@ -1,7 +1,7 @@
 ---
 id: "0186"
 title: Deflake lineFit typography test and run ReaderIntegration serially in the deploy gate
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: "0179"
 branch: task/0186-deflake-linefit
 ---
