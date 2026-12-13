@@ -82,6 +82,7 @@ final class ShpindexSyncCoordinator {
     @ObservationIgnored private var positionTimer: Task<Void, Never>?
     @ObservationIgnored private var positionObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var annotationObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var readingStatsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var pending = false
     @ObservationIgnored private var retryAfter: ContinuousClock.Instant?
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
@@ -94,14 +95,16 @@ final class ShpindexSyncCoordinator {
         defaults: UserDefaults = .standard,
         tokens: any ShpindexTokenStoring = ShpindexKeychain(),
         transport: any ShpindexHTTPTransport = URLSessionShpindexTransport(),
-        prefsDefaults: UserDefaults = .standard
+        prefsDefaults: UserDefaults = .standard,
+        readingStats: ReadingStatsStore? = nil
     ) {
         // Task 0111: reader/library settings live in the app's defaults; the sync
         // state for them is kept with the account in the coordinator's defaults.
         let prefs = ShpindexPrefsSync(prefsDefaults: prefsDefaults, stateDefaults: defaults, durableFile: .appSupport(), deviceType: .current)
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
-                baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs
+                baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs,
+                readingStats: readingStats
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
@@ -121,6 +124,12 @@ final class ShpindexSyncCoordinator {
         // Task 0095: a highlight, note or bookmark change syncs after the edit debounce (§16.5).
         annotationObserver = NotificationCenter.default.addMainActorObserver(
             forName: .shpindexAnnotationDidChange
+        ) { [weak self] in
+            _ = self?.localInkDidChange()
+        }
+        // Task 0180: a queued reading session or a status edit pushes after the edit debounce.
+        readingStatsObserver = NotificationCenter.default.addMainActorObserver(
+            forName: .readingStatsDidChange
         ) { [weak self] in
             _ = self?.localInkDidChange()
         }

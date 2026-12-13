@@ -59,6 +59,8 @@ actor ShpindexInkSyncClient {
     let maxPushRequestBytes: Int
     /// Task 0111: preference sync rides this cycle (§23.8 rule 4, §23.7).
     let prefs: ShpindexPrefsSync?
+    /// Task 0180: reading sessions and status ride this cycle (§24.4).
+    let readingStats: ReadingStatsStore?
     let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
@@ -69,9 +71,11 @@ actor ShpindexInkSyncClient {
         pageLimit: Int = 500,
         maxPushBatchSize: Int = 500,
         maxPushRequestBytes: Int = ShpindexInkSyncClient.defaultMaxPushRequestBytes,
-        prefs: ShpindexPrefsSync? = nil
+        prefs: ShpindexPrefsSync? = nil,
+        readingStats: ReadingStatsStore? = nil
     ) {
         self.prefs = prefs
+        self.readingStats = readingStats
         self.baseURL = baseURL
         self.bearerToken = bearerToken
         self.transport = transport
@@ -92,6 +96,7 @@ actor ShpindexInkSyncClient {
         let push = try await pushOutboxLogged()
         try await pushAnnotations()
         try await pushPositions()
+        try await pushReadingStats()
         let team = try await pullTeamChanges()
         return (pull, push, team)
     }
@@ -125,6 +130,8 @@ actor ShpindexInkSyncClient {
             if let prefs, await !prefs.receiveFeed(batch.prefs, epoch: response.epoch) {
                 throw CocoaError(.fileWriteUnknown)
             }
+            // Task 0180: book states too (they apply idempotently by rev).
+            await readingStats?.applyFeed(batch.bookStates)
             try await store.applyIncrementalSyncPull(batch)
 
             cursor = response.cursor
@@ -603,11 +610,13 @@ actor ShpindexInkSyncClient {
         case .pruned:
             let snapshot = try await pullFullOwnSnapshot()
             try await prefsSnapshot(snapshot, epochChanged: false)
+            await readingStatsSnapshot(snapshot, freshOpIds: false)
             try await store.applyPrunedSnapshotResync(snapshot)
 
         case .tenantChanged:
             let snapshot = try await pullFullOwnSnapshot()
             try await prefsSnapshot(snapshot, epochChanged: false)
+            await readingStatsSnapshot(snapshot, freshOpIds: true)
             try await store.applyTenantChangedSnapshotResync(snapshot)
             _ = try await resyncTeamSnapshot()
 
@@ -617,6 +626,7 @@ actor ShpindexInkSyncClient {
         case .tenantAndEpochChanged:
             let snapshot = try await pullFullOwnSnapshot()
             try await prefsSnapshot(snapshot, epochChanged: true)
+            await readingStatsSnapshot(snapshot, freshOpIds: true)
             try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
             _ = try await resyncTeamSnapshot()
 
@@ -632,11 +642,13 @@ actor ShpindexInkSyncClient {
         // run combined tenant_and_epoch_changed recovery so old-tenant books/ink are never re-uploaded.
         if let stored = storedTenantId, !stored.isEmpty, stored != snapshot.tenantId {
             try await prefsSnapshot(snapshot, epochChanged: true)
+            await readingStatsSnapshot(snapshot, freshOpIds: true)
             try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
             _ = try await resyncTeamSnapshot()
             return true
         }
         try await prefsSnapshot(snapshot, epochChanged: true)
+        await readingStatsSnapshot(snapshot, freshOpIds: true)
         try await store.applyEpochChangedSnapshotResync(snapshot)
         return false
     }
@@ -660,6 +672,7 @@ actor ShpindexInkSyncClient {
         var allAnnotations: [UUID: ShpindexPulledAnnotation] = [:]
         var allUnparsed: Set<UUID> = []
         var allPrefs: [ShpindexPrefEntryID: ShpindexPulledPref] = [:]
+        var allBookStates: [String: ReadingStatsBookStateRow] = [:]
         var finalCursor = ""
         var finalEpoch = ""
         var finalTenantId = ""
@@ -686,6 +699,9 @@ actor ShpindexInkSyncClient {
             for pref in page.prefs where pref.rev >= (allPrefs[pref.id]?.rev ?? 0) {
                 allPrefs[pref.id] = pref
             }
+            for row in page.bookStates where row.rev >= (allBookStates[row.bookId]?.rev ?? 0) {
+                allBookStates[row.bookId] = row
+            }
             cursor = response.cursor
             finalCursor = response.cursor
             finalEpoch = response.epoch
@@ -707,7 +723,8 @@ actor ShpindexInkSyncClient {
             positions: Array(allPositions.values),
             annotations: allAnnotations.values.sorted { $0.rev < $1.rev },
             unparsedAnnotationIds: allUnparsed.subtracting(allAnnotations.keys),
-            prefs: allPrefs.values.filter { !$0.deleted }.sorted { $0.rev < $1.rev }
+            prefs: allPrefs.values.filter { !$0.deleted }.sorted { $0.rev < $1.rev },
+            bookStates: allBookStates.values.filter { !$0.deleted }.sorted { $0.rev < $1.rev }
         )
     }
 
@@ -761,9 +778,14 @@ actor ShpindexInkSyncClient {
         var annotations: [ShpindexPulledAnnotation] = []
         var unparsed: Set<UUID> = []
         var prefs: [ShpindexPulledPref] = []
+        var bookStates: [ReadingStatsBookStateRow] = []
         for change in response.changes {
             if let pref = change.toPulledPref() {
                 prefs.append(pref)
+                continue
+            }
+            if let state = change.toReadingStatsBookState() {
+                bookStates.append(state)
                 continue
             }
             if let annotation = change.toPulledAnnotation() {
@@ -792,7 +814,8 @@ actor ShpindexInkSyncClient {
             positions: positions,
             annotations: annotations,
             unparsedAnnotationIds: unparsed,
-            prefs: prefs
+            prefs: prefs,
+            bookStates: bookStates
         )
     }
 
