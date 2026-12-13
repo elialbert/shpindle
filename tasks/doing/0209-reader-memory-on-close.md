@@ -1,7 +1,7 @@
 ---
 id: "0209"
 title: Release reader memory on close (PDF double views, 63 MB after close)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0209, mini)
 depends-on: "0205"
 branch: task/0209-reader-memory-on-close
 difficulty: Opus (memory, lifecycle)
