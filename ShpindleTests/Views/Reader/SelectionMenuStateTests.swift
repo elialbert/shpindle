@@ -354,18 +354,24 @@ struct SelectionMenuTraceTests {
 @Suite("Task 0194 — presenter request wiring")
 struct SelectionPresenterRequestTests {
 
-    private final class Counter { var ignored = 0 }
+    private final class Counter { var ignored = 0; var lost = 0 }
 
     @Test("A request the presenter accepts does not report onRequestIgnored")
     func acceptedRequestIsNotIgnored() async throws {
         let counter = Counter()
         let host = UIHostingController(rootView: Color.clear.selectionPopoverPresenter(
-            theme: .default, onRequestIgnored: { counter.ignored += 1 }
+            theme: .default,
+            onSelectionLost: { counter.lost += 1 },
+            onRequestIgnored: { counter.ignored += 1 }
         ))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
         window.rootViewController = host
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        defer {
+            window.isHidden = true
+            ReaderTapZoneRouter.selectionPopoverVisible = false
+            ReaderTapZoneRouter.dismissGraceDeadline = .distantPast
+        }
         host.view.layoutIfNeeded()
 
         for text in ["word", "another", "word"] {
@@ -374,9 +380,14 @@ struct SelectionPresenterRequestTests {
                 requestToken: UUID()
             )
         }
+        // The presenter received the requests: the card is up.
+        #expect(ReaderTapZoneRouter.selectionPopoverVisible)
         // The cancel path (selection cleared) runs with and without a card.
         NotificationCenter.default.post(name: .readerSelectionPopoverCancelled, object: nil)
+        #expect(counter.lost == 1)
+        #expect(!ReaderTapZoneRouter.selectionPopoverVisible)
         NotificationCenter.default.post(name: .readerSelectionPopoverCancelled, object: nil)
+        #expect(counter.lost == 1)
         #expect(counter.ignored == 0)
     }
 }
