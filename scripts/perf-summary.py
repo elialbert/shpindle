@@ -23,6 +23,7 @@ DIFFERENCES = {
     "show spread → reveal": ("showSpread", "reveal"),
     "navigator → location": ("navigator", "location"),
     "location → reveal": ("location", "reveal"),
+    "navigator → reveal": ("navigator", "reveal"),
     "Readium navigation": ("readiumStart", "readiumEnd"),
     "Readium → ink": ("readiumEnd", "inkReady"),
     "ink → reveal": ("inkReady", "reveal"),

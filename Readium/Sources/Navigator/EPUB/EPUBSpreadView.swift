@@ -151,6 +151,12 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     func clear() {
         webView.stopLoading()
 
+        // Shpindle 0178: a cleared spread never loads or shows; release its
+        // waiters (`go(to:)` and `waitUntilShown()`).
+        isCleared = true
+        releasePendingGoTo()
+        resumeShownWaiters(shown: false)
+
         spreadLoadTask?.cancel()
         spreadLoadTask = nil
 
@@ -198,6 +204,7 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         super.didMoveToSuperview()
 
         if superview != nil {
+            isCleared = false
             enableJSMessages()
             scrollView.delegate = self
         }
@@ -483,7 +490,60 @@ class EPUBSpreadView: UIView, Loggable, PageView {
             self.scrollView.alpha = 1
         }, completion: { [weak self] _ in
             self?.isSpreadShown = true
+            // Shpindle 0178
+            self?.resumeShownWaiters(shown: true)
         })
+    }
+
+    /// Shpindle 0178: callers of `waitUntilShown()` waiting for `showSpread()`.
+    private var shownContinuations: [CheckedContinuation<Bool, Never>] = []
+    /// Shpindle 0178: `clear()` ran and the spread has not been added back.
+    private var isCleared = false
+    /// Shpindle 0178: the web view failed to load the spread.
+    private(set) var didFailToLoad = false
+
+    /// Shpindle 0178: the spread will not load (cleared, or its navigation
+    /// failed), so `go(to:)` must not wait for the load.
+    var hasStoppedLoading: Bool { isCleared || didFailToLoad }
+
+    /// Shpindle 0178: resumes `go(to:)` calls waiting for the spread to load.
+    /// Subclasses that keep such continuations override it.
+    func releasePendingGoTo() {}
+
+    /// Shpindle 0178: returns `true` once the spread's web view is visible
+    /// (`isSpreadShown`), or `false` once it is cleared (removed or freed) or
+    /// failed to load, since then it never shows. `go(to:)` can return before
+    /// the spread is shown (a reflowable spread settles its layout after the
+    /// move), and a turn must not slide to a page that is still transparent.
+    func waitUntilShown() async -> Bool {
+        if isSpreadShown {
+            return true
+        }
+        if hasStoppedLoading {
+            return false
+        }
+        return await withCheckedContinuation { shownContinuations.append($0) }
+    }
+
+    private func resumeShownWaiters(shown: Bool) {
+        let waiting = shownContinuations
+        shownContinuations = []
+        waiting.forEach { $0.resume(returning: shown) }
+    }
+
+    /// Shpindle 0178: the spread's navigation failed before it loaded; release
+    /// everything waiting for it instead of leaving a turn suspended.
+    private func spreadLoadDidFail(_ error: Error) {
+        log(.error, error)
+        // A cancelled navigation was replaced by another one, which may load.
+        let nsError = error as NSError
+        let isCancelled = nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+        guard !isCancelled, !isSpreadLoaded, !didFailToLoad else {
+            return
+        }
+        didFailToLoad = true
+        releasePendingGoTo()
+        resumeShownWaiters(shown: false)
     }
 
     /// Called by the JavaScript layer when the user selection changed.
@@ -713,7 +773,13 @@ extension EPUBSpreadView: WKScriptMessageHandler {
 
 extension EPUBSpreadView: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        log(.error, error)
+        spreadLoadDidFail(error)
+    }
+
+    // Shpindle 0178: a failed provisional navigation (the wrapper page never
+    // started loading) also ends the wait for the spread.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        spreadLoadDidFail(error)
     }
 
     #if DEBUG

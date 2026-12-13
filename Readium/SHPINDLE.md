@@ -61,6 +61,25 @@ behavioural edits in the commit message; this file does not need a changelog.
   `EPUBSpreadView` (WebView allocation, provisional navigation, spread loaded, showSpread),
   `EPUBReflowableSpreadView` (load call, layout/scroll settle) and `WebViewServer` (document
   request/served). Formerly `scripts/perf-readium-open.patch` (task 0063).
+- Task 0178, neighbour preload: `Sources/Navigator/Toolkit/SpreadLoadQueue.swift` (load order:
+  current, following, preceding) drives `PaginationView`. With
+  `Configuration.holdsNeighbourPreloadUntilReleased` the first load holds the neighbours until the
+  host calls `releaseNeighbourPreload()`. The app leaves the hold off (it slowed the first
+  chapter-edge turn after open with no open-time gain on the simulator) but calls the release at
+  reveal, so turning it on is one line in `ReadiumNavigatorRepresentable`. A turn to a spread
+  not loaded and shown yet loads it first (`PageView.waitUntilShown()`, finished when
+  `EPUBSpreadView.showSpread()`'s fade completes, the same moment as 0179's `isSpreadShown`, or by
+  `clear()` since a removed spread never shows) instead of sliding to a transparent page. A spread
+  that will never load (cleared, or a failed navigation, `didFail`/`didFailProvisionalNavigation`)
+  also releases pending `go(to:)` calls, fixed layout included, and `waitUntilShown()` returns
+  false; the turn is bounded by `PaginationView.onDemandLoadTimeout` (10 s) and the caller's
+  cancellation, and a failed or abandoned turn returns false and keeps the current page. Removing
+  the pagination view stops its load loops and drops the queue. The hold is released only once the
+  host asked for it *and* the current spread is shown. As upstream, several
+  load loops may pop the queue (the open loads its current and next spread at once, which measured
+  faster than one at a time); a loop skips a spread another loop is loading to the same place.
+  `PaginationView` and its protocols are `@_spi(ShpindleTesting)` public for the app's tests, so
+  the navigator's delegate conformance moved to a private adapter.
 - Task 0185, prewarmed web views: `Sources/Navigator/EPUB/EPUBWebViewPool.swift` (public
   `EPUBWebViewPool.prewarm()`/`drain()`, internal `ForwardingSchemeHandler`). WebKit starts a
   WebContent process when a WKWebView is created; `EPUBSpreadView.init` takes a pooled view (its
