@@ -1,7 +1,7 @@
 ---
 id: 0181
 title: Readium-in-app cleanup audit (bugs, inefficiencies, code cleanliness)
-owner: claude (coordinator t1b)
+owner: claude worker vreader-0181 (mini)
 depends-on: 0173, 0177, 0178, 0179, 0180
 branch: task/0181-readium-cleanup
 ---
