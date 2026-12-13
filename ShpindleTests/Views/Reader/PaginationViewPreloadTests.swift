@@ -551,12 +551,13 @@ struct PaginationViewPreloadTests {
         for _ in 0 ..< 3 {
             #expect(await pagination.goToIndex(6, location: .start, options: .init(animated: false)) == false)
             // The stalled spread is kept, but the timed-out turn's waiters are gone.
-            #expect(try page(6).pendingWaiterCount == 0)
+            try await settle("timed-out turn's waiters removed") { delegate.pages[6]?.pendingWaiterCount == 0 }
         }
         // A later failure or load has nobody left to resume twice.
         try page(6).fail()
-        #expect(try page(6).pendingWaiterCount == 0)
+        try await settle("no waiter after failure") { delegate.pages[6]?.pendingWaiterCount == 0 }
         try page(6).finishLoading()
+        #expect(try page(6).pendingWaiterCount == 0)
     }
 
     @Test func cancelledTurnLeavesNoWaiterBehind() async throws {
