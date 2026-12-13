@@ -39,6 +39,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
+    /// Task 0206: how the turn under way waits for its new page to be drawn.
+    let pageTurnPaint = PageTurnPaintWait()
     /// Reads the same live settings store as the Display sheet.
     let pageTurnHaptic: PageTurnHaptic
     var pageTurnPan: UIPanGestureRecognizer?
@@ -120,6 +122,12 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Task 0047: the saved position being reopened, until its page is
     /// uncovered (see `+Restore`; Readium places it, task 0173).
     var restoreTarget: ReadiumShared.Locator?
+    /// Task 0197: counts relocations, so an end-of-book check that finishes
+    /// after the reader moved on is dropped.
+    var endCheckGeneration = 0
+    /// Task 0198: the restore is a relayout's (a width change after the
+    /// open), which ends on Readium's place rather than on `restoreTarget`.
+    var isRelayoutRestore = false
     var restoreTask: Task<Void, Never>?
     /// The restore's own move while it runs: Readium refuses a turn or jump
     /// made during another move, so those wait for it (see `goForRestore`).
@@ -243,8 +251,13 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         webFrameProbeID = nil
         self.boundNavigator = navigator
+        #if DEBUG
+        LiveReaderObjects.track(self, as: "epubCoordinator")
+        LiveReaderObjects.track(navigator, as: "epubNavigator")
+        #endif
         readerBridge.coordinator = self
         restoreTarget = restoring
+        isRelayoutRestore = false
         if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
         seedLineFit(on: navigator)
@@ -349,6 +362,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
+        isRelayoutRestore = false
         widthObservation = nil
         inkRevealTask?.cancel()
         inkRevealTask = nil
@@ -502,7 +516,10 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // screen. The page label and ink follow the new layout's progression;
         // the view model saves (and syncs) only a new anchor, so a relayout
         // writes nothing (`ReadiumEPUBReaderViewModel.save`).
-        if restoreTarget == nil { deliver(locator) }
+        if restoreTarget == nil {
+            deliver(locator)
+            scheduleEndOfBookCheck(for: locator)
+        }
         // Task 0023: measure the actual rendered screen-page count of the active spine.
         let normalizedHref = InkAnchorBuilder.normalizeHref(locator.href.string)
         lastRenderedHref = normalizedHref

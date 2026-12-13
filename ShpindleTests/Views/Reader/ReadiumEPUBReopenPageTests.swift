@@ -808,6 +808,122 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         XCTAssertEqual(turned.index, rotated.index + 1)
         reader.close()
     }
+
+    /// Task 0198: after a rotation the reader is told Readium's place in the new
+    /// layout (same text, the new progression), not the one from before it,
+    /// so the page label and the ink follow the new pages. Opened without a
+    /// saved place: the first rotation is then the first cover.
+    func testRotationDeliversThePlaceInTheNewLayout() async throws {
+        try await assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: false)
+    }
+
+    /// Task 0198 (review): a rotation to landscape also turns two-page spreads
+    /// on (`spread` is `.auto`), so Readium reloads the spread and is idle
+    /// again before the new one has loaded. The place passed on is still the
+    /// text read, at its progression in the reloaded spread, never page 1.
+    func testRotationThatReloadsTheSpreadDeliversThePlaceInTheNewLayout() async throws {
+        try await assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: true)
+    }
+
+    private func assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: Bool) async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
+        defer { reader.close() }
+        await reader.turnForward(40)
+        _ = try await reader.settledPage()
+        let before = try XCTUnwrap(reader.locators.last)
+        let deliveredBefore = reader.locators.count
+
+        if reloadingSpreads {
+            reader.rotate(to: CGSize(width: 688, height: 402))
+        } else {
+            reader.resize(to: CGSize(width: 688, height: 402))
+        }
+        XCTAssertTrue(reader.isCovered)
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        _ = try await reader.settledPage()
+        let shown = try XCTUnwrap(reader.currentLocation)
+        XCTAssertNotEqual(
+            shown.locations.progression, before.locations.progression,
+            "the rotation kept the progression; the test shows nothing")
+        // Every report from the uncover on is the place shown: not the place
+        // from before, not a page read before the scroll was put back.
+        let after = Array(reader.locators.dropFirst(deliveredBefore))
+        let progressions = after.map { $0.locations.progression ?? -1 }
+        let delivered = try XCTUnwrap(after.first, "nothing was delivered after the rotation")
+        XCTAssertEqual(
+            progressions, progressions.map { _ in shown.locations.progression ?? -1 },
+            "delivered after the rotation: \(progressions), shown \(shown.locations.progression ?? -1)")
+        XCTAssertNotNil(ContentAnchor(locator: delivered), "the delivered place has no content anchor")
+        XCTAssertTrue(ReadiumEPUBReaderViewModel.isSamePlace(delivered, before), "the rotation moved the text")
+        XCTAssertEqual(reader.anchorInvariantFailures, 0)
+    }
+
+    /// Task 0198: a turn into the next chapter that is still loading when the
+    /// width changes lands there under the cover. That chapter is the place
+    /// passed on and saved, not the page the turn started from.
+    func testTurnAcrossAChapterEdgeThenRotationSavesTheNewChapter() async throws {
+        let publication = try await open(twoChapterBook())
+        let chapterTwo = InkAnchorBuilder.normalizeHref(publication.readingOrder[1].href)
+        let store = RecordingLocatorStore()
+        let viewModel = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/task0198.epub"),
+            fingerprint: DocumentFingerprint(contentSHA256: String(repeating: "b", count: 64),
+                                             fileByteCount: 4096, format: .epub),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
+            initialLocation: nil, onDeliver: { viewModel.save(readiumLocator: $0) })
+        defer { reader.close() }
+        // Chapter one's last page: chapter two's first, one page back.
+        await reader.go(to: publication.readingOrder[1])
+        _ = try await reader.settledPage()
+        await reader.turnBackward(1)
+        // Chapter one's own line fit may add a column once it is up.
+        var last = try await reader.settledPage()
+        for _ in 0..<3 where last.index < last.count - 1 {
+            await reader.turnForward(1)
+            last = try await reader.settledPage()
+        }
+        XCTAssertEqual(reader.currentLocation.map { InkAnchorBuilder.normalizeHref($0.href.string) },
+                       InkAnchorBuilder.normalizeHref(publication.readingOrder[0].href))
+        XCTAssertEqual(last.index, last.count - 1, "not on chapter one's last page")
+
+        let deliveredBefore = reader.locators.count
+        await reader.startTurnForward()
+        reader.resize(to: CGSize(width: 688, height: 402))
+        XCTAssertTrue(reader.isCovered)
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        // The app goes to the background right after: what is pending is written.
+        await viewModel.onBackground()
+        _ = try await reader.settledPage()
+        XCTAssertEqual(reader.currentLocation.map { InkAnchorBuilder.normalizeHref($0.href.string) }, chapterTwo,
+                       "the turn did not land in chapter two; the test shows nothing")
+        // Not even briefly back to the page the turn left: closing then
+        // would save it.
+        let after = reader.locators.dropFirst(deliveredBefore).map { InkAnchorBuilder.normalizeHref($0.href.string) }
+        XCTAssertFalse(after.isEmpty, "nothing was delivered after the turn")
+        XCTAssertEqual(after, after.map { _ in chapterTwo }, "delivered after the turn: \(after)")
+
+        await viewModel.closeAndFlush()
+        let written = await store.savedHrefs.map { $0.map(InkAnchorBuilder.normalizeHref) }
+        XCTAssertFalse(written.isEmpty, "nothing was saved")
+        XCTAssertEqual(written, written.map { _ in chapterTwo }, "saved: \(written)")
+    }
+}
+
+/// Records the chapter of every position written.
+private actor RecordingLocatorStore: ShpindleLocatorPersisting {
+    private(set) var savedHrefs: [String?] = []
+
+    func saveShpindleLocator(
+        bookFingerprintKey: String, shpindleLocator: ShpindleLocator, legacyLocator: Shpindle.Locator, deviceId: String
+    ) async throws {
+        savedHrefs.append(legacyLocator.epubResourceHref)
+    }
+
+    func loadShpindleLocator(bookFingerprintKey: String) async throws -> ShpindleLocator? { nil }
 }
 
 /// Task 0173: cold-reopen stress. A position is saved mid-chapter, then the
@@ -1105,7 +1221,9 @@ private extension Array where Element: Equatable {
 private final class Reader {
     struct Page: Equatable { let index: Int; let count: Int; let height: Int }
 
-    private final class Box { var locators: [ReadiumShared.Locator] = [] }
+    private final class Box {
+        var locators: [ReadiumShared.Locator] = []
+    }
 
     private let window: UIWindow
     private let navigator: EPUBNavigatorViewController
@@ -1124,13 +1242,15 @@ private final class Reader {
         ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
         revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: ((String) -> Bool)? = nil,
-        scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil
+        scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil,
+        onDeliver: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)? = nil
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
             fingerprintKey: "task0047", readerToken: UUID(),
             onLocationChange: {
                 box.locators.append($0)
+                onDeliver?($0)
                 ink?.updateLocator(
                     href: $0.href.string, progression: $0.locations.progression,
                     position: $0.locations.position)
@@ -1369,10 +1489,33 @@ private final class Reader {
         if case let .failure(error) = result { throw error }
     }
 
+    /// A device rotation: the new size, and the size change Readium hears from
+    /// `viewWillTransition(to:with:)` on a device, which turns two-page
+    /// spreads on or off and reloads them (task 0198).
+    func rotate(to size: CGSize) {
+        resize(to: size)
+        navigator.viewWillAppear(false)
+    }
+
     func resize(to size: CGSize) {
         window.frame = CGRect(origin: .zero, size: size)
         navigator.view.frame = CGRect(origin: .zero, size: size)
         window.layoutIfNeeded()
+    }
+
+    /// Readium's place now (task 0198).
+    var currentLocation: ReadiumShared.Locator? { navigator.currentLocation }
+
+    /// Starts a forward turn and returns once Readium is moving, without
+    /// waiting for it to land (task 0198).
+    func startTurnForward() async {
+        @MainActor final class Flag { var started = false }
+        let flag = Flag()
+        Task { @MainActor [navigator] in
+            flag.started = true
+            _ = await navigator.goForward(options: NavigatorGoOptions(animated: false))
+        }
+        while !flag.started { await Task.yield() }
     }
 
     /// The reader's own page turn, as a swipe or tap makes it.
@@ -1387,6 +1530,12 @@ private final class Reader {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTFail("timed out waiting for \(what)")
+    }
+
+    func turnBackward(_ count: Int) async {
+        for _ in 0..<count {
+            _ = await navigator.goBackward(options: NavigatorGoOptions(animated: false))
+        }
     }
 
     func turnForward(_ count: Int) async {

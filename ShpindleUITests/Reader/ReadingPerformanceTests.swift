@@ -90,6 +90,101 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
+    /// Task 0205: a kill in the background mid-book, then a launch that reopens
+    /// it (`openRestore`, launch to page = `appInitToRestore` + total), against a
+    /// normal cold open of the same book (`openCold`, `appInitToLibrary` + total).
+    func testRelaunchRestores() throws {
+        try start("relaunch", position: "ink", large: true, seedSavedPosition: true)
+        // Task 0208: `SHPINDLE_PERF_AB=<app env var>` sets that variable to 1 on
+        // every other iteration (those samples go to `large-relaunch-ab`), so
+        // both arms see the same host load.
+        let abVariable = environment["SHPINDLE_PERF_AB"].flatMap { $0.isEmpty ? nil : $0 }
+        let onOutput = output!
+        let abOutput = onOutput.deletingLastPathComponent().appendingPathComponent("large-relaunch-ab.jsonl")
+        if abVariable != nil, FileManager.default.fileExists(atPath: abOutput.path) { try FileManager.default.removeItem(at: abOutput) }
+        for run in 0..<repetitions {
+            if let abVariable {
+                let flagged = !run.isMultiple(of: 2)
+                output = flagged ? abOutput : onOutput
+                app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
+                app.launchEnvironment[abVariable] = flagged ? "1" : "0"
+            }
+            app.terminate()
+            app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+            app.launch()
+            try open("Large Performance Fixture", as: "openCold")
+            try turn(true, swipe: false)
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10)
+                          || app.state == .runningBackgroundSuspended)
+            // Let the background save land, as iOS does before it suspends us.
+            Thread.sleep(forTimeInterval: 1)
+            app.terminate()
+            app.launchArguments = ["--uitesting", "--uitesting-no-seed", "--restore-open-book"]
+            let count = samples().count
+            app.launch()
+            XCTAssertNotNil(waitForSample("openRestore", after: count, timeout: 30), "the launch reopens the book")
+            closeReader()
+        }
+    }
+
+    /// Task 0205: the footprint (`memory` samples, MB) along a reading session:
+    /// launch to the library, open the large EPUB, 50 page turns, back to the
+    /// library, open a PDF, back again, then the background.
+    func testMemoryJourney() throws {
+        try start("memory", position: "plain", large: true, seedSavedPosition: true,
+                  extraArguments: ["--perf-seed-pdf"])
+        for run in 0..<repetitions {
+            if run > 0 {
+                app.terminate()
+                app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+                app.launch()
+            }
+            try open("Large Performance Fixture", as: "openCold")
+            let count = samples().count
+            for turn in 0..<ReaderMemoryTurns.count {
+                driveTurn(true, swipe: false)
+                // A turn sample (in-chapter or across a chapter edge) before the next tap.
+                let deadline = Date().addingTimeInterval(10)
+                while samples().dropFirst(count).filter({ $0.operation.hasSuffix("Forward") }).count <= turn,
+                      Date() < deadline {
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                }
+            }
+            XCTAssertNotNil(waitForMemory("turns50", after: count, timeout: 10), "a mark after 50 turns")
+            let closed = samples().count
+            closeReader()
+            XCTAssertNotNil(waitForMemory("readerClosed", after: closed, timeout: 10))
+            let pdf = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@", "Performance PDF Fixture"
+            )).firstMatch
+            XCTAssertTrue(pdf.waitForHittable(timeout: 30))
+            let pdfOpened = samples().count
+            pdf.tap()
+            XCTAssertNotNil(waitForMemory("readerOpen", after: pdfOpened, timeout: 30))
+            let pdfClosed = samples().count
+            closeReader()
+            XCTAssertNotNil(waitForMemory("readerClosed", after: pdfClosed, timeout: 10))
+            let left = samples().count
+            XCUIDevice.shared.press(.home)
+            XCTAssertNotNil(waitForMemory("background", after: left, timeout: 10))
+            app.activate()
+        }
+    }
+
+    private enum ReaderMemoryTurns { static let count = 50 }
+
+    private func waitForMemory(_ point: String, after count: Int, timeout: TimeInterval) -> Sample? {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let sample = samples().dropFirst(count).first(where: {
+                $0.operation == "memory" && $0.phasesMs[point] != nil
+            }) { return sample }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        return nil
+    }
+
     func testMultiChapterFixture() throws {
         try start("multi-chapter-opens", position: "plain", seed: "--seed-multi-chapter-epub")
         try open("Multi-Chapter EPUB Fixture", as: "openCold")

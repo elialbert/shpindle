@@ -2,6 +2,7 @@
 // doesn't wait for WebKit to start their WebContent processes.
 
 import Foundation
+import QuartzCore
 import Testing
 import UIKit
 import WebKit
@@ -12,7 +13,11 @@ import ReadiumShared
 @MainActor
 @Suite("EPUBWebViewPool — prewarmed reader web views", .serialized)
 struct EPUBWebViewPoolTests {
-    init() { EPUBWebViewPool.drain() }
+    init() {
+        EPUBWebViewPool.drain()
+        // Task 0205: the app's responder holds refills off after a warning.
+        ReaderMemoryPressure.shared.forgetWarning()
+    }
 
     @Test func prewarmFillsToCapacityOnceAndDrainEmpties() {
         defer { EPUBWebViewPool.drain() }
@@ -82,6 +87,19 @@ struct EPUBWebViewPoolTests {
         ReaderWebViewPrewarm.libraryShown(formats: ["pdf", "PDF"])
         #expect(EPUBWebViewPool.count == 0)
         ReaderWebViewPrewarm.libraryShown(formats: ["pdf", "EPUB"])
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
+    // MARK: - Task 0205: a launch reopening a book
+
+    @Test func aLaunchReopeningAnEPUBStartsThePoolAndOneReopeningAPDFDoesNot() {
+        defer { EPUBWebViewPool.drain() }
+        let sha = String(repeating: "a", count: 64)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "pdf:\(sha):100")
+        ReaderWebViewPrewarm.restoreStarting(bookKey: nil)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "not a key")
+        #expect(EPUBWebViewPool.count == 0)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "epub:\(sha):100")
         #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
     }
 
@@ -159,7 +177,7 @@ struct EPUBWebViewPoolTests {
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195:\(UUID().uuidString)"))
         _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
         ReaderOpenTrace.end()
-        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
         let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         let phases = try #require(json["phasesMs"] as? [String: Double])
         #expect(phases["pooledWebViewsAtTap"] == Double(EPUBWebViewPool.capacity))
@@ -171,7 +189,7 @@ struct EPUBWebViewPoolTests {
         ReaderPerformance.resetSamples()
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195:\(UUID().uuidString)"))
         ReaderOpenTrace.end()
-        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
         let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         let phases = try #require(json["phasesMs"] as? [String: Double])
         #expect(phases["pooledWebViewsAtTap"] == 0)
@@ -220,12 +238,120 @@ struct EPUBWebViewPoolTests {
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195a:\(UUID().uuidString)"))
         _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195b:\(UUID().uuidString)"))
-        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
         let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         #expect(json["completed"] as? Bool == false)
         let phases = try #require(json["phasesMs"] as? [String: Double])
         #expect(phases["pooledWebViewsAtTap"] == Double(EPUBWebViewPool.capacity))
         #expect(phases["pooledWebViewsTaken"] == 1)
+    }
+
+    // MARK: - Task 0208: when the launch made the views a restore took
+
+    @Test func thePoolRecordsWhenItLastMadeViews() throws {
+        defer { EPUBWebViewPool.drain() }
+        let before = CACurrentMediaTime()
+        EPUBWebViewPool.prewarm()
+        let filled = try #require(EPUBWebViewPool.lastFilledAt)
+        #expect(filled >= before)
+        // A full pool makes no views, so the time stays that of the fill.
+        EPUBWebViewPool.prewarm()
+        #expect(EPUBWebViewPool.lastFilledAt == filled)
+    }
+
+    @Test func aRestoreSampleReportsWhenTheLaunchMadeThePool() throws {
+        let savedLaunch = ReaderPerformance.launchStarted
+        defer {
+            EPUBWebViewPool.drain(); ReaderOpenTrace.end(completed: false)
+            ReaderPerformance.resetSamples(); ReaderPerformance.launchStarted = savedLaunch
+        }
+        ReaderPerformance.resetSamples()
+        EPUBWebViewPool.drain()
+        ReaderPerformance.launchStarted = CACurrentMediaTime()
+        EPUBWebViewPool.prewarm()
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:restore0208:\(UUID().uuidString)"), restoring: true)
+        ReaderOpenTrace.end()
+        let phases = try lastPhases(operation: "openRestore")
+        let filled = try #require(phases["appInitToPoolFilled"])
+        let restore = try #require(phases["appInitToRestore"])
+        #expect(filled >= 0 && filled <= restore)
+    }
+
+    @Test func aRestoreWhosePoolPredatesTheLaunchReportsNoFillTime() throws {
+        let savedLaunch = ReaderPerformance.launchStarted
+        defer {
+            EPUBWebViewPool.drain(); ReaderOpenTrace.end(completed: false)
+            ReaderPerformance.resetSamples(); ReaderPerformance.launchStarted = savedLaunch
+        }
+        ReaderPerformance.resetSamples()
+        EPUBWebViewPool.drain()
+        EPUBWebViewPool.prewarm()
+        ReaderPerformance.launchStarted = CACurrentMediaTime() + 0.001
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:restore0208b:\(UUID().uuidString)"), restoring: true)
+        ReaderOpenTrace.end()
+        #expect(try lastPhases(operation: "openRestore")["appInitToPoolFilled"] == nil)
+    }
+
+    @Test func aNormalOpenSampleHasNoLaunchPoolTime() throws {
+        defer { EPUBWebViewPool.drain(); ReaderPerformance.resetSamples() }
+        ReaderPerformance.resetSamples()
+        EPUBWebViewPool.prewarm()
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:open0208:\(UUID().uuidString)"))
+        ReaderOpenTrace.end()
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        let phases = try #require(json["phasesMs"] as? [String: Double])
+        #expect(phases["appInitToPoolFilled"] == nil)
+    }
+
+    @Test func aLaunchReopeningAnEPUBStartsThePoolWhenTheSceneConnects() throws {
+        defer { EPUBWebViewPool.drain() }
+        let center = NotificationCenter()
+        let restore = try pendingRestore("epub:\(String(repeating: "b", count: 64)):100")
+        ReaderWebViewPrewarm.startPoolWhenTheSceneConnects(arguments: [], restore: restore, notificationCenter: center)
+        #expect(EPUBWebViewPool.count == 0)
+        center.post(name: UIScene.willConnectNotification, object: nil)
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+        // One-shot: a second scene (or a drain then another connect) makes nothing.
+        EPUBWebViewPool.drain()
+        center.post(name: UIScene.willConnectNotification, object: nil)
+        #expect(EPUBWebViewPool.count == 0)
+    }
+
+    @Test(arguments: [
+        (key: "pdf:\(String(repeating: "c", count: 64)):100", arguments: [String](), survived: true),
+        (key: "epub:\(String(repeating: "d", count: 64)):100", arguments: [String](), survived: false),
+        (key: "epub:\(String(repeating: "e", count: 64)):100", arguments: ["--no-restore-open-book"], survived: true),
+        (key: "epub:\(String(repeating: "f", count: 64)):100", arguments: ["--uitesting"], survived: true),
+    ])
+    func aLaunchThatWillNotReopenAnEPUBMakesNoViewsAtSceneConnect(
+        _ launch: (key: String, arguments: [String], survived: Bool)
+    ) throws {
+        defer { EPUBWebViewPool.drain() }
+        let center = NotificationCenter()
+        let restore = try pendingRestore(launch.key, survived: launch.survived)
+        ReaderWebViewPrewarm.startPoolWhenTheSceneConnects(
+            arguments: launch.arguments, restore: restore, notificationCenter: center)
+        center.post(name: UIScene.willConnectNotification, object: nil)
+        #expect(EPUBWebViewPool.count == 0)
+    }
+
+    private func pendingRestore(_ key: String, survived: Bool = true) throws -> OpenBookRestore {
+        let suite = "EPUBWebViewPoolTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let restore = OpenBookRestore(defaults: defaults)
+        restore.markOpening(key)
+        if survived { restore.markSurvived(key) }
+        return restore
+    }
+
+    private func lastPhases(operation: String) throws -> [String: Double] {
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last {
+            $0.contains("\"operation\":\"\(operation)\"")
+        })
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(json["phasesMs"] as? [String: Double])
     }
 
     // MARK: - Helpers

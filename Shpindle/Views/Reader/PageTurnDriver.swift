@@ -117,6 +117,8 @@ final class PageTurnDriver {
         guard let request = drag else { return }
         drag = nil
         request.commit = commit
+        // Task 0206: a swipe's total includes the finger's travel; this is when it let go.
+        request.performance?.mark("release")
         if visible === request { settle(request) }
     }
 

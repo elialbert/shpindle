@@ -25,6 +25,7 @@
 //   ReaderTOCBuilder.swift
 
 import SwiftUI
+import UIKit
 import SwiftData
 import os
 
@@ -110,9 +111,9 @@ struct ReaderContainerView: View {
     /// Task 0105: orders offer answers against sync refreshes.
     @State var positionOfferGate = ShpindexPositionOfferGate()
     @Environment(\.shpindexSync) var shpindexSync
-    /// Task 0180: reading sessions and the "Mark as finished?" prompt.
+    /// Task 0180/0197: reading sessions and finishing a book at its end.
     @Environment(\.readingSessions) var readingSessions
-    @State var finishPrompt = ReadingFinishPrompt()
+    @State var endDetector = ReadingEndDetector()
 
     // MARK: - Coordinators
 
@@ -220,14 +221,6 @@ struct ReaderContainerView: View {
             .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
             .zIndex(2.5)
 
-            // Task 0180: "Mark as finished?" near the end; never blocks page turns.
-            finishPromptOverlay(
-                bottomSafeArea: outerGeometry.safeAreaInsets.bottom,
-                hidden: isDrawModeActive || showMorePopover
-                    || (positionOffer.map { $0.rev != closedPositionOfferRev } ?? false)
-            )
-            .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
-            .zIndex(2.4)
         }
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
@@ -308,7 +301,7 @@ struct ReaderContainerView: View {
         .modifier(ReaderLookupTranslateAttachment())
         .modifier(ReadingSessionTracking(
             fingerprintKey: book.fingerprintKey, format: book.format,
-            isSpeaking: ttsService.state == .speaking, prompt: finishPrompt,
+            isSpeaking: ttsService.state == .speaking, detector: endDetector,
             currentLocator: currentLocator, token: readerToken))
         .onAppear { attachTTSRemote(); setUpBookmarks() }
         .modifier(ReaderReadAloudObserver(
@@ -528,12 +521,18 @@ struct ReaderContainerView: View {
         // ready before the Contents chrome button is reachable.
         // Bug #238 (DEBUG-only): kill the bridge-search task so a late result
         // tap can never post `.readerNavigateToLocator` after the reader closes.
-        // Mark only once the reader has survived loading (crash-loop guard);
-        // cancelled if the view goes away first.
+        // Task 0205: marked on appear, so a kill right after opening still
+        // comes back; a launch reopens it only once it has survived loading
+        // (below) or the app reached the background with it open (ShpindleApp).
+        .onAppear {
+            let restore = OpenBookRestore()
+            restore.markOpening(book.fingerprintKey)
+            if UIApplication.shared.applicationState == .background { restore.markSurvived(book.fingerprintKey) }
+        }
         .task {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            OpenBookRestore().markOpen(book.fingerprintKey)
+            OpenBookRestore().markSurvived(book.fingerprintKey)
         }
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)

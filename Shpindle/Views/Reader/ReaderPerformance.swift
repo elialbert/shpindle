@@ -7,11 +7,15 @@ import QuartzCore
 final class ReaderPerformance {
     enum Operation: String, Encodable {
         case openCold, openSame, openDifferent
+        /// Task 0205: a launch reopening the book left open (after a kill).
+        case openRestore
         case tapForward, tapBackward, swipeForward, swipeBackward
         case chapterTapForward, chapterTapBackward, chapterSwipeForward, chapterSwipeBackward
         case contents, search, annotation, scrubber, scrubberDrag, link, jump
         case fontSize, theme, preferences, rotation, foreground, backgroundSave, positionSave, inkSync
         case selectionMenu
+        /// Task 0205: the app's footprint at a moment (`ReaderMemoryMarks`): MB, not ms.
+        case memory
         #if DEBUG
         case webDocument, webDocumentOnOpen
         /// Task 0202: one content-anchor round trip; phase key = the turn it followed (`tapForward`, ...).
@@ -166,7 +170,13 @@ final class ReaderPerformance {
         #if DEBUG
         Self.writeBenchmark(sample)
         #endif
+        if Self.pageTurns.contains(operation) { ReaderMemoryMarks.noteTurn() }
     }
+
+    private static let pageTurns: Set<Operation> = [
+        .tapForward, .tapBackward, .swipeForward, .swipeBackward,
+        .chapterTapForward, .chapterTapBackward, .chapterSwipeForward, .chapterSwipeBackward,
+    ]
 
     static func noteAppearance(_ operation: Operation, inputAt: CFTimeInterval) {
         appearanceInput = (operation, inputAt, CACurrentMediaTime())

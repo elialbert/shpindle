@@ -402,6 +402,9 @@ struct PDFReaderContainerView: View {
             openRevealDeadlineTask = nil
             revealOpenedPDF(records: loadedRecords)
             isRestoringOnOpen = false
+            // Task 0205: the footprint with the PDF on screen.
+            ReaderMemoryMarks.resetTurns()
+            ReaderMemoryMarks.record(.readerOpen)
             await viewModel.updateLastOpened()
         }
     }

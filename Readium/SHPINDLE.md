@@ -108,6 +108,36 @@ behavioural edits in the commit message; this file does not need a changelog.
     `willReadContentAnchor` / `didComputeLocation` for `ReadiumLocationOrderTests`.
   - `EPUBReflowableSpreadView` registers the `anchorChecked` handler in DEBUG builds only, so
     release builds skip the page script's anchor checks (they feed a DEBUG invariant).
+- Task 0198, relayout location (iOS 16+ API; the package targets 15):
+  - `EPUBNavigatorViewController.waitUntilCurrentSpreadShown(timeout:)`: idle *and* the spread on
+    screen shown. After `_reloadSpreads()` (a rotation toggling `.auto` spreads) or a jump to an
+    unloaded spread, the state is idle again before the new spread loads.
+  - `refreshCurrentLocation(timeout:)`: after that wait, reads the page's progression live
+    (`EPUBReflowableSpreadView.readProgressionFromPage()`, the `onScroll` formula; the posted
+    `progressionChanged` arrives an animation frame after a scroll, so right after the anchor was
+    put back it was the page left) and computes through the same newest-wins step as
+    `updateCurrentLocation` (`computeAndNotifyLocation`), again a frame later when superseded or
+    when the page was just put back on its anchor. Returns `currentLocation` without computing if
+    the spread is never shown.
+  - `computeAndNotifyLocation` keeps and notifies nothing for a cancelled task (only the refresh
+    can be one) and schedules a regular update instead.
+  - The app's relayout restore waits for the spread, puts the anchor back, and ends on the refresh.
+- Task 0206, page-turn latency:
+  - `Scripts/src/gestures.js` `onClick`: the `tap` message no longer carries
+    `targetElement: event.target.outerHTML` (and `ClickEvent` drops the field, which nothing read).
+    A margin tap hits `<body>`, so every page-turn tap serialized and posted the whole chapter;
+    the web process was busy with it when the turn's `scrollBy` arrived (tap navigation ~21 ms
+    vs ~0.3 ms for a swipe). Bundles rebuilt with `scripts/readium-js-build.sh`.
+  - `EPUBNavigatorViewController.waitForNextFrame(timeout:)` (public, with `NextFrameOutcome`):
+    the spread on screen's two-animation-frame signal from task 0179, so the app's in-chapter
+    turn reveals the new page when it is drawn instead of after a flat 34 ms.
+  - `EPUBNavigatorViewController.state`: a move asked for without animation (`go(to: direction)`
+    with `animated: false`, every app page turn) no longer switches `isUserInteractionEnabled` off
+    on the pagination view. With the web view first responder (WebKit takes it on each single
+    tap), UIKit resigned and re-promoted it inside every turn, rebuilding the keyboard input views
+    on the main thread (Time Profiler: the largest main-thread cost of a tap turn). Animated moves,
+    jumps and loads still switch it off. This retires the app's 0057 swipe-only workaround
+    (`PageTurnResponder.swift`).
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
@@ -163,3 +193,11 @@ normal app build does not need node.
   own test targets). Get them from the 3.9.0 tag if you want them back.
 - `TestApp/`, `Playground/`, `docs/`, `BuildTools/`, `Support/` (CocoaPods/Carthage), `Makefile`,
   `CHANGELOG.md`, `CONTRIBUTING.md`, `MAINTAINING.md`, upstream CI.
+
+- Task 0201, dead code dropped: OpenDyslexic (four Navigator fonts, the Streamer copy, its
+  registration in `EPUBNavigatorViewModel`, `FontFamily.openDyslexic`), `Streamer/Toolkit/DataCompression.swift`,
+  `AccessibilityMetadataDisplayGuide` with its generated strings and the `W3CAccessibilityMetadataDisplayGuide.strings`
+  files (Shared and Streamer no longer have a resource bundle), `CancellableObject`, `MediatorCancellable`,
+  `_Strong`. `Cancellable` (protocol) and `throttle` stay: `DefaultHTTPClient` and `NowPlayingInfo` use them.
+  Notices for OpenDyslexic, DataCompression and Thorium Locales removed. `AccessibleDfA` and
+  `iAWriterDuospace` are loaded by `ReadiumCSS-before.css` and stay.

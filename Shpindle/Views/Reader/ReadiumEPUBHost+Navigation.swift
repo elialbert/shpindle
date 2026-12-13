@@ -174,6 +174,10 @@ struct ReadAloudPageActions {
 
 extension ReadiumReaderCoordinator {
 
+    /// Task 0206: the longest an in-chapter turn waits for its page's frame
+    /// (the old flat wait plus the probe it used to follow, with a margin).
+    static let turnFrameTimeout: TimeInterval = 0.05
+
     func goToNextPage() {
         pageTurns?.turn(.forward)
     }
@@ -206,17 +210,35 @@ extension ReadiumReaderCoordinator {
                 navCommander?.speedTracker.turnEnded(turned: turned)
                 trace?.mark("readiumEnd")
                 PageTurnTrace.mark(.navigated)
-                // Task 0026: switch the in-navigator ink layer to the new page
-                // before the driver paints and slides it in.
                 if turned {
-                    await probeDisplayedPageAfterTurn()
                     if let originalURL, let destination = Self.pageWebView(in: navigator.view)?.url,
-                       originalURL != destination { trace?.classifyChapterTurn() }
+                       originalURL != destination {
+                        trace?.classifyChapterTurn()
+                        // Task 0206: Readium kept its snapshot up until the new spread drew.
+                        pageTurnPaint.markPainted()
+                    } else {
+                        // Task 0206: wait for the page's next frame, overlapping the probe below.
+                        let paintStart = CACurrentMediaTime()
+                        pageTurnPaint.begin { [weak navigator] in
+                            guard let navigator else { return false }
+                            let outcome = await navigator.waitForNextFrame(timeout: Self.turnFrameTimeout)
+                            if outcome == .frame {
+                                trace?.metric("paintFrame", ms: (CACurrentMediaTime() - paintStart) * 1000)
+                            } else {
+                                trace?.record([outcome == .timedOut ? "paintTimedOut" : "paintUnavailable": 1])
+                            }
+                            return outcome != .unavailable
+                        }
+                    }
+                    // Task 0026: switch the in-navigator ink layer to the new page
+                    // before the driver paints and slides it in.
+                    await probeDisplayedPageAfterTurn()
                 }
                 PageTurnTrace.mark(.probed)
                 return turned
             },
             isRightToLeft: { [weak self] in self?.boundNavigator?.presentation.readingProgression == .rtl },
+            awaitPaint: { [weak self] in await self?.pageTurnPaint.wait() },
             haptic: pageTurnHaptic
         )
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePageTurnPan(_:)))
@@ -229,11 +251,8 @@ extension ReadiumReaderCoordinator {
 
     @objc private func handlePageTurnPan(_ pan: UIPanGestureRecognizer) {
         guard let navigator = boundNavigator, let pageTurns else { return }
-        // Keep the recognizer's priority over Readium's pans while the HUD is up.
-        if isChromeVisible {
-            pageTurns.endDrag(commit: false)
-            return
-        }
+        // Task 0183: swipes turn the page with the HUD up too, and leave it up. The HUD's
+        // own controls sit above the navigator view, so their touches never reach this pan.
         let distance = pan.translation(in: pan.view).x
         let velocity = pan.velocity(in: pan.view).x
         let rtl = navigator.presentation.readingProgression == .rtl
@@ -243,7 +262,6 @@ extension ReadiumReaderCoordinator {
             guard pan.state == .ended, PageTurnDriver.commitsDrag(
                 distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
             ) else { return }
-            navigator.takeFirstResponderFromSubviews()
             pageTurns.turn(swipedLeft != rtl ? .forward : .backward, swipe: true)
             return
         }
@@ -251,8 +269,8 @@ extension ReadiumReaderCoordinator {
         case .began:
             let direction: PageTurnAnimator.Direction = (velocity < 0) != rtl ? .forward : .backward
             pageTurnPanSign = PageTurnAnimator.slideSign(direction, rightToLeft: rtl)
-            // Task 0057: swipes only; see `PageTurnResponder.swift`.
-            navigator.takeFirstResponderFromSubviews()
+            // Task 0206: no first-responder hand-off (0057's swipe workaround): Readium no
+            // longer switches interaction off for an instant move, so the web view keeps it.
             pageTurns.beginDrag(direction)
             pageTurns.updateDrag(translationX: distance)
         case .changed:
