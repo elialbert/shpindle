@@ -351,25 +351,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     private func waitGoToCompletion() async {
-        await withCheckedContinuation { continuation in
-            goToContinuations.append(continuation)
-        }
+        await goToWaiters.wait(cancelledValue: ())
     }
 
     private func didCompleteGoTo() {
         releasePendingGoTo()
     }
-
-    /// Shpindle 0178: also called by `clear()` and on a failed load.
-    override func releasePendingGoTo() {
-        let continuations = goToContinuations
-        goToContinuations.removeAll()
-        for cont in continuations {
-            cont.resume()
-        }
-    }
-
-    private var goToContinuations: [CheckedContinuation<Void, Never>] = []
 
     private var pendingScrollAnimation: ScrollAnimationRequest?
 

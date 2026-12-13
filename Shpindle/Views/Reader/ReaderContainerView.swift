@@ -72,6 +72,8 @@ struct ReaderContainerView: View {
     /// presented. The `⋯` button in `ReaderTopChrome` toggles it; the
     /// popover floats in the chrome overlay anchored to that button.
     @State var showMorePopover = false
+    /// Task 0190: the "Report a problem" sheet, when open.
+    @State var reportModel: ReportProblemModel?
     /// Feature #60 WI-6c: whether the system share sheet for the book
     /// file is presented — driven by the More-menu's "Share book" row.
     @State var showShareSheet = false
@@ -491,6 +493,7 @@ struct ReaderContainerView: View {
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(book: book)
         }
+        .sheet(item: $reportModel) { ReportProblemSheet(model: $0) }
         // Feature #61 WI-3: the More-menu "Book details" row presents
         // the reader Book Details sheet. Content composed in
         // `bookDetailsSheet` (ReaderContainerView+Sheets.swift) so the

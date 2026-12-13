@@ -310,6 +310,19 @@ extension ReaderContainerView {
             // Feature #62: route to `HighlightsSheet` (Highlights
             // filter) via the pure routing helper.
             annotationsRoute = AnnotationsSheetRoute.route(forMoreMenuEffect: effect)
+        case .presentReportProblem:
+            presentReportProblem()
+        }
+    }
+
+    /// Task 0190: the sheet carries the book id/title and place; nothing is sent until Send.
+    func presentReportProblem() {
+        let diagnostics = shpindexSync?.diagnostics
+        let context = ReportContext(
+            entry: "reader", bookID: book.fingerprintKey, bookTitle: book.title,
+            format: book.format.lowercased(), locator: currentLocator.map(ReportContext.locatorSummary))
+        reportModel = ReportProblemModel(context: context) { note, context in
+            await diagnostics?.submitReport(note: note, context: context) ?? .signedOut
         }
     }
 
