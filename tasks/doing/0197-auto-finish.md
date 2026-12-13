@@ -1,7 +1,7 @@
 ---
 id: "0197"
 title: Mark a book finished automatically at its end (drop the "Mark as finished?" prompt)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0197)
 depends-on: "0180"
 branch: task/0197-auto-finish
 difficulty: Sonnet
