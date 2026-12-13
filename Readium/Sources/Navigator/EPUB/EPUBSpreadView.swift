@@ -1081,3 +1081,17 @@ private extension KeyEvent.Phase {
         }
     }
 }
+
+// Shpindle 0212: kept on screen over a reload until the reloaded spread is
+// shown (`PaginationView.reloadAtIndex`). It is only drawn meanwhile: its page
+// script still keeps the reader's place through the new size (the sticky
+// content anchor), but nothing it posts reaches the navigator, whose spread
+// it no longer is (locations, anchor checks, selection, taps).
+extension EPUBSpreadView: OutgoingPageView, ShownStatePageView {
+    func willStayAsOutgoingPage() {
+        disableJSMessages()
+        activityIndicatorView?.stopAnimating()
+    }
+
+    var isPageShown: Bool { isSpreadShown }
+}

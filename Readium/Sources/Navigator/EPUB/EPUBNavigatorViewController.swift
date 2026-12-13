@@ -524,8 +524,14 @@ open class EPUBNavigatorViewController: InputObservableViewController,
 
     /// Goes to the next or previous page in the given scroll direction.
     private func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
+        // Shpindle 0212: right after a reload (a rotation) the page on screen
+        // is the outgoing one, kept up while the reloaded spread loads. A turn
+        // waits for the reloaded spread: from one still loading it would find
+        // no page to turn to and move to the next resource. Dropped if the
+        // spreads were reloaded again meanwhile.
         guard
             let paginationView = paginationView,
+            await paginationView.waitForCurrentPageLoad(),
             on(.move(direction))
         else {
             return false
