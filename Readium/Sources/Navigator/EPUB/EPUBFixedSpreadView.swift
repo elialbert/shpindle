@@ -116,16 +116,6 @@ final class EPUBFixedSpreadView: EPUBSpreadView {
         releasePendingGoTo()
     }
 
-    /// Shpindle 0178: also called by `clear()` and on a failed load, so a
-    /// `go(to:)` waiting for a spread that will never load returns.
-    override func releasePendingGoTo() {
-        let continuations = goToContinuations
-        goToContinuations.removeAll()
-        for continuation in continuations {
-            continuation.resume()
-        }
-    }
-
     override func evaluateScript(_ script: String, inHREF href: AnyURL? = nil) async -> Result<Any, any Error> {
         let href = href?.string ?? ""
         let script = "spread.eval('\(href)', `\(script.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "`", with: "\\`"))`);"
@@ -161,8 +151,6 @@ final class EPUBFixedSpreadView: EPUBSpreadView {
 
     // MARK: - Location and progression
 
-    private var goToContinuations: [CheckedContinuation<Void, Never>] = []
-
     override func go(to location: PageLocation, animated: Bool) async {
         // Fixed layout resources are always fully visible so we don't use the
         // location.
@@ -171,9 +159,7 @@ final class EPUBFixedSpreadView: EPUBSpreadView {
         if isSpreadLoaded || hasStoppedLoading {
             return
         } else {
-            await withCheckedContinuation { continuation in
-                goToContinuations.append(continuation)
-            }
+            await goToWaiters.wait(cancelledValue: ())
         }
     }
 }
