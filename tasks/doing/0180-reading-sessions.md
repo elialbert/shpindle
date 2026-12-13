@@ -1,7 +1,7 @@
 ---
 id: 0180
 title: Record reading sessions and reading status, push to shpindex (§24)
-owner: unassigned (coordinator plans)
+owner: claude (coordinator t1b)
 depends-on: shpindex task 42 merged and deployed to prod
 spec: shpindex docs/specs/sync-protocol.md §24
 branch: task/0180-reading-sessions
