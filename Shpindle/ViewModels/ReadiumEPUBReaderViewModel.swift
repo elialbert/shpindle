@@ -226,6 +226,9 @@ final class ReadiumEPUBReaderViewModel {
         }
         // Await a persist the debounce task already started before we cancelled.
         await inFlight?.value
+        // Task 0203: a write queued by an earlier flush (a background retry)
+        // may still be running; close must not return before it finishes.
+        await lastWrite?.value
         NotificationCenter.default.post(name: .readerDidClose, object: fingerprint.canonicalKey)
     }
 
@@ -244,7 +247,11 @@ final class ReadiumEPUBReaderViewModel {
         pendingReadiumLocator = nil
         if let pending { await persist(pending) }
         await inFlight?.value
+        await lastWrite?.value
     }
+
+    /// Test seam (task 0203): whether a reported place still waits for a flush.
+    var hasPendingPlace: Bool { pendingReadiumLocator != nil }
 
 
     /// Surface an `EPUBNavigatorViewController` init failure (thrown from the
@@ -394,7 +401,10 @@ final class ReadiumEPUBReaderViewModel {
             // Task 0181: only if it is still the place last reported: a newer
             // one reported while this write was in flight stays the one to
             // compare with.
-            if let lastSavedPlace, Self.isSamePlace(lastSavedPlace, readiumLocator) {
+            // Task 0203: and only if nothing newer was reported or queued
+            // since this write started (a newer write of the same place
+            // would otherwise be forgotten as "saved").
+            if placeGeneration == generation, let lastSavedPlace, Self.isSamePlace(lastSavedPlace, readiumLocator) {
                 self.lastSavedPlace = persistedPlace
             }
             // Task 0203: and only if nothing newer was reported or queued

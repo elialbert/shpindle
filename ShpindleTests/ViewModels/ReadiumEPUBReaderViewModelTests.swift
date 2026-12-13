@@ -570,11 +570,63 @@ struct PersistenceActorShpindleLocatorTests {
         await store.waitUntilHeld()
         reader.save(readiumLocator: try anchoredLocator(0.47, anchorAt: 2600))
         let flushB = Task { @MainActor in await reader.onBackground() } // B queued behind A
+        // Barrier: B has consumed pending and is queued before A is released.
+        while reader.hasPendingPlace { await Task.yield() }
         await store.release()
         await flushA.value
         await flushB.value
         await reader.closeAndFlush()
         #expect(await store.savedProgressions == [0.33, 0.47])
+    }
+
+    /// Task 0203 (PR review): the older failure must not roll back the
+    /// "last saved" place either when the same place was queued again.
+    @MainActor
+    @Test func failedWriteDoesNotForgetANewerWriteOfTheSamePlace() async throws {
+        let store = FlakyLocatorStore(failingWrites: [2], holdingWrite: 2)
+        let reader = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fingerprint(),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.onBackground() // P
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        let flushA = Task { @MainActor in await reader.onBackground() } // A: held, fails
+        await store.waitUntilHeld()
+        reader.save(readiumLocator: try anchoredLocator(0.47, anchorAt: 2600))
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        let flushA2 = Task { @MainActor in await reader.onBackground() } // A again, queued
+        while reader.hasPendingPlace { await Task.yield() }
+        await store.release()
+        await flushA.value
+        await flushA2.value
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.closeAndFlush()
+        #expect(await store.savedProgressions.last == 0.33)
+    }
+
+    /// Task 0203 (PR review): close waits for a background write still in flight.
+    @MainActor
+    @Test func closeWaitsForAWriteInFlightFromABackgroundFlush() async throws {
+        let store = FlakyLocatorStore(failingWrites: [], holdingWrite: 2)
+        let reader = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fingerprint(),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.onBackground()
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        let flush = Task { @MainActor in await reader.onBackground() }
+        await store.waitUntilHeld()
+        var closed = false
+        let close = Task { @MainActor in
+            await reader.closeAndFlush()
+            closed = true
+        }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(!closed)
+        await store.release()
+        await close.value
+        #expect(await store.savedProgressions == [0.33, 0.41])
+        await flush.value
     }
 
     /// Task 0181 (PR #202 review): the retry of a failed place is already
