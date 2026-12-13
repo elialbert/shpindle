@@ -123,6 +123,7 @@ extension Notification.Name {
     static let readerMoreBookDetails = Notification.Name("shpindle.readerMoreBookDetails")
     static let readerMoreShareBook = Notification.Name("shpindle.readerMoreShareBook")
     static let readerMoreExportAnnotations = Notification.Name("shpindle.readerMoreExportAnnotations")
+    static let readerMoreReportProblem = Notification.Name("shpindle.readerMoreReportProblem")
     /// Posted when a footnote link is detected in EPUB content (foliate-js).
     /// Object is [String: String] with "href" and "text" keys.
     static let epubFootnoteDetected = Notification.Name("shpindle.epubFootnoteDetected")

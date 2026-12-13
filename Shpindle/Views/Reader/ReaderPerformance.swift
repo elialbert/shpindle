@@ -168,6 +168,11 @@ final class ReaderPerformance {
         metric("settingsDebounce", ms: (input.commit - input.at) * 1000)
     }
 
+    /// Task 0190: the ring's samples, oldest first (for a problem report).
+    static func recentSamples() -> [Sample] {
+        samples.count == capacity ? Array(samples[next...] + samples[..<next]) : samples
+    }
+
     static func exportText() -> String {
         let ordered = samples.count == capacity ? Array(samples[next...] + samples[..<next]) : samples
         return ordered.compactMap(encode).joined(separator: "\n")

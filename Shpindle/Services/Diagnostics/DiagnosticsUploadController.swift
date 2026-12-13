@@ -40,6 +40,16 @@ final class DiagnosticsUploadController {
         Task(priority: .utility) { await uploader.submit([line], kind: .log, at: Date(), epoch: epoch) }
     }
 
+    /// Task 0190: "Report a problem".
+    @ObservationIgnored private(set) var reports: DiagnosticsReportSender?
+    func attach(reports: DiagnosticsReportSender) { self.reports = reports }
+
+    /// Sends a report; the work runs in the sender's actor, off the main thread.
+    func submitReport(note: String, context: ReportContext) async -> ReportOutcome {
+        guard let reports else { return .signedOut }
+        return await reports.submit(note: note, context: context, perf: ReaderPerformance.recentSamples())
+    }
+
     /// The uploader reports from its own actor.
     nonisolated func report(_ status: DiagnosticsUploadStatus) async {
         await MainActor.run { self.status = status }
@@ -62,6 +72,7 @@ final class DiagnosticsUploadController {
             while !Task.isCancelled {
                 guard let self, let uploader = await self.uploader else { return }
                 await uploader.flush(reason)
+                await self.reports?.retryPending()
                 reason = .periodic
                 do { try await sleep(Self.interval) } catch { return }
             }
@@ -77,6 +88,7 @@ final class DiagnosticsUploadController {
     func flushInBackground() async {
         appLeftForeground()
         await uploader?.flush(.background)
+        await reports?.retryPending()
     }
 
     /// Called the moment an account transition starts or ends: the uploader drops its
@@ -84,6 +96,7 @@ final class DiagnosticsUploadController {
     /// Returns once the uploader has dropped its session, so a caller can await it before
     /// the transition proceeds; the follow-up flush then runs in the background.
     func accountDidChange() async {
+        await reports?.accountChanged()
         guard let uploader else { return }
         await uploader.accountChanged()
         Task(priority: .utility) { await uploader.flush(.accountChanged) }

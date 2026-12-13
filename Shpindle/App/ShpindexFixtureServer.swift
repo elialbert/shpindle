@@ -129,6 +129,11 @@ struct ShpindexFixtureServer: ShpindexHTTPTransport {
                 "user": ["id": "c809b3b2-637d-499b-aa53-fa9d61a11214", "username": "demo"],
                 "scopes": ["sync"]
             ])
+        // Task 0190: the fixture account is on the diagnostics allow-list; a report is accepted.
+        case "/v1/me":
+            return try Self.json(["diagnostics_upload": true])
+        case "/v1/diagnostics":
+            return try Self.json(["accepted": 1, "duplicate": false])
         case "/v1/sync/changes":
             return try Self.json([
                 "changes": [String](), "cursor": "c", "epoch": "e", "tenant_id": "t",
