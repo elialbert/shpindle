@@ -77,6 +77,8 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   rotation) and `ReaderRenderEarlyTurnTests.testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand`
   (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
   host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
+  `testGesturesOverDecoratedPages` ("on the ink page", right after open) again in a serial class run
+  at host load ~156 (0206); the class passed on the runs either side.
   `ReaderRenderGestureTests.testGesturesOverDecoratedPages` alone failed again in a parallel run
   with 0201 (deletion only), passed on rerun. Last seen: 0201 (2026-12-13).
 
@@ -99,12 +101,17 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   siblings 0.001 s) in a parallel Fast run on a shared host; passed alone. Last seen: 0198 (2026-12).
 
 - `ReaderRenderGestureTests.testEdgeTapOnALinkNeverAlsoTurnsThePage` (XCUnwrap of the link's touch
-  points): failed once in a parallel ReaderRender run at host load ~375; passed alone on rerun.
-  Last seen: 0183 (2026-12).
+  points; once "the link tap hides the HUD"): failed in a parallel ReaderRender run at host load ~375
+  (0183) and ~140 (0206, both symptoms, one per run); passed alone 3/3 on rerun.
+  Last seen: 0206 (2026-12).
 
 - `ReaderRenderReopenTests.testLaunchReopensTheBookLeftOpenMidParagraph` (one page early, 49/162 vs
   50/162 at font size 60): failed once in a parallel ReaderRender run at host load ~300, passed twice
   alone with no code change and in the next full parallel run. Last seen: 0205 (2026-12).
+
+- `ReadingPerformanceTests.testChapterTurns` (`readerBackButton` not hittable after the centre tap
+  that shows the HUD, before any turn): failed once in a perf-run.sh run at host load ~70-85, passed
+  alone on rerun with no code change. Last seen: 0206 (2026-12).
 
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,

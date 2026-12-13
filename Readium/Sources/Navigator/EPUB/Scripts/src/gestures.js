@@ -34,7 +34,9 @@ function onClick(event) {
     defaultPrevented: event.defaultPrevented,
     x: point.x,
     y: point.y,
-    targetElement: event.target.outerHTML,
+    // Shpindle (task 0206): no `targetElement: event.target.outerHTML`. A
+    // margin tap hits <body>, so every page-turn tap serialized and posted the
+    // whole chapter, and the navigator never read it.
     interactiveElement: findNearestInteractiveElement(event.target),
   };
 
