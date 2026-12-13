@@ -1,7 +1,7 @@
 ---
 id: 0189
 title: MetricKit crash/hang/launch reports + build-on-launch heartbeat via diagnostics upload
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0189)
 depends-on: [0188]
 branch: task/0189-metrickit-heartbeat
 ---
