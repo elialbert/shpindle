@@ -262,7 +262,6 @@ extension ReadiumReaderCoordinator {
             guard pan.state == .ended, PageTurnDriver.commitsDrag(
                 distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
             ) else { return }
-            navigator.takeFirstResponderFromSubviews()
             pageTurns.turn(swipedLeft != rtl ? .forward : .backward, swipe: true)
             return
         }
@@ -270,8 +269,8 @@ extension ReadiumReaderCoordinator {
         case .began:
             let direction: PageTurnAnimator.Direction = (velocity < 0) != rtl ? .forward : .backward
             pageTurnPanSign = PageTurnAnimator.slideSign(direction, rightToLeft: rtl)
-            // Task 0057: swipes only; see `PageTurnResponder.swift`.
-            navigator.takeFirstResponderFromSubviews()
+            // Task 0206: no first-responder hand-off (0057's swipe workaround): Readium no
+            // longer switches interaction off for an instant move, so the web view keeps it.
             pageTurns.beginDrag(direction)
             pageTurns.updateDrag(translationX: distance)
         case .changed:

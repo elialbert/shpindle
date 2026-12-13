@@ -131,6 +131,13 @@ behavioural edits in the commit message; this file does not need a changelog.
   - `EPUBNavigatorViewController.waitForNextFrame(timeout:)` (public, with `NextFrameOutcome`):
     the spread on screen's two-animation-frame signal from task 0179, so the app's in-chapter
     turn reveals the new page when it is drawn instead of after a flat 34 ms.
+  - `EPUBNavigatorViewController.state`: a move asked for without animation (`go(to: direction)`
+    with `animated: false`, every app page turn) no longer switches `isUserInteractionEnabled` off
+    on the pagination view. With the web view first responder (WebKit takes it on each single
+    tap), UIKit resigned and re-promoted it inside every turn, rebuilding the keyboard input views
+    on the main thread (Time Profiler: the largest main-thread cost of a tap turn). Animated moves,
+    jumps and loads still switch it off. This retires the app's 0057 swipe-only workaround
+    (`PageTurnResponder.swift`).
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
