@@ -27,6 +27,8 @@ done
 check "...and runs nothing" "$(wc -c < "$T/calls" | tr -d ' ')" 0
 # 0186: ReaderIntegration runs serial even when the caller exports PARALLEL=1 (render-then-deploy.sh does).
 printf '#!/usr/bin/env bash\necho "$2=${PARALLEL:-unset}" >> "%s/par"\nexit 0\n' "$T" > "$T/run"; : > "$T/par"
-PARALLEL=1 WORKERS=3 RUN_TESTS="$T/run" "$ROOT/scripts/deploy-gate.sh" >/dev/null 2>&1
+chmod +x "$T/run"
+PARALLEL=1 WORKERS=3 RUN_TESTS="$T/run" "$ROOT/scripts/deploy-gate.sh" >/dev/null 2>&1; rc=$?
+check "PARALLEL stub run → exit 0" "$rc" 0
 check "caller's PARALLEL=1 stays for ReaderRender, RI forced serial" "$(tr '\n' ',' < "$T/par")" "ReaderRender=1,ReaderIntegration=0,"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

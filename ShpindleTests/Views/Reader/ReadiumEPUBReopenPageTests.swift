@@ -1245,10 +1245,12 @@ private final class Reader {
             ReadiumReaderCoordinator.pageWebView(in: navigator.view).flatMap { coordinator.readerBridge.sample(in: $0)?.message }
         }
         for _ in 0..<20 {
-            let mutations = latest()?.mutationCount
+            let before = latest()
             guard let generation = coordinator.bumpBridgeGeneration() else { return }
             try await waitUntil("a fresh bridge sample") { (latest()?.generation ?? -1) >= generation }
-            if let mutations, latest()?.mutationCount == mutations { return }
+            // waitUntil records a failure on timeout but does not throw: stop instead of spinning on.
+            guard let sample = latest(), sample.generation >= generation else { return }
+            if let before, !sample.hasLayoutChange(since: before) { return }
         }
         XCTFail("the page kept changing layout")
     }
