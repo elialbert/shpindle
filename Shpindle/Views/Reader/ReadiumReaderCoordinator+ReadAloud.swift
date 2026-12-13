@@ -29,6 +29,10 @@ struct ReadAloudVisibleText: Sendable, Equatable {
     let text: String
     let before: String?
     let source: Source
+    /// Task 0187: the progression of the page the text was measured on, and one
+    /// page's span of it, from the same script run (paginated LTR; nil otherwise).
+    var pageProgression: Double? = nil
+    var pageSpan: Double? = nil
 }
 
 extension ReadiumReaderCoordinator {
@@ -80,7 +84,9 @@ extension ReadiumReaderCoordinator {
         return ReadAloudVisibleText(
             text: String(text.prefix(readAloudQuoteLength)),
             before: before.map { String($0.suffix(200)) },
-            source: .page)
+            source: .page,
+            pageProgression: (object["p"] as? NSNumber).flatMap { $0.doubleValue.isFinite ? $0.doubleValue : nil },
+            pageSpan: (object["s"] as? NSNumber).flatMap { $0.doubleValue.isFinite && $0.doubleValue > 0 ? $0.doubleValue : nil })
     }
 
     /// The first word on the page in its reading order: among the words of the
@@ -119,10 +125,10 @@ extension ReadiumReaderCoordinator {
           var cx = b.left + b.width / 2, cy = b.top + b.height / 2;
           if (b.width <= 0 || cx < 0 || cx >= w || cy < 0 || cy >= h) { continue; }
           var k = keys(b);
-          if (!best) { best = { node: n, offset: m.index, k: k }; continue; }
+          if (!best) { best = { node: n, offset: m.index, k: k, b: b }; continue; }
           var sameLine = Math.abs(k[0] - best.k[0]) <= Math.min(k[2], best.k[2]) / 2;
           if ((!sameLine && k[0] < best.k[0]) || (sameLine && k[1] < best.k[1])) {
-            best = { node: n, offset: m.index, k: k };
+            best = { node: n, offset: m.index, k: k, b: b };
           }
         }
       }
@@ -132,7 +138,13 @@ extension ReadiumReaderCoordinator {
       walker.currentNode = node;
       var prev;
       while (before.length < 200 && (prev = walker.previousNode())) { before = prev.data + " " + before; }
-      return JSON.stringify({ text: node.data.slice(offset, offset + 600), before: before.slice(-200) });
+      // Task 0187: the page this word is on, measured in the same run (paginated, LTR).
+      var scroller = document.scrollingElement, total = scroller ? scroller.scrollWidth : 0, p = null, s = null;
+      if (!rtl && !vertical && total > 0 && w > 0) {
+        p = Math.min(1, Math.max(0, Math.floor((best.b.left + best.b.width / 2 + window.scrollX) / w) * w / total));
+        s = w / total;
+      }
+      return JSON.stringify({ text: node.data.slice(offset, offset + 600), before: before.slice(-200), p: p, s: s });
     })();
     """
 }

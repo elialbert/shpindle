@@ -12,6 +12,8 @@
 // - A locator jump voids every earlier turn and rollback, then takes its place
 //   in the same queue: it waits for the navigator call already in flight, and
 //   turns requested meanwhile wait for it.
+// - A caller that wants to jump only if no turn was requested since it last
+//   looked (`jump(unlessTurnedSince:)`) is declined before anything is voided.
 // - A turn that moved the page and was kept reports to `haptic` once, after its
 //   animation (task 0062). Abandoned, refused and voided turns do not.
 //
@@ -64,6 +66,9 @@ final class PageTurnDriver {
     private var overlay: PageTurnTransition?
     private var generation = 0
     private(set) var navigationPerformance: ReaderPerformance?
+    /// Counts every turn and drag requested, so a caller can tell whether the
+    /// reader asked for more turns since it looked (task 0187).
+    private(set) var requestSerial = 0
 
     init(
         host: UIView,
@@ -163,6 +168,14 @@ final class PageTurnDriver {
         return await navigate()
     }
 
+    /// `jump`, unless a turn was requested since `serial` (a `requestSerial`
+    /// read earlier): the jump would void it. Checked before anything is
+    /// invalidated; nil when declined.
+    func jump<T>(unlessTurnedSince serial: Int, _ navigate: @MainActor () async -> T) async -> T? {
+        guard serial == requestSerial else { return nil }
+        return await jump(navigate)
+    }
+
     func waitUntilIdle() async {
         while let task = tail {
             await task.value
@@ -173,6 +186,7 @@ final class PageTurnDriver {
     // MARK: - Private
 
     private func start(_ request: Request) {
+        requestSerial += 1
         let forward = request.direction == .forward
         let operation: ReaderPerformance.Operation = request.isSwipe
             ? (forward ? .swipeForward : .swipeBackward)
