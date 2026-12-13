@@ -8,6 +8,7 @@
 
 import { TextQuoteAnchor } from "./vendor/hypothesis/anchoring/types";
 import { getCurrentSelection } from "./selection";
+import { selectionThrottle } from "./throttle";
 
 window.addEventListener(
   "error",
@@ -131,12 +132,11 @@ function onScroll() {
   ticking = true;
 }
 
-// Shpindle 0184: the first change after a quiet spell (a long press making
-// a selection) posts at once; a burst (a handle drag) still posts its last
-// state 50 ms after it stops.
+// Shpindle 0184: a new selection (a long press) posts at once; a handle drag
+// posts every 50 ms while it moves and its final state 50 ms after it stops.
 document.addEventListener(
   "selectionchange",
-  leadingDebounce(50, function () {
+  selectionThrottle(50, function () {
     webkit.messageHandlers.selectionChanged.postMessage(getCurrentSelection());
   })
 );
@@ -379,30 +379,6 @@ export function removeProperty(key) {
 }
 
 /// Toolkit
-
-// Calls `func` at once when no call came in the last `delay` ms, and once
-// more `delay` ms after the last call of a burst that followed.
-function leadingDebounce(delay, func) {
-  var timeout = null;
-  var pending = false;
-  return function () {
-    var self = this;
-    var args = arguments;
-    if (timeout === null) {
-      func.apply(self, args);
-    } else {
-      pending = true;
-      clearTimeout(timeout);
-    }
-    timeout = setTimeout(function () {
-      timeout = null;
-      if (pending) {
-        pending = false;
-        func.apply(self, args);
-      }
-    }, delay);
-  };
-}
 
 export function log() {
   var message = Array.prototype.slice.call(arguments).join(" ");

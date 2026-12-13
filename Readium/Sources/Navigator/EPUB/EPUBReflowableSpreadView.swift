@@ -10,12 +10,18 @@ import ReadiumShared
 import UIKit
 import WebKit
 
+/// Shpindle 0184: the reflowable page script, for tests that run its helpers
+/// (`readium.selectionThrottle`) in a web view of their own.
+public enum ReadiumPageScripts {
+    public static var reflowable: String { EPUBReflowableSpreadView.reflowableScript }
+}
+
 /// A view rendering a spread of resources with a reflowable layout.
 final class EPUBReflowableSpreadView: EPUBSpreadView {
     private var topConstraint: NSLayoutConstraint!
     private var bottomConstraint: NSLayoutConstraint!
 
-    private static let reflowableScript = loadScript(named: "readium-reflowable")
+    static let reflowableScript = loadScript(named: "readium-reflowable")
     /// Shpindle 0173: content anchors (see `ContentAnchor`, `readium-anchor.js`).
     static let anchorScript = loadScript(named: "readium-anchor")
     /// Prefixed to every script that moves the page: a move made for the
