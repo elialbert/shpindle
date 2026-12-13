@@ -1,9 +1,9 @@
 ---
 id: 0194
 title: Selection menu: let non-touch selections show a menu after a dismiss
-owner:
+owner: claude (coordinator t1b)
 depends-on: 0184
-branch:
+branch: task/0194-selection-menu-nontouch-after-dismiss
 ---
 
 # 0194 — post-dismiss guard vs. VoiceOver / keyboard selections
