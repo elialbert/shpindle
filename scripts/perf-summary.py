@@ -76,6 +76,9 @@ def main():
                     phases[phase].append(marks[end] - marks[start])
             if "appInitToLibrary" in marks:
                 phases["cold startup plus open"].append(marks["appInitToLibrary"] + row["totalMs"])
+            if "appInitToRestore" in marks:
+                # Task 0205: a relaunch reopening the book left open, launch to page.
+                phases["launch to restored page"].append(marks["appInitToRestore"] + row["totalMs"])
             if "animationStart" in marks:
                 phases["animation"].append(row["totalMs"] - marks["animationStart"])
         phase_stats = "<br>".join(f"{phase}: {format_stats(values)}" for phase, values in sorted(phases.items()))

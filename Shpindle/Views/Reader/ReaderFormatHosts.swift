@@ -40,11 +40,15 @@ struct PDFReaderHost: View {
         .task {
             guard viewModel == nil else { return }
             let persistence = PersistenceActor(modelContainer: modelContainer)
-            viewModel = PDFReaderViewModel(
+            let made = PDFReaderViewModel(
                 bookFingerprint: fingerprint,
                 positionStore: persistence,
                 deviceId: ReaderContainerView.deviceId
             )
+            #if DEBUG
+            LiveReaderObjects.track(made, as: "pdfViewModel")
+            #endif
+            viewModel = made
         }
     }
 }
