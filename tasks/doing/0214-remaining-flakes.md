@@ -1,7 +1,7 @@
 ---
 id: "0214"
 title: Reproduce and fix the remaining full-plan test flakes
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: ""
 branch: task/0214-remaining-flakes
 difficulty: Opus (race reproduction under full-plan ordering)
