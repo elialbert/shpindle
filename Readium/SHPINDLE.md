@@ -123,6 +123,28 @@ behavioural edits in the commit message; this file does not need a changelog.
     can be one) and schedules a regular update instead.
   - The app's relayout restore waits for the spread, puts the anchor back, and ends on the refresh.
 
+- Task 0212, rotation without the app's cover (spread reload handoff):
+  - `PaginationView.reloadAtIndex` no longer removes the page on screen at once: a shown current
+    page stays up as the *outgoing* page (over the scroll view, no touches, hidden from VoiceOver,
+    JS messages off via `OutgoingPageView.willStayAsOutgoingPage()`) at the size it was laid out at,
+    centred and scaled down to fit, until the reloaded current page is shown or fails (the load
+    loop's `markReadyWhenShown`, with the loop's own generation), the reader moves elsewhere
+    (`setCurrentIndex`), the pagination is removed, or `reloadHandoffTimeout` (5 s). A second
+    reload before the first is shown keeps the original outgoing page and drops the unshown one.
+  - `EPUBNavigatorViewController.viewWillTransition`: when the new size turns two-page spreads on
+    or off (`EPUBNavigatorViewModel.viewSizeWillChange` now returns that), it calls
+    `PaginationView.holdCurrentPageForReload()` before UIKit applies the size, so the reader's page
+    is not relaid out for a layout that the reload throws away (its content inset is held too,
+    `EPUBSpreadView.isLayoutHeld`). Released by the reload, or after `reloadHandoffTimeout`.
+  - `go(to direction:)` first waits for the reloaded current spread
+    (`PaginationView.waitForCurrentPageLoad()`, bounded by `onDemandLoadTimeout`): from a spread
+    still loading it found no page and moved to the next resource. A failed or timed-out spread
+    still lets the turn through; a reload in between drops it.
+  - `computeCurrentLocationAndViewport` keeps the last location until the current spread has
+    placed the location it was loaded for (`EPUBSpreadView.hasPlacedLocation`; reflowable: after
+    `spreadDidLoad`'s move). After a reload the navigator is idle before that, and a location read
+    then was nil or page 1; a second reload (rotating back) started from it and showed page 1.
+
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.

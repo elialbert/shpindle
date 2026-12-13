@@ -55,18 +55,23 @@ import UIKit
     func waitUntilShown() async -> Bool { true }
 }
 
-/// Shpindle 0212: a page kept on screen after a reload, until the reloaded
-/// page is shown (see `PaginationView.reloadAtIndex`), can stop talking to
-/// the navigator meanwhile.
+/// Shpindle 0212: a page held through a rotation and kept on screen after
+/// the reload, until the reloaded page is shown (see
+/// `PaginationView.holdCurrentPageForReload()` and `reloadAtIndex`).
 @_spi(ShpindleTesting) public protocol OutgoingPageView {
+    /// Keeps the page's own layout as it is (a rotation also changes the
+    /// safe area, which would relay it out), or lets it follow again.
+    func setLayoutHeld(_ held: Bool)
     /// The page is no longer the navigator's: it is only drawn.
     func willStayAsOutgoingPage()
 }
 
 /// Shpindle 0212: whether a page has been shown (a page that is still
-/// transparent has nothing to keep on screen). Pages that do not say are.
-@_spi(ShpindleTesting) public protocol ShownStatePageView {
+/// transparent has nothing to keep on screen; pages that do not say are), or
+/// will never be (its load failed, or it was removed).
+@_spi(ShpindleTesting) public protocol LoadStatePageView {
     var isPageShown: Bool { get }
+    var hasStoppedLoading: Bool { get }
 }
 
 @_spi(ShpindleTesting) public protocol PaginationViewDelegate: AnyObject {
@@ -134,10 +139,22 @@ import UIKit
     public var onDemandLoadTimeout: TimeInterval = 10
 
     /// Shpindle 0212: the page that was on screen before the last reload,
-    /// drawn over the pagination until the reloaded current page is shown.
+    /// drawn over the pagination until the reloaded current page is shown,
+    /// at the size it was laid out at (`outgoingSize`).
     private var outgoingView: UIView?
-    /// Shpindle 0212: takes `outgoingView` down when its replacement shows.
-    private var outgoingHandoffTask: Task<Void, Never>?
+    private var outgoingSize: CGSize = .zero
+    /// Shpindle 0212: the current page, held at its size until the reload
+    /// announced by `holdCurrentPageForReload()` takes it over.
+    private var heldView: UIView?
+    private var heldSize: CGSize = .zero
+    private var heldTimeoutTask: Task<Void, Never>?
+    /// Shpindle 0212: takes `outgoingView` down if its replacement has not
+    /// shown within `reloadHandoffTimeout`.
+    private var outgoingTimeoutTask: Task<Void, Never>?
+    /// Shpindle 0212: turns waiting for the current page (see
+    /// `waitForCurrentPageLoad()`); resumed when it is shown or will not be,
+    /// and on a reload, a move or removal (each waiter then checks again).
+    private let currentPageWaiters = CancellableWaiters<Void>()
 
     /// Shpindle 0212: the longest the outgoing page stays up after a reload.
     /// The reloaded page shows within about a second (a spread load and the
@@ -220,9 +237,12 @@ import UIKit
     }
 
     override public func layoutSubviews() {
-        // Shpindle 0212: relaid out at the new size (a rotation), the
-        // outgoing page keeps its place in the text until it is replaced.
-        outgoingView?.frame = bounds
+        // Shpindle 0212: the outgoing page is not relaid out at the new size
+        // (it would pass through intermediate layouts while the bounds rotate):
+        // it keeps its layout, centred and scaled down to fit.
+        if let outgoingView {
+            Self.place(outgoingView, size: outgoingSize, centeredIn: bounds)
+        }
 
         guard !loadedViews.isEmpty else {
             scrollView.contentSize = bounds.size
@@ -233,7 +253,13 @@ import UIKit
         scrollView.contentSize = CGSize(width: size.width * CGFloat(pageCount), height: size.height)
 
         for (index, view) in loadedViews {
-            view.frame = CGRect(origin: CGPoint(x: xOffsetForIndex(index), y: 0), size: size)
+            let frame = CGRect(origin: CGPoint(x: xOffsetForIndex(index), y: 0), size: size)
+            if view === heldView {
+                // Shpindle 0212: kept at its size until the reload takes it.
+                Self.place(view, size: heldSize, centeredIn: frame)
+            } else {
+                view.frame = frame
+            }
         }
 
         if !isAnimatingContentOffset {
@@ -259,6 +285,8 @@ import UIKit
             loadQueue.removeAll()
             loadPagesTask?.cancel()
             removeOutgoingView()
+            releaseHeldView()
+            currentPageWaiters.resumeAll(())
         }
     }
 
@@ -298,6 +326,7 @@ import UIKit
         // place (about a second on a rotation; the app covered it). The page
         // on screen now stays up, inert, until the new one is shown.
         keepOutgoing(loadedViews[currentIndex])
+        releaseHeldView()
         for (_, view) in loadedViews where view !== outgoingView {
             view.removeFromSuperview()
         }
@@ -312,11 +341,8 @@ import UIKit
         #if DEBUG
         isInitialLoad = true
         #endif
-        // Shpindle 0212: the current page view exists from here on (the load
-        // loop, a task, moves it to its place), so the outgoing page's
-        // handoff and a turn's wait have a page to wait for.
-        _ = addView(at: index)
-        handOffOutgoingView()
+        startOutgoingTimeout()
+        currentPageWaiters.resumeAll(())
     }
 
     // MARK: - Reload handoff (Shpindle 0212)
@@ -328,50 +354,109 @@ import UIKit
         guard outgoingView == nil, let view, Self.isShown(view) else {
             return
         }
+        // The size it was laid out at: held since the rotation began, or now.
+        let size = (view === heldView) ? heldSize : view.bounds.size
+        guard size.width > 0, size.height > 0 else {
+            return
+        }
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.autoresizingMask = []
         // Above the scroll view, so it hides the page loading underneath.
         addSubview(view)
-        view.frame = bounds
-        // After the move: a spread re-enables its messages when it is added.
-        (view as? OutgoingPageView)?.willStayAsOutgoingPage()
         outgoingView = view
+        outgoingSize = size
+        Self.place(view, size: size, centeredIn: bounds)
+        // After the move: a spread re-enables its messages when it is added.
+        (view as? OutgoingPageView)?.setLayoutHeld(true)
+        (view as? OutgoingPageView)?.willStayAsOutgoingPage()
+    }
+
+    /// Lays `view` out at `size`, centred in `rect` and scaled down to fit.
+    private static func place(_ view: UIView, size: CGSize, centeredIn rect: CGRect) {
+        let scale = min(1, rect.width / size.width, rect.height / size.height)
+        view.transform = CGAffineTransform(scaleX: scale, y: scale)
+        view.bounds = CGRect(origin: .zero, size: size)
+        view.center = CGPoint(x: rect.midX, y: rect.midY)
+    }
+
+    /// Shpindle 0212: the size is about to change in a way that reloads the
+    /// pages (a rotation toggling two-page spreads; the reload follows on the
+    /// next turn of the main queue, after UIKit has applied the new size).
+    /// The current page keeps the size and layout it has until then, so the
+    /// reader's page is never relaid out for a layout that is thrown away,
+    /// and the reload keeps it up as the outgoing page. Without a reload
+    /// within `reloadHandoffTimeout`, it takes the new size after all.
+    public func holdCurrentPageForReload() {
+        guard
+            heldView == nil, outgoingView == nil,
+            let view = currentView, Self.isShown(view),
+            view.bounds.width > 0, view.bounds.height > 0
+        else {
+            return
+        }
+        heldView = view
+        heldSize = view.bounds.size
+        (view as? OutgoingPageView)?.setLayoutHeld(true)
+        let timeout = reloadHandoffTimeout
+        heldTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(seconds: timeout)
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            self.releaseHeldView()
+        }
+    }
+
+    private func releaseHeldView() {
+        heldTimeoutTask?.cancel()
+        heldTimeoutTask = nil
+        guard let view = heldView else {
+            return
+        }
+        heldView = nil
+        if view !== outgoingView {
+            view.transform = .identity
+            (view as? OutgoingPageView)?.setLayoutHeld(false)
+            setNeedsLayout()
+        }
     }
 
     private static func isShown(_ view: UIView & PageView) -> Bool {
-        (view as? ShownStatePageView)?.isPageShown ?? true
+        (view as? LoadStatePageView)?.isPageShown ?? true
     }
 
-    /// Takes the outgoing page down once the current page is shown, will
-    /// never show, or after `reloadHandoffTimeout`, whichever comes first.
-    /// A newer reload replaces the wait.
-    private func handOffOutgoingView() {
-        outgoingHandoffTask?.cancel()
-        outgoingHandoffTask = nil
+    /// The outgoing page goes when the reloaded current page is shown or
+    /// will not be (`currentPageDidSettle`), when the reader moves elsewhere
+    /// (`setCurrentIndex`), or after `reloadHandoffTimeout`. A newer reload
+    /// restarts the time limit.
+    private func startOutgoingTimeout() {
+        outgoingTimeoutTask?.cancel()
+        outgoingTimeoutTask = nil
         guard outgoingView != nil else {
-            return
-        }
-        guard let current = currentView else {
-            removeOutgoingView()
             return
         }
         let generation = generation
         let timeout = reloadHandoffTimeout
-        outgoingHandoffTask = Task { @MainActor [weak self, weak current] in
-            _ = await PageLoadWait.run(timeout: timeout) {
-                await current?.waitUntilShown() ?? false
-            }
+        outgoingTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(seconds: timeout)
             guard let self, !Task.isCancelled, generation == self.generation else {
                 return
             }
+            self.log(.warning, "The reloaded page did not show within \(timeout)s; removing the outgoing page")
             self.removeOutgoingView()
         }
     }
 
+    /// The current page loaded by the load loop is shown, or will never be.
+    private func currentPageDidSettle() {
+        removeOutgoingView()
+        currentPageWaiters.resumeAll(())
+    }
+
     private func removeOutgoingView() {
-        outgoingHandoffTask?.cancel()
-        outgoingHandoffTask = nil
+        outgoingTimeoutTask?.cancel()
+        outgoingTimeoutTask = nil
         outgoingView?.removeFromSuperview()
         outgoingView = nil
     }
@@ -384,14 +469,32 @@ import UIKit
     /// on a page the reader has not seen. A page that failed or timed out
     /// returns true, so the reader can still turn away from it.
     public func waitForCurrentPageLoad() async -> Bool {
-        guard let view = currentView else {
-            return true
-        }
         let generation = generation
-        _ = await PageLoadWait.run(timeout: onDemandLoadTimeout) { [weak view] in
-            await view?.waitUntilShown() ?? false
+        let index = currentIndex
+        let deadline = Date().addingTimeInterval(onDemandLoadTimeout)
+        while !readyIndices.contains(currentIndex), !isPageSettled, Date() < deadline {
+            let left = deadline.timeIntervalSinceNow
+            let outcome = await PageLoadWait.run(timeout: left) { [weak self] in
+                await self?.currentPageWaiters.wait(cancelledValue: ())
+                return true
+            }
+            guard outcome == .shown, generation == self.generation, currentIndex == index, !isTornDown else {
+                break
+            }
         }
-        return !Task.isCancelled && !isTornDown && generation == self.generation && currentView === view
+        return !Task.isCancelled && !isTornDown && generation == self.generation && currentIndex == index
+    }
+
+    /// Shpindle 0212: the load loop has finished with the current page: it
+    /// is shown, or failed (a turn may then still move away from it).
+    private var isPageSettled: Bool {
+        guard let view = currentView else {
+            return false
+        }
+        guard let state = view as? LoadStatePageView else {
+            return false
+        }
+        return state.isPageShown || state.hasStoppedLoading
     }
 
     /// Updates the current and pre-loaded views.
@@ -405,6 +508,13 @@ import UIKit
         // starting from the end of each previous resource.
         let movingBackward = (currentIndex - 1 == index)
         let location = location ?? (movingBackward ? .end : .start)
+
+        // Shpindle 0212: the reader moved on (a reload calls this with no
+        // pages loaded): the page kept from before the reload is not theirs.
+        if !isEmpty {
+            removeOutgoingView()
+            currentPageWaiters.resumeAll(())
+        }
 
         currentIndex = index
         #if DEBUG
@@ -505,7 +615,7 @@ import UIKit
             if entry.index == currentIndex {
                 // The current page reports its location once moved: the host's
                 // restore overlaps the spread's settle before it shows.
-                markReadyWhenShown(view, at: entry.index)
+                markReadyWhenShown(view, at: entry.index, generation: generation)
                 continue
             }
             let shown = await WaiterShield.ignoringCancellation { await view.waitUntilShown() }
@@ -537,13 +647,19 @@ import UIKit
 
     /// Counts `view` as ready for turns once it is shown, unless it was
     /// replaced or the pagination reloaded meanwhile.
-    private func markReadyWhenShown(_ view: UIView & PageView, at index: Int) {
-        let generation = generation
+    /// `generation`: the loop's, from before it awaited the move (Shpindle
+    /// 0212: a loop that resumes after a reload must not report the old page).
+    private func markReadyWhenShown(_ view: UIView & PageView, at index: Int, generation: Int) {
         Task { @MainActor [weak self, weak view] in
-            guard
-                await view?.waitUntilShown() == true,
-                let self, let view, generation == self.generation, self.loadedViews[index] === view
-            else {
+            let shown = await view?.waitUntilShown() == true
+            guard let self, generation == self.generation else {
+                return
+            }
+            // Shpindle 0212: shown or not, the reloaded page is done with.
+            if index == self.currentIndex {
+                self.currentPageDidSettle()
+            }
+            guard shown, let view, self.loadedViews[index] === view else {
                 return
             }
             self.readyIndices.insert(index)
@@ -901,3 +1017,4 @@ extension PaginationView: UIScrollViewDelegate {
         setCurrentIndex(newIndex)
     }
 }
+

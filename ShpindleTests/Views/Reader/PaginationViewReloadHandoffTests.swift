@@ -88,6 +88,9 @@ struct PaginationViewReloadHandoffTests {
         let page = try await loading(0)
         page.finishLoading()
         #expect(page.isShown)
+        // As a screen frame would: the page is laid out at the pagination's size.
+        pagination.layoutIfNeeded()
+        #expect(page.frame.size == pagination.bounds.size)
         return page
     }
 
@@ -126,17 +129,61 @@ struct PaginationViewReloadHandoffTests {
         #expect(isOnScreen(new, in: pagination))
     }
 
-    @Test func outgoingPageFollowsTheNewSize() async throws {
+    @Test func theOutgoingPageKeepsItsLayoutScaledToFitTheNewSize() async throws {
+        // Relaying it out for the new size would pass through layouts the
+        // reader never asked for; it keeps its own, centred and scaled down.
         let pagination = try makePagination()
         let old = try await openShown(pagination)
         delegate.showsLater = true
         pagination.reloadAtIndex(3, location: .start, pageCount: 6, readingProgression: .ltr)
         _ = try await loading(1)
-
         #expect(old.frame == pagination.bounds)
+
         pagination.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
         pagination.layoutIfNeeded()
-        #expect(old.frame == pagination.bounds, "a rotation relays the outgoing page out at the new size")
+        #expect(old.bounds.size == CGSize(width: 390, height: 600))
+        #expect(old.center == CGPoint(x: 422, y: 195))
+        #expect(abs(old.transform.a - 0.65) < 0.001, "600 pt tall, scaled into 390")
+        #expect(old.frame.height <= 390.001)
+    }
+
+    @Test func aRotationHoldsTheCurrentPageAtItsSizeUntilTheReload() async throws {
+        // UIKit applies the new size before Readium reloads (next main-queue
+        // turn): the reader's page must not be relaid out in between.
+        let pagination = try makePagination()
+        let old = try await openShown(pagination)
+
+        pagination.holdCurrentPageForReload()
+        pagination.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+        pagination.layoutIfNeeded()
+        #expect(old.bounds.size == CGSize(width: 390, height: 600), "held at its size")
+
+        delegate.showsLater = true
+        pagination.reloadAtIndex(3, location: .start, pageCount: 6, readingProgression: .ltr)
+        let new = try await loading(1)
+        pagination.layoutIfNeeded()
+        #expect(old.superview === pagination)
+        #expect(old.bounds.size == CGSize(width: 390, height: 600), "kept up at the size it was laid out at")
+        #expect(new.frame.size == CGSize(width: 844, height: 390))
+
+        new.finishLoading()
+        new.show()
+        try await settle("the outgoing page goes") { !isOnScreen(old, in: pagination) }
+    }
+
+    @Test func aHoldWithoutAReloadEndsAfterTheTimeLimit() async throws {
+        let pagination = try makePagination()
+        pagination.reloadHandoffTimeout = 0
+        let page = try await openShown(pagination)
+
+        pagination.holdCurrentPageForReload()
+        pagination.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+        try await settle("the page takes the new size") {
+            pagination.layoutIfNeeded()
+            return page.frame.size == CGSize(width: 844, height: 390)
+        }
+        #expect(page.transform == .identity)
+        #expect(page.superview !== pagination, "still in the pages' scroll view")
     }
 
     @Test func aPageThatWasNeverShownIsNotKept() async throws {
@@ -268,7 +315,7 @@ struct PaginationViewReloadHandoffTests {
 #endif
 
 #if canImport(UIKit)
-extension PaginationViewPreloadTests.StubPage: @preconcurrency ShownStatePageView {
+extension PaginationViewPreloadTests.StubPage: @preconcurrency LoadStatePageView {
     public var isPageShown: Bool { isShown }
 }
 #endif

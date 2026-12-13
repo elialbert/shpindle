@@ -478,8 +478,12 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     override open func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        if isActive {
-            viewModel.viewSizeWillChange(size)
+        // Shpindle 0212: a rotation that turns two-page spreads on or off
+        // reloads them once UIKit has applied the new size. The page on screen
+        // keeps its layout until then and stays up until the reloaded spread
+        // is shown at the reader's place (`PaginationView`).
+        if isActive, viewModel.viewSizeWillChange(size) {
+            paginationView?.holdCurrentPageForReload()
         }
     }
 
@@ -807,14 +811,21 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         await self?.computeAndNotifyLocation()
     }
 
+    /// Shpindle 0212: the spread on screen exists and has moved to the
+    /// location it was loaded for.
+    private var isCurrentSpreadPlaced: Bool {
+        (paginationView?.currentView as? EPUBSpreadView)?.hasPlacedLocation == true
+    }
+
     /// What became of a location computation.
     private enum LocationComputationResult {
         /// Kept as the current location.
         case kept
         /// A newer computation started meanwhile; this one was dropped.
         case superseded
-        /// Kept, but the page had just been put back on its content anchor:
-        /// the location is the last one kept, not one read now.
+        /// Kept, but the page had just been put back on its content anchor,
+        /// or the spread has not reached its place yet (Shpindle 0212): the
+        /// location is the last one kept, not one read now.
         case keptLastLocation
         /// The calling task was cancelled meanwhile: nothing was kept or
         /// notified, and a regular update was scheduled in its place.
@@ -832,6 +843,16 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         // finish after a newer one. Only the newest result is kept.
         locationComputation &+= 1
         let computation = locationComputation
+        // Shpindle 0212: after a reload (a rotation) the navigator is idle
+        // again before the new spread exists or has reached its place, and a
+        // location read then was nil or page 1: a second reload (rotating
+        // back) started from it and showed page 1. Until the spread is placed
+        // nothing is read: the location stays the one the reload asked for,
+        // and nothing is notified (the first location still comes once the
+        // spread is placed, as before).
+        if state.pendingLocator == nil, !isCurrentSpreadPlaced {
+            return .keptLastLocation
+        }
         let (location, newViewport, anchorMoved) = await computeCurrentLocationAndViewport()
         let isNewest = computation == locationComputation
         #if DEBUG
@@ -1511,3 +1532,4 @@ extension EPUBNavigatorViewController {
         spreads[index].positionCount(in: readingOrder, positionsByReadingOrder: positionsByReadingOrder)
     }
 }
+

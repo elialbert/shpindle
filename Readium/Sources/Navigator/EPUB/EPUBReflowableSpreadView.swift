@@ -110,7 +110,15 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         updateContentInset()
     }
 
+    override func layoutHoldDidEnd() {
+        updateContentInset()
+    }
+
     private func updateContentInset() {
+        // Shpindle 0212: a spread held through a rotation keeps its layout.
+        guard !isLayoutHeld else {
+            return
+        }
         let contentInset = delegate?.spreadViewContentInset(self) ?? .zero
 
         if viewModel.scroll {
@@ -190,10 +198,30 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             // hold the text it landed on through the next relayouts (a line fit,
             // late fonts), as an anchored position would be held.
             await settleLayout()
+            // Shpindle 0212: a relayout during the settle (the host's line-fit
+            // inset arrives about then) could leave the page clamped at the
+            // start, and the text held would be page 1's. Moved again in the
+            // settled layout (a no-op when it is already there).
+            if case let .locator(locator) = location.location, !viewModel.scroll, isProgressionOnly(locator) {
+                await scroll(toProgression: locator.locations.progression ?? 0, animated: false)
+            }
             if case .locator = location.location, !viewModel.scroll {
                 await evaluateScript("window.__vrAnchor && window.__vrAnchor.current() && 1;")
             }
         }
+    }
+
+    /// Shpindle 0212: `isSpreadLoaded` turns true before the load's move;
+    /// this, once that move (or any later one) is done.
+    private var isLocationPlaced = false
+
+    override var hasPlacedLocation: Bool { isLocationPlaced }
+
+    /// Shpindle 0212: placed by its progression alone (`go(to locator:)`
+    /// falls back to it without a highlight or fragment).
+    private func isProgressionOnly(_ locator: Locator) -> Bool {
+        locator.text.highlight == nil && (locator.locations.fragments.first ?? "").isEmpty
+            && locator.locations.progression != nil
     }
 
     // MARK: - Content anchor (Shpindle 0173)
@@ -349,6 +377,8 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             await scroll(toProgression: 1, animated: animated)
         }
 
+        // Shpindle 0212: the first move once loaded is the load's own.
+        isLocationPlaced = true
         didCompleteGoTo()
     }
 
