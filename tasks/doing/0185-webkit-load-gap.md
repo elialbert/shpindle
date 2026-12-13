@@ -1,7 +1,7 @@
 ---
 id: "0185"
 title: Find and cut the WebKit gap between webView.load() and provisional navigation
-owner: unassigned
+owner: claude-opus (coordinator t1b)
 depends-on: "0177"
 branch: task/0185-webkit-load-gap
 ---
