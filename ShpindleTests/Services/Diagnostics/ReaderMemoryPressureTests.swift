@@ -97,4 +97,44 @@ struct ReaderMemoryPressureTests {
         _ = held
         withExtendedLifetime(kept) {}
     }
+
+    // MARK: Task 0209: the after-close mark
+
+    private func marksCount(_ point: String) -> Int {
+        ReaderPerformance.recentSamples().filter { $0.operation == .memory && $0.phasesMs[point] != nil }.count
+    }
+
+    @Test func theClosedMarkWaitsForTheReaderToLetGo() async {
+        let sleeper = ManualSleeper()
+        let before = marksCount("readerClosed")
+        let settle = Task { await ReaderMemoryMarks.readerClosedSettled(sleep: sleeper.sleep, isLibraryShowing: { true }) }
+        await sleeper.waitUntilSleeping()
+        #expect(await sleeper.requested == [ReaderMemoryMarks.closedSettleDelay])
+        #expect(marksCount("readerClosed") == before)
+        await sleeper.fireAll()
+        #expect(await settle.value)
+        #expect(marksCount("readerClosed") == before + 1)
+    }
+
+    @Test func aReaderOpenedDuringTheWaitIsNotMeasuredAsClosed() async {
+        let sleeper = ManualSleeper()
+        var showing = true
+        let before = marksCount("readerClosed")
+        let settle = Task { await ReaderMemoryMarks.readerClosedSettled(sleep: sleeper.sleep, isLibraryShowing: { showing }) }
+        await sleeper.waitUntilSleeping()
+        showing = false
+        await sleeper.fireAll()
+        #expect(await settle.value == false)
+        #expect(marksCount("readerClosed") == before)
+    }
+
+    @Test func aCancelledWaitRecordsNothing() async {
+        let sleeper = ManualSleeper()
+        let before = marksCount("readerClosed")
+        let settle = Task { await ReaderMemoryMarks.readerClosedSettled(sleep: sleeper.sleep, isLibraryShowing: { true }) }
+        await sleeper.waitUntilSleeping()
+        settle.cancel()
+        #expect(await settle.value == false)
+        #expect(marksCount("readerClosed") == before)
+    }
 }
