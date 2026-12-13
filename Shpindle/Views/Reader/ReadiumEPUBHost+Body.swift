@@ -324,6 +324,8 @@ extension ReadiumEPUBHost {
             ?? PersistenceActor.SavedPositionSnapshot()
         if let envelope = saved.envelope.flatMap(ReadiumEPUBReaderViewModel.readiumLocator(from:)) {
             restoredLocator = envelope
+            // Task 0181: the restore's own report of it is not a new place.
+            vm.noteRestoredPlace(envelope)
             snapshotModel.leaving = { [self] in captureOpenSnapshot() }
             snapshotModel.prepare { [self] size in
                 snapshotKey(for: envelope, size: size)
