@@ -7,8 +7,9 @@
 // - ALLOWLIST, never pass-through. MetricKit JSON carries free text (Objective-C exception
 //   message/arguments/composed message, termination text, ...) that can hold book text, paths or
 //   account data. Each record is REBUILT from known fields only: numbers, booleans and strings
-//   that match a strict per-field pattern (versions, UUIDs, binary names, `Namespace X, Code 0x..`,
-//   durations). Anything unknown or off-pattern is dropped, so a new Apple field is dropped too.
+//   that match a strict per-field pattern (UUIDs, known `Namespace X, Code 0x..`,
+//   durations) or equal our own bundle values (app build/version/id, executable name; nothing else is
+//   copied from the payload: OS, device, region, other binary names are dropped). Anything unknown or off-pattern is dropped, so a new Apple field is dropped too.
 // - Bounded before building: input over `maxInputBytes` is replaced by a one-line note; at most
 //   `maxRecords` records and `maxTotalBytes` of output per payload; each record has a node budget
 //   (frames) and a depth limit. Records are produced one at a time and stop at the caps.
@@ -86,20 +87,13 @@ enum MetricKitReport {
 
     /// What a field may hold. `apply` returns the value to keep, or nil to drop it.
     enum Rule {
-        case number, bool, timestamp, version, osVersion, deviceType, arch, region, bundleID, uuid, binaryName, terminationReason, duration
+        case number, bool, timestamp, appBuild, appVersion, appBundle, executable, uuid, terminationReason, duration
 
         private static func regex(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern) }
         private static let patterns: [Rule: NSRegularExpression] = [
             .timestamp: regex(#"^[0-9:TZ.+ -]{8,40}$"#),
-            .version: regex(#"^[0-9]{1,9}(\.[0-9]{1,9}){0,3}( \([0-9A-Za-z.]{1,16}\))?$"#),
-            .osVersion: regex(#"^[A-Za-z]{2,12}( OS)? [0-9]{1,3}(\.[0-9]{1,3}){0,2} \([0-9A-Za-z]{1,12}\)$"#),
-            .deviceType: regex(#"^[A-Za-z]{2,12}[0-9]{1,3},[0-9]{1,3}$"#),
-            .arch: regex(#"^(arm64e?|arm64_32|x86_64)$"#),
-            .region: regex(#"^[A-Za-z]{2,3}$"#),
-            .bundleID: regex(#"^[A-Za-z0-9-]{1,32}(\.[A-Za-z0-9-]{1,32}){1,5}$"#),
-            .uuid: regex(#"^[0-9A-Fa-f-]{32,36}$"#),
-            .binaryName: regex(#"^[A-Za-z0-9._+-]{1,128}$"#),
-            .terminationReason: regex(#"^Namespace [A-Z0-9_]{1,32}, Code (0x[0-9a-fA-F]{1,16}|[0-9]{1,10})$"#),
+            .uuid: regex(#"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"#),
+            .terminationReason: regex(#"^Namespace (SIGNAL|CODESIGNING|DYLD|JETSAM|FRONTBOARD|SPRINGBOARD|RUNNINGBOARD|WATCHDOG|TCC|ASSERTIOND|MEMORY|OBJC|LIBSYSTEM|EXC_CRASH|EXC_BAD_ACCESS), Code (0x[0-9a-fA-F]{1,16}|[0-9]{1,10})$"#),
             .duration: regex(#"^-?[0-9]{1,18}(\.[0-9]{1,9})? ?(ms|sec|s|min|hr|kB|MB|GB|bytes|count|%|mach|apl|nJ|J)?$"#),
         ]
 
@@ -112,6 +106,10 @@ enum MetricKitReport {
             case .bool:
                 guard let n = value as? NSNumber, Rule.isBool(n) else { return nil }
                 return n
+            case .appBuild: return Rule.same(value, Rule.trusted("CFBundleVersion"))
+            case .appVersion: return Rule.same(value, Rule.trusted("CFBundleShortVersionString"))
+            case .appBundle: return Rule.same(value, Bundle.main.bundleIdentifier)
+            case .executable: return Rule.same(value, Rule.trusted("CFBundleExecutable"))
             default:
                 if self == .duration, let n = value as? NSNumber, !Rule.isBool(n), n.doubleValue.isFinite { return n }
                 guard let s = value as? String, let re = Rule.patterns[self],
@@ -120,14 +118,20 @@ enum MetricKitReport {
             }
         }
 
+        /// Identity strings are never copied from the payload: they are kept only if they equal our own.
+        private static func same(_ value: Any, _ own: String?) -> Any? {
+            guard let s = value as? String, let own, !own.isEmpty, s == own else { return nil }
+            return s
+        }
+        private static func trusted(_ key: String) -> String? { Bundle.main.object(forInfoDictionaryKey: key) as? String }
+
         private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
     }
 
     /// `diagnosticMetaData` fields that are safe; the Objective-C exception reason block and every
     /// unknown key are deliberately absent.
     private static let metaRules: [String: Rule] = [
-        "appBuildVersion": .version, "appVersion": .version, "osVersion": .osVersion, "deviceType": .deviceType,
-        "platformArchitecture": .arch, "regionFormat": .region, "bundleIdentifier": .bundleID,
+        "appBuildVersion": .appBuild, "appVersion": .appVersion, "bundleIdentifier": .appBundle,
         "exceptionType": .number, "exceptionCode": .number, "signal": .number,
         "terminationReason": .terminationReason,
         "hangDuration": .duration, "totalCPUTime": .duration, "totalSampledTime": .duration,
@@ -136,7 +140,6 @@ enum MetricKitReport {
 
     private static func diagnostic(_ item: [String: Any], budget: inout Int) -> [String: Any] {
         var out: [String: Any] = [:]
-        if let v = Rule.version.apply(item["version"]) { out["version"] = v }
         if let meta = item["diagnosticMetaData"] as? [String: Any] {
             var clean: [String: Any] = [:]
             for (key, rule) in metaRules { if let v = rule.apply(meta[key]) { clean[key] = v } }
@@ -168,7 +171,7 @@ enum MetricKitReport {
             budget -= 1
             var f: [String: Any] = [:]
             if let v = Rule.uuid.apply(frame["binaryUUID"]) { f["binaryUUID"] = v }
-            if let v = Rule.binaryName.apply(frame["binaryName"]) { f["binaryName"] = v }
+            if let v = Rule.executable.apply(frame["binaryName"]) { f["binaryName"] = v }
             for key in ["offsetIntoBinaryTextSegment", "address", "sampleCount"] {
                 if let v = Rule.number.apply(frame[key]) { f[key] = v }
             }
@@ -182,8 +185,7 @@ enum MetricKitReport {
     /// Metrics: explicit paths only. Unknown keys (and `signpostMetrics`, whose category/name strings
     /// are developer-defined) are dropped, and a string survives only as a number + approved unit.
     private static let metricMetaRules: [String: Rule] = [
-        "appBuildVersion": .version, "deviceType": .deviceType, "osVersion": .osVersion,
-        "platformArchitecture": .arch, "regionFormat": .region, "bundleIdentifier": .bundleID,
+        "appBuildVersion": .appBuild, "appVersion": .appVersion, "bundleIdentifier": .appBundle,
     ]
     private static let metricGroups: [String: Set<String>] = [
         "applicationLaunchMetrics": ["histogrammedTimeToFirstDrawKey", "histogrammedApplicationResumeTime",
@@ -213,7 +215,7 @@ enum MetricKitReport {
     private static func metricSanitized(_ root: [String: Any]) -> [String: Any] {
         var out: [String: Any] = [:]
         for key in ["timeStampBegin", "timeStampEnd"] { if let v = Rule.timestamp.apply(root[key]) { out[key] = v } }
-        if let v = Rule.version.apply(root["latestApplicationVersion"]) { out["latestApplicationVersion"] = v }
+        if let v = Rule.appVersion.apply(root["latestApplicationVersion"]) { out["latestApplicationVersion"] = v }
         if let v = Rule.bool.apply(root["includesMultipleApplicationVersions"]) { out["includesMultipleApplicationVersions"] = v }
         if let meta = root["metaData"] as? [String: Any] {
             var clean: [String: Any] = [:]
