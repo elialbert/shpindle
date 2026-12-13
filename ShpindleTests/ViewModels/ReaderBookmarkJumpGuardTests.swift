@@ -35,7 +35,7 @@ struct ReaderBookmarkJumpGuardTests {
 
     // MARK: - Task 0187
 
-    private func quote(page: Double?, span: Double?, resource: String? = "/pub/ch1.xhtml") -> ReadAloudVisibleText {
+    private func quote(page: Double?, span: Double?, resource: String? = "/ch1.xhtml") -> ReadAloudVisibleText {
         ReadAloudVisibleText(
             text: "First words", before: nil, source: .page, pageProgression: page, pageSpan: span,
             resource: resource)
@@ -59,21 +59,22 @@ struct ReaderBookmarkJumpGuardTests {
         // Two single-page chapters: both at progression 0.
         let location = at("ch1.xhtml", 0, 0.1)
         #expect(ReadiumReaderCoordinator.textPairing(
-            quote(page: 0, span: 1, resource: "/pub/OEBPS/ch2.xhtml"), with: location) == .stale)
+            quote(page: 0, span: 1, resource: "/OEBPS/ch2.xhtml"), with: location) == .stale)
         #expect(ReadiumReaderCoordinator.textPairing(
-            quote(page: 0, span: 1, resource: "/pub/ch1.xhtml"), with: location) == .fresh)
+            quote(page: 0, span: 1, resource: "/ch1.xhtml"), with: location) == .fresh)
     }
 
     @Test("same-named files in different folders are different resources")
     func sameNamedFilesInOtherFoldersAreStale() {
         let location = at("Part2/ch1.xhtml", 0, 0.1)
         #expect(ReadiumReaderCoordinator.textPairing(
-            quote(page: 0, span: 1, resource: "/9F2A/Part1/ch1.xhtml"), with: location) == .stale)
+            quote(page: 0, span: 1, resource: "/Part1/ch1.xhtml"), with: location) == .stale)
         #expect(ReadiumReaderCoordinator.textPairing(
-            quote(page: 0, span: 1, resource: "/9F2A/ch1.xhtml"), with: location) == .stale)
+            quote(page: 0, span: 1, resource: "/ch1.xhtml"), with: location) == .stale)
         #expect(ReadiumReaderCoordinator.textPairing(
-            quote(page: 0, span: 1, resource: "/9F2A/Part2/ch1.xhtml"), with: location) == .fresh)
-        #expect(ReadiumReaderCoordinator.servedPath("/9F2A/OEBPS/a.xhtml") == "OEBPS/a.xhtml")
+            quote(page: 0, span: 1, resource: "/Part2/ch1.xhtml"), with: location) == .fresh)
+        #expect(ReadiumReaderCoordinator.textPairing(
+            quote(page: 0, span: 1, resource: "/Part%202/ch1.xhtml"), with: at("Part 2/ch1.xhtml", 0, 0.1)) == .fresh)
     }
 
     @Test("text without a page measurement is not attached")
@@ -84,7 +85,7 @@ struct ReaderBookmarkJumpGuardTests {
             quote(page: nil, span: nil, resource: nil), with: location) == .unverified)
         // A different chapter is stale whatever the measurement.
         #expect(ReadiumReaderCoordinator.textPairing(
-            quote(page: nil, span: nil, resource: "/pub/ch2.xhtml"), with: location) == .stale)
+            quote(page: nil, span: nil, resource: "/ch2.xhtml"), with: location) == .stale)
     }
 
     @Test("the first-text reply carries the page it was measured on")

@@ -31,6 +31,10 @@ final class ReadiumBookmarkPageTests: XCTestCase {
         let location = try XCTUnwrap(reader.navigator.currentLocation)
         let text = await reader.coordinator.findFirstVisibleText()
         XCTAssertEqual(text?.source, .page)
+        // Task 0196: the real page pathname pairs with the real locator.
+        XCTAssertEqual(
+            ReadiumReaderCoordinator.textPairing(text, with: location), .fresh,
+            "pathname \(text?.resource ?? "nil") vs href \(location.href.string)")
         let fingerprint = DocumentFingerprint(
             contentSHA256: String(repeating: "b", count: 64), fileByteCount: 1, format: .epub)
         let saved = ReadiumEPUBHost.bookmarkLocator(
