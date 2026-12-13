@@ -14,6 +14,7 @@
 
 import Testing
 import Foundation
+import UIKit
 import ReadiumShared
 import ReadiumStreamer
 @testable import Shpindle
@@ -48,18 +49,15 @@ struct ReadiumOpenSmokeTests {
     }
 
     /// Builds the canonical Readium 3.x opener (matches the toolkit TestApp's
-    /// `Readium` wiring): a DefaultHTTPClient feeding an AssetRetriever and a
-    /// DefaultPublicationParser. No GCDWebServer adapter, no LCP.
+    /// `Readium` wiring) trimmed to what the app uses: file resources only and the
+    /// EPUB-only DefaultPublicationParser. No HTTP, no PDF, no LCP.
     private func makeOpener() -> (AssetRetriever, PublicationOpener) {
-        let httpClient = DefaultHTTPClient()
-        let assetRetriever = AssetRetriever(httpClient: httpClient)
-        let opener = PublicationOpener(
-            parser: DefaultPublicationParser(
-                httpClient: httpClient,
-                assetRetriever: assetRetriever,
-                pdfFactory: DefaultPDFDocumentFactory()
-            )
+        let assetRetriever = AssetRetriever(
+            formatSniffer: DefaultFormatSniffer(),
+            resourceFactory: FileResourceFactory(),
+            archiveOpener: DefaultArchiveOpener()
         )
+        let opener = PublicationOpener(parser: DefaultPublicationParser())
         return (assetRetriever, opener)
     }
 
@@ -101,6 +99,34 @@ struct ReadiumOpenSmokeTests {
             Issue.record("Retrieving a nonexistent EPUB must not succeed")
         case .failure:
             break // expected — error surfaced, no crash
+        }
+    }
+
+    // MARK: - PDF is not Readium's job
+
+    /// PDFs open in PDFKit, not Readium. If one reaches the EPUB opener it must fail
+    /// cleanly (format sniffed as PDF, no parser claims it) rather than crash.
+    @Test func openingAPDFFailsCleanly() async throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("readium-smoke-\(UUID().uuidString).pdf")
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 200))
+            .pdfData { ctx in
+                ctx.beginPage()
+                "hello".draw(at: CGPoint(x: 20, y: 20), withAttributes: nil)
+            }
+        try data.write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try #require(FileURL(url: tmp))
+        let (assetRetriever, opener) = makeOpener()
+
+        let asset = try await assetRetriever.retrieve(url: fileURL).get()
+        #expect(asset.format.conformsTo(.pdf))
+        let result = await opener.open(asset: asset, allowUserInteraction: false)
+        switch result {
+        case .success:
+            Issue.record("a PDF must not open through the EPUB parser")
+        case .failure:
+            break
         }
     }
 }

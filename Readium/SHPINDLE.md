@@ -23,8 +23,9 @@ behavioural edits in the commit message; this file does not need a changelog.
 - `Package.swift`: products `ReadiumShared`, `ReadiumStreamer`, `ReadiumNavigator`; internal
   target `ReadiumInternal`.
 - `Sources/Shared`: Publication/Locator/Manifest model, `Resources`/`Fetcher` toolkit, ZIP and
-  HTTP assets (the OPDS parser and, in 0181, its model types were dropped).
-- `Sources/Streamer`: `PublicationOpener.swift`, `Parser/EPUB` (OPF/NCX/nav parsing), `Parser/PDF`,
+  assets (the OPDS parser and, in 0181, its model types were dropped; the HTTP client/resources in 0200,
+  only `HTTPError`/`HTTPProblemDetails` stay for `ReadError`).
+- `Sources/Streamer`: `PublicationOpener.swift`, `Parser/EPUB` (OPF/NCX/nav parsing),
   `Assets` (resources shipped with the parser).
 - `Sources/Navigator`:
   - `EPUB/EPUBNavigatorViewController.swift`: the EPUB navigator (paging, locations, decorations).
@@ -109,7 +110,7 @@ behavioural edits in the commit message; this file does not need a changelog.
     release builds skip the page script's anchor checks (they feed a DEBUG invariant).
 
 ## Third-party packages (still pinned SPM remotes)
-CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
+CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
 Readium's own libraries are no longer fetched from github.com/readium for Readium itself, but
 Fuzi and ZIPFoundation (Readium's forks) are still fetched from github.com/readium.
@@ -126,6 +127,27 @@ eslint, and webpack. On 3.9.0 the rebuild reproduces the committed bundles byte 
 normal app build does not need node.
 
 ## Dropped from upstream
+- Task 0200 (the app hands only EPUBs to Readium over file URLs; PDFs open in PDFKit):
+  - Open path: `DefaultPublicationParser` is `EPUBParser` alone (init has no arguments);
+    `AssetRetriever(httpClient:)` and `DefaultResourceFactory` are gone (the app builds
+    `AssetRetriever(formatSniffer:resourceFactory: FileResourceFactory(), archiveOpener:)`, and
+    `FileResourceFactory` got a public init); the deprecated `httpServer:` init of
+    `EPUBNavigatorViewController` is gone. `PDFFormatSniffer` stays so a PDF is sniffed and fails
+    to open with a clean "format not supported" error.
+  - Streamer: `Parser/PDF` (incl. LCPDF services), `Parser/Audio`, `Parser/Image`, `Parser/Readium`
+    (WebPub, guided-navigation service), `Parser/EPUB/SMIL`. `SMILParser.parseClockValue` moved to
+    `Parser/EPUB/SMILClockValue.swift` (used by OPF `media:duration`); `EPUBParser` no longer
+    registers content, guided-navigation or search services.
+  - Shared: `Toolkit/PDF`; `Toolkit/HTTP` except `HTTPError`/`HTTPProblemDetails`
+    (`HTTPError.errorResponse` now carries `status: Int`, `problemDetails()` and `HTTPResult` removed
+    with `HTTPResponse`); `Publication/GuidedNavigation`, `Services/GuidedNavigation`,
+    `Services/Search`, `Services/Cover`, the Content service (`ContentService`, `ContentTokenizer`,
+    `Iterators`; `Content.swift` stays for the image viewer), `ResourceContentExtractor`,
+    `Toolkit/Tokenizer`, `Extensions/UIImage`; sniffers for OPDS, RWPM, LCPL, RAR, RPF, ZAB (audiobook)
+    and Comic, removed from `DefaultFormatSniffer`. `PublicationServicesBuilder` lost the content,
+    cover, guidedNavigation and search factories.
+  - `ReadiumShared` no longer depends on SwiftSoup (only `ReadiumNavigator` imports it, so the
+    package and its notice stay).
 - Task 0181 (nothing referenced them): `Navigator/PDF`, `Navigator/TTS`, `Navigator/Audiobook`,
   `Navigator/CBZ`, `DirectionalNavigationAdapter`, `DragPointerObserver`,
   `InputObservingGestureRecognizerAdapter`, `Toolkit/CursorList`, `Toolkit/TargetAction`,

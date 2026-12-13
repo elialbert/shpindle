@@ -327,23 +327,6 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         )
     }
 
-    /// Creates a new instance of `EPUBNavigatorViewController`.
-    @available(*, deprecated, message: "The HTTP server is no longer needed for the EPUB navigator.")
-    public convenience init(
-        publication: Publication,
-        initialLocation: Locator?,
-        readingOrder: [Link]? = nil,
-        config: Configuration = .init(),
-        httpServer: HTTPServer
-    ) throws {
-        try self.init(
-            publication: publication,
-            initialLocation: initialLocation,
-            readingOrder: readingOrder,
-            config: config
-        )
-    }
-
     private init(
         viewModel: EPUBNavigatorViewModel,
         initialLocation: Locator?,
