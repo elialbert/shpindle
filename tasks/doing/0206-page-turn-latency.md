@@ -1,7 +1,7 @@
 ---
 id: "0206"
 title: Profile and cut page-turn latency (tap ~200 ms, swipe ~400 ms)
-owner: claude (coordinator t1b)
+owner: claude worker vreader-0206 (mini)
 depends-on:
 branch: task/0206-page-turn-latency
 difficulty: Opus (perf, rendering/timing, cross-module)

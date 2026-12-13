@@ -104,6 +104,10 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   50/162 at font size 60): failed once in a parallel ReaderRender run at host load ~300, passed twice
   alone with no code change and in the next full parallel run. Last seen: 0205 (2026-12).
 
+- `ReadingPerformanceTests.testChapterTurns` (`readerBackButton` not hittable after the centre tap
+  that shows the HUD, before any turn): failed once in a perf-run.sh run at host load ~70-85, passed
+  alone on rerun with no code change. Last seen: 0206 (2026-12).
+
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
   `tapDownloadsVerifiesImportsLinksAndOpens`,
