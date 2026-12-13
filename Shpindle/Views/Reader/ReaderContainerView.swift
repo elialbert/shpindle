@@ -35,6 +35,7 @@ struct ReaderContainerView: View {
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.modelContext) var modelContext
+    @Environment(\.scenePhase) private var restoreScenePhase
     @State var settingsStore = ReaderSettingsStore()
     @State var showSettings = false
     /// Feature #61 WI-3: whether the reader Book Details sheet is
@@ -528,12 +529,17 @@ struct ReaderContainerView: View {
         // ready before the Contents chrome button is reachable.
         // Bug #238 (DEBUG-only): kill the bridge-search task so a late result
         // tap can never post `.readerNavigateToLocator` after the reader closes.
-        // Mark only once the reader has survived loading (crash-loop guard);
-        // cancelled if the view goes away first.
+        // Task 0205: marked at once, so a kill right after opening still comes
+        // back; a launch restores it only once the open has survived loading
+        // (crash-loop guard) or the app has left the screen with it open.
         .task {
+            OpenBookRestore().markOpening(book.fingerprintKey)
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            OpenBookRestore().markOpen(book.fingerprintKey)
+            OpenBookRestore().markSurvived(book.fingerprintKey)
+        }
+        .onChange(of: restoreScenePhase) { _, phase in
+            if phase == .background { OpenBookRestore().markSurvived(book.fingerprintKey) }
         }
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)
