@@ -22,12 +22,10 @@ final class ReaderBridgeRuntime {
 
     private final class Entry {
         let sample: Sample
-        let settled: Sample?
         let requestedGeneration: Int
 
-        init(sample: Sample, settled: Sample?, requestedGeneration: Int) {
+        init(sample: Sample, requestedGeneration: Int) {
             self.sample = sample
-            self.settled = settled
             self.requestedGeneration = requestedGeneration
         }
     }
@@ -101,8 +99,7 @@ final class ReaderBridgeRuntime {
         switch state.decide(message) {
         case .accept:
             let sample = Sample(message: message, page: InkDisplayedPage(href: href, metrics: message.pagination))
-            let settled = message.kind == .reflow ? (sameInstance ? previous?.settled : nil) : sample
-            latest.setObject(Entry(sample: sample, settled: settled, requestedGeneration: needsGeneration ? generation : requested),
+            latest.setObject(Entry(sample: sample, requestedGeneration: needsGeneration ? generation : requested),
                              forKey: webView)
             #if DEBUG
             if time != nil, ReadiumReaderCoordinator.pageWebView(in: navigator.view) !== webView {
@@ -121,15 +118,8 @@ final class ReaderBridgeRuntime {
         }
     }
 
-    func sample(in webView: WKWebView, settled: Bool = false) -> Sample? {
-        guard let entry = latest.object(forKey: webView) else { return nil }
-        if settled {
-            // A later reflow can invalidate pagination from the settle event.
-            guard let sample = entry.settled, sample.page == entry.sample.page,
-                  sample.message.height == entry.sample.message.height else { return nil }
-            return entry.sample
-        }
-        return entry.sample
+    func sample(in webView: WKWebView) -> Sample? {
+        latest.object(forKey: webView)?.sample
     }
 
     /// Re-evaluate the current spread at each message. The initial check also
