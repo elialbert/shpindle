@@ -200,6 +200,12 @@ final class PDFReaderViewModel {
         await lifecycle.updateLastOpened()
     }
 
+    /// Task 0180: where the book opened, once the saved page is placed. Nil
+    /// before (page 0 is a placeholder until then) and when nothing is loaded.
+    var settledOpeningLocator: Locator? {
+        isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil
+    }
+
     /// Closes the reader and flushes its position.
     func close() async {
         let locator = isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil

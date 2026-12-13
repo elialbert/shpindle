@@ -125,9 +125,10 @@ enum ReaderTapZoneRouter {
         x: CGFloat,
         totalWidth: CGFloat,
         layout: EPUBLayoutPreference?,
-        config: TapZoneConfig = .default
+        config: TapZoneConfig = .default,
+        readerToken: UUID? = nil
     ) {
-        dispatch(action(x: x, totalWidth: totalWidth, layout: layout, config: config))
+        dispatch(action(x: x, totalWidth: totalWidth, layout: layout, config: config), readerToken: readerToken)
     }
 
     @MainActor
@@ -139,8 +140,9 @@ enum ReaderTapZoneRouter {
         return true
     }
 
+    /// `readerToken`: the posting reader's (Task 0180), carried on a content tap.
     @MainActor
-    static func dispatch(_ resolved: TapAction) {
+    static func dispatch(_ resolved: TapAction, readerToken: UUID? = nil) {
         // Bug #338 (Codex round-2): a tap while the selection popover is up —
         // or within the one-shot grace after its dismissal — is the popover's
         // dismissal gesture, not reader navigation. Swallow it.
@@ -151,7 +153,8 @@ enum ReaderTapZoneRouter {
         case .nextPage:
             NotificationCenter.default.post(name: .readerNextPage, object: nil)
         case .toggleChrome:
-            NotificationCenter.default.post(name: .readerContentTapped, object: nil)
+            NotificationCenter.default.post(
+                name: .readerContentTapped, object: nil, userInfo: ReaderEventSource.userInfo(readerToken))
         case .none:
             break
         }

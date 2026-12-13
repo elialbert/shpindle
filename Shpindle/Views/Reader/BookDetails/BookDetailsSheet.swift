@@ -51,6 +51,9 @@ struct BookDetailsSheet: View {
     /// `+Actions.swift` action router can drive it.
     @State var showShareSheet = false
 
+    /// Task 0180: the reading-status picker (nil when stats are unavailable).
+    @Environment(\.readingSessions) private var readingSessions
+
     /// Display projection of the book — a cheap pure struct (WI-1).
     /// `internal` so `+Actions.swift` can read `fingerprintFull`.
     var viewModel: BookDetailsViewModel { BookDetailsViewModel(book: book) }
@@ -101,6 +104,13 @@ struct BookDetailsSheet: View {
             ScrollView {
                 VStack(spacing: 22) {
                     header
+                    if let readingSessions {
+                        section(label: "Reading") {
+                            ReadingStatusPicker(
+                                fingerprintKey: book.fingerprintKey, theme: theme, recorder: readingSessions
+                            )
+                        }
+                    }
                     section(label: "Metadata") { metadataCard }
                     section(label: "Actions") { actionCard }
                 }

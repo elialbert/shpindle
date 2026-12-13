@@ -110,6 +110,9 @@ struct ReaderContainerView: View {
     /// Task 0105: orders offer answers against sync refreshes.
     @State var positionOfferGate = ShpindexPositionOfferGate()
     @Environment(\.shpindexSync) var shpindexSync
+    /// Task 0180: reading sessions and the "Mark as finished?" prompt.
+    @Environment(\.readingSessions) var readingSessions
+    @State var finishPrompt = ReadingFinishPrompt()
 
     // MARK: - Coordinators
 
@@ -156,6 +159,7 @@ struct ReaderContainerView: View {
             Group {
                 if let fingerprint = DocumentFingerprint(canonicalKey: book.fingerprintKey) {
                     engineReaderView(fingerprint: fingerprint)
+                        .environment(\.readerInstanceToken, readerToken)
                 } else {
                     fingerprintErrorView
                 }
@@ -215,6 +219,15 @@ struct ReaderContainerView: View {
             )
             .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
             .zIndex(2.5)
+
+            // Task 0180: "Mark as finished?" near the end; never blocks page turns.
+            finishPromptOverlay(
+                bottomSafeArea: outerGeometry.safeAreaInsets.bottom,
+                hidden: isDrawModeActive || showMorePopover
+                    || (positionOffer.map { $0.rev != closedPositionOfferRev } ?? false)
+            )
+            .lowLightDimmed(.multiply, isActive: settingsStore.theme.supportsLowLight)
+            .zIndex(2.4)
         }
         .background {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
@@ -293,6 +306,10 @@ struct ReaderContainerView: View {
                 showMorePopover, isChromeVisible, annotationsRoute != nil,
             ])))
         .modifier(ReaderLookupTranslateAttachment())
+        .modifier(ReadingSessionTracking(
+            fingerprintKey: book.fingerprintKey, format: book.format,
+            isSpeaking: ttsService.state == .speaking, prompt: finishPrompt,
+            currentLocator: currentLocator, token: readerToken))
         .onAppear { attachTTSRemote(); setUpBookmarks() }
         .modifier(ReaderReadAloudObserver(
             speakSelection: { info in
