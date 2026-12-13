@@ -1,7 +1,7 @@
 ---
 id: "0208"
 title: Relaunch after a kill shows the live page as fast as a normal open
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0208, mini)
 depends-on: "0205"
 branch: task/0208-relaunch-live-page-speed
 difficulty: Opus (perf, WebKit process startup, lifecycle)
