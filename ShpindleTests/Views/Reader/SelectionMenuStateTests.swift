@@ -11,44 +11,14 @@ import UIKit
 @Suite("Task 0044 — selection menu visibility")
 struct SelectionMenuStateTests {
 
-    private func shownMenu() -> SelectionMenuState {
-        var menu = SelectionMenuState()
-        menu.selectionChanged()
-        menu.settle(revision: menu.revision)
-        return menu
-    }
-
-    @Test("The menu shows once a new selection settles")
-    func showsAfterSettle() {
-        var menu = SelectionMenuState()
-        menu.selectionChanged()
-        #expect(!menu.isMenuVisible)
-        menu.settle(revision: menu.revision)
-        #expect(menu.isMenuVisible)
-    }
-
-    @Test("Hidden for a whole handle drag, even when the finger pauses; back after lift")
+    @Test("Hidden for a whole handle drag; back after lift")
     func hiddenDuringDrag() {
-        var menu = shownMenu()
+        var menu = SelectionMenuState()
+        #expect(menu.isMenuVisible)
         menu.touchBegan()
         #expect(!menu.isMenuVisible)
-
-        menu.selectionChanged()
-        menu.settle(revision: menu.revision)
-        #expect(!menu.isMenuVisible)
-
         menu.touchEnded()
         #expect(menu.isMenuVisible)
-    }
-
-    @Test("A timer from before the latest selection change does not show the menu")
-    func staleTimerIgnored() {
-        var menu = SelectionMenuState()
-        menu.selectionChanged()
-        let stale = menu.revision
-        menu.selectionChanged()
-        menu.settle(revision: stale)
-        #expect(!menu.isMenuVisible)
     }
 }
 
@@ -59,69 +29,74 @@ struct SelectionMenuLatencyTests {
     func showsAtLift() {
         var menu = SelectionMenuState()
         menu.touchBegan()
-        menu.selectionChanged()
+        #expect(menu.acceptsRequests)
         #expect(!menu.isMenuVisible)
         menu.touchEnded()
         #expect(menu.isMenuVisible)
     }
 
-    @Test("A selection that arrives just after the lift shows at once")
-    func requestAfterLiftShowsAtOnce() {
-        var menu = SelectionMenuState()
-        menu.touchBegan()
-        menu.touchEnded()
-        menu.selectionChanged()
+    @Test("A selection with no touch seen (VoiceOver, a keyboard) shows at once")
+    func untouchedSelectionShows() {
+        let menu = SelectionMenuState()
+        #expect(menu.acceptsRequests)
         #expect(menu.isMenuVisible)
     }
+}
 
-    @Test("A trailing change with no finger down keeps a shown menu up, so it never flashes")
-    func trailingChangeKeepsMenuUp() {
+@Suite("Task 0184 — a closed menu stays closed")
+struct SelectionMenuResurrectionTests {
+
+    @Test("A late selection message after Close or an action does not bring the menu back")
+    func lateRequestAfterDismissIgnored() {
         var menu = SelectionMenuState()
         menu.touchBegan()
-        menu.selectionChanged()
         menu.touchEnded()
-        for _ in 0..<5 {
-            menu.selectionChanged()
-            #expect(menu.isMenuVisible)
-        }
+        menu.dismissed()
+        #expect(!menu.acceptsRequests)
     }
 
-    @Test("A stale timer cannot hide or re-show the menu after a lift")
-    func staleTimerAfterLift() {
+    @Test("The next touch (a new long press or handle drag) takes requests again")
+    func nextTouchAcceptsAgain() {
         var menu = SelectionMenuState()
-        menu.selectionChanged()
-        let stale = menu.revision
+        menu.dismissed()
         menu.touchBegan()
-        menu.settle(revision: stale)
-        #expect(!menu.isMenuVisible)
+        #expect(menu.acceptsRequests)
         menu.touchEnded()
-        menu.settle(revision: stale)
+        #expect(menu.acceptsRequests)
         #expect(menu.isMenuVisible)
     }
+}
 
-    @Test("A selection with no touch seen (not a finger) still settles briefly first")
-    func untouchedSelectionSettles() {
-        var menu = SelectionMenuState()
-        menu.selectionChanged()
-        #expect(!menu.isMenuVisible)
-        #expect(menu.settleDelay == SelectionMenuState.changeDelay)
-        #expect(SelectionMenuState.changeDelay <= .milliseconds(80))
-        menu.settle(revision: menu.revision)
-        #expect(menu.isMenuVisible)
+@Suite("Task 0090 — selection menu timing")
+struct SelectionMenuTimingTests {
+
+    @Test("A long press: the word is selected under the finger, the menu waits for the lift")
+    func longPress() {
+        var timing = SelectionMenuTiming(requestAt: 10.55, touchDownAt: 10.0)
+        timing.touchEnded(at: 11.0)
+        let metrics = timing.metrics(shownAt: 11.1)
+        #expect(abs((metrics["touchDownToRequest"] ?? -1) - 550) < 0.001)
+        #expect(abs((metrics["touchUpToShown"] ?? -1) - 100) < 0.001)
+        #expect(abs((metrics["requestToShown"] ?? -1) - 550) < 0.001)
+        #expect(metrics["touchUpToRequest"] == nil)
+        #expect(metrics["requests"] == 1)
     }
 
-    @Test("A new touch hides the menu again until it lifts")
-    func newTouchHides() {
-        var menu = SelectionMenuState()
-        menu.touchBegan()
-        menu.touchEnded()
-        menu.selectionChanged()
-        menu.touchBegan()
-        #expect(!menu.isMenuVisible)
-        menu.selectionChanged()
-        #expect(!menu.isMenuVisible)
-        menu.touchEnded()
-        #expect(menu.isMenuVisible)
+    @Test("A selection that arrives after the lift reports the bridge's delay")
+    func requestAfterLift() {
+        var timing = SelectionMenuTiming(requestAt: 5.06, touchDownAt: 4.0, touchUpAt: 5.0)
+        timing.requested()
+        let metrics = timing.metrics(shownAt: 5.2)
+        #expect(abs((metrics["touchUpToRequest"] ?? -1) - 60) < 0.001)
+        #expect(abs((metrics["touchUpToShown"] ?? -1) - 200) < 0.001)
+        #expect(abs((metrics["touchDownToRequest"] ?? -1) - 1060) < 0.001)
+        #expect(metrics["requests"] == 2)
+    }
+
+    @Test("Without touches only the request-to-shown time is reported")
+    func noTouches() {
+        let metrics = SelectionMenuTiming(requestAt: 1).metrics(shownAt: 1.3)
+        #expect(Set(metrics.keys) == ["requestToShown", "requests"])
     }
 }
 
@@ -281,9 +256,12 @@ struct SelectionMenuTraceTests {
         let trace = SelectionMenuTrace()
         trace.requested(at: 0.5)
         trace.shown(at: 0.6)
-        trace.hidden()
+        // Production order: the touch is seen before SwiftUI reports the hide,
+        // and a PDF selection request can arrive in between.
         trace.touchBegan(at: 1)
         trace.requested(at: 1.2)
+        #expect(trace.isTiming)
+        trace.hidden()
         #expect(trace.isTiming)
     }
 

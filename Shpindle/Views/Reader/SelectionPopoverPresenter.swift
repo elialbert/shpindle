@@ -202,6 +202,8 @@ final class SelectionMenuTrace {
     var isTiming: Bool { timing != nil }
 
     func touchBegan(at time: Double = CACurrentMediaTime()) {
+        // The touch hides the menu now; SwiftUI reports it a pass later.
+        isMenuShown = false
         touchDownAt = time
         touchUpAt = nil
     }
@@ -328,12 +330,12 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverRequested)
             ) { note in
-                guard let payload = SelectionPopoverRequest.payload(from: note) else {
+                guard let payload = SelectionPopoverRequest.payload(from: note),
+                      menu.acceptsRequests else {
                     return
                 }
                 trace.requested()
                 pending = payload
-                menu.selectionChanged()
                 copyConfirmation = nil
                 presentedAt = Date()
                 // Bug #338: while the card is up, the reader's tap grammar is
@@ -345,12 +347,6 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverCancelled)
             ) { _ in
                 if pending != nil { close(then: onSelectionLost) }
-            }
-            .task(id: menu.revision) {
-                let revision = menu.revision
-                try? await Task.sleep(for: menu.settleDelay)
-                guard !Task.isCancelled else { return }
-                menu.settle(revision: revision)
             }
             .overlay {
                 GeometryReader { proxy in
@@ -448,6 +444,8 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
         // `onDismiss` clears the Readium token cache they resolve from.
         if next == nil {
             ReaderTapZoneRouter.selectionPopoverVisible = false
+            trace.hidden()
+            menu.dismissed()
         }
         if result == .copied {
             copyConfirmation = UUID()
@@ -463,6 +461,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 
     /// The user closed the popover without an action.
     private func dismiss() {
+        menu.dismissed()
         close(then: onDismiss)
     }
 

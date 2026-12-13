@@ -12,47 +12,31 @@ import Foundation
 /// and comes back the moment it lifts.
 ///
 /// Task 0184: no quiet period after a lift (task 0090 waited 150 ms for the
-/// EPUB's trailing selection message). A change that arrives while the menu
-/// is up and no finger is down (that trailing message, a PDF re-posting its
-/// selection as it scrolls) moves the menu in place instead of hiding it, so
-/// it never flashes and there is nothing to wait for.
+/// EPUB's trailing selection message). A request that arrives while the menu
+/// is up (that trailing message, a PDF re-posting its selection as it
+/// scrolls) moves the menu in place, so there is nothing to wait for. Once
+/// the user closes the menu or uses an action, a late request for that
+/// selection is ignored until the next touch, so it cannot bring it back.
 struct SelectionMenuState: Equatable, Sendable {
-    /// Quiet time before a selection made without any touch we saw (VoiceOver,
-    /// a keyboard) shows its menu: short, but it coalesces a burst.
-    static let changeDelay: Duration = .milliseconds(80)
-
     private(set) var isTouching = false
-    private(set) var isSettled = false
-    /// Bumped by every event that starts (or cancels) a quiet period.
-    private(set) var revision = 0
-    /// How long the quiet period started at `revision` lasts.
-    private(set) var settleDelay: Duration = changeDelay
+    private(set) var isDismissed = false
 
-    var isMenuVisible: Bool { !isTouching && isSettled }
-
-    mutating func selectionChanged() {
-        // Under a finger it shows at the lift; up already, it just moves.
-        guard !isTouching, !isSettled else { return }
-        revision += 1
-        settleDelay = Self.changeDelay
-    }
+    var isMenuVisible: Bool { !isTouching }
+    /// False from a close or an action until the next touch begins.
+    var acceptsRequests: Bool { !isDismissed }
 
     mutating func touchBegan() {
         isTouching = true
-        isSettled = false
-        revision += 1
+        isDismissed = false
     }
 
     mutating func touchEnded() {
         isTouching = false
-        isSettled = true
-        revision += 1
     }
 
-    /// The quiet period started at `revision` ran out. Stale timers do nothing.
-    mutating func settle(revision: Int) {
-        guard revision == self.revision, !isTouching else { return }
-        isSettled = true
+    /// The user closed the menu or used one of its actions.
+    mutating func dismissed() {
+        isDismissed = true
     }
 }
 
