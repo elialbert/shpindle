@@ -1,7 +1,7 @@
 ---
 id: 0202
 title: Measure (and if worthwhile remove) the per-location content-anchor JS round trip
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0202)
 branch: task/0202-anchor-roundtrip-perf
 depends-on: 0181
 difficulty: Sonnet (instrumentation; escalate to Opus if the script change is needed)

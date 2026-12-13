@@ -232,6 +232,9 @@ final class PageTurnDriver {
         overlay = transition
         PageTurnTrace.mark(.snapshot)
         navigationPerformance = trace
+        #if DEBUG
+        ReaderPerformance.lastTurn = trace
+        #endif
         let turned = await turnPage(request.direction == .forward)
         navigationPerformance = nil
         guard turned else {

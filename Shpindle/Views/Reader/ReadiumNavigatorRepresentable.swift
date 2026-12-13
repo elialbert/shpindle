@@ -12,7 +12,11 @@ import SwiftUI
 import UIKit
 import WebKit
 import ReadiumShared
+#if DEBUG
+@_spi(ShpindleTesting) import ReadiumNavigator
+#else
 import ReadiumNavigator
+#endif
 
 struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
     let publication: Publication
@@ -142,6 +146,10 @@ struct ReadiumNavigatorRepresentable: UIViewControllerRepresentable {
                 config: config
             )
             navigator.delegate = context.coordinator
+            #if DEBUG
+            // Task 0202: the content-anchor round trip's share of a turn.
+            navigator.didReadContentAnchor = { ms in ReaderPerformance.recordAnchorRoundTrip(ms: ms) }
+            #endif
             context.coordinator.snapshotModel = snapshotModel
             snapshotModel?.capture = { [weak coordinator = context.coordinator] in
                 coordinator?.captureOpenSnapshot()
