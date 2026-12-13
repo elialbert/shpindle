@@ -128,6 +128,33 @@ struct HighlightActivityView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+// MARK: - Late-bound coordinator
+
+/// Task 0209: the reader's highlight coordinator, set once the reader has made
+/// it. The popover is attached from the first render and talks to this slot, so
+/// the coordinator arriving does not change the view tree (that rebuilt the
+/// reader content: a second PDFView and PDFDocument per PDF open). Weak: the
+/// reader's host owns the coordinator; a closed reader's must not be kept.
+@MainActor
+final class LateHighlightMutating: HighlightMutating {
+    weak var target: (any HighlightMutating)?
+
+    func changeColor(highlightID: UUID, to color: String) async -> HighlightMutationOutcome {
+        guard let target else { return .failed }
+        return await target.changeColor(highlightID: highlightID, to: color)
+    }
+
+    func updateNote(highlightID: UUID, note: String?) async -> HighlightMutationOutcome {
+        guard let target else { return .failed }
+        return await target.updateNote(highlightID: highlightID, note: note)
+    }
+
+    func deleteHighlight(highlightID: UUID) async -> HighlightMutationOutcome {
+        guard let target else { return .failed }
+        return await target.deleteHighlight(highlightID: highlightID)
+    }
+}
+
 // MARK: - Attach helpers
 
 extension View {
@@ -157,9 +184,10 @@ extension View {
 
     /// Feature #64 WI-4 — container-friendly attach point. Builds the
     /// `HighlightPopoverViewModel` (over the `PersistenceActor` `HighlightLookup`)
-    /// and the `HighlightPopoverActionRouter` (over the supplied
-    /// `HighlightMutating`) when `modelContainer` is non-nil; otherwise the
-    /// view is returned unchanged (inert in a SwiftUI preview / test).
+    /// and the `HighlightPopoverActionRouter` when `modelContainer` is non-nil;
+    /// otherwise the view is returned unchanged (inert in a SwiftUI preview / test).
+    /// Task 0209: attached whether or not `mutating` exists yet; the router acts
+    /// on it once it does (see `LateHighlightMutating`).
     @ViewBuilder
     func unifiedHighlightPopoverPresenterIfAvailable(
         modelContainer: ModelContainer?,
@@ -169,20 +197,45 @@ extension View {
         chapter: String? = nil,
         hostViewProvider: @escaping () -> UIView? = { nil }
     ) -> some View {
-        if let modelContainer, let mutating {
-            self.unifiedHighlightPopoverPresenter(
+        if let modelContainer {
+            modifier(LateBoundHighlightPopover(
+                modelContainer: modelContainer, bookFingerprintKey: bookFingerprintKey,
+                mutating: mutating, theme: theme, chapter: chapter, hostViewProvider: hostViewProvider
+            ))
+        } else {
+            self
+        }
+    }
+}
+
+/// Task 0209: the popover with one router for the reader's life, over a slot the
+/// reader's coordinator is put in when it exists (and taken out if it goes).
+private struct LateBoundHighlightPopover: ViewModifier {
+    let modelContainer: ModelContainer
+    let bookFingerprintKey: String
+    let mutating: (any HighlightMutating)?
+    let theme: ReaderThemeV2
+    let chapter: String?
+    let hostViewProvider: () -> UIView?
+
+    @State private var slot = LateHighlightMutating()
+
+    func body(content: Content) -> some View {
+        content
+            .unifiedHighlightPopoverPresenter(
+                // Used on the first render only (the modifier keeps them in @State).
                 viewModel: HighlightPopoverViewModel(
                     persistence: PersistenceActor(modelContainer: modelContainer),
                     bookFingerprintKey: bookFingerprintKey
                 ),
-                router: HighlightPopoverActionRouter(mutating: mutating),
+                router: HighlightPopoverActionRouter(mutating: slot),
                 theme: theme,
                 chapter: chapter,
                 hostViewProvider: hostViewProvider
             )
-        } else {
-            self
-        }
+            .onChange(of: mutating.map(ObjectIdentifier.init), initial: true) { _, _ in
+                slot.target = mutating
+            }
     }
 }
 #endif

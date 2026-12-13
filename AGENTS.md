@@ -68,6 +68,10 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
 - `ReaderRenderReadAloudTests.testFollowAlongLandsOnTheSpokenTextWithUnevenLayout`: "Failed to
   determine hittability of readerBackButton" once in a ReaderRender run; class passed 6/6 alone.
   Last seen: 0184 (2026-12).
+  0207 made `showReaderHUD` wait for the back button to become hittable instead of asking
+  `isHittable` (which hard-fails when the app is busy); it passed 3/3 after, not 20/20, so keep the line.
+- `ContentAnchorScriptTests.settleNeverPassesItsBudget`: measures wall time in JS (`ms < 142`), so a
+  starved host can exceed it. Not seen failing; left as is by 0207 (a fix would loosen what it proves).
 - `ReadiumEPUBReopenStaleFitTests.testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore` and
   `ReadiumEPUBReopenCoverTests.testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage`:
   each failed in one parallel Fast run (another worker was building), passed alone. Last seen: 0170 (2026-12).
@@ -77,6 +81,8 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   rotation) and `ReaderRenderEarlyTurnTests.testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand`
   (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
   host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
+  `testGesturesOverDecoratedPages` ("on the ink page", right after open) again in a serial class run
+  at host load ~156 (0206); the class passed on the runs either side.
   `ReaderRenderGestureTests.testGesturesOverDecoratedPages` alone failed again in a parallel run
   with 0201 (deletion only), passed on rerun. Last seen: 0201 (2026-12-13).
 
@@ -99,12 +105,17 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   siblings 0.001 s) in a parallel Fast run on a shared host; passed alone. Last seen: 0198 (2026-12).
 
 - `ReaderRenderGestureTests.testEdgeTapOnALinkNeverAlsoTurnsThePage` (XCUnwrap of the link's touch
-  points): failed once in a parallel ReaderRender run at host load ~375; passed alone on rerun.
-  Last seen: 0183 (2026-12).
+  points; once "the link tap hides the HUD"): failed in a parallel ReaderRender run at host load ~375
+  (0183) and ~140 (0206, both symptoms, one per run); passed alone 3/3 on rerun.
+  Last seen: 0206 (2026-12).
 
 - `ReaderRenderReopenTests.testLaunchReopensTheBookLeftOpenMidParagraph` (one page early, 49/162 vs
   50/162 at font size 60): failed once in a parallel ReaderRender run at host load ~300, passed twice
   alone with no code change and in the next full parallel run. Last seen: 0205 (2026-12).
+
+- `ReadingPerformanceTests.testChapterTurns` (`readerBackButton` not hittable after the centre tap
+  that shows the HUD, before any turn): failed once in a perf-run.sh run at host load ~70-85, passed
+  alone on rerun with no code change. Last seen: 0206 (2026-12).
 
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,

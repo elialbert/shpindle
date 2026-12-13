@@ -73,6 +73,9 @@ final class PDFRenderRecorder: NSObject {
         var stamped = line
         stamped["t"] = ((CACurrentMediaTime() - openedAt) * 1000).rounded() / 1000
         guard let out = try? JSONSerialization.data(withJSONObject: stamped, options: [.sortedKeys]) else { return }
+        // Task 0209: memory marks append to the same log between these lines;
+        // writing from the handle's own offset overwrote them (and the library line).
+        _ = try? output.seekToEnd()
         output.write(out + Data("\n".utf8))
     }
 

@@ -113,7 +113,11 @@ func showReaderHUD(
     let pdfPage = app.descendants(matching: .any)[AccessibilityID.pdfReaderContainer].firstMatch
     let deadline = Date().addingTimeInterval(timeout)
     repeat {
-        if back.isHittable { return true }
+        // Not `back.isHittable`: it fails the test ("Failed to determine hittability")
+        // when the HUD fades or the app is too busy to be snapshotted mid-query.
+        // An existing button means the HUD is coming up (or going): wait on it
+        // rather than tap, which would toggle it off.
+        if back.exists, back.waitForHittable(timeout: 3) { return true }
         if epubText.exists || pdfPage.exists {
             app.coordinate(withNormalizedOffset: point).tap()
             // Long enough that a slow HUD is not toggled off by the next tap.

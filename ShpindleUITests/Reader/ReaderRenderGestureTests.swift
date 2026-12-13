@@ -85,7 +85,11 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
     // MARK: - Helpers
 
     private func linkOnPage() throws -> (centre: [Double], edges: [Double]) {
-        (try XCTUnwrap(touchPoints()?.link), try XCTUnwrap(touchPoints()?.linkEdges))
+        // The recorder reports the touch points a beat after the page shows.
+        _ = waitForEvents(after: 0, "the link's touch points") { _ in
+            touchPoints()?.link != nil && touchPoints()?.linkEdges != nil
+        }
+        return (try XCTUnwrap(touchPoints()?.link), try XCTUnwrap(touchPoints()?.linkEdges))
     }
 
     /// No page but the link's target may appear: a turn would show a neighbour.

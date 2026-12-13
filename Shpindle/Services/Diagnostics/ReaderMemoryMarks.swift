@@ -69,6 +69,25 @@ enum ReaderMemoryMarks {
 
     /// A new book opened: the turn count starts again.
     static func resetTurns() { turnsSinceMark = 0 }
+
+    /// Task 0209: how long after the library's pool refill a closed reader is
+    /// given to let go before `readerClosed` is taken. The close save holds the
+    /// view model and publication about 1 s past the pop (0205's leak test), so a
+    /// mark at the refill measured a reader that was still alive.
+    static let closedSettleDelay: Duration = .seconds(2)
+
+    /// Task 0209: the footprint once a closed reader is gone: waits
+    /// `closedSettleDelay`, then records `readerClosed`. Skipped (returns false)
+    /// when the wait is cancelled or a reader opened in the meantime.
+    static func readerClosedSettled(
+        sleep: DebounceSleep = DebounceSleeper.system,
+        isLibraryShowing: () -> Bool
+    ) async -> Bool {
+        do { try await sleep(closedSettleDelay) } catch { return false }
+        guard isLibraryShowing() else { return false }
+        record(.readerClosed)
+        return true
+    }
 }
 
 #if DEBUG

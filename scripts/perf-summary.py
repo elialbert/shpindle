@@ -81,6 +81,12 @@ def main():
                 phases["launch to restored page"].append(marks["appInitToRestore"] + row["totalMs"])
             if "animationStart" in marks:
                 phases["animation"].append(row["totalMs"] - marks["animationStart"])
+            if "release" in marks:
+                # Task 0206: a swipe from the finger lifting to the page settled.
+                phases["release → settled"].append(row["totalMs"] - marks["release"])
+            if "inputToHandler" in marks:
+                # Task 0206: what the reader feels, from the touch to the page settled.
+                phases["input → settled"].append(marks["inputToHandler"] + row["totalMs"])
         phase_stats = "<br>".join(f"{phase}: {format_stats(values)}" for phase, values in sorted(phases.items()))
         print(f"| {name} | {size} / {chapters} | {operation} | "
               f"{format_stats([r['totalMs'] for r in rows])} | "
