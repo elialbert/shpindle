@@ -72,6 +72,12 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   `ReadiumEPUBReopenCoverTests.testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage`:
   each failed in one parallel Fast run (another worker was building), passed alone. Last seen: 0170 (2026-12).
 
+- `ReaderRenderGestureTests.testGesturesOverDecoratedPages` ("on the ink page"),
+  `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` (7 pages off during
+  rotation) and `ReaderRenderEarlyTurnTests.testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand`
+  (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
+  host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
+
 - iPhone 16 sim (iOS 27.2) only: `ReaderRenderGestureTests.testGesturesOverDecoratedPages`,
   `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` and
   `ReadiumEPUBReopenStaleFitTests` fail deterministically (also on the pre-change commit); all pass

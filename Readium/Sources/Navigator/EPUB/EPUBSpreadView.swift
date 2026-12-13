@@ -98,20 +98,20 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         self.spread = spread
         self.animatedLoad = animatedLoad
 
-        let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(viewModel.server, forURLScheme: viewModel.server.scheme)
-        config.mediaTypesRequiringUserActionForPlayback = .all
-
-        // Disable the Apple Intelligence Writing tools in the web views.
-        // See https://github.com/readium/swift-toolkit/issues/509#issuecomment-2577780749
-        if #available(iOS 18.0, *) {
-            config.writingToolsBehavior = .none
-        }
-
         #if DEBUG
         if !OpenBenchmark.selected { OpenBenchmark.mark("webViewAllocationStart") }
         #endif
-        webView = WebView(editingActions: viewModel.editingActions, configuration: config)
+        // Shpindle (task 0185): a prewarmed view's WebContent process is
+        // already running; otherwise WebKit starts one now and the first
+        // navigation waits for it.
+        if let pooled = EPUBWebViewPool.take(server: viewModel.server, editingActions: viewModel.editingActions) {
+            webView = pooled
+        } else {
+            let config = EPUBWebViewPool.makeConfiguration(
+                schemeHandler: viewModel.server, scheme: viewModel.server.scheme
+            )
+            webView = WebView(editingActions: viewModel.editingActions, configuration: config)
+        }
 
         #if DEBUG
         if OpenBenchmark.enabled, !OpenBenchmark.selected {
