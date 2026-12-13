@@ -46,9 +46,13 @@ final class ReaderRenderSnapshotTests: ReaderRenderTestCase {
         let leftPage = try currentPage()
         let left = events().count
         XCUIDevice.shared.press(.home)
-        waitForEvents(after: left, "the picture and the position saved in the background") {
+        // iOS kills only an app that has reached the background, and only then is
+        // the open book marked to come back (`markOpenBookSurvived`): wait for that
+        // too, not just the saves made on `.inactive`.
+        waitForEvents(after: left, "the picture and position saved, and the app in the background") {
             $0.contains { $0.event == "snapshotSaved" }
                 && $0.contains { $0.event == "mark" && $0.name == "backgroundSaved" }
+                && $0.contains { $0.event == "memory" && $0.name == "background" }
         }
 
         let relaunched = events().count

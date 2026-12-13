@@ -215,7 +215,12 @@ final class ReaderRenderReadAloudTests: ReaderRenderTestCase {
         XCTAssertEqual(anchor.check, true, "read aloud did not start at the first words on the rtl page: \(anchor.detail ?? "")")
         let start = try XCTUnwrap(events.first { $0.event == "tts" && $0.name == "start" })
         let fraction = Double(try XCTUnwrap(start.offset)) / Double(try XCTUnwrap(start.length))
-        XCTAssertGreaterThan(fraction, 0.3, "read aloud started at \(fraction), not on the page shown")
+        // Task 0214: failed once in a gate run (0.0, anchor check passed); the start
+        // anchor line says whether the location named another chapter than the page.
+        let startAnchor = events.first { $0.event == "tts" && $0.name == "startAnchor" }
+        let anchorNote = "\(startAnchor?.source ?? "-") same chapter=\(startAnchor?.check.map { String($0) } ?? "-") "
+            + (startAnchor?.detail ?? "-")
+        XCTAssertGreaterThan(fraction, 0.3, "read aloud started at \(fraction), not on the page shown; start anchor: \(anchorNote)")
     }
 
     /// Whether `page` shows text at or after the saved position (its end is past

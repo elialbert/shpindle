@@ -150,6 +150,19 @@ extension ReadiumEPUBHost {
     /// text on the page, placed in its chapter by the relocate's progression.
     func readAloudStartAnchor() async -> TTSStartAnchor? {
         let visible = await navCommander.firstVisibleText?()
+        #if DEBUG
+        // Task 0214: a gate run read aloud from offset 0 with the page's first words
+        // found. Which chapter the location names and which the words came from, so
+        // the next failure says whether the location lagged the page.
+        ReaderRenderRecorder.readAloudCheck(
+            "startAnchor", source: lastKnownReadiumLocator.flatMap { spineHref(forReadium: $0) } ?? "none",
+            passed: lastKnownReadiumLocator.map { shown in
+                visible?.resource.map { ReadiumReaderCoordinator.sameResource($0, shown.href.string) } ?? true
+            } ?? false,
+            detail: "location=\(lastKnownReadiumLocator?.href.string ?? "nil") "
+                + "p=\(lastKnownReadiumLocator?.locations.progression.map { String($0) } ?? "nil") "
+                + "text=\(visible?.resource ?? "nil")")
+        #endif
         guard let shown = lastKnownReadiumLocator, let href = spineHref(forReadium: shown) else {
             return nil
         }
