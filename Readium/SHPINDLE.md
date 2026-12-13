@@ -67,8 +67,9 @@ behavioural edits in the commit message; this file does not need a changelog.
   host calls `releaseNeighbourPreload()`. The app leaves the hold off (it slowed the first
   chapter-edge turn after open with no open-time gain on the simulator) but calls the release at
   reveal, so turning it on is one line in `ReadiumNavigatorRepresentable`. A turn to a spread
-  not loaded and shown yet loads it first (`PageView.waitUntilShown()`, finished by
-  `EPUBSpreadView.showSpread()`) instead of sliding to a transparent page. As upstream, several
+  not loaded and shown yet loads it first (`PageView.waitUntilShown()`, finished when
+  `EPUBSpreadView.showSpread()`'s fade completes, the same moment as 0179's `isSpreadShown`, or by
+  `clear()` since a removed spread never shows) instead of sliding to a transparent page. As upstream, several
   load loops may pop the queue (the open loads its current and next spread at once, which measured
   faster than one at a time); a loop skips a spread another loop is loading to the same place.
   `PaginationView` and its protocols are `@_spi(ShpindleTesting)` public for the app's tests, so
