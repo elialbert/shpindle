@@ -32,6 +32,7 @@ struct TTSVoicePickerView: View {
                         .accessibilityIdentifier("ttsSettingsSpeedLabel")
                     Slider(value: $ttsService.rate, in: 0.0...TTSService.maxRate, step: 0.05)
                         .accessibilityLabel("Speech speed")
+                        .accessibilityValue(TTSControlBar.speedLabel(for: ttsService.rate))
                         .accessibilityIdentifier("ttsSettingsSpeedSlider")
                 }
             }
