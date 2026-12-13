@@ -380,7 +380,7 @@ import UIKit
             }
             let generation = generation
             inFlight[entry.index] = entry.location
-            await view.go(to: entry.location, animated: false)
+            await WaiterShield.ignoringCancellation { await view.go(to: entry.location, animated: false) }
             if generation == self.generation, inFlight[entry.index] == entry.location {
                 inFlight[entry.index] = nil
             }
@@ -393,7 +393,7 @@ import UIKit
                 markReadyWhenShown(view, at: entry.index)
                 continue
             }
-            let shown = await view.waitUntilShown()
+            let shown = await WaiterShield.ignoringCancellation { await view.waitUntilShown() }
             if isTornDown {
                 return
             }
@@ -413,6 +413,12 @@ import UIKit
             #endif
         }
     }
+
+    // Shpindle 0192: the preload loop's waits use `WaiterShield.ignoringCancellation`. Page
+    // waiters leave when their task is cancelled; a loop that `loadPages()` replaced (or a
+    // window removal cancelled) must still wait for its spread as before, or it would clear
+    // `inFlight` early and discard a spread that is still loading. Only turns
+    // (`loadOnDemand`) give up their waits on cancellation.
 
     /// Counts `view` as ready for turns once it is shown, unless it was
     /// replaced or the pagination reloaded meanwhile.
