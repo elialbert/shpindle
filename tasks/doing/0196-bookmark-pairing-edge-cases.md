@@ -1,9 +1,9 @@
 ---
 id: "0196"
 title: Bookmark pairing edge cases (canonical resource compare, accessibility turns)
-owner:
+owner: claude (coordinator t1b)
 depends-on: "0187"
-branch:
+branch: task/0196-bookmark-pairing-edge-cases
 ---
 # 0196: PR #199 round-2 P2 follow-ups
 
