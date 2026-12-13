@@ -1,7 +1,7 @@
 ---
 id: 0200
 title: Trim unused Readium parsers, services and the PDF/HTTP open path (~8,000 lines, last Readium warning)
-owner:
+owner: claude (coordinator t1b)
 branch: task/0200-readium-trim-parsers
 depends-on: 0181
 difficulty: Sonnet (mechanical deletion, compile-driven)
