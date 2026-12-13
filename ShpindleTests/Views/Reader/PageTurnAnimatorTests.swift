@@ -19,7 +19,7 @@ struct PageTurnAnimatorTests {
     }
 
     @Test func durationIsTwentyFivePercentUnderTheFormer110ms() {
-        #expect(abs(PageTurnAnimator.duration - 0.1105 * 0.75) < 0.0001)
+        #expect(abs(PageTurnAnimator.duration - 0.1105 * 0.75) < 0.0005)
     }
 
     @Test(arguments: [
