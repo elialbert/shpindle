@@ -6,6 +6,7 @@
 // - `--render-position=<name>` picks where the saved position lands. The ink is
 //   anchored at the `ink` progression, so restore and ink resolve to the same
 //   page whatever the page count is.
+//   `chapterEnd` and `appendix` sit either side of the chapter edge (task 0178).
 // - `--render-font-size=<n>` overrides the default font size (task 0060).
 // - The position is saved as a Readium envelope, the form the reader itself
 //   writes, so reopening goes through the real restore path.
@@ -41,7 +42,12 @@ extension TestSeeder {
         "image": 0.0,
         // Task 0126 read-aloud books (layout progressions).
         "uneven": 0.85, "rtl": 0.50, "inline": 0.0, "repeat": 0.0,
+        // Task 0178: either side of the chapter edge (see `renderPositionHrefs`).
+        "chapterEnd": 0.999, "appendix": 0.0,
     ]
+
+    /// Positions outside the long chapter (task 0178).
+    private static let renderPositionHrefs = ["appendix": "OEBPS/appendix.xhtml"]
 
     /// A book the render harness can seed.
     private struct RenderBook {
@@ -322,7 +328,8 @@ extension TestSeeder {
         guard let name = argument?.split(separator: "=").last,
               let progression = renderPositions[String(name)] else { return }
         try await seedReadiumPosition(
-            persistence: persistence, fingerprint: fingerprint, href: renderHref, progression: progression
+            persistence: persistence, fingerprint: fingerprint,
+            href: renderPositionHrefs[String(name)] ?? renderHref, progression: progression
         )
     }
 
