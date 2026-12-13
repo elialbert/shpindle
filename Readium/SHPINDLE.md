@@ -61,6 +61,12 @@ behavioural edits in the commit message; this file does not need a changelog.
   `EPUBSpreadView` (WebView allocation, provisional navigation, spread loaded, showSpread),
   `EPUBReflowableSpreadView` (load call, layout/scroll settle) and `WebViewServer` (document
   request/served). Formerly `scripts/perf-readium-open.patch` (task 0063).
+- Task 0185, prewarmed web views: `Sources/Navigator/EPUB/EPUBWebViewPool.swift` (public
+  `EPUBWebViewPool.prewarm()`/`drain()`, internal `ForwardingSchemeHandler`). WebKit starts a
+  WebContent process when a WKWebView is created; `EPUBSpreadView.init` takes a pooled view (its
+  scheme handler forwards to the navigator's `WebViewServer`) and only builds a new one when the
+  pool is empty. The app prewarms when the library appears. `prewarm()` also starts WebKit's Network
+  process. `WebView.editingActions` is now an optional `var` (set when a spread takes the view).
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
