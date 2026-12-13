@@ -150,6 +150,7 @@ extension ReadiumReaderCoordinator {
     func turnForwardForReadAloud(isCurrent: @MainActor () -> Bool) async -> Bool {
         guard let navigator = boundNavigator, navCommander?.linkHistory.isNavigating != true,
               restoreTarget == nil, isCurrent() else { return false }
+        pageTurns?.noteExternalNavigation()
         let turned = await navigator.goForward(options: NavigatorGoOptions(animated: true))
         if turned { await probeDisplayedPageAfterTurn() }
         return turned
