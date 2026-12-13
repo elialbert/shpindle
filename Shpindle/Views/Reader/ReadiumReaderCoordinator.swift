@@ -91,8 +91,10 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitTask: Task<Void, Never>?
     /// Task 0149: which line-fit runs may start, and the one held back.
     var lineFitGate = LineFitRefitGate()
-    /// True while a delayed (rotation/prefs) refit is waiting to measure.
+    #if DEBUG
+    /// Tests: true while a delayed (rotation/prefs) refit is waiting to measure.
     var lineFitDelayPending: Bool { lineFitGate.delayedPending }
+    #endif
     /// Task 0149: waits for CSS that lands after an early settings pull.
     var lineFitLateWatch: Task<Void, Never>?
     /// The chapter that watch is for.
@@ -393,6 +395,13 @@ final class ReadiumReaderCoordinator: NSObject {
 // MARK: - Navigator delegate
 
 extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
+    /// Task 0196: VoiceOver turns pages through Readium directly, not through
+    /// `PageTurnDriver`; count it, so a bookmark-jump correction does not
+    /// override it.
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {
+        pageTurns?.noteExternalNavigation()
+    }
+
     nonisolated func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
         // Surfaced by Readium for resource-load errors; logged, not fatal.
         Task { @MainActor in
