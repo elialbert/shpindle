@@ -1,7 +1,7 @@
 ---
 id: "0213"
 title: Read-aloud speed slider VoiceOver value + history swipe-delete UI test
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: ""
 branch: task/0213-tts-slider-a11y-history-ui-test
 difficulty: Sonnet (small SwiftUI a11y + one UI test)
