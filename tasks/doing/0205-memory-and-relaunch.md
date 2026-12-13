@@ -1,7 +1,7 @@
 ---
 id: "0205"
 title: Memory footprint + fast, correct relaunch after iOS kills the app
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0205, mini)
 depends-on:
 branch: task/0205-memory-and-relaunch
 difficulty: Opus (memory/perf, lifecycle, cross-module)

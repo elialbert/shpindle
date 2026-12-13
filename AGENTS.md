@@ -100,6 +100,10 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   points): failed once in a parallel ReaderRender run at host load ~375; passed alone on rerun.
   Last seen: 0183 (2026-12).
 
+- `ReaderRenderReopenTests.testLaunchReopensTheBookLeftOpenMidParagraph` (one page early, 49/162 vs
+  50/162 at font size 60): failed once in a parallel ReaderRender run at host load ~300, passed twice
+  alone with no code change and in the next full parallel run. Last seen: 0205 (2026-12).
+
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
   `tapDownloadsVerifiesImportsLinksAndOpens`,
