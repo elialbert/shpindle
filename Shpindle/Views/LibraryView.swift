@@ -76,7 +76,6 @@ struct LibraryView: View {
             }
             .task {
                 await viewModel.loadBooks()
-                ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
                 restoreOpenBookIfNeeded()
                 if let launch = ReaderPerformance.launchStarted {
                     ReaderPerformance.libraryReadyMs = (CACurrentMediaTime() - launch) * 1000
@@ -85,6 +84,14 @@ struct LibraryView: View {
                             Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1_000_000
                     }
                     ReaderPerformance.launchStarted = nil
+                }
+                // Task 0185: start the reader's web views once the books are on
+                // screen. The first web view sets WebKit up on the main thread
+                // (~100-200 ms on the simulator), which must not hold back that
+                // frame. Skipped when a reader is already open (restore, tap).
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                if navigationPath.isEmpty {
+                    ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
                 }
             }
             .onChange(of: navigationPath) { _, newPath in
