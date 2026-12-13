@@ -1,7 +1,7 @@
 ---
 id: 0201
 title: Drop OpenDyslexic and remaining dead Readium Shared code (DataCompression, accessibility guide strings)
-owner:
+owner: claude (coordinator t1b)
 branch: task/0201-readium-trim-fonts-shared
 depends-on: 0181
 difficulty: Sonnet (deletion + notice/test edits)
