@@ -76,6 +76,7 @@ struct LibraryView: View {
             }
             .task {
                 await viewModel.loadBooks()
+                ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
                 restoreOpenBookIfNeeded()
                 if let launch = ReaderPerformance.launchStarted {
                     ReaderPerformance.libraryReadyMs = (CACurrentMediaTime() - launch) * 1000
@@ -92,6 +93,7 @@ struct LibraryView: View {
                 if newPath.isEmpty {
                     isPushingReader = false
                     OpenBookRestore().clear()
+                    ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
                 }
             }
             .onChange(of: isShowingShpindexLibrary) { _, showing in
