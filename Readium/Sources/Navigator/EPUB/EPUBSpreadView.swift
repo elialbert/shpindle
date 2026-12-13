@@ -82,6 +82,10 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private var activityIndicatorStopWorkItem: DispatchWorkItem?
 
     private(set) var isSpreadLoaded = false
+    /// Shpindle (task 0179): true once `showSpread()` has made the spread
+    /// visible, i.e. after the load settled and the position was applied.
+    /// `isSpreadLoaded` turns true before both.
+    private(set) var isSpreadShown = false
     private var spreadLoadTask: Task<Void, Never>?
 
     required init(
@@ -477,6 +481,8 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         activityIndicatorStopWorkItem?.cancel()
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
             self.scrollView.alpha = 1
+        }, completion: { [weak self] _ in
+            self?.isSpreadShown = true
         })
     }
 
@@ -522,6 +528,33 @@ class EPUBSpreadView: UIView, Loggable, PageView {
 
     func go(to location: PageLocation, animated: Bool) async {
         fatalError("go(to:) must be implemented in subclasses")
+    }
+
+    // MARK: - Frame ready (Shpindle, task 0179)
+
+    /// Only a spread that is on screen (settled, positioned, shown) can tell
+    /// when its next frame is drawn; one still settling keeps the fixed delay.
+    var canSignalFrame: Bool { isSpreadShown }
+
+    /// Resolves after two animation frames in the page: the second callback
+    /// runs once the frame after this call has been committed. Returns `false`
+    /// at once when the caller is cancelled; a late WebKit reply is ignored and
+    /// holds neither this view nor the caller's task.
+    func nextFrame() async -> Bool {
+        await CancellableCallback.value(default: false) { [weak webView] resume in
+            guard let webView else {
+                resume(false)
+                return
+            }
+            webView.callAsyncJavaScript(
+                "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));",
+                arguments: [:], in: nil, in: .defaultClient
+            ) { result in
+                let drawn: Bool
+                if case .success = result { drawn = true } else { drawn = false }
+                Task { @MainActor in resume(drawn) }
+            }
+        }
     }
 
     enum Direction: CustomStringConvertible {

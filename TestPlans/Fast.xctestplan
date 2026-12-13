@@ -41,6 +41,7 @@
         "PDFReopenPageTests",
         "ReadiumBookmarkPageTests",
         "ReadiumDebugProbeTests",
+        "ReadiumChapterEntryWhileSettlingTests",
         "ReadiumEPUBReopenAnchorTests",
         "ReadiumEPUBReopenCoverTests",
         "ReadiumEPUBReopenLateLayoutTests",
