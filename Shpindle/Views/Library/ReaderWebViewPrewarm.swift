@@ -64,6 +64,14 @@ enum ReaderWebViewPrewarm {
         libraryShown(formats: formats)
     }
 
+    /// Task 0205: a launch about to reopen the book left open. An EPUB (its
+    /// fingerprint key names the format) gets its web views at once, before the
+    /// library has loaded; the reader takes them from the pool.
+    static func restoreStarting(bookKey: String?) {
+        guard let bookKey, DocumentFingerprint(canonicalKey: bookKey)?.format == .epub else { return }
+        libraryShown(formats: ["epub"])
+    }
+
     /// A PDF reader never uses the EPUB web views.
     static func pdfReaderOpened() {
         EPUBWebViewPool.drain()

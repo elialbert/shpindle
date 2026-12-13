@@ -78,6 +78,10 @@ struct PDFViewBridge: UIViewRepresentable {
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
+        #if DEBUG
+        // Task 0205: how many bridges a PDF open makes (see LiveReaderObjects).
+        LiveReaderObjects.track(context.coordinator, as: "pdfBridgeCoordinator")
+        #endif
 
         // Accessibility
         pdfView.accessibilityIdentifier = "pdfView"

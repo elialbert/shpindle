@@ -89,6 +89,19 @@ struct EPUBWebViewPoolTests {
         #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
     }
 
+    // MARK: - Task 0205: a launch reopening a book
+
+    @Test func aLaunchReopeningAnEPUBStartsThePoolAndOneReopeningAPDFDoesNot() {
+        defer { EPUBWebViewPool.drain() }
+        let sha = String(repeating: "a", count: 64)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "pdf:\(sha):100")
+        ReaderWebViewPrewarm.restoreStarting(bookKey: nil)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "not a key")
+        #expect(EPUBWebViewPool.count == 0)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "epub:\(sha):100")
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
     // MARK: - Task 0195: drain outside the library, refill on return
 
     @Test func backgroundDrainsAndARefillLandingInTheBackgroundDoesNothing() {

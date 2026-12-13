@@ -98,6 +98,12 @@ struct LibraryView: View {
                 await viewModel.refresh()
             }
             .task {
+                // Task 0205: a launch reopening an EPUB starts its web views now,
+                // so the WebContent process boots while the books load and the
+                // book parses. Not in `App.init`: that runs before
+                // UIApplicationMain, and web views made there crashed UIKit's
+                // touch handling later (perf run, 2026-12-13).
+                if isRestoringOpenBook { ReaderWebViewPrewarm.restoreStarting(bookKey: OpenBookRestore().openBookKey) }
                 await viewModel.loadBooks()
                 restoreOpenBookIfNeeded()
                 if let launch = ReaderPerformance.launchStarted {
