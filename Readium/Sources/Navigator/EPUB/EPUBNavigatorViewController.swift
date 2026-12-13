@@ -717,20 +717,24 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         )
     }
 
-    private func computeCurrentLocationAndViewport() async -> (Locator?, NavigatorViewport?) {
+    /// Shpindle 0198: also whether the page had just been put back on its
+    /// content anchor, so the location is the last one kept, not one read now.
+    private func computeCurrentLocationAndViewport() async
+        -> (Locator?, NavigatorViewport?, anchorMoved: Bool)
+    {
         if case .initializing = state {
             assertionFailure("Cannot update current location when initializing the navigator")
-            return (nil, nil)
+            return (nil, nil, false)
         }
 
         // Returns any pending locator to prevent returning invalid locations
         // while loading it.
         if let pendingLocator = state.pendingLocator {
-            return (pendingLocator, nil)
+            return (pendingLocator, nil, false)
         }
 
         guard let spreadView = paginationView?.currentView as? EPUBSpreadView else {
-            return (nil, nil)
+            return (nil, nil, false)
         }
 
         let (locator, viewport) = await EPUBViewportAndLocationCalculator.compute(
@@ -754,11 +758,11 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             // above is the page it left. Keep the last location; the scroll
             // reports the right one.
             if current.moved {
-                return (currentLocation, viewport)
+                return (currentLocation, viewport, true)
             }
-            return (current.anchor.attached(to: locator), viewport)
+            return (current.anchor.attached(to: locator), viewport, false)
         }
-        return (locator, viewport)
+        return (locator, viewport, false)
     }
 
     /// Shpindle 0173: once the layout of the spread on screen has settled,
@@ -802,24 +806,35 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         await self?.computeAndNotifyLocation()
     }
 
+    /// What became of a location computation.
+    private enum LocationComputationResult {
+        /// Kept as the current location.
+        case kept
+        /// A newer computation started meanwhile; this one was dropped.
+        case superseded
+        /// Kept, but the page had just been put back on its content anchor:
+        /// the location is the last one kept, not one read now.
+        case keptLastLocation
+    }
+
     /// Computes the current location and viewport, keeps them if no newer
     /// computation started meanwhile, and tells the delegate about a new
-    /// location. Returns whether this computation was kept.
+    /// location.
     @discardableResult
-    private func computeAndNotifyLocation() async -> Bool {
+    private func computeAndNotifyLocation() async -> LocationComputationResult {
         // Shpindle 0181: since 0173 a computation awaits the spread's page
         // script (the content anchor), and each update runs in a task of its
         // own, so one started earlier (in the chapter just left, say) can
         // finish after a newer one. Only the newest result is kept.
         locationComputation &+= 1
         let computation = locationComputation
-        let (location, newViewport) = await computeCurrentLocationAndViewport()
+        let (location, newViewport, anchorMoved) = await computeCurrentLocationAndViewport()
         let isNewest = computation == locationComputation
         #if DEBUG
         didComputeLocation?(location, isNewest)
         #endif
         guard isNewest else {
-            return false
+            return .superseded
         }
         (currentLocation, viewport) = (location, newViewport)
 
@@ -831,32 +846,33 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             notifiedCurrentLocation = location
             delegate.navigator(self, locationDidChange: location)
         }
-        return true
+        return anchorMoved ? .keptLastLocation : .kept
     }
 
     /// Shpindle 0198: the location now, computed afresh once the navigator is
     /// idle (a turn, jump or reload still going on has landed), as a location
     /// update computes it, and kept as the current location. `currentLocation`
     /// can lag: an update waits for the navigator to be idle, and while
-    /// loading it is the pending locator. Waits for idle at most `timeout`, and
-    /// returns `currentLocation` as it is if the wait runs out or the task is
-    /// cancelled.
+    /// loading it is the pending locator, or the last location kept when the
+    /// page was just put back on its anchor (read again a frame later).
+    /// Waits at most about `timeout`, and returns `currentLocation` as it is
+    /// if the wait runs out or the task is cancelled.
     public func refreshCurrentLocation(timeout: TimeInterval = 3) async -> Locator? {
         let deadline = Date().addingTimeInterval(timeout)
-        while state != .idle {
-            guard !Task.isCancelled, Date() < deadline else {
+        while !Task.isCancelled, Date() < deadline {
+            guard state == .idle else {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                continue
+            }
+            switch await computeAndNotifyLocation() {
+            case .kept:
                 return currentLocation
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        // A newer computation (a location update, or another refresh) wins
-        // over this one: wait for it the same way.
-        for _ in 0 ..< 3 {
-            guard !Task.isCancelled, state == .idle else {
-                break
-            }
-            if await computeAndNotifyLocation() {
-                break
+            case .superseded:
+                // A newer computation (a location update, or another refresh)
+                // won over this one: compute again.
+                continue
+            case .keptLastLocation:
+                try? await Task.sleep(nanoseconds: 50_000_000)
             }
         }
         return currentLocation
