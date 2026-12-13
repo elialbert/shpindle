@@ -554,6 +554,28 @@ struct PersistenceActorShpindleLocatorTests {
         #expect(await store.savedProgressions.last == 0.33)
     }
 
+    /// Task 0181 (PR #202 review): the retry of a failed place is already
+    /// being written when the reader comes back to the saved place. That
+    /// return must still be saved, after the retry.
+    @MainActor
+    @Test func returnDuringTheRetryOfAFailedPlaceIsSaved() async throws {
+        let store = FlakyLocatorStore(failingWrites: [2], holdingWrite: 3)
+        let reader = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fingerprint(),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.onBackground()
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        await reader.onBackground() // fails; the place stays pending
+        let retry = Task { @MainActor in await reader.onBackground() }
+        await store.waitUntilHeld() // the retry is being written
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await store.release()
+        await retry.value
+        await reader.closeAndFlush()
+        #expect(await store.savedProgressions.last == 0.33)
+    }
+
     /// Task 0181: the host notes the place it restores, so the restore's own
     /// report of it (same chapter and anchor, any layout) writes nothing.
     @MainActor

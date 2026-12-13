@@ -65,6 +65,8 @@ final class ReadiumEPUBReaderViewModel {
     /// The place last written or restored: what `lastSavedPlace` goes back to
     /// when a write fails.
     private var persistedPlace: ReadiumShared.Locator?
+    /// The last position write started (task 0181): each waits for the one before.
+    private var lastWrite: Task<Void, Never>?
     private let positionSaveSleep: DebounceSleep
 
     /// Debounced save task — coalesces rapid `locationDidChange` calls so only
@@ -336,6 +338,23 @@ final class ReadiumEPUBReaderViewModel {
     /// legacy `Locator` and saves both in one transaction. Persistence errors
     /// are non-fatal (logged) — a failed position save degrades gracefully.
     private func persist(_ readiumLocator: ReadiumShared.Locator) async {
+        // Task 0181 (PR #202 review): the place a write carries is the newest
+        // one heading for the store, a retry of a failed place included, so
+        // the relayout check compares later reports with it: coming back to
+        // the place written before is then a move, saved after this write.
+        lastSavedPlace = readiumLocator
+        // Writes reach the store in the order they start, so the newest
+        // place is the one left on disk.
+        let previous = lastWrite
+        let write = Task { @MainActor [weak self] in
+            await previous?.value
+            await self?.write(readiumLocator)
+        }
+        lastWrite = write
+        await write.value
+    }
+
+    private func write(_ readiumLocator: ReadiumShared.Locator) async {
         guard let persistence else { return }
         let trace = ReaderPerformance(.positionSave)
         var saved = false
