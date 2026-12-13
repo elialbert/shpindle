@@ -17,7 +17,10 @@
 //   (`ReadiumReaderCoordinator.bookmarkPagePlan`).
 // - The saved locator and its text come from the same page: the location is
 //   read again after the text probe, and a page that moved meanwhile is
-//   tried once more, then nothing is saved.
+//   tried once more, then nothing is saved. Readium reports a page change
+//   about 300 ms late, so two equal reads do not prove the text is from that
+//   page: the text script also measures its own page, and it must be the
+//   page of the location (task 0187).
 //
 // @coordinates-with: ReaderBookmarkController.swift,
 //   ReadiumReaderCoordinator+Bookmarks.swift, ReadiumEPUBHost+Navigation.swift
@@ -40,8 +43,11 @@ extension ReadiumEPUBHost {
                     guard let before = commander.currentLocation?() else { return nil }
                     let text = await commander.pageFirstText?()
                     guard let after = commander.currentLocation?() else { return nil }
-                    if ReadiumReaderCoordinator.sameBookmarkPage(before, after) {
-                        return bookmarkLocator(at: after, text: text)
+                    guard ReadiumReaderCoordinator.sameBookmarkPage(before, after) else { continue }
+                    switch ReadiumReaderCoordinator.textPairing(text, with: after) {
+                    case .fresh: return bookmarkLocator(at: after, text: text)
+                    case .unverified: return bookmarkLocator(at: after, text: nil)
+                    case .stale: continue
                     }
                 }
                 return nil
@@ -59,15 +65,8 @@ extension ReadiumEPUBHost {
                     results = await commander.bookmarkQuotesOnPage?(probe) ?? []
                 }
                 let visible = commander.visibleProgressions?() ?? ranges
-                var ids = plan.wholePage
-                for candidate in plan.candidates {
-                    let quote = candidate.quoteIndex.flatMap { $0 < results.count ? results[$0] : nil }
-                    if ReaderBookmarkVisibility.isOnPage(
-                        quote: quote, progression: candidate.progression, visible: visible[candidate.href]) {
-                        ids.insert(candidate.id)
-                    }
-                }
-                return ids
+                return await ReadiumReaderCoordinator.bookmarkVisibleIds(
+                    plan: plan, results: results, visible: visible)
             }
         )
     }
