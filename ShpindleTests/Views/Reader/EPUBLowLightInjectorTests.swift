@@ -235,6 +235,80 @@ struct EPUBLowLightInjectorTests {
         }
     }
 
+    /// 0211: a text-free svg in a foreignObject that holds another foreignObject (with its own
+    /// svg) dims once, not twice; a nested root with text dims its shapes once as well.
+    @Test func nestedForeignObjectSvgDimsExactlyOnce() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        let fill = #"fill="rgb(80,80,80)""#
+        let xhtml = #"xmlns="http://www.w3.org/1999/xhtml""#
+        await load(page("""
+            <svg width="200" height="60" style="position:absolute;left:0;top:0"><foreignObject width="200" height="60"><div \(xhtml)>
+              <svg width="200" height="60"><rect width="40" height="40" \(fill)/>
+                <foreignObject x="100" width="100" height="60"><div \(xhtml)><svg width="40" height="40"><rect width="40" height="40" \(fill)/></svg></div></foreignObject>
+              </svg></div></foreignObject></svg>
+            <svg width="200" height="60" style="position:absolute;left:0;top:100px"><foreignObject width="200" height="60"><div \(xhtml)>
+              <svg width="200" height="60"><rect width="40" height="40" \(fill)/><text x="60" y="20">Hi</text>
+                <foreignObject x="100" width="100" height="60"><div \(xhtml)><svg width="40" height="40"><rect width="40" height="40" \(fill)/></svg></div></foreignObject>
+              </svg></div></foreignObject></svg>
+            """), into: webView)
+        try await settle(webView)
+        for (x, y) in [(20, 20), (120, 20), (20, 120), (120, 120)] {
+            let (r, g, b) = try await pixel(webView, x: x, y: y)
+            #expect(abs(r - 36) <= 2 && abs(g - 36) <= 2 && abs(b - 36) <= 2, "pixel (\(x),\(y)) = \(r),\(g),\(b)")
+        }
+    }
+
+    /// 0211: a cover-style svg far larger than the 8000-unit filter region (viewBox 12000 x
+    /// 16000, scaled to the screen) still dims its shapes everywhere, with text present.
+    @Test func bigSvgDimsWithoutClipping() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page("""
+            <svg width="390" height="520" viewBox="0 0 12000 16000" style="position:absolute;left:0;top:0">
+            <rect width="12000" height="16000" fill="rgb(80,80,80)"/><text x="100" y="500" font-size="400">Hi</text></svg>
+            """), into: webView)
+        try await settle(webView)
+        for (x, y) in [(10, 300), (380, 510), (200, 400)] {
+            let (r, _, _) = try await pixel(webView, x: x, y: y)
+            #expect(abs(r - 36) <= 2, "pixel (\(x),\(y)) = \(r)")
+        }
+    }
+
+    /// Review P1: a large svg beside a normal one whose viewBox has a negative origin.
+    @Test func largeSvgDoesNotClipANegativeOriginSvg() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page("""
+            <svg width="390" height="520" viewBox="0 0 12000 16000" style="position:absolute;left:0;top:0">
+            <rect width="12000" height="16000" fill="rgb(80,80,80)"/><text x="100" y="500" font-size="400">Hi</text></svg>
+            <svg width="400" height="10" viewBox="-3000 0 4000 100" style="position:absolute;left:0;top:600px">
+            <rect x="-2500" y="0" width="1000" height="100" fill="rgb(80,80,80)"/><text x="0" y="50">Hi</text></svg>
+            """), into: webView)
+        try await settle(webView)
+        let (r, _, _) = try await pixel(webView, x: 100, y: 605)
+        #expect(abs(r - 36) <= 2, "negative-origin rect = \(r)")
+        let (br, _, _) = try await pixel(webView, x: 200, y: 400)
+        #expect(abs(br - 36) <= 2, "big = \(br)")
+    }
+
+    /// Review P2: a shape inserted later dims after the next apply; a root that loses its
+    /// text is dimmed whole and its shapes lose their own filter (no double dimming).
+    @Test func ownershipFollowsDomChanges() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<svg id="s" width="100" height="40"><rect id="r" width="10" height="10"/><text id="t" y="20">Hi</text></svg>"#), into: webView)
+        let rect = "getComputedStyle(document.getElementById('r')).filter"
+        #expect(try await eventually(webView, rect, equals: "url(\"#vr-ll-dim\")") == "url(\"#vr-ll-dim\")")
+        _ = try await string(webView, "var n=document.createElementNS('http://www.w3.org/2000/svg','rect');n.id='n';n.setAttribute('width','5');n.setAttribute('height','5');document.getElementById('s').appendChild(n);document.getElementById('t').remove();'ok'")
+        let other = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0.5, offset: 0)
+        injector.update(other, in: container)
+        let svg = "getComputedStyle(document.getElementById('s')).filter.indexOf('brightness')>=0?'yes':'no'"
+        #expect(try await eventually(webView, svg, equals: "yes") == "yes")
+        #expect(try await string(webView, rect) == "none")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('n')).filter") == "none")
+    }
+
     /// The SVG filter region must not clip: a zero-height line and thick strokes survive.
     @Test func svgShapeFilterKeepsLinesAndThickStrokes() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
