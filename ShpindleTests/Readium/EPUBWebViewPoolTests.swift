@@ -85,6 +85,149 @@ struct EPUBWebViewPoolTests {
         #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
     }
 
+    // MARK: - Task 0195: drain outside the library, refill on return
+
+    @Test func backgroundDrainsAndARefillLandingInTheBackgroundDoesNothing() {
+        defer { EPUBWebViewPool.drain() }
+        ReaderWebViewPrewarm.libraryShown(formats: ["epub"])
+        ReaderWebViewPrewarm.appEnteredBackground()
+        #expect(EPUBWebViewPool.count == 0)
+        // A refill scheduled before the app left (e.g. just after a reader
+        // closed) lands while it is still in the background.
+        ReaderWebViewPrewarm.refill(formats: ["epub"], isLibraryShowing: true, isAppInBackground: true)
+        #expect(EPUBWebViewPool.count == 0)
+        // Foreground with the library on screen.
+        ReaderWebViewPrewarm.refill(formats: ["epub"], isLibraryShowing: true, isAppInBackground: false)
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
+    @Test func foregroundWhileAReaderIsOpenDoesNotRefill() {
+        defer { EPUBWebViewPool.drain() }
+        ReaderWebViewPrewarm.refill(formats: ["epub"], isLibraryShowing: false, isAppInBackground: false)
+        #expect(EPUBWebViewPool.count == 0)
+    }
+
+    @Test func aPDFOpenDrainsAndAPendingRefillDoesNotLandAfterIt() {
+        defer { EPUBWebViewPool.drain() }
+        ReaderWebViewPrewarm.libraryShown(formats: ["epub", "pdf"])
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+        ReaderWebViewPrewarm.pdfReaderOpened()
+        #expect(EPUBWebViewPool.count == 0)
+        // The deferred refill from an earlier return fires while the PDF is open.
+        ReaderWebViewPrewarm.refill(formats: ["epub", "pdf"], isLibraryShowing: false, isAppInBackground: false)
+        #expect(EPUBWebViewPool.count == 0)
+        // Back in the library.
+        ReaderWebViewPrewarm.refill(formats: ["epub", "pdf"], isLibraryShowing: true, isAppInBackground: false)
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
+    @Test func aRefillForALibraryWithoutEPUBsKeepsNoViews() {
+        defer { EPUBWebViewPool.drain() }
+        ReaderWebViewPrewarm.refill(formats: ["pdf"], isLibraryShowing: true, isAppInBackground: false)
+        #expect(EPUBWebViewPool.count == 0)
+    }
+
+    @Test func aDrainLeavesAViewASpreadAlreadyTookWorking() async throws {
+        defer { EPUBWebViewPool.drain() }
+        let server = server()
+        let url = server.serve(file: try htmlFile("<p id=x>kept</p>"), at: "doc.html")
+        EPUBWebViewPool.prewarm()
+        let taken = try #require(EPUBWebViewPool.take(server: server, editingActions: editingActions()))
+        ReaderWebViewPrewarm.appEnteredBackground()
+        ReaderWebViewPrewarm.pdfReaderOpened()
+        #expect(EPUBWebViewPool.count == 0)
+        let outcome = try await NavigationWait.load(url.url, in: taken)
+        #expect(outcome == nil)
+        let text = try await taken.evaluateJavaScript("document.getElementById('x').textContent") as? String
+        #expect(text == "kept")
+    }
+
+    @Test func takenCountCountsOnlyPooledViews() throws {
+        defer { EPUBWebViewPool.drain() }
+        let before = EPUBWebViewPool.takenCount
+        _ = EPUBWebViewPool.take(server: server(), editingActions: editingActions())
+        #expect(EPUBWebViewPool.takenCount == before)
+        EPUBWebViewPool.prewarm()
+        _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
+        #expect(EPUBWebViewPool.takenCount == before + 1)
+    }
+
+    @Test func anEPUBOpenSampleRecordsThePoolAtTapAndTheViewsItTook() throws {
+        defer { EPUBWebViewPool.drain(); ReaderPerformance.resetSamples() }
+        ReaderPerformance.resetSamples()
+        EPUBWebViewPool.prewarm()
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195:\(UUID().uuidString)"))
+        _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
+        ReaderOpenTrace.end()
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        let phases = try #require(json["phasesMs"] as? [String: Double])
+        #expect(phases["pooledWebViewsAtTap"] == Double(EPUBWebViewPool.capacity))
+        #expect(phases["pooledWebViewsTaken"] == 1)
+    }
+
+    @Test func anOpenWithAnEmptyPoolRecordsZero() throws {
+        defer { ReaderPerformance.resetSamples() }
+        ReaderPerformance.resetSamples()
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195:\(UUID().uuidString)"))
+        ReaderOpenTrace.end()
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        let phases = try #require(json["phasesMs"] as? [String: Double])
+        #expect(phases["pooledWebViewsAtTap"] == 0)
+        #expect(phases["pooledWebViewsTaken"] == 0)
+    }
+
+    // MARK: - PR #197 review round 1
+
+    @Test func backgroundBeforeThePendingLaunchPrewarmFiresKeepsThePoolEmpty() async {
+        defer { EPUBWebViewPool.drain() }
+        let clock = ManualSleeper()
+        let state = AppStateBox()
+        let launch = Task {
+            await ReaderWebViewPrewarm.launchPrewarm(
+                sleep: clock.sleep, formats: { ["epub"] }, isLibraryShowing: { true },
+                isAppInBackground: { state.isInBackground })
+        }
+        await clock.waitUntilSleeping()
+        state.isInBackground = true
+        ReaderWebViewPrewarm.appEnteredBackground()
+        await clock.fireAll()
+        await launch.value
+        #expect(EPUBWebViewPool.count == 0)
+    }
+
+    @Test func thePendingLaunchPrewarmFillsThePoolInTheForeground() async {
+        defer { EPUBWebViewPool.drain() }
+        let clock = ManualSleeper()
+        let launch = Task {
+            await ReaderWebViewPrewarm.launchPrewarm(
+                sleep: clock.sleep, formats: { ["epub"] }, isLibraryShowing: { true },
+                isAppInBackground: { false })
+        }
+        await clock.waitUntilSleeping()
+        #expect(await clock.requested == [ReaderWebViewPrewarm.launchDelay])
+        #expect(EPUBWebViewPool.count == 0)
+        await clock.fireAll()
+        await launch.value
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
+    @Test func aSupersededOpenSampleKeepsThePooledViewsItTook() throws {
+        defer { EPUBWebViewPool.drain(); ReaderOpenTrace.end(completed: false); ReaderPerformance.resetSamples() }
+        ReaderPerformance.resetSamples()
+        EPUBWebViewPool.prewarm()
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195a:\(UUID().uuidString)"))
+        _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195b:\(UUID().uuidString)"))
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        #expect(json["completed"] as? Bool == false)
+        let phases = try #require(json["phasesMs"] as? [String: Double])
+        #expect(phases["pooledWebViewsAtTap"] == Double(EPUBWebViewPool.capacity))
+        #expect(phases["pooledWebViewsTaken"] == 1)
+    }
+
     // MARK: - Helpers
 
     private func editingActions() -> EditingActionsController {
@@ -102,6 +245,11 @@ struct EPUBWebViewPoolTests {
         try Data("<!doctype html><html><body>\(body)</body></html>".utf8).write(to: file)
         return try #require(file.fileURL)
     }
+}
+
+@MainActor
+private final class AppStateBox {
+    var isInBackground = false
 }
 
 /// Loads a URL and reports the failure, or nil when the navigation finished.
