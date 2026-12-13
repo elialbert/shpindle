@@ -195,6 +195,11 @@ final class SelectionMenuTrace {
     private var performance: ReaderPerformance?
     private var touchDownAt: Double?
     private var touchUpAt: Double?
+    /// Task 0184: a request while the menu is up only moves it (no new sample).
+    private var isMenuShown = false
+
+    /// A sample is waiting for its menu to show.
+    var isTiming: Bool { timing != nil }
 
     func touchBegan(at time: Double = CACurrentMediaTime()) {
         touchDownAt = time
@@ -208,6 +213,7 @@ final class SelectionMenuTrace {
 
     /// A menu request arrived for the reader's selection.
     func requested(at time: Double = CACurrentMediaTime()) {
+        guard !isMenuShown else { return }
         if timing != nil {
             timing?.requested()
             return
@@ -218,6 +224,7 @@ final class SelectionMenuTrace {
 
     /// The menu became visible; finishes the sample.
     func shown(at time: Double = CACurrentMediaTime()) {
+        isMenuShown = true
         guard let timing, let performance else { return }
         let metrics = timing.metrics(shownAt: time)
         performance.record(metrics)
@@ -229,8 +236,12 @@ final class SelectionMenuTrace {
         self.performance = nil
     }
 
+    /// The menu is no longer on screen (finger down, closed, or an action).
+    func hidden() { isMenuShown = false }
+
     /// The selection went away before its menu showed.
     func cancel() {
+        isMenuShown = false
         performance?.finish(completed: false)
         timing = nil
         performance = nil
@@ -359,7 +370,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                 }
             }
             .onChange(of: isCardShown) { _, shown in
-                if shown { trace.shown() }
+                if shown { trace.shown() } else { trace.hidden() }
             }
             .animation(.easeOut(duration: 0.15), value: isCardShown)
             .animation(.easeOut(duration: 0.2), value: copyConfirmation)

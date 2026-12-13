@@ -257,3 +257,45 @@ struct PDFSelectionMenuScrollTests {
         #expect(try postsOnScroll(menuActive: true) == 1)
     }
 }
+
+@MainActor
+@Suite("Task 0184 — selection menu timing with an in-place menu")
+struct SelectionMenuTraceTests {
+
+    @Test("A request while the menu is up moves it; it does not start a sample that never ends")
+    func requestWhileShownIsNotASample() {
+        let trace = SelectionMenuTrace()
+        trace.touchBegan(at: 0)
+        trace.requested(at: 0.5)
+        #expect(trace.isTiming)
+        trace.touchEnded(at: 0.7)
+        trace.shown(at: 0.71)
+        #expect(!trace.isTiming)
+
+        trace.requested(at: 0.8)
+        #expect(!trace.isTiming)
+    }
+
+    @Test("Once the menu hides (a handle drag), the next request is a new sample")
+    func requestAfterHideIsASample() {
+        let trace = SelectionMenuTrace()
+        trace.requested(at: 0.5)
+        trace.shown(at: 0.6)
+        trace.hidden()
+        trace.touchBegan(at: 1)
+        trace.requested(at: 1.2)
+        #expect(trace.isTiming)
+    }
+
+    @Test("A menu closed by an action leaves no sample for the next selection to join")
+    func closedMenuStartsFresh() {
+        let trace = SelectionMenuTrace()
+        trace.requested(at: 0.5)
+        trace.shown(at: 0.6)
+        trace.requested(at: 0.7)
+        trace.hidden()
+        #expect(!trace.isTiming)
+        trace.requested(at: 3)
+        #expect(trace.isTiming)
+    }
+}
