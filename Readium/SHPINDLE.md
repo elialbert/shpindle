@@ -108,12 +108,20 @@ behavioural edits in the commit message; this file does not need a changelog.
     `willReadContentAnchor` / `didComputeLocation` for `ReadiumLocationOrderTests`.
   - `EPUBReflowableSpreadView` registers the `anchorChecked` handler in DEBUG builds only, so
     release builds skip the page script's anchor checks (they feed a DEBUG invariant).
-- Task 0198: `EPUBNavigatorViewController.refreshCurrentLocation(timeout:)` waits (bounded) until
-  the navigator is idle and computes the location afresh, through the same newest-wins step as
-  `updateCurrentLocation` (`computeAndNotifyLocation`). `currentLocation` can lag: an update waits
-  for idle, while loading it is the pending locator, and a computation made just as the page is
-  put back on its content anchor keeps the last location (the refresh reads again a frame later).
-  The app's relayout restore ends on it.
+- Task 0198, relayout location (iOS 16+ API; the package targets 15):
+  - `EPUBNavigatorViewController.waitUntilCurrentSpreadShown(timeout:)`: idle *and* the spread on
+    screen shown. After `_reloadSpreads()` (a rotation toggling `.auto` spreads) or a jump to an
+    unloaded spread, the state is idle again before the new spread loads.
+  - `refreshCurrentLocation(timeout:)`: after that wait, reads the page's progression live
+    (`EPUBReflowableSpreadView.readProgressionFromPage()`, the `onScroll` formula; the posted
+    `progressionChanged` arrives an animation frame after a scroll, so right after the anchor was
+    put back it was the page left) and computes through the same newest-wins step as
+    `updateCurrentLocation` (`computeAndNotifyLocation`), again a frame later when superseded or
+    when the page was just put back on its anchor. Returns `currentLocation` without computing if
+    the spread is never shown.
+  - `computeAndNotifyLocation` keeps and notifies nothing for a cancelled task (only the refresh
+    can be one) and schedules a regular update instead.
+  - The app's relayout restore waits for the spread, puts the anchor back, and ends on the refresh.
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are

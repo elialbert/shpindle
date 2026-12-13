@@ -798,6 +798,9 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         /// Kept, but the page had just been put back on its content anchor:
         /// the location is the last one kept, not one read now.
         case keptLastLocation
+        /// The calling task was cancelled meanwhile: nothing was kept or
+        /// notified, and a regular update was scheduled in its place.
+        case cancelled
     }
 
     /// Computes the current location and viewport, keeps them if no newer
@@ -819,6 +822,13 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         guard isNewest else {
             return .superseded
         }
+        // Shpindle 0198: a cancelled refresh (its caller moved on, e.g. to a
+        // jump) must not report the page it read. The regular update it
+        // superseded is scheduled again: it runs once the navigator is idle.
+        guard !Task.isCancelled else {
+            updateCurrentLocation()
+            return .cancelled
+        }
         (currentLocation, viewport) = (location, newViewport)
 
         if
@@ -832,30 +842,63 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         return anchorMoved ? .keptLastLocation : .kept
     }
 
-    /// Shpindle 0198: the location now, computed afresh once the navigator is
-    /// idle (a turn, jump or reload still going on has landed), as a location
-    /// update computes it, and kept as the current location. `currentLocation`
-    /// can lag: an update waits for the navigator to be idle, and while
-    /// loading it is the pending locator, or the last location kept when the
-    /// page was just put back on its anchor (read again a frame later).
-    /// Waits at most about `timeout`, and returns `currentLocation` as it is
-    /// if the wait runs out or the task is cancelled.
-    public func refreshCurrentLocation(timeout: TimeInterval = 3) async -> Locator? {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !Task.isCancelled, Date() < deadline {
-            guard state == .idle else {
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                continue
+    /// Shpindle 0198: waits until the navigator is idle and the spread on
+    /// screen is loaded and shown. After a reload (`_reloadSpreads`, e.g. a
+    /// rotation turning two-page spreads on) or a jump to a spread not loaded
+    /// yet, the navigator is idle again before the new spread has loaded, and
+    /// a location read then is page 1 (or none). False if `timeout` runs out,
+    /// the spread stops loading, or the task is cancelled.
+    @available(iOS 16.0, *) // The package targets iOS 15; the app, 17.
+    public func waitUntilCurrentSpreadShown(timeout: Duration = .seconds(3)) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            if state == .idle, let spreadView = paginationView?.currentView as? EPUBSpreadView {
+                if spreadView.isSpreadShown {
+                    return true
+                }
+                if spreadView.hasStoppedLoading {
+                    return false
+                }
             }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        return false
+    }
+
+    /// Shpindle 0198: the location now, computed afresh as a location update
+    /// computes it, and kept as the current location. `currentLocation` can
+    /// lag: an update waits for the navigator to be idle; while loading it is
+    /// the pending locator; and the page's progression reaches the spread view
+    /// an animation frame after a scroll (`progressionChanged`), so right after
+    /// the page was put back on its anchor it is the page it left.
+    ///
+    /// Waits for the spread on screen to be shown (see
+    /// `waitUntilCurrentSpreadShown`), reads the page's progression live
+    /// before computing, and computes again a frame later when the page had
+    /// just been put back on its anchor. Returns `currentLocation` as it is,
+    /// without computing, if the spread is not shown within `timeout` or the
+    /// task is cancelled.
+    @available(iOS 16.0, *) // The package targets iOS 15; the app, 17.
+    public func refreshCurrentLocation(timeout: Duration = .seconds(3)) async -> Locator? {
+        let deadline = ContinuousClock.now + timeout
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            guard
+                await waitUntilCurrentSpreadShown(timeout: deadline - ContinuousClock.now),
+                let spreadView = paginationView?.currentView as? EPUBSpreadView
+            else {
+                break
+            }
+            await (spreadView as? EPUBReflowableSpreadView)?.readProgressionFromPage()
             switch await computeAndNotifyLocation() {
             case .kept:
                 return currentLocation
-            case .superseded:
-                // A newer computation (a location update, or another refresh)
-                // won over this one: compute again.
-                continue
-            case .keptLastLocation:
-                try? await Task.sleep(nanoseconds: 50_000_000)
+            case .cancelled:
+                return currentLocation
+            case .superseded, .keptLastLocation:
+                // A newer computation (a location update, or another
+                // refresh) won, or the page was just put back on its anchor:
+                // read again a frame later.
+                try? await Task.sleep(for: .milliseconds(16))
             }
         }
         return currentLocation

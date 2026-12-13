@@ -182,6 +182,13 @@ extension ReadiumReaderCoordinator {
                 }
                 guard !Task.isCancelled else { return }
             }
+            // Task 0198: a rotation may have reloaded the spread (two-page
+            // spreads on or off); the anchor can only be put back, and the
+            // place read, once the new one is up.
+            if self?.isRelayoutRestore == true {
+                _ = await navigator.waitUntilCurrentSpreadShown()
+                guard !Task.isCancelled else { return }
+            }
             // The fit's inset relays the chapter out: once that settles, the
             // anchor's page is put back and checked (nil for fixed layout).
             let check = await navigator.settledContentAnchor()
@@ -199,8 +206,9 @@ extension ReadiumReaderCoordinator {
             // or where a turn still loading when the width changed landed.
             // Readium reports those while the page is covered (not passed on)
             // and does not repeat them. Computed afresh: `currentLocation`
-            // may still be the pending place of a reload, or from before a
-            // turn that has just landed.
+            // may still be the pending place of a reload, from before a turn
+            // that has just landed, or read before the anchor scroll above
+            // reached Readium (see `refreshCurrentLocation`).
             var reached = target
             if self?.isRelayoutRestore == true {
                 let location = await navigator.refreshCurrentLocation()

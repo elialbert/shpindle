@@ -809,11 +809,23 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         reader.close()
     }
 
-    /// Task 0198: after a rotation the reader is told Readium's place in the
-    /// new layout (same text, the new progression), not the one from before
-    /// it, so the page label and the ink follow the new pages. Opened without
-    /// a saved place: the first rotation is then the first cover.
+    /// Task 0198: after a rotation the reader is told Readium's place in the new
+    /// layout (same text, the new progression), not the one from before it,
+    /// so the page label and the ink follow the new pages. Opened without a
+    /// saved place: the first rotation is then the first cover.
     func testRotationDeliversThePlaceInTheNewLayout() async throws {
+        try await assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: false)
+    }
+
+    /// Task 0198 (review): a rotation to landscape also turns two-page spreads
+    /// on (`spread` is `.auto`), so Readium reloads the spread and is idle
+    /// again before the new one has loaded. The place passed on is still the
+    /// text read, at its progression in the reloaded spread, never page 1.
+    func testRotationThatReloadsTheSpreadDeliversThePlaceInTheNewLayout() async throws {
+        try await assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: true)
+    }
+
+    private func assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: Bool) async throws {
         let publication = try await openFixture()
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
@@ -823,7 +835,11 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         let before = try XCTUnwrap(reader.locators.last)
         let deliveredBefore = reader.locators.count
 
-        reader.resize(to: CGSize(width: 688, height: 402))
+        if reloadingSpreads {
+            reader.rotate(to: CGSize(width: 688, height: 402))
+        } else {
+            reader.resize(to: CGSize(width: 688, height: 402))
+        }
         XCTAssertTrue(reader.isCovered)
         try await reader.waitUntil("the page to come back") { !reader.isCovered }
         _ = try await reader.settledPage()
@@ -831,21 +847,17 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         XCTAssertNotEqual(
             shown.locations.progression, before.locations.progression,
             "the rotation kept the progression; the test shows nothing")
-        // The uncover's own report is Readium's place at that moment (Readium
-        // may report again after it), never the place from before.
+        // Every report from the uncover on is the place shown: not the place
+        // from before, not a page read before the scroll was put back.
         let after = Array(reader.locators.dropFirst(deliveredBefore))
         let progressions = after.map { $0.locations.progression ?? -1 }
         let delivered = try XCTUnwrap(after.first, "nothing was delivered after the rotation")
-        let readiumThen = reader.readiumLocationsAtDelivery[deliveredBefore]
         XCTAssertEqual(
-            delivered.locations.progression, readiumThen?.locations.progression,
-            "delivered after the rotation: \(progressions)")
-        XCTAssertFalse(
-            progressions.contains(before.locations.progression ?? -1),
-            "the pre-rotation place was delivered: \(progressions)")
-        XCTAssertEqual(reader.locators.last?.locations.progression, shown.locations.progression)
+            progressions, progressions.map { _ in shown.locations.progression ?? -1 },
+            "delivered after the rotation: \(progressions), shown \(shown.locations.progression ?? -1)")
         XCTAssertNotNil(ContentAnchor(locator: delivered), "the delivered place has no content anchor")
         XCTAssertTrue(ReadiumEPUBReaderViewModel.isSamePlace(delivered, before), "the rotation moved the text")
+        XCTAssertEqual(reader.anchorInvariantFailures, 0)
     }
 
     /// Task 0198: a turn into the next chapter that is still loading when the
@@ -1211,9 +1223,6 @@ private final class Reader {
 
     private final class Box {
         var locators: [ReadiumShared.Locator] = []
-        /// Readium's own location when each one was delivered (task 0198).
-        var readiumLocations: [ReadiumShared.Locator?] = []
-        weak var navigator: EPUBNavigatorViewController?
     }
 
     private let window: UIWindow
@@ -1227,8 +1236,6 @@ private final class Reader {
 
     /// Every location the host was told about (and would save).
     var locators: [ReadiumShared.Locator] { box.locators }
-    /// Readium's location at each of those deliveries.
-    var readiumLocationsAtDelivery: [ReadiumShared.Locator?] { box.readiumLocations }
 
     init(
         defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
@@ -1243,7 +1250,6 @@ private final class Reader {
             fingerprintKey: "task0047", readerToken: UUID(),
             onLocationChange: {
                 box.locators.append($0)
-                box.readiumLocations.append(box.navigator?.currentLocation)
                 onDeliver?($0)
                 ink?.updateLocator(
                     href: $0.href.string, progression: $0.locations.progression,
@@ -1260,7 +1266,6 @@ private final class Reader {
                 preferences: preferences, editingActions: [],
                 fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
         navigator.delegate = coordinator
-        box.navigator = navigator
         coordinator.lineFitDefaults = defaults
         coordinator.scriptHangsForTests = scriptHangs
         coordinator.scriptLimitForTests = scriptLimit
@@ -1482,6 +1487,14 @@ private final class Reader {
             (function(){document.body.style.setProperty('letter-spacing','0.12em','important');return 1})()
             """)
         if case let .failure(error) = result { throw error }
+    }
+
+    /// A device rotation: the new size, and the size change Readium hears from
+    /// `viewWillTransition(to:with:)` on a device, which turns two-page
+    /// spreads on or off and reloads them (task 0198).
+    func rotate(to size: CGSize) {
+        resize(to: size)
+        navigator.viewWillAppear(false)
     }
 
     func resize(to size: CGSize) {
