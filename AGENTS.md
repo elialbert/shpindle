@@ -62,7 +62,7 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   failed once under load (~86) in parallel Fast. Last seen: 0163 (2026-12).
 - `ReadiumEPUBReopenPageTests.testFontSizeChangeKeepsThePlaceNotThePageNumber`:
   failed once, passed on rerun. Runs in ReaderIntegration now (0171), not Fast.
-  Last seen: 0158 review round 2 (2026-12).
+  Last seen: 0198, full ReaderIntegration run after merging main (2026-12).
 - `Task0010ReadiumSelectionMenuTests.test_highlightColorTap_persistsHighlight_acrossReopen`:
   fails only in the parallel Verification plan. Last seen: 0163 (2026-12).
 - `ReaderRenderReadAloudTests.testFollowAlongLandsOnTheSpokenTextWithUnevenLayout`: "Failed to
@@ -92,6 +92,13 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   `ReaderRenderOpenTests.testSavedPageIsTheFirstPageSeenAndComesUpQuickly` (hittability of
   readerBackButton): one each in two parallel ReaderRender runs on iPhone 17 Pro with another build
   queued; both classes pass alone. Last seen: 0200 (2026-12).
+
+- `ReaderTapZoneRouterTests.test_dispatch_pagedWithNoneAction_postsNothing`: failed once (1.7 s, its
+  siblings 0.001 s) in a parallel Fast run on a shared host; passed alone. Last seen: 0198 (2026-12).
+
+- `ReaderRenderGestureTests.testEdgeTapOnALinkNeverAlsoTurnsThePage` (XCUnwrap of the link's touch
+  points): failed once in a parallel ReaderRender run at host load ~375; passed alone on rerun.
+  Last seen: 0183 (2026-12).
 
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,

@@ -18,6 +18,8 @@ final class ReaderPerformance {
         case memory
         #if DEBUG
         case webDocument, webDocumentOnOpen
+        /// Task 0202: one content-anchor round trip; phase key = the turn it followed (`tapForward`, ...).
+        case anchorRoundTrip
         /// Task 0178: a neighbour spread loaded during an open (phase key `next1`, `prev1`, ...: ms since the tap).
         case neighbourLoad
         #endif
@@ -110,6 +112,16 @@ final class ReaderPerformance {
     }
 
     #if DEBUG
+    /// Task 0202: the latest page turn, which the next location update's anchor round trip belongs to.
+    static var lastTurn: ReaderPerformance?
+
+    static func recordAnchorRoundTrip(ms: Double) {
+        guard let kind = lastTurn?.operation.rawValue else { return }
+        let sample = ReaderPerformance(.anchorRoundTrip, includesBook: false)
+        sample.record([kind: ms])
+        sample.finish()
+    }
+
     static func resetSamples() { samples = []; next = 0 }
 
     func offset(for phase: String) -> Double? { phases[phase] }
