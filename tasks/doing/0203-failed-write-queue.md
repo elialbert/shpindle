@@ -1,7 +1,7 @@
 ---
 id: 0203
 title: Failed position write must not restore a stale place over a newer queued write
-owner:
+owner: claude (coordinator t1b)
 branch: task/0203-failed-write-queue
 depends-on: 0181
 difficulty: Sonnet (small, exact repro given; escalate to Opus if the queue needs redesign)
