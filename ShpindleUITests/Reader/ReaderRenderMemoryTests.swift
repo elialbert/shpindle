@@ -4,6 +4,8 @@
 // render log. The close save (position, history, sync push) holds the view
 // model and publication for a moment after the pop, so the test asks again (a
 // background mark per trip to the home screen) until they are gone, bounded.
+// Task 0209: the same for a PDF, which also holds one PDFView and one
+// PDFDocument while open (a view-tree swap during open had built two).
 //
 // @coordinates-with: ReaderMemoryMarks.swift, LibraryView.swift
 
@@ -11,6 +13,7 @@ import XCTest
 
 final class ReaderRenderMemoryTests: ReaderRenderTestCase {
     private static let readerKinds = ["epubCoordinator", "epubNavigator", "epubViewModel", "epubPublication"]
+    private static let pdfKinds = ["pdfViewModel", "pdfBridgeCoordinator", "pdfView", "pdfDocument"]
     /// Trips to the home screen before a reader still alive counts as leaked.
     private static let maxChecks = 8
 
@@ -31,6 +34,39 @@ final class ReaderRenderMemoryTests: ReaderRenderTestCase {
                 XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
             }
             for kind in Self.readerKinds {
+                XCTAssertEqual(live[kind], 0, "\(kind) still alive after close, round \(round): \(live)")
+            }
+        }
+    }
+
+    func testAClosedPDFReaderIsFreedAndAnOpenOneHoldsOneView() throws {
+        extraLaunchArguments = ["--perf-seed-pdf"]
+        launch(position: "plain")
+        let card = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@", "Performance PDF Fixture"
+        )).firstMatch
+        for round in 1...2 {
+            XCTAssertTrue(card.waitForHittable(timeout: 30), "PDF card, round \(round)")
+            let opened = events().count
+            card.tap()
+            let open = try mark("readerOpen", after: opened, round: round)
+            for kind in Self.pdfKinds {
+                XCTAssertEqual(open[kind], 1, "one \(kind) while the PDF is open, round \(round): \(open)")
+            }
+            XCTAssertTrue(showReaderHUD(in: app, at: CGVector(dx: 0.5, dy: 0.78), timeout: 20), "HUD")
+            let closed = events().count
+            app.buttons[AccessibilityID.readerBackButton].tap()
+            var live = try mark("readerClosed", after: closed, round: round)
+            var checks = 0
+            while Self.pdfKinds.contains(where: { live[$0] != 0 }), checks < Self.maxChecks {
+                checks += 1
+                let left = events().count
+                XCUIDevice.shared.press(.home)
+                live = try mark("background", after: left, round: round)
+                app.activate()
+                XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+            }
+            for kind in Self.pdfKinds {
                 XCTAssertEqual(live[kind], 0, "\(kind) still alive after close, round \(round): \(live)")
             }
         }
