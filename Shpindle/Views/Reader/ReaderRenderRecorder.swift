@@ -82,6 +82,35 @@ final class ReaderRenderRecorder: NSObject {
 
     static var isRecording: Bool { current != nil }
 
+    /// Task 0205: a memory mark (`ReaderMemoryMarks`) with the live reader
+    /// objects. Goes to the open reader's log, or straight to the file when none.
+    static func memory(point: String, megabytes: Double, live: [String: Int]) {
+        let line: [String: Any] = ["event": "memory", "name": point, "megabytes": megabytes, "live": live]
+        if let current { current.write(line); return }
+        appendWithoutReader(line)
+    }
+
+    /// Task 0205: the library list is on screen with no reader over it. Written
+    /// while no reader records (the library shows only then), so a relaunch test
+    /// can tell whether the library flashed before the restored book.
+    static func libraryShown() {
+        guard current == nil else { return }
+        appendWithoutReader(["event": "library"])
+    }
+
+    private static func appendWithoutReader(_ line: [String: Any]) {
+        guard let path = ProcessInfo.processInfo.environment["SHPINDLE_RENDER_LOG"] else { return }
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil)
+        }
+        guard let output = FileHandle(forWritingAtPath: path) else { return }
+        defer { try? output.close() }
+        _ = try? output.seekToEnd()
+        var line = line
+        line["t"] = 0
+        try? output.write(contentsOf: Data((encode(line) + "\n").utf8))
+    }
+
     /// Task 0152: the low-light values the visible page computes (first link's
     /// colour, first image's filter brightness) and its document id (changes on reload).
     static func lowLight(link: String, image: Double, highlight: Double, doc: String) {

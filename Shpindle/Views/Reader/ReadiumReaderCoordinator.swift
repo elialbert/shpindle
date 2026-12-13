@@ -120,6 +120,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Task 0047: the saved position being reopened, until its page is
     /// uncovered (see `+Restore`; Readium places it, task 0173).
     var restoreTarget: ReadiumShared.Locator?
+    /// Task 0198: the restore is a relayout's (a width change after the
+    /// open), which ends on Readium's place rather than on `restoreTarget`.
+    var isRelayoutRestore = false
     var restoreTask: Task<Void, Never>?
     /// The restore's own move while it runs: Readium refuses a turn or jump
     /// made during another move, so those wait for it (see `goForRestore`).
@@ -232,8 +235,13 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         webFrameProbeID = nil
         self.boundNavigator = navigator
+        #if DEBUG
+        LiveReaderObjects.track(self, as: "epubCoordinator")
+        LiveReaderObjects.track(navigator, as: "epubNavigator")
+        #endif
         readerBridge.coordinator = self
         restoreTarget = restoring
+        isRelayoutRestore = false
         if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
         seedLineFit(on: navigator)
@@ -338,6 +346,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
+        isRelayoutRestore = false
         widthObservation = nil
         inkRevealTask?.cancel()
         inkRevealTask = nil

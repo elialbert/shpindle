@@ -164,6 +164,10 @@ final class ReadiumEPUBReaderViewModel {
                 await prepareForDisplay?(publication)
                 guard !isClosed else { return }
                 state = .ready(publication)
+                #if DEBUG
+                LiveReaderObjects.track(self, as: "epubViewModel")
+                LiveReaderObjects.track(publication, as: "epubPublication")
+                #endif
                 log.info("ReadiumEPUB opened: \(publication.metadata.title ?? "untitled", privacy: .private)")
                 if let positionStore = persistence as? any ReadingPositionPersisting {
                     try? await positionStore.updateLastOpened(bookFingerprintKey: fingerprint.canonicalKey, date: Date())

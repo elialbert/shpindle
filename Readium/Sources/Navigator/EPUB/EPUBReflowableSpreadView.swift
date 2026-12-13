@@ -497,6 +497,24 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         setNeedsNotifyPagesDidChange()
     }
 
+    /// Shpindle 0198: the page's progression read now, as `onScroll` in
+    /// `utils.js` computes it, instead of an animation frame after the last
+    /// scroll (when the page script posts `progressionChanged`). Paginated
+    /// only: the anchor scrolls that make the posted one late are paginated.
+    func readProgressionFromPage() async {
+        guard isSpreadLoaded, !viewModel.scroll else { return }
+        let script = """
+            (function () {
+                var root = document.scrollingElement;
+                if (!root || root.scrollWidth === 0 || root.scrollHeight === 0) { return null; }
+                var x = Math.abs(window.scrollX);
+                return { first: x / root.scrollWidth, last: (x + window.innerWidth) / root.scrollWidth };
+            })()
+            """
+        guard case let .success(body) = await evaluateScript(script), body is [String: Any] else { return }
+        progressionDidChange(body)
+    }
+
     private func setNeedsNotifyPagesDidChange() {
         // Makes sure we always receive the "ending scroll" event.
         // ie. https://stackoverflow.com/a/1857162/1474476

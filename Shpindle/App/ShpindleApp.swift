@@ -45,6 +45,8 @@ struct ShpindleApp: App {
     init() {
         ReaderPerformance.launchStarted = CACurrentMediaTime()
         ReaderPerformance.launchCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        // Task 0205: give back caches and idle web views when iOS warns.
+        ReaderMemoryPressure.shared.start()
         Task.detached(priority: .utility) { LegacyWebDAVCleanup.run() }
         let resolvedConfig = AppConfiguration()
         self.appConfig = resolvedConfig
@@ -311,6 +313,10 @@ struct ShpindleApp: App {
                     }
                     if phase != .active { shpindexSync?.diagnostics?.appLeftForeground() }
                     if phase == .background {
+                        // Task 0205: the footprint iOS weighs while the app is suspended.
+                        ReaderMemoryMarks.record(.background)
+                        // Task 0205: a book open now comes back if iOS kills the app.
+                        OpenBookRestore().markOpenBookSurvived()
                         flushShpindexPushInBackground()
                         flushDiagnosticsInBackground()
                     }

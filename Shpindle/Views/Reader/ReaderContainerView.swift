@@ -25,6 +25,7 @@
 //   ReaderTOCBuilder.swift
 
 import SwiftUI
+import UIKit
 import SwiftData
 import os
 
@@ -528,12 +529,18 @@ struct ReaderContainerView: View {
         // ready before the Contents chrome button is reachable.
         // Bug #238 (DEBUG-only): kill the bridge-search task so a late result
         // tap can never post `.readerNavigateToLocator` after the reader closes.
-        // Mark only once the reader has survived loading (crash-loop guard);
-        // cancelled if the view goes away first.
+        // Task 0205: marked on appear, so a kill right after opening still
+        // comes back; a launch reopens it only once it has survived loading
+        // (below) or the app reached the background with it open (ShpindleApp).
+        .onAppear {
+            let restore = OpenBookRestore()
+            restore.markOpening(book.fingerprintKey)
+            if UIApplication.shared.applicationState == .background { restore.markSurvived(book.fingerprintKey) }
+        }
         .task {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            OpenBookRestore().markOpen(book.fingerprintKey)
+            OpenBookRestore().markSurvived(book.fingerprintKey)
         }
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)
