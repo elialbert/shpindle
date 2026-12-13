@@ -12,6 +12,9 @@ import Observation
 @Observable
 final class DiagnosticsUploadController {
     static let interval: Duration = .seconds(300)
+    /// After the app becomes active the first flush waits, so it cannot contend with a
+    /// book opening.
+    static let foregroundDelay: Duration = .seconds(5)
 
     private(set) var status = DiagnosticsUploadStatus()
     @ObservationIgnored private(set) var uploader: DiagnosticsUploader?
@@ -36,14 +39,18 @@ final class DiagnosticsUploadController {
         return "Diagnostics: sending to \(host) (last sent \(sent.formatted(date: .omitted, time: .shortened)))"
     }
 
+    /// Nothing runs now: a timer, off the main thread's critical path, flushes after
+    /// `foregroundDelay` and then every `interval`.
     func appBecameActive() {
-        flush(.foreground)
-        guard periodic == nil else { return }
-        periodic = Task { [weak self, sleep] in
+        periodic?.cancel()
+        periodic = Task(priority: .utility) { [weak self, sleep] in
+            do { try await sleep(Self.foregroundDelay) } catch { return }
+            var reason = DiagnosticsUploader.Reason.foreground
             while !Task.isCancelled {
+                guard let self, let uploader = await self.uploader else { return }
+                await uploader.flush(reason)
+                reason = .periodic
                 do { try await sleep(Self.interval) } catch { return }
-                guard !Task.isCancelled, let self else { return }
-                await self.uploader?.flush(.periodic)
             }
         }
     }
@@ -59,10 +66,13 @@ final class DiagnosticsUploadController {
         await uploader?.flush(.background)
     }
 
-    func accountDidChange() { flush(.accountChanged) }
-
-    private func flush(_ reason: DiagnosticsUploader.Reason) {
+    /// Called the moment an account transition starts or ends: the uploader drops its
+    /// session and boundary first, then looks at the new account.
+    func accountDidChange() {
         guard let uploader else { return }
-        Task { await uploader.flush(reason) }
+        Task(priority: .utility) {
+            await uploader.accountChanged()
+            await uploader.flush(.accountChanged)
+        }
     }
 }

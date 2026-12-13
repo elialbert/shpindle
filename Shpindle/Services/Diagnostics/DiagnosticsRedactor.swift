@@ -59,6 +59,9 @@ enum DiagnosticsRedactor {
             // `=`, optional surrounding quotes; consume the value to a quote / comma
             // / brace / newline (Gate-4 High: serialized "Authorization":"Basic …" shapes).
             r(#"(["']?Authorization["']?\s*[:=]\s*["']?(?:Bearer|Basic)\s+)[^"'\n,}]+"#, "$1\(p)"),
+            // Cookie / Set-Cookie headers: the whole value (several cookies, `;`-joined) to the
+            // end of the line or the closing quote.
+            r(#"(["']?(?:Set-)?Cookie["']?\s*[:=]\s*["']?)[^"'\n]+"#, "$1\(p)"),
             // Keyed secrets, QUOTED value — consume to the CLOSING quote so a value
             // with whitespace/newlines is fully redacted (Gate-4 High).
             r(#"(["']?\#(keys)["']?\s*[:=]\s*")[^"]*(")"#, "$1\(p)$2"),
@@ -70,6 +73,8 @@ enum DiagnosticsRedactor {
             r(#"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#, p),
             // URL credentials: scheme://user:pass@host -> scheme://user:‹redacted›@host
             r(#"(\b[a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+(@)"#, "$1\(p)$2"),
+            // URL query strings (signed links: ?sig=…, ?X-Amz-Signature=…) and fragments.
+            r(#"(\b[a-z][a-z0-9+.-]*://[^\s"'?#]*)[?#][^\s"'<>)]*"#, "$1?\(p)"),
             // file:// URLs
             r(#"file://[^\s"',)]+"#, path),
             // Filesystem paths — consume the WHOLE path incl. internal spaces

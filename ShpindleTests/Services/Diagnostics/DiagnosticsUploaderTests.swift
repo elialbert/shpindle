@@ -2,11 +2,12 @@
 // batching, the 2 MB cap, retry and backoff.
 
 import Foundation
+import os
 import Testing
 @testable import Shpindle
 
 private actor StubServer: ShpindexHTTPTransport {
-    struct Posted { let kind: String; let seq: Int; let deviceID: String; let texts: [String] }
+    struct Posted { let kind: String; let seq: Int; let deviceID: String; let texts: [String]; let bodyBytes: Int }
     var diagnosticsUpload = true
     var meStatus = 200
     var postStatuses: [Int] = []          // consumed in order; empty = 200
@@ -14,6 +15,13 @@ private actor StubServer: ShpindexHTTPTransport {
     private(set) var meCalls = 0
     private(set) var posts: [Posted] = []
     private(set) var attempts = 0
+    private var gate: [CheckedContinuation<Void, Never>] = []
+    private var holding = false
+    var waiting: Int { gate.count }
+
+    /// Posts stop here, after being counted, until `release()`.
+    func hold() { holding = true }
+    func release() { holding = false; gate.forEach { $0.resume() }; gate = [] }
 
     func set(flag: Bool) { diagnosticsUpload = flag }
     func set(meStatus: Int) { self.meStatus = meStatus }
@@ -25,6 +33,7 @@ private actor StubServer: ShpindexHTTPTransport {
             return .init(statusCode: meStatus, body: Data(#"{"diagnostics_upload":\#(diagnosticsUpload)}"#.utf8))
         }
         attempts += 1
+        if holding { await withCheckedContinuation { gate.append($0) } }
         let status = postStatuses.isEmpty ? 200 : postStatuses.removeFirst()
         if status != 200 {
             return .init(statusCode: status, headers: retryAfter.map { ["Retry-After": $0] } ?? [:])
@@ -32,7 +41,8 @@ private actor StubServer: ShpindexHTTPTransport {
         let json = try JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: Any] ?? [:]
         let lines = (json["lines"] as? [[String: String]] ?? []).map { $0["text"] ?? "" }
         posts.append(.init(kind: json["kind"] as? String ?? "", seq: json["batch_seq"] as? Int ?? -1,
-                           deviceID: json["device_id"] as? String ?? "", texts: lines))
+                           deviceID: json["device_id"] as? String ?? "", texts: lines,
+                           bodyBytes: request.body?.count ?? 0))
         return .init(statusCode: 200, body: Data(#"{"accepted":1,"duplicate":false}"#.utf8))
     }
 }
@@ -44,15 +54,14 @@ private struct StubLogs: DiagnosticsLogSource {
     }
 }
 
-private final class Clock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current = Date(timeIntervalSince1970: 1_800_000_000)
-    var now: Date { lock.withLock { current } }
-    func advance(_ seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
+private struct Clock: Sendable {
+    private let current = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+    var now: Date { current.withLock { $0 } }
+    func advance(_ seconds: TimeInterval) { current.withLock { $0 = $0.addingTimeInterval(seconds) } }
 }
 
-private func entry(_ n: Int, _ message: String = "msg") -> DiagnosticsLogEntry {
-    .init(date: Date(timeIntervalSince1970: 1_800_000_000 + Double(n)), level: .info, category: "Test", message: "\(message) \(n)")
+private func entry(_ n: Int, _ message: String = "msg", category: String = "Test") -> DiagnosticsLogEntry {
+    .init(date: Date(timeIntervalSince1970: 1_800_000_000 + Double(n)), level: .info, category: category, message: "\(message) \(n)")
 }
 
 private struct Fixture {
@@ -241,22 +250,148 @@ struct DiagnosticsUploaderTests {
         await first.flush(.foreground)
         #expect(await first.inflight(.perf) != nil)
         // Same uploader, new account: build one whose credentials change.
-        final class Box: @unchecked Sendable { var key = "A" }
-        let box = Box()
+        let box = OSAllocatedUnfairLock(initialState: "A")
         let clock = f.clock
         let uploader = DiagnosticsUploader(
-            credentials: { DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: box.key) },
+            credentials: { DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: box.withLock { $0 }) },
             transport: f.server, defaults: f.defaults, perf: f.buffer, logSource: nil, now: { clock.now })
         await f.server.set(postStatuses: [500])
         f.buffer.append(sample())
         await uploader.flush(.foreground)
         #expect(await uploader.inflight(.perf) != nil)
-        box.key = "B"
+        box.withLock { $0 = "B" }
         f.clock.advance(3600)
         await uploader.flush(.accountChanged)
         let posts = await f.server.posts
         #expect(posts.isEmpty)        // A's line was not sent to B
         #expect(await uploader.inflight(.perf) == nil)
+    }
+}
+
+extension DiagnosticsUploaderTests {
+    /// Credentials the test can swap, and the uploader built on them.
+    private func switchable(_ f: Fixture, logs: [DiagnosticsLogEntry] = [], key: String = "A")
+        -> (DiagnosticsUploader, OSAllocatedUnfairLock<String>) {
+        let box = OSAllocatedUnfairLock(initialState: key)
+        let clock = f.clock
+        let uploader = DiagnosticsUploader(
+            credentials: { DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: box.withLock { $0 }) },
+            transport: f.server, defaults: f.defaults, perf: f.buffer, logSource: StubLogs(entries: logs),
+            now: { clock.now }, appVersion: "1.0", build: "9")
+        return (uploader, box)
+    }
+
+    @Test func overlappingFlushesAllFinish() async {
+        let f = Fixture()
+        f.buffer.setCapturing(true)
+        f.buffer.append(sample())
+        let uploader = f.uploader(logs: [entry(1)])
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<8 { group.addTask { await uploader.flush(.periodic) } }
+        }
+        let posts = await f.server.posts
+        #expect(posts.filter { $0.kind == "perf" }.count == 1)
+        #expect(posts.filter { $0.kind == "log" }.count == 1)
+        await uploader.flush(.periodic)    // and the chain is still usable
+    }
+
+    @Test func accountChangeStopsAFlushThatIsAlreadySending() async {
+        let f = Fixture()
+        f.buffer.setCapturing(true)
+        f.buffer.append(sample())
+        let uploader = f.uploader(logs: [entry(-1)])
+        await f.server.hold()
+        let inFlight = Task { await uploader.flush(.foreground) }
+        for _ in 0..<300 where await f.server.waiting == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(await f.server.waiting == 1)
+        await uploader.accountChanged()                 // while the POST is out
+        await f.server.release()
+        await inFlight.value
+        #expect(await f.server.attempts == 1)           // the log batch was never sent
+        #expect(await uploader.pendingCount(.log) == 0)
+        #expect(await uploader.inflight(.perf) == nil)
+    }
+
+    @Test func aNewAccountGetsNothingFromBeforeItsSignIn() async {
+        let f = Fixture()
+        f.buffer.setCapturing(true)
+        f.buffer.append(sample())
+        let (uploader, key) = switchable(f, logs: [entry(-20), entry(-10)])
+        await uploader.flush(.foreground)
+        #expect(await f.server.posts.count == 2)        // A got its perf + both logs
+        // A's undrained leftovers, then the switch.
+        f.buffer.append(sample())
+        await uploader.accountChanged()
+        key.withLock { $0 = "B" }
+        f.clock.advance(5)
+        f.buffer.append(sample())                        // after the boundary: B's
+        await uploader.flush(.accountChanged)
+        let posts = await f.server.posts
+        #expect(posts.count == 3)
+        #expect(posts.last?.kind == "perf")
+        #expect(posts.last?.texts.count == 1)
+        #expect(await f.server.posts.filter { $0.kind == "log" }.count == 1)   // nothing re-sent
+    }
+
+    @Test func retryAfterLongerThanAnHourIsHonoured() async {
+        let f = Fixture()
+        f.buffer.setCapturing(true)
+        f.buffer.append(sample())
+        let uploader = f.uploader()
+        await f.server.set(postStatuses: [429], retryAfter: "7200")
+        await uploader.flush(.foreground)
+        f.clock.advance(3700)
+        await uploader.flush(.periodic)
+        #expect(await f.server.attempts == 1)
+        f.clock.advance(3600)
+        await uploader.flush(.periodic)
+        #expect(await f.server.posts.count == 1)
+    }
+
+    @Test func escapeHeavyBatchesStayUnderTheEncodedBodyCap() async {
+        let f = Fixture()
+        let uploader = f.uploader()
+        await uploader.flush(.foreground)
+        let quotes = String(repeating: "\"", count: 4000)    // 4000 bytes raw, 8000 encoded
+        await uploader.enqueue((0..<200).map { _ in .init(ts: "t", text: quotes) }, kind: .log)
+        await uploader.flush(.periodic)
+        let posts = await f.server.posts.filter { $0.kind == "log" }
+        #expect(posts.count >= 2)
+        #expect(posts.allSatisfy { $0.bodyBytes < 1_048_576 })
+        #expect(posts.flatMap(\.texts).count == 200)
+    }
+
+    @Test func linesAreCutToFourKiBOfUTF8OnACharacterBoundary() async {
+        let f = Fixture()
+        let uploader = f.uploader()
+        await uploader.flush(.foreground)
+        await uploader.enqueue([.init(ts: "t", text: String(repeating: "é", count: 3000)),
+                                .init(ts: "t", text: "ok")], kind: .log)
+        await uploader.flush(.periodic)
+        let texts = await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
+        #expect(texts.count == 2)
+        #expect(texts[0].utf8.count == 4096)
+        #expect(texts[0].allSatisfy { $0 == "é" })
+        #expect(DiagnosticsUploader.truncated("a😀", toBytes: 3) == "a")
+    }
+
+    @Test func bookTextNeverLeavesInAnyCategory() async {
+        let f = Fixture()
+        let leaky: [DiagnosticsLogEntry] = [
+            .init(date: Date(timeIntervalSince1970: 1_800_000_001), level: .info, category: "reopen",
+                  message: #"reopen shown 3 text="The whale surfaced""#),
+            .init(date: Date(timeIntervalSince1970: 1_800_000_002), level: .info, category: "Other",
+                  message: #"reopen reflowed 4 text="Call me Ishmael" was="Chapter I" anchor=12/30 "Loomings""#),
+            .init(date: Date(timeIntervalSince1970: 1_800_000_003), level: .info, category: "Other", message: "fine"),
+        ]
+        let uploader = f.uploader(logs: leaky)
+        await uploader.flush(.foreground)
+        let texts = await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
+        #expect(texts.count == 2)
+        for secret in ["whale", "Ishmael", "Chapter I", "Loomings"] {
+            #expect(!texts.contains { $0.contains(secret) })
+        }
+        #expect(texts.last?.hasSuffix("fine") == true)
     }
 }
 
@@ -282,6 +417,19 @@ struct PerformanceUploadBufferTests {
         let drained = buffer.drain()
         #expect(drained.count == PerformanceUploadBuffer.maxRecords)
         #expect(drained.first?.sample.totalMs == 10)
+    }
+
+    @Test func drainsInOrderAfterWrappingAndKeepsWorking() {
+        let buffer = PerformanceUploadBuffer()
+        buffer.setCapturing(true)
+        for i in 0..<(PerformanceUploadBuffer.maxRecords + 3) {
+            buffer.append(.init(operation: .tapForward, bookBytes: nil, chapters: nil, completed: true,
+                                totalMs: Double(i), mainCPUMs: 0, phasesMs: [:]))
+        }
+        #expect(buffer.drain().map(\.sample.totalMs).first == 3)
+        buffer.append(sample())
+        buffer.append(sample())
+        #expect(buffer.drain().count == 2)
     }
 
     @Test func turningCaptureOffDropsWhatWasHeld() {
