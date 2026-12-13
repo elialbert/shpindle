@@ -194,7 +194,8 @@ extension ReadiumEPUBHost {
                         // relocate (whose href the normalizer left raw) map by index
                         // to its OPF spine href instead of being skipped.
                         readingOrderHrefs: publication.readingOrder.map(\.href)
-                    )
+                    ),
+                    readerToken: readerToken
                 )
             },
             onRenderedPaginationChange: { href, metrics in

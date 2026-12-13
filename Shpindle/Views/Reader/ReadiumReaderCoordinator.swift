@@ -22,7 +22,7 @@ import ReadiumNavigator
 @MainActor
 final class ReadiumReaderCoordinator: NSObject {
     let fingerprintKey: String
-    private let readerToken: UUID
+    let readerToken: UUID
     // Not `private`/`fileprivate` so the WI-9a `+Navigation` extension's nav
     // methods can log a no-navigator dispatch.
     let log = Logger(subsystem: "com.elialbert.shpindle", category: "ReadiumEPUB")

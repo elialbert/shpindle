@@ -4,6 +4,8 @@
 // not finished yet.
 //
 // Key decisions:
+// - Positions, page maps and taps count only when they carry this reader's
+//   token (its readers put it in `userInfo`): the bus is app-wide.
 // - Every hook only hands a timestamp or a progression to the recorder; nothing
 //   here waits on storage, so page turns and opens are untouched.
 // - "Near the end" is ~98%, or the start of the book's last page when that
@@ -121,9 +123,11 @@ struct ReadingSessionTracking: ViewModifier {
     /// Where the reader already is when the session opens (a position posted
     /// before `onAppear` would otherwise be missed).
     let currentLocator: Locator?
+    /// This reader instance (`ReaderContainerView.readerToken`). Its readers put
+    /// it on every position, page map and tap they post, so a replaced reader's
+    /// late event (even for the same book) is not taken for this one's.
+    let token: UUID
     @Environment(\.readingSessions) private var recorder
-    /// This reader instance, so a replaced reader cannot close its successor's session.
-    @State private var token = UUID()
 
     func body(content: Content) -> some View {
         content
@@ -141,7 +145,7 @@ struct ReadingSessionTracking: ViewModifier {
             .onDisappear { recorder?.readerClosed(token: token) }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
                 // The bus is app-wide: a replaced reader's late relocation names another book.
-                guard let locator = notification.object as? Locator,
+                guard notification.readerToken == token, let locator = notification.object as? Locator,
                       locator.bookFingerprint.canonicalKey == fingerprintKey else { return }
                 recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
                 guard let recorder else { return }
@@ -151,9 +155,11 @@ struct ReadingSessionTracking: ViewModifier {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPageMapDidChange)) { notification in
+                guard notification.readerToken == token else { return }
                 prompt.pageMapChanged(notification.object as? ReaderPageMap)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { notification in
+                guard notification.readerToken == token else { return }
                 recorder?.readerActivity(token: token)
             }
             .onChange(of: isSpeaking) { _, speaking in

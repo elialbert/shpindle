@@ -159,6 +159,7 @@ struct ReaderContainerView: View {
             Group {
                 if let fingerprint = DocumentFingerprint(canonicalKey: book.fingerprintKey) {
                     engineReaderView(fingerprint: fingerprint)
+                        .environment(\.readerInstanceToken, readerToken)
                 } else {
                     fingerprintErrorView
                 }
@@ -308,7 +309,7 @@ struct ReaderContainerView: View {
         .modifier(ReadingSessionTracking(
             fingerprintKey: book.fingerprintKey, format: book.format,
             isSpeaking: ttsService.state == .speaking, prompt: finishPrompt,
-            currentLocator: currentLocator))
+            currentLocator: currentLocator, token: readerToken))
         .onAppear { attachTTSRemote(); setUpBookmarks() }
         .modifier(ReaderReadAloudObserver(
             speakSelection: { info in
