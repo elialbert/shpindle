@@ -343,15 +343,19 @@ unset ARGS
 
 # 13. RETRY_TESTS (0186): only "1" adds the retry flags; unset and 0 add none.
 stub_xcodebuild "[ \"\$1\" = test-without-building ] && echo \"\$*\" >> '$XB_LOG'; exit 0"
-retry_args() { # prints the retry flags test-without-building got
+retry_args() { # prints the retry flags test-without-building got; fails if the runner failed or never ran it
     : > "$XB_LOG"
-    env -u RETRY_TESTS "$@" PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" ShpindleTests/Fake >/dev/null 2>&1
-    grep -Eo -- '-(retry-tests-on-failure|test-iterations [0-9]+)' "$XB_LOG" | tr '\n' ' ' | sed 's/ $//'
+    env -u RETRY_TESTS "$@" PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" ShpindleTests/Fake >/dev/null 2>&1 || return 1
+    grep -q -- 'test-without-building' "$XB_LOG" || return 1
+    { grep -Eo -- '-(retry-tests-on-failure|test-iterations [0-9]+)' "$XB_LOG" || true; } | tr '\n' ' ' | sed 's/ $//'
 }
 expect_retry() { # $1=label $2=expected flags, rest=env assignments
     local label="$1" want="$2" got; shift 2
-    got="$(retry_args "$@")"
-    if [ "$got" = "$want" ]; then ok "$label → '$want'"; else fail "$label: got '$got', want '$want'"; fi
+    if got="$(retry_args "$@")"; then
+        if [ "$got" = "$want" ]; then ok "$label → '$want'"; else fail "$label: got '$got', want '$want'"; fi
+    else
+        fail "$label: runner exited non-zero or never ran test-without-building (log: $(cat "$XB_LOG"))"
+    fi
 }
 expect_retry "RETRY_TESTS unset" ""
 expect_retry "RETRY_TESTS=0" "" RETRY_TESTS=0
