@@ -46,9 +46,15 @@ final class DiagnosticsLogStore {
         var lines = ["Shpindle diagnostics — \(rows.count) entr\(rows.count == 1 ? "y" : "ies") (\(Self.captureScopeLabel))"]
         let fmt = ISO8601DateFormatter()
         for e in rows {
-            let cat = e.category.isEmpty ? "" : " (\(e.category))"
-            lines.append("\(fmt.string(from: e.date)) [\(e.level.exportTag)]\(cat) \(DiagnosticsRedactor.redact(e.message))")
+            lines.append("\(fmt.string(from: e.date)) \(Self.lineBody(e))")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// `[LEVEL] (category) message`, redacted: the text of an export line after its
+    /// timestamp. The diagnostics upload (task 0188) sends exactly this as a line's `text`.
+    nonisolated static func lineBody(_ e: DiagnosticsLogEntry) -> String {
+        let cat = e.category.isEmpty ? "" : " (\(e.category))"
+        return "[\(e.level.exportTag)]\(cat) \(DiagnosticsRedactor.redact(e.message))"
     }
 }

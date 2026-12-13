@@ -1,7 +1,7 @@
 ---
 id: 0188
 title: Upload perf + app logs to shpindex when the server allows it
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0188)
 depends-on: [booksync-45 on prod]
 branch: task/0188-diagnostics-upload
 ---
