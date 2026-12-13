@@ -46,9 +46,11 @@ final class ShpindexSyncCoordinator {
     /// Server book ids the library should download for new-device restore. The
     /// library takes them with `takeRestoreBookIds()`.
     private(set) var pendingRestoreBookIds: [String] = []
-    private var pendingSignIn: (account: ShpindexAccount, token: String)?
+    var pendingSignIn: (account: ShpindexAccount, token: String)?
     /// Uploads phone-imported books (task 0029). Set by the production initializer.
     private(set) var uploads: ShpindexBookUploader?
+    /// Task 0188: diagnostics upload status and triggers.
+    @ObservationIgnored var diagnostics: DiagnosticsUploadController?
     /// Honours device-library intents after launch and foreground syncs (task 0107).
     @ObservationIgnored private(set) var deviceLibrary: ShpindexDeviceLibrary?
     /// Syncs reader and library settings (task 0111, spec §23).
@@ -65,8 +67,8 @@ final class ShpindexSyncCoordinator {
     var isSyncing: Bool { cycle != nil }
 
     private let defaults: UserDefaults
-    private let tokens: any ShpindexTokenStoring
-    private let transport: any ShpindexHTTPTransport
+    let tokens: any ShpindexTokenStoring
+    let transport: any ShpindexHTTPTransport
     private let makeSync: (URL, String) -> Sync
     private let delay: Delay
     private let jitter: () -> Double
@@ -281,13 +283,15 @@ final class ShpindexSyncCoordinator {
         sync = makeSync(saved.serverURL, token)
         uploads?.accountDidSignIn(saved)
         prefs?.accountDidSignIn(saved.tokenKey)
+        await diagnostics?.accountDidChange()
     }
 
     func signOut() async {
         guard !isUpdatingAccount, let account else { return }
         librarySession = UUID()
-        isUpdatingAccount = true
+        isUpdatingAccount = true    // before the await: a second signOut must not pass the guard
         defer { isUpdatingAccount = false }
+        await diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
         lastError = nil
         sync = nil
         pending = false
@@ -322,6 +326,7 @@ final class ShpindexSyncCoordinator {
             defaults.removeObject(forKey: Self.accountKey)
             defaults.removeObject(forKey: Self.reLoginKey)
             defaults.removeObject(forKey: Self.lastSyncKey)
+            await diagnostics?.accountDidChange()
         } catch {
             requiresSignIn = true
             defaults.set(true, forKey: Self.reLoginKey)
@@ -620,6 +625,7 @@ final class ShpindexSyncCoordinator {
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
         lastError = message
+        await diagnostics?.accountDidChange()
         guard let key = account?.tokenKey else { return }
         let deletion = Task { [tokens] in
             do {

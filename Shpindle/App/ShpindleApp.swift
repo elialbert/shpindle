@@ -229,6 +229,7 @@ struct ShpindleApp: App {
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
             let deviceLibrary = ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer)
             shpindex.attachDeviceLibrary(deviceLibrary)
+            shpindex.attachDiagnostics(DiagnosticsUploadController())
             libraryViewModel.willDeleteBook = { await deviceLibrary.recordLocalDelete(fingerprintKey: $0) }
             libraryViewModel.removeDownloadHandler = { await deviceLibrary.removeDownload(fingerprintKey: $0) }
             libraryViewModel.downloadBookHandler = { await deviceLibrary.downloadBook(fingerprintKey: $0) }
@@ -282,8 +283,13 @@ struct ShpindleApp: App {
                         // unless a book is on screen.
                         shpindexSync?.prefs?.applyStaged(reason: .foreground)
                         shpindexSync?.requestSync(reconcileLibrary: true)
+                        shpindexSync?.diagnostics?.appBecameActive()
                     }
-                    if phase == .background { flushShpindexPushInBackground() }
+                    if phase != .active { shpindexSync?.diagnostics?.appLeftForeground() }
+                    if phase == .background {
+                        flushShpindexPushInBackground()
+                        flushDiagnosticsInBackground()
+                    }
                 }
                 .background {
                     // Supply the window default while allowing the active reader
@@ -302,6 +308,16 @@ struct ShpindleApp: App {
         let backgroundTask = BackgroundTaskGuard(name: "Shpindex push flush")
         Task {
             await task.value
+            backgroundTask.end()
+        }
+    }
+
+    /// Task 0188: queued perf and log lines go out before iOS suspends us.
+    private func flushDiagnosticsInBackground() {
+        guard let diagnostics = shpindexSync?.diagnostics else { return }
+        let backgroundTask = BackgroundTaskGuard(name: "Diagnostics upload")
+        Task {
+            await diagnostics.flushInBackground()
             backgroundTask.end()
         }
     }
