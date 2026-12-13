@@ -217,6 +217,69 @@ struct ReaderBookmarkControllerToggleTests {
         controller.stop()
     }
 
+    @Test("PR187 #1: a page turn while a list reload is reading the store does not drop the new list")
+    func pageTurnKeepsPendingReload() async {
+        let store = MockBookmarkStore()
+        let (controller, _, center) = makeController(store: store)
+        let page = FakePage()
+        page.visible = { _ in true }
+        controller.attach(page.page)
+        await controller.settledForTesting()
+
+        await store.seed(makeBookmarkRecord(), forBookWithKey: wi9EPUBFingerprint.canonicalKey)
+        await store.holdNextFetchUntilReleased()
+        center.post(name: .readerAnnotationsDidChange, object: nil)
+        for _ in 0..<500 where !(await store.isFetchHeld) { await Task.yield() }
+        #expect(await store.isFetchHeld)
+        controller.pageDidChange()
+        await Task.yield()
+        await store.releaseFetch()
+        await controller.settledForTesting()
+
+        #expect(controller.bookmarks.count == 1)
+        #expect(controller.isPageBookmarked)
+        controller.stop()
+    }
+
+    @Test("PR187 #2: a delete the store refuses is not reported as removed and stays listed")
+    func failedRemoveIsSurfaced() async {
+        let store = MockBookmarkStore()
+        let (controller, _, _) = makeController(store: store)
+        let kept = makeBookmarkRecord()
+        let gone = makeBookmarkRecord()
+        await store.seed(kept, forBookWithKey: wi9EPUBFingerprint.canonicalKey)
+        await store.seed(gone, forBookWithKey: wi9EPUBFingerprint.canonicalKey)
+        await store.failRemove(of: [kept.bookmarkId])
+        let page = FakePage()
+        page.visible = { _ in true }
+        controller.attach(page.page)
+        await controller.settledForTesting()
+
+        #expect(await controller.toggle() == .failed)
+        #expect(controller.failureMessage != nil)
+        #expect(controller.bookmarks.map(\.bookmarkId) == [kept.bookmarkId])
+        await controller.settledForTesting()
+        #expect(controller.isPageBookmarked, "the refused one is still on the page")
+        controller.stop()
+    }
+
+    @Test("PR187 #2: a save the store refuses is surfaced and leaves the icon empty")
+    func failedAddIsSurfaced() async {
+        let store = MockBookmarkStore()
+        await store.setAddError(MockBookmarkStoreError.removeRefused)
+        let (controller, _, _) = makeController(store: store)
+        let page = FakePage()
+        controller.attach(page.page)
+        await controller.settledForTesting()
+
+        #expect(await controller.toggle() == .failed)
+        #expect(controller.failureMessage != nil)
+        await controller.settledForTesting()
+        #expect(controller.isPageBookmarked == false)
+        #expect(controller.bookmarks.isEmpty)
+        controller.stop()
+    }
+
     @Test("the reader comes back after it went away: sync pulls reach the icon again")
     func resumeAfterStop() async {
         let store = MockBookmarkStore()
@@ -317,6 +380,44 @@ struct ReaderBookmarkVisibilityTests {
         #expect(ReaderBookmarkVisibility.isOnPage(quote: nil, progression: 1.0, visible: 0.95...1.0))
         #expect(!ReaderBookmarkVisibility.isOnPage(quote: nil, progression: nil, visible: page))
         #expect(!ReaderBookmarkVisibility.isOnPage(quote: nil, progression: 0.26, visible: nil))
+    }
+
+    private func record(_ href: String, _ progression: Double, quote: String? = nil) -> BookmarkRecord {
+        makeBookmarkRecord(locator: Shpindle.Locator(
+            bookFingerprint: wi9EPUBFingerprint, href: href, progression: progression, totalProgression: nil,
+            cfi: nil, page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: quote, textContextBefore: nil, textContextAfter: nil))
+    }
+
+    @Test("PR187 #6: a fixed-layout spread counts bookmarks in both visible resources, no probe")
+    func fixedLayoutSpread() async {
+        let left = record("p1.xhtml", 0.0), right = record("p2.xhtml", 0.0, quote: "words"), other = record("p3.xhtml", 0)
+        let plan = await ReadiumReaderCoordinator.bookmarkPagePlan(
+            [left, right, other], visibleHrefs: ["OEBPS/p1.xhtml", "OEBPS/p2.xhtml"], probedHref: "OEBPS/p1.xhtml",
+            readingOrder: ["OEBPS/p1.xhtml", "OEBPS/p2.xhtml", "OEBPS/p3.xhtml"], fixedLayout: true)
+        #expect(plan.wholePage == [left.bookmarkId, right.bookmarkId])
+        #expect(plan.candidates.isEmpty)
+        #expect(plan.probe == nil)
+    }
+
+    @Test("PR187 #5/#6: reflowable plan probes only the probed resource's quotes, others by progression")
+    func reflowablePlan() async {
+        let quoted = record("ch1.xhtml", 0.3, quote: "first words")
+        let plain = record("ch1.xhtml", 0.31)
+        let nextChapter = record("ch2.xhtml", 0.0, quote: "elsewhere")
+        let outside = record("ch3.xhtml", 0.5, quote: "not shown")
+        let plan = await ReadiumReaderCoordinator.bookmarkPagePlan(
+            [quoted, plain, nextChapter, outside], visibleHrefs: ["ch1.xhtml", "ch2.xhtml"], probedHref: "ch1.xhtml",
+            readingOrder: ["ch1.xhtml", "ch2.xhtml", "ch3.xhtml"], fixedLayout: false)
+        #expect(plan.wholePage.isEmpty)
+        #expect(plan.probe?.count == 1)
+        #expect(plan.probe?.script.contains("first words") == true)
+        let byId = Dictionary(uniqueKeysWithValues: plan.candidates.map { ($0.id, $0) })
+        #expect(byId[quoted.bookmarkId]?.quoteIndex == 0)
+        #expect(byId[plain.bookmarkId]?.quoteIndex == nil)
+        #expect(byId[nextChapter.bookmarkId]?.quoteIndex == nil)
+        #expect(byId[nextChapter.bookmarkId]?.href == "ch2.xhtml")
+        #expect(byId[outside.bookmarkId] == nil)
     }
 
     @Test("probe script carries bounded quotes; replies parse, a wrong count is rejected")

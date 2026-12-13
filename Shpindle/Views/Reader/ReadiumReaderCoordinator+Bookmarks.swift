@@ -44,23 +44,96 @@ extension ReadiumReaderCoordinator {
         let pageProgression: Double?
     }
 
+    /// A probe script and how many quotes it answers for. Built off the main
+    /// actor (`bookmarkPagePlan`); only running it touches WebKit.
+    struct BookmarkProbe: Equatable, Sendable {
+        let script: String
+        let count: Int
+
+        nonisolated init?(_ quotes: [BookmarkQuote]) {
+            guard !quotes.isEmpty, let script = ReadiumReaderCoordinator.bookmarkProbeScript(quotes) else {
+                return nil
+            }
+            self.script = script
+            count = quotes.count
+        }
+    }
+
+    /// What deciding "which bookmarks are on the page" needs, worked out off
+    /// the main actor: the bookmarks in each visible resource, and the probe
+    /// for the quoted ones in the resource the page script runs in.
+    struct BookmarkPagePlan: Sendable {
+        struct Candidate: Sendable, Equatable {
+            let id: UUID
+            let href: String
+            let progression: Double?
+            /// Index into the probe's results; nil when not probed.
+            let quoteIndex: Int?
+        }
+
+        /// Fixed layout: a bookmark in a visible resource is on the page.
+        var wholePage: Set<UUID> = []
+        var candidates: [Candidate] = []
+        var probe: BookmarkProbe?
+    }
+
+    /// `async` and nonisolated, so the filtering, href resolving and script
+    /// encoding run off the main actor (they grow with the book's bookmarks).
+    nonisolated static func bookmarkPagePlan(
+        _ bookmarks: [BookmarkRecord], visibleHrefs: [String], probedHref: String?,
+        readingOrder: [String], fixedLayout: Bool
+    ) async -> BookmarkPagePlan {
+        var plan = BookmarkPagePlan()
+        var quotes: [BookmarkQuote] = []
+        for href in Set(visibleHrefs).sorted() {
+            let inResource = ReaderBookmarkVisibility.inChapter(
+                bookmarks, currentHref: href, readingOrder: readingOrder)
+            if fixedLayout {
+                plan.wholePage.formUnion(inResource.map(\.bookmarkId))
+                continue
+            }
+            for record in inResource {
+                var index: Int?
+                if href == probedHref, let quote = record.locator.textQuote, !quote.isEmpty {
+                    index = quotes.count
+                    quotes.append(BookmarkQuote(
+                        quote: quote, before: record.locator.textContextBefore,
+                        progression: record.locator.progression))
+                }
+                plan.candidates.append(.init(
+                    id: record.bookmarkId, href: href, progression: record.locator.progression, quoteIndex: index))
+            }
+        }
+        plan.probe = BookmarkProbe(quotes)
+        return plan
+    }
+
     /// The most characters of a quote the script searches for.
     nonisolated static let bookmarkQuoteLength = 120
     /// The most characters of preceding text compared.
     nonisolated static let bookmarkBeforeLength = 80
 
     /// One result per quote, in order; nil when the script could not run.
+    func bookmarkQuotesOnPage(_ probe: BookmarkProbe) async -> [ReaderBookmarkVisibility.QuoteResult]? {
+        await runBookmarkProbe(probe)?.map(\.visibility)
+    }
+
+    /// `bookmarkQuotesOnPage` from quotes (tests and the jump's single quote).
     func bookmarkQuotesOnPage(_ quotes: [BookmarkQuote]) async -> [ReaderBookmarkVisibility.QuoteResult]? {
         await locateBookmarkQuotes(quotes)?.map(\.visibility)
     }
 
     func locateBookmarkQuotes(_ quotes: [BookmarkQuote]) async -> [BookmarkQuoteResult]? {
         guard !quotes.isEmpty else { return [] }
+        guard let probe = BookmarkProbe(quotes) else { return nil }
+        return await runBookmarkProbe(probe)
+    }
+
+    private func runBookmarkProbe(_ probe: BookmarkProbe) async -> [BookmarkQuoteResult]? {
         guard let navigator = boundNavigator,
-              let script = Self.bookmarkProbeScript(quotes),
-              case .success(let value)? = await evaluateWithoutNoting(script, in: navigator),
+              case .success(let value)? = await evaluateWithoutNoting(probe.script, in: navigator),
               let json = value as? String else { return nil }
-        return Self.parseBookmarkProbe(json, count: quotes.count)
+        return Self.parseBookmarkProbe(json, count: probe.count)
     }
 
     /// The Bookmarks tab's jump: the saved progression, then the page that
@@ -90,24 +163,61 @@ extension ReadiumReaderCoordinator {
             AppLogger.epub.info("bookmark jump: the progression go did not complete")
             return false
         }
+        // The correction belongs to this jump: the resource and page it landed
+        // on. Any later turn or jump moves the location, and the correction is
+        // dropped. (Not the bridge generation: a line-fit relayout after a
+        // chapter load bumps it, and that is when a correction is needed.)
+        let landed = navigator.currentLocation
+        let stillHere: @MainActor () -> Bool = { [weak self] in
+            guard let self, boundNavigator === navigator, !Task.isCancelled, let landed,
+                  let now = navigator.currentLocation else { return false }
+            return Self.sameBookmarkPage(landed, now)
+        }
+        guard let landed,
+              Self.sameResource(navigator.publication.normalizeLocator(target).href.string, landed.href.string) else {
+            AppLogger.epub.info("bookmark jump: landed off the bookmark's resource; no correction")
+            return false
+        }
         let found = await locateBookmarkQuotes([quote])?.first
+        guard stillHere() else {
+            AppLogger.epub.info("bookmark jump: moved on before the correction; dropped")
+            return false
+        }
         AppLogger.epub.info("""
             bookmark jump: text \(String(describing: found?.visibility), privacy: .public) \
             page \(found?.pageProgression ?? -1, privacy: .public) \
             at \(navigator.currentLocation?.locations.progression ?? -1, privacy: .public)
             """)
         guard let found else { return false }
-        guard found.visibility == .offPage, let progression = found.pageProgression,
-              let href = navigator.currentLocation?.href else { return found.visibility == .onPage }
+        guard found.visibility == .offPage, let progression = found.pageProgression else {
+            return found.visibility == .onPage
+        }
         let corrected = ReadiumShared.Locator(
-            href: href, mediaType: .xhtml, locations: .init(progression: progression))
+            href: landed.href, mediaType: .xhtml, locations: .init(progression: progression))
         let moved = await afterPageTurns { [weak self] in
-            guard let self, boundNavigator === navigator, !Task.isCancelled else { return false }
+            guard let self, stillHere() else { return false }
             bumpBridgeGeneration()
             return await navigator.go(to: corrected, options: NavigatorGoOptions(animated: false))
         }
         AppLogger.epub.info("bookmark jump: corrected to \(progression, privacy: .public) moved \(moved, privacy: .public)")
         return moved
+    }
+
+    /// The same page: resource, progression in it, and whole-book progression.
+    nonisolated static func sameBookmarkPage(_ a: ReadiumShared.Locator, _ b: ReadiumShared.Locator) -> Bool {
+        a.href.string == b.href.string
+            && a.locations.progression == b.locations.progression
+            && a.locations.totalProgression == b.locations.totalProgression
+    }
+
+    /// Two hrefs name the same resource (one may carry a fragment, or be
+    /// relative to a different root).
+    nonisolated static func sameResource(_ a: String, _ b: String) -> Bool {
+        func path(_ href: String) -> String {
+            String(href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        }
+        let (x, y) = (path(a), path(b))
+        return x == y || x.hasSuffix("/" + y) || y.hasSuffix("/" + x)
     }
 
     nonisolated static func bookmarkProbeScript(_ quotes: [BookmarkQuote]) -> String? {

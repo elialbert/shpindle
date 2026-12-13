@@ -9,8 +9,15 @@
 //   through a reflow, and they sync (booksync §6 `text.highlight`/`before`).
 // - Only a page-sourced quote is saved: Readium's first-visible-element
 //   fallback can begin on the previous page.
-// - Visibility: bookmarks in the chapter on screen; the page script decides
-//   for quoted ones, progression against the visible range for the rest.
+// - Visibility: bookmarks in every resource in the viewport (a fixed-layout
+//   spread shows two; there a bookmark in a visible resource is on the page).
+//   Reflowable: the page script decides for quoted ones in the probed
+//   resource, progression against the visible range for the rest. The
+//   filtering and script encoding run off the main actor
+//   (`ReadiumReaderCoordinator.bookmarkPagePlan`).
+// - The saved locator and its text come from the same page: the location is
+//   read again after the text probe, and a page that moved meanwhile is
+//   tried once more, then nothing is saved.
 //
 // @coordinates-with: ReaderBookmarkController.swift,
 //   ReadiumReaderCoordinator+Bookmarks.swift, ReadiumEPUBHost+Navigation.swift
@@ -29,29 +36,38 @@ extension ReadiumEPUBHost {
         let commander = navCommander
         return ReaderBookmarkPage(
             currentTarget: {
-                guard let location = commander.currentLocation?() else { return nil }
-                let text = await commander.pageFirstText?()
-                return bookmarkLocator(at: location, text: text)
+                for _ in 0..<2 {
+                    guard let before = commander.currentLocation?() else { return nil }
+                    let text = await commander.pageFirstText?()
+                    guard let after = commander.currentLocation?() else { return nil }
+                    if ReadiumReaderCoordinator.sameBookmarkPage(before, after) {
+                        return bookmarkLocator(at: after, text: text)
+                    }
+                }
+                return nil
             },
             visibleIds: { bookmarks in
                 guard let location = commander.currentLocation?() else { return [] }
-                let current = location.href.string
-                let chapter = ReaderBookmarkVisibility.inChapter(
-                    bookmarks, currentHref: current, readingOrder: readingOrder())
-                guard !chapter.isEmpty else { return [] }
-                let quoted = chapter.filter { !($0.locator.textQuote ?? "").isEmpty }
-                let results = await commander.bookmarkQuotesOnPage?(quoted.map {
-                    ReadiumReaderCoordinator.BookmarkQuote(
-                        quote: $0.locator.textQuote ?? "", before: $0.locator.textContextBefore,
-                        progression: $0.locator.progression)
-                }) ?? []
-                var byId: [UUID: ReaderBookmarkVisibility.QuoteResult] = [:]
-                for (record, result) in zip(quoted, results) { byId[record.bookmarkId] = result }
-                let visible = commander.visibleProgressions?()?[current]
-                return Set(chapter.filter {
-                    ReaderBookmarkVisibility.isOnPage(
-                        quote: byId[$0.bookmarkId], progression: $0.locator.progression, visible: visible)
-                }.map(\.bookmarkId))
+                let probed = location.href.string
+                let ranges = commander.visibleProgressions?() ?? [:]
+                let plan = await ReadiumReaderCoordinator.bookmarkPagePlan(
+                    bookmarks, visibleHrefs: ranges.isEmpty ? [probed] : Array(ranges.keys),
+                    probedHref: probed, readingOrder: readingOrder(),
+                    fixedLayout: commander.isFixedLayout?() ?? false)
+                var results: [ReaderBookmarkVisibility.QuoteResult] = []
+                if let probe = plan.probe {
+                    results = await commander.bookmarkQuotesOnPage?(probe) ?? []
+                }
+                let visible = commander.visibleProgressions?() ?? ranges
+                var ids = plan.wholePage
+                for candidate in plan.candidates {
+                    let quote = candidate.quoteIndex.flatMap { $0 < results.count ? results[$0] : nil }
+                    if ReaderBookmarkVisibility.isOnPage(
+                        quote: quote, progression: candidate.progression, visible: visible[candidate.href]) {
+                        ids.insert(candidate.id)
+                    }
+                }
+                return ids
             }
         )
     }

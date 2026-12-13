@@ -11,9 +11,12 @@
 //   bookmark saved before a font change, or pulled from another device, has a
 //   different locator from the page's current one.
 // - Tapping a filled icon removes every bookmark on the page on screen.
-// - Each refresh, toggle, page change and detach bumps `epoch`; an answer that
-//   arrives after a newer one started is dropped, so a late probe can never
-//   undo a tap or show the previous page's state.
+// - Two independent guards. `pageEpoch` (refresh, toggle, page change,
+//   detach): a late visibility answer is dropped, so it can never undo a tap
+//   or show the previous page's state. `listEpoch` (reload, toggle): a stale
+//   store read is dropped. A page turn never cancels a pending list reload.
+// - A store failure is never reported as done: only bookmarks actually
+//   removed leave the list, and `failureMessage` tells the reader.
 // - The list and the icon reload on
 //   `.readerAnnotationsDidChange` (local edits and sync pulls), observed with
 //   `addMainActorObserver` because the store posts it off the main thread.
@@ -41,14 +44,18 @@ final class ReaderBookmarkController {
     private(set) var bookmarks: [BookmarkRecord] = []
     /// Titles new bookmarks (chapter, else page label). Set by the container.
     @ObservationIgnored var titleForLocator: @MainActor (Locator) -> String? = { _ in nil }
+    /// Set when a tap could not save or remove; the container shows it.
+    var failureMessage: String?
 
     @ObservationIgnored private let bookKey: String
     @ObservationIgnored private let store: any BookmarkPersisting
     @ObservationIgnored private var page: ReaderBookmarkPage?
     @ObservationIgnored private var pageToken: UUID?
-    @ObservationIgnored private var epoch = 0
+    @ObservationIgnored private var pageEpoch = 0
+    @ObservationIgnored private var listEpoch = 0
     @ObservationIgnored private var isToggling = false
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var observer: NSObjectProtocol?
     @ObservationIgnored private let center: NotificationCenter
 
@@ -61,7 +68,9 @@ final class ReaderBookmarkController {
     /// The reader went away: no more reloads until `resume`.
     func stop() {
         refreshTask?.cancel()
-        epoch += 1
+        reloadTask?.cancel()
+        pageEpoch += 1
+        listEpoch += 1
         if let observer { center.removeObserver(observer) }
         observer = nil
     }
@@ -99,7 +108,7 @@ final class ReaderBookmarkController {
         guard pageToken == token else { return }
         page = nil
         pageToken = nil
-        epoch += 1
+        pageEpoch += 1
         refreshTask?.cancel()
         isPageBookmarked = false
     }
@@ -117,30 +126,31 @@ final class ReaderBookmarkController {
     }
 
     private func scheduleReload() {
-        refreshTask?.cancel()
-        refreshTask = Task { [weak self] in await self?.reload() }
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in await self?.reload() }
     }
 
-    /// Reloads the list, then the icon.
+    /// Reloads the list, then the icon. Independent of page refreshes: a page
+    /// turn while the store read is out does not drop the new list.
     func reload() async {
-        epoch += 1
-        let started = epoch
+        listEpoch += 1
+        let started = listEpoch
         guard let loaded = try? await store.fetchBookmarks(forBookWithKey: bookKey),
-              epoch == started else { return }
+              listEpoch == started, !Task.isCancelled else { return }
         bookmarks = loaded
-        await refresh()
+        scheduleRefresh()
     }
 
     /// Asks the host which bookmarks are on the page on screen.
     func refresh() async {
-        epoch += 1
-        let started = epoch
+        pageEpoch += 1
+        let started = pageEpoch
         guard let page else {
             isPageBookmarked = false
             return
         }
         let visible = bookmarks.isEmpty ? [] : await page.visibleIds(bookmarks)
-        guard epoch == started, !Task.isCancelled else { return }
+        guard pageEpoch == started, !Task.isCancelled else { return }
         isPageBookmarked = !visible.isEmpty
     }
 
@@ -148,15 +158,19 @@ final class ReaderBookmarkController {
 
     /// The button: remove the bookmarks on the page on screen, or add one there.
     /// Returns what it did (nil: nothing, e.g. the page is not ready or a
-    /// toggle is already running).
+    /// toggle is already running; `.failed`: the store refused, see
+    /// `failureMessage`).
     @discardableResult
     func toggle() async -> ToggleResult? {
         guard !isToggling, let page else { return nil }
         isToggling = true
         defer { isToggling = false }
         refreshTask?.cancel()
-        epoch += 1
-        let started = epoch
+        pageEpoch += 1
+        let started = pageEpoch
+        // This tap's read is the newest list; an older reload must not land after it.
+        reloadTask?.cancel()
+        listEpoch += 1
 
         // Read the store, not the last load: a tap can come before the first
         // load (or a sync pull's reload) has landed.
@@ -166,38 +180,58 @@ final class ReaderBookmarkController {
         let visible = bookmarks.isEmpty ? [] : await page.visibleIds(bookmarks)
         let result: ToggleResult
         if !visible.isEmpty {
+            var removed = Set<UUID>()
             for id in visible {
-                try? await store.removeBookmark(bookmarkId: id)
+                do {
+                    try await store.removeBookmark(bookmarkId: id)
+                    removed.insert(id)
+                } catch {
+                    AppLogger.reader.error("bookmark remove failed: \(error.localizedDescription, privacy: .public)")
+                }
             }
-            bookmarks.removeAll { visible.contains($0.bookmarkId) }
-            result = .removed
+            bookmarks.removeAll { removed.contains($0.bookmarkId) }
+            result = removed.count == visible.count ? .removed : .failed
         } else {
             guard let locator = await page.currentTarget() else { return nil }
-            guard let record = try? await store.addBookmark(
-                locator: locator, title: titleForLocator(locator), toBookWithKey: bookKey
-            ) else { return nil }
-            if !bookmarks.contains(where: { $0.bookmarkId == record.bookmarkId }) {
-                bookmarks.append(record)
+            do {
+                let record = try await store.addBookmark(
+                    locator: locator, title: titleForLocator(locator), toBookWithKey: bookKey)
+                if !bookmarks.contains(where: { $0.bookmarkId == record.bookmarkId }) {
+                    bookmarks.append(record)
+                }
+                result = .added
+            } catch {
+                AppLogger.reader.error("bookmark add failed: \(error.localizedDescription, privacy: .public)")
+                result = .failed
             }
-            result = .added
         }
-        // Moved on while saving: the icon is the new page's, so ask again.
-        if epoch == started, self.page != nil {
-            isPageBookmarked = result == .added
-        } else {
+        switch result {
+        case .failed:
+            failureMessage = visible.isEmpty
+                ? "The bookmark could not be saved." : "The bookmark could not be removed."
+            // The icon shows what the store holds now.
             scheduleRefresh()
+        case .added, .removed:
+            // Moved on while saving: the icon is the new page's, so ask again.
+            if pageEpoch == started, self.page != nil {
+                isPageBookmarked = result == .added
+            } else {
+                scheduleRefresh()
+            }
         }
         return result
     }
 
-    enum ToggleResult: Equatable { case added, removed }
+    enum ToggleResult: Equatable { case added, removed, failed }
 
     #if DEBUG
     /// Waits for the scheduled reload/refresh (tests).
     func settledForTesting() async {
-        while let task = refreshTask {
-            await task.value
-            if refreshTask == task { return }
+        while true {
+            let reload = reloadTask, refresh = refreshTask
+            await reload?.value
+            await refresh?.value
+            if reloadTask == reload, refreshTask == refresh { return }
         }
     }
     #endif

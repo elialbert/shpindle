@@ -254,7 +254,7 @@ extension ReaderContainerView {
     func toggleBookmark() {
         guard let bookmarkController else { return }
         Task {
-            if await bookmarkController.toggle() != nil {
+            if let result = await bookmarkController.toggle(), result != .failed {
                 HapticFeedbackProvider().triggerLightImpact()
             }
         }

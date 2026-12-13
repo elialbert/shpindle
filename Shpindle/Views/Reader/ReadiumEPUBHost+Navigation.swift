@@ -69,9 +69,12 @@ final class ReadiumNavCommander {
     /// Task 0182: the first words on the page on screen, without the read-aloud
     /// DEBUG checks (a bookmark saves them).
     var pageFirstText: (@MainActor () async -> ReadAloudVisibleText?)?
-    /// Task 0182: whether each bookmark quote is on the page on screen.
-    var bookmarkQuotesOnPage: (@MainActor ([ReadiumReaderCoordinator.BookmarkQuote]) async
+    /// Task 0182: runs a bookmark page probe (built off main) on the page on
+    /// screen: one result per quote.
+    var bookmarkQuotesOnPage: (@MainActor (ReadiumReaderCoordinator.BookmarkProbe) async
         -> [ReaderBookmarkVisibility.QuoteResult]?)?
+    /// Task 0182: fixed layout (each visible resource is a whole page).
+    var isFixedLayout: (@MainActor () -> Bool)?
     /// Task 0182: the Bookmarks tab's jump (progression, then the saved text's page).
     var navigateToBookmark: (@MainActor (
         ReadiumShared.Locator, ReadiumReaderCoordinator.BookmarkQuote, ReaderPerformance
@@ -128,6 +131,7 @@ final class ReadiumNavCommander {
         currentLocation = nil
         pageFirstText = nil
         bookmarkQuotesOnPage = nil
+        isFixedLayout = nil
         navigateToBookmark = nil
         // Task 0159: the stacks outlive the navigator (they are the book's).
         linkHistory.cancelPending()

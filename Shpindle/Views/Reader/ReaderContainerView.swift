@@ -517,6 +517,18 @@ struct ReaderContainerView: View {
         }
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)
+        // Task 0182: a bookmark tap the store refused.
+        .alert(
+            "Bookmark",
+            isPresented: Binding(
+                get: { bookmarkController?.failureMessage != nil },
+                set: { if !$0 { bookmarkController?.failureMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { bookmarkController?.failureMessage = nil }
+        } message: {
+            Text(bookmarkController?.failureMessage ?? "")
+        }
         .onDisappear {
             ttsService.attachRemote(nil)
             bookmarkController?.stop()
