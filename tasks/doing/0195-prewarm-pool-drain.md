@@ -1,9 +1,9 @@
 ---
 id: "0195"
 title: Drain the prewarmed EPUB web-view pool outside the library and measure it on device
-owner:
+owner: claude (coordinator t1b)
 depends-on: "0185"
-branch:
+branch: task/0195-prewarm-pool-drain
 ---
 # 0195: prewarm pool follow-ups (from PR #193 review)
 
