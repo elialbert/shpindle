@@ -157,10 +157,17 @@ actor DiagnosticsUploader {
 
     /// Stable per install (a reinstall gets a new id, so its batch numbers cannot
     /// collide with the old ones' receipts).
-    var deviceID: String {
-        if let id = defaults.string(forKey: Self.deviceIDKey), !id.isEmpty { return id }
+    var deviceID: String { Self.stableDeviceID(defaults: defaults) }
+
+    private static let deviceIDLock = NSLock()
+
+    /// Shared with the report sender (task 0190); the lock keeps two first uses on one id.
+    static func stableDeviceID(defaults: UserDefaults) -> String {
+        deviceIDLock.lock()
+        defer { deviceIDLock.unlock() }
+        if let id = defaults.string(forKey: deviceIDKey), !id.isEmpty { return id }
         let id = UUID().uuidString.lowercased()
-        defaults.set(id, forKey: Self.deviceIDKey)
+        defaults.set(id, forKey: deviceIDKey)
         return id
     }
 
