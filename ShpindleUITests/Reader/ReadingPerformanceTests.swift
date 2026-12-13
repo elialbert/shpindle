@@ -95,7 +95,20 @@ final class ReadingPerformanceTests: XCTestCase {
     /// normal cold open of the same book (`openCold`, `appInitToLibrary` + total).
     func testRelaunchRestores() throws {
         try start("relaunch", position: "ink", large: true, seedSavedPosition: true)
-        for _ in 0..<repetitions {
+        // Task 0208: `SHPINDLE_PERF_AB=<app env var>` sets that variable to 1 on
+        // every other iteration (those samples go to `large-relaunch-ab`), so
+        // both arms see the same host load.
+        let abVariable = environment["SHPINDLE_PERF_AB"].flatMap { $0.isEmpty ? nil : $0 }
+        let onOutput = output!
+        let abOutput = onOutput.deletingLastPathComponent().appendingPathComponent("large-relaunch-ab.jsonl")
+        if abVariable != nil, FileManager.default.fileExists(atPath: abOutput.path) { try FileManager.default.removeItem(at: abOutput) }
+        for run in 0..<repetitions {
+            if let abVariable {
+                let flagged = !run.isMultiple(of: 2)
+                output = flagged ? abOutput : onOutput
+                app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
+                app.launchEnvironment[abVariable] = flagged ? "1" : "0"
+            }
             app.terminate()
             app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
             app.launch()

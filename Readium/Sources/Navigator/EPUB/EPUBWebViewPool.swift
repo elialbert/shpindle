@@ -18,6 +18,7 @@
 //
 
 import Foundation
+import QuartzCore
 import UIKit
 import WebKit
 
@@ -36,6 +37,12 @@ import WebKit
     private static var entries: [Entry] = []
     private static var memoryWarningObserver: NSObjectProtocol?
 
+    /// Shpindle (task 0208): when the pool last made views (`CACurrentMediaTime`
+    /// seconds), nil until it does. Their WebContent processes start then; on a
+    /// relaunch the first navigation waits for them, so the app's restore
+    /// sample reports this against launch.
+    public private(set) static var lastFilledAt: CFTimeInterval?
+
     /// Number of web views waiting to be taken.
     public static var count: Int { entries.count }
 
@@ -49,6 +56,7 @@ import WebKit
     public static func prewarm() {
         observeMemoryWarnings()
         warmNetworkProcess()
+        if entries.count < capacity { lastFilledAt = CACurrentMediaTime() }
         while entries.count < capacity {
             let handler = ForwardingSchemeHandler()
             let webView = WebView(editingActions: nil, configuration: makeConfiguration(schemeHandler: handler, scheme: scheme))
