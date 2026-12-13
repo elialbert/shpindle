@@ -18,8 +18,8 @@ struct PageTurnAnimatorTests {
         return (host, page)
     }
 
-    @Test func durationIsFifteenPercentUnderTheFormer130ms() {
-        #expect(abs(PageTurnAnimator.duration - 0.13 * 0.85) < 0.0001)
+    @Test func durationIsFifteenPercentUnderTheFormer110ms() {
+        #expect(abs(PageTurnAnimator.duration - 0.1105 * 0.85) < 0.0001)
     }
 
     @Test(arguments: [
