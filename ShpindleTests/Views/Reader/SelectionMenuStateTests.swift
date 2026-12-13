@@ -4,6 +4,7 @@
 import CoreGraphics
 import Foundation
 import PDFKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import Shpindle
@@ -29,7 +30,8 @@ struct SelectionMenuLatencyTests {
     func showsAtLift() {
         var menu = SelectionMenuState()
         menu.touchBegan()
-        #expect(menu.acceptsRequest(for: "word", at: 0))
+        let accepted1 = menu.acceptsRequest(for: "word", at: 0)
+        #expect(accepted1)
         #expect(!menu.isMenuVisible)
         menu.touchEnded()
         #expect(menu.isMenuVisible)
@@ -37,8 +39,9 @@ struct SelectionMenuLatencyTests {
 
     @Test("A selection with no touch seen (VoiceOver, a keyboard) shows at once")
     func untouchedSelectionShows() {
-        let menu = SelectionMenuState()
-        #expect(menu.acceptsRequest(for: "word", at: 0))
+        var menu = SelectionMenuState()
+        let accepted2 = menu.acceptsRequest(for: "word", at: 0)
+        #expect(accepted2)
         #expect(menu.isMenuVisible)
     }
 }
@@ -56,18 +59,22 @@ struct SelectionMenuResurrectionTests {
 
     @Test("A late request for the closed selection does not bring the menu back")
     func lateRequestAfterDismissIgnored() {
-        let menu = closed()
-        #expect(!menu.acceptsRequest(for: "word", at: 10.05))
-        #expect(!menu.acceptsRequest(for: "word", at: 10.4))
+        var menu = closed()
+        let accepted3 = menu.acceptsRequest(for: "word", at: 10.05)
+        #expect(!accepted3)
+        let accepted4 = menu.acceptsRequest(for: "word", at: 10.4)
+        #expect(!accepted4)
     }
 
     @Test("The next touch (a new long press or handle drag) takes requests again")
     func nextTouchAcceptsAgain() {
         var menu = closed()
         menu.touchBegan()
-        #expect(menu.acceptsRequest(for: "word", at: 10.1))
+        let accepted5 = menu.acceptsRequest(for: "word", at: 10.1)
+        #expect(accepted5)
         menu.touchEnded()
-        #expect(menu.acceptsRequest(for: "word", at: 10.2))
+        let accepted6 = menu.acceptsRequest(for: "word", at: 10.2)
+        #expect(accepted6)
         #expect(menu.isMenuVisible)
     }
 }
@@ -83,28 +90,52 @@ struct SelectionMenuNonTouchTests {
 
     @Test("A different selection with no touch (VoiceOver, keyboard) shows a menu")
     func differentSelectionShows() {
-        #expect(closed().acceptsRequest(for: "another", at: 10.01))
+        var menu = closed()
+        let accepted7 = menu.acceptsRequest(for: "another", at: 10.01)
+        #expect(accepted7)
+    }
+
+    @Test("An accepted selection ends the dismissal: shrinking back to the closed text keeps the menu live")
+    func acceptingEndsDismissal() {
+        var menu = closed()
+        let accepted8 = menu.acceptsRequest(for: "another", at: 10.1)
+        #expect(accepted8)
+        let accepted9 = menu.acceptsRequest(for: "word", at: 10.25)
+        #expect(accepted9)
+    }
+
+    @Test("A late request after a rejected one is still rejected until the window ends")
+    func rejectionKeepsDismissal() {
+        var menu = closed()
+        let accepted10 = menu.acceptsRequest(for: "word", at: 10.1)
+        #expect(!accepted10)
+        let accepted11 = menu.acceptsRequest(for: "word", at: 10.3)
+        #expect(!accepted11)
     }
 
     @Test("The same text selected again after the window shows a menu")
     func sameTextAfterWindowShows() {
-        let menu = closed()
+        var menu = closed()
         let later = 10 + SelectionMenuState.resurrectionWindow + 0.01
-        #expect(menu.acceptsRequest(for: "word", at: later))
+        let accepted12 = menu.acceptsRequest(for: "word", at: later)
+        #expect(accepted12)
     }
 
     @Test("A cleared selection makes the next request, even the same text, a new one")
     func clearedSelectionAccepts() {
         var menu = closed()
         menu.selectionCleared()
-        #expect(menu.acceptsRequest(for: "word", at: 10.01))
+        let accepted13 = menu.acceptsRequest(for: "word", at: 10.01)
+        #expect(accepted13)
     }
 
     @Test("A close with an unknown selection still ignores a late request, then expires")
     func unknownSelection() {
-        let menu = closed(nil)
-        #expect(!menu.acceptsRequest(for: "word", at: 10.1))
-        #expect(menu.acceptsRequest(for: "word", at: 11))
+        var menu = closed(nil)
+        let accepted14 = menu.acceptsRequest(for: "word", at: 10.1)
+        #expect(!accepted14)
+        let accepted15 = menu.acceptsRequest(for: "word", at: 11)
+        #expect(accepted15)
     }
 }
 
@@ -316,5 +347,36 @@ struct SelectionMenuTraceTests {
         #expect(!trace.isTiming)
         trace.requested(at: 3)
         #expect(trace.isTiming)
+    }
+}
+
+@MainActor
+@Suite("Task 0194 — presenter request wiring")
+struct SelectionPresenterRequestTests {
+
+    private final class Counter { var ignored = 0 }
+
+    @Test("A request the presenter accepts does not report onRequestIgnored")
+    func acceptedRequestIsNotIgnored() async throws {
+        let counter = Counter()
+        let host = UIHostingController(rootView: Color.clear.selectionPopoverPresenter(
+            theme: .default, onRequestIgnored: { counter.ignored += 1 }
+        ))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+
+        for text in ["word", "another", "word"] {
+            SelectionPopoverRequest.post(
+                selection: TextSelectionInfo(selectedText: text, startUTF16: 0, endUTF16: text.utf16.count),
+                requestToken: UUID()
+            )
+        }
+        // The cancel path (selection cleared) runs with and without a card.
+        NotificationCenter.default.post(name: .readerSelectionPopoverCancelled, object: nil)
+        NotificationCenter.default.post(name: .readerSelectionPopoverCancelled, object: nil)
+        #expect(counter.ignored == 0)
     }
 }

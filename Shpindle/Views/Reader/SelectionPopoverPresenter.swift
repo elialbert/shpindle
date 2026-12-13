@@ -495,7 +495,8 @@ extension View {
     /// Attaches the selection menu to a reader container. `onDismiss` fires
     /// when the user closes it without an action (close / tap-outside), never
     /// after a dispatched action. `onSelectionLost` fires when the selection
-    /// went away on its own. `onSelectionUsed` fires after Copy, Look Up and
+    /// went away on its own. `onRequestIgnored` fires when a request is dropped
+    /// as a late one for a selection the user just closed. `onSelectionUsed` fires after Copy, Look Up and
     /// Translate.
     func selectionPopoverPresenter(
         theme: ReaderThemeV2,

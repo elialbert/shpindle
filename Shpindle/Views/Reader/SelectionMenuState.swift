@@ -36,12 +36,18 @@ struct SelectionMenuState: Equatable, Sendable {
 
     var isMenuVisible: Bool { !isTouching }
 
-    /// Whether a request for `text` at `time` (seconds, monotonic) may show the menu.
-    func acceptsRequest(for text: String, at time: Double) -> Bool {
-        guard let dismissed = dismissedSelection else { return true }
-        guard time - dismissed.at < Self.resurrectionWindow else { return true }
-        // Without a known text, any request inside the window is a late one.
-        return dismissed.text != nil && dismissed.text != text
+    /// Whether a request for `text` at `time` (seconds, monotonic) may show the
+    /// menu. Accepting one ends the dismissal, so a menu that is up never
+    /// drops a later update of the selection (shrinking back to the closed text).
+    mutating func acceptsRequest(for text: String, at time: Double) -> Bool {
+        if let dismissed = dismissedSelection,
+           time - dismissed.at < Self.resurrectionWindow,
+           // Without a known text, any request inside the window is a late one.
+           dismissed.text == nil || dismissed.text == text {
+            return false
+        }
+        dismissedSelection = nil
+        return true
     }
 
     mutating func touchBegan() {
