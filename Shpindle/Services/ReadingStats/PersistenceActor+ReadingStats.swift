@@ -1,6 +1,7 @@
 // Purpose: Task 0180 — tells the reading-stats store which Shpindex book a local
 // book is (by fingerprint key, else by file SHA-256, as positions do), whether
-// that book was purged, and the current sync tenant. Works for books deleted
+// that book was purged, and the reverse (a server book id's local book, for §9
+// epoch recovery). Works for books deleted
 // from the phone: a session on them still pushes by server id.
 //
 // @coordinates-with: ReadingStatsStore.swift, PersistenceActor+ShpindexPosition.swift
@@ -28,8 +29,14 @@ extension PersistenceActor: ReadingStatsBookResolving {
         return candidates.isEmpty ? .unlinked : .purged
     }
 
-    func readingStatsTenantId() async -> String? {
+    func readingStatsFingerprintKey(bookId: String) async -> String? {
         let context = ModelContext(modelContainer)
-        return try? currentTenantId(in: context)
+        let id = bookId
+        let books = (try? context.fetch(FetchDescriptor<ShpindexSyncedBook>(
+            predicate: #Predicate { $0.bookId == id }
+        ))) ?? []
+        guard let book = books.first else { return nil }
+        if let key = book.fingerprintKey, !key.isEmpty { return key }
+        return nil
     }
 }

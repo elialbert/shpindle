@@ -8,6 +8,10 @@
 // A status edit adopts the server entity on `conflict`, like other book states.
 // A 410 runs the §9 recovery once and pushes again.
 //
+// Each request skips the ops already sent in this cycle, so ops answering
+// `retry` (or unanswered) wait for the next sync without blocking the rest
+// (§24.4: a session never blocks other ops).
+//
 // @coordinates-with: ReadingStatsStore.swift, ShpindexInkSyncClient.swift
 
 import Foundation
@@ -17,7 +21,7 @@ struct ShpindexReadingStatsPushSummary: Equatable, Sendable {
 }
 
 extension ShpindexInkSyncClient {
-    /// Most requests one pass sends.
+    /// Most requests one pass sends (each up to `ReadingStatsStore.maxOpsPerPush` ops).
     static let maxReadingStatsPushRounds = 10
 
     @discardableResult
@@ -26,10 +30,11 @@ extension ShpindexInkSyncClient {
         guard let stats = readingStats else { return summary }
         var recoveryAllowed = allowRecovery
         var rounds = 0
+        var attempted = Set<ReadingStatsPushOp.Target>()
         while rounds < Self.maxReadingStatsPushRounds {
             rounds += 1
             let state = try await store.fetchInkSyncState()
-            let ops = await stats.claimPushOps(tenantId: state.tenantId)
+            let ops = await stats.claimPushOps(excluding: attempted)
             guard !ops.isEmpty else { break }
             var envelope: [String: ShpindexJSONValue] = ["ops": .array(ops.map(\.json))]
             if let epoch = state.syncEpoch, !epoch.isEmpty { envelope["epoch"] = .string(epoch) }
@@ -46,6 +51,7 @@ extension ShpindexInkSyncClient {
                     recoveryAllowed = false
                     logger.notice("Reading stats push: 410, rebuilding after epoch change")
                     _ = try await recoverFromEpochChanged(storedTenantId: state.tenantId)
+                    attempted = []   // the recovery re-made every op
                     continue
                 }
                 try validateOKResponse(response)
@@ -61,15 +67,14 @@ extension ShpindexInkSyncClient {
                 throw ShpindexSyncError.decodingError(error.localizedDescription)
             }
             summary.sent += ops.count
+            attempted.formUnion(ops.map(\.target))
             var results: [String: ShpindexPushOpResult] = [:]
             for result in decoded.results {
                 if let key = result.opId?.lowercased() { results[key] = result }
             }
-            var allFinished = true
             for op in ops {
                 guard let result = results[op.opId.uuidString.lowercased()] else {
                     summary.unanswered += 1
-                    allFinished = false
                     continue
                 }
                 let code = result.error?.errorCode ?? result.status
@@ -82,7 +87,7 @@ extension ShpindexInkSyncClient {
                     default: outcome = .retry
                     }
                     await stats.sessionResult(id, opId: op.opId, outcome: outcome)
-                    count(outcome, into: &summary, finished: &allFinished)
+                    count(outcome, into: &summary)
                 case .status(let key):
                     let row = result.entity?.toReadingStatsBookState()
                     // A `book_state` result names no book unless the op sent a sha256 (§7.3).
@@ -104,12 +109,9 @@ extension ShpindexInkSyncClient {
                     default:
                         await stats.statusResult(fingerprintKey: key, opId: op.opId, outcome: .retry)
                         summary.retry += 1
-                        allFinished = false
                     }
                 }
             }
-            // More may wait behind a full batch; anything kept for retry waits for the next sync.
-            if !allFinished || ops.count < ReadingStatsStore.maxOpsPerPush { break }
         }
         if summary.sent > 0 {
             logger.notice("Reading stats push: sent \(summary.sent, privacy: .public), applied \(summary.applied, privacy: .public), dropped \(summary.dropped, privacy: .public), retry \(summary.retry, privacy: .public), unanswered \(summary.unanswered, privacy: .public)")
@@ -117,22 +119,18 @@ extension ShpindexInkSyncClient {
         return summary
     }
 
-    private func count(
-        _ outcome: ReadingStatsStore.SessionOutcome, into summary: inout ShpindexReadingStatsPushSummary,
-        finished: inout Bool
-    ) {
+    private func count(_ outcome: ReadingStatsStore.SessionOutcome, into summary: inout ShpindexReadingStatsPushSummary) {
         switch outcome {
         case .applied: summary.applied += 1
         case .dropped: summary.dropped += 1
-        case .retry:
-            summary.retry += 1
-            finished = false
+        case .retry: summary.retry += 1
         }
     }
 
-    /// §9: every full resync snapshot replaces the pulled book states. After an
-    /// epoch or tenant change queued ops go out with fresh op ids (§24.4).
-    func readingStatsSnapshot(_ snapshot: InkPullChangeBatch, freshOpIds: Bool) async {
-        await readingStats?.applySnapshot(snapshot.bookStates, freshOpIds: freshOpIds)
+    /// §9 / §24.4: a completed full resync, before the sync store applies it
+    /// (book links still describe the state before it). Throws when the store
+    /// cannot save, so the resync is not committed.
+    func readingStatsSnapshot(_ snapshot: InkPullChangeBatch, recovery: ReadingStatsRecovery) async throws {
+        try await readingStats?.applySnapshot(snapshot.bookStates, books: snapshot.books, recovery: recovery)
     }
 }

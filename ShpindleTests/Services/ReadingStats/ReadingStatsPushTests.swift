@@ -13,6 +13,8 @@ private actor StatsTransport: ShpindexHTTPTransport {
     var failNextPush = false
     var loseNextResponse = false
     var feed: String?
+    /// Session ids answered `retry` (`book_not_found`), for every push.
+    var retrySessions: Set<String> = []
     /// Session ids the "server" holds, to answer replays like §24.4.
     private var serverSessions: Set<String> = []
     private(set) var inserts = 0
@@ -20,6 +22,7 @@ private actor StatsTransport: ShpindexHTTPTransport {
     func setFailNextPush() { failNextPush = true }
     func setLoseNextResponse() { loseNextResponse = true }
     func setFeed(_ value: String) { feed = value }
+    func setRetrySessions(_ ids: Set<String>) { retrySessions = ids }
 
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
         switch request.url.path {
@@ -40,7 +43,10 @@ private actor StatsTransport: ShpindexHTTPTransport {
             var results: [[String: Any]] = []
             for op in ops {
                 var result: [String: Any] = ["op_id": op["op_id"] ?? NSNull(), "status": "applied"]
-                if op["type"] as? String == "session", let id = op["id"] as? String {
+                if op["type"] as? String == "session", let id = op["id"] as? String, retrySessions.contains(id) {
+                    result = ["op_id": op["op_id"] ?? NSNull(), "status": "retry",
+                              "error": ["code": "book_not_found"]]
+                } else if op["type"] as? String == "session", let id = op["id"] as? String {
                     if serverSessions.insert(id).inserted { inserts += 1 }
                     result["id"] = id
                     result["book_id"] = op["book_id"] ?? "resolved-book"
@@ -126,6 +132,30 @@ struct ReadingStatsPushTests {
         #expect(await sentOps(transport, type: "session").count == 2)
     }
 
+    @Test("A full batch of sessions answering retry does not block later sessions or status edits (review #9)")
+    func retriesDoNotStarve() async throws {
+        let transport = StatsTransport()
+        let resolver = FakeReadingStatsResolver()
+        let stats = ReadingStatsStore(directory: nil, resolver: resolver)
+        let client = try makeClient(transport, stats: stats)
+        var stuck: Set<String> = []
+        for _ in 0..<ReadingStatsStore.maxOpsPerPush {
+            stuck.insert(await queue(stats, seconds: 120).id.uuidString.lowercased())
+        }
+        let later = await queue(stats, seconds: 300)
+        await stats.setStatus(.want, fingerprintKey: key, today: "2026-12-13")
+        await transport.setRetrySessions(stuck)
+
+        let summary = try await client.pushReadingStats()
+        #expect(summary.retry == ReadingStatsStore.maxOpsPerPush)
+        #expect(summary.applied == 2)
+        #expect(await stats.queuedSessions.count == ReadingStatsStore.maxOpsPerPush)
+        #expect(!(await stats.queuedSessions.map(\.session.id).contains(later.id)))
+        #expect(await stats.pendingEdits.isEmpty)
+        // Each op went once in this cycle.
+        #expect(await sentOps(transport, type: "session").count == ReadingStatsStore.maxOpsPerPush + 1)
+    }
+
     @Test("A lost response is replayed with the same op and session id and is counted once")
     func lostResponseReplay() async throws {
         let transport = StatsTransport()
@@ -158,11 +188,11 @@ struct ReadingStatsPushTests {
         let op = try #require(await sentOps(transport, type: "book_state").first)
         #expect(op["book_id"] as? String == "book-7")
         #expect(op["fields"] as? [String: String] == ["status": "reading", "started_at": "2026-12-13"])
-        #expect(await stats.claimPushOps(tenantId: "tenantA").isEmpty)
+        #expect(await stats.claimPushOps().isEmpty)
         // Settled, not lost: the status stays, and a change goes on from the new rev.
         #expect(await stats.statusInfo(fingerprintKey: key).status == .reading)
         await stats.setStatus(nil, fingerprintKey: key, today: "2026-12-13")
-        let cleared = try #require(await stats.claimPushOps(tenantId: "tenantA").first)
+        let cleared = try #require(await stats.claimPushOps().first)
         #expect(cleared.json == .object([
             "op_id": .string(cleared.opId.uuidString.lowercased()), "type": .string("book_state"),
             "action": .string("update"), "book_id": .string("book-7"), "base_rev": .int(77),

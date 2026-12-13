@@ -131,7 +131,7 @@ actor ShpindexInkSyncClient {
                 throw CocoaError(.fileWriteUnknown)
             }
             // Task 0180: book states too (they apply idempotently by rev).
-            await readingStats?.applyFeed(batch.bookStates)
+            try await readingStats?.applyFeed(batch.bookStates)
             try await store.applyIncrementalSyncPull(batch)
 
             cursor = response.cursor
@@ -610,13 +610,13 @@ actor ShpindexInkSyncClient {
         case .pruned:
             let snapshot = try await pullFullOwnSnapshot()
             try await prefsSnapshot(snapshot, epochChanged: false)
-            await readingStatsSnapshot(snapshot, freshOpIds: false)
+            try await readingStatsSnapshot(snapshot, recovery: .pruned)
             try await store.applyPrunedSnapshotResync(snapshot)
 
         case .tenantChanged:
             let snapshot = try await pullFullOwnSnapshot()
             try await prefsSnapshot(snapshot, epochChanged: false)
-            await readingStatsSnapshot(snapshot, freshOpIds: true)
+            try await readingStatsSnapshot(snapshot, recovery: .tenantChanged)
             try await store.applyTenantChangedSnapshotResync(snapshot)
             _ = try await resyncTeamSnapshot()
 
@@ -626,7 +626,7 @@ actor ShpindexInkSyncClient {
         case .tenantAndEpochChanged:
             let snapshot = try await pullFullOwnSnapshot()
             try await prefsSnapshot(snapshot, epochChanged: true)
-            await readingStatsSnapshot(snapshot, freshOpIds: true)
+            try await readingStatsSnapshot(snapshot, recovery: .tenantChanged)
             try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
             _ = try await resyncTeamSnapshot()
 
@@ -642,13 +642,13 @@ actor ShpindexInkSyncClient {
         // run combined tenant_and_epoch_changed recovery so old-tenant books/ink are never re-uploaded.
         if let stored = storedTenantId, !stored.isEmpty, stored != snapshot.tenantId {
             try await prefsSnapshot(snapshot, epochChanged: true)
-            await readingStatsSnapshot(snapshot, freshOpIds: true)
+            try await readingStatsSnapshot(snapshot, recovery: .tenantChanged)
             try await store.applyTenantAndEpochChangedSnapshotResync(snapshot)
             _ = try await resyncTeamSnapshot()
             return true
         }
         try await prefsSnapshot(snapshot, epochChanged: true)
-        await readingStatsSnapshot(snapshot, freshOpIds: true)
+        try await readingStatsSnapshot(snapshot, recovery: .epochChanged)
         try await store.applyEpochChangedSnapshotResync(snapshot)
         return false
     }

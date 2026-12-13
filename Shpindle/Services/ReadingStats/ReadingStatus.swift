@@ -29,9 +29,13 @@ struct ReadingStatusInfo: Sendable, Equatable {
     var finishedAt: String?
 }
 
-/// §24.3 dates: `YYYY-MM-DD` in the user's calendar, never a time zone.
+/// §24.3 dates: a Gregorian `YYYY-MM-DD` for the user's local day, never a time zone.
 enum ReadingStatusDate {
-    static func string(from date: Date, calendar: Calendar = .current) -> String {
+    /// The user's local day, always on the Gregorian calendar (a Buddhist or
+    /// Islamic device calendar would give another year and day).
+    static func string(from date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
     }
