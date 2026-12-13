@@ -1,8 +1,13 @@
 // Purpose: Task 0185. Starts the EPUB reader's WebContent processes while the
 // library is on screen, so opening a book doesn't wait for them (see
 // `EPUBWebViewPool` in vendored Readium).
+// Task 0195: the idle processes are released while a PDF is open and while
+// the app is in the background; the library's deferred refill tops the pool
+// up again on return or foreground, never while a reader is open or the app
+// is in the background.
 //
-// @coordinates-with: LibraryView.swift, Readium EPUBWebViewPool.swift
+// @coordinates-with: LibraryView.swift, PDFReaderContainerView.swift,
+//   Readium EPUBWebViewPool.swift
 
 import ReadiumNavigator
 
@@ -20,5 +25,26 @@ enum ReaderWebViewPrewarm {
     static func libraryShown<Formats: Sequence<String>>(formats: Formats) {
         guard formats.contains(where: { $0.lowercased() == "epub" }) else { return }
         EPUBWebViewPool.prewarm()
+    }
+
+    /// The deferred refill (after a reader closes or the app returns to the
+    /// foreground). Checked when it fires, not when it was scheduled: a
+    /// reader opened or the app left in the meantime, and the drain that
+    /// came with it must stay.
+    static func refill<Formats: Sequence<String>>(
+        formats: Formats, isLibraryShowing: Bool, isAppInBackground: Bool
+    ) {
+        guard isLibraryShowing, !isAppInBackground else { return }
+        libraryShown(formats: formats)
+    }
+
+    /// A PDF reader never uses the EPUB web views.
+    static func pdfReaderOpened() {
+        EPUBWebViewPool.drain()
+    }
+
+    /// Nothing opens from the background; the processes would only hold memory.
+    static func appEnteredBackground() {
+        EPUBWebViewPool.drain()
     }
 }

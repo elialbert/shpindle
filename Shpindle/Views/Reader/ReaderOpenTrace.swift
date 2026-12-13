@@ -6,11 +6,14 @@
 //   ReaderRenderRecorder.swift
 
 import QuartzCore
+import ReadiumNavigator
 
 @MainActor
 enum ReaderOpenTrace {
     static private(set) var performance: ReaderPerformance?
     private static var lastBook: String?
+    /// Task 0195: `EPUBWebViewPool.takenCount` at the tap.
+    private static var pooledTakenAtTap: Int?
 
     #if DEBUG
     static private(set) var tappedAt: CFTimeInterval?
@@ -33,6 +36,10 @@ enum ReaderOpenTrace {
             trace.metric("appInitToLibrary", ms: ReaderPerformance.libraryReadyMs)
             trace.metric("libraryMainCPU", ms: ReaderPerformance.libraryMainCPUMs)
         }
+        // Task 0195: counts, not ms. Ship with every open sample (and the
+        // diagnostics upload), so device opens split by whether the pool was warm.
+        trace.metric("pooledWebViewsAtTap", ms: Double(EPUBWebViewPool.count))
+        pooledTakenAtTap = EPUBWebViewPool.takenCount
         performance = trace
         #if DEBUG
         if ReaderPerformance.isBenchmarking {
@@ -55,6 +62,10 @@ enum ReaderOpenTrace {
 
     /// The saved page is on screen.
     static func end(completed: Bool = true) {
+        if let taken = pooledTakenAtTap {
+            performance?.metric("pooledWebViewsTaken", ms: Double(EPUBWebViewPool.takenCount - taken))
+            pooledTakenAtTap = nil
+        }
         performance?.finish(completed: completed)
         performance = nil
     }

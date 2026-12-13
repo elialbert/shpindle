@@ -201,6 +201,8 @@ struct PDFReaderContainerView: View {
             }
         }
         .task {
+            // Task 0195: the EPUB reader's idle web views are no use here.
+            ReaderWebViewPrewarm.pdfReaderOpened()
             viewModel.beginLoading()
             // Task 0160: the saved place and history load with the document.
             beginOpeningIfNeeded()

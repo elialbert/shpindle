@@ -39,6 +39,10 @@ import WebKit
     /// Number of web views waiting to be taken.
     public static var count: Int { entries.count }
 
+    /// Shpindle (task 0195): how many pooled views spreads have taken since
+    /// launch. The app's open trace records the difference across an open.
+    public private(set) static var takenCount = 0
+
     /// Tops the pool up to `capacity` (a no-op when it is full). Cheap to call
     /// repeatedly. Call it while nothing else is loading web content, e.g.
     /// when the library appears, so the processes start before a book opens.
@@ -52,7 +56,8 @@ import WebKit
         }
     }
 
-    /// Releases the waiting web views and their processes.
+    /// Releases the waiting web views and their processes. Views a spread
+    /// already took are no longer in the pool and are left alone.
     public static func drain() {
         entries.removeAll()
     }
@@ -77,6 +82,7 @@ import WebKit
     static func take(server: WebViewServer, editingActions: EditingActionsController) -> WebView? {
         guard server.scheme == scheme, !entries.isEmpty else { return nil }
         let entry = entries.removeFirst()
+        takenCount += 1
         entry.handler.target = server
         entry.webView.editingActions = editingActions
         return entry.webView
