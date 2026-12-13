@@ -1,9 +1,9 @@
 ---
 id: "0207"
 title: Deflake CI tests that fail under mini load
-owner:
+owner: claude (coordinator t1b)
 depends-on:
-branch:
+branch: task/0207-deflake-ci-under-load
 difficulty: Sonnet (tests only)
 ---
 # 0207: deflake the tests that fail when the mini is busy
