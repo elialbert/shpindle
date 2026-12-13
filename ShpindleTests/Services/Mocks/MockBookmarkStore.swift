@@ -5,6 +5,8 @@
 import Foundation
 @testable import Shpindle
 
+enum MockBookmarkStoreError: Error, Sendable { case removeRefused }
+
 /// In-memory mock of BookmarkPersisting for unit tests.
 actor MockBookmarkStore: BookmarkPersisting {
     private var bookmarks: [UUID: BookmarkRecord] = [:]
@@ -39,6 +41,7 @@ actor MockBookmarkStore: BookmarkPersisting {
     func removeBookmark(bookmarkId: UUID) async throws {
         removeCallCount += 1
         if let error = removeError { throw error }
+        if failingRemoveIds.contains(bookmarkId) { throw MockBookmarkStoreError.removeRefused }
 
         if bookmarks.removeValue(forKey: bookmarkId) != nil {
             for (bookKey, ids) in bookIndex {
@@ -50,6 +53,10 @@ actor MockBookmarkStore: BookmarkPersisting {
     func fetchBookmarks(forBookWithKey key: String) async throws -> [BookmarkRecord] {
         fetchCallCount += 1
         if let error = fetchError { throw error }
+        if holdNextFetch {
+            holdNextFetch = false
+            await withCheckedContinuation { fetchGate = $0 }
+        }
 
         let ids = bookIndex[key] ?? []
         return ids.compactMap { bookmarks[$0] }.sorted { $0.createdAt > $1.createdAt }
@@ -92,6 +99,22 @@ actor MockBookmarkStore: BookmarkPersisting {
 
     func setAddError(_ error: (any Error & Sendable)?) {
         addError = error
+    }
+
+    // Task 0182: per-id remove failures and a held fetch (a slow store read).
+    private var failingRemoveIds: Set<UUID> = []
+    private var holdNextFetch = false
+    private var fetchGate: CheckedContinuation<Void, Never>?
+
+    func failRemove(of ids: Set<UUID>) { failingRemoveIds = ids }
+
+    func holdNextFetchUntilReleased() { holdNextFetch = true }
+
+    var isFetchHeld: Bool { fetchGate != nil }
+
+    func releaseFetch() {
+        fetchGate?.resume()
+        fetchGate = nil
     }
 
     func reset() {

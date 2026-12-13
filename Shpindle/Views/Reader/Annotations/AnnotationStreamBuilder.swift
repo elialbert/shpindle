@@ -34,8 +34,8 @@ enum AnnotationStreamBuilder {
     /// - `.notes` — standalone notes PLUS highlights that carry a
     ///   non-empty note (the #860 "notes are notes regardless of
     ///   anchor" semantics).
-    /// - `.bookmarks` — always empty (the Bookmarks surface is
-    ///   `TOCSheet`'s Bookmarks tab).
+    /// - `.bookmarks` — always empty here; `HighlightsSheet+Bookmarks`
+    ///   lists bookmarks for that chip (task 0182).
     ///
     /// Ties on equal `createdAt` are broken by the record `id` so the
     /// order is deterministic.

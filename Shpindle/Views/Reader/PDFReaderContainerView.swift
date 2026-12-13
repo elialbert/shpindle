@@ -57,6 +57,10 @@ struct PDFReaderContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Mirrors ReaderContainerView's chrome toggle so the bottom overlay hides with the nav bar.
     var isChromeVisible = true
+    /// Task 0182: the top-right bookmark button's state; this view tells it
+    /// about the page on screen.
+    var bookmarks: ReaderBookmarkController? = nil
+    @State var bookmarkToken: UUID?
     /// Pending PDF text selection event for highlight action menu.
     @State var pendingSelectionEvent: ReaderSelectionEvent?
     /// Identifies the selection the open selection menu acts on.
@@ -215,20 +219,14 @@ struct PDFReaderContainerView: View {
         .task(id: viewModel.isDocumentLoaded) {
             await restoreOnOpen()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .readerBookmarkRequested)) { _ in
-            guard let container = modelContainer, viewModel.isDocumentLoaded else { return }
-            let persistence = PersistenceActor(modelContainer: container)
-            let locator = viewModel.makeCurrentLocator()
-            Task {
-                do {
-                    try await persistence.addBookmark(
-                        locator: locator,
-                        title: nil,
-                        toBookWithKey: viewModel.bookFingerprintKey
-                    )
-                    HapticFeedbackProvider().triggerLightImpact()
-                } catch {}
-            }
+        // Task 0182: attach once the container's controller exists.
+        .onChange(of: bookmarks.map(ObjectIdentifier.init), initial: true) { _, _ in
+            guard let bookmarks, bookmarkToken == nil else { return }
+            bookmarkToken = bookmarks.attach(bookmarkPage)
+        }
+        .onDisappear {
+            if let bookmarks, let bookmarkToken { bookmarks.detach(bookmarkToken) }
+            bookmarkToken = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
             guard viewModel.isDocumentLoaded else { return }
@@ -266,6 +264,8 @@ struct PDFReaderContainerView: View {
             pageNavigator.syncCurrentPage(newPage, totalPages: viewModel.totalPages)
             // Notify ReaderContainerView of the live position.
             jumpHistory.noteLocation(newPage)
+            // Task 0182: the bookmark icon follows the page on screen.
+            bookmarks?.pageDidChange()
             let locator = viewModel.makeCurrentLocator()
             NotificationCenter.default.post(
                 name: .readerPositionDidChange, object: locator
@@ -450,6 +450,24 @@ struct PDFReaderContainerView: View {
             navigator: pageNavigator, viewModel: viewModel, history: jumpHistory,
             turn: { haptic.turn($0, enabled: enabled, move) }) else { return }
         restoredPage = PDFPageRequest(page: page)
+    }
+}
+extension PDFReaderContainerView {
+    /// Task 0182: the PDF page on screen, for the bookmark button. A bookmark
+    /// is on the page when it names that page index.
+    var bookmarkPage: ReaderBookmarkPage {
+        let viewModel = viewModel
+        return ReaderBookmarkPage(
+            currentTarget: {
+                guard viewModel.isDocumentLoaded, viewModel.isOpenPositionSettled else { return nil }
+                return viewModel.makeCurrentLocator()
+            },
+            visibleIds: { bookmarks in
+                guard viewModel.isDocumentLoaded else { return [] }
+                let page = viewModel.currentPageIndex
+                return Set(bookmarks.filter { $0.locator.page == page }.map(\.bookmarkId))
+            }
+        )
     }
 }
 #endif
