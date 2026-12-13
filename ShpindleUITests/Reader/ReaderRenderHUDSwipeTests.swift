@@ -37,7 +37,8 @@ final class ReaderRenderHUDSwipeTests: ReaderRenderTestCase {
     }
 
     func testDraggingTheScrubberDoesNotTurnThePage() throws {
-        launch(position: "plain")
+        // Mid-book (about 55%), so that a drag to the left has far to go back.
+        launch(position: "highlight")
         openBook()
         XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "the HUD")
         let scrubber = app.descendants(matching: .any)["readingProgressScrubber"].firstMatch
@@ -46,12 +47,13 @@ final class ReaderRenderHUDSwipeTests: ReaderRenderTestCase {
         let start = try currentPage()
         let mark = events().count
         // Leftwards: a page turn by swipe would go forward; scrubbing goes back.
-        let from = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let from = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5))
         let to = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
         from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0.2)
         waitForSettled(after: mark)
         let end = try currentPage()
-        XCTAssertLessThanOrEqual(end.page, start.page, "a scrubber drag never turns forward")
+        // A page-turn swipe leftwards would land one page forward; the scrubber seeks back.
+        XCTAssertLessThan(end.page, start.page - 1, "the scrubber drag seeks, it does not turn the page")
     }
 
     private func swipe(from: Double, to: Double) {
