@@ -18,6 +18,7 @@ final class DiagnosticsUploadController {
 
     private(set) var status = DiagnosticsUploadStatus()
     @ObservationIgnored private(set) var uploader: DiagnosticsUploader?
+    @ObservationIgnored private(set) var metricKit: MetricKitReporter?
     @ObservationIgnored private var periodic: Task<Void, Never>?
     @ObservationIgnored private let sleep: DebounceSleep
 
@@ -25,7 +26,18 @@ final class DiagnosticsUploadController {
         self.sleep = sleep
     }
 
-    func attach(_ uploader: DiagnosticsUploader) { self.uploader = uploader }
+    func attach(_ uploader: DiagnosticsUploader) {
+        self.uploader = uploader
+        let reporter = MetricKitReporter(uploader: uploader)
+        metricKit = reporter
+        reporter.start()
+        // The launch heartbeat: one log line per process start, queued off main.
+        let info = Bundle.main.infoDictionary
+        let line = MetricKitReport.launchLine(
+            build: info?["CFBundleVersion"] as? String ?? "",
+            version: info?["CFBundleShortVersionString"] as? String ?? "", cold: true)
+        Task(priority: .utility) { await uploader.submit([line], kind: .log, at: Date()) }
+    }
 
     /// The uploader reports from its own actor.
     nonisolated func report(_ status: DiagnosticsUploadStatus) async {

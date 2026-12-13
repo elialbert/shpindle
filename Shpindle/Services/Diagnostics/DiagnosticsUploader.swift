@@ -44,7 +44,7 @@ struct DiagnosticsUploadStatus: Sendable, Equatable {
 }
 
 actor DiagnosticsUploader {
-    enum Kind: String, Sendable, CaseIterable { case perf, log }
+    enum Kind: String, Sendable, CaseIterable { case perf, log, crash, metrics }
     enum Reason: String, Sendable { case foreground, background, periodic, accountChanged }
 
     struct Line: Sendable, Equatable {
@@ -108,7 +108,7 @@ actor DiagnosticsUploader {
     private let build: String
     private let onStatus: @Sendable (DiagnosticsUploadStatus) async -> Void
 
-    private var states: [Kind: KindState] = [.perf: KindState(), .log: KindState()]
+    private var states: [Kind: KindState] = Dictionary(uniqueKeysWithValues: Kind.allCases.map { ($0, KindState()) })
     private var account: String?
     /// A server Retry-After is honoured up to a day.
     static let maxRetryAfterSeconds: Int64 = 86_400
@@ -207,7 +207,7 @@ actor DiagnosticsUploader {
             await reset(account: nil)
             return
         }
-        if session.accountKey != account { await reset(account: session.accountKey) }
+        if session.accountKey != account { await reset(account: session.accountKey, keepPending: account == nil) }
         let started = generation
         guard !Task.isCancelled else { return }
         let host = session.server.host() ?? session.server.absoluteString
@@ -288,6 +288,13 @@ actor DiagnosticsUploader {
         enqueue(fresh.compactMap { entry in
             DiagnosticsUploadFilter.text(for: entry).map { Line(ts: Self.timestamp(entry.date), text: $0) }
         }, kind: .log)
+    }
+
+    /// Queues device-level lines (a MetricKit report, the launch heartbeat) for `kind`. They wait
+    /// for the next flush, which sends them only if the server flag allows it (a "no" clears them).
+    func submit(_ texts: [String], kind: Kind, at date: Date) {
+        let ts = Self.timestamp(date)
+        enqueue(texts.map { Line(ts: ts, text: $0) }, kind: kind)
     }
 
     /// Appends, then drops the oldest pending lines past the byte cap.
@@ -427,19 +434,21 @@ actor DiagnosticsUploader {
     }
 
     private func clearPending() {
-        states = [.perf: KindState(), .log: KindState()]
+        states = Dictionary(uniqueKeysWithValues: Kind.allCases.map { ($0, KindState()) })
     }
 
     /// The account the credentials now name (or none), seen at a flush.
-    private func reset(account new: String?) async {
-        resetState(account: new, boundary: account != nil, stopCapture: new == nil)
+    /// `keepPending`: the first account seen since launch keeps what MetricKit and the launch
+    /// heartbeat queued before the first flush (they belong to this device, not an account).
+    private func reset(account new: String?, keepPending: Bool = false) async {
+        resetState(account: new, boundary: account != nil, stopCapture: new == nil, keepPending: keepPending)
         await onStatus(.init(host: nil, lastSent: lastSent))
     }
 
     /// Nothing carries over to a new account, and the flag is read again. With `boundary`
     /// the previous account's leftovers go too: undrained perf records, and every log line
     /// up to now (the log cursor).
-    private func resetState(account new: String?, boundary: Bool, stopCapture: Bool) {
+    private func resetState(account new: String?, boundary: Bool, stopCapture: Bool, keepPending: Bool = false) {
         generation += 1
         if boundary {
             lastSentLoaded = true
@@ -453,7 +462,7 @@ actor DiagnosticsUploader {
         flagCheckedAt = nil
         failures = 0
         nextAttempt = .distantPast
-        clearPending()
+        if !keepPending { clearPending() }
         if stopCapture { perf.setCapturing(false) }
     }
 

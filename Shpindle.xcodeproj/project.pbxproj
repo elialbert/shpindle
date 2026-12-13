@@ -192,6 +192,7 @@
 		2CA0FD4CF4F964E825BAEF09 /* LibraryPopulatedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26005541AA2EBADB088CDA2 /* LibraryPopulatedTests.swift */; };
 		2CB8EA68BD5CD2073BDFF942 /* DiagnosticsUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A9790718287E4CE0CEFC454 /* DiagnosticsUploader.swift */; };
 		2D6A6F86DEA4C24C15727650 /* AnnotationsSheetRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64E9F30F09F779E2875A1686 /* AnnotationsSheetRouteTests.swift */; };
+		2D7D4761348F5966D4A7A87D /* MetricKitReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09C7DCF7C4C2490A920693B3 /* MetricKitReporter.swift */; };
 		2D7E66A431CB39DBF1FAF649 /* ReaderChromeButtonContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC80DBDB7B77C0F72117401E /* ReaderChromeButtonContractTests.swift */; };
 		2DB79AFD19F6D6BD620A1E87 /* HighlightsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764EA1278F0BFA2FAAC352BF /* HighlightsSheet.swift */; };
 		2E7B3B8EEBFD790B9FA34990 /* TeammateTrackGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC977E7C3C3FA878A385D764 /* TeammateTrackGeometryTests.swift */; };
@@ -654,6 +655,7 @@
 		A3EFB03E2BBD8017950C877D /* SearchServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FFC5C922B347FE50C322E3B /* SearchServiceTests.swift */; };
 		A3FA6E44E3AF904B6A028FC7 /* HighlightRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0CB941DC7E11784A0F0B00 /* HighlightRecord.swift */; };
 		A434DE126C0B72AD3604C7DD /* ReadiumChapterEntryWhileSettlingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D090D02AC1E96744FB653B51 /* ReadiumChapterEntryWhileSettlingTests.swift */; };
+		A435E5A6A41893BA09BF5F99 /* MetricKitReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3020467FAB73BF78D627CD7C /* MetricKitReport.swift */; };
 		A49AE66FC27E8D53CF91E48E /* SearchIndexStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0304169266137560FE5619 /* SearchIndexStoreTests.swift */; };
 		A4A096F42D1D876931971DEF /* HighlightEditHandoffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCE299907A22DCD80051FACD /* HighlightEditHandoffTests.swift */; };
 		A507D0077628747EB2BB549C /* ShpindexKindleImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 119980BDBEE00C8F2AF03BB7 /* ShpindexKindleImport.swift */; };
@@ -1053,6 +1055,7 @@
 		091679591D8DF88CFB941A47 /* ReaderNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNotifications.swift; sourceTree = "<group>"; };
 		0975A9B324EDCAC8397A5ABE /* ShpindleAnnotationParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShpindleAnnotationParser.swift; sourceTree = "<group>"; };
 		09A4DD762F29934A94350145 /* ReadiumLinkHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadiumLinkHistory.swift; sourceTree = "<group>"; };
+		09C7DCF7C4C2490A920693B3 /* MetricKitReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricKitReporter.swift; sourceTree = "<group>"; };
 		0A8F5E68FE48C9BD3C204D43 /* PDFProgressHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFProgressHelper.swift; sourceTree = "<group>"; };
 		0AA446E97B1ABB4395C2C315 /* EdgeBrightnessGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeBrightnessGestureTests.swift; sourceTree = "<group>"; };
 		0AB918246923EDECAFECAA75 /* ReadiumReaderCoordinator+Bookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReadiumReaderCoordinator+Bookmarks.swift"; sourceTree = "<group>"; };
@@ -1169,6 +1172,7 @@
 		2FA97155A7C45A92216E88B5 /* LibraryContainerCompositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryContainerCompositionTests.swift; sourceTree = "<group>"; };
 		2FBAF73C84DC35CAC0D4BD60 /* ShpindexBookmarkE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShpindexBookmarkE2ETests.swift; sourceTree = "<group>"; };
 		2FECA677DB1A2B1EA7DA32A4 /* V1toV2Migration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V1toV2Migration.swift; sourceTree = "<group>"; };
+		3020467FAB73BF78D627CD7C /* MetricKitReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricKitReport.swift; sourceTree = "<group>"; };
 		30B6028B0C742D993DB442D5 /* PillSwitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PillSwitch.swift; sourceTree = "<group>"; };
 		314CB8715ED87BBF1FD0A6C3 /* SearchViewModelHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelHistoryTests.swift; sourceTree = "<group>"; };
 		31A8265BE4994624557001E7 /* ReaderPageMapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPageMapTests.swift; sourceTree = "<group>"; };
@@ -2227,6 +2231,8 @@
 				58377161FC0F48FE16E1E576 /* DiagnosticsRedactor.swift */,
 				62F2D9757BA9C6C0D76D35E9 /* DiagnosticsUploadController.swift */,
 				6A9790718287E4CE0CEFC454 /* DiagnosticsUploader.swift */,
+				3020467FAB73BF78D627CD7C /* MetricKitReport.swift */,
+				09C7DCF7C4C2490A920693B3 /* MetricKitReporter.swift */,
 				9D48F59DF75701F75E53AA35 /* OSLogDiagnosticsSource.swift */,
 				4B105185C653BB488DB0D7D4 /* PerformanceUploadBuffer.swift */,
 			);
@@ -4624,6 +4630,8 @@
 				AA73ACB62DB9F603747ABF6F /* MarkdownExportFormatter.swift in Sources */,
 				A6E0B98C70F7E1C1BE6317B7 /* MergedAnnotationList.swift in Sources */,
 				0D6B3A4CA486E82BEE74D9E5 /* MetadataExtractor.swift in Sources */,
+				A435E5A6A41893BA09BF5F99 /* MetricKitReport.swift in Sources */,
+				2D7D4761348F5966D4A7A87D /* MetricKitReporter.swift in Sources */,
 				B85DA322212925A0665CE029 /* ModelContainerFactory.swift in Sources */,
 				526019FC42064BF0A73CC99E /* NamedHighlightColor.swift in Sources */,
 				BFF229C2BB170C31B2C32FEF /* NoteFieldAutoFocus.swift in Sources */,
