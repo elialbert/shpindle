@@ -1,7 +1,7 @@
 ---
 id: "0211"
 title: Low-light leftovers (selection handles, tint, nested SVG)
-owner: claude (coordinator t1b)
+owner: claude (worker 0211)
 depends-on: ""
 branch: task/0211-low-light-leftovers
 difficulty: Sonnet (CSS/JS in the EPUB injection; render tests)
