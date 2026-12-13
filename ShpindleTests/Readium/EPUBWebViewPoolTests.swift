@@ -58,17 +58,21 @@ struct EPUBWebViewPoolTests {
         #expect(text == "served page")
     }
 
-    @Test func aViewStillInThePoolServesNothing() async throws {
+    @Test func aViewWhoseServerIsGoneServesNothing() async throws {
         defer { EPUBWebViewPool.drain() }
-        let server = server()
-        let url = server.serve(file: try htmlFile("<p>x</p>"), at: "doc.html")
         EPUBWebViewPool.prewarm()
-        let actions = editingActions()
-        let webView = try #require(EPUBWebViewPool.take(server: server, editingActions: actions))
-        // The server goes away (navigator closed) before the page loads.
-        let handler = try #require(webView.configuration.urlSchemeHandler(forURLScheme: "readium") as? ForwardingSchemeHandler)
-        handler.target = nil
-        let outcome = try await NavigationWait.load(url.url, in: webView)
+        weak var weakServer: WebViewServer?
+        let taken: (WebView, URL) = try {
+            let server = server()
+            weakServer = server
+            let url = server.serve(file: try htmlFile("<p>x</p>"), at: "doc.html").url
+            let webView = try #require(EPUBWebViewPool.take(server: server, editingActions: editingActions()))
+            return (webView, url)
+        }()
+        // The navigator (and its server) went away before the page loaded:
+        // the pooled view must not have kept the server alive.
+        #expect(weakServer == nil)
+        let outcome = try await NavigationWait.load(taken.1, in: taken.0)
         #expect(outcome != nil)
     }
 
@@ -120,6 +124,9 @@ private final class NavigationWait: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(nil) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        finish(URLError(.cannotLoadFromNetwork, userInfo: [NSLocalizedDescriptionKey: "WebContent process terminated"]))
+    }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         finish(error)

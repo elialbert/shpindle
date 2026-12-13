@@ -95,11 +95,17 @@ import WebKit
 
     private static func observeMemoryWarnings() {
         guard memoryWarningObserver == nil else { return }
-        // Posted on the main thread.
+        // UIKit posts it on the main thread; drain there synchronously, and
+        // hop to main if anything ever posts it from elsewhere (the app's
+        // `addMainActorObserver` pattern; `queue: .main` could deadlock).
         memoryWarningObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
         ) { _ in
-            MainActor.assumeIsolated { drain() }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { drain() }
+            } else {
+                DispatchQueue.main.async { drain() }
+            }
         }
     }
 }
