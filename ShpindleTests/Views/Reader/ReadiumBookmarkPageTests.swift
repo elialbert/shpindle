@@ -31,6 +31,10 @@ final class ReadiumBookmarkPageTests: XCTestCase {
         let location = try XCTUnwrap(reader.navigator.currentLocation)
         let text = await reader.coordinator.findFirstVisibleText()
         XCTAssertEqual(text?.source, .page)
+        // Task 0196: the real page pathname pairs with the real locator.
+        XCTAssertEqual(
+            ReadiumReaderCoordinator.textPairing(text, with: location), .fresh,
+            "pathname \(text?.resource ?? "nil") vs href \(location.href.string)")
         let fingerprint = DocumentFingerprint(
             contentSHA256: String(repeating: "b", count: 64), fileByteCount: 1, format: .epub)
         let saved = ReadiumEPUBHost.bookmarkLocator(
@@ -67,6 +71,25 @@ final class ReadiumBookmarkPageTests: XCTestCase {
             quote: quote, before: saved.textContextBefore, progression: saved.progression))
         let afterJump = await probe()
         XCTAssertEqual(afterJump, .onPage, "the jump lands on the page holding the bookmarked text")
+    }
+
+    /// Task 0196: VoiceOver turns pages inside Readium (`accessibilityScroll`),
+    /// not through `PageTurnDriver`; the request hook must count it, so a
+    /// bookmark-jump correction cannot override it.
+    func testVoiceOverTurnCountsAsATurnRequest() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(
+            forResource: "long-chapter", withExtension: "epub", subdirectory: "DebugFixtures"))
+        let viewModel = ReadiumEPUBReaderViewModel(fileURL: url)
+        await viewModel.open()
+        guard case let .ready(publication) = viewModel.state else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let reader = try await BookmarkReader(publication: publication)
+        defer { reader.close() }
+        let driver = try XCTUnwrap(reader.coordinator.pageTurns)
+        let before = driver.requestSerial
+        XCTAssertTrue(reader.navigator.accessibilityScroll(.next))
+        XCTAssertEqual(driver.requestSerial, before + 1, "bumped synchronously, before Readium navigates")
     }
 }
 

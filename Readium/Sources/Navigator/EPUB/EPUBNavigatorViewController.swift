@@ -22,12 +22,19 @@ import WebKit
     /// after a restore or a relayout (for a DEBUG invariant). Called in DEBUG
     /// builds only (0181).
     func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck)
+
+    /// Shpindle 0196: VoiceOver asked for a page turn (`accessibilityScroll`).
+    /// Called before the navigation starts, so a delegate can tell its own
+    /// pending corrections that the reader moved.
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController)
 }
 
 public extension EPUBNavigatorDelegate {
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {}
 
     func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck) {}
+
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {}
 }
 
 public typealias EPUBContentInsets = (top: CGFloat, bottom: CGFloat)
@@ -1040,6 +1047,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         }
 
         let options = NavigatorGoOptions(animated: false)
+
+        delegate?.navigatorWillAccessibilityScroll(self)
 
         Task {
             switch direction {

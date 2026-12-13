@@ -395,6 +395,13 @@ final class ReadiumReaderCoordinator: NSObject {
 // MARK: - Navigator delegate
 
 extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
+    /// Task 0196: VoiceOver turns pages through Readium directly, not through
+    /// `PageTurnDriver`; count it, so a bookmark-jump correction does not
+    /// override it.
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {
+        pageTurns?.noteExternalNavigation()
+    }
+
     nonisolated func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
         // Surfaced by Readium for resource-load errors; logged, not fatal.
         Task { @MainActor in
