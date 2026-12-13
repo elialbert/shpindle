@@ -26,7 +26,7 @@ struct ReadingSessionRecorderTests {
     private func makeRecorder(
         directory: URL? = nil, clock: ReadingTestClock, sleeper: ManualSleeper = ManualSleeper()
     ) -> ReadingSessionRecorder {
-        let store = ReadingStatsStore(directory: directory, resolver: FakeReadingStatsResolver())
+        let store = ReadingStatsStore(directory: directory, resolver: FakeReadingStatsResolver(), account: "acct-a")
         return ReadingSessionRecorder(
             store: store, now: { clock.now }, sleep: sleeper.sleep, checkpointInterval: 30, observeApp: false
         )
@@ -38,11 +38,11 @@ struct ReadingSessionRecorderTests {
         let sleeper = ManualSleeper()
         let recorder = makeRecorder(clock: clock, sleeper: sleeper)
         recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
-        recorder.readerPosition(totalProgression: 0.3, page: nil)
+        recorder.readerPosition(totalProgression: 0.3, page: nil, token: reader)
         await sleeper.waitUntilSleeping()
 
         clock.advance(100)
-        recorder.readerPosition(totalProgression: 0.32, page: nil)   // moves the deadline to t0+400
+        recorder.readerPosition(totalProgression: 0.32, page: nil, token: reader)   // moves the deadline to t0+400
         clock.advance(100)
         await sleeper.fireAll()                                     // t0+200: not idle, sleeps the rest
         await sleeper.waitUntilRequested(count: 2)
@@ -68,9 +68,9 @@ struct ReadingSessionRecorderTests {
         var pushes = 0
         recorder.pushInBackground = { pushes += 1 }
         recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
-        recorder.readerPosition(totalProgression: 0.5, page: nil)
+        recorder.readerPosition(totalProgression: 0.5, page: nil, token: reader)
         clock.advance(90)
-        recorder.readerActivity()
+        recorder.readerActivity(token: reader)
         recorder.appDidEnterBackground()
         await recorder.flushWrites()
         await pollUntil { await MainActor.run { pushes == 1 } }
@@ -89,13 +89,13 @@ struct ReadingSessionRecorderTests {
         let clock = ReadingTestClock(t0)
         var recorder: ReadingSessionRecorder? = makeRecorder(directory: directory, clock: clock)
         recorder?.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
-        recorder?.readerPosition(totalProgression: 0.1, page: nil)
+        recorder?.readerPosition(totalProgression: 0.1, page: nil, token: reader)
         clock.advance(45)
-        recorder?.readerPosition(totalProgression: 0.12, page: nil)   // checkpoint (≥ 30 s)
+        recorder?.readerPosition(totalProgression: 0.12, page: nil, token: reader)   // checkpoint (≥ 30 s)
         clock.advance(10)
-        recorder?.readerPosition(totalProgression: 0.13, page: nil)   // not yet checkpointed
+        recorder?.readerPosition(totalProgression: 0.13, page: nil, token: reader)   // not yet checkpointed
         clock.advance(80)
-        recorder?.readerPosition(totalProgression: 0.15, page: nil)   // checkpoint again at +135
+        recorder?.readerPosition(totalProgression: 0.15, page: nil, token: reader)   // checkpoint again at +135
         await recorder?.flushWrites()
         let sessionId = try #require(recorder?.machine.session?.id)
         recorder = nil   // killed: no close, no background
@@ -123,6 +123,63 @@ struct ReadingSessionRecorderTests {
         #expect(recorder.machine.session != nil)
         recorder.readerClosed(token: new)
         #expect(recorder.machine.session == nil)
+    }
+
+    @Test("A replaced reader's late position, tap or read-aloud never moves the new session (review #12)")
+    func staleEventsIgnored() {
+        let clock = ReadingTestClock(t0)
+        let recorder = makeRecorder(clock: clock)
+        let old = UUID()
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: old)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
+        recorder.readerPosition(totalProgression: 0.4, page: nil, token: reader)
+        clock.advance(20)
+        recorder.readerPosition(totalProgression: 0.9, page: nil, token: old)
+        recorder.readerActivity(token: old)
+        recorder.readAloudChanged(active: true, token: old)
+        #expect(recorder.machine.session?.endProgression == 0.4)
+        #expect(recorder.machine.session?.lastActivity == t0)
+        #expect(recorder.machine.isReadingAloud == false)
+    }
+
+    @Test("A session read on its opening page alone keeps that position (review #10)")
+    func openingPositionOnly() async {
+        let clock = ReadingTestClock(t0)
+        let recorder = makeRecorder(clock: clock)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: true, token: reader)
+        // What the reader reports at open (the PDF host now posts it on load).
+        recorder.readerPosition(totalProgression: 0, page: 0, token: reader)
+        clock.advance(90)
+        recorder.readerActivity(token: reader)
+        recorder.readerClosed(token: reader)
+        await recorder.flushWrites()
+        let queued = await recorder.store.queuedSessions
+        #expect(queued.count == 1)
+        #expect(queued.first?.session.startProgression == 0)
+        #expect(queued.first?.session.endProgression == 0)
+        #expect(queued.first?.session.pages == 1)
+    }
+
+    @Test("Continuous read-aloud keeps the activity time and checkpoint moving (review #11)")
+    func readAloudHeartbeat() async throws {
+        let clock = ReadingTestClock(t0)
+        let sleeper = ManualSleeper()
+        let recorder = makeRecorder(clock: clock, sleeper: sleeper)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
+        recorder.readerPosition(totalProgression: 0.2, page: nil, token: reader)
+        recorder.readAloudChanged(active: true, token: reader)
+        // Ten minutes of narration, no page turn, no tap.
+        for _ in 0..<20 {
+            await sleeper.waitUntilSleeping()
+            clock.advance(30)
+            await sleeper.fireAll()
+        }
+        await sleeper.waitUntilSleeping()
+        await recorder.flushWrites()
+        #expect(recorder.machine.session?.lastActivity == t0.addingTimeInterval(600))
+        // A force-quit now loses at most one checkpoint interval.
+        let checkpoint = try #require(await recorder.store.checkpoint)
+        #expect(checkpoint.lastActivity >= t0.addingTimeInterval(570))
     }
 
     @Test("A status picked right after opening is never undone by the first-open write")

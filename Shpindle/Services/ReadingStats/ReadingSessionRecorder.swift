@@ -8,9 +8,13 @@
 // - The open session is checkpointed when it starts and then at most every
 //   `checkpointInterval`, so a force-quit loses at most that much reading time;
 //   the next launch closes the checkpoint at its last activity.
-// - One idle timer per session: it sleeps until the idle deadline, and if a
-//   turn moved the deadline it sleeps the remainder. Clock and sleep are
-//   injected, so tests drive it without real waits.
+// - One timer per session: it sleeps until the idle deadline, and if a turn
+//   moved the deadline it sleeps the remainder. While read-aloud plays it wakes
+//   every `checkpointInterval` to count the narration as activity and
+//   checkpoint it, and it wakes at the §24.4 24 h cap to split the session.
+//   Clock and sleep are injected, so tests drive it without real waits.
+// - Every reader event carries the reader's token: only the reader that opened
+//   the current book moves its session (a replaced reader's late event cannot).
 // - Logs carry session UUIDs, book keys, durations and progressions only.
 //
 // @coordinates-with: ReadingSessionMachine.swift, ReadingStatsStore.swift,
@@ -99,17 +103,20 @@ final class ReadingSessionRecorder {
         writes.yield(.bookOpened(fingerprintKey, today: ReadingStatusDate.string(from: time)))
     }
 
-    func readerPosition(totalProgression: Double?, page: Int?) {
+    func readerPosition(totalProgression: Double?, page: Int?, token: UUID) {
+        guard readerToken == token else { return }
         apply(machine.position(totalProgression: totalProgression, page: page, now: now()))
     }
 
-    func readerActivity() {
+    func readerActivity(token: UUID) {
+        guard readerToken == token else { return }
         apply(machine.activity(now: now()))
     }
 
-    func readAloudChanged(active: Bool) {
+    func readAloudChanged(active: Bool, token: UUID) {
+        guard readerToken == token else { return }
         apply(machine.readAloud(active: active, now: now()))
-        armIdleTimer()
+        restartTimer()
     }
 
     /// Only the reader that opened the book may close it: a replaced reader's late
@@ -191,17 +198,36 @@ final class ReadingSessionRecorder {
         }
     }
 
+    private func restartTimer() {
+        idleTimer?.cancel()
+        idleTimer = nil
+        armIdleTimer()
+    }
+
+    /// The next time the timer must look: the idle deadline, the 24 h cap, or
+    /// (reading aloud) the next narration heartbeat.
+    private func nextWake(now: Date) -> Date? {
+        guard let session = machine.session else { return nil }
+        var wake = session.startedAt.addingTimeInterval(machine.rules.maximumDuration)
+        if let idle = machine.idleDeadline { wake = min(wake, idle) }
+        if machine.isReadingAloud { wake = min(wake, now.addingTimeInterval(checkpointInterval)) }
+        return wake
+    }
+
     private func armIdleTimer() {
-        guard idleTimer == nil, machine.idleDeadline != nil else { return }
+        guard idleTimer == nil, nextWake(now: now()) != nil else { return }
         idleTimer = Task { [weak self, sleep] in
-            while let deadline = self?.machine.idleDeadline, let now = self?.now() {
+            while let now = self?.now(), let wake = self?.nextWake(now: now) {
                 // Sleeps at least a moment, so a deadline that is due but not yet past
                 // cannot spin.
-                let wait = max(deadline.timeIntervalSince(now), 0.25)
+                let wait = max(wake.timeIntervalSince(now), 0.25)
                 do { try await sleep(.milliseconds(Int64((wait * 1000).rounded(.up)))) } catch { return }
                 guard !Task.isCancelled, let self else { return }
-                let events = self.machine.tick(now: self.now())
-                if !events.isEmpty {
+                let time = self.now()
+                // Narration is reading: it moves the activity time and the checkpoint.
+                var events = self.machine.isReadingAloud ? self.machine.activity(now: time) : []
+                events += self.machine.tick(now: time)
+                if !events.isEmpty || self.machine.isReadingAloud {
                     self.idleTimer = nil
                     self.apply(events)
                     return
@@ -217,11 +243,14 @@ final class ReadingSessionRecorder {
         switch write {
         case .recover:
             let machine = ReadingSessionMachine(rules: rules)
-            await store.recoverCheckpoint { machine.recover($0) }
+            await store.installRecovery { machine.recover($0) }
         case .checkpoint(let open):
             await store.saveCheckpoint(open)
         case .ended(let open, let closed, let background):
-            await store.sessionEnded(open, closed: closed)
+            if !(await store.sessionEnded(open, closed: closed)) {
+                Logger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
+                    .error("Reading session \(open.id.uuidString.lowercased(), privacy: .public) not saved yet; kept in memory and saved with the next change")
+            }
             if background, closed != nil {
                 await MainActor.run { recorder?.pushInBackground?() }
             }

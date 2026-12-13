@@ -210,6 +210,36 @@ struct ReadingSessionMachineTests {
         #expect(machine.session?.startedAt == at(86_400))
     }
 
+    @Test("Past the cap the timer cuts exactly at 86400 s and the rest goes to the next session (review #11)")
+    func capSplitKeepsTheExcess() throws {
+        var machine = ReadingSessionMachine()
+        _ = machine.open(epub, now: t0)
+        _ = machine.position(totalProgression: 0.1, page: nil, now: at(0))
+        _ = machine.readAloud(active: true, now: at(0))
+        // The timer looks 500 s after the cap (narration all along).
+        let events = machine.tick(now: at(86_900))
+        #expect(reasons(events) == [.maximumLength])
+        #expect(try #require(closed(events).first).durationSeconds == 86_400)
+        let next = try #require(machine.session)
+        #expect(next.startedAt == at(86_400))
+        #expect(next.lastActivity == at(86_900))
+        _ = machine.readAloud(active: false, now: at(86_900))
+        let rest = machine.close(now: at(86_900))
+        #expect(try #require(closed(rest).first).durationSeconds == 500)
+    }
+
+    @Test("Without narration the timer's cut does not count quiet time as reading")
+    func capSplitWithoutNarration() throws {
+        var machine = ReadingSessionMachine(rules: ReadingSessionRules(idleTimeout: 300, maximumDuration: 1000))
+        _ = machine.open(epub, now: t0)
+        for second in stride(from: 0.0, through: 950, by: 190) {   // a turn every 190 s, last one at 950
+            _ = machine.position(totalProgression: 0.1 + second / 10_000, page: nil, now: at(second))
+        }
+        let events = machine.tick(now: at(1100))
+        #expect(try #require(closed(events).first).durationSeconds == 1000)
+        #expect(machine.session?.lastActivity == at(1000))
+    }
+
     @Test("Progressions are clamped to [0, 1] and non-finite ones ignored")
     func progressionBounds() throws {
         var machine = ReadingSessionMachine()

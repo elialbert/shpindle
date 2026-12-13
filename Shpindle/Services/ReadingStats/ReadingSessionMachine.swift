@@ -157,8 +157,14 @@ struct ReadingSessionMachine: Sendable {
     /// The idle timer fired: closes the session if it has been idle too long.
     /// The book stays on screen; the next activity starts a new session.
     mutating func tick(now: Date) -> [ReadingSessionEvent] {
-        guard let session, isExpired(session, now: now) else { return [] }
-        return end(now: now, reason: .idle)
+        guard let session else { return [] }
+        if isExpired(session, now: now) { return end(now: now, reason: .idle) }
+        if let boundary = capBoundary(session, now: now) {
+            // Reading aloud counts as active up to now; otherwise the last real activity.
+            let activity = isReadingAloud ? now : session.lastActivity
+            return split(at: boundary, now: now, activity: activity)
+        }
+        return []
     }
 
     /// Closes a checkpoint left by a force-quit, at its last activity.
@@ -179,11 +185,30 @@ struct ReadingSessionMachine: Sendable {
         if isExpired(current, now: now) {
             return end(now: now, reason: .idle) + start(now: now)
         }
-        if now.timeIntervalSince(current.startedAt) >= rules.maximumDuration {
-            return end(now: now, reason: .maximumLength) + start(now: now)
-        }
+        if let boundary = capBoundary(current, now: now) { return split(at: boundary, now: now, activity: now) }
         session?.lastActivity = max(current.lastActivity, now)
         return []
+    }
+
+    /// §24.4: the client caps a session at 86400 s by closing it and starting a
+    /// new one. The cut is exactly at the cap, so no reading time is clipped.
+    private func capBoundary(_ session: OpenReadingSession, now: Date) -> Date? {
+        let boundary = session.startedAt.addingTimeInterval(rules.maximumDuration)
+        return now >= boundary ? boundary : nil
+    }
+
+    /// `activity`: the last real activity, which the new session carries if it
+    /// is after the cut.
+    private mutating func split(at boundary: Date, now: Date, activity: Date) -> [ReadingSessionEvent] {
+        var events = end(now: boundary, reason: .maximumLength) + start(now: boundary)
+        if session != nil {
+            session?.lastActivity = max(boundary, activity)
+            // Still past the cap (a long stretch of narration): cut again.
+            if let current = session, let next = capBoundary(current, now: now) {
+                events += split(at: next, now: now, activity: activity)
+            }
+        }
+        return events
     }
 
     private mutating func start(now: Date) -> [ReadingSessionEvent] {

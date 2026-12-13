@@ -307,7 +307,8 @@ struct ReaderContainerView: View {
         .modifier(ReaderLookupTranslateAttachment())
         .modifier(ReadingSessionTracking(
             fingerprintKey: book.fingerprintKey, format: book.format,
-            isSpeaking: ttsService.state == .speaking, prompt: finishPrompt))
+            isSpeaking: ttsService.state == .speaking, prompt: finishPrompt,
+            currentLocator: currentLocator))
         .onAppear { attachTTSRemote(); setUpBookmarks() }
         .modifier(ReaderReadAloudObserver(
             speakSelection: { info in

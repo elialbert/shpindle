@@ -252,6 +252,12 @@ struct PDFReaderContainerView: View {
             NotificationCenter.default.post(
                 name: .readerPageMapDidChange, object: ReaderPageMap.pdf(totalPages: total))
         }
+        .onChange(of: viewModel.isDocumentLoaded, initial: true) { _, loaded in
+            // Task 0180: say where the book opened. A book opened on its current
+            // page never changes `currentPageIndex`, so nothing else would.
+            guard loaded else { return }
+            NotificationCenter.default.post(name: .readerPositionDidChange, object: viewModel.makeCurrentLocator())
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
             guard viewModel.isDocumentLoaded, let fraction = note.object as? Double else { return }
             let page = PDFProgressHelper.pageForSeekValue(seekValue: fraction, totalPages: viewModel.totalPages)

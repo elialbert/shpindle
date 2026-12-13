@@ -6,6 +6,9 @@
 // Key decisions:
 // - Every hook only hands a timestamp or a progression to the recorder; nothing
 //   here waits on storage, so page turns and opens are untouched.
+// - "Near the end" is ~98%, or the start of the book's last page when that
+//   comes earlier: progressions are where a page starts, so a short EPUB's last
+//   page can start well below 98% (the page map gives that start).
 // - The prompt checks the status once per open, off the main thread, and only
 //   after the threshold is crossed. A check that finishes after the user already
 //   closed the prompt (or left) never brings it back.
@@ -23,10 +26,26 @@ final class ReadingFinishPrompt {
     private(set) var isVisible = false
     @ObservationIgnored private var checked = false
     @ObservationIgnored private var answered = false
+    /// Where the book's last page starts, from its page map (Readium positions or PDF pages).
+    @ObservationIgnored private(set) var lastPageStart: Double?
+
+    /// The progression that counts as the end: 98%, or the last page's start if earlier.
+    var effectiveThreshold: Double {
+        guard let lastPageStart, lastPageStart > 0 else { return Self.threshold }
+        return min(Self.threshold, lastPageStart)
+    }
+
+    /// The reader's page map. Print page labels are skipped: the last labelled
+    /// page may be followed by unnumbered back matter.
+    func pageMapChanged(_ map: ReaderPageMap?) {
+        guard let map, !map.usesPrintLabels, let last = map.entries.last?.fraction, last.isFinite else { return }
+        lastPageStart = last
+    }
 
     /// Call with each new place in the book. Cheap below the threshold.
     func progressionChanged(_ progression: Double?, check: @escaping @MainActor () async -> ReadingStatus?) {
-        guard !checked, !answered, let progression, progression.isFinite, progression >= Self.threshold else { return }
+        guard !checked, !answered, let progression, progression.isFinite,
+              progression >= effectiveThreshold - 1e-9 else { return }
         checked = true
         Task { [weak self] in
             let status = await check()
@@ -99,6 +118,9 @@ struct ReadingSessionTracking: ViewModifier {
     let format: String
     let isSpeaking: Bool
     let prompt: ReadingFinishPrompt
+    /// Where the reader already is when the session opens (a position posted
+    /// before `onAppear` would otherwise be missed).
+    let currentLocator: Locator?
     @Environment(\.readingSessions) private var recorder
     /// This reader instance, so a replaced reader cannot close its successor's session.
     @State private var token = UUID()
@@ -111,23 +133,31 @@ struct ReadingSessionTracking: ViewModifier {
                     hasRealPages: BookFormat(rawValue: format.lowercased()) == .pdf,
                     token: token
                 )
-                recorder?.readAloudChanged(active: isSpeaking)
+                if let locator = currentLocator, locator.bookFingerprint.canonicalKey == fingerprintKey {
+                    recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
+                }
+                recorder?.readAloudChanged(active: isSpeaking, token: token)
             }
             .onDisappear { recorder?.readerClosed(token: token) }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
-                guard let locator = notification.object as? Locator else { return }
-                recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page)
+                // The bus is app-wide: a replaced reader's late relocation names another book.
+                guard let locator = notification.object as? Locator,
+                      locator.bookFingerprint.canonicalKey == fingerprintKey else { return }
+                recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
                 guard let recorder else { return }
                 let key = fingerprintKey
                 prompt.progressionChanged(locator.totalProgression) { @MainActor in
                     await recorder.statusInfo(fingerprintKey: key).status
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .readerPageMapDidChange)) { notification in
+                prompt.pageMapChanged(notification.object as? ReaderPageMap)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
-                recorder?.readerActivity()
+                recorder?.readerActivity(token: token)
             }
             .onChange(of: isSpeaking) { _, speaking in
-                recorder?.readAloudChanged(active: speaking)
+                recorder?.readAloudChanged(active: speaking, token: token)
             }
     }
 }
