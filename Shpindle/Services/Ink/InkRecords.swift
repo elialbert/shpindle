@@ -176,6 +176,8 @@ struct InkPullChangeBatch: Sendable {
     var unparsedAnnotationIds: Set<UUID> = []
     /// Own-feed `pref` rows (task 0111, §23.7).
     var prefs: [ShpindexPulledPref] = []
+    /// Own-feed `book_state` rows (task 0180, §24.3).
+    var bookStates: [ReadingStatsBookStateRow] = []
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering
