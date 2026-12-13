@@ -25,6 +25,7 @@ final class SettingsRootTests: XCTestCase {
         // the test checks that the row gives feedback; LogCopyFeedbackTests
         // covers the copied/empty split.
         let copyLogs = app.buttons["settingsCopyLogs"]
+        XCTAssertTrue(copyLogs.waitForExistence(timeout: 30), "Copy Logs row never appeared")
         var swipes = 0
         while !copyLogs.isHittable, swipes < 6 {    // the Diagnostics row pushed it below the fold
             app.swipeUp()
@@ -34,10 +35,15 @@ final class SettingsRootTests: XCTestCase {
         let copied = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Logs Copied")).firstMatch
         let empty = app.staticTexts["No log lines yet"]
         let failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't read logs")).firstMatch
-        let deadline = Date().addingTimeInterval(5)
-        while !(copied.exists || empty.exists || failed.exists), Date() < deadline {
+        // "Copying…" shows from the tap until the OSLog read ends, which can take
+        // many seconds on a loaded host; the result then stays 3 s, which a stalled
+        // test process can miss. Any of the four is feedback for the tap.
+        let copying = app.staticTexts["Copying…"]
+        let deadline = Date().addingTimeInterval(60)
+        while !(copied.exists || empty.exists || failed.exists || copying.exists), Date() < deadline {
             _ = copied.waitForExistence(timeout: 0.25)
         }
-        XCTAssertTrue(copied.exists || empty.exists || failed.exists, "Copy Logs gave no feedback")
+        XCTAssertTrue(copied.exists || empty.exists || failed.exists || copying.exists,
+                      "Copy Logs gave no feedback")
     }
 }

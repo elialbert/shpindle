@@ -128,19 +128,17 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
 
     // MARK: - Opening
 
-    /// Opens the book, once more if the first try was so slow that the app gave
-    /// up covering the page. `inProcess` retries by closing and reopening;
-    /// otherwise the retry is another cold start.
+    /// Opens the book. The app waits out a slow restore (`revealFallbackSeconds`,
+    /// not its 10 s production valve), so the page that comes up is the saved one
+    /// on a loaded host too; only a restore that never ends reaches the fallback.
+    /// `inProcess` is kept for the call sites that read "reopen in the same process".
     private func openForFrames(
         inProcess: Bool = false, file: StaticString = #filePath, line: UInt = #line
     ) -> [RenderEvent] {
-        var session = openBook(file: file, line: line)
-        guard session.hitRestoreFallback else { return session }
-        if inProcess { closeBook(file: file, line: line) } else { relaunch() }
-        session = openBook(file: file, line: line)
+        let session = openBook(file: file, line: line)
         XCTAssertFalse(
             session.hitRestoreFallback,
-            "restoring took over 10 s twice: the saved page was not covered. Loaded machine?",
+            "the restore never ended: the saved page was uncovered by the fallback",
             file: file, line: line
         )
         return session

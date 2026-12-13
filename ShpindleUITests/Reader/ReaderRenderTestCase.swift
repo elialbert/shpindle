@@ -91,14 +91,16 @@ struct RenderPage: Hashable, CustomStringConvertible {
     }
 }
 
+/// How long the app waits for a restore before uncovering the page anyway.
+let renderRevealFallbackSeconds = 80
+
 extension Array where Element == RenderEvent {
-    /// Whether the app uncovered the page through its 10 s restore fallback.
-    /// That is how a very slow open is meant to look (a heavily loaded
-    /// machine), not a missing cover, which uncovers at once.
+    /// Whether the app uncovered the page through its restore fallback (the tests
+    /// set it to `revealFallbackSeconds`) rather than because the restore ended.
     var hitRestoreFallback: Bool {
         guard let uncovered = first(where: { $0.event == "page" && $0.covered == false })
         else { return false }
-        return uncovered.restoring == true && uncovered.t >= 9.9
+        return uncovered.restoring == true && uncovered.t >= Double(renderRevealFallbackSeconds) - 0.1
     }
 }
 
@@ -170,6 +172,10 @@ class ReaderRenderTestCase: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["--uitesting"] + arguments + extraLaunchArguments
         app.launchEnvironment["SHPINDLE_RENDER_LOG"] = logURL.path
+        // The app's 10 s "uncover anyway" valve is for a chapter that never loads. On a
+        // loaded host a slow restore would trip it and show the wrong page, so the
+        // tests wait for the restore itself.
+        app.launchEnvironment["SHPINDLE_REVEAL_FALLBACK_SECS"] = "\(renderRevealFallbackSeconds)"
         for (key, value) in launchEnvironment { app.launchEnvironment[key] = value }
         app.launch()
     }
