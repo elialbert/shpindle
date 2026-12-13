@@ -9,6 +9,12 @@
 //   cover never brings back a stale picture.
 // - The overlay is hidden from VoiceOver and ignores touches, so taps reach
 //   the covered navigator exactly as before.
+// - Task 0214: on a cold launch that restores the book, the picture the
+//   library's restore cover drew in the app's first frame is handed over
+//   (`OpenSnapshotRestorePicture`) and shown from the reader's first frame,
+//   before the saved position is read. Once it is, the picture stays only if
+//   its key still matches; otherwise it goes at once. A stored picture that
+//   does not match is logged once, naming the differing fields.
 //
 // @coordinates-with: OpenSnapshotStore.swift, ReadiumReaderCoordinator+Snapshot.swift,
 //   ReadiumEPUBHost.swift
@@ -16,13 +22,29 @@
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
+import os
 
 @MainActor
 @Observable
 final class OpenSnapshotModel {
+    static let log = Logger(subsystem: "com.elialbert.shpindle", category: "snapshot")
+
     private(set) var image: UIImage?
+    /// Black over the picture: it was taken at a brighter low-light step (task 0214).
+    private(set) var dimOpacity: Double = 0
     /// Size of the area the picture covers (the key includes it).
     @ObservationIgnored private(set) var size: CGSize = .zero
+    /// Where that area is in the window, and the window's size (stored with a capture).
+    @ObservationIgnored private(set) var placement: OpenSnapshotPlacement?
+    /// Task 0214: the launch's restore picture, shown before the position is known.
+    @ObservationIgnored private var restorePicture: OpenSnapshotRestorePicture?
+    /// The shown picture is the restore picture and its key is not checked yet.
+    @ObservationIgnored private var showingUnverified = false
+    /// Key of the picture on screen.
+    @ObservationIgnored private var shownKey: OpenSnapshotKey?
+    @ObservationIgnored private var loggedMiss = false
+    /// The fields of the last lookup that missed, until a picture is shown.
+    @ObservationIgnored private var lastMiss: [String]?
     /// Builds the key for the saved position at a given size. Nil: no picture.
     @ObservationIgnored private var makeKey: ((CGSize) -> OpenSnapshotKey?)?
     /// Takes a picture of the page now; nil when it should not be kept.
@@ -53,6 +75,27 @@ final class OpenSnapshotModel {
         resolve()
     }
 
+    /// Task 0214: the reader opens with no saved position to check a picture
+    /// against (a first open, or a position from the old engine): none is shown.
+    func noSavedPosition() {
+        guard !finished else { return }
+        drop(reason: "no saved position")
+        restorePicture = nil
+    }
+
+    /// Task 0214: takes the launch's restore picture if it is this book's.
+    func adoptRestorePicture(book: String, from source: OpenSnapshotLaunchPicture = .shared) {
+        guard !finished, restorePicture == nil, image == nil,
+              let picture = source.take(book: book) else { return }
+        restorePicture = picture
+        resolve()
+    }
+
+    /// The area's place on screen, read by the overlay.
+    func updatePlacement(origin: CGPoint, window: CGSize) {
+        placement = OpenSnapshotPlacement(origin: origin, window: window)
+    }
+
     func updateSize(_ newSize: CGSize) {
         guard newSize != size else { return }
         size = newSize
@@ -66,19 +109,97 @@ final class OpenSnapshotModel {
     }
 
     private func resolve() {
-        guard !finished, image == nil, size.width > 0, size.height > 0,
-              let key = makeKey?(size), let loaded = store.load(key) else { return }
-        image = loaded
+        guard !finished, size.width > 0, size.height > 0 else { return }
+        let key = makeKey?(size)
+        if image != nil {
+            if showingUnverified, let key { verifyRestorePicture(against: key) }
+            return
+        }
+        guard let key else {
+            // Before the position is read: only the launch's picture, at its size.
+            if let picture = restorePicture, picture.key.width == Int(size.width.rounded()),
+               picture.key.height == Int(size.height.rounded()) {
+                show(picture.image, key: picture.key, dim: picture.redim)
+                showingUnverified = true
+            }
+            return
+        }
+        switch store.lookup(key) {
+        case .hit(let picture, let redim):
+            show(picture.image, key: key, dim: redim)
+            logTolerated(key, stored: picture.key)
+        case .miss(let fields):
+            // Not final: the overlay's first layouts have placeholder sizes (20x20
+            // seen on a cold restore). Logged once the reader is done looking.
+            lastMiss = fields
+            return
+        case .none:
+            break
+        }
+        restorePicture = nil
+    }
+
+    private func show(_ picture: UIImage, key: OpenSnapshotKey, dim: Double) {
+        image = picture
+        dimOpacity = dim
+        shownKey = key
+        lastMiss = nil
         shownPixelSize = (key.width, key.height)
+        OpenRestoreTimeline.readerPictureShown()
         #if DEBUG
         ReaderOpenTrace.mark("snapshotShown")
         #endif
+    }
+
+    /// The saved position is known: the launch's picture stays only if it was
+    /// taken for this page.
+    private func verifyRestorePicture(against key: OpenSnapshotKey) {
+        showingUnverified = false
+        guard let stored = shownKey ?? restorePicture?.key else { return }
+        restorePicture = nil
+        let fields = key.mismatchedFields(against: stored)
+        guard fields.isEmpty else {
+            logMiss(fields)
+            drop(reason: "key")
+            return
+        }
+        dimOpacity = key.redimOpacity(forPictureTakenAt: stored)
+        logTolerated(key, stored: stored)
+    }
+
+    /// Removes a picture that must not be shown, at once (no fade: it is not this page).
+    private func drop(reason: StaticString) {
+        showingUnverified = false
+        finished = true
+        makeKey = nil
+        if let lastMiss { logMiss(lastMiss) }
+        guard image != nil else { return }
+        image = nil
+        Self.log.notice("snapshot dropped: \(String(describing: reason), privacy: .public)")
+        #if DEBUG
+        ReaderOpenTrace.mark("snapshotDropped")
+        #endif
+    }
+
+    private func logMiss(_ fields: [String]) {
+        guard !loggedMiss else { return }
+        loggedMiss = true
+        Self.log.notice("snapshot miss: \(fields.joined(separator: ","), privacy: .public)")
+    }
+
+    private func logTolerated(_ key: OpenSnapshotKey, stored: OpenSnapshotKey) {
+        let tolerated = key.toleratedDifferences(from: stored)
+        guard !tolerated.isEmpty else { return }
+        Self.log.notice("snapshot shown despite: \(tolerated.joined(separator: ","), privacy: .public)")
     }
 
     func dismiss() {
         guard !finished else { return }
         finished = true
         makeKey = nil
+        if image == nil, let lastMiss { logMiss(lastMiss) }
+        restorePicture = nil
+        showingUnverified = false
         guard image != nil else { return }
         #if DEBUG
         ReaderOpenTrace.mark("snapshotCleared")
@@ -96,7 +217,11 @@ final class OpenSnapshotModel {
               Int(taken.size.width.rounded()) == key.width,
               Int(taken.size.height.rounded()) == key.height else { return }
         lastSavedKey = key
-        let save = saveImpl ?? { [store] image, key in store.save(image, key: key) }
+        // A place taken mid-transition (the reader sliding out) is not where the page sits.
+        let placement = self.placement.flatMap {
+            $0.holds(CGSize(width: key.width, height: key.height)) ? $0 : nil
+        }
+        let save = saveImpl ?? { [store] image, key in store.save(image, key: key, placement: placement) }
         let image = taken.image
         let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
         // Saves run one after another, oldest first, so the latest capture is
@@ -105,6 +230,10 @@ final class OpenSnapshotModel {
         // must not race one still pending from the previous reader.
         saveTail = OpenSnapshotSaveChain.enqueue(book: key.book) {
             save(image, key)
+            #if DEBUG
+            // Task 0214: a relaunch test kills the app only after this.
+            await MainActor.run { ReaderRenderRecorder.snapshotSaved() }
+            #endif
             if task != .invalid {
                 await MainActor.run { UIApplication.shared.endBackgroundTask(task) }
             }
@@ -152,6 +281,15 @@ enum OpenSnapshotSaveChain {
 
 struct OpenSnapshotOverlay: View {
     let model: OpenSnapshotModel
+    /// The book being opened, for the launch's restore picture (task 0214).
+    var book: String?
+
+    /// The key window's size: the picture's placement is only valid in a window of it.
+    static var windowSize: CGSize {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        return window?.bounds.size ?? .zero
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -160,12 +298,23 @@ struct OpenSnapshotOverlay: View {
                     Image(uiImage: image)
                         .resizable()
                         .frame(width: proxy.size.width, height: proxy.size.height)
+                        .overlay { Color.black.opacity(model.dimOpacity) }
                         .transition(.opacity)
                         .accessibilityHidden(true)
                 }
             }
-            .onAppear { model.updateSize(proxy.size) }
-            .onChange(of: proxy.size) { _, newSize in model.updateSize(newSize) }
+            .onAppear {
+                model.updatePlacement(origin: proxy.frame(in: .global).origin, window: Self.windowSize)
+                model.updateSize(proxy.size)
+                if let book { model.adoptRestorePicture(book: book) }
+            }
+            .onChange(of: proxy.size) { _, newSize in
+                model.updatePlacement(origin: proxy.frame(in: .global).origin, window: Self.windowSize)
+                model.updateSize(newSize)
+            }
+            .onChange(of: proxy.frame(in: .global).origin) { _, origin in
+                model.updatePlacement(origin: origin, window: Self.windowSize)
+            }
         }
         .background(WindowLeaveProbe { model.leaving?() })
         .allowsHitTesting(false)

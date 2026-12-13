@@ -98,6 +98,24 @@ final class ReaderRenderRecorder: NSObject {
         appendWithoutReader(["event": "library"])
     }
 
+    /// Task 0214: what a cold restore's first frame showed: the picture of the
+    /// page that was left, or the plain theme colour.
+    static func restoreCover(picture: Bool) {
+        appendLine(["event": "restoreCover", "name": picture ? "picture" : "plain"])
+    }
+
+    /// Task 0214: a picture of the page is on disk (written with or without a reader).
+    static func snapshotSaved() {
+        appendLine(["event": "snapshotSaved"])
+    }
+
+    /// Through the recording reader's own handle when there is one: a second
+    /// handle's write can land on the same offset and one line is lost.
+    private static func appendLine(_ line: [String: Any]) {
+        if let current { current.write(line); return }
+        appendWithoutReader(line)
+    }
+
     private static func appendWithoutReader(_ line: [String: Any]) {
         guard let path = ProcessInfo.processInfo.environment["SHPINDLE_RENDER_LOG"] else { return }
         if !FileManager.default.fileExists(atPath: path) {

@@ -35,4 +35,35 @@ final class ReaderRenderSnapshotTests: ReaderRenderTestCase {
         XCTAssertEqual(try currentPage(), firstPage, "live page differs from the one left")
         print(String(format: "SNAPSHOT-TIMING tap→snapshot=%.0f tap→live=%.0f", shown, reveal))
     }
+
+    /// Task 0214: the book is left open and the app killed in the background. The
+    /// launch that reopens it shows the picture of that page in its first frame
+    /// (the restore cover) and in the reader until the live page is revealed, never
+    /// a blank cover in between, and lands on the same page.
+    func testColdRestoreShowsThePictureFromTheFirstFrameToThePage() throws {
+        launch(position: "ink")
+        openBook()
+        let leftPage = try currentPage()
+        let left = events().count
+        XCUIDevice.shared.press(.home)
+        waitForEvents(after: left, "the picture and the position saved in the background") {
+            $0.contains { $0.event == "snapshotSaved" }
+                && $0.contains { $0.event == "mark" && $0.name == "backgroundSaved" }
+        }
+
+        let relaunched = events().count
+        relaunch(restoringOpenBook: true)
+        let restored = waitForEvents(after: relaunched, "the launch to reopen the book") {
+            $0.contains { $0.event == "open" } && $0.last?.event == "settled"
+        }
+        let cover = restored.first { $0.event == "restoreCover" }
+        XCTAssertEqual(cover?.name, "picture", "the first frame must show the page, not a plain cover")
+        let marks = steps(restored)
+        let shown = try XCTUnwrap(marks["snapshotShown"], "no picture in the reader; marks \(marks)")
+        let reveal = try XCTUnwrap(marks["reveal"], "no reveal; marks \(marks)")
+        XCTAssertLessThan(shown, reveal, "the picture must be up before the live page")
+        XCTAssertNil(marks["snapshotDropped"], "the picture was of another page; marks \(marks)")
+        XCTAssertNotNil(marks["snapshotCleared"], "the picture must fade into the live page")
+        XCTAssertEqual(try currentPage(), leftPage, "live page differs from the one left")
+    }
 }

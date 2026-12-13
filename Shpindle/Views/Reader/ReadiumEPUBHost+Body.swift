@@ -334,9 +334,11 @@ extension ReadiumEPUBHost {
         } else if let handoff = ReaderPositionHandoff.shared
             .latestLocator(forKey: fingerprint.canonicalKey) {
             pendingCrossEngineRestore = handoff
+            snapshotModel.noSavedPosition()
         } else {
             pendingCrossEngineRestore = try? await persistence.loadPosition(
                 bookFingerprintKey: fingerprint.canonicalKey)
+            snapshotModel.noSavedPosition()
         }
         // Build the parser BEFORE `vm.open()` mounts the navigator so spine hrefs
         // are available to the first relocate.

@@ -51,12 +51,45 @@ struct OpenSnapshotStoreTests {
         ("font family", Self.key(family: "georgia")),
         ("cjk spacing", Self.key(cjk: true)),
         ("rotation", Self.key(size: CGSize(width: 760, height: 393))),
-        ("size class", Self.key(sizeClass: 2)),
     ])
-    func missWhenAnythingDiffers(_ changed: (String, OpenSnapshotKey)) {
+    func missWhenWhatPlacesTheTextDiffers(_ changed: (String, OpenSnapshotKey)) {
         let store = makeStore()
         store.save(image(), key: Self.key())
         #expect(store.load(changed.1) == nil, "\(changed.0) must invalidate")
+    }
+
+    /// Task 0214: a miss names the fields that differ (names only, for the log).
+    @Test func missNamesTheDifferingFields() {
+        let store = makeStore()
+        store.save(image(), key: Self.key())
+        guard case .miss(let fields) = store.lookup(Self.key(progression: 0.6, fontSize: 18)) else {
+            Issue.record("expected a miss")
+            return
+        }
+        #expect(fields == ["progression", "fontSize"])
+        guard case .none = makeStore().lookup(Self.key()) else {
+            Issue.record("nothing stored is not a miss")
+            return
+        }
+    }
+
+    /// Task 0214: what only shades or sharpens the same page no longer hides the
+    /// picture (6 of 8 cold restores missed on the exact key).
+    @Test func toleratesWhatDoesNotMoveTheText() {
+        func k(scale: CGFloat = 3, sizeClass: Int = 1, offset: Double = 0, factor: Double = 1) -> OpenSnapshotKey {
+            OpenSnapshotKey(
+                book: "b", href: "h", progression: 0.1, theme: "dark", fontFamily: "f",
+                fontSize: 17, lineSpacing: 1.5, cjkSpacing: false,
+                size: CGSize(width: 10, height: 10), scale: scale, sizeClass: sizeClass,
+                textBrightnessOffset: offset, lowLightFactor: factor)
+        }
+        let store = makeStore()
+        #expect(store.save(image(), key: k()))
+        #expect(store.load(k(scale: 2)) != nil)
+        #expect(store.load(k(sizeClass: 2)) != nil)
+        #expect(store.load(k(offset: 0.2)) != nil)
+        #expect(store.load(k(factor: 0.5)) != nil)
+        #expect(k(factor: 0.5).toleratedDifferences(from: k()) == ["lowLight"])
     }
 
     @Test func newPictureReplacesTheOldOne() {
@@ -153,23 +186,21 @@ struct OpenSnapshotStoreTests {
         #expect(calls == 2)
     }
 
-    @Test func textBrightnessInvalidates() {
+    @Test func textBrightnessIsKeptInTheKey() {
         func k(_ offset: Double) -> OpenSnapshotKey {
             OpenSnapshotKey(
                 book: "b", href: "h", progression: 0.1, theme: "dark", fontFamily: "f",
                 fontSize: 17, lineSpacing: 1.5, cjkSpacing: false,
                 size: CGSize(width: 10, height: 10), scale: 3, sizeClass: 1, textBrightnessOffset: offset)
         }
-        let store = makeStore()
-        #expect(store.save(image(), key: k(0)))
-        #expect(store.load(k(0.2)) == nil)
-        #expect(store.load(k(0)) != nil)
+        #expect(k(0.2) != k(0))
         #expect(k(0.2) == k(0.2001))
     }
 
-    /// Task 0152: a picture taken at another screen brightness (Dark theme) is
-    /// never shown, so the open never flashes an undimmed page.
-    @Test func lowLightInvalidates() {
+    /// Task 0152: the open never flashes an undimmed page. Task 0214: a picture
+    /// taken brighter than now is shown re-dimmed instead of not at all; one taken
+    /// darker is shown as it is.
+    @Test func lowLightRedimsInsteadOfMissing() {
         func k(_ factor: Double) -> OpenSnapshotKey {
             OpenSnapshotKey(
                 book: "b", href: "h", progression: 0.1, theme: "dark", fontFamily: "f",
@@ -178,8 +209,19 @@ struct OpenSnapshotStoreTests {
         }
         let store = makeStore()
         #expect(store.save(image(), key: k(1)))
-        #expect(store.load(k(LowLight.factor(screenBrightness: 0))) == nil)
-        #expect(store.load(k(1)) != nil)
+        let night = k(LowLight.factor(screenBrightness: 0))
+        guard case .hit(_, let redim) = store.lookup(night) else {
+            Issue.record("a brighter picture must still be shown")
+            return
+        }
+        // Black at 1 - now/then shows the picture at the night's step.
+        #expect(abs(redim - (1 - Double(night.lowLight) / 20)) < 0.0001)
+        #expect(redim > 0.5)
+        guard case .hit(_, let none) = store.lookup(k(1)) else { Issue.record("same step"); return }
+        #expect(none == 0)
+        #expect(store.save(image(), key: night))
+        guard case .hit(_, let darker) = store.lookup(k(1)) else { Issue.record("darker picture"); return }
+        #expect(darker == 0)
         #expect(k(0.5) == k(0.51))
         #expect(k(.nan) == k(1))
     }
@@ -286,7 +328,8 @@ struct OpenSnapshotStoreTests {
         #expect(store.save(image(), key: key))
         let json = try #require(FileManager.default.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: nil)
             .first { $0.pathExtension == "json" })
-        var dict = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: json)) as? [String: Any])
+        let record = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: json)) as? [String: Any])
+        var dict = try #require(record["key"] as? [String: Any])
         #expect(dict.removeValue(forKey: "textBrightness") != nil)
         try JSONSerialization.data(withJSONObject: dict).write(to: json)
         #expect(store.load(key) == nil)

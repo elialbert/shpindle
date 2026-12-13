@@ -4,7 +4,14 @@
 // Key decisions:
 // - One picture per book, keyed on everything that changes what the page
 //   looks like (book, position, theme, font, size, line spacing, screen size
-//   and size class). A picture whose key differs is never shown.
+//   and size class). Task 0214: only the fields that decide which text is
+//   where must match (`mismatchedFields`); a picture taken at another screen
+//   brightness step, text brightness, scale or size class shows the same page
+//   and is used, re-dimmed when it was taken brighter than now (6 of the last
+//   8 cold restores missed on the exact key and flashed a blank page).
+// - The picture's place in the window is stored beside its key, so the launch
+//   that restores the book can draw it in its very first frame, before the
+//   reader exists (`OpenSnapshotRestorePicture`).
 // - Lives in Caches (the system may drop it; a miss only costs the snapshot),
 //   is removed with the book, and is kept under ~300 KB as JPEG.
 //
@@ -62,6 +69,86 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
         self.textBrightness = Int((textBrightnessOffset.isFinite ? textBrightnessOffset * 100 : 0).rounded())
         self.lowLight = Int(((lowLightFactor.isFinite ? min(1, max(0, lowLightFactor)) : 1) * 20).rounded())
     }
+
+    /// Task 0214: names of the fields that decide which text is where, and so must
+    /// match for a picture to be shown; empty when it may be shown. Names only, for
+    /// the diagnostics log (never the book, chapter or text).
+    func mismatchedFields(against stored: OpenSnapshotKey) -> [String] {
+        var names: [String] = []
+        func check(_ name: String, _ same: Bool) { if !same { names.append(name) } }
+        check("book", book == stored.book)
+        check("href", href == stored.href)
+        check("progression", progression == stored.progression)
+        check("theme", theme == stored.theme)
+        check("fontFamily", fontFamily == stored.fontFamily)
+        check("fontSize", fontSize == stored.fontSize)
+        check("lineSpacing", lineSpacing == stored.lineSpacing)
+        check("cjkSpacing", cjkSpacing == stored.cjkSpacing)
+        check("width", width == stored.width)
+        check("height", height == stored.height)
+        check("customBackground", customBackground == stored.customBackground)
+        return names
+    }
+
+    /// The differences a shown picture tolerates (for the same log line).
+    func toleratedDifferences(from stored: OpenSnapshotKey) -> [String] {
+        var names: [String] = []
+        if lowLight != stored.lowLight { names.append("lowLight") }
+        if textBrightness != stored.textBrightness { names.append("textBrightness") }
+        if scale != stored.scale { names.append("scale") }
+        if sizeClass != stored.sizeClass { names.append("sizeClass") }
+        return names
+    }
+
+    /// Opacity of black drawn over a picture taken at `stored`'s low-light step so it
+    /// shows at this one's. 0 when the picture is not brighter than the page is now: a
+    /// darker picture is shown as it is (the live page fades in over it).
+    func redimOpacity(forPictureTakenAt stored: OpenSnapshotKey) -> Double {
+        guard stored.lowLight > 0, lowLight < stored.lowLight else { return 0 }
+        return 1 - Double(max(0, lowLight)) / Double(stored.lowLight)
+    }
+}
+
+/// Where a picture was on screen: its origin in the window and the window's size.
+struct OpenSnapshotPlacement: Codable, Equatable, Sendable {
+    let x: Double
+    let y: Double
+    let windowWidth: Int
+    let windowHeight: Int
+
+    init(origin: CGPoint, window: CGSize) {
+        x = origin.x.isFinite ? Double(origin.x) : 0
+        y = origin.y.isFinite ? Double(origin.y) : 0
+        windowWidth = Int(window.width.rounded())
+        windowHeight = Int(window.height.rounded())
+    }
+
+    func fits(window: CGSize) -> Bool {
+        windowWidth == Int(window.width.rounded()) && windowHeight == Int(window.height.rounded())
+    }
+
+    /// An area of `size` at this origin lies inside the window (one point of slack).
+    func holds(_ size: CGSize) -> Bool {
+        x >= -1 && y >= -1 && x + Double(size.width) <= Double(windowWidth) + 1
+            && y + Double(size.height) <= Double(windowHeight) + 1
+    }
+}
+
+/// A stored picture with the key it was taken under.
+struct OpenSnapshotPicture {
+    let image: UIImage
+    let key: OpenSnapshotKey
+    let placement: OpenSnapshotPlacement?
+}
+
+/// What a lookup found.
+enum OpenSnapshotLookup {
+    /// A picture that may be shown, with the black to draw over it.
+    case hit(OpenSnapshotPicture, redim: Double)
+    /// A picture is stored, but these fields differ (names only).
+    case miss(fields: [String])
+    /// Nothing stored (or unreadable).
+    case none
 }
 
 struct OpenSnapshotStore: Sendable {
@@ -81,9 +168,16 @@ struct OpenSnapshotStore: Sendable {
     private func imageURL(_ book: String) -> URL { directory.appendingPathComponent(name(for: book) + ".jpg") }
     private func keyURL(_ book: String) -> URL { directory.appendingPathComponent(name(for: book) + ".json") }
 
+    /// What the `.json` beside the picture holds. Before task 0214 it held the bare
+    /// key, which still loads (without a placement).
+    private struct Record: Codable {
+        let key: OpenSnapshotKey
+        let placement: OpenSnapshotPlacement?
+    }
+
     /// Replaces the book's picture. Returns false when it could not be kept.
     @discardableResult
-    func save(_ image: UIImage, key: OpenSnapshotKey) -> Bool {
+    func save(_ image: UIImage, key: OpenSnapshotKey, placement: OpenSnapshotPlacement? = nil) -> Bool {
         var quality: CGFloat = 0.7
         var data = image.jpegData(compressionQuality: quality)
         while let current = data, current.count > Self.maxBytes, quality > 0.2 {
@@ -91,7 +185,7 @@ struct OpenSnapshotStore: Sendable {
             data = image.jpegData(compressionQuality: quality)
         }
         guard let data, data.count <= Self.maxBytes,
-              let keyData = try? JSONEncoder().encode(key) else { return false }
+              let keyData = try? JSONEncoder().encode(Record(key: key, placement: placement)) else { return false }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             // Old key out, then the image, then the new key: a reader that
@@ -107,13 +201,36 @@ struct OpenSnapshotStore: Sendable {
         }
     }
 
-    /// The picture, only if it was taken for exactly this key.
+    /// The picture, if it may be shown for this key (see `mismatchedFields`).
     func load(_ key: OpenSnapshotKey) -> UIImage? {
-        guard let keyData = try? Data(contentsOf: keyURL(key.book)),
-              let stored = try? JSONDecoder().decode(OpenSnapshotKey.self, from: keyData),
-              stored == key,
-              let data = try? Data(contentsOf: imageURL(key.book)) else { return nil }
-        return UIImage(data: data, scale: CGFloat(key.scale))
+        if case .hit(let picture, _) = lookup(key) { return picture.image }
+        return nil
+    }
+
+    func lookup(_ key: OpenSnapshotKey) -> OpenSnapshotLookup {
+        guard let record = record(book: key.book) else { return .none }
+        let fields = key.mismatchedFields(against: record.key)
+        guard fields.isEmpty else { return .miss(fields: fields) }
+        guard let picture = picture(record) else { return .none }
+        return .hit(picture, redim: key.redimOpacity(forPictureTakenAt: record.key))
+    }
+
+    /// Task 0214: the book's picture whatever its key, for the launch that restores
+    /// the book before its position is read. The caller checks what it can.
+    func storedPicture(book: String) -> OpenSnapshotPicture? {
+        record(book: book).flatMap(picture)
+    }
+
+    private func record(book: String) -> Record? {
+        guard let data = try? Data(contentsOf: keyURL(book)), data.count < 16_384 else { return nil }
+        if let record = try? JSONDecoder().decode(Record.self, from: data) { return record }
+        return (try? JSONDecoder().decode(OpenSnapshotKey.self, from: data)).map { Record(key: $0, placement: nil) }
+    }
+
+    private func picture(_ record: Record) -> OpenSnapshotPicture? {
+        guard let data = try? Data(contentsOf: imageURL(record.key.book)), data.count <= Self.maxBytes,
+              let image = UIImage(data: data, scale: CGFloat(max(1, record.key.scale))) else { return nil }
+        return OpenSnapshotPicture(image: image, key: record.key, placement: record.placement)
     }
 
     /// Test seeding: start from no pictures.
