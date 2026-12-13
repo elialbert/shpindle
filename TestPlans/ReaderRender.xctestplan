@@ -29,6 +29,7 @@
         "ReaderRenderEarlyTypographyTests",
         "ReaderRenderFrameTests",
         "ReaderRenderGestureTests",
+        "ReaderRenderHUDSwipeTests",
         "ReaderRenderLowLightHighlightTests",
         "ReaderRenderLowLightTests",
         "ReaderRenderOpenTests",

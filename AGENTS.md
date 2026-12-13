@@ -96,6 +96,10 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
 - `ReaderTapZoneRouterTests.test_dispatch_pagedWithNoneAction_postsNothing`: failed once (1.7 s, its
   siblings 0.001 s) in a parallel Fast run on a shared host; passed alone. Last seen: 0198 (2026-12).
 
+- `ReaderRenderGestureTests.testEdgeTapOnALinkNeverAlsoTurnsThePage` (XCUnwrap of the link's touch
+  points): failed once in a parallel ReaderRender run at host load ~375; passed alone on rerun.
+  Last seen: 0183 (2026-12).
+
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
   `tapDownloadsVerifiesImportsLinksAndOpens`,
