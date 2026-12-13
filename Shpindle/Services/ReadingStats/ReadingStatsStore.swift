@@ -511,12 +511,17 @@ actor ReadingStatsStore {
     /// overwrites the pair); `finished` stamps today's date.
     @discardableResult
     func setStatus(
-        _ status: ReadingStatus?, fingerprintKey: String, today: String, owner: ReadingStatsOwner = .active
+        _ status: ReadingStatus?, fingerprintKey: String, today: String, owner: ReadingStatsOwner = .active,
+        onlyFrom allowed: [ReadingStatus?]? = nil
     ) async -> ReadingStatusInfo {
         guard let context = await editContext(fingerprintKey, owner: owner) else { return ReadingStatusInfo() }
         let bookId = bookId(context, fingerprintKey)
         let current = effective(fingerprintKey, bookId: bookId)
         guard current.status != status else { return current }
+        // Task 0197: a write the reader makes on its own never replaces a status
+        // the user chose (finished, did not finish): checked here, in the same
+        // step as the write, so a pick made a moment earlier wins.
+        if let allowed, !allowed.contains(current.status) { return current }
         var edit = startEdit(fingerprintKey, bookId: bookId, context: context)
         edit.set(.status, status: status)
         switch status {
