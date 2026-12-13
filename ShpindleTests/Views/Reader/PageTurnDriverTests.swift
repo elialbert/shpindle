@@ -172,6 +172,15 @@ struct PageTurnDriverTests {
         #expect(book.page == 7)
     }
 
+    @Test func externalNavigationDeclinesAConditionalJump() async {
+        let driver = makeDriver()
+        let serial = driver.requestSerial
+        driver.noteExternalNavigation()
+        let result = await driver.jump(unlessTurnedSince: serial) { [book] in book.page = 0 }
+        #expect(result == nil)
+        #expect(book.page == 5)
+    }
+
     @Test func conditionalJumpRunsWhenNoTurnWasRequestedSince() async {
         let driver = makeDriver()
         driver.turn(.forward)

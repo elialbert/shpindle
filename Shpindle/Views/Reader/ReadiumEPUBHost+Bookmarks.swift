@@ -43,9 +43,11 @@ extension ReadiumEPUBHost {
                     guard let before = commander.currentLocation?() else { return nil }
                     let text = await commander.pageFirstText?()
                     guard let after = commander.currentLocation?() else { return nil }
-                    if ReadiumReaderCoordinator.sameBookmarkPage(before, after),
-                       ReadiumReaderCoordinator.textBelongs(text, to: after) {
-                        return bookmarkLocator(at: after, text: text)
+                    guard ReadiumReaderCoordinator.sameBookmarkPage(before, after) else { continue }
+                    switch ReadiumReaderCoordinator.textPairing(text, with: after) {
+                    case .fresh: return bookmarkLocator(at: after, text: text)
+                    case .unverified: return bookmarkLocator(at: after, text: nil)
+                    case .stale: continue
                     }
                 }
                 return nil

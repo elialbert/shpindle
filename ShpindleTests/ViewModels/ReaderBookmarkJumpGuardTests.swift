@@ -33,28 +33,51 @@ struct ReaderBookmarkJumpGuardTests {
 
     // MARK: - Task 0187
 
-    private func quote(page: Double?, span: Double?) -> ReadAloudVisibleText {
+    private func quote(page: Double?, span: Double?, resource: String? = "OEBPS/ch1.xhtml") -> ReadAloudVisibleText {
         ReadAloudVisibleText(
-            text: "First words", before: nil, source: .page, pageProgression: page, pageSpan: span)
+            text: "First words", before: nil, source: .page, pageProgression: page, pageSpan: span,
+            resource: resource)
     }
 
-    @Test("text measured on a different page than the location is not saved with it")
-    func textFromAnotherPageIsRejected() {
+    @Test("text measured on a different page than the location is stale")
+    func textFromAnotherPageIsStale() {
         let location = at("ch1.xhtml", 0.25, 0.1)
-        #expect(ReadiumReaderCoordinator.textBelongs(quote(page: 0.25, span: 0.05), to: location))
-        #expect(ReadiumReaderCoordinator.textBelongs(quote(page: 0.2500001, span: 0.05), to: location))
-        // The next page's text while the location still names this one.
-        #expect(!ReadiumReaderCoordinator.textBelongs(quote(page: 0.30, span: 0.05), to: location))
-        #expect(!ReadiumReaderCoordinator.textBelongs(quote(page: 0.20, span: 0.05), to: location))
-        // No page measurement (RTL, vertical, fallback text): nothing to contradict.
-        #expect(ReadiumReaderCoordinator.textBelongs(quote(page: nil, span: nil), to: location))
-        #expect(ReadiumReaderCoordinator.textBelongs(nil, to: location))
+        func pairing(_ text: ReadAloudVisibleText?) -> ReadiumReaderCoordinator.TextPairing {
+            ReadiumReaderCoordinator.textPairing(text, with: location)
+        }
+        #expect(pairing(quote(page: 0.25, span: 0.05)) == .fresh)
+        #expect(pairing(quote(page: 0.2500001, span: 0.05)) == .fresh)
+        #expect(pairing(quote(page: 0.30, span: 0.05)) == .stale)
+        #expect(pairing(quote(page: 0.20, span: 0.05)) == .stale)
+        #expect(pairing(nil) == .fresh)
+    }
+
+    @Test("text from another chapter is stale even when the page numbers agree")
+    func textFromAnotherChapterIsStale() {
+        // Two single-page chapters: both at progression 0.
+        let location = at("ch1.xhtml", 0, 0.1)
+        #expect(ReadiumReaderCoordinator.textPairing(
+            quote(page: 0, span: 1, resource: "/pub/OEBPS/ch2.xhtml"), with: location) == .stale)
+        #expect(ReadiumReaderCoordinator.textPairing(
+            quote(page: 0, span: 1, resource: "/pub/ch1.xhtml"), with: location) == .fresh)
+    }
+
+    @Test("text without a page measurement is not attached")
+    func unmeasuredTextIsUnverified() {
+        let location = at("ch1.xhtml", 0.25, 0.1)
+        #expect(ReadiumReaderCoordinator.textPairing(quote(page: nil, span: nil), with: location) == .unverified)
+        #expect(ReadiumReaderCoordinator.textPairing(
+            quote(page: nil, span: nil, resource: nil), with: location) == .unverified)
+        // A different chapter is stale whatever the measurement.
+        #expect(ReadiumReaderCoordinator.textPairing(
+            quote(page: nil, span: nil, resource: "ch2.xhtml"), with: location) == .stale)
     }
 
     @Test("the first-text reply carries the page it was measured on")
     func firstTextReplyCarriesItsPage() {
         let parsed = ReadiumReaderCoordinator.parseFirstVisibleText(
-            #"{"text":"Hello","before":"x","p":0.4,"s":0.1}"#)
+            #"{"text":"Hello","before":"x","p":0.4,"s":0.1,"u":"/a/ch1.xhtml"}"#)
+        #expect(parsed?.resource == "/a/ch1.xhtml")
         #expect(parsed?.pageProgression == 0.4)
         #expect(parsed?.pageSpan == 0.1)
         let plain = ReadiumReaderCoordinator.parseFirstVisibleText(#"{"text":"Hello","p":null,"s":null}"#)
@@ -78,6 +101,15 @@ struct ReaderBookmarkJumpGuardTests {
         #expect(ReadiumReaderCoordinator.bookmarkDestinationReached(
             target, location: at("ch2.xhtml", 0.1, 0.2), visible: nil))
         #expect(!ReadiumReaderCoordinator.bookmarkDestinationReached(target, location: nil, visible: there))
+        // The previous page's upper boundary is the target's first line: not reached.
+        let boundary = at("ch2.xhtml", 0.3, 0.2)
+        #expect(!ReadiumReaderCoordinator.bookmarkDestinationReached(
+            boundary, location: at("ch2.xhtml", 0.2, 0.15), visible: ["ch2.xhtml": 0.2...0.3]))
+        #expect(ReadiumReaderCoordinator.bookmarkDestinationReached(
+            boundary, location: at("ch2.xhtml", 0.3, 0.2), visible: ["ch2.xhtml": 0.3...0.4]))
+        // The last page includes its upper bound.
+        #expect(ReadiumReaderCoordinator.bookmarkDestinationReached(
+            at("ch2.xhtml", 1.0, 0.5), location: at("ch2.xhtml", 0.9, 0.5), visible: ["ch2.xhtml": 0.9...1.0]))
     }
 
     @Test("folding probe answers into ids")

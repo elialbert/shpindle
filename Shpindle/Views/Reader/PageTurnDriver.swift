@@ -168,6 +168,10 @@ final class PageTurnDriver {
         return await navigate()
     }
 
+    /// A navigation that bypasses the driver (read aloud's page turn) counts
+    /// like a requested turn for `jump(unlessTurnedSince:)`.
+    func noteExternalNavigation() { requestSerial += 1 }
+
     /// `jump`, unless a turn was requested since `serial` (a `requestSerial`
     /// read earlier): the jump would void it. Checked before anything is
     /// invalidated; nil when declined.

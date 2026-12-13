@@ -33,6 +33,9 @@ struct ReadAloudVisibleText: Sendable, Equatable {
     /// page's span of it, from the same script run (paginated LTR; nil otherwise).
     var pageProgression: Double? = nil
     var pageSpan: Double? = nil
+    /// The path of the document the script ran in (task 0187): which chapter
+    /// the text is from.
+    var resource: String? = nil
 }
 
 extension ReadiumReaderCoordinator {
@@ -86,7 +89,8 @@ extension ReadiumReaderCoordinator {
             before: before.map { String($0.suffix(200)) },
             source: .page,
             pageProgression: (object["p"] as? NSNumber).flatMap { $0.doubleValue.isFinite ? $0.doubleValue : nil },
-            pageSpan: (object["s"] as? NSNumber).flatMap { $0.doubleValue.isFinite && $0.doubleValue > 0 ? $0.doubleValue : nil })
+            pageSpan: (object["s"] as? NSNumber).flatMap { $0.doubleValue.isFinite && $0.doubleValue > 0 ? $0.doubleValue : nil },
+            resource: (object["u"] as? String).flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// The first word on the page in its reading order: among the words of the
@@ -144,7 +148,7 @@ extension ReadiumReaderCoordinator {
         p = Math.min(1, Math.max(0, Math.floor((best.b.left + best.b.width / 2 + window.scrollX) / w) * w / total));
         s = w / total;
       }
-      return JSON.stringify({ text: node.data.slice(offset, offset + 600), before: before.slice(-200), p: p, s: s });
+      return JSON.stringify({ text: node.data.slice(offset, offset + 600), before: before.slice(-200), p: p, s: s, u: window.location.pathname });
     })();
     """
 }
