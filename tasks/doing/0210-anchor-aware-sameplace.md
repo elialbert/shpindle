@@ -1,7 +1,7 @@
 ---
 id: "0210"
 title: Position sync keeps the anchor upgrade when only the anchor differs
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: ""
 branch: task/0210-anchor-aware-sameplace
 difficulty: Sonnet (small, test-driven; data/position safety)
