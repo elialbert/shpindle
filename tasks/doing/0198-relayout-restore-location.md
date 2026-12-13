@@ -1,7 +1,7 @@
 ---
 id: 0198
 title: Relayout restore reports the pre-rotation place (and can lose a move made during rotation)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0198, mini)
 branch: task/0198-relayout-restore-location
 depends-on: 0181
 difficulty: Opus (restore/cover flow, timing)

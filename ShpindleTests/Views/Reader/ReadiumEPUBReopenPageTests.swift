@@ -831,12 +831,18 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         XCTAssertNotEqual(
             shown.locations.progression, before.locations.progression,
             "the rotation kept the progression; the test shows nothing")
-        // The uncover's own report, not a later one from Readium.
-        let after = reader.locators.dropFirst(deliveredBefore)
+        // The uncover's own report is Readium's place at that moment (Readium
+        // may report again after it), never the place from before.
+        let after = Array(reader.locators.dropFirst(deliveredBefore))
+        let progressions = after.map { $0.locations.progression ?? -1 }
         let delivered = try XCTUnwrap(after.first, "nothing was delivered after the rotation")
+        let readiumThen = reader.readiumLocationsAtDelivery[deliveredBefore]
         XCTAssertEqual(
-            delivered.locations.progression, shown.locations.progression,
-            "delivered after the rotation: \(after.map { $0.locations.progression ?? -1 })")
+            delivered.locations.progression, readiumThen?.locations.progression,
+            "delivered after the rotation: \(progressions)")
+        XCTAssertFalse(
+            progressions.contains(before.locations.progression ?? -1),
+            "the pre-rotation place was delivered: \(progressions)")
         XCTAssertEqual(reader.locators.last?.locations.progression, shown.locations.progression)
         XCTAssertNotNil(ContentAnchor(locator: delivered), "the delivered place has no content anchor")
         XCTAssertTrue(ReadiumEPUBReaderViewModel.isSamePlace(delivered, before), "the rotation moved the text")
@@ -1203,7 +1209,12 @@ private extension Array where Element: Equatable {
 private final class Reader {
     struct Page: Equatable { let index: Int; let count: Int; let height: Int }
 
-    private final class Box { var locators: [ReadiumShared.Locator] = [] }
+    private final class Box {
+        var locators: [ReadiumShared.Locator] = []
+        /// Readium's own location when each one was delivered (task 0198).
+        var readiumLocations: [ReadiumShared.Locator?] = []
+        weak var navigator: EPUBNavigatorViewController?
+    }
 
     private let window: UIWindow
     private let navigator: EPUBNavigatorViewController
@@ -1216,6 +1227,8 @@ private final class Reader {
 
     /// Every location the host was told about (and would save).
     var locators: [ReadiumShared.Locator] { box.locators }
+    /// Readium's location at each of those deliveries.
+    var readiumLocationsAtDelivery: [ReadiumShared.Locator?] { box.readiumLocations }
 
     init(
         defaults: UserDefaults, publication: Publication, size: CGSize, initialLocation: ReadiumShared.Locator?,
@@ -1230,6 +1243,7 @@ private final class Reader {
             fingerprintKey: "task0047", readerToken: UUID(),
             onLocationChange: {
                 box.locators.append($0)
+                box.readiumLocations.append(box.navigator?.currentLocation)
                 onDeliver?($0)
                 ink?.updateLocator(
                     href: $0.href.string, progression: $0.locations.progression,
@@ -1246,6 +1260,7 @@ private final class Reader {
                 preferences: preferences, editingActions: [],
                 fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
         navigator.delegate = coordinator
+        box.navigator = navigator
         coordinator.lineFitDefaults = defaults
         coordinator.scriptHangsForTests = scriptHangs
         coordinator.scriptLimitForTests = scriptLimit

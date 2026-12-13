@@ -87,6 +87,9 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   `ReadingPerformanceTests.testSettings` (settings panel `waitForHittable`) on the branch: each failed
   once in a perf-run.sh run at host load 50-280 and passed in the other runs. Last seen: 0181 (2026-12).
 
+- `ReaderTapZoneRouterTests.test_dispatch_pagedWithNoneAction_postsNothing`: failed once (1.7 s, its
+  siblings 0.001 s) in a parallel Fast run on a shared host; passed alone. Last seen: 0198 (2026-12).
+
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
   `tapDownloadsVerifiesImportsLinksAndOpens`,
