@@ -33,7 +33,6 @@ let package = Package(
             name: "ReadiumShared",
             dependencies: [
                 "ReadiumInternal",
-                "SwiftSoup",
                 "Zip",
                 .product(name: "ReadiumFuzi", package: "Fuzi"),
                 .product(name: "ReadiumZIPFoundation", package: "ZIPFoundation"),

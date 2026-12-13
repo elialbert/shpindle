@@ -22,14 +22,14 @@ extension ReadiumReaderCoordinator {
     /// replace it while this task is suspended.
     func nextBridgeSample(
         in navigator: EPUBNavigatorViewController, href: String?, generation: Int,
-        timeout: Duration, settled: Bool = false,
+        timeout: Duration,
         matching: @escaping @MainActor (ReaderBridgeRuntime.Sample) -> Bool = { _ in true }
     ) async -> ReaderBridgeRuntime.Sample? {
         guard bridgeAvailable(in: navigator) else { return nil }
         let current: @MainActor () -> ReaderBridgeRuntime.Sample? = { [weak self, weak navigator] in
             guard let self, let navigator, self.boundNavigator === navigator,
                   let webView = Self.pageWebView(in: navigator.view), !webView.isLoading,
-                  let sample = self.readerBridge.sample(in: webView, settled: settled),
+                  let sample = self.readerBridge.sample(in: webView),
                   sample.message.generation >= max(generation, self.readerBridge.generation),
                   href == nil || href == sample.page.href,
                   let path = webView.url?.path,
@@ -43,14 +43,6 @@ extension ReadiumReaderCoordinator {
               !Task.isCancelled, let live = current(),
               result.message.instance == live.message.instance else { return nil }
         return live
-    }
-
-    func bridgeProgression(for target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController) -> Double? {
-        guard !navigator.presentation.scroll, target.text.highlight == nil,
-              target.locations.fragments.isEmpty,
-              let progression = target.locations.progression,
-              progression.isFinite, (0...1).contains(progression) else { return nil }
-        return progression
     }
 }
 #endif

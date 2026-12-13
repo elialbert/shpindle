@@ -19,14 +19,22 @@ import WebKit
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController)
 
     /// Shpindle 0173: where the content anchor of the spread on screen is,
-    /// after a restore or a relayout (for a DEBUG invariant).
+    /// after a restore or a relayout (for a DEBUG invariant). Called in DEBUG
+    /// builds only (0181).
     func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck)
+
+    /// Shpindle 0196: VoiceOver asked for a page turn (`accessibilityScroll`).
+    /// Called before the navigation starts, so a delegate can tell its own
+    /// pending corrections that the reader moved.
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController)
 }
 
 public extension EPUBNavigatorDelegate {
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {}
 
     func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck) {}
+
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {}
 }
 
 public typealias EPUBContentInsets = (top: CGFloat, bottom: CGFloat)
@@ -316,23 +324,6 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             // positions list is empty, and also not compute the
             // totalProgression when calculating the current locator.
             (readingOrder != nil) ? { .success([]) } : publication.positionsByReadingOrder
-        )
-    }
-
-    /// Creates a new instance of `EPUBNavigatorViewController`.
-    @available(*, deprecated, message: "The HTTP server is no longer needed for the EPUB navigator.")
-    public convenience init(
-        publication: Publication,
-        initialLocation: Locator?,
-        readingOrder: [Link]? = nil,
-        config: Configuration = .init(),
-        httpServer: HTTPServer
-    ) throws {
-        try self.init(
-            publication: publication,
-            initialLocation: initialLocation,
-            readingOrder: readingOrder,
-            config: config
         )
     }
 
@@ -733,6 +724,9 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             tableOfContentsTitleByHref: tableOfContentsTitleByHref,
             fallbackLocator: { [publication] in await publication.locate($0) }
         )
+        #if DEBUG
+        if let locator { await willReadContentAnchor?(locator) }
+        #endif
         // Shpindle 0173: the place in the text travels with the location.
         if
             let locator,
@@ -767,6 +761,18 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         return await spreadView.findFirstVisibleElementLocator()
     }
 
+    #if DEBUG
+    /// Shpindle 0181, tests: awaited in a location update after the spread's
+    /// progression is read and before its content anchor is.
+    @_spi(ShpindleTesting) public var willReadContentAnchor: ((Locator) async -> Void)?
+    /// Shpindle 0181, tests: each location update's result, and whether it
+    /// became the current location.
+    @_spi(ShpindleTesting) public var didComputeLocation: ((Locator?, _ kept: Bool) -> Void)?
+    #endif
+
+    /// Shpindle 0181: location computations started (see `updateCurrentLocation`).
+    private var locationComputation = 0
+
     /// Last current location notified to the delegate.
     /// Used to avoid sending twice the same location.
     private var notifiedCurrentLocation: Locator?
@@ -780,7 +786,21 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             return
         }
 
-        (currentLocation, viewport) = await computeCurrentLocationAndViewport()
+        // Shpindle 0181: since 0173 a computation awaits the spread's page
+        // script (the content anchor), and each update runs in a task of its
+        // own, so one started earlier (in the chapter just left, say) can
+        // finish after a newer one. Only the newest result is kept.
+        locationComputation &+= 1
+        let computation = locationComputation
+        let (location, newViewport) = await computeCurrentLocationAndViewport()
+        let isNewest = computation == locationComputation
+        #if DEBUG
+        didComputeLocation?(location, isNewest)
+        #endif
+        guard isNewest else {
+            return
+        }
+        (currentLocation, viewport) = (location, newViewport)
 
         if
             let delegate = delegate,
@@ -1010,6 +1030,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         }
 
         let options = NavigatorGoOptions(animated: false)
+
+        delegate?.navigatorWillAccessibilityScroll(self)
 
         Task {
             switch direction {

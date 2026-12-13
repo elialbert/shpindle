@@ -37,17 +37,6 @@ public final class AssetRetriever {
     private let resourceFactory: ResourceFactory
     private let archiveOpener: ArchiveOpener
 
-    /// Creates an ``AssetRetriever`` with the default components.
-    public convenience init(
-        httpClient: HTTPClient
-    ) {
-        self.init(
-            formatSniffer: DefaultFormatSniffer(),
-            resourceFactory: DefaultResourceFactory(httpClient: httpClient),
-            archiveOpener: DefaultArchiveOpener()
-        )
-    }
-
     /// Creates an ``AssetRetriever`` using the given custom components.
     public init(
         formatSniffer: FormatSniffer,

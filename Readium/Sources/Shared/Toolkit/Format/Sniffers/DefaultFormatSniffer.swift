@@ -19,19 +19,12 @@ public final class DefaultFormatSniffer: CompositeFormatSniffer {
     ) {
         super.init(additionalSniffers + [
             JSONFormatSniffer(),
-            OPDSFormatSniffer(),
-            RWPMFormatSniffer(),
-            LCPLicenseFormatSniffer(),
 
             XMLFormatSniffer(),
             HTMLFormatSniffer(),
 
             ZIPFormatSniffer(),
-            RARFormatSniffer(),
-            RPFFormatSniffer(),
             EPUBFormatSniffer(xmlDocumentFactory: xmlDocumentFactory),
-            ZABFormatSniffer(),
-            ComicFormatSniffer(),
 
             LanguageFormatSniffer(),
             PDFFormatSniffer(),

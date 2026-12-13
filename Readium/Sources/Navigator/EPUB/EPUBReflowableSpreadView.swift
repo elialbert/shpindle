@@ -259,10 +259,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         webView.evaluateJavaScript(Self.unstick)
     }
 
+    #if DEBUG
     private func anchorDidCheck(_ body: Any) {
         guard let check = ContentAnchorCheck(json: body, href: spread.first.link.href) else { return }
         delegate?.spreadView(self, didCheckContentAnchor: check)
     }
+    #endif
 
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
         guard !viewModel.scroll else {
@@ -517,7 +519,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     override func registerJSMessages() {
         super.registerJSMessages()
         registerJSMessage(named: "progressionChanged") { [weak self] in self?.progressionDidChange($0) }
+        // Shpindle 0181: the anchor checks feed a DEBUG invariant only. The page
+        // script measures and posts them only while this handler exists, so a
+        // release build does none of that work on a restore or relayout.
+        #if DEBUG
         registerJSMessage(named: "anchorChecked") { [weak self] in self?.anchorDidCheck($0) }
+        #endif
     }
 
     // MARK: - WKNavigationDelegate

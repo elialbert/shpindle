@@ -47,12 +47,12 @@ extension ReadiumReaderCoordinator {
                 openImage(source, size: imageTarget.frame.size, in: navigator)
             } else {
                 cancelImageLoad()
-                ReaderTapZoneRouter.dispatch(.toggleChrome)
+                ReaderTapZoneRouter.dispatch(.toggleChrome, readerToken: readerToken)
             }
             return true
         case let .reader(action):
             cancelImageLoad()
-            ReaderTapZoneRouter.dispatch(action)
+            ReaderTapZoneRouter.dispatch(action, readerToken: readerToken)
             return isChromeVisible && action == .toggleChrome
         }
     }

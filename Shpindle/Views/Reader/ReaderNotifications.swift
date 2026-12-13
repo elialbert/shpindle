@@ -6,6 +6,7 @@
 
 import Foundation
 import CoreGraphics
+import SwiftUI
 
 extension Notification.Name {
     /// Posted by reader bridges when the user taps the content area.
@@ -258,4 +259,26 @@ enum ReaderNavigationIntent {
     static func userInfo(_ source: ReaderJumpSource) -> [AnyHashable: Any] {
         [sourceKey: source, performanceKey: source.performanceOperation, contentsKey: source == .contents]
     }
+}
+
+/// Task 0180: which reader posted a position, page map or content tap. The
+/// reader's `ReaderContainerView.readerToken` rides in `userInfo`, so a
+/// consumer can ignore a replaced reader's late event (even for the same book).
+enum ReaderEventSource {
+    static let tokenKey = "shpindle.readerToken"
+
+    static func userInfo(_ token: UUID?) -> [AnyHashable: Any]? {
+        token.map { [tokenKey: $0] }
+    }
+}
+
+extension Notification {
+    /// The token of the reader that posted it, when it said.
+    var readerToken: UUID? { userInfo?[ReaderEventSource.tokenKey] as? UUID }
+}
+
+extension EnvironmentValues {
+    /// Task 0180: the enclosing `ReaderContainerView`'s reader token, for
+    /// readers that post events without being handed it.
+    @Entry var readerInstanceToken: UUID?
 }

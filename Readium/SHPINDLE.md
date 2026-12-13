@@ -23,8 +23,9 @@ behavioural edits in the commit message; this file does not need a changelog.
 - `Package.swift`: products `ReadiumShared`, `ReadiumStreamer`, `ReadiumNavigator`; internal
   target `ReadiumInternal`.
 - `Sources/Shared`: Publication/Locator/Manifest model, `Resources`/`Fetcher` toolkit, ZIP and
-  HTTP assets. `Shared/OPDS` is only the OPDS *model types* Shared needs; the OPDS parser was dropped.
-- `Sources/Streamer`: `PublicationOpener.swift`, `Parser/EPUB` (OPF/NCX/nav parsing), `Parser/PDF`,
+  assets (the OPDS parser and, in 0181, its model types were dropped; the HTTP client/resources in 0200,
+  only `HTTPError`/`HTTPProblemDetails` stay for `ReadError`).
+- `Sources/Streamer`: `PublicationOpener.swift`, `Parser/EPUB` (OPF/NCX/nav parsing),
   `Assets` (resources shipped with the parser).
 - `Sources/Navigator`:
   - `EPUB/EPUBNavigatorViewController.swift`: the EPUB navigator (paging, locations, decorations).
@@ -37,9 +38,9 @@ behavioural edits in the commit message; this file does not need a changelog.
   - `EPUB/Assets`: HTML shells for fixed layout, and `Static/` (ReadiumCSS, fonts, and the
     **built** JS in `Static/scripts`).
   - `EPUB/Scripts`: the JS source (see below). Excluded from the SwiftPM target.
-  - `PDF`, `TTS`, `Decorator`, `Input`, `Preferences`, `Viewport`: PDF navigator, speech, highlight
-    decorations, gestures, shared settings.
-  - `Audiobook`, `CBZ`: kept because they are inside the Navigator target; unused by the app.
+  - `Decorator`, `Input`, `Preferences`, `Viewport`: highlight decorations, gestures, shared
+    settings. (The PDF, TTS, audiobook and CBZ navigators were dropped in 0181: PDFs open in the
+    app's own PDFKit reader and read-aloud is the app's own.)
 - `Sources/Internal`: small helpers shared by Shared and Navigator.
 
 ## Shpindle edits
@@ -90,9 +91,26 @@ behavioural edits in the commit message; this file does not need a changelog.
   scheme handler forwards to the navigator's `WebViewServer`) and only builds a new one when the
   pool is empty. The app prewarms when the library appears. `prewarm()` also starts WebKit's Network
   process. `WebView.editingActions` is now an optional `var` (set when a spread takes the view).
+- Task 0179, frame-ready snapshot: `Sources/Navigator/Toolkit/FrameReadyWait.swift`
+  (`FrameReadyWait`, `CancellableCallback`) and `EPUBSpreadView.nextFrame()`/`canSignalFrame`.
+  After a non-animated slide `PaginationView.waitForPaint(of:)` keeps the snapshot until the
+  target page reports a drawn frame (at most 0.15 s) instead of upstream's flat 0.1 s; a page
+  still loading keeps the 0.1 s.
+- Task 0192, cancel-aware waiters: `Sources/Navigator/Toolkit/CancellableWaiters.swift`
+  (`CancellableWaiters`, `WaiterShield`, SPI). A `go(to:)` or `waitUntilShown()` caller leaves
+  when its task is cancelled; the preload loops wait shielded from cancellation.
+- Task 0195: `EPUBWebViewPool.takenCount` (the open trace's pool hits); the app drains the pool
+  for PDFs and in the background.
+- Task 0181, cleanup audit:
+  - `EPUBNavigatorViewController.updateCurrentLocation` keeps only the newest location
+    computation: since 0173 each one awaits the page script, and an update read in the chapter
+    just left could finish last and become the current (saved) location. DEBUG-only SPI hooks
+    `willReadContentAnchor` / `didComputeLocation` for `ReadiumLocationOrderTests`.
+  - `EPUBReflowableSpreadView` registers the `anchorChecked` handler in DEBUG builds only, so
+    release builds skip the page script's anchor checks (they feed a DEBUG invariant).
 
 ## Third-party packages (still pinned SPM remotes)
-CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
+CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
 Readium's own libraries are no longer fetched from github.com/readium for Readium itself, but
 Fuzi and ZIPFoundation (Readium's forks) are still fetched from github.com/readium.
@@ -109,6 +127,36 @@ eslint, and webpack. On 3.9.0 the rebuild reproduces the committed bundles byte 
 normal app build does not need node.
 
 ## Dropped from upstream
+- Task 0200 (the app hands only EPUBs to Readium over file URLs; PDFs open in PDFKit):
+  - Open path: `DefaultPublicationParser` is `EPUBParser` alone (init has no arguments);
+    `AssetRetriever(httpClient:)` and `DefaultResourceFactory` are gone (the app builds
+    `AssetRetriever(formatSniffer:resourceFactory: FileResourceFactory(), archiveOpener:)`, and
+    `FileResourceFactory` got a public init); the deprecated `httpServer:` init of
+    `EPUBNavigatorViewController` is gone. `PDFFormatSniffer` stays so a PDF is sniffed and fails
+    to open with a clean "format not supported" error.
+  - Streamer: `Parser/PDF` (incl. LCPDF services), `Parser/Audio`, `Parser/Image`, `Parser/Readium`
+    (WebPub, guided-navigation service), `Parser/EPUB/SMIL`. `SMILParser.parseClockValue` moved to
+    `Parser/EPUB/SMILClockValue.swift` (used by OPF `media:duration`); `EPUBParser` no longer
+    registers content, guided-navigation or search services.
+  - Shared: `Toolkit/PDF`; `Toolkit/HTTP` except `HTTPError`/`HTTPProblemDetails`
+    (`HTTPError.errorResponse` now carries `status: Int`, `problemDetails()` and `HTTPResult` removed
+    with `HTTPResponse`); `Publication/GuidedNavigation`, `Services/GuidedNavigation`,
+    `Services/Search`, `Services/Cover`, the Content service (`ContentService`, `ContentTokenizer`,
+    `Iterators`; `Content.swift` stays for the image viewer), `ResourceContentExtractor`,
+    `Toolkit/Tokenizer`, `Extensions/UIImage`; sniffers for OPDS, RWPM, LCPL, RAR, RPF, ZAB (audiobook)
+    and Comic, removed from `DefaultFormatSniffer`. `PublicationServicesBuilder` lost the content,
+    cover, guidedNavigation and search factories.
+  - `ReadiumShared` no longer depends on SwiftSoup (only `ReadiumNavigator` imports it, so the
+    package and its notice stay).
+- Task 0181 (nothing referenced them): `Navigator/PDF`, `Navigator/TTS`, `Navigator/Audiobook`,
+  `Navigator/CBZ`, `DirectionalNavigationAdapter`, `DragPointerObserver`,
+  `InputObservingGestureRecognizerAdapter`, `Toolkit/CursorList`, `Toolkit/TargetAction`,
+  `Toolkit/Extensions/Range`; `Shared/Toolkit/Media` (audio session, Now Playing),
+  `Shared/OPDS` and `Publication/Extensions/OPDS` (OPDS model types), `Locator+Audio`,
+  `Properties+Archive`, `Keychain`, `DocumentTypes`, `Benchmark`; `Streamer/Toolkit/StringExtension`;
+  the unimported hypothesis files (`anchoring/html.js`, `pdf.js`, `placeholder.js`, `test/`) and
+  ReadiumCSS's `ebpaj_fonts_patch.css` and `ReadMe.md`. The OPDS format sniffer and
+  `MediaType.isOPDS` stay (format detection).
 - Targets: `ReadiumLCP`, `ReadiumOPDS`, `ReadiumAdapterGCDWebServer`, `ReadiumAdapterLCPSQLite`
   (and the GCDWebServer and SQLite.swift dependencies).
 - `Tests/` (all upstream unit tests and their 14 MB of fixtures; they would slow our plans and need their

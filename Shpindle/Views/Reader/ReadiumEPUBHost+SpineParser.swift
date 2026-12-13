@@ -29,19 +29,36 @@ extension ReadiumEPUBHost {
     /// Builds the Shpindle `Locator` for a Readium relocate, with its href
     /// normalized to the OPF-relative spine form.
     func currentShpindleLocator(from readiumLocator: ReadiumShared.Locator?) -> Locator? {
-        guard let href = readiumLocator?.href.string ?? lastKnownReadiumLocator?.href.string
+        Self.shpindleLocator(
+            from: readiumLocator, lastKnown: lastKnownReadiumLocator,
+            fingerprint: fingerprint, spineHrefs: epubSpineHrefs
+        )
+    }
+
+    /// `currentShpindleLocator(from:)` without the view state, for tests.
+    static func shpindleLocator(
+        from readiumLocator: ReadiumShared.Locator?,
+        lastKnown: ReadiumShared.Locator?,
+        fingerprint: DocumentFingerprint,
+        spineHrefs: [String]
+    ) -> Locator? {
+        guard let href = readiumLocator?.href.string ?? lastKnown?.href.string
         else { return nil }
         let progression = readiumLocator?.locations.progression
-            ?? lastKnownReadiumLocator?.locations.progression
+            ?? lastKnown?.locations.progression
+        // Task 0180: the reading-session recorder and "Mark as finished?" read
+        // the book-wide progression off `.readerPositionDidChange`.
+        let totalProgression = readiumLocator?.locations.totalProgression
+            ?? lastKnown?.locations.totalProgression
         let raw = Locator(
             bookFingerprint: fingerprint,
             href: href,
             progression: progression,
-            totalProgression: nil, cfi: nil, page: nil,
+            totalProgression: totalProgression, cfi: nil, page: nil,
             charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
             textQuote: nil, textContextBefore: nil, textContextAfter: nil
         )
-        return ReadiumPositionBroadcast.normalized(raw, toSpineHrefs: epubSpineHrefs)
+        return ReadiumPositionBroadcast.normalized(raw, toSpineHrefs: spineHrefs)
     }
 }
 #endif

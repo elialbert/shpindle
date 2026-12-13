@@ -83,6 +83,16 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   `ReadiumEPUBReopenStaleFitTests` fail deterministically (also on the pre-change commit); all pass
   on iPhone 17 Pro, which the deploy gate uses. Use an iPhone 17 Pro sim. Last seen: 0175 (2026-12).
 
+- `ReadingPerformanceTests.testTurnsRightAfterOpen` ("waiting for chapterTapForward") on main and
+  `ReadingPerformanceTests.testSettings` (settings panel `waitForHittable`) on the branch: each failed
+  once in a perf-run.sh run at host load 50-280 and passed in the other runs. Last seen: 0181 (2026-12).
+
+- `ReaderRenderEarlyTurnTests.testTurnsAcrossTheChapterEdgeRightAfterOpenShowNoBlankPage` ("timed out
+  waiting for a tap forward to appendix.xhtml") and
+  `ReaderRenderOpenTests.testSavedPageIsTheFirstPageSeenAndComesUpQuickly` (hittability of
+  readerBackButton): one each in two parallel ReaderRender runs on iPhone 17 Pro with another build
+  queued; both classes pass alone. Last seen: 0200 (2026-12).
+
 - Seen with the width env removed (0167, so they depend on it):
   `ShpindexLibraryTests` (`modelListsPagesAndLinksTheCopyAlreadyOnThePhone`,
   `tapDownloadsVerifiesImportsLinksAndOpens`,
