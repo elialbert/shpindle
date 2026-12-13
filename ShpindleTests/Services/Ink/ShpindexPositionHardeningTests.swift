@@ -288,6 +288,74 @@ struct ShpindexPositionHardeningTests {
         }
     }
 
+    @Test("An anchor upgrade is pushed once; an echo, a repeat and an unanchored save queue nothing (0210)")
+    func anchorUpgradePushedOnceNeverDowngraded() async throws {
+        let persistence = try await linkedBooks(1)
+        let fp = DocumentFingerprint(contentSHA256: String(format: "%064x", 1), fileByteCount: 2048, format: .epub)
+        func save(anchored: Bool) async throws {
+            let legacy = Shpindle.Locator(
+                bookFingerprint: fp, href: "ch5.xhtml", progression: 0.55, totalProgression: 0.37, cfi: nil,
+                page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil
+            )
+            let anchor = anchored
+                ? #","shpindleAnchor":{"v":1,"offset":42,"length":9000,"prefix":"the end of a ","suffix":"sentence here"}"#
+                : ""
+            let envelope = ShpindleLocator(
+                fingerprintKey: fp.canonicalKey, originalFormat: .epub, engine: .readium,
+                readiumLocatorJSON: #"{"href":"/ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.55,"position":9\#(anchor)}}"#,
+                legacyLocator: legacy
+            )
+            try await persistence.saveShpindleLocator(
+                bookFingerprintKey: fp.canonicalKey, shpindleLocator: envelope, legacyLocator: legacy, deviceId: "d"
+            )
+        }
+        // Settle the unanchored first push as the server's position.
+        let first = try await persistence.claimPositionOpsForPush()
+        #expect(first.count == 1)
+        try await persistence.applyPositionPushApplied(opId: first[0].opId, bookId: first[0].bookId, rev: 4)
+
+        try await save(anchored: true)  // upgrade
+        let upgrade = try await persistence.claimPositionOpsForPush()
+        #expect(upgrade.count == 1)
+        #expect(ShpindexPositionLocator.contentAnchor(of: upgrade.first?.locatorData) != nil)
+        try await persistence.applyPositionPushApplied(opId: upgrade[0].opId, bookId: upgrade[0].bookId, rev: 5)
+
+        try await save(anchored: true)   // echo: no loop
+        try await save(anchored: false)  // other layout, same place: never strips the anchor
+        #expect(try await persistence.claimPositionOpsForPush().isEmpty)
+    }
+
+    @Test("An anchored op in flight is not followed by an unanchored one for the same place (0210)")
+    func unanchoredNeverFollowsAnchoredInFlight() async throws {
+        let persistence = try await linkedBooks(1)
+        let fp = DocumentFingerprint(contentSHA256: String(format: "%064x", 1), fileByteCount: 2048, format: .epub)
+        func save(anchored: Bool) async throws {
+            let legacy = Shpindle.Locator(
+                bookFingerprint: fp, href: "ch5.xhtml", progression: 0.7, totalProgression: 0.4, cfi: nil,
+                page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil
+            )
+            let anchor = anchored
+                ? #","shpindleAnchor":{"v":1,"offset":42,"length":9000,"prefix":"the end of a ","suffix":"sentence here"}"#
+                : ""
+            let envelope = ShpindleLocator(
+                fingerprintKey: fp.canonicalKey, originalFormat: .epub, engine: .readium,
+                readiumLocatorJSON: #"{"href":"/ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.7,"position":11\#(anchor)}}"#,
+                legacyLocator: legacy
+            )
+            try await persistence.saveShpindleLocator(
+                bookFingerprintKey: fp.canonicalKey, shpindleLocator: envelope, legacyLocator: legacy, deviceId: "d"
+            )
+        }
+        try await save(anchored: true)
+        let sent = try await persistence.claimPositionOpsForPush()  // marks the op sent
+        #expect(sent.count == 1)
+        try await save(anchored: false)  // same place, no anchor
+        #expect(try await persistence.claimPositionOpsForPush().filter { $0.opId != sent[0].opId }.isEmpty)
+        #expect(ShpindexPositionLocator.contentAnchor(of: sent[0].locatorData) != nil)
+    }
+
     private func linkedBooks(_ count: Int) async throws -> PersistenceActor {
         let persistence = try PersistenceTestHelper.makePersistence()
         #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
