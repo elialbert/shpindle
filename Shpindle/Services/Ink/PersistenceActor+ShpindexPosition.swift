@@ -51,6 +51,14 @@ extension PersistenceActor: ShpindexPositionPersisting {
            ShpindexPositionLocator.isRedundantUpload(locator, over: state.pendingLocatorData) {
             return false
         }
+        // 0210: an anchored op already in flight must not be followed by an
+        // unanchored one for the same place; applied late it would strip the anchor.
+        if state.pendingOpId != nil, state.pendingSent,
+           ShpindexPositionLocator.contentAnchor(of: state.pendingLocatorData) != nil,
+           ShpindexPositionLocator.contentAnchor(of: locator) == nil,
+           ShpindexPositionLocator.samePlace(state.pendingLocatorData, locator) {
+            return false
+        }
         // §16.2: a sent op is never modified; a newer position gets a new op id.
         if state.pendingOpId == nil || state.pendingSent {
             state.pendingOpId = UUID()
