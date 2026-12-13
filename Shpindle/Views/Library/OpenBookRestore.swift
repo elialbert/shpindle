@@ -65,7 +65,16 @@ struct OpenBookRestore {
     }
 
     /// The reader is showing `fingerprintKey` and has not yet survived its load.
+    /// A reader appearing again for the book already marked keeps its mark, so
+    /// a survived open stays survived.
     func markOpening(_ fingerprintKey: String) {
+        guard stored?.key != fingerprintKey else { return }
+        write(fingerprintKey, loading: true)
+    }
+
+    /// The launch is reopening `fingerprintKey`: it must survive its load again
+    /// before another launch reopens it (crash-loop guard).
+    func markRestoring(_ fingerprintKey: String) {
         write(fingerprintKey, loading: true)
     }
 

@@ -409,8 +409,8 @@ struct LibraryView: View {
     /// Cold launch: reopen the book that was open when the app died.
     /// Runs once per process; the library stays underneath so back works.
     /// Task 0205: the reader is pushed without animation, straight over the
-    /// restore cover, so the library never shows first. The reader marks the
-    /// book as loading again on appear (crash-loop guard, `OpenBookRestore`).
+    /// restore cover, so the library never shows first. The book is marked as
+    /// loading again until the restored reader survives (crash-loop guard).
     private func restoreOpenBookIfNeeded() {
         guard !Self.didAttemptRestore else { return }
         Self.didAttemptRestore = true
@@ -420,6 +420,7 @@ struct LibraryView: View {
             isRestoringOpenBook = false
             return
         }
+        OpenBookRestore().markRestoring(book.fingerprintKey)
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { openBook(book, restoring: true) }

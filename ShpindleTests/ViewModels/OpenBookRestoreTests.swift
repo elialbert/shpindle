@@ -83,6 +83,8 @@ struct OpenBookRestoreTests {
         // Launch 2 restores: the reader marks itself opening again.
         let second = OpenBookRestore(defaults: d)
         #expect(second.restorableBook(in: [.stub()]) != nil)
+        second.markRestoring("epub:abc123:1024")
+        // The restored reader appearing does not undo that.
         second.markOpening("epub:abc123:1024")
         // Launch 3, after a crash during that restore: library.
         #expect(OpenBookRestore(defaults: d).restorableBook(in: [.stub()]) == nil)
@@ -92,9 +94,20 @@ struct OpenBookRestoreTests {
         s.markSurvived("epub:abc123:1024")
         let fourth = OpenBookRestore(defaults: d)
         #expect(fourth.restorableBook(in: [.stub()]) != nil)
-        fourth.markOpening("epub:abc123:1024")
+        fourth.markRestoring("epub:abc123:1024")
         fourth.markSurvived("epub:abc123:1024")
         #expect(OpenBookRestore(defaults: d).restorableBook(in: [.stub()]) != nil)
+    }
+
+    @Test("the reader appearing again for a book that survived keeps it restorable")
+    func reappearKeepsSurvival() {
+        let (s, _) = makeStore()
+        s.markOpening("epub:abc123:1024")
+        s.markSurvived("epub:abc123:1024")
+        s.markOpening("epub:abc123:1024")
+        #expect(s.isPending)
+        s.markOpening("epub:other:1")
+        #expect(!s.isPending)
     }
 
     @Test("leaving the screen with no book open changes nothing")

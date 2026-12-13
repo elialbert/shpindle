@@ -25,6 +25,7 @@
 //   ReaderTOCBuilder.swift
 
 import SwiftUI
+import UIKit
 import SwiftData
 import os
 
@@ -35,7 +36,6 @@ struct ReaderContainerView: View {
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.modelContext) var modelContext
-    @Environment(\.scenePhase) private var restoreScenePhase
     @State var settingsStore = ReaderSettingsStore()
     @State var showSettings = false
     /// Feature #61 WI-3: whether the reader Book Details sheet is
@@ -529,17 +529,13 @@ struct ReaderContainerView: View {
         // ready before the Contents chrome button is reachable.
         // Bug #238 (DEBUG-only): kill the bridge-search task so a late result
         // tap can never post `.readerNavigateToLocator` after the reader closes.
-        // Task 0205: marked at once, so a kill right after opening still comes
-        // back; a launch restores it only once the open has survived loading
-        // (crash-loop guard) or the app has left the screen with it open.
-        // Marked on appear (not in the task, which can start after the app has
-        // already left the screen and would undo that survival); an open that
-        // lands with the app in the background has survived its load. Leaving
-        // the screen marks it survived at the app level (ShpindleApp).
+        // Task 0205: marked on appear, so a kill right after opening still
+        // comes back; a launch reopens it only once it has survived loading
+        // (below) or the app reached the background with it open (ShpindleApp).
         .onAppear {
             let restore = OpenBookRestore()
             restore.markOpening(book.fingerprintKey)
-            if restoreScenePhase == .background { restore.markSurvived(book.fingerprintKey) }
+            if UIApplication.shared.applicationState == .background { restore.markSurvived(book.fingerprintKey) }
         }
         .task {
             try? await Task.sleep(for: .seconds(3))
