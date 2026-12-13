@@ -799,10 +799,14 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         when: { [weak self] in self?.state == .idle },
         pollingInterval: 0.1
     ) { [weak self] in
-        guard let self = self else {
-            return
-        }
+        await self?.computeAndNotifyLocation()
+    }
 
+    /// Computes the current location and viewport, keeps them if no newer
+    /// computation started meanwhile, and tells the delegate about a new
+    /// location. Returns whether this computation was kept.
+    @discardableResult
+    private func computeAndNotifyLocation() async -> Bool {
         // Shpindle 0181: since 0173 a computation awaits the spread's page
         // script (the content anchor), and each update runs in a task of its
         // own, so one started earlier (in the chapter just left, say) can
@@ -815,7 +819,7 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         didComputeLocation?(location, isNewest)
         #endif
         guard isNewest else {
-            return
+            return false
         }
         (currentLocation, viewport) = (location, newViewport)
 
@@ -827,6 +831,35 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             notifiedCurrentLocation = location
             delegate.navigator(self, locationDidChange: location)
         }
+        return true
+    }
+
+    /// Shpindle 0198: the location now, computed afresh once the navigator is
+    /// idle (a turn, jump or reload still going on has landed), as a location
+    /// update computes it, and kept as the current location. `currentLocation`
+    /// can lag: an update waits for the navigator to be idle, and while
+    /// loading it is the pending locator. Waits for idle at most `timeout`, and
+    /// returns `currentLocation` as it is if the wait runs out or the task is
+    /// cancelled.
+    public func refreshCurrentLocation(timeout: TimeInterval = 3) async -> Locator? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while state != .idle {
+            guard !Task.isCancelled, Date() < deadline else {
+                return currentLocation
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        // A newer computation (a location update, or another refresh) wins
+        // over this one: wait for it the same way.
+        for _ in 0 ..< 3 {
+            guard !Task.isCancelled, state == .idle else {
+                break
+            }
+            if await computeAndNotifyLocation() {
+                break
+            }
+        }
+        return currentLocation
     }
 
     public func go(to locator: Locator, options: NavigatorGoOptions) async -> Bool {
