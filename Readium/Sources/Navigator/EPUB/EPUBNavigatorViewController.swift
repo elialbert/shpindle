@@ -89,9 +89,9 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         public var preloadNextPositionCount: Int
 
         /// Shpindle 0178: on the first load, load only the current spread and
-        /// hold the preloaded neighbours until `releaseNeighbourPreload()`,
-        /// which the host calls once the page is on screen. A turn to a spread
-        /// not loaded yet loads it first either way.
+        /// hold the preloaded neighbours until the host calls
+        /// `releaseNeighbourPreload()` and the current spread is shown. A turn
+        /// to a spread not loaded yet loads it first either way.
         public var holdsNeighbourPreloadUntilReleased = false
 
         /// Supported HTML decoration templates.
@@ -575,9 +575,13 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             preloadPreviousPositionCount: hasPositions ? config.preloadPreviousPositionCount : 0,
             preloadNextPositionCount: hasPositions ? config.preloadNextPositionCount : 0,
             isScrollEnabled: isPaginationViewScrollingEnabled,
-            holdsNeighbourPreload: config.holdsNeighbourPreloadUntilReleased && !isNeighbourPreloadReleased
+            holdsNeighbourPreload: config.holdsNeighbourPreloadUntilReleased
         )
         view.delegate = paginationDelegate
+        if isNeighbourPreloadReleased {
+            // Still waits for this view's current spread to be shown.
+            view.releaseNeighbourPreload()
+        }
         view.backgroundColor = .clear
         return view
     }
@@ -589,9 +593,10 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     /// may come before the pagination view exists.
     private var isNeighbourPreloadReleased = false
 
-    /// Shpindle 0178: the current page is on screen; load the neighbouring
-    /// spreads held back by `Configuration.holdsNeighbourPreloadUntilReleased`.
-    /// Idempotent.
+    /// Shpindle 0178: the host is done with the open; load the neighbouring
+    /// spreads held back by `Configuration.holdsNeighbourPreloadUntilReleased`
+    /// once the current spread is shown (the pagination view waits for that
+    /// itself, so an early call is safe). Idempotent.
     public func releaseNeighbourPreload() {
         isNeighbourPreloadReleased = true
         paginationView?.releaseNeighbourPreload()

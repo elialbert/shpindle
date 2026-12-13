@@ -48,9 +48,10 @@ extension ReadiumReaderCoordinator {
         releaseNeighbourPreload()
     }
 
-    /// Task 0178: the page is on screen, so Readium may load the neighbouring
-    /// spreads it held back during the open (`holdsNeighbourPreloadUntilReleased`,
-    /// off in the app for now: a no-op then). Not from `detach()`: a closing
+    /// Task 0178: the open is done, so Readium may load the neighbouring
+    /// spreads it held back (`holdsNeighbourPreloadUntilReleased`, off in the
+    /// app for now: a no-op then). Readium itself waits until the current
+    /// spread is shown, so calling this before that is safe. Not from `detach()`: a closing
     /// reader has no use for them.
     func releaseNeighbourPreload() {
         #if DEBUG
