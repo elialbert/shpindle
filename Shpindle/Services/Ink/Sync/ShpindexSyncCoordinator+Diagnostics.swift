@@ -18,6 +18,8 @@ extension ShpindexSyncCoordinator {
             onStatus: { [controller] status in await controller.report(status) }
         )
         controller.attach(uploader)
+        controller.attach(reports: DiagnosticsReportSender(
+            credentials: { [weak self] in await self?.diagnosticsSession() }, transport: transport))
         #if DEBUG
         // Open benchmarks write their own log and must not share the device with uploads.
         if ReaderPerformance.isBenchmarking { return }

@@ -102,7 +102,7 @@ enum AnnotationsSheetRoute: Equatable, Hashable, Identifiable, Sendable {
         switch effect {
         case .presentAnnotationsExport:
             return .highlights(initialFilter: .highlights)
-        case .toggleReadAloud, .presentBookDetails, .presentShareSheet:
+        case .toggleReadAloud, .presentBookDetails, .presentShareSheet, .presentReportProblem:
             return nil
         }
     }
