@@ -77,6 +77,9 @@ final class ReadiumEPUBReaderViewModel {
     /// The most recent Readium locator reported by the navigator, persisted on
     /// `close()` so a dismiss before the debounce fires still saves.
     private var pendingReadiumLocator: ReadiumShared.Locator?
+    /// Task 0203: bumped whenever a place is reported or a write starts, so a
+    /// failed write can tell whether anything newer came after it.
+    private var placeGeneration: UInt64 = 0
 
     /// WI-5 init kept for the render-only seam (and the existing WI-5 unit
     /// tests). Position persistence is inert when `persistence` is nil — the VM
@@ -220,6 +223,18 @@ final class ReadiumEPUBReaderViewModel {
         }
         // Await a persist the debounce task already started before we cancelled.
         await inFlight?.value
+        // Task 0203: a write queued by an earlier flush (a background retry)
+        // may still be running; close must not return before it finishes.
+        await lastWrite?.value
+        // Task 0203 (PR review): a write that failed while close was waiting
+        // restored its place to pending (only when nothing newer exists), and
+        // nothing flushes after close. Write it once more, awaited: bounded,
+        // no loop. A second failure is dropped (the store is failing).
+        if let retry = pendingReadiumLocator {
+            pendingReadiumLocator = nil
+            await persist(retry)
+            pendingReadiumLocator = nil
+        }
         NotificationCenter.default.post(name: .readerDidClose, object: fingerprint.canonicalKey)
     }
 
@@ -238,7 +253,12 @@ final class ReadiumEPUBReaderViewModel {
         pendingReadiumLocator = nil
         if let pending { await persist(pending) }
         await inFlight?.value
+        await lastWrite?.value
     }
+
+    /// Test seam (task 0203): whether a reported place still waits for a flush.
+    var isClosedForTests: Bool { isClosed }
+    var hasPendingPlace: Bool { pendingReadiumLocator != nil }
 
 
     /// Surface an `EPUBNavigatorViewController` init failure (thrown from the
@@ -291,6 +311,7 @@ final class ReadiumEPUBReaderViewModel {
         }
         lastSavedPlace = readiumLocator
         pendingReadiumLocator = readiumLocator
+        placeGeneration &+= 1
 
         saveVersion &+= 1
         let capturedVersion = saveVersion
@@ -340,18 +361,20 @@ final class ReadiumEPUBReaderViewModel {
         // the relayout check compares later reports with it: coming back to
         // the place written before is then a move, saved after this write.
         lastSavedPlace = readiumLocator
+        placeGeneration &+= 1
+        let generation = placeGeneration
         // Writes reach the store in the order they start, so the newest
         // place is the one left on disk.
         let previous = lastWrite
         let write = Task { @MainActor [weak self] in
             await previous?.value
-            await self?.write(readiumLocator)
+            await self?.write(readiumLocator, generation: generation)
         }
         lastWrite = write
         await write.value
     }
 
-    private func write(_ readiumLocator: ReadiumShared.Locator) async {
+    private func write(_ readiumLocator: ReadiumShared.Locator, generation: UInt64) async {
         guard let persistence else { return }
         let trace = ReaderPerformance(.positionSave)
         var saved = false
@@ -385,10 +408,19 @@ final class ReadiumEPUBReaderViewModel {
             // Task 0181: only if it is still the place last reported: a newer
             // one reported while this write was in flight stays the one to
             // compare with.
-            if let lastSavedPlace, Self.isSamePlace(lastSavedPlace, readiumLocator) {
+            // Task 0203: and only if nothing newer was reported or queued
+            // since this write started (a newer write of the same place
+            // would otherwise be forgotten as "saved").
+            if placeGeneration == generation, let lastSavedPlace, Self.isSamePlace(lastSavedPlace, readiumLocator) {
                 self.lastSavedPlace = persistedPlace
             }
-            if pendingReadiumLocator == nil { pendingReadiumLocator = readiumLocator }
+            // Task 0203: and only if nothing newer was reported or queued
+            // since this write started; a newer write may already have
+            // consumed the pending place, and this one would then be restored
+            // over it.
+            if pendingReadiumLocator == nil, placeGeneration == generation {
+                pendingReadiumLocator = readiumLocator
+            }
         }
     }
 }
