@@ -202,7 +202,7 @@ final class OPFParser: Loggable {
 
         let duration = metas["duration", in: .media, refining: id]
             .first
-            .flatMap { SMILParser.parseClockValue($0.content) }
+            .flatMap { SMILClockValue.parse($0.content) }
 
         let link = Link(
             href: href.string,
