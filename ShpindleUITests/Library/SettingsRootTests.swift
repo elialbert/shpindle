@@ -25,9 +25,9 @@ final class SettingsRootTests: XCTestCase {
         // the test checks that the row gives feedback; LogCopyFeedbackTests
         // covers the copied/empty split.
         let copyLogs = app.buttons["settingsCopyLogs"]
-        XCTAssertTrue(copyLogs.waitForExistence(timeout: 30), "Copy Logs row never appeared")
         var swipes = 0
-        while !copyLogs.isHittable, swipes < 6 {    // the Diagnostics row pushed it below the fold
+        // (A lazy list does not build the row until it scrolls near, so it may not exist yet.)
+        while !copyLogs.waitForHittable(timeout: 2), swipes < 6 {    // the Diagnostics row pushed it below the fold
             app.swipeUp()
             swipes += 1
         }
