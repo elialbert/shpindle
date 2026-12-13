@@ -554,6 +554,29 @@ struct PersistenceActorShpindleLocatorTests {
         #expect(await store.savedProgressions.last == 0.33)
     }
 
+    /// Task 0203: a failed write of an older place must not put it back as
+    /// pending when a newer place was queued (and written) while it was in
+    /// flight: close would write the stale place over the newer one.
+    @MainActor
+    @Test func failedWriteDoesNotRestoreAPlaceOverANewerQueuedWrite() async throws {
+        let store = FlakyLocatorStore(failingWrites: [2], holdingWrite: 2)
+        let reader = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fingerprint(),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.onBackground() // P is written
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        let flushA = Task { @MainActor in await reader.onBackground() } // A: held, fails
+        await store.waitUntilHeld()
+        reader.save(readiumLocator: try anchoredLocator(0.47, anchorAt: 2600))
+        let flushB = Task { @MainActor in await reader.onBackground() } // B queued behind A
+        await store.release()
+        await flushA.value
+        await flushB.value
+        await reader.closeAndFlush()
+        #expect(await store.savedProgressions == [0.33, 0.47])
+    }
+
     /// Task 0181 (PR #202 review): the retry of a failed place is already
     /// being written when the reader comes back to the saved place. That
     /// return must still be saved, after the retry.
