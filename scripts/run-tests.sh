@@ -32,7 +32,9 @@
 #                                                     # removed by xcodebuild for the run)
 #   RETRY_TESTS=1                                     # retry a failing test once (xcodebuild
 #                                                     # -retry-tests-on-failure -test-iterations 2;
-#                                                     # two failures still fail; used by the deploy gate, 0186)
+#                                                     # two failures still fail; unset or 0 = no retry.
+#                                                     # deploy-gate.sh does not set it; the caller does,
+#                                                     # e.g. render-then-deploy.sh, 0186)
 #
 # Fast path (task 0019): `build-for-testing` into a FIXED derivedDataPath
 # (incremental: ~no-op when nothing changed), then `test-without-building`.

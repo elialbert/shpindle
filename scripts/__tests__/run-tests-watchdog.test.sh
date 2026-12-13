@@ -341,5 +341,21 @@ OUT="$(env -u PARALLEL WORKERS=x PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE"
 if [ "$RC" -eq 64 ] && grep -q "WORKERS must be" <<<"$OUT"; then ok "bad WORKERS is a usage error"; else fail "bad WORKERS (rc=$RC): $OUT"; fi
 unset ARGS
 
+# 13. RETRY_TESTS (0186): only "1" adds the retry flags; unset and 0 add none.
+stub_xcodebuild "[ \"\$1\" = test-without-building ] && echo \"\$*\" >> '$XB_LOG'; exit 0"
+retry_args() { # prints the retry flags test-without-building got
+    : > "$XB_LOG"
+    env -u RETRY_TESTS "$@" PATH="$BIN:$PATH" RUN_TESTS_SIBLING_CMD="$NONE" bash "$RUN" ShpindleTests/Fake >/dev/null 2>&1
+    grep -Eo -- '-(retry-tests-on-failure|test-iterations [0-9]+)' "$XB_LOG" | tr '\n' ' ' | sed 's/ $//'
+}
+expect_retry() { # $1=label $2=expected flags, rest=env assignments
+    local label="$1" want="$2" got; shift 2
+    got="$(retry_args "$@")"
+    if [ "$got" = "$want" ]; then ok "$label → '$want'"; else fail "$label: got '$got', want '$want'"; fi
+}
+expect_retry "RETRY_TESTS unset" ""
+expect_retry "RETRY_TESTS=0" "" RETRY_TESTS=0
+expect_retry "RETRY_TESTS=1" "-retry-tests-on-failure -test-iterations 2" RETRY_TESTS=1
+
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$fails FAILURE(S)"; exit 1; fi
