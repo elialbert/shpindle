@@ -291,7 +291,7 @@ final class EPUBMetadataParser: Loggable {
     private lazy var mediaDuration: Double? =
         metas["duration", in: .media]
             .first(where: { $0.refines == nil })
-            .flatMap { SMILParser.parseClockValue($0.content) }
+            .flatMap { SMILClockValue.parse($0.content) }
 
     /// Media overlay CSS class names.
     private func mediaOverlay() -> EPUBMediaOverlay? {

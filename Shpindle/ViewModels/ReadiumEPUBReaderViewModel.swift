@@ -135,15 +135,12 @@ final class ReadiumEPUBReaderViewModel {
             return
         }
 
-        let httpClient = DefaultHTTPClient()
-        let assetRetriever = AssetRetriever(httpClient: httpClient)
-        let opener = PublicationOpener(
-            parser: DefaultPublicationParser(
-                httpClient: httpClient,
-                assetRetriever: assetRetriever,
-                pdfFactory: DefaultPDFDocumentFactory()
-            )
+        let assetRetriever = AssetRetriever(
+            formatSniffer: DefaultFormatSniffer(),
+            resourceFactory: FileResourceFactory(),
+            archiveOpener: DefaultArchiveOpener()
         )
+        let opener = PublicationOpener(parser: DefaultPublicationParser())
 
         switch await assetRetriever.retrieve(url: assetURL) {
         case let .failure(error):

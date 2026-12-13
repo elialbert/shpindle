@@ -66,14 +66,7 @@ public final class EPUBParser: PublicationParser {
                     deobfuscator.deobfuscate(resource: resource, at: url)
                 },
                 servicesBuilder: .init(
-                    content: DefaultContentService.makeFactory(
-                        resourceContentIteratorFactories: [
-                            HTMLResourceContentIterator.Factory(),
-                        ]
-                    ),
-                    guidedNavigation: SMILGuidedNavigationService.makeFactory(),
-                    positions: EPUBPositionsService.makeFactory(reflowableStrategy: reflowablePositionsStrategy),
-                    search: ContentSearchService.makeFactory()
+                    positions: EPUBPositionsService.makeFactory(reflowableStrategy: reflowablePositionsStrategy)
                 )
             ))
         } catch {
