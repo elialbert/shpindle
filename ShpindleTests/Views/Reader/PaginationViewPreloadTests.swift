@@ -28,10 +28,10 @@ struct PaginationViewPreloadTests {
     final class StubPage: UIView, @preconcurrency PageView {
         let index: Int
         private(set) var goCalls: [PageLocation] = []
-        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private let goWaiters = CancellableWaiters<Void>()
         private(set) var isLoaded = false
         var showsLater = false
-        private var waitingForShow: [CheckedContinuation<Bool, Never>] = []
+        private let showWaiters = CancellableWaiters<Bool>()
         private(set) var isShown = false
         private(set) var hasStoppedLoading = false
 
@@ -43,18 +43,19 @@ struct PaginationViewPreloadTests {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
-        var isAwaitingLoad: Bool { !waiting.isEmpty }
+        var isAwaitingLoad: Bool { goWaiters.count > 0 }
+        var pendingWaiterCount: Int { goWaiters.count + showWaiters.count }
 
         func go(to location: PageLocation, animated: Bool) async {
             goCalls.append(location)
             guard !isLoaded, !hasStoppedLoading else { return }
-            await withCheckedContinuation { waiting.append($0) }
+            await goWaiters.wait(cancelledValue: ())
         }
 
         func waitUntilShown() async -> Bool {
             if isShown { return true }
             if hasStoppedLoading { return false }
-            return await withCheckedContinuation { waitingForShow.append($0) }
+            return await showWaiters.wait(cancelledValue: false)
         }
 
         override func willMove(toSuperview newSuperview: UIView?) {
@@ -68,18 +69,14 @@ struct PaginationViewPreloadTests {
         private func stopLoading() {
             hasStoppedLoading = true
             releaseGo()
-            let waiting = waitingForShow
-            waitingForShow = []
-            waiting.forEach { $0.resume(returning: false) }
+            showWaiters.resumeAll(false)
         }
 
         private func releaseGo() {
-            let waiting = waiting
-            self.waiting = []
-            waiting.forEach { $0.resume() }
+            goWaiters.resumeAll(())
         }
 
-        var isAwaitingShow: Bool { !waitingForShow.isEmpty }
+        var isAwaitingShow: Bool { showWaiters.count > 0 }
 
         // Task 0179's frame probe: never offered, so slides keep the fixed delay.
         var canSignalFrame: Bool { false }
@@ -93,9 +90,7 @@ struct PaginationViewPreloadTests {
 
         func show() {
             isShown = true
-            let waiting = waitingForShow
-            waitingForShow = []
-            waiting.forEach { $0.resume(returning: true) }
+            showWaiters.resumeAll(true)
         }
     }
 
@@ -543,6 +538,91 @@ struct PaginationViewPreloadTests {
         current.show()
         try await settle("next asked for once shown") { delegate.pages[6] != nil }
         #expect(delegate.created.first == 5)
+    }
+
+    // MARK: - Cancel-aware waiters (task 0192)
+
+    @Test func timedOutTurnLeavesNoWaiterBehindAndLaterFailureIsHarmless() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.onDemandLoadTimeout = 0.05
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        for _ in 0 ..< 3 {
+            #expect(await pagination.goToIndex(6, location: .start, options: .init(animated: false)) == false)
+            // The stalled spread is kept, but the timed-out turn's waiters are gone.
+            try await settle("timed-out turn's waiters removed") { delegate.pages[6]?.pendingWaiterCount == 0 }
+        }
+        // A later failure or load has nobody left to resume twice.
+        try page(6).fail()
+        try await settle("no waiter after failure") { delegate.pages[6]?.pendingWaiterCount == 0 }
+        try page(6).finishLoading()
+        #expect(try page(6).pendingWaiterCount == 0)
+    }
+
+    @Test func cancelledTurnLeavesNoWaiterBehind() async throws {
+        let pagination = try makePagination(holds: true)
+        pagination.reloadAtIndex(5, location: .start, pageCount: 10, readingProgression: .ltr)
+        try await loadAll(expecting: 1)
+
+        let turn = Task { @MainActor in
+            await pagination.goToIndex(6, location: .start, options: .init(animated: false))
+        }
+        try await settle("next page loads on demand") { delegate.pages[6]?.isAwaitingLoad == true }
+        turn.cancel()
+        #expect(await turn.value == false)
+        try await settle("waiter removed") { delegate.pages[6]?.pendingWaiterCount == 0 }
+        try page(6).fail()
+        #expect(try page(6).pendingWaiterCount == 0)
+    }
+
+    @Test func aCancelledWaiterDoesNotStopTheSharedLoadForOthers() async throws {
+        let waiters = CancellableWaiters<Bool>()
+        let cancelled = Task { @MainActor in await waiters.wait(cancelledValue: false) }
+        let kept = Task { @MainActor in await waiters.wait(cancelledValue: false) }
+        while waiters.count < 2 { await Task.yield() }
+        cancelled.cancel()
+        #expect(await cancelled.value == false)
+        #expect(waiters.count == 1)
+        waiters.resumeAll(true)
+        #expect(await kept.value == true)
+        #expect(waiters.count == 0)
+        waiters.resumeAll(true) // nothing left: no double resume
+    }
+
+    @Test func aWaiterCancelledBeforeItRegistersReturnsWithoutWaiting() async throws {
+        let waiters = CancellableWaiters<Bool>()
+        let task = Task { @MainActor () -> Bool in
+            while !Task.isCancelled { await Task.yield() }
+            return await waiters.wait(cancelledValue: false)
+        }
+        task.cancel()
+        #expect(await task.value == false)
+        #expect(waiters.count == 0)
+    }
+
+    @Test func releaseThenLateCancelResumesOnce() async throws {
+        let waiters = CancellableWaiters<Bool>()
+        let task = Task { @MainActor in await waiters.wait(cancelledValue: false) }
+        while waiters.count < 1 { await Task.yield() }
+        waiters.resumeAll(true)
+        task.cancel()
+        #expect(await task.value == true)
+        await Task.yield()
+        #expect(waiters.count == 0)
+    }
+
+    @Test func aShieldedWaitKeepsWaitingWhenItsTaskIsCancelled() async throws {
+        let waiters = CancellableWaiters<Bool>()
+        let loop = Task { @MainActor in
+            await WaiterShield.ignoringCancellation { await waiters.wait(cancelledValue: false) }
+        }
+        while waiters.count < 1 { await Task.yield() }
+        loop.cancel()
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(waiters.count == 1)
+        waiters.resumeAll(true)
+        #expect(await loop.value == true)
     }
 }
 #endif
