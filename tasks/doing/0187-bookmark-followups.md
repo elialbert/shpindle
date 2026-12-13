@@ -1,7 +1,7 @@
 ---
 id: "0187"
 title: Bookmark button review follow-ups (stale text/locator, correction vs queued turns, landed capture)
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: "0182"
 branch: task/0187-bookmark-followups
 ---
