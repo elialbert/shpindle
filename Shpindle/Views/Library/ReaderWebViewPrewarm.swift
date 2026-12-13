@@ -9,6 +9,7 @@
 // @coordinates-with: LibraryView.swift, PDFReaderContainerView.swift,
 //   Readium EPUBWebViewPool.swift
 
+import Foundation
 import ReadiumNavigator
 
 @MainActor
@@ -24,8 +25,17 @@ enum ReaderWebViewPrewarm {
     /// PDFs never needs a web view, so it keeps no idle processes.
     static func libraryShown<Formats: Sequence<String>>(formats: Formats) {
         guard formats.contains(where: { $0.lowercased() == "epub" }) else { return }
+        #if DEBUG
+        // Task 0195: the "no pool" arm of scripts/perf-run.sh.
+        if isDisabledForBenchmark { return }
+        #endif
         EPUBWebViewPool.prewarm()
     }
+
+    #if DEBUG
+    static let isDisabledForBenchmark =
+        ProcessInfo.processInfo.environment["SHPINDLE_NO_WEBVIEW_PREWARM"] == "1"
+    #endif
 
     /// The deferred refill (after a reader closes or the app returns to the
     /// foreground). Checked when it fires, not when it was scheduled: a
