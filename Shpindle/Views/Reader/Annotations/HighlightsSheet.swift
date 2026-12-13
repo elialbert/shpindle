@@ -28,6 +28,7 @@
 //   HighlightsSheet+Delete.swift, HighlightAnnotationCard.swift,
 //   StandaloneNoteCard.swift, NotesRowState.swift, NotesActionMenu.swift,
 //   NotesDeleteConfirm.swift, NotesDeleteRow.swift, AnnotationStreamBuilder.swift,
+//   HighlightsSheet+Bookmarks.swift,
 //   AnnotationsEmptyStateView.swift, ReaderSheetChrome.swift,
 //   HighlightListViewModel.swift, AnnotationListViewModel.swift,
 //   `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-notes-delete.jsx`
@@ -48,6 +49,10 @@ struct HighlightsSheet: View {
     let spineHrefs: [String]
     let theme: ReaderThemeV2
     let onNavigate: (Locator) -> Void
+    /// Task 0182: the book's bookmarks (the reader's live list) and the jump
+    /// a bookmark row makes (a bookmark jump, not an annotation one).
+    let bookmarks: [BookmarkRecord]
+    let onBookmarkJump: (Locator) -> Void
     let onDismiss: () -> Void
     /// Task 0164: the teammate annotations the open reader is drawing.
     let teammateFeed: TeammateAnnotationFeed
@@ -77,7 +82,9 @@ struct HighlightsSheet: View {
         spineHrefs: [String] = [],
         theme: ReaderThemeV2,
         initialFilter: HighlightsSheetFilter = .all,
+        bookmarks: [BookmarkRecord] = [],
         onNavigate: @escaping (Locator) -> Void,
+        onBookmarkJump: @escaping (Locator) -> Void = { _ in },
         onDismiss: @escaping () -> Void,
         teammateFeed: TeammateAnnotationFeed = .shared
     ) {
@@ -88,6 +95,8 @@ struct HighlightsSheet: View {
         self.spineHrefs = spineHrefs
         self.theme = theme
         self.onNavigate = onNavigate
+        self.bookmarks = bookmarks
+        self.onBookmarkJump = onBookmarkJump
         self.onDismiss = onDismiss
         self._activeFilter = State(initialValue: initialFilter)
     }
@@ -284,7 +293,10 @@ struct HighlightsSheet: View {
     @ViewBuilder
     private var streamBody: some View {
         let rows = currentRows
-        if !rows.isEmpty {
+        let marks = activeFilter == .bookmarks ? shownBookmarks(person: resolvedPerson) : []
+        if !marks.isEmpty {
+            bookmarkRows(marks)
+        } else if !rows.isEmpty {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { row in
                     switch row {

@@ -42,8 +42,13 @@ extension TOCSheet {
     /// yields no chapter).
     func bookmarkSubtitle(_ bookmark: BookmarkRecord) -> String {
         var parts: [String] = []
-        if let chapter = chapterTitle(for: bookmark.locator) { parts.append(chapter) }
-        if let page = Self.displayPage(bookmark.locator.page) { parts.append("p. \(page)") }
+        // Task 0182: a bookmark titled with its chapter does not repeat it.
+        if let chapter = chapterTitle(for: bookmark.locator), chapter != bookmarkPreview(bookmark) {
+            parts.append(chapter)
+        }
+        if let page = Self.displayPage(bookmark.locator.page), bookmarkPreview(bookmark) != "Page \(page)" {
+            parts.append("p. \(page)")
+        }
         parts.append(Self.bookmarkDateFormatter.string(from: bookmark.createdAt))
         return parts.joined(separator: " · ")
     }
@@ -70,6 +75,14 @@ extension TOCSheet {
     /// picking the entry at or before the position. Shared by the
     /// current-chapter highlight and bookmark-chapter derivation.
     func matchedEntryIndex(for locator: Locator) -> Int? {
+        Self.matchedEntryIndex(for: locator, in: tocEntries, spineHrefs: spineHrefs)
+    }
+
+    /// `matchedEntryIndex(for:)` for any entry list. Task 0182: also titles a
+    /// new bookmark with its chapter.
+    nonisolated static func matchedEntryIndex(
+        for locator: Locator, in tocEntries: [TOCEntry], spineHrefs: [String]
+    ) -> Int? {
         if let offset = locator.charOffsetUTF16 {
             var best: Int?
             for (i, entry) in tocEntries.enumerated() {

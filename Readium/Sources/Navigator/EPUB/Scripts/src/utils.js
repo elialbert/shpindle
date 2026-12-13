@@ -8,6 +8,7 @@
 
 import { TextQuoteAnchor } from "./vendor/hypothesis/anchoring/types";
 import { getCurrentSelection } from "./selection";
+import { selectionThrottle } from "./throttle";
 
 window.addEventListener(
   "error",
@@ -131,9 +132,11 @@ function onScroll() {
   ticking = true;
 }
 
+// Shpindle 0184: a new selection (a long press) posts at once; a handle drag
+// posts every 50 ms while it moves and its final state 50 ms after it stops.
 document.addEventListener(
   "selectionchange",
-  debounce(50, function () {
+  selectionThrottle(50, function () {
     webkit.messageHandlers.selectionChanged.postMessage(getCurrentSelection());
   })
 );
@@ -279,7 +282,12 @@ function scrollTo({ left, top, animated } = {}) {
 function snapOffset(offset) {
   const delta = isRTL() ? -1 : 1;
   const value = offset + delta;
-  return value - (value % viewportWidth);
+  // Shpindle 0173: the live width. The cached `viewportWidth` is only set on
+  // an animation frame after a resize: it is 0 until the first one (frames are
+  // throttled while a spread is hidden, so a progression restore snapped to
+  // NaN and opened on page 1) and stale between a resize and that frame.
+  const width = window.innerWidth || viewportWidth;
+  return value - (value % width);
 }
 
 function snapCurrentPosition() {
@@ -371,20 +379,6 @@ export function removeProperty(key) {
 }
 
 /// Toolkit
-
-function debounce(delay, func) {
-  var timeout;
-  return function () {
-    var self = this;
-    var args = arguments;
-    function callback() {
-      func.apply(self, args);
-      timeout = null;
-    }
-    clearTimeout(timeout);
-    timeout = setTimeout(callback, delay);
-  };
-}
 
 export function log() {
   var message = Array.prototype.slice.call(arguments).join(" ");

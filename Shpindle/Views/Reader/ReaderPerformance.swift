@@ -14,10 +14,12 @@ final class ReaderPerformance {
         case selectionMenu
         #if DEBUG
         case webDocument, webDocumentOnOpen
+        /// Task 0178: a neighbour spread loaded during an open (phase key `next1`, `prev1`, ...: ms since the tap).
+        case neighbourLoad
         #endif
     }
 
-    private struct Sample: Encodable {
+    struct Sample: Encodable, Sendable {
         let operation: Operation
         let bookBytes: Int64?
         let chapters: Int?
@@ -30,6 +32,8 @@ final class ReaderPerformance {
     private static let signposter = OSSignposter(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
     private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
     static let capacity = 200
+    /// Task 0188: every finished sample also goes here while uploads may happen.
+    nonisolated static let uploadBuffer = PerformanceUploadBuffer()
     private static var samples: [Sample] = []
     private static var next = 0
     private static var appearanceInput: (operation: Operation, at: CFTimeInterval, commit: CFTimeInterval)?
@@ -143,6 +147,7 @@ final class ReaderPerformance {
             Self.samples[Self.next] = sample
         }
         Self.next = (Self.next + 1) % Self.capacity
+        Self.uploadBuffer.append(sample)
         if Self.logger.isEnabled(type: .debug), let line = Self.encode(sample) {
             Self.logger.debug("\(line, privacy: .public)")
         }
@@ -163,12 +168,17 @@ final class ReaderPerformance {
         metric("settingsDebounce", ms: (input.commit - input.at) * 1000)
     }
 
+    /// Task 0190: the ring's samples, oldest first (for a problem report).
+    static func recentSamples() -> [Sample] {
+        samples.count == capacity ? Array(samples[next...] + samples[..<next]) : samples
+    }
+
     static func exportText() -> String {
         let ordered = samples.count == capacity ? Array(samples[next...] + samples[..<next]) : samples
         return ordered.compactMap(encode).joined(separator: "\n")
     }
 
-    private static func encode(_ sample: Sample) -> String? {
+    nonisolated static func encode(_ sample: Sample) -> String? {
         guard let data = try? JSONEncoder().encode(sample) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
@@ -187,6 +197,22 @@ final class ReaderPerformance {
         guard let phase = notification.object as? String else { return }
         MainActor.assumeIsolated {
             ReaderOpenTrace.performance?.markPhase(phase)
+        }
+    }
+
+    /// Task 0178: Readium (DEBUG) posts each neighbour spread it finishes
+    /// loading; the open's own neighbours become `neighbourLoad` samples.
+    static let readiumNeighbourObserver = NotificationCenter.default.addObserver(
+        forName: Notification.Name("ShpindleReadiumNeighbourLoaded"), object: nil, queue: nil
+    ) { notification in
+        guard let offset = notification.userInfo?["offset"] as? Int,
+              notification.userInfo?["initial"] as? Bool == true else { return }
+        MainActor.assumeIsolated {
+            guard let tappedAt = ReaderOpenTrace.tappedAt else { return }
+            let trace = ReaderPerformance(.neighbourLoad)
+            let name = offset > 0 ? "next\(offset)" : "prev\(-offset)"
+            trace.record([name: (CACurrentMediaTime() - tappedAt) * 1000])
+            trace.finish()
         }
     }
 

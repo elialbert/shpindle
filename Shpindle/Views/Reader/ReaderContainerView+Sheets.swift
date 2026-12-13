@@ -220,19 +220,44 @@ extension ReaderContainerView {
             theme: settingsStore.theme,
             topSafeArea: topSafeArea,
             title: book.title,
-            bookmarked: false,
+            bookmarked: bookmarkController?.isPageBookmarked ?? false,
             moreActive: showMorePopover,
             onBack: { dismiss() },
             onSearch: { showSearch = true },
-            onBookmark: {
-                NotificationCenter.default.post(name: .readerBookmarkRequested, object: nil)
-            },
+            onBookmark: { toggleBookmark() },
             onMore: {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     showMorePopover.toggle()
                 }
             }
         )
+    }
+
+    // MARK: - Bookmark button (task 0182)
+
+    /// Makes the bookmark button's controller once, before the format host
+    /// mounts. New bookmarks are titled with their chapter (else page label).
+    func setUpBookmarks() {
+        if let bookmarkController {
+            bookmarkController.resume()
+            return
+        }
+        let controller = ReaderBookmarkController(
+            bookKey: book.fingerprintKey, store: PersistenceActor(modelContainer: modelContext.container))
+        controller.titleForLocator = { locator in
+            ReaderBookmarkController.title(
+                for: locator, tocEntries: tocEntries, spineHrefs: tocSpineHrefs, pageMap: pageMap)
+        }
+        bookmarkController = controller
+    }
+
+    func toggleBookmark() {
+        guard let bookmarkController else { return }
+        Task {
+            if let result = await bookmarkController.toggle(), result != .failed {
+                HapticFeedbackProvider().triggerLightImpact()
+            }
+        }
     }
 
     // MARK: - More-menu Popover (Feature #60 WI-6c)
@@ -285,6 +310,19 @@ extension ReaderContainerView {
             // Feature #62: route to `HighlightsSheet` (Highlights
             // filter) via the pure routing helper.
             annotationsRoute = AnnotationsSheetRoute.route(forMoreMenuEffect: effect)
+        case .presentReportProblem:
+            presentReportProblem()
+        }
+    }
+
+    /// Task 0190: the sheet carries the book id/title and place; nothing is sent until Send.
+    func presentReportProblem() {
+        let diagnostics = shpindexSync?.diagnostics
+        let context = ReportContext(
+            entry: "reader", bookID: book.fingerprintKey, bookTitle: book.title,
+            format: book.format.lowercased(), locator: currentLocator.map(ReportContext.locatorSummary))
+        reportModel = ReportProblemModel(context: context) { note, context in
+            await diagnostics?.submitReport(note: note, context: context) ?? .signedOut
         }
     }
 
@@ -341,10 +379,17 @@ extension ReaderContainerView {
                 spineHrefs: tocSpineHrefs,
                 theme: settingsStore.theme,
                 initialFilter: initialFilter,
+                bookmarks: bookmarkController?.bookmarks ?? [],
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
                         userInfo: ReaderNavigationIntent.userInfo(.annotation)
+                    )
+                },
+                onBookmarkJump: { locator in
+                    NotificationCenter.default.post(
+                        name: .readerNavigateToLocator, object: locator,
+                        userInfo: ReaderNavigationIntent.userInfo(.bookmark)
                     )
                 },
                 onDismiss: { annotationsRoute = nil }

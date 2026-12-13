@@ -10,6 +10,7 @@
 //
 import SwiftUI
 import QuartzCore
+import UIKit
 
 import UniformTypeIdentifiers
 
@@ -41,7 +42,15 @@ struct LibraryView: View {
     @State private var navigationPath = NavigationPath()
     /// Set before appending to navigationPath so the chrome hides before the push animation starts (bug #72).
     @State private var isPushingReader = false
+    /// Task 0185: bumped on each return from the reader (and, task 0195, on
+    /// each return to the foreground); restarts the deferred web-view refill
+    /// (`.task(id:)` cancels the previous one).
+    @State private var prewarmRefillRequest = 0
+    /// Task 0185: the launch prewarm runs once. The `.task` below re-runs
+    /// each time the library reappears; returns use `prewarmRefillRequest`.
+    @State private var didLaunchPrewarm = false
     @Environment(\.shpindexSync) private var shpindexSync
+    @Environment(\.scenePhase) private var scenePhase
 
     init(viewModel: LibraryViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -85,6 +94,39 @@ struct LibraryView: View {
                     }
                     ReaderPerformance.launchStarted = nil
                 }
+                // Task 0185: start the reader's web views once the books are on
+                // screen. The first web view sets WebKit up on the main thread
+                // (~100-200 ms on the simulator), which must not hold back that
+                // frame. Skipped when a reader is already open (restore, tap).
+                guard !didLaunchPrewarm else { return }
+                didLaunchPrewarm = true
+                await ReaderWebViewPrewarm.launchPrewarm(
+                    formats: { viewModel.books.map(\.format) },
+                    isLibraryShowing: { navigationPath.isEmpty }
+                )
+            }
+            // Task 0185: refill after the pop animation and the closed reader's
+            // web views are gone, not during them. Task 0195: the same refill
+            // runs on return to the foreground. Both are checked when they fire:
+            // skipped when a reader opened in the meantime or the app went to
+            // the background (whose drain must stay).
+            .task(id: prewarmRefillRequest) {
+                guard prewarmRefillRequest > 0 else { return }
+                do { try await Task.sleep(for: ReaderWebViewPrewarm.readerClosedDelay) } catch { return }
+                ReaderWebViewPrewarm.refill(
+                    formats: viewModel.books.lazy.map(\.format),
+                    isLibraryShowing: navigationPath.isEmpty,
+                    isAppInBackground: UIApplication.shared.applicationState == .background
+                )
+            }
+            // Task 0195: no idle WebContent processes in the background; the
+            // pool fills again once the app is active with the library showing.
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background: ReaderWebViewPrewarm.appEnteredBackground()
+                case .active: prewarmRefillRequest += 1
+                default: break
+                }
             }
             .onChange(of: navigationPath) { _, newPath in
                 if !newPath.isEmpty { viewModel.cancelPendingOpen() }
@@ -92,6 +134,7 @@ struct LibraryView: View {
                 if newPath.isEmpty {
                     isPushingReader = false
                     OpenBookRestore().clear()
+                    prewarmRefillRequest += 1
                 }
             }
             .onChange(of: isShowingShpindexLibrary) { _, showing in

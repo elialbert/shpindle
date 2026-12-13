@@ -73,9 +73,10 @@ extension ReaderContainerView {
             if ShpindexPositionOfferGate.navigates(after: answer) {
                 positionOfferGate.noteNavigated(to: offer.locatorData)
                 // Task 0159: the spot this device was reading goes on Back.
+                var userInfo = ReaderNavigationIntent.userInfo(.sync)
+                userInfo[ReaderNavigationIntent.locatorDataKey] = offer.locatorData
                 NotificationCenter.default.post(
-                    name: .readerNavigateToLocator, object: offer.locator,
-                    userInfo: ReaderNavigationIntent.userInfo(.sync))
+                    name: .readerNavigateToLocator, object: offer.locator, userInfo: userInfo)
             }
             if !answered {
                 Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")

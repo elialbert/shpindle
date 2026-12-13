@@ -25,9 +25,11 @@ extension HighlightsSheet {
     /// The four filter-chip counts, computed by the pure
     /// `AnnotationStreamBuilder` per the #860 design semantics.
     var filterCounts: [HighlightsSheetFilter: Int] {
-        MergedAnnotationList.counts(
+        var counts = MergedAnnotationList.counts(
             highlights: highlights, annotations: annotations, teammates: shownTeammates,
             person: person, presenceEnabled: presenceEnabled)
+        counts[.bookmarks] = bookmarkCount(person: resolvedPerson)
+        return counts
     }
 
     /// Teammate rows the open reader is drawing; empty when the setting is off.

@@ -205,10 +205,29 @@ struct HighlightsSheetTests {
         #expect(sheet.emptyTitleForTesting(.all) == "No highlights or notes yet")
     }
 
+    @Test("Task 0182: the Bookmarks chip lists the book's bookmarks in reading order and counts them")
+    func bookmarksChipListsBookmarks() {
+        let later = makeBookmarkRecord(locator: makeEPUBLocator(href: "chapter2.xhtml", progression: 0.1), title: "Two")
+        let earlier = makeBookmarkRecord(locator: makeEPUBLocator(href: "chapter1.xhtml", progression: 0.9), title: "One")
+        var jumped: Locator?
+        let sheet = HighlightsSheet(
+            bookFingerprintKey: wi9EPUBFingerprint.canonicalKey, modelContainer: inMemoryContainer(),
+            spineHrefs: ["chapter1.xhtml", "chapter2.xhtml"], theme: .paper, initialFilter: .bookmarks,
+            bookmarks: [later, earlier], onNavigate: { _ in }, onBookmarkJump: { jumped = $0 }, onDismiss: {}
+        )
+        #expect(sheet.shownBookmarks(person: .all).map(\.title) == ["One", "Two"])
+        #expect(sheet.shownBookmarks(person: .mine).count == 2)
+        // Teammate bookmarks are never shown (existing rule), so a teammate has none.
+        #expect(sheet.shownBookmarks(person: .teammate("t1")).isEmpty)
+        #expect(sheet.bookmarkCount(person: .all) == 2)
+        sheet.jumpToBookmarkForTesting(earlier)
+        #expect(jumped == earlier.locator)
+    }
+
     @Test("Empty Bookmarks filter shows the 'No bookmarks yet' empty state")
     func emptyBookmarksShowsEmptyState() async {
-        // The Bookmarks chip is empty by design — the real bookmark
-        // surface is TOCSheet's Bookmarks tab (round-1 finding 3).
+        // No bookmarks passed in: the empty state (task 0182 lists them
+        // when there are some).
         let sheet = makeSheet(initialFilter: .bookmarks)
         let stream = await sheet.loadStreamForTesting(filter: .bookmarks)
         #expect(stream.isEmpty)

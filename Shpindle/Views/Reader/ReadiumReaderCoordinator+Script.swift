@@ -3,8 +3,7 @@
 // replaces that page view first (a web process crash, a reload on return from
 // the background), the wait is never completed and cannot be cancelled.
 //
-// @coordinates-with: ReadiumReaderCoordinator+Restore.swift,
-//   ReadiumReaderCoordinator+OpenRestore.swift, ReadiumReaderCoordinator+LineFit.swift
+// @coordinates-with: ReadiumReaderCoordinator+Restore.swift, ReadiumReaderCoordinator+LineFit.swift
 
 #if canImport(UIKit)
 import Foundation
@@ -47,7 +46,7 @@ extension ReadiumReaderCoordinator {
 
     /// The same time-limited script, leaving the reader's state alone: no
     /// unanswered count, no trace time. For observers (task 0127's reopen
-    /// trace), whose scripts must not steer a restore. Nil when time ran out.
+    /// trace). Nil when time ran out.
     func evaluateWithoutNoting(
         _ script: String, in navigator: EPUBNavigatorViewController,
         limit requestedLimit: UInt64 = 1_500_000_000

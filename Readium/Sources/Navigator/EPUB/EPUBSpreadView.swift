@@ -40,7 +40,30 @@ protocol EPUBSpreadViewDelegate: AnyObject {
 
     /// Called when WKWebview terminates
     func spreadViewDidTerminate()
+
+    /// Shpindle 0173: where a content anchor is after a restore or relayout.
+    func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck)
 }
+
+#if DEBUG
+// Shpindle (0063, vendored in 0177): open-trace phases for the app's DEBUG perf
+// log, posted synchronously on the main actor. Only active when the
+// benchmark log is on (SHPINDLE_PERF_LOG), which `ReaderPerformance` observes.
+// Traces the first spread's WebView of each open: positions, allocation, load
+// call, provisional navigation, document request/served, spread-load waits,
+// showSpread.
+@MainActor enum OpenBenchmark {
+    static let enabled = ProcessInfo.processInfo.environment["SHPINDLE_PERF_LOG"] != nil
+    static weak var webView: WKWebView?
+    static var selected = false
+    static var documentURL: URL?
+
+    static func mark(_ name: String, for view: WKWebView? = nil) {
+        guard enabled, view == nil || view === webView else { return }
+        NotificationCenter.default.post(name: Notification.Name("ShpindleReadiumOpenPhase"), object: name)
+    }
+}
+#endif
 
 class EPUBSpreadView: UIView, Loggable, PageView {
     weak var delegate: EPUBSpreadViewDelegate?
@@ -59,6 +82,10 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private var activityIndicatorStopWorkItem: DispatchWorkItem?
 
     private(set) var isSpreadLoaded = false
+    /// Shpindle (task 0179): true once `showSpread()` has made the spread
+    /// visible, i.e. after the load settled and the position was applied.
+    /// `isSpreadLoaded` turns true before both.
+    private(set) var isSpreadShown = false
     private var spreadLoadTask: Task<Void, Never>?
 
     required init(
@@ -71,18 +98,28 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         self.spread = spread
         self.animatedLoad = animatedLoad
 
-        let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(viewModel.server, forURLScheme: viewModel.server.scheme)
-        config.mediaTypesRequiringUserActionForPlayback = .all
-
-        // Disable the Apple Intelligence Writing tools in the web views.
-        // See https://github.com/readium/swift-toolkit/issues/509#issuecomment-2577780749
-        if #available(iOS 18.0, *) {
-            config.writingToolsBehavior = .none
+        #if DEBUG
+        if !OpenBenchmark.selected { OpenBenchmark.mark("webViewAllocationStart") }
+        #endif
+        // Shpindle (task 0185): a prewarmed view's WebContent process is
+        // already running; otherwise WebKit starts one now and the first
+        // navigation waits for it.
+        if let pooled = EPUBWebViewPool.take(server: viewModel.server, editingActions: viewModel.editingActions) {
+            webView = pooled
+        } else {
+            let config = EPUBWebViewPool.makeConfiguration(
+                schemeHandler: viewModel.server, scheme: viewModel.server.scheme
+            )
+            webView = WebView(editingActions: viewModel.editingActions, configuration: config)
         }
 
-        webView = WebView(editingActions: viewModel.editingActions, configuration: config)
-
+        #if DEBUG
+        if OpenBenchmark.enabled, !OpenBenchmark.selected {
+            OpenBenchmark.selected = true
+            OpenBenchmark.webView = webView
+            OpenBenchmark.mark("webViewAllocated", for: webView)
+        }
+        #endif
         super.init(frame: .zero)
 
         isOpaque = false
@@ -113,6 +150,12 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     /// clear pending operations and retain cycles.
     func clear() {
         webView.stopLoading()
+
+        // Shpindle 0178: a cleared spread never loads or shows; release its
+        // waiters (`go(to:)` and `waitUntilShown()`).
+        isCleared = true
+        releasePendingGoTo()
+        resumeShownWaiters(shown: false)
 
         spreadLoadTask?.cancel()
         spreadLoadTask = nil
@@ -161,6 +204,7 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         super.didMoveToSuperview()
 
         if superview != nil {
+            isCleared = false
             enableJSMessages()
             scrollView.delegate = self
         }
@@ -398,6 +442,9 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private func spreadDidLoad(_ body: Any) {
         spreadLoadTask?.cancel()
         spreadLoadTask = Task { @MainActor in
+            #if DEBUG
+            OpenBenchmark.mark("spreadLoadedMessage", for: webView)
+            #endif
             isSpreadLoaded = true
             applySettings()
             await spreadDidLoad()
@@ -434,11 +481,75 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     }
 
     func showSpread() {
+        #if DEBUG
+        OpenBenchmark.mark("showSpread", for: webView)
+        #endif
         activityIndicatorView?.stopAnimating()
         activityIndicatorStopWorkItem?.cancel()
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
             self.scrollView.alpha = 1
+        }, completion: { [weak self] _ in
+            self?.isSpreadShown = true
+            // Shpindle 0178
+            self?.resumeShownWaiters(shown: true)
         })
+    }
+
+    /// Shpindle 0178: callers of `waitUntilShown()` waiting for `showSpread()`.
+    private let shownWaiters = CancellableWaiters<Bool>()
+    /// Shpindle 0192: callers of `go(to:)` waiting for the spread to load; each leaves when
+    /// its task is cancelled, and `releasePendingGoTo()` frees the rest.
+    let goToWaiters = CancellableWaiters<Void>()
+
+    /// Shpindle 0192: suspended `go(to:)` + `waitUntilShown()` callers (tests).
+    var pendingWaiterCount: Int { goToWaiters.count + shownWaiters.count }
+    /// Shpindle 0178: `clear()` ran and the spread has not been added back.
+    private var isCleared = false
+    /// Shpindle 0178: the web view failed to load the spread.
+    private(set) var didFailToLoad = false
+
+    /// Shpindle 0178: the spread will not load (cleared, or its navigation
+    /// failed), so `go(to:)` must not wait for the load.
+    var hasStoppedLoading: Bool { isCleared || didFailToLoad }
+
+    /// Shpindle 0178: resumes `go(to:)` calls waiting for the spread to load.
+    /// 
+    func releasePendingGoTo() {
+        goToWaiters.resumeAll(())
+    }
+
+    /// Shpindle 0178: returns `true` once the spread's web view is visible
+    /// (`isSpreadShown`), or `false` once it is cleared (removed or freed) or
+    /// failed to load, since then it never shows. `go(to:)` can return before
+    /// the spread is shown (a reflowable spread settles its layout after the
+    /// move), and a turn must not slide to a page that is still transparent.
+    func waitUntilShown() async -> Bool {
+        if isSpreadShown {
+            return true
+        }
+        if hasStoppedLoading {
+            return false
+        }
+        return await shownWaiters.wait(cancelledValue: false)
+    }
+
+    private func resumeShownWaiters(shown: Bool) {
+        shownWaiters.resumeAll(shown)
+    }
+
+    /// Shpindle 0178: the spread's navigation failed before it loaded; release
+    /// everything waiting for it instead of leaving a turn suspended.
+    private func spreadLoadDidFail(_ error: Error) {
+        log(.error, error)
+        // A cancelled navigation was replaced by another one, which may load.
+        let nsError = error as NSError
+        let isCancelled = nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+        guard !isCancelled, !isSpreadLoaded, !didFailToLoad else {
+            return
+        }
+        didFailToLoad = true
+        releasePendingGoTo()
+        resumeShownWaiters(shown: false)
     }
 
     /// Called by the JavaScript layer when the user selection changed.
@@ -483,6 +594,33 @@ class EPUBSpreadView: UIView, Loggable, PageView {
 
     func go(to location: PageLocation, animated: Bool) async {
         fatalError("go(to:) must be implemented in subclasses")
+    }
+
+    // MARK: - Frame ready (Shpindle, task 0179)
+
+    /// Only a spread that is on screen (settled, positioned, shown) can tell
+    /// when its next frame is drawn; one still settling keeps the fixed delay.
+    var canSignalFrame: Bool { isSpreadShown }
+
+    /// Resolves after two animation frames in the page: the second callback
+    /// runs once the frame after this call has been committed. Returns `false`
+    /// at once when the caller is cancelled; a late WebKit reply is ignored and
+    /// holds neither this view nor the caller's task.
+    func nextFrame() async -> Bool {
+        await CancellableCallback.value(default: false) { [weak webView] resume in
+            guard let webView else {
+                resume(false)
+                return
+            }
+            webView.callAsyncJavaScript(
+                "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));",
+                arguments: [:], in: nil, in: .defaultClient
+            ) { result in
+                let drawn: Bool
+                if case .success = result { drawn = true } else { drawn = false }
+                Task { @MainActor in resume(drawn) }
+            }
+        }
     }
 
     enum Direction: CustomStringConvertible {
@@ -641,8 +779,20 @@ extension EPUBSpreadView: WKScriptMessageHandler {
 
 extension EPUBSpreadView: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        log(.error, error)
+        spreadLoadDidFail(error)
     }
+
+    // Shpindle 0178: a failed provisional navigation (the wrapper page never
+    // started loading) also ends the wait for the spread.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        spreadLoadDidFail(error)
+    }
+
+    #if DEBUG
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        OpenBenchmark.mark("provisionalNavigation", for: webView)
+    }
+    #endif
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         setNeedsStopActivityIndicator()

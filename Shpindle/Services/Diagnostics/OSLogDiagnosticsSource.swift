@@ -77,7 +77,7 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {
         guard limit > 0 else { return [] }   // defensive — never `suffix(<0)` downstream
         // Hop off any caller actor — the enumeration below is blocking.
-        return try await Task.detached(priority: .userInitiated) {
+        return try await Task.detached(priority: .utility) {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
             // Newest first, so the time budget can only cost the OLDEST lines.
             let entries = try store.getEntries(

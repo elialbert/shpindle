@@ -21,7 +21,13 @@ if [ "$#" -eq 0 ]; then
 fi
 for plan in "$@"; do
   echo "[deploy-gate] plan $plan"
-  "$RUN" --plan "$plan"
+  # ReaderIntegration runs serially (AGENTS.md; 0186): a caller's PARALLEL=1 WORKERS=3
+  # (render-then-deploy.sh sets it for ReaderRender) must not give it clones, the
+  # real-WebKit timing tests flake under that load. Other gate plans keep the caller's env.
+  case "$plan" in
+    ReaderIntegration) PARALLEL=0 "$RUN" --plan "$plan" ;;
+    *) "$RUN" --plan "$plan" ;;
+  esac
   rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "[deploy-gate] FAILED: plan $plan (exit $rc); do not deploy"

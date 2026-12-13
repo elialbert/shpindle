@@ -10,12 +10,23 @@ import ReadiumShared
 import UIKit
 import WebKit
 
+/// Shpindle 0184: the reflowable page script, for tests that run its helpers
+/// (`readium.selectionThrottle`) in a web view of their own.
+public enum ReadiumPageScripts {
+    public static var reflowable: String { EPUBReflowableSpreadView.reflowableScript }
+}
+
 /// A view rendering a spread of resources with a reflowable layout.
 final class EPUBReflowableSpreadView: EPUBSpreadView {
     private var topConstraint: NSLayoutConstraint!
     private var bottomConstraint: NSLayoutConstraint!
 
-    private static let reflowableScript = loadScript(named: "readium-reflowable")
+    static let reflowableScript = loadScript(named: "readium-reflowable")
+    /// Shpindle 0173: content anchors (see `ContentAnchor`, `readium-anchor.js`).
+    static let anchorScript = loadScript(named: "readium-anchor")
+    /// Prefixed to every script that moves the page: a move made for the
+    /// reader ends the sticky anchor, in the same call (no extra round trip).
+    private static let unstick = "window.__vrAnchor && window.__vrAnchor.unstick();"
 
     required init(
         viewModel: EPUBNavigatorViewModel,
@@ -28,19 +39,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             spread: spread,
             scripts: [
                 WKUserScript(source: Self.reflowableScript, injectionTime: .atDocumentStart, forMainFrameOnly: false),
+                WKUserScript(source: Self.anchorScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true),
             ],
             animatedLoad: animatedLoad
         )
     }
 
     override func clear() {
+        // Cleans up go to continuations (Shpindle 0178: in `releasePendingGoTo()`,
+        // called by `super.clear()`).
         super.clear()
-
-        // Clean up go to continuations.
-        for continuation in goToContinuations {
-            continuation.resume()
-        }
-        goToContinuations.removeAll()
 
         scrollDidEnd()
     }
@@ -84,6 +92,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return
         }
         let url = viewModel.url(to: spread.first.link)
+        #if DEBUG
+        if OpenBenchmark.webView === webView {
+            OpenBenchmark.documentURL = url.url
+            OpenBenchmark.mark("webLoadCalled", for: webView)
+        }
+        #endif
         webView.load(URLRequest(url: url.url))
     }
 
@@ -150,19 +164,104 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             await evaluateScript("readium.link = \(linkJSON);")
         }
 
-        // TODO: Better solution for delaying scrolling to pending location
-        // This delay is used to wait for the web view pagination to settle and give the CSS and webview time to layout
-        // correctly before attempting to scroll to the target progression, otherwise we might end up at the wrong spot.
-        // 0.2 seconds seems like a good value for it to work on an iPhone 5s.
-        try? await Task.sleep(seconds: 0.2)
-
+        // Shpindle 0173: upstream waited a fixed 0.2 s here for the pagination
+        // to settle, and 0.3 s after the move before showing the spread. Both
+        // are now "fonts ready and two frames without a layout change"
+        // (bounded at 1 s), and a locator with a content anchor is placed from
+        // the live layout. The spread stays hidden until this returns.
         let location = pendingLocation
+        #if DEBUG
+        OpenBenchmark.mark("layoutWaitStart", for: webView)
+        #endif
+        if anchor(for: location.location) == nil {
+            await settleLayout()
+        }
+        #if DEBUG
+        OpenBenchmark.mark("layoutWaitEnd", for: webView)
+        #endif
         await go(to: location.location, animated: location.animated)
 
-        // The rendering is sometimes very slow. So in case we don't show the first page of the resource, we add
-        // a generous delay before showing the spread again.
-        let delayed = !location.location.isStart
-        try? await Task.sleep(seconds: delayed ? 0.3 : 0)
+        #if DEBUG
+        OpenBenchmark.mark("scrollWaitStart", for: webView)
+        defer { OpenBenchmark.mark("scrollWaitEnd", for: webView) }
+        #endif
+        if !location.location.isStart, anchor(for: location.location) == nil {
+            // A progression move: let it apply before the spread is shown, then
+            // hold the text it landed on through the next relayouts (a line fit,
+            // late fonts), as an anchored position would be held.
+            await settleLayout()
+            if case .locator = location.location, !viewModel.scroll {
+                await evaluateScript("window.__vrAnchor && window.__vrAnchor.current() && 1;")
+            }
+        }
+    }
+
+    // MARK: - Content anchor (Shpindle 0173)
+
+    /// The anchor to place for `location`: paginated reflowable only.
+    private func anchor(for location: PageLocation) -> ContentAnchor? {
+        guard !viewModel.scroll, case let .locator(locator) = location else { return nil }
+        return ContentAnchor(locator: locator)
+    }
+
+    /// Fonts ready and two frames without a layout change (at most 1 s).
+    private func settleLayout() async {
+        _ = try? await webView.callAsyncJavaScript(
+            "if (window.__vrAnchor) { await window.__vrAnchor.settle(); }",
+            arguments: [:], in: nil, contentWorld: .page
+        )
+    }
+
+    /// Settles, places the anchor's page from the live layout and makes the
+    /// anchor sticky. False when it cannot be resolved in this resource.
+    private func restore(anchor: ContentAnchor) async -> Bool {
+        guard let result = try? await webView.callAsyncJavaScript(
+            "return window.__vrAnchor ? await window.__vrAnchor.restore(a) : null",
+            arguments: ["a": anchor.json], in: nil, contentWorld: .page
+        ) as? [String: Any] else {
+            return false
+        }
+        return result["page"] is NSNumber
+    }
+
+    /// The anchor of the page on screen, for a reported location: the sticky
+    /// one while the reader has not moved, else the first visible character.
+    /// `moved`: the page had to be put back on the anchor's page just now.
+    func currentContentAnchor() async -> (anchor: ContentAnchor, moved: Bool)? {
+        guard !viewModel.scroll, isSpreadLoaded else { return nil }
+        guard
+            case let .success(value) = await evaluateScript(
+                "window.__vrAnchor ? window.__vrAnchor.current() : null"
+            ),
+            let fields = value as? [String: Any],
+            let anchor = ContentAnchor(json: fields["anchor"])
+        else {
+            return nil
+        }
+        return (anchor, fields["moved"] as? Bool ?? false)
+    }
+
+    /// After layout settles: the sticky anchor put back on screen and checked.
+    func settledContentAnchor() async -> ContentAnchorCheck? {
+        guard !viewModel.scroll, isSpreadLoaded else { return nil }
+        let value = try? await webView.callAsyncJavaScript(
+            "return window.__vrAnchor ? await window.__vrAnchor.settled() : null",
+            arguments: [:], in: nil, contentWorld: .page
+        )
+        return ContentAnchorCheck(json: value, reason: "settled", href: spread.first.link.href)
+    }
+
+    /// The reader started dragging the page: it is moving, so the anchor stops
+    /// being sticky (the location reported once it stops sticks the new one).
+    override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        super.scrollViewWillBeginDragging(scrollView)
+        guard isSpreadLoaded else { return }
+        webView.evaluateJavaScript(Self.unstick)
+    }
+
+    private func anchorDidCheck(_ body: Any) {
+        guard let check = ContentAnchorCheck(json: body, href: spread.first.link.href) else { return }
+        delegate?.spreadView(self, didCheckContentAnchor: check)
     }
 
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
@@ -196,7 +295,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         // (`offsetX`) is coordinate-system agnostic and works for both LTR and
         // RTL.
         let behavior = options.animated ? "smooth" : "instant"
-        await evaluateScript("window.scrollBy({ left: \(offsetX), behavior: '\(behavior)' });")
+        await evaluateScript("\(Self.unstick) window.scrollBy({ left: \(offsetX), behavior: '\(behavior)' });")
 
         if options.animated {
             // Waits for the scroll animation to finish.
@@ -228,6 +327,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
 
     override func go(to location: PageLocation, animated: Bool) async {
         guard isSpreadLoaded else {
+            // Shpindle 0178: a spread that will never load does not wait.
+            guard !hasStoppedLoading else {
+                return
+            }
             // Delays moving to the location until the document is loaded.
             pendingLocation = PendingLocation(location: location, animated: animated)
 
@@ -248,19 +351,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     private func waitGoToCompletion() async {
-        await withCheckedContinuation { continuation in
-            goToContinuations.append(continuation)
-        }
+        await goToWaiters.wait(cancelledValue: ())
     }
 
     private func didCompleteGoTo() {
-        for cont in goToContinuations {
-            cont.resume()
-        }
-        goToContinuations.removeAll()
+        releasePendingGoTo()
     }
-
-    private var goToContinuations: [CheckedContinuation<Void, Never>] = []
 
     private var pendingScrollAnimation: ScrollAnimationRequest?
 
@@ -301,6 +397,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             }
         }
 
+        // Shpindle 0173: an anchored locator (a reopen, a synced position) is
+        // placed from the live layout; its progression is the fallback.
+        if let anchor = ContentAnchor(locator: locator), !viewModel.scroll, await restore(anchor: anchor) {
+            return true
+        }
+
         if locator.text.highlight != nil {
             return await scroll(toLocator: locator, animated: animated)
             // TODO: find the first fragment matching a tag ID (need a regex)
@@ -330,7 +432,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return true
         } else {
             let dir = viewModel.readingProgression.rawValue
-            await evaluateScript("readium.scrollToPosition(\'\(progression)\', \'\(dir)\', \(animated))")
+            await evaluateScript("\(Self.unstick) readium.scrollToPosition(\'\(progression)\', \'\(dir)\', \(animated))")
             return true
         }
     }
@@ -338,7 +440,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     /// Scrolls at the tag with ID `tagID`.
     @discardableResult
     private func scroll(toTagID tagID: String, animated: Bool) async -> Bool {
-        let result = await evaluateScript("readium.scrollToId(\'\(tagID)\', \(animated));")
+        let result = await evaluateScript("\(Self.unstick) readium.scrollToId(\'\(tagID)\', \(animated));")
         switch result {
         case let .success(value):
             return (value as? Bool) ?? false
@@ -354,7 +456,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         guard let json = try? locator.jsonString() else {
             return false
         }
-        let result = await evaluateScript("readium.scrollToLocator(\(json), \(animated));")
+        let result = await evaluateScript("\(Self.unstick) readium.scrollToLocator(\(json), \(animated));")
         switch result {
         case let .success(value):
             return (value as? Bool) ?? false
@@ -415,6 +517,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     override func registerJSMessages() {
         super.registerJSMessages()
         registerJSMessage(named: "progressionChanged") { [weak self] in self?.progressionDidChange($0) }
+        registerJSMessage(named: "anchorChecked") { [weak self] in self?.anchorDidCheck($0) }
     }
 
     // MARK: - WKNavigationDelegate

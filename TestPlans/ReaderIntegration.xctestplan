@@ -28,12 +28,17 @@
       "parallelizable" : false,
       "selectedTests" : [
         "PDFReopenPageTests",
+        "ReadiumBookmarkPageTests",
+        "ReadiumChapterEntryWhileSettlingTests",
+        "ReadiumEPUBReopenAnchorTests",
         "ReadiumEPUBReopenCoverTests",
+        "ReadiumEPUBReopenLateLayoutTests",
         "ReadiumEPUBReopenPageTests",
         "ReadiumEPUBReopenResizeTests",
         "ReadiumEPUBReopenStaleFitTests",
         "ReadiumEPUBReopenTypographyTests",
-        "ReadiumHighlightPageTurnTests"
+        "ReadiumHighlightPageTurnTests",
+        "ReadiumPrewarmedOpenTests"
       ],
       "target" : {
         "containerPath" : "container:Shpindle.xcodeproj",
