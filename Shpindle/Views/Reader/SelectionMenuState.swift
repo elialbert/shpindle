@@ -14,29 +14,54 @@ import Foundation
 /// Task 0184: no quiet period after a lift (task 0090 waited 150 ms for the
 /// EPUB's trailing selection message). A request that arrives while the menu
 /// is up (that trailing message, a PDF re-posting its selection as it
-/// scrolls) moves the menu in place, so there is nothing to wait for. Once
-/// the user closes the menu or uses an action, a late request for that
-/// selection is ignored until the next touch, so it cannot bring it back.
+/// scrolls) moves the menu in place, so there is nothing to wait for.
+///
+/// Task 0194: once the user closes the menu or uses an action, a late request
+/// for THAT selection is ignored so it cannot bring the menu back, but only
+/// for `resurrectionWindow` and only while the selection is the same text. A
+/// different selection, one made after the window (VoiceOver, a hardware
+/// keyboard, Switch Control: no touch involved), a selection that went away
+/// (`selectionCleared()`), or the next touch all take requests again.
 struct SelectionMenuState: Equatable, Sendable {
+    /// Covers the EPUB bridge's 50 ms throttled trailing post plus latency.
+    static let resurrectionWindow: Double = 0.5
+
     private(set) var isTouching = false
-    private(set) var isDismissed = false
+    private var dismissedSelection: DismissedSelection?
+
+    private struct DismissedSelection: Equatable, Sendable {
+        let text: String?
+        let at: Double
+    }
 
     var isMenuVisible: Bool { !isTouching }
-    /// False from a close or an action until the next touch begins.
-    var acceptsRequests: Bool { !isDismissed }
+
+    /// Whether a request for `text` at `time` (seconds, monotonic) may show the menu.
+    func acceptsRequest(for text: String, at time: Double) -> Bool {
+        guard let dismissed = dismissedSelection else { return true }
+        guard time - dismissed.at < Self.resurrectionWindow else { return true }
+        // Without a known text, any request inside the window is a late one.
+        return dismissed.text != nil && dismissed.text != text
+    }
 
     mutating func touchBegan() {
         isTouching = true
-        isDismissed = false
+        dismissedSelection = nil
     }
 
     mutating func touchEnded() {
         isTouching = false
     }
 
-    /// The user closed the menu or used one of its actions.
-    mutating func dismissed() {
-        isDismissed = true
+    /// The user closed the menu or used one of its actions; `text` is the
+    /// selection it was for.
+    mutating func dismissed(selection text: String?, at time: Double) {
+        dismissedSelection = DismissedSelection(text: text, at: time)
+    }
+
+    /// The reader's selection went away: the next one is a new selection.
+    mutating func selectionCleared() {
+        dismissedSelection = nil
     }
 }
 

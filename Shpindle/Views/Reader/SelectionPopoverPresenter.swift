@@ -269,6 +269,9 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
     let onDismiss: (() -> Void)?
     /// Called when the card closes because the reader's selection went away.
     let onSelectionLost: (() -> Void)?
+    /// Called when a request is dropped because it is a late one for a
+    /// selection the user just closed (task 0194).
+    let onRequestIgnored: (() -> Void)?
     /// Called after Copy, Look Up or Translate, which are finished with the
     /// text, so the host can drop its selection.
     let onSelectionUsed: (() -> Void)?
@@ -330,8 +333,13 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverRequested)
             ) { note in
-                guard let payload = SelectionPopoverRequest.payload(from: note),
-                      menu.acceptsRequests else {
+                guard let payload = SelectionPopoverRequest.payload(from: note) else { return }
+                guard menu.acceptsRequest(
+                    for: payload.selection.selectedText, at: CACurrentMediaTime()
+                ) else {
+                    // A late request for a selection just closed: the host's
+                    // token for it must not stay live (PDF's menu-active flag).
+                    onRequestIgnored?()
                     return
                 }
                 trace.requested()
@@ -346,6 +354,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverCancelled)
             ) { _ in
+                menu.selectionCleared()
                 if pending != nil { close(then: onSelectionLost) }
             }
             .overlay {
@@ -445,7 +454,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
         if next == nil {
             ReaderTapZoneRouter.selectionPopoverVisible = false
             trace.hidden()
-            menu.dismissed()
+            menu.dismissed(selection: payload.selection.selectedText, at: CACurrentMediaTime())
         }
         if result == .copied {
             copyConfirmation = UUID()
@@ -461,7 +470,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 
     /// The user closed the popover without an action.
     private func dismiss() {
-        menu.dismissed()
+        menu.dismissed(selection: pending?.selection.selectedText, at: CACurrentMediaTime())
         close(then: onDismiss)
     }
 
@@ -494,11 +503,13 @@ extension View {
         bottomObstructionTop: CGFloat? = nil,
         onDismiss: (() -> Void)? = nil,
         onSelectionLost: (() -> Void)? = nil,
+        onRequestIgnored: (() -> Void)? = nil,
         onSelectionUsed: (() -> Void)? = nil
     ) -> some View {
         modifier(SelectionPopoverPresenterModifier(
             theme: theme, actions: actions, bottomObstructionTop: bottomObstructionTop,
-            onDismiss: onDismiss, onSelectionLost: onSelectionLost, onSelectionUsed: onSelectionUsed
+            onDismiss: onDismiss, onSelectionLost: onSelectionLost,
+            onRequestIgnored: onRequestIgnored, onSelectionUsed: onSelectionUsed
         ))
     }
 }

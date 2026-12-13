@@ -1,7 +1,7 @@
 ---
 id: 0194
 title: Selection menu: let non-touch selections show a menu after a dismiss
-owner: claude (coordinator t1b)
+owner: claude (worker 0194)
 depends-on: 0184
 branch: task/0194-selection-menu-nontouch-after-dismiss
 ---

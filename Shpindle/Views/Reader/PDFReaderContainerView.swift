@@ -306,6 +306,8 @@ struct PDFReaderContainerView: View {
             onDismiss: { endSelection() },
             // PDFKit already dropped it; clearing again could hit a newer one.
             onSelectionLost: { pdfSelectionToken = nil },
+            // Task 0194: a dropped request leaves no live token behind.
+            onRequestIgnored: { pdfSelectionToken = nil },
             onSelectionUsed: { endSelection() }
         )
         .sheet(isPresented: $showNoteSheet) {

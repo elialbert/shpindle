@@ -29,7 +29,7 @@ struct SelectionMenuLatencyTests {
     func showsAtLift() {
         var menu = SelectionMenuState()
         menu.touchBegan()
-        #expect(menu.acceptsRequests)
+        #expect(menu.acceptsRequest(for: "word", at: 0))
         #expect(!menu.isMenuVisible)
         menu.touchEnded()
         #expect(menu.isMenuVisible)
@@ -38,7 +38,7 @@ struct SelectionMenuLatencyTests {
     @Test("A selection with no touch seen (VoiceOver, a keyboard) shows at once")
     func untouchedSelectionShows() {
         let menu = SelectionMenuState()
-        #expect(menu.acceptsRequests)
+        #expect(menu.acceptsRequest(for: "word", at: 0))
         #expect(menu.isMenuVisible)
     }
 }
@@ -46,24 +46,65 @@ struct SelectionMenuLatencyTests {
 @Suite("Task 0184 — a closed menu stays closed")
 struct SelectionMenuResurrectionTests {
 
-    @Test("A late selection message after Close or an action does not bring the menu back")
-    func lateRequestAfterDismissIgnored() {
+    private func closed(_ text: String = "word", at time: Double = 10) -> SelectionMenuState {
         var menu = SelectionMenuState()
         menu.touchBegan()
         menu.touchEnded()
-        menu.dismissed()
-        #expect(!menu.acceptsRequests)
+        menu.dismissed(selection: text, at: time)
+        return menu
+    }
+
+    @Test("A late request for the closed selection does not bring the menu back")
+    func lateRequestAfterDismissIgnored() {
+        let menu = closed()
+        #expect(!menu.acceptsRequest(for: "word", at: 10.05))
+        #expect(!menu.acceptsRequest(for: "word", at: 10.4))
     }
 
     @Test("The next touch (a new long press or handle drag) takes requests again")
     func nextTouchAcceptsAgain() {
-        var menu = SelectionMenuState()
-        menu.dismissed()
+        var menu = closed()
         menu.touchBegan()
-        #expect(menu.acceptsRequests)
+        #expect(menu.acceptsRequest(for: "word", at: 10.1))
         menu.touchEnded()
-        #expect(menu.acceptsRequests)
+        #expect(menu.acceptsRequest(for: "word", at: 10.2))
         #expect(menu.isMenuVisible)
+    }
+}
+
+@Suite("Task 0194 — selections without a touch after a dismiss")
+struct SelectionMenuNonTouchTests {
+
+    private func closed(_ text: String? = "word", at time: Double = 10) -> SelectionMenuState {
+        var menu = SelectionMenuState()
+        menu.dismissed(selection: text, at: time)
+        return menu
+    }
+
+    @Test("A different selection with no touch (VoiceOver, keyboard) shows a menu")
+    func differentSelectionShows() {
+        #expect(closed().acceptsRequest(for: "another", at: 10.01))
+    }
+
+    @Test("The same text selected again after the window shows a menu")
+    func sameTextAfterWindowShows() {
+        let menu = closed()
+        let later = 10 + SelectionMenuState.resurrectionWindow + 0.01
+        #expect(menu.acceptsRequest(for: "word", at: later))
+    }
+
+    @Test("A cleared selection makes the next request, even the same text, a new one")
+    func clearedSelectionAccepts() {
+        var menu = closed()
+        menu.selectionCleared()
+        #expect(menu.acceptsRequest(for: "word", at: 10.01))
+    }
+
+    @Test("A close with an unknown selection still ignores a late request, then expires")
+    func unknownSelection() {
+        let menu = closed(nil)
+        #expect(!menu.acceptsRequest(for: "word", at: 10.1))
+        #expect(menu.acceptsRequest(for: "word", at: 11))
     }
 }
 
