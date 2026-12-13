@@ -19,10 +19,13 @@
 //   again unchanged (a retry, a `pruned` resync); another epoch → fresh op id,
 //   `book: {sha256}`, status at `base_rev` 0; another tenant → the same, except
 //   an item on an old-tenant book the new tenant does not have is dropped
-//   (never-synced local books are kept); a purged book → dropped. So an item
-//   written at any moment of a resync, or kept in another account's file while
-//   that account was away, is judged by where it was written. Items whose link
-//   was not read in this claim wait for the next one.
+//   (never-synced local books are kept; the last tenant-change snapshot's live
+//   files decide, not links that appear later); a purged book → dropped. So
+//   an item written at any moment of a resync, or kept in another account's
+//   file while that account was away, is judged by where it was written. Items
+//   whose link was not read in this claim wait for the next one. An explicit
+//   `epoch_changed` recovery also re-makes everything queued at once, since a
+//   restore can keep the epoch string (§9: `rev > head_rev`).
 // - A status edit carries the `base_rev` of the row the user edited, taken when
 //   the edit starts, so a concurrent change on another device is a `conflict`,
 //   never silently overwritten (§8). A sent op is never changed: the next edit
@@ -219,6 +222,25 @@ actor ReadingStatsStore {
         var edits: [String: StatusEdit] = [:]
         /// Server book ids learnt from push results, for books not yet linked by the feed.
         var bookIds: [String: String] = [:]
+        /// The last completed tenant-change snapshot: an old-tenant item is kept
+        /// only if its file was live there, whatever links appear later (§24.4).
+        var tenantSnapshot: TenantSnapshot?
+        /// Rows held from another epoch while a full pull from the start runs
+        /// (an account back after its server was restored): what the pull does
+        /// not bring back is re-sent when it completes (§9).
+        var baseline: Baseline?
+    }
+
+    struct TenantSnapshot: Codable, Sendable, Equatable {
+        var tenant: String?
+        var liveShas: Set<String>
+    }
+
+    struct Baseline: Codable, Sendable, Equatable {
+        var serverStates: [String: ServerState]
+        var bookIds: [String: String]
+        /// Book ids the pull brought (tombstones included).
+        var seen: Set<String> = []
     }
 
     /// Most ops one push request carries (§7.3 allows 500).
@@ -346,16 +368,29 @@ actor ReadingStatsStore {
 
     /// §24.4 / §9 for one queued item, written under `origin`, now that the
     /// sync context is `current` (whose first pull is done).
-    static func decide(_ origin: Origin?, link: ReadingStatsBookLink, current: ReadingStatsContext) -> Decision {
+    static func decide(
+        _ origin: Origin?, link: ReadingStatsBookLink, current: ReadingStatsContext,
+        sha: String? = nil, tenantSnapshot: TenantSnapshot? = nil
+    ) -> Decision {
         if link == .purged { return .drop }
         // Unknown, or written before the account's first pull: a local book.
         guard let origin, let tenant = origin.tenant else { return .keep }
         if tenant != current.tenant {
-            // Kept when the new tenant has the book, or it never left this device.
-            if link.bookId != nil || origin.bookId == nil { return .resend }
-            return .drop
+            // Never left this device: kept.
+            guard origin.bookId != nil else { return .resend }
+            // An old-tenant book: kept only if the completed snapshot had its
+            // file. A copy added to the new tenant later does not bring it back.
+            if let tenantSnapshot, tenantSnapshot.tenant == current.tenant, let sha {
+                return tenantSnapshot.liveShas.contains(sha) ? .resend : .drop
+            }
+            return link.bookId != nil ? .resend : .drop
         }
         return origin.epoch == current.epoch ? .keep : .resend
+    }
+
+    private func decide(_ origin: Origin?, key: String, current: ReadingStatsContext) -> Decision {
+        Self.decide(origin, link: current.link(key), current: current, sha: Self.sha(key),
+                    tenantSnapshot: state.tenantSnapshot)
     }
 
     private static func retag(_ origin: Origin?, link: ReadingStatsBookLink, current: ReadingStatsContext, resent: Bool) -> Origin {
@@ -513,7 +548,7 @@ actor ReadingStatsStore {
         load()
         if isOwn(context), context.tenant != nil, var edit = state.edits[key] {
             let link = context.link(key)
-            switch Self.decide(edit.origin, link: link, current: context) {
+            switch decide(edit.origin, key: key, current: context) {
             case .drop:
                 state.edits[key] = nil
             case .resend:
@@ -573,13 +608,18 @@ actor ReadingStatsStore {
 
     /// Feed rows, applied before the sync store commits the page's cursor.
     /// Throws when they cannot be saved, so the cursor does not move past them.
-    /// Rows from another tenant or epoch than the ones held (an account back
-    /// after a while) replace them.
+    /// Rows from another tenant replace the ones held. Rows from another epoch
+    /// of the same tenant (an account back after its server was restored) set
+    /// the held ones aside as a baseline: `feedCompleted()` re-sends what the
+    /// pull did not bring back (§9), as an epoch snapshot would.
     func applyFeed(_ rows: [ReadingStatsBookStateRow], context: ReadingStatsServerContext? = nil) throws {
         load()
         var changed = false
         if let context, state.serverContext != context {
-            if state.serverContext != nil {
+            if let held = state.serverContext {
+                if held.tenant == context.tenant, state.baseline == nil, !state.serverStates.isEmpty {
+                    state.baseline = Baseline(serverStates: state.serverStates, bookIds: state.bookIds)
+                }
                 state.serverStates = [:]
                 state.bookIds = [:]
             }
@@ -587,60 +627,119 @@ actor ReadingStatsStore {
             changed = true
         }
         guard !rows.isEmpty || changed else { return }
+        if state.baseline != nil { state.baseline?.seen.formUnion(rows.map(\.bookId)) }
         for row in rows { apply(row) }
         try saveOrThrow()
     }
 
+    /// The pull reached the end of the feed. A baseline set aside by
+    /// `applyFeed` is reconciled now: rows the server no longer has (and holds
+    /// no tombstone for) are re-sent with all their fields.
+    func feedCompleted() async throws {
+        load()
+        guard let baseline = state.baseline else { return }
+        let rebuilt = await rebuildLost(baseline.serverStates, learnt: baseline.bookIds, seen: baseline.seen)
+        state.baseline = nil
+        try saveOrThrow()
+        if rebuilt > 0 {
+            logger.notice("Reading stats (account back after a restore): \(rebuilt, privacy: .public) statuses the server lost are re-sent")
+        }
+    }
+
     /// A completed §9 full resync, before the sync store applies it. `rows` are
-    /// the snapshot's `book_state` rows, tombstones included.
+    /// the snapshot's `book_state` rows, tombstones included; `books` its books.
     ///
-    /// The pulled rows are replaced. `epochChanged` also re-sends, with all
-    /// their fields, the acknowledged rows the restored server no longer has
-    /// and holds no tombstone for (§9). Queued sessions and edits are judged at
-    /// the next claim by their origin.
+    /// - The pulled rows are replaced.
+    /// - `epochChanged`: every queued session and status edit is re-made now
+    ///   (fresh op id, `book: {sha256}`, status at `base_rev` 0), whatever the
+    ///   epoch string says (§9 also detects a restore by `rev > head_rev`);
+    ///   those on books purged in the snapshot are dropped. The acknowledged
+    ///   rows the restored server no longer has (and holds no tombstone for)
+    ///   are re-sent with all their fields.
+    /// - `tenantChanged`: the new tenant's live files are recorded, so an item
+    ///   on an old-tenant book is judged against this snapshot at every later
+    ///   claim (§24.4), even if a copy is linked later.
     ///
     /// Throws when the result cannot be saved, so the resync is not committed.
     func applySnapshot(
-        _ rows: [ReadingStatsBookStateRow], recovery: ReadingStatsRecovery,
+        _ rows: [ReadingStatsBookStateRow], books: [ShpindexBookRecord] = [], recovery: ReadingStatsRecovery,
         context: ReadingStatsServerContext? = nil
     ) async throws {
         load()
         if recovery == .epochChanged {
-            // Links as they were before the snapshot.
             let seen = Set(rows.map(\.bookId))
-            var keyForBook: [String: String] = [:]
-            let learnt = Dictionary(state.bookIds.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
-            for bookId in state.serverStates.keys where !seen.contains(bookId) {
-                if let key = learnt[bookId] {
-                    keyForBook[bookId] = key
-                } else if let key = await resolver?.readingStatsFingerprintKey(bookId: bookId) {
-                    keyForBook[bookId] = key
-                }
-            }
-            load()
-            var rebuilt = 0
-            for (bookId, server) in state.serverStates where !seen.contains(bookId) {
-                guard let key = keyForBook[bookId],
-                      server.status != nil || server.startedAt != nil || server.finishedAt != nil else { continue }
-                var edit = state.edits[key] ?? StatusEdit()
-                // §9: one upsert carrying all its fields, by sha256, base_rev 0.
-                edit.resend(key)
-                edit.origin = nil
-                if !edit.changed.contains(.status) { edit.set(.status, status: server.status) }
-                if !edit.changed.contains(.startedAt) { edit.set(.startedAt, date: server.startedAt) }
-                if !edit.changed.contains(.finishedAt) { edit.set(.finishedAt, date: server.finishedAt) }
-                state.edits[key] = edit
-                rebuilt += 1
-            }
-            if rebuilt > 0 {
-                logger.notice("Reading stats resync (epoch): \(rebuilt, privacy: .public) statuses the server lost are re-sent")
-            }
+            let rebuilt = await rebuildLost(state.serverStates, learnt: state.bookIds, seen: seen)
+            let purged = Set(books.filter(\.purged).compactMap { $0.fileSha256?.lowercased() })
+            let made = remakeAll(dropping: purged, context: context)
+            logger.notice("Reading stats resync (epoch): \(made, privacy: .public) ops re-made, \(rebuilt, privacy: .public) lost statuses re-sent")
+        }
+        if recovery == .tenantChanged {
+            let live = books.filter { !$0.purged }.compactMap { $0.fileSha256?.lowercased() }.filter { !$0.isEmpty }
+            state.tenantSnapshot = TenantSnapshot(tenant: context?.tenant, liveShas: Set(live))
         }
         state.serverStates = [:]
+        state.baseline = nil
         if recovery != .pruned { state.bookIds = [:] }
         for row in rows { apply(row) }
         if let context { state.serverContext = context }
         try saveOrThrow()
+    }
+
+    /// §9 epoch recovery for everything queued: a new op by sha256 (status at
+    /// `base_rev` 0), tagged with the new epoch; dropped when purged.
+    private func remakeAll(dropping purgedShas: Set<String>, context: ReadingStatsServerContext?) -> Int {
+        func isPurged(_ key: String) -> Bool { Self.sha(key).map(purgedShas.contains) ?? false }
+        func retagged(_ origin: Origin?) -> Origin? {
+            guard let context else { return origin }
+            return Origin(tenant: context.tenant, epoch: context.epoch, bookId: origin?.bookId)
+        }
+        state.queue.removeAll { isPurged($0.session.fingerprintKey) }
+        for index in state.queue.indices {
+            var entry = state.queue[index]
+            entry.opId = UUID()
+            entry.ref = Self.shaRef(entry.session.fingerprintKey)
+            entry.origin = retagged(entry.origin)
+            state.queue[index] = entry
+        }
+        for key in Array(state.edits.keys) {
+            guard var edit = state.edits[key], !isPurged(key) else {
+                state.edits[key] = nil
+                continue
+            }
+            edit.resend(key)
+            edit.origin = retagged(edit.origin)
+            state.edits[key] = edit
+        }
+        return state.queue.count + state.edits.count
+    }
+
+    /// §9: rows in `held` the server no longer has and holds no tombstone for
+    /// become status edits carrying all their fields, by sha256 at `base_rev` 0.
+    private func rebuildLost(_ held: [String: ServerState], learnt: [String: String], seen: Set<String>) async -> Int {
+        let byBook = Dictionary(learnt.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+        var keyForBook: [String: String] = [:]
+        for bookId in held.keys where !seen.contains(bookId) {
+            if let key = byBook[bookId] {
+                keyForBook[bookId] = key
+            } else if let key = await resolver?.readingStatsFingerprintKey(bookId: bookId) {
+                keyForBook[bookId] = key
+            }
+        }
+        load()
+        var rebuilt = 0
+        for (bookId, server) in held where !seen.contains(bookId) {
+            guard let key = keyForBook[bookId],
+                  server.status != nil || server.startedAt != nil || server.finishedAt != nil else { continue }
+            var edit = state.edits[key] ?? StatusEdit()
+            edit.resend(key)
+            edit.origin = nil
+            if !edit.changed.contains(.status) { edit.set(.status, status: server.status) }
+            if !edit.changed.contains(.startedAt) { edit.set(.startedAt, date: server.startedAt) }
+            if !edit.changed.contains(.finishedAt) { edit.set(.finishedAt, date: server.finishedAt) }
+            state.edits[key] = edit
+            rebuilt += 1
+        }
+        return rebuilt
     }
 
     private func apply(_ row: ReadingStatsBookStateRow) {
@@ -721,7 +820,7 @@ actor ReadingStatsStore {
             let key = entry.session.fingerprintKey
             guard current.links[key] != nil else { continue }
             let link = current.link(key)
-            switch Self.decide(entry.origin, link: link, current: current) {
+            switch decide(entry.origin, key: key, current: current) {
             case .drop:
                 droppedSessions.append(entry.session.id)
                 continue
@@ -746,7 +845,7 @@ actor ReadingStatsStore {
         for key in Array(state.edits.keys) {
             guard current.links[key] != nil, var edit = state.edits[key] else { continue }
             let link = current.link(key)
-            switch Self.decide(edit.origin, link: link, current: current) {
+            switch decide(edit.origin, key: key, current: current) {
             case .drop:
                 state.edits[key] = nil
                 droppedEdits += 1

@@ -133,7 +133,7 @@ extension ShpindexInkSyncClient {
     /// cannot save, so the resync is not committed.
     func readingStatsSnapshot(_ snapshot: InkPullChangeBatch, recovery: ReadingStatsRecovery) async throws {
         try await readingStats?.applySnapshot(
-            snapshot.bookStates, recovery: recovery,
+            snapshot.bookStates, books: snapshot.books, recovery: recovery,
             context: ReadingStatsServerContext(tenant: snapshot.tenantId, epoch: snapshot.epoch)
         )
     }

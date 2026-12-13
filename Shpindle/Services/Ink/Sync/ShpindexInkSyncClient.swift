@@ -143,6 +143,8 @@ actor ShpindexInkSyncClient {
                 break
             }
         }
+        // Task 0180: rows held from another epoch are reconciled once the feed is complete.
+        try await readingStats?.feedCompleted()
         if summary.annotations.total > 0 {
             logger.notice("Annotation pull: \(summary.annotations.logDescription, privacy: .public)")
         }

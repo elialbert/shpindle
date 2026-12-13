@@ -1,4 +1,4 @@
-// Purpose: Task 0180 review round 2 — every write names its account, every
+// Purpose: Task 0180 review rounds 2 and 3 — every write names its account, every
 // queued item carries the tenant/epoch/book it was written under, and each
 // claim judges items by that origin (§24.4, §9). Also: tombstones are never
 // rebuilt, failed saves are retried and survive an account switch, and a
@@ -276,4 +276,111 @@ struct ReadingStatsReconcileTests {
         await store.setAccount("a")
         #expect(await store.queuedSessions.map(\.session.id) == [session.id])
     }
+
+    // MARK: - Review round 3
+
+    private func book(_ id: String, sha: String, purged: Bool = false) -> ShpindexBookRecord {
+        ShpindexBookRecord(bookId: id, fingerprintKey: nil, fileSha256: sha, rev: 1, removed: false, purged: purged)
+    }
+
+    @Test("An old-tenant book the tenant snapshot did not have stays evicted, even if a copy is linked later (round 3 a)")
+    func evictionDecisionPersists() async throws {
+        let resolver = FakeReadingStatsResolver()
+        await resolver.set(key, .linked(bookId: "old-1"))
+        let store = ReadingStatsStore(directory: nil, resolver: resolver)
+        let session = closed()
+        await store.sessionEnded(open(session), closed: session)
+        await store.setStatus(.finished, fingerprintKey: key, today: "2026-12-13")
+        // The new tenant's snapshot has no copy of the file.
+        try await store.applySnapshot([], books: [], recovery: .tenantChanged,
+                                      context: ReadingStatsServerContext(tenant: "tenantB", epoch: "epB"))
+        await resolver.setContext(tenant: "tenantB", epoch: "epB")
+        // Before the next claim, another device adds the same file to tenantB.
+        await resolver.set(key, .linked(bookId: "new-9"))
+        #expect(await store.claimPushOps().isEmpty)
+        #expect(await store.queuedSessions.isEmpty)
+        #expect(await store.pendingEdits.isEmpty)
+    }
+
+    @Test("An old-tenant book the tenant snapshot had is re-sent by sha256 (round 3 a)")
+    func evictionDecisionKeepsLiveFiles() async throws {
+        let resolver = FakeReadingStatsResolver()
+        await resolver.set(key, .linked(bookId: "old-1"))
+        let store = ReadingStatsStore(directory: nil, resolver: resolver)
+        let session = closed()
+        await store.sessionEnded(open(session), closed: session)
+        try await store.applySnapshot([], books: [book("new-1", sha: sha)], recovery: .tenantChanged,
+                                      context: ReadingStatsServerContext(tenant: "tenantB", epoch: "epB"))
+        await resolver.setContext(tenant: "tenantB", epoch: "epB")
+        await resolver.set(key, .linked(bookId: "new-1"))
+        let op = try #require(await store.claimPushOps().first)
+        #expect(object(op.json)["book"] == .object(["sha256": .string(sha)]))
+    }
+
+    @Test("Epoch recovery re-makes queued ops even when the epoch string did not change (round 3 b)")
+    func epochRecoveryWithSameString() async throws {
+        let resolver = FakeReadingStatsResolver()
+        await resolver.set(key, .linked(bookId: "book-1"))
+        let store = ReadingStatsStore(directory: nil, resolver: resolver)
+        try await store.applyFeed([ReadingStatsBookStateRow(bookId: "book-1", rev: 12, deleted: false, status: .reading)])
+        let session = closed()
+        await store.sessionEnded(open(session), closed: session)
+        await store.setStatus(.dnf, fingerprintKey: key, today: "2026-12-13")
+        let before = await store.claimPushOps()        // frozen: book_id book-1, base_rev 12
+        #expect(before.count == 2)
+        let other = closed("epub:\(String(repeating: "9", count: 64)):1")
+        await store.sessionEnded(open(other), closed: other)
+
+        // §9: restore detected by rev > head_rev; the epoch string is the same.
+        try await store.applySnapshot(
+            [], books: [book("gone-1", sha: String(repeating: "9", count: 64), purged: true)],
+            recovery: .epochChanged, context: ReadingStatsServerContext(tenant: "tenantA", epoch: "ep1")
+        )
+        let after = await store.claimPushOps()
+        #expect(after.count == 2)                       // the purged book's session is dropped
+        #expect(Set(after.map(\.opId)).isDisjoint(with: Set(before.map(\.opId))))
+        for op in after {
+            #expect(object(op.json)["book"] == .object(["sha256": .string(sha)]))
+            if case .status = op.target { #expect(object(op.json)["base_rev"] == .int(0)) }
+        }
+    }
+
+    @Test("An account back after a restore re-sends statuses the server lost, once its pull completes (round 3 c)")
+    func returningAccountRebuild() async throws {
+        let resolver = FakeReadingStatsResolver()
+        let lostKey = key
+        let keptKey = "epub:\(String(repeating: "7", count: 64)):7"
+        let deletedKey = "epub:\(String(repeating: "6", count: 64)):6"
+        await resolver.set(lostKey, .linked(bookId: "book-1"))
+        await resolver.set(keptKey, .linked(bookId: "book-2"))
+        await resolver.set(deletedKey, .linked(bookId: "book-3"))
+        let store = ReadingStatsStore(directory: nil, resolver: resolver)
+        let ep1 = ReadingStatsServerContext(tenant: "tenantA", epoch: "ep1")
+        try await store.applyFeed([
+            ReadingStatsBookStateRow(bookId: "book-1", rev: 40, deleted: false, status: .finished,
+                                     startedAt: "2026-11-01", finishedAt: "2026-11-20"),
+            ReadingStatsBookStateRow(bookId: "book-2", rev: 41, deleted: false, status: .reading),
+            ReadingStatsBookStateRow(bookId: "book-3", rev: 42, deleted: false, status: .want),
+        ], context: ep1)
+
+        // The account comes back; the cursorless pull runs in the restored epoch.
+        let ep2 = ReadingStatsServerContext(tenant: "tenantA", epoch: "ep2")
+        try await store.applyFeed([ReadingStatsBookStateRow(bookId: "book-2", rev: 5, deleted: false, status: .dnf)],
+                                  context: ep2)
+        try await store.applyFeed([ReadingStatsBookStateRow(bookId: "book-3", rev: 6, deleted: true)], context: ep2)
+        try await store.feedCompleted()
+
+        #expect(await store.statusInfo(fingerprintKey: lostKey)
+                == ReadingStatusInfo(status: .finished, startedAt: "2026-11-01", finishedAt: "2026-11-20"))
+        #expect(await store.statusInfo(fingerprintKey: keptKey).status == .dnf)
+        #expect(await store.statusInfo(fingerprintKey: deletedKey).status == nil)
+        #expect(Set(await store.pendingEdits.keys) == [lostKey])
+        let op = object(try #require(await store.claimPushOps().first).json)
+        #expect(op["book"] == .object(["sha256": .string(sha)]))
+        #expect(op["base_rev"] == .int(0))
+        // Done once.
+        try await store.feedCompleted()
+        #expect(await store.pendingEdits.count == 1)
+    }
 }
+
