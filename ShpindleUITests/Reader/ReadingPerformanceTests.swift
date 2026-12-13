@@ -475,6 +475,8 @@ final class ReadingPerformanceTests: XCTestCase {
         if seedSavedPosition { app.launchArguments += ["--perf-seed-saved-position"] }
         app.launchArguments += extraArguments
         app.launchEnvironment["SHPINDLE_BRIDGE"] = environment["SHPINDLE_BRIDGE"]
+        // Task 0195: `SHPINDLE_NO_WEBVIEW_PREWARM=1 scripts/perf-run.sh` measures opens without the pool.
+        app.launchEnvironment["SHPINDLE_NO_WEBVIEW_PREWARM"] = environment["SHPINDLE_NO_WEBVIEW_PREWARM"]
         app.launchEnvironment["SHPINDLE_PERF_LOG"] = output.path
         if large {
             app.launchEnvironment["SHPINDLE_PERF_FIXTURE"] = URL(fileURLWithPath: directory)
