@@ -21,10 +21,10 @@ struct ReaderMoreMenuRowTests {
 
     // MARK: - Cardinality + order
 
-    @Test("Menu enumerates the four rows")
+    @Test("Menu enumerates the five rows")
     func rowCount() {
-        // Read aloud / Book details / Share / Export.
-        #expect(ReaderMoreMenuRow.allCases.count == 4)
+        // Read aloud / Book details / Share / Export / Report a problem (0190).
+        #expect(ReaderMoreMenuRow.allCases.count == 5)
     }
 
     @Test("Row order matches the design bundle (shpindle-more.jsx + feature-60-followups §2.3)")
@@ -33,8 +33,15 @@ struct ReaderMoreMenuRowTests {
         // Book details / Share book / Export annotations.
         #expect(ReaderMoreMenuRow.allCases == [
             .readAloud,
-            .bookDetails, .shareBook, .exportAnnotations,
+            .bookDetails, .shareBook, .exportAnnotations, .reportProblem,
         ])
+    }
+
+    @Test("Report a problem routes to its notification, label and id (0190)")
+    func reportProblemRow() {
+        #expect(ReaderMoreMenuRow.reportProblem.notification == .readerMoreReportProblem)
+        #expect(ReaderMoreMenuRow.reportProblem.label == "Report a problem")
+        #expect(ReaderMoreMenuRow.reportProblem.accessibilityIdentifier == "readerMoreReportProblem")
     }
 
     // MARK: - Divider placement
