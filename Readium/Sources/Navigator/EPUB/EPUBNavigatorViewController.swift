@@ -593,6 +593,31 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         paginationView?.releaseNeighbourPreload()
     }
 
+    /// Shpindle (task 0206): how `waitForNextFrame(timeout:)` ended.
+    public enum NextFrameOutcome: Equatable, Sendable {
+        /// The page on screen drew the frame after this call.
+        case frame
+        /// The page did not answer within the timeout.
+        case timedOut
+        /// No settled spread on screen to ask; returned at once.
+        case unavailable
+    }
+
+    /// Shpindle (task 0206): waits until the spread on screen has drawn the
+    /// frame after this call (two animation frames in the page, as the
+    /// non-animated slide's snapshot release does, task 0179), for at most
+    /// `timeout`. Lets a host that turns pages without animation reveal the new
+    /// page as soon as it is drawn instead of after a fixed delay.
+    public func waitForNextFrame(timeout: TimeInterval) async -> NextFrameOutcome {
+        guard let view = paginationView?.currentView, view.canSignalFrame else {
+            return .unavailable
+        }
+        let outcome = await FrameReadyWait.run(timeout: timeout) { [weak view] in
+            await view?.nextFrame() ?? false
+        }
+        return outcome == .frame ? .frame : .timedOut
+    }
+
     private func invalidatePaginationView() {
         guard let paginationView = paginationView else {
             return

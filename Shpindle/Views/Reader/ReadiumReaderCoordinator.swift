@@ -39,6 +39,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
+    /// Task 0206: how the turn under way waits for its new page to be drawn.
+    let pageTurnPaint = PageTurnPaintWait()
     /// Reads the same live settings store as the Display sheet.
     let pageTurnHaptic: PageTurnHaptic
     var pageTurnPan: UIPanGestureRecognizer?
