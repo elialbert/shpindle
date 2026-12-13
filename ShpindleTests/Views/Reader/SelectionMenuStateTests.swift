@@ -38,8 +38,6 @@ struct SelectionMenuStateTests {
         #expect(!menu.isMenuVisible)
 
         menu.touchEnded()
-        #expect(!menu.isMenuVisible)
-        menu.settle(revision: menu.revision)
         #expect(menu.isMenuVisible)
     }
 
@@ -54,80 +52,76 @@ struct SelectionMenuStateTests {
     }
 }
 
-@Suite("Task 0090 — selection menu settle delays")
-struct SelectionMenuDelayTests {
+@Suite("Task 0184 — selection menu shows without waiting")
+struct SelectionMenuLatencyTests {
 
-    @Test("After a finger lift the menu waits long enough for Readium's trailing selection message")
-    func liftDelayIsShort() {
+    @Test("The menu shows the moment the finger that made the selection lifts")
+    func showsAtLift() {
         var menu = SelectionMenuState()
         menu.touchBegan()
         menu.selectionChanged()
-        menu.touchEnded()
-        #expect(menu.settleDelay == SelectionMenuState.liftDelay)
-        #expect(SelectionMenuState.liftDelay >= .milliseconds(120))
-        #expect(SelectionMenuState.liftDelay <= .milliseconds(150))
-    }
-
-    @Test("A selection change with no finger down shows the menu quickly but still coalesces a burst")
-    func changeDelayCoalesces() {
-        var menu = SelectionMenuState()
-        menu.selectionChanged()
-        #expect(menu.settleDelay == SelectionMenuState.changeDelay)
-        #expect(SelectionMenuState.changeDelay < SelectionMenuState.liftDelay)
-        #expect(SelectionMenuState.changeDelay >= .milliseconds(50))
-    }
-
-    @Test("A trailing change after the lift restarts the wait with the change delay")
-    func trailingChangeAfterLift() {
-        var menu = SelectionMenuState()
-        menu.touchBegan()
-        menu.touchEnded()
-        let lift = menu.revision
-        menu.selectionChanged()
-        #expect(menu.settleDelay == SelectionMenuState.changeDelay)
-        menu.settle(revision: lift)
         #expect(!menu.isMenuVisible)
+        menu.touchEnded()
+        #expect(menu.isMenuVisible)
+    }
+
+    @Test("A selection that arrives just after the lift shows at once")
+    func requestAfterLiftShowsAtOnce() {
+        var menu = SelectionMenuState()
+        menu.touchBegan()
+        menu.touchEnded()
+        menu.selectionChanged()
+        #expect(menu.isMenuVisible)
+    }
+
+    @Test("A trailing change with no finger down keeps a shown menu up, so it never flashes")
+    func trailingChangeKeepsMenuUp() {
+        var menu = SelectionMenuState()
+        menu.touchBegan()
+        menu.selectionChanged()
+        menu.touchEnded()
+        for _ in 0..<5 {
+            menu.selectionChanged()
+            #expect(menu.isMenuVisible)
+        }
+    }
+
+    @Test("A stale timer cannot hide or re-show the menu after a lift")
+    func staleTimerAfterLift() {
+        var menu = SelectionMenuState()
+        menu.selectionChanged()
+        let stale = menu.revision
+        menu.touchBegan()
+        menu.settle(revision: stale)
+        #expect(!menu.isMenuVisible)
+        menu.touchEnded()
+        menu.settle(revision: stale)
+        #expect(menu.isMenuVisible)
+    }
+
+    @Test("A selection with no touch seen (not a finger) still settles briefly first")
+    func untouchedSelectionSettles() {
+        var menu = SelectionMenuState()
+        menu.selectionChanged()
+        #expect(!menu.isMenuVisible)
+        #expect(menu.settleDelay == SelectionMenuState.changeDelay)
+        #expect(SelectionMenuState.changeDelay <= .milliseconds(80))
         menu.settle(revision: menu.revision)
         #expect(menu.isMenuVisible)
     }
 
-    @Test("Both delays are well under the old 300 ms")
-    func fasterThanBefore() {
-        #expect(SelectionMenuState.liftDelay < .milliseconds(300))
-        #expect(SelectionMenuState.changeDelay < .milliseconds(300))
-    }
-}
-
-@Suite("Task 0090 — selection menu timing")
-struct SelectionMenuTimingTests {
-
-    @Test("A long press: the word is selected under the finger, the menu waits for the lift")
-    func longPress() {
-        var timing = SelectionMenuTiming(requestAt: 10.55, touchDownAt: 10.0)
-        timing.touchEnded(at: 11.0)
-        let metrics = timing.metrics(shownAt: 11.1)
-        #expect(abs((metrics["touchDownToRequest"] ?? -1) - 550) < 0.001)
-        #expect(abs((metrics["touchUpToShown"] ?? -1) - 100) < 0.001)
-        #expect(abs((metrics["requestToShown"] ?? -1) - 550) < 0.001)
-        #expect(metrics["touchUpToRequest"] == nil)
-        #expect(metrics["requests"] == 1)
-    }
-
-    @Test("A selection that arrives after the lift reports the bridge's delay")
-    func requestAfterLift() {
-        var timing = SelectionMenuTiming(requestAt: 5.06, touchDownAt: 4.0, touchUpAt: 5.0)
-        timing.requested()
-        let metrics = timing.metrics(shownAt: 5.2)
-        #expect(abs((metrics["touchUpToRequest"] ?? -1) - 60) < 0.001)
-        #expect(abs((metrics["touchUpToShown"] ?? -1) - 200) < 0.001)
-        #expect(abs((metrics["touchDownToRequest"] ?? -1) - 1060) < 0.001)
-        #expect(metrics["requests"] == 2)
-    }
-
-    @Test("Without touches only the request-to-shown time is reported")
-    func noTouches() {
-        let metrics = SelectionMenuTiming(requestAt: 1).metrics(shownAt: 1.3)
-        #expect(Set(metrics.keys) == ["requestToShown", "requests"])
+    @Test("A new touch hides the menu again until it lifts")
+    func newTouchHides() {
+        var menu = SelectionMenuState()
+        menu.touchBegan()
+        menu.touchEnded()
+        menu.selectionChanged()
+        menu.touchBegan()
+        #expect(!menu.isMenuVisible)
+        menu.selectionChanged()
+        #expect(!menu.isMenuVisible)
+        menu.touchEnded()
+        #expect(menu.isMenuVisible)
     }
 }
 

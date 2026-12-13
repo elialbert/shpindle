@@ -9,22 +9,21 @@ import CoreGraphics
 import Foundation
 
 /// The menu is out of the way while a finger is down (a selection handle drag)
-/// or the selection is still changing, and comes back once both are over.
+/// and comes back the moment it lifts.
+///
+/// Task 0184: no quiet period after a lift (task 0090 waited 150 ms for the
+/// EPUB's trailing selection message). A change that arrives while the menu
+/// is up and no finger is down (that trailing message, a PDF re-posting its
+/// selection as it scrolls) moves the menu in place instead of hiding it, so
+/// it never flashes and there is nothing to wait for.
 struct SelectionMenuState: Equatable, Sendable {
-    /// Quiet time after a finger lift before the menu returns (task 0090: was
-    /// 300 ms for every event, most of the wait people noticed). It covers
-    /// the trailing selection message an EPUB sends after the lift (Readium's
-    /// 50 ms JS debounce plus the bridge, ~110 ms in the simulator), so the
-    /// menu does not show and then hide again for it.
-    static let liftDelay: Duration = .milliseconds(150)
-    /// Quiet time after a selection change. Short, since with no finger down
-    /// the change is usually the final one, but long enough that a burst (a
-    /// PDF scroll re-posting the selection every frame) shows the menu once.
+    /// Quiet time before a selection made without any touch we saw (VoiceOver,
+    /// a keyboard) shows its menu: short, but it coalesces a burst.
     static let changeDelay: Duration = .milliseconds(80)
 
     private(set) var isTouching = false
     private(set) var isSettled = false
-    /// Bumped by every event that restarts the quiet period.
+    /// Bumped by every event that starts (or cancels) a quiet period.
     private(set) var revision = 0
     /// How long the quiet period started at `revision` lasts.
     private(set) var settleDelay: Duration = changeDelay
@@ -32,7 +31,8 @@ struct SelectionMenuState: Equatable, Sendable {
     var isMenuVisible: Bool { !isTouching && isSettled }
 
     mutating func selectionChanged() {
-        isSettled = false
+        // Under a finger it shows at the lift; up already, it just moves.
+        guard !isTouching, !isSettled else { return }
         revision += 1
         settleDelay = Self.changeDelay
     }
@@ -40,18 +40,18 @@ struct SelectionMenuState: Equatable, Sendable {
     mutating func touchBegan() {
         isTouching = true
         isSettled = false
+        revision += 1
     }
 
     mutating func touchEnded() {
         isTouching = false
-        isSettled = false
+        isSettled = true
         revision += 1
-        settleDelay = Self.liftDelay
     }
 
     /// The quiet period started at `revision` ran out. Stale timers do nothing.
     mutating func settle(revision: Int) {
-        guard revision == self.revision else { return }
+        guard revision == self.revision, !isTouching else { return }
         isSettled = true
     }
 }

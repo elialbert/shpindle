@@ -241,7 +241,7 @@ final class SelectionMenuTrace {
 
 /// Observes `.readerSelectionPopoverRequested` and floats
 /// `SelectionPopoverView` next to the selection (`SelectionMenuPlacement`),
-/// hidden while a finger is down or the selection is changing
+/// hidden while a finger is down and shown the moment it lifts
 /// (`SelectionMenuState`). Tapped actions route through
 /// `SelectionPopoverActionRouter`.
 private struct SelectionPopoverPresenterModifier: ViewModifier {
