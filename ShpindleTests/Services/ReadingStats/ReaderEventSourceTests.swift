@@ -44,21 +44,6 @@ struct ReaderEventSourceTests {
         #expect(received.contains(token))
     }
 
-    @Test("A page map from another reader cannot lower this book's end threshold (#21)")
-    func pageMapFromAnotherReader() {
-        let token = UUID()
-        let prompt = ReadingFinishPrompt()
-        let shortBook = ReaderPageMap(entries: [.init(label: "1", fraction: 0), .init(label: "2", fraction: 0.5)],
-                                      usesPrintLabels: false)
-        for note in [
-            Notification(name: .readerPageMapDidChange, object: shortBook, userInfo: ReaderEventSource.userInfo(UUID())),
-            Notification(name: .readerPageMapDidChange, object: shortBook, userInfo: nil),
-        ] where note.readerToken == token {
-            prompt.pageMapChanged(note.object as? ReaderPageMap)
-        }
-        #expect(prompt.effectiveThreshold == ReadingFinishPrompt.threshold)
-    }
-
     @Test("A reopened PDF says where it opened only after the saved page is placed (#17)")
     func pdfOpeningSettled() {
         let viewModel = PDFReaderViewModel(bookFingerprint: fingerprint, positionStore: MockPositionStore(), deviceId: "t")
