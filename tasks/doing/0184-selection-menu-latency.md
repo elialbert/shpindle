@@ -1,7 +1,7 @@
 ---
 id: 0184
 title: Make the text-selection menu appear faster
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0184)
 depends-on: 0173
 branch: task/0184-selection-menu-latency
 ---
