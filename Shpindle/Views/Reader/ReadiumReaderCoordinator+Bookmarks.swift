@@ -108,6 +108,43 @@ extension ReadiumReaderCoordinator {
         return plan
     }
 
+    /// Folds the probe's answers into the ids on the page; off the main actor
+    /// (it grows with the book's bookmarks).
+    nonisolated static func bookmarkVisibleIds(
+        plan: BookmarkPagePlan, results: [ReaderBookmarkVisibility.QuoteResult],
+        visible: [String: ClosedRange<Double>]
+    ) async -> Set<UUID> {
+        var ids = plan.wholePage
+        for candidate in plan.candidates {
+            let quote = candidate.quoteIndex.flatMap { $0 < results.count ? results[$0] : nil }
+            if ReaderBookmarkVisibility.isOnPage(
+                quote: quote, progression: candidate.progression, visible: visible[candidate.href]) {
+                ids.insert(candidate.id)
+            }
+        }
+        return ids
+    }
+
+    /// How a text sample relates to the location it would be saved with.
+    enum TextPairing: Equatable {
+        /// Measured on the location's resource and page.
+        case fresh
+        /// From another chapter or page than the location: sample again.
+        case stale
+        /// Not measurable (RTL, vertical, Readium's fallback text): nothing
+        /// proves the location is current, so no text is attached.
+        case unverified
+    }
+
+    /// Whether the text sample was measured on the page `location` reports.
+    nonisolated static func textPairing(_ text: ReadAloudVisibleText?, with location: ReadiumShared.Locator) -> TextPairing {
+        guard let text else { return .fresh }
+        if let resource = text.resource, !sameResource(resource, location.href.string) { return .stale }
+        guard text.resource != nil, let page = text.pageProgression, let span = text.pageSpan,
+              let progression = location.locations.progression else { return .unverified }
+        return abs(page - progression) < span / 2 ? .fresh : .stale
+    }
+
     /// The most characters of a quote the script searches for.
     nonisolated static let bookmarkQuoteLength = 120
     /// The most characters of preceding text compared.
@@ -133,7 +170,11 @@ extension ReadiumReaderCoordinator {
         guard let navigator = boundNavigator,
               case .success(let value)? = await evaluateWithoutNoting(probe.script, in: navigator),
               let json = value as? String else { return nil }
-        return Self.parseBookmarkProbe(json, count: probe.count)
+        let count = probe.count
+        // Decoding grows with the bookmarks: off the main actor.
+        return await Task.detached(priority: .userInitiated) {
+            Self.parseBookmarkProbe(json, count: count)
+        }.value
     }
 
     /// The Bookmarks tab's jump: the saved progression, then the page that
@@ -155,6 +196,9 @@ extension ReadiumReaderCoordinator {
     func correctBookmarkJump(
         _ target: ReadiumShared.Locator, quote: BookmarkQuote, performance: ReaderPerformance? = nil
     ) async -> Bool {
+        // Any turn requested from here on (during the go, the wait for the
+        // destination, the text search) rejects the correction.
+        let turnSerial = pageTurns?.requestSerial
         // Not animated: a smooth scroll still running would race the correction.
         guard await performNavigation(
             to: target, source: .bookmark, options: NavigatorGoOptions(animated: false),
@@ -163,18 +207,26 @@ extension ReadiumReaderCoordinator {
             AppLogger.epub.info("bookmark jump: the progression go did not complete")
             return false
         }
+        // Readium reports the destination a little after `go` returns (and
+        // `currentLocation` follows): wait for the page that holds the target
+        // before taking it as where the jump landed.
+        let normalized = navigator.publication.normalizeLocator(target)
+        await awaitBookmarkDestination(normalized, in: navigator)
         // The correction belongs to this jump: the resource and page it landed
         // on. Any later turn or jump moves the location, and the correction is
         // dropped. (Not the bridge generation: a line-fit relayout after a
         // chapter load bumps it, and that is when a correction is needed.)
         let landed = navigator.currentLocation
+        if let pageTurns, let turnSerial, pageTurns.requestSerial != turnSerial {
+            AppLogger.epub.info("bookmark jump: turns requested during the jump; no correction")
+            return false
+        }
         let stillHere: @MainActor () -> Bool = { [weak self] in
             guard let self, boundNavigator === navigator, !Task.isCancelled, let landed,
                   let now = navigator.currentLocation else { return false }
             return Self.sameBookmarkPage(landed, now)
         }
-        guard let landed,
-              Self.sameResource(navigator.publication.normalizeLocator(target).href.string, landed.href.string) else {
+        guard let landed, Self.sameResource(normalized.href.string, landed.href.string) else {
             AppLogger.epub.info("bookmark jump: landed off the bookmark's resource; no correction")
             return false
         }
@@ -194,13 +246,64 @@ extension ReadiumReaderCoordinator {
         }
         let corrected = ReadiumShared.Locator(
             href: landed.href, mediaType: .xhtml, locations: .init(progression: progression))
-        let moved = await afterPageTurns { [weak self] in
+        let correct: @MainActor () async -> Bool = { [weak self] in
             guard let self, stillHere() else { return false }
             bumpBridgeGeneration()
             return await navigator.go(to: corrected, options: NavigatorGoOptions(animated: false))
         }
+        // Turns the reader queued while the text was being found would be
+        // voided by entering the queue: the correction is dropped instead.
+        let moved: Bool
+        if let pageTurns, let turnSerial {
+            guard stillHere(), pageTurns.requestSerial == turnSerial,
+                  let result = await pageTurns.jump(unlessTurnedSince: turnSerial, correct) else {
+                AppLogger.epub.info("bookmark jump: turns requested before the correction; dropped")
+                return false
+            }
+            moved = result
+        } else {
+            moved = await afterPageTurns(correct)
+        }
         AppLogger.epub.info("bookmark jump: corrected to \(progression, privacy: .public) moved \(moved, privacy: .public)")
         return moved
+    }
+
+    /// True once the navigator shows the page that holds `target` (the one
+    /// resource, and its visible progression range containing the target's).
+    nonisolated static func bookmarkDestinationReached(
+        _ target: ReadiumShared.Locator, location: ReadiumShared.Locator?,
+        visible: [String: ClosedRange<Double>]?
+    ) -> Bool {
+        guard let location, sameResource(target.href.string, location.href.string) else { return false }
+        guard let progression = target.locations.progression,
+              let range = visible?.first(where: { sameResource($0.key, target.href.string) })?.value else {
+            return true
+        }
+        // Half open, like `ReaderBookmarkVisibility.isOnPage`: the first line
+        // of the next page is not on this one.
+        func inPage(_ value: Double) -> Bool {
+            let epsilon = 0.0005
+            if range.upperBound >= 1 - epsilon { return value >= range.lowerBound - epsilon }
+            return value >= range.lowerBound - epsilon && value < range.upperBound - epsilon
+        }
+        guard inPage(progression) else { return false }
+        return location.locations.progression.map(inPage) ?? true
+    }
+
+    /// Waits (bounded) for `bookmarkDestinationReached`; a jump that never
+    /// gets there (clamped, refused) falls through after the timeout.
+    private func awaitBookmarkDestination(
+        _ target: ReadiumShared.Locator, in navigator: EPUBNavigatorViewController
+    ) async {
+        for _ in 0..<50 {
+            let visible = navigator.viewport.map { viewport in
+                Dictionary(viewport.resources.map { ($0.href.string, $0.progression) },
+                           uniquingKeysWith: { first, _ in first })
+            }
+            if Self.bookmarkDestinationReached(target, location: navigator.currentLocation, visible: visible)
+                || Task.isCancelled || boundNavigator !== navigator { return }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
     }
 
     /// The same page: resource, progression in it, and whole-book progression.
