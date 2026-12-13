@@ -32,18 +32,14 @@ final class SettingsRootTests: XCTestCase {
             swipes += 1
         }
         copyLogs.tap()
-        let copied = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Logs Copied")).firstMatch
-        let empty = app.staticTexts["No log lines yet"]
-        let failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't read logs")).firstMatch
-        // "Copying…" shows from the tap until the OSLog read ends, which can take
-        // many seconds on a loaded host; the result then stays 3 s, which a stalled
-        // test process can miss. Any of the four is feedback for the tap.
-        let copying = app.staticTexts["Copying…"]
-        let deadline = Date().addingTimeInterval(60)
-        while !(copied.exists || empty.exists || failed.exists || copying.exists), Date() < deadline {
-            _ = copied.waitForExistence(timeout: 0.25)
-        }
-        XCTAssertTrue(copied.exists || empty.exists || failed.exists || copying.exists,
-                      "Copy Logs gave no feedback")
+        // One query for the three results, awaited once: the row says "Copying…"
+        // from the tap until the OSLog read ends (many seconds on a loaded host),
+        // then shows the result for 3 s. A single wait cannot miss it between
+        // reads, and "Copying…" alone is not feedback.
+        let result = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR label == %@ OR label BEGINSWITH %@",
+            "Logs Copied", "No log lines yet", "Couldn't read logs"
+        )).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 60), "Copy Logs gave no feedback")
     }
 }

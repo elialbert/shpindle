@@ -84,6 +84,7 @@ struct ContentAnchorScriptTests {
             let key = try await self.call(webView, """
                 return [innerWidth, innerHeight, document.scrollingElement.scrollWidth, scrollX].join(":")
                 """) as? String ?? ""
+            guard !key.isEmpty else { same = 0; return false }   // no reading is not a stable one
             same = key == last ? same + 1 : 0
             last = key
             return same >= 5

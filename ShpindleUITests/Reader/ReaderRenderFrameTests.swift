@@ -128,7 +128,7 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
 
     // MARK: - Opening
 
-    /// Opens the book. The app waits out a slow restore (`revealFallbackSeconds`,
+    /// Opens the book. The app waits out a slow restore (`renderRevealFallbackSeconds`,
     /// not its 10 s production valve), so the page that comes up is the saved one
     /// on a loaded host too; only a restore that never ends reaches the fallback.
     /// `inProcess` is kept for the call sites that read "reopen in the same process".

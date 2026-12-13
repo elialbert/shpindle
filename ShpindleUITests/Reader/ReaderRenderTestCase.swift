@@ -99,7 +99,7 @@ let renderRevealFallbackSeconds = 80
 
 extension Array where Element == RenderEvent {
     /// Whether the app uncovered the page through its restore fallback (the tests
-    /// set it to `revealFallbackSeconds`) rather than because the restore ended.
+    /// set it to `renderRevealFallbackSeconds`) rather than because the restore ended.
     var hitRestoreFallback: Bool {
         guard let uncovered = first(where: { $0.event == "page" && $0.covered == false })
         else { return false }
