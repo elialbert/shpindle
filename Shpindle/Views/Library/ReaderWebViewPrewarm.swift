@@ -72,6 +72,40 @@ enum ReaderWebViewPrewarm {
         libraryShown(formats: ["epub"])
     }
 
+    /// Task 0208: a launch that will reopen an EPUB starts its web views as
+    /// soon as UIKit connects the window scene, ~300 ms (simulator) before the
+    /// library's first `.task` would. The relaunch's first navigation waits
+    /// for their WebContent process, which takes over a second to come up
+    /// while the app launches, so every ms it starts earlier comes off the
+    /// time to the live page. Called from `App.init`: registering is safe
+    /// there, but web views made before `UIApplicationMain` broke UIKit's
+    /// touch handling (0205), hence the wait for the scene.
+    static func startPoolWhenTheSceneConnects(
+        arguments: [String] = ProcessInfo.processInfo.arguments,
+        restore: OpenBookRestore = OpenBookRestore(),
+        notificationCenter: NotificationCenter = .default
+    ) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SHPINDLE_NO_EARLY_RESTORE_POOL"] == "1" { return }
+        #endif
+        guard sceneConnectObserver == nil, OpenBookRestore.isEnabled(arguments: arguments), restore.isPending,
+              let bookKey = restore.openBookKey,
+              DocumentFingerprint(canonicalKey: bookKey)?.format == .epub else { return }
+        // UIKit posts it on the main thread.
+        sceneConnectObserver = notificationCenter.addObserver(
+            forName: UIScene.willConnectNotification, object: nil, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard let observer = sceneConnectObserver else { return }
+                notificationCenter.removeObserver(observer)
+                sceneConnectObserver = nil
+                restoreStarting(bookKey: bookKey)
+            }
+        }
+    }
+
+    private static var sceneConnectObserver: NSObjectProtocol?
+
     /// A PDF reader never uses the EPUB web views.
     static func pdfReaderOpened() {
         EPUBWebViewPool.drain()

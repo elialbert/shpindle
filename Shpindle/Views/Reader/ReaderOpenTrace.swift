@@ -14,6 +14,8 @@ enum ReaderOpenTrace {
     private static var lastBook: String?
     /// Task 0195: `EPUBWebViewPool.takenCount` at the tap.
     private static var pooledTakenAtTap: Int?
+    /// Task 0208: the launch a restore belongs to, for the pool timings at its end.
+    private static var restoreLaunch: CFTimeInterval?
 
     #if DEBUG
     static private(set) var tappedAt: CFTimeInterval?
@@ -39,8 +41,10 @@ enum ReaderOpenTrace {
             trace.metric("libraryMainCPU", ms: ReaderPerformance.libraryMainCPUMs)
         }
         // Task 0205: launch to the restore starting; launch to page is this plus totalMs.
+        restoreLaunch = nil
         if operation == .openRestore, let launch = ReaderPerformance.launchStarted {
             trace.metric("appInitToRestore", ms: (CACurrentMediaTime() - launch) * 1000)
+            restoreLaunch = launch
         }
         // Task 0195: counts, not ms. Ship with every open sample (and the
         // diagnostics upload), so device opens split by whether the pool was warm.
@@ -72,6 +76,13 @@ enum ReaderOpenTrace {
         if let taken = pooledTakenAtTap {
             performance?.metric("pooledWebViewsTaken", ms: Double(EPUBWebViewPool.takenCount - taken))
             pooledTakenAtTap = nil
+        }
+        // Task 0208: when this launch made the web views the restore took.
+        if let launch = restoreLaunch {
+            restoreLaunch = nil
+            if let filled = EPUBWebViewPool.lastFilledAt, filled >= launch {
+                performance?.record(["appInitToPoolFilled": (filled - launch) * 1000])
+            }
         }
         performance?.finish(completed: completed)
         performance = nil

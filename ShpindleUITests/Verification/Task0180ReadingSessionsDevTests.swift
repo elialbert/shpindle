@@ -2,8 +2,8 @@
 // server: sign in as e2e-a, download a book from the Shpindex library, read
 // with page turns, background and foreground, use the status picker, leave the
 // reader. Then the sessions must be on the server (`GET /v1/sessions`) with sane
-// durations and progressions, and the picked status on the book. A second test
-// answers "Mark as finished?" on a local PDF (needs no server).
+// durations and progressions, and the picked status on the book. Two more tests
+// (no server) check a book finishes at its end, without a prompt: a local PDF and a short EPUB.
 //
 // The dev test is opt-in: it runs only when the runner gets TEST_RUNNER_SHPINDEX_URL,
 // TEST_RUNNER_E2E_A_USER, TEST_RUNNER_E2E_A_PASSWORD and TEST_RUNNER_E2E_A_TOKEN.
@@ -122,9 +122,9 @@ final class Task0180ReadingSessionsDevTests: XCTestCase {
         _ = try await send(server, token, "PATCH", "/v1/books/\(bookId)", ["status": NSNull()])
     }
 
-    /// "Mark as finished?" near the end, on a local 6-page PDF (no server).
-    /// The dev book above is two one-page chapters: its last page starts at 50 %.
-    func testMarkAsFinishedPromptNearTheEnd() async throws {
+    /// Task 0197: no prompt; a book is finished when its end is reached. A local 6-page PDF
+    /// (no server): reading, then the last page, finishes it.
+    func testPDFFinishesOnItsLastPageWithoutAPrompt() async throws {
         continueAfterFailure = false
         let app = launchApp(seed: .empty)
         app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=multi-page-pdf")))
@@ -135,36 +135,43 @@ final class Task0180ReadingSessionsDevTests: XCTestCase {
         try await pause(2)
 
         // This PDF scrolls continuously: swipe through it.
-        let finish = app.buttons["finishPrompt.finish"]
         app.swipeUp()
         try await pause(1.5)
-        XCTAssertFalse(finish.exists, "no prompt before the end")
-        for _ in 0..<10 {
-            if finish.exists { break }
-            app.swipeUp(velocity: .fast)
-            try await pause(1.5)
-        }
-        XCTAssertTrue(finish.waitForExistence(timeout: 10), "Mark as finished? on the last page")
-        XCTAssertTrue(app.buttons["finishPrompt.dismiss"].exists, "Not now is offered")
-        attach(app, "finish-prompt")
-        finish.tap()
-        XCTAssertTrue(finish.waitForNonExistence(timeout: 5))
+        let before = try await detailsStatus(app)
+        XCTAssertEqual(before, "Reading", "not finished before the last page")
+        for _ in 0..<10 { app.swipeUp(velocity: .fast); try await pause(1) }
+        try await pause(1.5)
+        XCTAssertFalse(app.buttons["finishPrompt.finish"].exists, "no prompt")
+        XCTAssertFalse(app.staticTexts["Mark as finished?"].exists, "no prompt")
+        attach(app, "pdf-last-page")
+        let after = try await detailsStatus(app)
+        XCTAssertEqual(after, "Finished", "finished on the last page")
+    }
 
-        showChrome(app)
-        app.buttons["readerMoreButton"].tap()
-        let details = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Book details'")).firstMatch
-        XCTAssertTrue(details.waitForHittable(timeout: 5))
-        details.tap()
-        let status = app.buttons["Reading status"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        let finished = try await waitFor { statusValue(status) == "Finished" }
-        XCTAssertTrue(finished, "status after Finished: \(statusValue(status))")
-        let dates = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Finished'")).count
-        XCTAssertGreaterThan(dates, 0, "a finished date is shown")
-        attach(app, "status-finished")
-        app.swipeDown(velocity: .fast)
-        XCTAssertTrue(status.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(finish.exists, "answered once, not asked again")
+    /// Task 0197: a short two-chapter EPUB (each chapter about a screen) becomes finished on
+    /// its last screen and not before; no prompt.
+    func testShortEPUBFinishesOnItsLastScreenWithoutAPrompt() async throws {
+        continueAfterFailure = false
+        let app = launchApp(seed: .empty)
+        app.open(try XCTUnwrap(URL(string: "shpindle-debug://seed?fixture=mini-epub3")))
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")).firstMatch
+        XCTAssertTrue(card.waitForHittable(timeout: 30))
+        card.tap()
+        try await pause(4)
+
+        let first = try await detailsStatus(app)
+        XCTAssertEqual(first, "Reading", "not finished on the first screen")
+        var turns = 0
+        var status = "Reading"
+        while status != "Finished", turns < 6 {
+            app.swipeLeft()
+            try await pause(2)
+            turns += 1
+            XCTAssertFalse(app.staticTexts["Mark as finished?"].exists, "no prompt")
+            status = try await detailsStatus(app)
+        }
+        XCTAssertEqual(status, "Finished", "finished by the last screen")
+        attach(app, "epub-finished")
     }
 
     // MARK: - Helpers
@@ -174,6 +181,22 @@ final class Task0180ReadingSessionsDevTests: XCTestCase {
             try await pause(seconds)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         }
+    }
+
+    /// Opens Book details from the reader and reads the status picker, then closes it.
+    private func detailsStatus(_ app: XCUIApplication) async throws -> String {
+        showChrome(app)
+        app.buttons["readerMoreButton"].tap()
+        let details = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Book details'")).firstMatch
+        XCTAssertTrue(details.waitForHittable(timeout: 5))
+        details.tap()
+        let status = app.buttons["Reading status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        try await pause(1)
+        let value = statusValue(status)
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(status.waitForNonExistence(timeout: 5))
+        return value
     }
 
     private func statusValue(_ element: XCUIElement) -> String {

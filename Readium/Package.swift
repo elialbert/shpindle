@@ -38,9 +38,6 @@ let package = Package(
                 .product(name: "ReadiumZIPFoundation", package: "ZIPFoundation"),
             ],
             path: "Sources/Shared",
-            resources: [
-                .process("Resources"),
-            ],
             linkerSettings: [
                 .linkedFramework("CoreServices"),
                 .linkedFramework("UIKit"),
@@ -53,10 +50,7 @@ let package = Package(
                 "ReadiumShared",
                 .product(name: "ReadiumFuzi", package: "Fuzi"),
             ],
-            path: "Sources/Streamer",
-            resources: [
-                .copy("Assets"),
-            ]
+            path: "Sources/Streamer"
         ),
         .target(
             name: "ReadiumNavigator",

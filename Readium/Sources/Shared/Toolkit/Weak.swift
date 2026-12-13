@@ -23,22 +23,3 @@ public class Weak<T: AnyObject> {
         ref
     }
 }
-
-/// Smart pointer passing as a Weak reference but preventing the reference from being lost.
-/// Mainly useful for the unit test suite.
-public class _Strong<T: AnyObject>: Weak<T> {
-    private var strongRef: T?
-
-    override public var ref: T? {
-        get { super.ref }
-        set {
-            super.ref = newValue
-            strongRef = newValue
-        }
-    }
-
-    override public init(_ ref: T? = nil) {
-        strongRef = ref
-        super.init(ref)
-    }
-}
