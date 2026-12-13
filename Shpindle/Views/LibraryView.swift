@@ -50,7 +50,7 @@ struct LibraryView: View {
     /// each time the library reappears; returns use `prewarmRefillRequest`.
     @State private var didLaunchPrewarm = false
     /// Task 0205: a cold launch that will reopen the book left open covers the
-    /// library (no spinner, no library flash) until the reader is pushed.
+    /// library (no spinner, no library flash) until that reader is closed.
     @State private var isRestoringOpenBook = LibraryView.restoreIsPendingAtLaunch()
     /// Task 0205: a reader just closed; the next refill records `readerClosed` first.
     @State private var readerClosedMarkPending = false
@@ -424,12 +424,9 @@ struct LibraryView: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { openBook(book, restoring: true) }
-        // The library goes back under the reader once the push has landed, so a
-        // back swipe shows it.
-        Task {
-            try? await Task.sleep(for: .seconds(1))
-            isRestoringOpenBook = false
-        }
+        // The cover stays under the reader until it closes (`navigationPath`
+        // empty): swapping the library in under an opening reader would lay
+        // the stack out again while the reader places its saved page.
     }
 
     /// Whether this launch will try to reopen a book (read before the library loads).
