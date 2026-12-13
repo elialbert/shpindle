@@ -1,7 +1,7 @@
 ---
 id: "0207"
 title: Deflake CI tests that fail under mini load
-owner: claude (coordinator t1b)
+owner: claude (worker 0207)
 depends-on:
 branch: task/0207-deflake-ci-under-load
 difficulty: Sonnet (tests only)
