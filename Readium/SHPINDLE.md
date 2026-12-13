@@ -107,6 +107,10 @@ behavioural edits in the commit message; this file does not need a changelog.
     `willReadContentAnchor` / `didComputeLocation` for `ReadiumLocationOrderTests`.
   - `EPUBReflowableSpreadView` registers the `anchorChecked` handler in DEBUG builds only, so
     release builds skip the page script's anchor checks (they feed a DEBUG invariant).
+- Task 0198: `EPUBNavigatorViewController.refreshCurrentLocation(timeout:)` waits (bounded) until
+  the navigator is idle and computes the location afresh, through the same newest-wins step as
+  `updateCurrentLocation` (`computeAndNotifyLocation`). `currentLocation` can lag: an update waits
+  for idle, and while loading it is the pending locator. The app's relayout restore ends on it.
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
