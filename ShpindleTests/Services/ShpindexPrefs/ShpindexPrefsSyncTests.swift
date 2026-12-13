@@ -396,6 +396,44 @@ struct ShpindexPrefsPushTests {
         #expect(await server.value("reader.theme") == .string("dark"))
     }
 
+    /// Task 0214 (e2e `phoneToTabletRoundTrip`): `GET /v1/prefs` lists no tombstones,
+    /// so an edit of a key another device once reset goes out with base 0 and the
+    /// server answers 409 with the tombstone. Adopting it dropped the edit and reset
+    /// the setting. The edit was made on top of "no value" too: it is resent.
+    @Test func editOverAnUnlistedTombstoneIsResentNotLost() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.font_size", scope: "device_type:phone", .int(30), device: "old-phone")
+        await server.serverSet("reader.font_size", scope: "device_type:phone", nil, device: "old-phone")
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.edit(setFontSize(25))
+        phone.edit(setTheme(.sepia))
+        try await phone.sync()
+        #expect(await server.value("reader.font_size", scope: "device_type:phone") == .int(25))
+        #expect(await server.value("reader.theme") == .string("sepia"))
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+        #expect(!phone.engine.applyStaged(reason: .foreground), "nothing to reset locally")
+        #expect(phone.local("reader.font_size") == .int(25))
+    }
+
+    /// The other half of rule 5 stays: another device's reset of a value this device
+    /// knew wins over an edit based on that value.
+    @Test func anotherDevicesResetOfAKnownValueStillWins() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        phone.edit(setTheme(.sepia))
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == nil)
+        #expect(await server.rev("reader.theme") != nil, "still the ipad's tombstone")
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+    }
+
     @Test func ownEarlierWriteNeverConflicts() async throws {
         let server = ShpindexPrefsFakeServer()
         let phone = PrefsHarness(server: server)

@@ -33,6 +33,12 @@ struct ShpindexPrefEntry: Codable, Equatable, Sendable {
     var baseRev: Int64 = 0
     /// Bumped on every local edit, so a PATCH answer can tell a newer edit.
     var editCount = 0
+    /// For a pending entry: whether it held a value at `baseRev` (false: never seen,
+    /// or a tombstone). nil on state saved before task 0214: then `baseRev != 0`.
+    var baseHadValue: Bool?
+
+    /// The pending edit was made on top of "no value here".
+    var isBasedOnNoValue: Bool { !(baseHadValue ?? (baseRev != 0)) }
 }
 
 /// One pending change as sent in a PATCH.
@@ -103,6 +109,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
         if !entry.pending {
             entry.pending = true
             entry.baseRev = entry.rev
+            entry.baseHadValue = entry.value != nil
         }
         entry.value = value
         entry.editCount += 1
@@ -180,6 +187,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
         for (id, var entry) in entries {
             if entry.pending {
                 entry.baseRev = 0
+                entry.baseHadValue = false
                 entry.rev = incoming[id]?.rev ?? 0
             } else if let row = incoming[id] {
                 entry.rev = row.rev
@@ -229,8 +237,10 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
             if entry.editCount == change.editCount {
                 entry.pending = false
                 entry.baseRev = 0
+                entry.baseHadValue = nil
             } else {
                 entry.baseRev = result.rev
+                entry.baseHadValue = !result.deleted
             }
             entries[change.id] = entry
         }
@@ -239,13 +249,21 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// `409`: the server's entries win and are staged, except where the user edited
     /// again after the request was sent — that edit is newer and is resent on top
     /// of the server's rev.
+    ///
+    /// Task 0214: also except a tombstone answering an edit that was itself made on
+    /// top of no value. `GET /v1/prefs` lists no tombstones (§23.5), so a key another
+    /// device once reset is sent with base 0 and comes back as this conflict. Both
+    /// sides say "no value": adopting it would only drop the user's edit and reset
+    /// the setting, so the edit is resent on top of the tombstone's rev instead.
     mutating func adoptConflicts(_ rows: [ShpindexPulledPref], sent: [ShpindexPrefPendingChange]) {
         let sentCounts = Dictionary(sent.map { ($0.id, $0.editCount) }, uniquingKeysWith: { first, _ in first })
         for row in rows where Self.isAcceptable(row) {
             var entry = entries[row.id] ?? ShpindexPrefEntry()
-            if entry.pending, let count = sentCounts[row.id], entry.editCount != count {
+            let editedSince = entry.pending && sentCounts[row.id].map { entry.editCount != $0 } == true
+            if editedSince || (entry.pending && row.deleted && entry.isBasedOnNoValue) {
                 entry.rev = row.rev
                 entry.baseRev = row.rev
+                entry.baseHadValue = !row.deleted
             } else {
                 entry = ShpindexPrefEntry(rev: row.rev, value: row.deleted ? nil : row.value,
                                           editCount: entry.editCount)
@@ -261,6 +279,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
             guard var entry = entries[id] else { continue }
             entry.pending = false
             entry.baseRev = 0
+            entry.baseHadValue = nil
             entries[id] = entry
         }
     }
