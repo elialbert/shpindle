@@ -9,16 +9,19 @@ private actor ReportServer: ShpindexHTTPTransport {
     var flag = true
     var offline = false
     var postStatus = 200
+    var meStatus = 200
     private(set) var posts: [Posted] = []
     private(set) var attempts = 0
 
     func set(flag: Bool) { self.flag = flag }
     func set(offline: Bool) { self.offline = offline }
     func set(postStatus: Int) { self.postStatus = postStatus }
+    func set(meStatus: Int) { self.meStatus = meStatus }
 
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
         if offline { throw URLError(.notConnectedToInternet) }
         if request.url.path == "/v1/me" {
+            if meStatus != 200 { return .init(statusCode: meStatus) }
             return .init(statusCode: 200, body: Data(#"{"diagnostics_upload":\#(flag)}"#.utf8))
         }
         attempts += 1
@@ -42,7 +45,7 @@ private func logEntry(_ n: Int, _ message: String? = nil, category: String = "Te
           message: message ?? "msg \(n)")
 }
 
-private final class Env: @unchecked Sendable {
+private final class Env: Sendable {
     let server = ReportServer()
     let suite = "DiagnosticsReportSenderTests.\(UUID().uuidString)"
     let dir = FileManager.default.temporaryDirectory.appending(path: "report-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -57,6 +60,14 @@ private final class Env: @unchecked Sendable {
             storeURL: store, now: { Date(timeIntervalSince1970: 1_800_000_100) }, appVersion: "1.2.3", build: "456")
     }
     deinit { try? FileManager.default.removeItem(at: dir) }
+}
+
+private actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    var waiting: Int { waiters.count }
+    func wait() async { if isOpen { return }; await withCheckedContinuation { waiters.append($0) } }
+    func release() { isOpen = true; waiters.forEach { $0.resume() }; waiters = [] }
 }
 
 private let context = ReportContext(entry: "reader", bookID: "book-fp-1", bookTitle: "Moby Dick",
@@ -184,6 +195,61 @@ private let context = ReportContext(entry: "reader", bookID: "book-fp-1", bookTi
         #expect(await sender.pendingCount == 0)
     }
 
+    @Test func forbiddenOnMeIsNotEnabledAndNothingQueues() async {
+        let env = Env()
+        await env.server.set(meStatus: 403)
+        let sender = env.sender()
+        #expect(await sender.submit(note: "x", context: context, perf: []) == .notEnabled)
+        #expect(await sender.pendingCount == 0)
+    }
+
+    @Test func unauthorizedOnPostIsASignInErrorNotQueued() async {
+        let env = Env()
+        await env.server.set(postStatus: 401)
+        let sender = env.sender()
+        let outcome = await sender.submit(note: "x", context: context, perf: [])
+        guard case .failed(let message) = outcome else { Issue.record("expected failed, got \(outcome)"); return }
+        #expect(message.contains("sign-in"))
+        #expect(await sender.pendingCount == 0)
+    }
+
+    @Test func retryDropsQueueWhenMeIsForbidden() async {
+        let env = Env()
+        await env.server.set(offline: true)
+        let sender = env.sender()
+        _ = await sender.submit(note: "x", context: context, perf: [])
+        await env.server.set(offline: false)
+        await env.server.set(meStatus: 403)
+        await sender.retryPending()
+        #expect(await sender.pendingCount == 0)
+        #expect(await env.server.attempts == 0)
+    }
+
+    @Test func accountChangeBeforeCredentialsResolveStopsTheSend() async {
+        let env = Env()
+        let gate = Gate()
+        let session = DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: "k")
+        let sender = DiagnosticsReportSender(
+            credentials: { await gate.wait(); return session }, transport: env.server, defaults: env.defaults,
+            logSource: Logs(entries: []), storeURL: env.store, appVersion: "1", build: "1")
+        let task = Task { await sender.submit(note: "x", context: context, perf: []) }
+        while await gate.waiting == 0 { await Task.yield() }
+        await sender.accountChanged()
+        await gate.release()
+        #expect(await task.value == .signedOut)
+        #expect(await env.server.attempts == 0)
+        #expect(await sender.pendingCount == 0)
+    }
+
+    @Test func oversizedBookTitleAndLocatorStayWithinTheLineLimit() async throws {
+        let env = Env()
+        let big = ReportContext(entry: "reader", bookID: "id", bookTitle: String(repeating: "T", count: 9000),
+                                format: "epub", locator: "cfi=" + String(repeating: "c", count: 9000))
+        #expect(await env.sender().submit(note: "x", context: big, perf: []) == .sent)
+        let post = try #require(await env.server.posts.first)
+        #expect(post.texts.allSatisfy { $0.utf8.count <= DiagnosticsUploader.maxLineBytes })
+    }
+
     @Test func serverErrorQueues() async {
         let env = Env()
         await env.server.set(postStatus: 503)
@@ -213,7 +279,7 @@ private let context = ReportContext(entry: "reader", bookID: "book-fp-1", bookTi
     private func model(_ outcome: ReportOutcome, counter: Counter = Counter()) -> ReportProblemModel {
         ReportProblemModel(context: context) { _, _ in counter.n += 1; return outcome }
     }
-    final class Counter: @unchecked Sendable { var n = 0 }
+    @MainActor final class Counter { var n = 0 }
 
     @Test func emptyNoteCannotSend() {
         let m = model(.sent)
@@ -239,6 +305,15 @@ private let context = ReportContext(entry: "reader", bookID: "book-fp-1", bookTi
         m.tryAgain()
         #expect(m.phase == .editing)
         #expect(m.note == "hi")
+    }
+
+    @Test func tryAgainOnlyForFailures() async {
+        for (outcome, expected) in [(ReportOutcome.failed("x"), true), (.notEnabled, false), (.signedOut, false), (.sent, false)] {
+            let m = model(outcome)
+            m.note = "hi"
+            await m.send()
+            #expect(m.canTryAgain == expected)
+        }
     }
 
     @Test func secondSendAfterFinishDoesNothing() async {

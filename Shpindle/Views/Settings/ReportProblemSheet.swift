@@ -51,6 +51,13 @@ final class ReportProblemModel: Identifiable {
         phase = .finished(await submit(trimmedNote, context))
     }
 
+    /// A failed send can be retried; "not enabled" and "signed out" will not change by retrying.
+    var canTryAgain: Bool {
+        guard case .finished(let outcome) = phase else { return false }
+        if case .failed = outcome { return true }
+        return false
+    }
+
     func tryAgain() {
         if case .finished = phase, !isDone { phase = .editing }
     }
@@ -78,7 +85,7 @@ struct ReportProblemSheet: View {
                         Text(outcome.message)
                             .foregroundStyle(model.isDone ? Color.primary : Color.red)
                             .accessibilityIdentifier("reportProblemResult")
-                        if !model.isDone {
+                        if model.canTryAgain {
                             Button("Try again") { model.tryAgain() }
                                 .accessibilityIdentifier("reportProblemTryAgain")
                         }

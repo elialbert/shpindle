@@ -107,6 +107,8 @@ actor DiagnosticsReportSender {
     private var pending: [Pending] = []
     private var pendingLoaded = false
     private var retrying = false
+    /// Bumped when the account changes; work that began under an older value stops.
+    private var generation = 0
 
     init(
         credentials: @escaping @Sendable () async -> DiagnosticsUploadSession?,
@@ -142,26 +144,39 @@ actor DiagnosticsReportSender {
 
     // MARK: - Submit
 
+    /// Fences in-flight sends and retries: nothing started before this posts or queues after it.
+    func accountChanged() { generation += 1 }
+
     func submit(note: String, context: ReportContext, perf: [ReaderPerformance.Sample]) async -> ReportOutcome {
-        guard let session = await credentials() else { return .signedOut }
+        let started = generation
+        guard let session = await credentials(), started == generation else { return .signedOut }
         let allowed: Bool
         do {
             allowed = try await readFlag(session)
         } catch let error as ShpindexSyncError where Self.isAuthRejection(error) {
-            return .failed("The server did not accept your sign-in. Sign in again and retry.")
+            return .failed(Self.signInMessage)
         } catch {
             // Cannot tell: the flag is checked again before this is ever sent.
-            return await enqueue(await makeReport(note: note, context: context, perf: perf, session: session))
+            guard started == generation else { return .signedOut }
+            let report = await makeReport(note: note, context: context, perf: perf, session: session)
+            guard started == generation else { return .signedOut }
+            return await enqueue(report)
         }
-        guard allowed else { return .notEnabled }
+        guard allowed, started == generation else { return started == generation ? .notEnabled : .signedOut }
         let report = await makeReport(note: note, context: context, perf: perf, session: session)
+        guard started == generation else { return .signedOut }
         switch await post(report, session: session) {
+        case .unauthorized: return .failed(Self.signInMessage)
         case .sent: return .sent
         case .notEnabled: return .notEnabled
         case .rejected(let status): return .failed("The server rejected the report (HTTP \(status)).")
-        case .transient: return await enqueue(report)
+        case .transient:
+            guard started == generation else { return .signedOut }
+            return await enqueue(report)
         }
     }
+
+    private static let signInMessage = "The server did not accept your sign-in. Sign in again and retry."
 
     /// Sends queued reports for the signed-in account if the server still allows them.
     func retryPending() async {
@@ -169,18 +184,22 @@ actor DiagnosticsReportSender {
         guard !pending.isEmpty, !retrying else { return }
         retrying = true
         defer { retrying = false }
-        guard let session = await credentials() else { return }
+        let started = generation
+        guard let session = await credentials(), started == generation else { return }
         let mine = pending.filter { $0.accountKey == session.accountKey }
         guard !mine.isEmpty else { return }
         let allowed: Bool
         do { allowed = try await readFlag(session) } catch { return }
+        guard started == generation else { return }
         guard allowed else {
             // Not enabled for this account: whatever it queued is dropped, not sent.
             remove(Set(mine.map(\.id)))
             return
         }
         for report in mine {
+            guard started == generation else { return }
             switch await post(report, session: session) {
+            case .unauthorized: return
             case .sent, .rejected: remove([report.id])
             case .notEnabled:
                 remove(Set(mine.map(\.id)))
@@ -229,6 +248,12 @@ actor DiagnosticsReportSender {
             ReaderPerformance.encode(sample).map { DiagnosticsUploader.Line(ts: stamp, text: "perf: \($0)") }
         }
 
+        header = header.map { line in
+            line.text.utf8.count > DiagnosticsUploader.maxLineBytes
+                ? DiagnosticsUploader.Line(ts: line.ts,
+                    text: DiagnosticsUploader.truncated(line.text, toBytes: DiagnosticsUploader.maxLineBytes))
+                : line
+        }
         var budget = Self.maxBatchBytes - header.reduce(0) { $0 + $1.bytes }
         var kept: [DiagnosticsUploader.Line] = []
         for line in tail.reversed() {    // newest first: the oldest lines are what is cut
@@ -275,7 +300,7 @@ actor DiagnosticsReportSender {
 
     // MARK: - Network
 
-    private enum PostResult { case sent, notEnabled, rejected(Int), transient }
+    private enum PostResult { case sent, notEnabled, unauthorized, rejected(Int), transient }
 
     private func post(_ report: Pending, session: DiagnosticsUploadSession) async -> PostResult {
         struct Body: Encodable {
@@ -295,6 +320,7 @@ actor DiagnosticsReportSender {
             let response = try await transport.send(Self.request("POST", session, "/v1/diagnostics", body: body))
             switch response.statusCode {
             case 200..<300: return .sent
+            case 401: return .unauthorized
             case 403: return .notEnabled
             case 400, 413, 422: return .rejected(response.statusCode)
             default: return .transient
@@ -306,6 +332,8 @@ actor DiagnosticsReportSender {
 
     private func readFlag(_ session: DiagnosticsUploadSession) async throws -> Bool {
         let response = try await transport.send(Self.request("GET", session, "/v1/me"))
+        // 403: this credential may not use diagnostics at all, the same as the flag being off.
+        if response.statusCode == 403 { return false }
         guard (200..<300).contains(response.statusCode) else { throw response.failure(message: "me", now: now()) }
         struct Flag: Decodable { let diagnosticsUpload: Bool? }
         let decoder = JSONDecoder()

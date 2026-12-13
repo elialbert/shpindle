@@ -96,6 +96,7 @@ final class DiagnosticsUploadController {
     /// Returns once the uploader has dropped its session, so a caller can await it before
     /// the transition proceeds; the follow-up flush then runs in the background.
     func accountDidChange() async {
+        await reports?.accountChanged()
         guard let uploader else { return }
         await uploader.accountChanged()
         Task(priority: .utility) { await uploader.flush(.accountChanged) }

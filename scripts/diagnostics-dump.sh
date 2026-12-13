@@ -8,7 +8,7 @@
 # Operators with database access can use the shpindex repo's own scripts/diagnostics-dump.sh instead.
 set -euo pipefail
 
-user="${1:-}"; [[ -n "$user" && "$user" != --* ]] || { sed -n 2,5p "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+user="${1:-}"; [[ -n "$user" && "$user" != --* ]] || { sed -n 2,7p "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 shift
 kind="" since="" limit="200"
 while [[ $# -gt 0 ]]; do
@@ -21,7 +21,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 creds="${SHPINDEX_CREDENTIALS:-$HOME/.config/shpindex-dev/e2e-credentials.env}"
+# The file only fills in what the caller left unset: a caller's URL/token always wins.
+caller_url="${SHPINDEX_URL:-}" caller_token="${DIAG_TOKEN:-}"
 if [[ -f "$creds" ]]; then set -a; . "$creds"; set +a; fi
+[[ -z "$caller_url" ]] || SHPINDEX_URL="$caller_url"
+[[ -z "$caller_token" ]] || DIAG_TOKEN="$caller_token"
 
 base="${SHPINDEX_URL:-${SHPINDEX_DEV_URL:-}}"
 [[ -n "$base" ]] || { echo "SHPINDEX_URL (or SHPINDEX_DEV_URL) is not set" >&2; exit 78; }
