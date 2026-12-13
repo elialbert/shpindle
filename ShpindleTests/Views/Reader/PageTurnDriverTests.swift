@@ -156,6 +156,43 @@ struct PageTurnDriverTests {
         return jump
     }
 
+    @Test func conditionalJumpIsDeclinedWhenTurnsWereRequestedSince() async {
+        let driver = makeDriver()
+        let serial = driver.requestSerial
+        book.navigation.close()
+        driver.turn(.forward)
+        driver.turn(.forward)
+        await book.navigation.waitUntilHolding()
+        let result = await driver.jump(unlessTurnedSince: serial) { [book] in book.page = 0 }
+        #expect(result == nil)
+        book.navigation.open()
+        await driver.waitUntilIdle()
+        // Nothing was voided: both queued turns ran and the jump did not.
+        #expect(book.calls == [true, true])
+        #expect(book.page == 7)
+    }
+
+    @Test func externalNavigationDeclinesAConditionalJump() async {
+        let driver = makeDriver()
+        let serial = driver.requestSerial
+        driver.noteExternalNavigation()
+        let result = await driver.jump(unlessTurnedSince: serial) { [book] in book.page = 0 }
+        #expect(result == nil)
+        #expect(book.page == 5)
+    }
+
+    @Test func conditionalJumpRunsWhenNoTurnWasRequestedSince() async {
+        let driver = makeDriver()
+        driver.turn(.forward)
+        await driver.waitUntilIdle()
+        let result = await driver.jump(unlessTurnedSince: driver.requestSerial) { [book] in
+            book.page = 0
+            return true
+        }
+        #expect(result == true)
+        #expect(book.page == 0)
+    }
+
     @Test(arguments: Phase.allCases)
     func jumpDropsInFlightAndQueuedTurns(phase: Phase) async {
         let driver = makeDriver()
