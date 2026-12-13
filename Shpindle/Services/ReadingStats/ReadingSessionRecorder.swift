@@ -125,14 +125,23 @@ final class ReadingSessionRecorder {
     /// The status as the user sees it. Queued behind earlier writes, so it
     /// reflects the first-open `reading`.
     func statusInfo(fingerprintKey: String) async -> ReadingStatusInfo {
-        await withCheckedContinuation { writes.yield(.statusInfo(fingerprintKey, $0)) }
+        await withCheckedContinuation { continuation in
+            if case .terminated = writes.yield(.statusInfo(fingerprintKey, continuation)) {
+                continuation.resume(returning: ReadingStatusInfo())
+            }
+        }
     }
 
     /// A status the user picked. Queued behind the first-open write, so that
     /// write can never land after (and undo) the user's choice.
     func setStatus(_ status: ReadingStatus?, fingerprintKey: String) async -> ReadingStatusInfo {
         let today = ReadingStatusDate.string(from: now())
-        return await withCheckedContinuation { writes.yield(.setStatus(status, fingerprintKey, today: today, $0)) }
+        return await withCheckedContinuation { continuation in
+            // A finished stream would never answer: resume rather than hang the caller.
+            if case .terminated = writes.yield(.setStatus(status, fingerprintKey, today: today, continuation)) {
+                continuation.resume(returning: ReadingStatusInfo())
+            }
+        }
     }
 
     func appDidEnterBackground() {

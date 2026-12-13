@@ -215,7 +215,9 @@ actor ReadingStatsStore {
         var edit = startEdit(fingerprintKey)
         edit.set(.status, status: .reading)
         edit.set(.startedAt, date: today)
-        return commit(edit, fingerprintKey, bookId: bookId)
+        // Not pushed now: a sync while the book opens would compete with it. The
+        // edit rides the next sync (the first page turn's position push).
+        return commit(edit, fingerprintKey, bookId: bookId, pushNow: false)
     }
 
     /// The status picker. `reading` starts a fresh read (§24.3 S2: a re-read
@@ -251,12 +253,12 @@ actor ReadingStatsStore {
         return edit
     }
 
-    private func commit(_ edit: StatusEdit, _ key: String, bookId: String?) -> ReadingStatusInfo {
+    private func commit(_ edit: StatusEdit, _ key: String, bookId: String?, pushNow: Bool = true) -> ReadingStatusInfo {
         state.edits[key] = edit
         persist()
         let info = effective(key, bookId: bookId)
         logger.notice("Reading status: book \(key, privacy: .public) set to \(info.status?.rawValue ?? "none", privacy: .public)")
-        NotificationCenter.default.post(name: .readingStatsDidChange, object: nil)
+        if pushNow { NotificationCenter.default.post(name: .readingStatsDidChange, object: nil) }
         return info
     }
 
