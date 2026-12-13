@@ -44,6 +44,9 @@ struct LibraryView: View {
     /// Task 0185: bumped on each return from the reader; restarts the
     /// deferred web-view refill (`.task(id:)` cancels the previous one).
     @State private var readerClosedCount = 0
+    /// Task 0185: the launch prewarm runs once. The `.task` below re-runs
+    /// each time the library reappears; returns use `readerClosedCount`.
+    @State private var didLaunchPrewarm = false
     @Environment(\.shpindexSync) private var shpindexSync
 
     init(viewModel: LibraryViewModel) {
@@ -92,6 +95,8 @@ struct LibraryView: View {
                 // screen. The first web view sets WebKit up on the main thread
                 // (~100-200 ms on the simulator), which must not hold back that
                 // frame. Skipped when a reader is already open (restore, tap).
+                guard !didLaunchPrewarm else { return }
+                didLaunchPrewarm = true
                 do { try await Task.sleep(for: ReaderWebViewPrewarm.launchDelay) } catch { return }
                 if navigationPath.isEmpty {
                     ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))

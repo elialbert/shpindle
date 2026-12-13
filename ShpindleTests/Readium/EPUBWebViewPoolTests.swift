@@ -73,7 +73,8 @@ struct EPUBWebViewPoolTests {
         // the pooled view must not have kept the server alive.
         #expect(weakServer == nil)
         let outcome = try await NavigationWait.load(taken.1, in: taken.0)
-        #expect(outcome != nil)
+        // The forwarding handler's own failure, not a WebContent crash.
+        #expect((outcome as? URLError)?.code == .resourceUnavailable)
     }
 
     @Test func libraryPrewarmsOnlyWhenItHoldsAnEPUB() {
