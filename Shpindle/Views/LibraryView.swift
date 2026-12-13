@@ -100,10 +100,10 @@ struct LibraryView: View {
                 // frame. Skipped when a reader is already open (restore, tap).
                 guard !didLaunchPrewarm else { return }
                 didLaunchPrewarm = true
-                do { try await Task.sleep(for: ReaderWebViewPrewarm.launchDelay) } catch { return }
-                if navigationPath.isEmpty {
-                    ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
-                }
+                await ReaderWebViewPrewarm.launchPrewarm(
+                    formats: { viewModel.books.map(\.format) },
+                    isLibraryShowing: { navigationPath.isEmpty }
+                )
             }
             // Task 0185: refill after the pop animation and the closed reader's
             // web views are gone, not during them. Task 0195: the same refill

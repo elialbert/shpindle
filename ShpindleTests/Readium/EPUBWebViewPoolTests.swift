@@ -178,6 +178,56 @@ struct EPUBWebViewPoolTests {
         #expect(phases["pooledWebViewsTaken"] == 0)
     }
 
+    // MARK: - PR #197 review round 1
+
+    @Test func backgroundBeforeThePendingLaunchPrewarmFiresKeepsThePoolEmpty() async {
+        defer { EPUBWebViewPool.drain() }
+        let clock = ManualSleeper()
+        let state = AppStateBox()
+        let launch = Task {
+            await ReaderWebViewPrewarm.launchPrewarm(
+                sleep: clock.sleep, formats: { ["epub"] }, isLibraryShowing: { true },
+                isAppInBackground: { state.isInBackground })
+        }
+        await clock.waitUntilSleeping()
+        state.isInBackground = true
+        ReaderWebViewPrewarm.appEnteredBackground()
+        await clock.fireAll()
+        await launch.value
+        #expect(EPUBWebViewPool.count == 0)
+    }
+
+    @Test func thePendingLaunchPrewarmFillsThePoolInTheForeground() async {
+        defer { EPUBWebViewPool.drain() }
+        let clock = ManualSleeper()
+        let launch = Task {
+            await ReaderWebViewPrewarm.launchPrewarm(
+                sleep: clock.sleep, formats: { ["epub"] }, isLibraryShowing: { true },
+                isAppInBackground: { false })
+        }
+        await clock.waitUntilSleeping()
+        #expect(await clock.requested == [ReaderWebViewPrewarm.launchDelay])
+        #expect(EPUBWebViewPool.count == 0)
+        await clock.fireAll()
+        await launch.value
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
+    @Test func aSupersededOpenSampleKeepsThePooledViewsItTook() throws {
+        defer { EPUBWebViewPool.drain(); ReaderOpenTrace.end(completed: false); ReaderPerformance.resetSamples() }
+        ReaderPerformance.resetSamples()
+        EPUBWebViewPool.prewarm()
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195a:\(UUID().uuidString)"))
+        _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
+        ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195b:\(UUID().uuidString)"))
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        #expect(json["completed"] as? Bool == false)
+        let phases = try #require(json["phasesMs"] as? [String: Double])
+        #expect(phases["pooledWebViewsAtTap"] == Double(EPUBWebViewPool.capacity))
+        #expect(phases["pooledWebViewsTaken"] == 1)
+    }
+
     // MARK: - Helpers
 
     private func editingActions() -> EditingActionsController {
@@ -195,6 +245,11 @@ struct EPUBWebViewPoolTests {
         try Data("<!doctype html><html><body>\(body)</body></html>".utf8).write(to: file)
         return try #require(file.fileURL)
     }
+}
+
+@MainActor
+private final class AppStateBox {
+    var isInBackground = false
 }
 
 /// Loads a URL and reports the failure, or nil when the navigation finished.

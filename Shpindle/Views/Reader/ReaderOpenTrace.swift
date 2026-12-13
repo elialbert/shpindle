@@ -24,7 +24,8 @@ enum ReaderOpenTrace {
 
     /// The library tap.
     static func begin(book: LibraryBookItem) {
-        performance?.finish(completed: false)
+        // A superseded open keeps its pooled-view count (review of PR #197).
+        end(completed: false)
         ReaderPerformance.bookBytes = book.fileByteCount
         ReaderPerformance.chapters = nil
         let operation: ReaderPerformance.Operation = lastBook.map {

@@ -11,6 +11,7 @@
 
 import Foundation
 import ReadiumNavigator
+import UIKit
 
 @MainActor
 enum ReaderWebViewPrewarm {
@@ -36,6 +37,20 @@ enum ReaderWebViewPrewarm {
     static let isDisabledForBenchmark =
         ProcessInfo.processInfo.environment["SHPINDLE_NO_WEBVIEW_PREWARM"] == "1"
     #endif
+
+    /// The launch prewarm, after `launchDelay`. Like the refill it is checked
+    /// when it fires (review of PR #197): the app may have gone to the
+    /// background (and drained) or a reader may have opened during the books
+    /// load or the delay.
+    static func launchPrewarm(
+        sleep: DebounceSleep = DebounceSleeper.system,
+        formats: () -> [String],
+        isLibraryShowing: () -> Bool,
+        isAppInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
+    ) async {
+        do { try await sleep(launchDelay) } catch { return }
+        refill(formats: formats(), isLibraryShowing: isLibraryShowing(), isAppInBackground: isAppInBackground())
+    }
 
     /// The deferred refill (after a reader closes or the app returns to the
     /// foreground). Checked when it fires, not when it was scheduled: a
