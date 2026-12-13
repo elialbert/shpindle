@@ -315,6 +315,8 @@ struct ShpindleApp: App {
                     if phase == .background {
                         // Task 0205: the footprint iOS weighs while the app is suspended.
                         ReaderMemoryMarks.record(.background)
+                        // Task 0205: a book open now comes back if iOS kills the app.
+                        OpenBookRestore().markOpenBookSurvived()
                         flushShpindexPushInBackground()
                         flushDiagnosticsInBackground()
                     }

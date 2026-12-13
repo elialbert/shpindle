@@ -76,6 +76,13 @@ struct OpenBookRestore {
         write(fingerprintKey, loading: false)
     }
 
+    /// The app left the screen with a reader open: whatever book is marked has
+    /// survived its load (a kill from here is iOS reclaiming memory, not a crash).
+    func markOpenBookSurvived() {
+        guard let stored, stored.loading else { return }
+        write(stored.key, loading: false)
+    }
+
     func clear() {
         defaults.removeObject(forKey: Self.defaultsKey)
     }

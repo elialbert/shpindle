@@ -532,14 +532,19 @@ struct ReaderContainerView: View {
         // Task 0205: marked at once, so a kill right after opening still comes
         // back; a launch restores it only once the open has survived loading
         // (crash-loop guard) or the app has left the screen with it open.
+        // Marked on appear (not in the task, which can start after the app has
+        // already left the screen and would undo that survival); an open that
+        // lands with the app in the background has survived its load. Leaving
+        // the screen marks it survived at the app level (ShpindleApp).
+        .onAppear {
+            let restore = OpenBookRestore()
+            restore.markOpening(book.fingerprintKey)
+            if restoreScenePhase == .background { restore.markSurvived(book.fingerprintKey) }
+        }
         .task {
-            OpenBookRestore().markOpening(book.fingerprintKey)
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             OpenBookRestore().markSurvived(book.fingerprintKey)
-        }
-        .onChange(of: restoreScenePhase) { _, phase in
-            if phase == .background { OpenBookRestore().markSurvived(book.fingerprintKey) }
         }
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)

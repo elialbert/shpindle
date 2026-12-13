@@ -69,8 +69,8 @@ struct OpenBookRestoreTests {
     func killedInBackgroundRightAfterOpening() {
         let (s, d) = makeStore()
         s.markOpening("epub:abc123:1024")
-        // The reader marks itself survived when the app leaves the screen.
-        s.markSurvived("epub:abc123:1024")
+        // The app marks the open book survived when it leaves the screen.
+        s.markOpenBookSurvived()
         let relaunched = OpenBookRestore(defaults: d)
         #expect(relaunched.restorableBook(in: [.stub()])?.fingerprintKey == "epub:abc123:1024")
     }
@@ -95,6 +95,13 @@ struct OpenBookRestoreTests {
         fourth.markOpening("epub:abc123:1024")
         fourth.markSurvived("epub:abc123:1024")
         #expect(OpenBookRestore(defaults: d).restorableBook(in: [.stub()]) != nil)
+    }
+
+    @Test("leaving the screen with no book open changes nothing")
+    func backgroundWithNothingOpen() {
+        let (s, d) = makeStore()
+        s.markOpenBookSurvived()
+        #expect(d.object(forKey: OpenBookRestore.defaultsKey) == nil)
     }
 
     @Test("survival of a book that is no longer the open one changes nothing")
