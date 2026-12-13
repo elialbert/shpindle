@@ -808,6 +808,100 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         XCTAssertEqual(turned.index, rotated.index + 1)
         reader.close()
     }
+
+    /// Task 0198: after a rotation the reader is told Readium's place in the
+    /// new layout (same text, the new progression), not the one from before
+    /// it, so the page label and the ink follow the new pages. Opened without
+    /// a saved place: the first rotation is then the first cover.
+    func testRotationDeliversThePlaceInTheNewLayout() async throws {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: nil)
+        defer { reader.close() }
+        await reader.turnForward(40)
+        _ = try await reader.settledPage()
+        let before = try XCTUnwrap(reader.locators.last)
+        let deliveredBefore = reader.locators.count
+
+        reader.resize(to: CGSize(width: 688, height: 402))
+        XCTAssertTrue(reader.isCovered)
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        _ = try await reader.settledPage()
+        let shown = try XCTUnwrap(reader.currentLocation)
+        XCTAssertNotEqual(
+            shown.locations.progression, before.locations.progression,
+            "the rotation kept the progression; the test shows nothing")
+        // The uncover's own report, not a later one from Readium.
+        let after = reader.locators.dropFirst(deliveredBefore)
+        let delivered = try XCTUnwrap(after.first, "nothing was delivered after the rotation")
+        XCTAssertEqual(
+            delivered.locations.progression, shown.locations.progression,
+            "delivered after the rotation: \(after.map { $0.locations.progression ?? -1 })")
+        XCTAssertEqual(reader.locators.last?.locations.progression, shown.locations.progression)
+        XCTAssertNotNil(ContentAnchor(locator: delivered), "the delivered place has no content anchor")
+        XCTAssertTrue(ReadiumEPUBReaderViewModel.isSamePlace(delivered, before), "the rotation moved the text")
+    }
+
+    /// Task 0198: a turn into the next chapter that is still loading when the
+    /// width changes lands there under the cover. That chapter is the place
+    /// passed on and saved, not the page the turn started from.
+    func testTurnAcrossAChapterEdgeThenRotationSavesTheNewChapter() async throws {
+        let publication = try await open(twoChapterBook())
+        let chapterTwo = InkAnchorBuilder.normalizeHref(publication.readingOrder[1].href)
+        let store = RecordingLocatorStore()
+        let viewModel = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/task0198.epub"),
+            fingerprint: DocumentFingerprint(contentSHA256: String(repeating: "b", count: 64),
+                                             fileByteCount: 4096, format: .epub),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        let saved = locator(publication.readingOrder[0], progression: 0.999)
+        viewModel.noteRestoredPlace(saved)
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
+            initialLocation: saved, onDeliver: { viewModel.save(readiumLocator: $0) })
+        defer { reader.close() }
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        var last = try await reader.settledPage()
+        for _ in 0..<4 where last.index < last.count - 1 {
+            await reader.turnForward(1)
+            last = try await reader.settledPage()
+        }
+        XCTAssertEqual(last.index, last.count - 1, "not on chapter one's last page")
+
+        let deliveredBefore = reader.locators.count
+        await reader.startTurnForward()
+        reader.resize(to: CGSize(width: 688, height: 402))
+        XCTAssertTrue(reader.isCovered)
+        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        // The app goes to the background right after: what is pending is written.
+        await viewModel.onBackground()
+        _ = try await reader.settledPage()
+        XCTAssertEqual(reader.currentLocation.map { InkAnchorBuilder.normalizeHref($0.href.string) }, chapterTwo,
+                       "the turn did not land in chapter two; the test shows nothing")
+        // Not even briefly back to the page the turn left: closing then
+        // would save it.
+        let after = reader.locators.dropFirst(deliveredBefore).map { InkAnchorBuilder.normalizeHref($0.href.string) }
+        XCTAssertFalse(after.isEmpty, "nothing was delivered after the turn")
+        XCTAssertEqual(after, after.map { _ in chapterTwo }, "delivered after the turn: \(after)")
+
+        await viewModel.closeAndFlush()
+        let written = await store.savedHrefs.map { $0.map(InkAnchorBuilder.normalizeHref) }
+        XCTAssertFalse(written.isEmpty, "nothing was saved")
+        XCTAssertEqual(written, written.map { _ in chapterTwo }, "saved: \(written)")
+    }
+}
+
+/// Records the chapter of every position written.
+private actor RecordingLocatorStore: ShpindleLocatorPersisting {
+    private(set) var savedHrefs: [String?] = []
+
+    func saveShpindleLocator(
+        bookFingerprintKey: String, shpindleLocator: ShpindleLocator, legacyLocator: Shpindle.Locator, deviceId: String
+    ) async throws {
+        savedHrefs.append(legacyLocator.epubResourceHref)
+    }
+
+    func loadShpindleLocator(bookFingerprintKey: String) async throws -> ShpindleLocator? { nil }
 }
 
 /// Task 0173: cold-reopen stress. A position is saved mid-chapter, then the
@@ -1124,13 +1218,15 @@ private final class Reader {
         ink: InkPageLayerModel? = nil, settle: Bool = true, fontSize: CGFloat? = nil,
         // Long, so a loaded machine cannot uncover a chapter still loading.
         revealFallbackDelay: UInt64 = 120_000_000_000, scriptHangs: ((String) -> Bool)? = nil,
-        scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil
+        scriptLimit: UInt64? = nil, scriptGate: (@MainActor () async -> Void)? = nil,
+        onDeliver: (@MainActor @Sendable (ReadiumShared.Locator) -> Void)? = nil
     ) async throws {
         let box = self.box
         coordinator = ReadiumReaderCoordinator(
             fingerprintKey: "task0047", readerToken: UUID(),
             onLocationChange: {
                 box.locators.append($0)
+                onDeliver?($0)
                 ink?.updateLocator(
                     href: $0.href.string, progression: $0.locations.progression,
                     position: $0.locations.position)
@@ -1373,6 +1469,21 @@ private final class Reader {
         window.frame = CGRect(origin: .zero, size: size)
         navigator.view.frame = CGRect(origin: .zero, size: size)
         window.layoutIfNeeded()
+    }
+
+    /// Readium's place now (task 0198).
+    var currentLocation: ReadiumShared.Locator? { navigator.currentLocation }
+
+    /// Starts a forward turn and returns once Readium is moving, without
+    /// waiting for it to land (task 0198).
+    func startTurnForward() async {
+        @MainActor final class Flag { var started = false }
+        let flag = Flag()
+        Task { @MainActor [navigator] in
+            flag.started = true
+            _ = await navigator.goForward(options: NavigatorGoOptions(animated: false))
+        }
+        while !flag.started { await Task.yield() }
     }
 
     /// The reader's own page turn, as a swipe or tap makes it.
