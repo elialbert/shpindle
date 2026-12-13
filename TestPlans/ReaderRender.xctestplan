@@ -31,6 +31,7 @@
         "ReaderRenderGestureTests",
         "ReaderRenderLowLightHighlightTests",
         "ReaderRenderLowLightTests",
+        "ReaderRenderMemoryTests",
         "ReaderRenderOpenTests",
         "ReaderRenderPDFLowLightTests",
         "ReaderRenderReadAloudSmokeTests",

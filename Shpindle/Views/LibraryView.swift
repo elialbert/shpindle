@@ -49,6 +49,13 @@ struct LibraryView: View {
     /// Task 0185: the launch prewarm runs once. The `.task` below re-runs
     /// each time the library reappears; returns use `prewarmRefillRequest`.
     @State private var didLaunchPrewarm = false
+    /// Task 0205: a cold launch that will reopen the book left open covers the
+    /// library (no spinner, no library flash) until the reader is pushed.
+    @State private var isRestoringOpenBook = LibraryView.restoreIsPendingAtLaunch()
+    /// Task 0205: a reader just closed; the next refill records `readerClosed` first.
+    @State private var readerClosedMarkPending = false
+    /// Task 0205: the last reader theme, the colour the restore cover takes.
+    @AppStorage(ReaderSettingsStore.themeKey) private var persistedReaderTheme: String?
     @Environment(\.shpindexSync) private var shpindexSync
     @Environment(\.scenePhase) private var scenePhase
 
@@ -62,12 +69,19 @@ struct LibraryView: View {
                 LibraryCardTokens.shellBackground
                     .ignoresSafeArea()
 
-                if viewModel.isInitialLoad {
+                if isRestoringOpenBook {
+                    Color(uiColor: ReaderThemeV2(legacyOrNew: persistedReaderTheme).backgroundColor)
+                        .ignoresSafeArea()
+                        .accessibilityIdentifier("libraryRestoreCover")
+                } else if viewModel.isInitialLoad {
                     ProgressView()
                         .controlSize(.large)
                         .accessibilityIdentifier("libraryLoadingIndicator")
                 } else {
                     libraryContent
+                        #if DEBUG
+                        .onAppear { if navigationPath.isEmpty { ReaderRenderRecorder.libraryShown() } }
+                        #endif
                 }
             }
             .navigationBarHidden(true)
@@ -93,6 +107,8 @@ struct LibraryView: View {
                             Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu) / 1_000_000
                     }
                     ReaderPerformance.launchStarted = nil
+                    // Task 0205: the launch footprint with only the library up.
+                    if navigationPath.isEmpty { ReaderMemoryMarks.record(.library) }
                 }
                 // Task 0185: start the reader's web views once the books are on
                 // screen. The first web view sets WebKit up on the main thread
@@ -113,6 +129,11 @@ struct LibraryView: View {
             .task(id: prewarmRefillRequest) {
                 guard prewarmRefillRequest > 0 else { return }
                 do { try await Task.sleep(for: ReaderWebViewPrewarm.readerClosedDelay) } catch { return }
+                // Task 0205: the footprint once the closed reader is gone, before the refill.
+                if readerClosedMarkPending, navigationPath.isEmpty {
+                    readerClosedMarkPending = false
+                    ReaderMemoryMarks.record(.readerClosed)
+                }
                 ReaderWebViewPrewarm.refill(
                     formats: viewModel.books.lazy.map(\.format),
                     isLibraryShowing: navigationPath.isEmpty,
@@ -133,6 +154,8 @@ struct LibraryView: View {
                 // Reset chrome visibility when returning from reader (bug #72)
                 if newPath.isEmpty {
                     isPushingReader = false
+                    isRestoringOpenBook = false
+                    readerClosedMarkPending = true
                     OpenBookRestore().clear()
                     prewarmRefillRequest += 1
                 }
@@ -385,16 +408,34 @@ struct LibraryView: View {
 
     /// Cold launch: reopen the book that was open when the app died.
     /// Runs once per process; the library stays underneath so back works.
+    /// Task 0205: the reader is pushed without animation, straight over the
+    /// restore cover, so the library never shows first. The reader marks the
+    /// book as loading again on appear (crash-loop guard, `OpenBookRestore`).
     private func restoreOpenBookIfNeeded() {
         guard !Self.didAttemptRestore else { return }
         Self.didAttemptRestore = true
-        guard OpenBookRestore.isEnabled(arguments: ProcessInfo.processInfo.arguments) else { return }
-        let store = OpenBookRestore()
-        guard let book = store.restorableBook(in: viewModel.books) else { return }
-        // One-shot: the reader re-marks only after it survives loading, so a
-        // book that crashes on open can't trap every launch in a crash loop.
-        store.clear()
-        openBook(book)
+        guard OpenBookRestore.isEnabled(arguments: ProcessInfo.processInfo.arguments),
+              let book = OpenBookRestore().restorableBook(in: viewModel.books),
+              book.isReadable else {
+            isRestoringOpenBook = false
+            return
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { openBook(book, restoring: true) }
+        // The library goes back under the reader once the push has landed, so a
+        // back swipe shows it.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            isRestoringOpenBook = false
+        }
+    }
+
+    /// Whether this launch will try to reopen a book (read before the library loads).
+    private static func restoreIsPendingAtLaunch() -> Bool {
+        !didAttemptRestore
+            && OpenBookRestore.isEnabled(arguments: ProcessInfo.processInfo.arguments)
+            && OpenBookRestore().isPending
     }
 
     @MainActor private static var didAttemptRestore = false
@@ -407,13 +448,13 @@ struct LibraryView: View {
         Task { await viewModel.tapBook(book) { openBook($0) } }
     }
 
-    func openBook(_ book: LibraryBookItem) {
+    func openBook(_ book: LibraryBookItem, restoring: Bool = false) {
         guard book.isReadable else {
             viewModel.setError("This book's file isn't on this device. Import the file again to read it.")
             return
         }
         if book.format.lowercased() == "epub" {
-            ReaderOpenTrace.begin(book: book)
+            ReaderOpenTrace.begin(book: book, restoring: restoring)
         }
         // Task 0111 (§23.8 rule 2): settings pulled from another device take
         // effect as a book opens, before the reader reads them.

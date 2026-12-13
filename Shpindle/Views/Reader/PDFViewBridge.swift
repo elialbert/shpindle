@@ -302,6 +302,10 @@ struct PDFViewBridge: UIViewRepresentable {
 
             await MainActor.run {
                 pdfView.document = document
+                #if DEBUG
+                LiveReaderObjects.track(pdfView, as: "pdfView")
+                LiveReaderObjects.track(document, as: "pdfDocument")
+                #endif
 
                 if document.isLocked {
                     if let pwd, document.unlock(withPassword: pwd) {

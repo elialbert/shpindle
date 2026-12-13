@@ -59,7 +59,8 @@ enum ReaderWebViewPrewarm {
     static func refill<Formats: Sequence<String>>(
         formats: Formats, isLibraryShowing: Bool, isAppInBackground: Bool
     ) {
-        guard isLibraryShowing, !isAppInBackground else { return }
+        // Task 0205: not straight after a memory warning drained the pool.
+        guard isLibraryShowing, !isAppInBackground, ReaderMemoryPressure.shared.allowsPoolRefill else { return }
         libraryShown(formats: formats)
     }
 
