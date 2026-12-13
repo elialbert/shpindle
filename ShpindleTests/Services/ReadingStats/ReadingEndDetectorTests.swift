@@ -147,6 +147,30 @@ struct ReadingEndDetectorTests {
         #expect(detector.positionChanged(0.99))
     }
 
+    @Test("Resumed at 99.7% on a screen before the end: turning to the end screen finishes")
+    func resumeAt997ThenEndScreen() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0.997))
+        #expect(!detector.endScreenChecked(isLast: false))   // the opening screen is not the last
+        #expect(!detector.positionChanged(0.997))             // next screen, same position chunk
+        #expect(detector.endScreenChecked(isLast: true))
+    }
+
+    @Test("Resumed at 99.7%, a forward turn by position finishes")
+    func resumeAt997ThenForwardTurn() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0.997))
+        #expect(detector.positionChanged(0.999))
+    }
+
+    @Test("Resumed at 99.7% on the end screen itself: stays reading")
+    func resumeAt997OnTheEndScreen() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0.997))
+        #expect(!detector.endScreenChecked(isLast: true))
+        #expect(!detector.endScreenChecked(isLast: true))
+    }
+
     @Test("A page map from another reader cannot lower this book's end threshold (#21)")
     func pageMapFromAnotherReader() {
         let token = UUID()

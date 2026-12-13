@@ -34,6 +34,8 @@ final class ReadingEndDetector {
     /// How far a place must differ from where the book opened to count as a real page turn
     /// (smaller than `moved`: one page of a long book, above a relayout's jitter).
     static let turned = 0.005
+    /// Any forward move this large is a real page turn (a book resumed at 99.7% has under 0.5% left).
+    static let forward = 0.0001
 
     /// Where an EPUB's last Readium position starts (nil with fewer than two positions:
     /// a single-position book says nothing about its screens).
@@ -77,7 +79,7 @@ final class ReadingEndDetector {
         if origin == nil { origin = place; originPage = page }
         if let originPage, let page {
             if page != originPage { departed = true }
-        } else if let origin, abs(place - origin) > Self.turned { departed = true }
+        } else if let origin, abs(place - origin) > Self.turned || place - origin > Self.forward { departed = true }
         if let firedAt, place < firedAt - Self.moved {
             self.firedAt = nil
             armed = true
@@ -97,13 +99,24 @@ final class ReadingEndDetector {
 
     /// The reader says the screen on show is the book's last.
     func endScreenReached() -> Bool {
-        consider(atEnd: true)
+        endScreenChecked(isLast: true)
     }
 
-    private func consider(atEnd: Bool) -> Bool {
+    /// The reader checked the screen on show (only in the last chapter). The first
+    /// check says whether the book opened on its end screen: if not, reaching the end
+    /// screen later is a real arrival even when progression barely moved (a book
+    /// resumed at 99.7%). If it opened on the end screen, only moving away counts.
+    func endScreenChecked(isLast: Bool) -> Bool {
+        if originScreenWasEnd == nil { originScreenWasEnd = isLast && !departed }
+        guard isLast else { return false }
+        return consider(atEnd: true, arrived: originScreenWasEnd == false)
+    }
+    private var originScreenWasEnd: Bool?
+
+    private func consider(atEnd: Bool, arrived: Bool = false) -> Bool {
         guard atEnd, armed else { return false }
         // Still where the book opened (not at its start): not reached, just resumed.
-        if !departed, let origin, origin > 0.01 { return false }
+        if !departed, !arrived, let origin, origin > 0.01 { return false }
         armed = false
         firedAt = current
         return true
@@ -156,7 +169,8 @@ struct ReadingSessionTracking: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerReachedEnd)) { notification in
                 guard notification.readerToken == token else { return }
-                if detector.endScreenReached() { finishBook() }
+                let isLast = (notification.userInfo?[ReaderEventSource.isLastScreenKey] as? Bool) ?? true
+                if detector.endScreenChecked(isLast: isLast) { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPageMapDidChange)) { notification in
                 guard notification.readerToken == token else { return }

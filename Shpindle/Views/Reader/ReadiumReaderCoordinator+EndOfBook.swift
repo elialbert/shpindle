@@ -46,10 +46,10 @@ extension ReadiumReaderCoordinator {
               Self.isInLastItem(locator, of: navigator.publication.readingOrder) else { return }
         Task { [weak self] in
             guard let self, case .success(let value) = await evaluate(Self.lastScreenScript, in: navigator),
-                  Self.isTrue(value),
                   generation == endCheckGeneration, boundNavigator === navigator else { return }
-            NotificationCenter.default.post(
-                name: .readerReachedEnd, object: nil, userInfo: ReaderEventSource.userInfo(readerToken))
+            var info = ReaderEventSource.userInfo(readerToken) ?? [:]
+            info[ReaderEventSource.isLastScreenKey] = Self.isTrue(value)
+            NotificationCenter.default.post(name: .readerReachedEnd, object: nil, userInfo: info)
         }
     }
 }

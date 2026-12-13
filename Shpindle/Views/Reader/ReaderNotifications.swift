@@ -271,6 +271,8 @@ enum ReaderNavigationIntent {
 /// consumer can ignore a replaced reader's late event (even for the same book).
 enum ReaderEventSource {
     static let tokenKey = "shpindle.readerToken"
+    /// On `.readerReachedEnd`: whether the checked screen is the last (Bool).
+    static let isLastScreenKey = "shpindle.readerIsLastScreen"
 
     static func userInfo(_ token: UUID?) -> [AnyHashable: Any]? {
         token.map { [tokenKey: $0] }
