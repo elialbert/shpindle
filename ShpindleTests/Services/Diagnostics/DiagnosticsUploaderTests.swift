@@ -645,6 +645,36 @@ struct MetricKitReportTests {
         #expect(all.contains("310000 kB"))
     }
 
+    @Test func metricsKeepKnownPathsOnlyAndNoUnknownStrings() throws {
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "timeStampBegin": "2026-12-11", "latestApplicationVersion": "Call me Ishmael",
+            "Call_me_Ishmael": 1, "token": "sk_live_ABCDEF123456", "short": "hi",
+            "signpostMetrics": [["signpostCategory": "123secret", "signpostName": "123secret", "signpostIntervalData": ["x": 1]]],
+            "metaData": ["appBuildVersion": "42", "osVersion": "secret words (x)", "extra": "123secret"],
+            "memoryMetrics": ["peakMemoryUsage": "310000 kB", "averageSuspendedMemory": ["averageValue": "abc123secret", "sampleCount": 3],
+                              "unknownThing": "123secret"],
+            "cpuMetrics": ["cumulativeCPUTime": "12 sec", "123secret": 5],
+            "applicationLaunchMetrics": ["histogrammedTimeToFirstDrawKey": [
+                "histogramNumBuckets": 1, "histogramValue": ["0": ["bucketStart": "0 ms", "bucketEnd": "100 ms", "bucketCount": 4], "x": 1]]],
+        ])
+        let all = MetricKitReport.metricLines(fromJSON: payload).joined(separator: "\n")
+        for needle in ["Ishmael", "123secret", "sk_live", "short", "signpost", "hi\"", "secret words", "unknownThing"] {
+            #expect(!all.contains(needle), "leaked \(needle)")
+        }
+        for kept in ["310000 kB", "12 sec", "\"appBuildVersion\":\"42\"", "100 ms", "\"bucketCount\":4", "\"sampleCount\":3"] {
+            #expect(all.contains(kept), "lost \(kept)")
+        }
+    }
+
+    @Test func aggregateOutputNeverExceedsTheCap() throws {
+        let one = try JSONSerialization.jsonObject(with: try framesPayload(count: 2900)) as! [String: Any]
+        let item = (one["crashDiagnostics"] as! [Any])[0]
+        let payload = try JSONSerialization.data(withJSONObject: ["crashDiagnostics": [item, item, item]])
+        let lines = MetricKitReport.diagnosticLines(fromJSON: payload)
+        #expect(!lines.isEmpty)
+        #expect(lines.reduce(0) { $0 + $1.utf8.count } <= MetricKitReport.maxTotalBytes)
+    }
+
     @Test func theCallbackEntryPointsAcceptEmptyPayloadLists() async {
         // MXMetricPayload / MXDiagnosticPayload have no public initializer, so the simulator cannot
         // hand the real callbacks a payload. This drives the real entry points with what the API

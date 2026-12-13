@@ -56,7 +56,9 @@ enum MetricKitReport {
                 if let v = Rule.timestamp.apply(root["timeStampEnd"]) { record["timeStampEnd"] = v }
                 record["diagnostic"] = diagnostic(item, budget: &budget)
                 let lines = lines(forRecord: record)
-                total += lines.reduce(0) { $0 + $1.utf8.count }
+                let size = lines.reduce(0) { $0 + $1.utf8.count }
+                guard total + size <= maxTotalBytes else { return out }   // whole record or nothing
+                total += size
                 out += lines
             }
         }
@@ -67,10 +69,8 @@ enum MetricKitReport {
     static func metricLines(fromJSON data: Data) -> [String] {
         if data.count > maxInputBytes { return [oversizedNote(data.count)] }
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
-        var budget = maxNodesPerRecord * 2
-        guard let clean = metricValue(root, key: nil, depth: 0, budget: &budget) as? [String: Any], !clean.isEmpty
-        else { return [] }
-        return lines(forRecord: clean)
+        let clean = metricSanitized(root)
+        return clean.isEmpty ? [] : lines(forRecord: clean)
     }
 
     /// `launch build=<CFBundleVersion> version=<short> cold=<bool>`.
@@ -86,16 +86,21 @@ enum MetricKitReport {
 
     /// What a field may hold. `apply` returns the value to keep, or nil to drop it.
     enum Rule {
-        case number, bool, timestamp, ident, uuid, binaryName, terminationReason, duration
+        case number, bool, timestamp, version, osVersion, deviceType, arch, region, bundleID, uuid, binaryName, terminationReason, duration
 
         private static func regex(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern) }
         private static let patterns: [Rule: NSRegularExpression] = [
             .timestamp: regex(#"^[0-9:TZ.+ -]{8,40}$"#),
-            .ident: regex(#"^[A-Za-z0-9._ ()+/-]{1,64}$"#),
+            .version: regex(#"^[0-9]{1,9}(\.[0-9]{1,9}){0,3}( \([0-9A-Za-z.]{1,16}\))?$"#),
+            .osVersion: regex(#"^[A-Za-z]{2,12}( OS)? [0-9]{1,3}(\.[0-9]{1,3}){0,2} \([0-9A-Za-z]{1,12}\)$"#),
+            .deviceType: regex(#"^[A-Za-z]{2,12}[0-9]{1,3},[0-9]{1,3}$"#),
+            .arch: regex(#"^(arm64e?|arm64_32|x86_64)$"#),
+            .region: regex(#"^[A-Za-z]{2,3}$"#),
+            .bundleID: regex(#"^[A-Za-z0-9-]{1,32}(\.[A-Za-z0-9-]{1,32}){1,5}$"#),
             .uuid: regex(#"^[0-9A-Fa-f-]{32,36}$"#),
             .binaryName: regex(#"^[A-Za-z0-9._+-]{1,128}$"#),
             .terminationReason: regex(#"^Namespace [A-Z0-9_]{1,32}, Code (0x[0-9a-fA-F]{1,16}|[0-9]{1,10})$"#),
-            .duration: regex(#"^-?[0-9.,]{1,24} ?[A-Za-z%/]{0,12}$"#),
+            .duration: regex(#"^-?[0-9]{1,18}(\.[0-9]{1,9})? ?(ms|sec|s|min|hr|kB|MB|GB|bytes|count|%|mach|apl|nJ|J)?$"#),
         ]
 
         func apply(_ value: Any?) -> Any? {
@@ -121,8 +126,8 @@ enum MetricKitReport {
     /// `diagnosticMetaData` fields that are safe; the Objective-C exception reason block and every
     /// unknown key are deliberately absent.
     private static let metaRules: [String: Rule] = [
-        "appBuildVersion": .ident, "appVersion": .ident, "osVersion": .ident, "deviceType": .ident,
-        "platformArchitecture": .ident, "regionFormat": .ident, "bundleIdentifier": .ident,
+        "appBuildVersion": .version, "appVersion": .version, "osVersion": .osVersion, "deviceType": .deviceType,
+        "platformArchitecture": .arch, "regionFormat": .region, "bundleIdentifier": .bundleID,
         "exceptionType": .number, "exceptionCode": .number, "signal": .number,
         "terminationReason": .terminationReason,
         "hangDuration": .duration, "totalCPUTime": .duration, "totalSampledTime": .duration,
@@ -131,7 +136,7 @@ enum MetricKitReport {
 
     private static func diagnostic(_ item: [String: Any], budget: inout Int) -> [String: Any] {
         var out: [String: Any] = [:]
-        if let v = Rule.ident.apply(item["version"]) { out["version"] = v }
+        if let v = Rule.version.apply(item["version"]) { out["version"] = v }
         if let meta = item["diagnosticMetaData"] as? [String: Any] {
             var clean: [String: Any] = [:]
             for (key, rule) in metaRules { if let v = rule.apply(meta[key]) { clean[key] = v } }
@@ -174,30 +179,74 @@ enum MetricKitReport {
         return out
     }
 
-    /// Metrics are numbers, histograms and unit strings; keep only those shapes (and a few named
-    /// identifiers), with keys limited to identifier characters.
-    private static let metricIdentKeys: Set<String> = [
-        "appBuildVersion", "appVersion", "latestApplicationVersion", "osVersion", "deviceType",
-        "platformArchitecture", "regionFormat", "bundleIdentifier",
+    /// Metrics: explicit paths only. Unknown keys (and `signpostMetrics`, whose category/name strings
+    /// are developer-defined) are dropped, and a string survives only as a number + approved unit.
+    private static let metricMetaRules: [String: Rule] = [
+        "appBuildVersion": .version, "deviceType": .deviceType, "osVersion": .osVersion,
+        "platformArchitecture": .arch, "regionFormat": .region, "bundleIdentifier": .bundleID,
+    ]
+    private static let metricGroups: [String: Set<String>] = [
+        "applicationLaunchMetrics": ["histogrammedTimeToFirstDrawKey", "histogrammedApplicationResumeTime",
+                                     "histogrammedOptimizedTimeToFirstDrawKey", "histogrammedExtendedLaunch"],
+        "applicationResponsivenessMetrics": ["histogrammedApplicationHangTime"],
+        "applicationTimeMetrics": ["cumulativeForegroundTime", "cumulativeBackgroundTime",
+                                   "cumulativeBackgroundAudioTime", "cumulativeBackgroundLocationTime"],
+        "cellularConditionMetrics": ["histogrammedCellularConditionTime"],
+        "cpuMetrics": ["cumulativeCPUTime", "cumulativeCPUInstructions"],
+        "diskIOMetrics": ["cumulativeLogicalWrites"],
+        "displayMetrics": ["averagePixelLuminance"],
+        "gpuMetrics": ["cumulativeGPUTime"],
+        "locationActivityMetrics": ["cumulativeBestAccuracyTime", "cumulativeBestAccuracyForNavigationTime",
+                                    "cumulativeNearestTenMetersAccuracyTime", "cumulativeHundredMetersAccuracyTime",
+                                    "cumulativeKilometerAccuracyTime", "cumulativeThreeKilometersAccuracyTime"],
+        "memoryMetrics": ["peakMemoryUsage", "averageSuspendedMemory"],
+        "networkTransferMetrics": ["cumulativeWifiUpload", "cumulativeWifiDownload",
+                                   "cumulativeCellularUpload", "cumulativeCellularDownload"],
+        "animationMetrics": ["scrollHangTimeRatio"],
+    ]
+    /// Inside a metric value: statistics and histogram buckets.
+    private static let metricValueKeys: Set<String> = [
+        "averageValue", "sampleCount", "standardDeviation", "histogramNumBuckets", "histogramValue",
+        "bucketStart", "bucketEnd", "bucketCount",
     ]
 
-    private static func metricValue(_ value: Any, key: String?, depth: Int, budget: inout Int) -> Any? {
-        guard depth <= 12, budget > 0 else { return nil }
+    private static func metricSanitized(_ root: [String: Any]) -> [String: Any] {
+        var out: [String: Any] = [:]
+        for key in ["timeStampBegin", "timeStampEnd"] { if let v = Rule.timestamp.apply(root[key]) { out[key] = v } }
+        if let v = Rule.version.apply(root["latestApplicationVersion"]) { out["latestApplicationVersion"] = v }
+        if let v = Rule.bool.apply(root["includesMultipleApplicationVersions"]) { out["includesMultipleApplicationVersions"] = v }
+        if let meta = root["metaData"] as? [String: Any] {
+            var clean: [String: Any] = [:]
+            for (k, rule) in metricMetaRules { if let v = rule.apply(meta[k]) { clean[k] = v } }
+            if !clean.isEmpty { out["metaData"] = clean }
+        }
+        for (group, names) in metricGroups {
+            guard let dict = root[group] as? [String: Any] else { continue }
+            var clean: [String: Any] = [:]
+            for name in names {
+                var budget = 600
+                if let v = metricValue(dict[name], depth: 0, budget: &budget) { clean[name] = v }
+            }
+            if !clean.isEmpty { out[group] = clean }
+        }
+        return out
+    }
+
+    private static func metricValue(_ value: Any?, depth: Int, budget: inout Int) -> Any? {
+        guard let value, depth <= 5, budget > 0 else { return nil }
         budget -= 1
         switch value {
         case let dict as [String: Any]:
             var out: [String: Any] = [:]
-            for (k, v) in dict where k.utf8.count <= 64 && k.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) {
-                if let clean = metricValue(v, key: k, depth: depth + 1, budget: &budget) { out[k] = clean }
+            for (k, v) in dict {
+                let isBucketIndex = k.utf8.count <= 4 && !k.isEmpty && k.allSatisfy { $0.isASCII && $0.isNumber }
+                guard metricValueKeys.contains(k) || isBucketIndex else { continue }
+                if let clean = metricValue(v, depth: depth + 1, budget: &budget) { out[k] = clean }
             }
-            return out
-        case let list as [Any]:
-            return list.prefix(256).compactMap { metricValue($0, key: key, depth: depth + 1, budget: &budget) }
+            return out.isEmpty ? nil : out
         case let n as NSNumber:
-            return n.doubleValue.isFinite ? n : nil
+            return Rule.number.apply(n)
         case is String:
-            if let key, key.hasPrefix("timeStamp") { return Rule.timestamp.apply(value) }
-            if let key, metricIdentKeys.contains(key) { return Rule.ident.apply(value) }
             return Rule.duration.apply(value)
         default:
             return nil

@@ -31,30 +31,32 @@ final class MetricKitReporter: NSObject, MXMetricManagerSubscriber, Sendable {
     }
 
     func didReceive(_ payloads: [MXMetricPayload]) {
-        for payload in payloads { ingest(metricJSON: payload.jsonRepresentation()) }
+        let epoch = uploader.epoch      // before serialization: a payload belongs to the account it arrived under
+        for payload in payloads { ingest(metricJSON: payload.jsonRepresentation(), epoch: epoch) }
     }
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
-        for payload in payloads { ingest(diagnosticJSON: payload.jsonRepresentation()) }
+        let epoch = uploader.epoch
+        for payload in payloads { ingest(diagnosticJSON: payload.jsonRepresentation(), epoch: epoch) }
     }
 
     /// Formats and queues; returns the task so tests can await it.
     @discardableResult
-    func ingest(diagnosticJSON data: Data) -> Task<Void, Never> {
-        submit(data, kind: .crash, format: { MetricKitReport.diagnosticLines(fromJSON: $0) })
+    func ingest(diagnosticJSON data: Data, epoch: Int? = nil) -> Task<Void, Never> {
+        submit(data, epoch: epoch, kind: .crash, format: { MetricKitReport.diagnosticLines(fromJSON: $0) })
     }
 
     @discardableResult
-    func ingest(metricJSON data: Data) -> Task<Void, Never> {
-        submit(data, kind: .metrics, format: { MetricKitReport.metricLines(fromJSON: $0) })
+    func ingest(metricJSON data: Data, epoch: Int? = nil) -> Task<Void, Never> {
+        submit(data, epoch: epoch, kind: .metrics, format: { MetricKitReport.metricLines(fromJSON: $0) })
     }
 
     /// The uploader is asked first (stale account, flag off, queue full) so no strings are built
     /// for a payload that would be dropped; the epoch read now fences a late hand-over.
-    private func submit(_ data: Data, kind: DiagnosticsUploader.Kind,
+    private func submit(_ data: Data, epoch captured: Int?, kind: DiagnosticsUploader.Kind,
                         format: @escaping @Sendable (Data) -> [String]) -> Task<Void, Never> {
         let date = now()
-        let epoch = uploader.epoch
+        let epoch = captured ?? uploader.epoch
         return Task(priority: .utility) { [uploader] in
             guard await uploader.accepts(kind: kind, epoch: epoch) else { return }
             let lines = format(data)

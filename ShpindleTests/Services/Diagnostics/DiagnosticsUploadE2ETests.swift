@@ -86,8 +86,8 @@ struct DiagnosticsUploadE2ETests {
         let marker = "0189-e2e-\(UUID().uuidString.prefix(8))"
         let up = uploader(token: Env.aToken!, transport: transport, buffer: buffer, marker: marker)
         let reporter = MetricKitReporter(uploader: up)
-        let crash = Data(#"{"timeStampBegin":"x","timeStampEnd":"y","crashDiagnostics":[{"diagnosticMetaData":{"marker":"\#(marker)"}}]}"#.utf8)
-        let metrics = Data(#"{"timeStampBegin":"x","memoryMetrics":{"marker":"\#(marker)"}}"#.utf8)
+        let crash = Data(#"{"timeStampBegin":"2026-12-11 00:00:00","timeStampEnd":"2026-12-12 00:00:00","crashDiagnostics":[{"diagnosticMetaData":{"exceptionType":1,"signal":11}}]}"#.utf8)
+        let metrics = Data(#"{"timeStampBegin":"2026-12-11","memoryMetrics":{"peakMemoryUsage":"310000 kB"}}"#.utf8)
         await reporter.ingest(diagnosticJSON: crash).value
         await reporter.ingest(metricJSON: metrics).value
         await up.submit([MetricKitReport.launchLine(build: "0", version: "e2e", cold: true) + " \(marker)"], kind: .log, at: Date(), epoch: up.epoch)
