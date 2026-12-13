@@ -77,6 +77,8 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   rotation) and `ReaderRenderEarlyTurnTests.testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand`
   (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
   host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
+  `testGesturesOverDecoratedPages` ("on the ink page", right after open) again in a serial class run
+  at host load ~156; the class passed on the runs either side. Last seen: 0206 (2026-12).
 
 - iPhone 16 sim (iOS 27.2) only: `ReaderRenderGestureTests.testGesturesOverDecoratedPages`,
   `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` and
@@ -97,8 +99,9 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   siblings 0.001 s) in a parallel Fast run on a shared host; passed alone. Last seen: 0198 (2026-12).
 
 - `ReaderRenderGestureTests.testEdgeTapOnALinkNeverAlsoTurnsThePage` (XCUnwrap of the link's touch
-  points): failed once in a parallel ReaderRender run at host load ~375; passed alone on rerun.
-  Last seen: 0183 (2026-12).
+  points; once "the link tap hides the HUD"): failed in a parallel ReaderRender run at host load ~375
+  (0183) and ~140 (0206, both symptoms, one per run); passed alone 3/3 on rerun.
+  Last seen: 0206 (2026-12).
 
 - `ReaderRenderReopenTests.testLaunchReopensTheBookLeftOpenMidParagraph` (one page early, 49/162 vs
   50/162 at font size 60): failed once in a parallel ReaderRender run at host load ~300, passed twice
