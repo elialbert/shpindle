@@ -37,7 +37,8 @@
         "ReadiumEPUBReopenResizeTests",
         "ReadiumEPUBReopenStaleFitTests",
         "ReadiumEPUBReopenTypographyTests",
-        "ReadiumHighlightPageTurnTests"
+        "ReadiumHighlightPageTurnTests",
+        "ReadiumPrewarmedOpenTests"
       ],
       "target" : {
         "containerPath" : "container:Shpindle.xcodeproj",

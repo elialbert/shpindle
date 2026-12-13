@@ -195,8 +195,15 @@ final class SelectionMenuTrace {
     private var performance: ReaderPerformance?
     private var touchDownAt: Double?
     private var touchUpAt: Double?
+    /// Task 0184: a request while the menu is up only moves it (no new sample).
+    private var isMenuShown = false
+
+    /// A sample is waiting for its menu to show.
+    var isTiming: Bool { timing != nil }
 
     func touchBegan(at time: Double = CACurrentMediaTime()) {
+        // The touch hides the menu now; SwiftUI reports it a pass later.
+        isMenuShown = false
         touchDownAt = time
         touchUpAt = nil
     }
@@ -208,6 +215,7 @@ final class SelectionMenuTrace {
 
     /// A menu request arrived for the reader's selection.
     func requested(at time: Double = CACurrentMediaTime()) {
+        guard !isMenuShown else { return }
         if timing != nil {
             timing?.requested()
             return
@@ -218,6 +226,7 @@ final class SelectionMenuTrace {
 
     /// The menu became visible; finishes the sample.
     func shown(at time: Double = CACurrentMediaTime()) {
+        isMenuShown = true
         guard let timing, let performance else { return }
         let metrics = timing.metrics(shownAt: time)
         performance.record(metrics)
@@ -229,8 +238,12 @@ final class SelectionMenuTrace {
         self.performance = nil
     }
 
+    /// The menu is no longer on screen (finger down, closed, or an action).
+    func hidden() { isMenuShown = false }
+
     /// The selection went away before its menu showed.
     func cancel() {
+        isMenuShown = false
         performance?.finish(completed: false)
         timing = nil
         performance = nil
@@ -241,7 +254,7 @@ final class SelectionMenuTrace {
 
 /// Observes `.readerSelectionPopoverRequested` and floats
 /// `SelectionPopoverView` next to the selection (`SelectionMenuPlacement`),
-/// hidden while a finger is down or the selection is changing
+/// hidden while a finger is down and shown the moment it lifts
 /// (`SelectionMenuState`). Tapped actions route through
 /// `SelectionPopoverActionRouter`.
 private struct SelectionPopoverPresenterModifier: ViewModifier {
@@ -256,6 +269,9 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
     let onDismiss: (() -> Void)?
     /// Called when the card closes because the reader's selection went away.
     let onSelectionLost: (() -> Void)?
+    /// Called when a request is dropped because it is a late one for a
+    /// selection the user just closed (task 0194).
+    let onRequestIgnored: (() -> Void)?
     /// Called after Copy, Look Up or Translate, which are finished with the
     /// text, so the host can drop its selection.
     let onSelectionUsed: (() -> Void)?
@@ -317,12 +333,17 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverRequested)
             ) { note in
-                guard let payload = SelectionPopoverRequest.payload(from: note) else {
+                guard let payload = SelectionPopoverRequest.payload(from: note) else { return }
+                guard menu.acceptsRequest(
+                    for: payload.selection.selectedText, at: CACurrentMediaTime()
+                ) else {
+                    // A late request for a selection just closed: the host's
+                    // token for it must not stay live (PDF's menu-active flag).
+                    onRequestIgnored?()
                     return
                 }
                 trace.requested()
                 pending = payload
-                menu.selectionChanged()
                 copyConfirmation = nil
                 presentedAt = Date()
                 // Bug #338: while the card is up, the reader's tap grammar is
@@ -333,13 +354,8 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
             .onReceive(
                 NotificationCenter.default.publisher(for: .readerSelectionPopoverCancelled)
             ) { _ in
+                menu.selectionCleared()
                 if pending != nil { close(then: onSelectionLost) }
-            }
-            .task(id: menu.revision) {
-                let revision = menu.revision
-                try? await Task.sleep(for: menu.settleDelay)
-                guard !Task.isCancelled else { return }
-                menu.settle(revision: revision)
             }
             .overlay {
                 GeometryReader { proxy in
@@ -359,7 +375,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
                 }
             }
             .onChange(of: isCardShown) { _, shown in
-                if shown { trace.shown() }
+                if shown { trace.shown() } else { trace.hidden() }
             }
             .animation(.easeOut(duration: 0.15), value: isCardShown)
             .animation(.easeOut(duration: 0.2), value: copyConfirmation)
@@ -437,6 +453,8 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
         // `onDismiss` clears the Readium token cache they resolve from.
         if next == nil {
             ReaderTapZoneRouter.selectionPopoverVisible = false
+            trace.hidden()
+            menu.dismissed(selection: payload.selection.selectedText, at: CACurrentMediaTime())
         }
         if result == .copied {
             copyConfirmation = UUID()
@@ -452,6 +470,7 @@ private struct SelectionPopoverPresenterModifier: ViewModifier {
 
     /// The user closed the popover without an action.
     private func dismiss() {
+        menu.dismissed(selection: pending?.selection.selectedText, at: CACurrentMediaTime())
         close(then: onDismiss)
     }
 
@@ -476,7 +495,8 @@ extension View {
     /// Attaches the selection menu to a reader container. `onDismiss` fires
     /// when the user closes it without an action (close / tap-outside), never
     /// after a dispatched action. `onSelectionLost` fires when the selection
-    /// went away on its own. `onSelectionUsed` fires after Copy, Look Up and
+    /// went away on its own. `onRequestIgnored` fires when a request is dropped
+    /// as a late one for a selection the user just closed. `onSelectionUsed` fires after Copy, Look Up and
     /// Translate.
     func selectionPopoverPresenter(
         theme: ReaderThemeV2,
@@ -484,11 +504,13 @@ extension View {
         bottomObstructionTop: CGFloat? = nil,
         onDismiss: (() -> Void)? = nil,
         onSelectionLost: (() -> Void)? = nil,
+        onRequestIgnored: (() -> Void)? = nil,
         onSelectionUsed: (() -> Void)? = nil
     ) -> some View {
         modifier(SelectionPopoverPresenterModifier(
             theme: theme, actions: actions, bottomObstructionTop: bottomObstructionTop,
-            onDismiss: onDismiss, onSelectionLost: onSelectionLost, onSelectionUsed: onSelectionUsed
+            onDismiss: onDismiss, onSelectionLost: onSelectionLost,
+            onRequestIgnored: onRequestIgnored, onSelectionUsed: onSelectionUsed
         ))
     }
 }

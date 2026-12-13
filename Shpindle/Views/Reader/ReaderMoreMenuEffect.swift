@@ -32,6 +32,8 @@ enum ReaderMoreMenuEffect: Hashable {
     /// Open the annotations panel on its Highlights tab — the export
     /// affordance lives there; the row has no dedicated export sheet.
     case presentAnnotationsExport
+    /// Present the "Report a problem" sheet (task 0190).
+    case presentReportProblem
 
     /// Resolves the host effect for a tapped More-menu row. Exhaustive
     /// over `ReaderMoreMenuRow` so a future row forces a decision here.
@@ -42,6 +44,7 @@ enum ReaderMoreMenuEffect: Hashable {
         case .bookDetails:         self = .presentBookDetails
         case .shareBook:           self = .presentShareSheet
         case .exportAnnotations:   self = .presentAnnotationsExport
+        case .reportProblem:       self = .presentReportProblem
         }
     }
 }

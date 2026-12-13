@@ -10,12 +10,18 @@ import ReadiumShared
 import UIKit
 import WebKit
 
+/// Shpindle 0184: the reflowable page script, for tests that run its helpers
+/// (`readium.selectionThrottle`) in a web view of their own.
+public enum ReadiumPageScripts {
+    public static var reflowable: String { EPUBReflowableSpreadView.reflowableScript }
+}
+
 /// A view rendering a spread of resources with a reflowable layout.
 final class EPUBReflowableSpreadView: EPUBSpreadView {
     private var topConstraint: NSLayoutConstraint!
     private var bottomConstraint: NSLayoutConstraint!
 
-    private static let reflowableScript = loadScript(named: "readium-reflowable")
+    static let reflowableScript = loadScript(named: "readium-reflowable")
     /// Shpindle 0173: content anchors (see `ContentAnchor`, `readium-anchor.js`).
     static let anchorScript = loadScript(named: "readium-anchor")
     /// Prefixed to every script that moves the page: a move made for the
@@ -40,13 +46,9 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     override func clear() {
+        // Cleans up go to continuations (Shpindle 0178: in `releasePendingGoTo()`,
+        // called by `super.clear()`).
         super.clear()
-
-        // Clean up go to continuations.
-        for continuation in goToContinuations {
-            continuation.resume()
-        }
-        goToContinuations.removeAll()
 
         scrollDidEnd()
     }
@@ -325,6 +327,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
 
     override func go(to location: PageLocation, animated: Bool) async {
         guard isSpreadLoaded else {
+            // Shpindle 0178: a spread that will never load does not wait.
+            guard !hasStoppedLoading else {
+                return
+            }
             // Delays moving to the location until the document is loaded.
             pendingLocation = PendingLocation(location: location, animated: animated)
 
@@ -345,19 +351,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     private func waitGoToCompletion() async {
-        await withCheckedContinuation { continuation in
-            goToContinuations.append(continuation)
-        }
+        await goToWaiters.wait(cancelledValue: ())
     }
 
     private func didCompleteGoTo() {
-        for cont in goToContinuations {
-            cont.resume()
-        }
-        goToContinuations.removeAll()
+        releasePendingGoTo()
     }
-
-    private var goToContinuations: [CheckedContinuation<Void, Never>] = []
 
     private var pendingScrollAnimation: ScrollAnimationRequest?
 
