@@ -98,20 +98,20 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         self.spread = spread
         self.animatedLoad = animatedLoad
 
-        let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(viewModel.server, forURLScheme: viewModel.server.scheme)
-        config.mediaTypesRequiringUserActionForPlayback = .all
-
-        // Disable the Apple Intelligence Writing tools in the web views.
-        // See https://github.com/readium/swift-toolkit/issues/509#issuecomment-2577780749
-        if #available(iOS 18.0, *) {
-            config.writingToolsBehavior = .none
-        }
-
         #if DEBUG
         if !OpenBenchmark.selected { OpenBenchmark.mark("webViewAllocationStart") }
         #endif
-        webView = WebView(editingActions: viewModel.editingActions, configuration: config)
+        // Shpindle (task 0185): a prewarmed view's WebContent process is
+        // already running; otherwise WebKit starts one now and the first
+        // navigation waits for it.
+        if let pooled = EPUBWebViewPool.take(server: viewModel.server, editingActions: viewModel.editingActions) {
+            webView = pooled
+        } else {
+            let config = EPUBWebViewPool.makeConfiguration(
+                schemeHandler: viewModel.server, scheme: viewModel.server.scheme
+            )
+            webView = WebView(editingActions: viewModel.editingActions, configuration: config)
+        }
 
         #if DEBUG
         if OpenBenchmark.enabled, !OpenBenchmark.selected {
@@ -496,7 +496,13 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     }
 
     /// Shpindle 0178: callers of `waitUntilShown()` waiting for `showSpread()`.
-    private var shownContinuations: [CheckedContinuation<Bool, Never>] = []
+    private let shownWaiters = CancellableWaiters<Bool>()
+    /// Shpindle 0192: callers of `go(to:)` waiting for the spread to load; each leaves when
+    /// its task is cancelled, and `releasePendingGoTo()` frees the rest.
+    let goToWaiters = CancellableWaiters<Void>()
+
+    /// Shpindle 0192: suspended `go(to:)` + `waitUntilShown()` callers (tests).
+    var pendingWaiterCount: Int { goToWaiters.count + shownWaiters.count }
     /// Shpindle 0178: `clear()` ran and the spread has not been added back.
     private var isCleared = false
     /// Shpindle 0178: the web view failed to load the spread.
@@ -507,8 +513,10 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     var hasStoppedLoading: Bool { isCleared || didFailToLoad }
 
     /// Shpindle 0178: resumes `go(to:)` calls waiting for the spread to load.
-    /// Subclasses that keep such continuations override it.
-    func releasePendingGoTo() {}
+    /// 
+    func releasePendingGoTo() {
+        goToWaiters.resumeAll(())
+    }
 
     /// Shpindle 0178: returns `true` once the spread's web view is visible
     /// (`isSpreadShown`), or `false` once it is cleared (removed or freed) or
@@ -522,13 +530,11 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         if hasStoppedLoading {
             return false
         }
-        return await withCheckedContinuation { shownContinuations.append($0) }
+        return await shownWaiters.wait(cancelledValue: false)
     }
 
     private func resumeShownWaiters(shown: Bool) {
-        let waiting = shownContinuations
-        shownContinuations = []
-        waiting.forEach { $0.resume(returning: shown) }
+        shownWaiters.resumeAll(shown)
     }
 
     /// Shpindle 0178: the spread's navigation failed before it loaded; release

@@ -41,6 +41,12 @@ struct LibraryView: View {
     @State private var navigationPath = NavigationPath()
     /// Set before appending to navigationPath so the chrome hides before the push animation starts (bug #72).
     @State private var isPushingReader = false
+    /// Task 0185: bumped on each return from the reader; restarts the
+    /// deferred web-view refill (`.task(id:)` cancels the previous one).
+    @State private var readerClosedCount = 0
+    /// Task 0185: the launch prewarm runs once. The `.task` below re-runs
+    /// each time the library reappears; returns use `readerClosedCount`.
+    @State private var didLaunchPrewarm = false
     @Environment(\.shpindexSync) private var shpindexSync
 
     init(viewModel: LibraryViewModel) {
@@ -85,6 +91,26 @@ struct LibraryView: View {
                     }
                     ReaderPerformance.launchStarted = nil
                 }
+                // Task 0185: start the reader's web views once the books are on
+                // screen. The first web view sets WebKit up on the main thread
+                // (~100-200 ms on the simulator), which must not hold back that
+                // frame. Skipped when a reader is already open (restore, tap).
+                guard !didLaunchPrewarm else { return }
+                didLaunchPrewarm = true
+                do { try await Task.sleep(for: ReaderWebViewPrewarm.launchDelay) } catch { return }
+                if navigationPath.isEmpty {
+                    ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
+                }
+            }
+            // Task 0185: refill after the pop animation and the closed reader's
+            // web views are gone, not during them. Skipped when a reader opened
+            // again in the meantime.
+            .task(id: readerClosedCount) {
+                guard readerClosedCount > 0 else { return }
+                do { try await Task.sleep(for: ReaderWebViewPrewarm.readerClosedDelay) } catch { return }
+                if navigationPath.isEmpty {
+                    ReaderWebViewPrewarm.libraryShown(formats: viewModel.books.lazy.map(\.format))
+                }
             }
             .onChange(of: navigationPath) { _, newPath in
                 if !newPath.isEmpty { viewModel.cancelPendingOpen() }
@@ -92,6 +118,7 @@ struct LibraryView: View {
                 if newPath.isEmpty {
                     isPushingReader = false
                     OpenBookRestore().clear()
+                    readerClosedCount += 1
                 }
             }
             .onChange(of: isShowingShpindexLibrary) { _, showing in

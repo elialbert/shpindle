@@ -26,6 +26,8 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
     case bookDetails
     case shareBook
     case exportAnnotations
+    /// Task 0190.
+    case reportProblem
 
     /// The row after which the design draws its single hairline divider,
     /// between Read aloud and the book-action cluster
@@ -48,6 +50,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .bookDetails:         return .readerMoreBookDetails
         case .shareBook:           return .readerMoreShareBook
         case .exportAnnotations:   return .readerMoreExportAnnotations
+        case .reportProblem:       return .readerMoreReportProblem
         }
     }
 
@@ -87,7 +90,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .readAloud:
             guard let caps = capabilities else { return true }
             return caps.contains(.tts)
-        case .bookDetails, .shareBook, .exportAnnotations:
+        case .bookDetails, .shareBook, .exportAnnotations, .reportProblem:
             return true
         }
     }
@@ -99,6 +102,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .bookDetails:         return "Book details"
         case .shareBook:           return "Share book"
         case .exportAnnotations:   return "Export annotations"
+        case .reportProblem:       return "Report a problem"
         }
     }
 
@@ -111,6 +115,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .bookDetails:         return "info.circle"
         case .shareBook:           return "square.and.arrow.up"
         case .exportAnnotations:   return "arrow.down.doc"
+        case .reportProblem:       return "exclamationmark.bubble"
         }
     }
 
@@ -123,6 +128,7 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
         case .bookDetails:         return "readerMoreBookDetails"
         case .shareBook:           return "readerMoreShareBook"
         case .exportAnnotations:   return "readerMoreExportAnnotations"
+        case .reportProblem:       return "readerMoreReportProblem"
         }
     }
 
@@ -145,6 +151,8 @@ enum ReaderMoreMenuRow: String, CaseIterable, Equatable {
             return nil
         case .exportAnnotations:
             return "Markdown \u{00b7} JSON \u{00b7} Shpindle JSON"
+        case .reportProblem:
+            return "Send a note and recent logs"
         }
     }
 

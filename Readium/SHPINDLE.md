@@ -56,6 +56,10 @@ behavioural edits in the commit message; this file does not need a changelog.
 - Task 0173, `Scripts/src/utils.js` `snapOffset`: uses the live `window.innerWidth` (the cached
   `viewportWidth` is 0 until an animation frame runs, so a progression restore in a hidden spread
   snapped to NaN and opened on page 1). Bundles rebuilt with `scripts/readium-js-build.sh`.
+- Task 0184, selection messages: `Scripts/src/throttle.js` `selectionThrottle` replaces the 50 ms
+  trailing-only debounce on `selectionchange` (`utils.js`): a new selection posts at once, a drag
+  posts every 50 ms and its final state 50 ms after it stops. Exposed as
+  `readium.selectionThrottle`, and the bundle as `ReadiumPageScripts.reflowable`, for tests.
 - Task 0177, open trace (DEBUG only, active only with `SHPINDLE_PERF_LOG`): `OpenBenchmark` in
   `EPUBSpreadView.swift` and its marks in `EPUBNavigatorViewController.initialize()` (positions),
   `EPUBSpreadView` (WebView allocation, provisional navigation, spread loaded, showSpread),
@@ -80,6 +84,12 @@ behavioural edits in the commit message; this file does not need a changelog.
   faster than one at a time); a loop skips a spread another loop is loading to the same place.
   `PaginationView` and its protocols are `@_spi(ShpindleTesting)` public for the app's tests, so
   the navigator's delegate conformance moved to a private adapter.
+- Task 0185, prewarmed web views: `Sources/Navigator/EPUB/EPUBWebViewPool.swift` (public
+  `EPUBWebViewPool.prewarm()`/`drain()`, internal `ForwardingSchemeHandler`). WebKit starts a
+  WebContent process when a WKWebView is created; `EPUBSpreadView.init` takes a pooled view (its
+  scheme handler forwards to the navigator's `WebViewServer`) and only builds a new one when the
+  pool is empty. The app prewarms when the library appears. `prewarm()` also starts WebKit's Network
+  process. `WebView.editingActions` is now an optional `var` (set when a spread takes the view).
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are
