@@ -1,9 +1,9 @@
 ---
 id: "0208"
 title: Relaunch after a kill shows the live page as fast as a normal open
-owner:
+owner: claude (coordinator t1b)
 depends-on: "0205"
-branch:
+branch: task/0208-relaunch-live-page-speed
 difficulty: Opus (perf, WebKit process startup, lifecycle)
 ---
 # 0208: cut launch-to-live-page after a jetsam kill (~2.1 s → ~normal open)
