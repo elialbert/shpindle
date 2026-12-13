@@ -281,7 +281,15 @@ final class ReadiumEPUBReaderViewModel {
         // Task 0173: the same chapter and content anchor as the place last
         // saved (or restored) is a relayout of it (fonts, a line fit, a
         // rotation), not the reader moving: not saved, so not synced either.
-        if let lastSavedPlace, Self.isSamePlace(readiumLocator, lastSavedPlace) { return }
+        if let lastSavedPlace, Self.isSamePlace(readiumLocator, lastSavedPlace) {
+            // Task 0181: back at the place last saved while the failed write
+            // of another place is still pending: the reader left that place,
+            // so a later flush must not write it.
+            if let pending = pendingReadiumLocator, !Self.isSamePlace(pending, lastSavedPlace) {
+                pendingReadiumLocator = nil
+            }
+            return
+        }
         lastSavedPlace = readiumLocator
         pendingReadiumLocator = readiumLocator
 
@@ -299,6 +307,16 @@ final class ReadiumEPUBReaderViewModel {
         }
     }
 
+    /// Task 0181: the place the host restores is already saved. Its first
+    /// report (the restore delivering it, in whatever layout the reopen has)
+    /// is then a relayout of it and writes nothing, so it neither bumps the
+    /// saved position's time nor queues a sync. Only before the first save.
+    func noteRestoredPlace(_ locator: ReadiumShared.Locator) {
+        guard lastSavedPlace == nil else { return }
+        lastSavedPlace = locator
+        persistedPlace = locator
+    }
+
     /// Loads the saved position and maps it back to a Readium `Locator` for the
     /// host to pass as the navigator's `initialLocation`. Returns nil when there
     /// is nothing to restore (no persistence, no saved envelope, non-Readium
@@ -310,10 +328,7 @@ final class ReadiumEPUBReaderViewModel {
         )
         guard let envelope else { return nil }
         let locator = ReadiumEPUBReaderViewModel.readiumLocator(from: envelope)
-        if lastSavedPlace == nil {
-            lastSavedPlace = locator
-            persistedPlace = locator
-        }
+        if let locator { noteRestoredPlace(locator) }
         return locator
     }
 
@@ -351,7 +366,12 @@ final class ReadiumEPUBReaderViewModel {
             // Task 0173: not written, so not "saved" for the relayout check:
             // the next report of this place saves again, and it stays pending
             // for the next flush unless a newer one is.
-            lastSavedPlace = persistedPlace
+            // Task 0181: only if it is still the place last reported: a newer
+            // one reported while this write was in flight stays the one to
+            // compare with.
+            if let lastSavedPlace, Self.isSamePlace(lastSavedPlace, readiumLocator) {
+                self.lastSavedPlace = persistedPlace
+            }
             if pendingReadiumLocator == nil { pendingReadiumLocator = readiumLocator }
         }
     }
