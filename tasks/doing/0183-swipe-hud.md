@@ -1,7 +1,7 @@
 ---
 id: 0183
 title: Swipe to turn pages while the HUD is showing
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0183)
 depends-on: 0173
 branch: task/0183-swipe-hud
 ---
