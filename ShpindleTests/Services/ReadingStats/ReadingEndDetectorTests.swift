@@ -26,7 +26,7 @@ struct ReadingEndDetectorTests {
     @Test("A short book's last page starts below 98%: reaching it finishes, not before")
     func shortBookLastPage() {
         let detector = ReadingEndDetector()
-        detector.pageMapChanged(map([0, 0.5]))
+        _ = detector.pageMapChanged(ReaderPageMap.positions(fractions: [0, 0.5]), isPDF: false)
         #expect(detector.effectiveThreshold == 0.5)
         #expect(!detector.positionChanged(0))
         #expect(detector.positionChanged(0.5))
@@ -35,27 +35,70 @@ struct ReadingEndDetectorTests {
     @Test("A long book keeps 98%; print page labels are not an end signal")
     func longBookAndPrintLabels() {
         let detector = ReadingEndDetector()
-        detector.pageMapChanged(map(stride(from: 0.0, to: 1.0, by: 0.001).map { $0 }))
+        _ = detector.pageMapChanged(ReaderPageMap.positions(fractions: stride(from: 0.0, to: 1.0, by: 0.001).map { $0 }), isPDF: false)
         #expect(detector.effectiveThreshold == 0.98)
         let printed = ReadingEndDetector()
-        printed.pageMapChanged(map([0, 0.3, 0.6], printLabels: true))
+        _ = printed.pageMapChanged(map([0, 0.3, 0.6], printLabels: true), isPDF: false)
         #expect(printed.effectiveThreshold == 0.98)
     }
 
-    @Test("A single-position EPUB finishes on the reader's last-screen signal, not before")
+    @Test("A single-position EPUB (production map [0]) finishes on the last-screen signal, not before")
     func singlePositionBook() {
         let detector = ReadingEndDetector()
-        // One position: every location reports the book's start.
+        // The production map for one position: a single entry at 0.
+        #expect(!detector.pageMapChanged(ReaderPageMap.positions(fractions: [0]), isPDF: false))
+        // Every location reports the book's start while the screens turn.
+        #expect(!detector.positionChanged(0))
         #expect(!detector.positionChanged(0))
         #expect(!detector.positionChanged(nil))
         #expect(detector.endScreenReached())
     }
 
-    @Test("A one-page PDF is at its end on open")
+    @Test("A one-page PDF (production map ends at 1, progression 0) finishes on open")
     func onePagePDF() {
         let detector = ReadingEndDetector()
-        detector.pageMapChanged(map([0]))
-        #expect(detector.positionChanged(0))
+        _ = detector.pageMapChanged(ReaderPageMap.pdf(totalPages: 1), isPDF: true)
+        #expect(detector.positionChanged(0, page: 0))
+    }
+
+    @Test("A one-page PDF whose map arrives after its position still finishes")
+    func onePagePDFMapLate() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0, page: 0))
+        #expect(detector.pageMapChanged(ReaderPageMap.pdf(totalPages: 1), isPDF: true))
+    }
+
+    @Test("A PDF finishes on its last page, not at 98%")
+    func pdfLastPage() {
+        let detector = ReadingEndDetector()
+        _ = detector.pageMapChanged(ReaderPageMap.pdf(totalPages: 101), isPDF: true)
+        #expect(!detector.positionChanged(0, page: 0))
+        for page in 1..<100 { #expect(!detector.positionChanged(Double(page) / 100, page: page)) }  // page 100 of 101 is 99%
+        #expect(detector.positionChanged(1, page: 100))
+    }
+
+    @Test("Resumed on page 99 of a 100-page PDF, a real turn to page 100 finishes")
+    func pdfResumeNearEndThenTurn() {
+        let detector = ReadingEndDetector()
+        _ = detector.pageMapChanged(ReaderPageMap.pdf(totalPages: 100), isPDF: true)
+        #expect(!detector.positionChanged(98.0 / 99, page: 98))   // restored; settling
+        #expect(!detector.positionChanged(98.0 / 99, page: 98))
+        #expect(detector.positionChanged(1, page: 99))
+    }
+
+    @Test("Resumed on the last page of a PDF set back to reading: it stays reading")
+    func pdfReopenAtEnd() {
+        let detector = ReadingEndDetector()
+        _ = detector.pageMapChanged(ReaderPageMap.pdf(totalPages: 100), isPDF: true)
+        #expect(!detector.positionChanged(1, page: 99))
+        #expect(!detector.positionChanged(1, page: 99))
+    }
+
+    @Test("Resumed near the end of a long EPUB, one real page turn counts as leaving")
+    func epubResumeNearEndThenTurn() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0.9745))
+        #expect(detector.positionChanged(0.981))
     }
 
     @Test("An EPUB whose last screen starts before the last position finishes on the screen signal")
@@ -113,7 +156,7 @@ struct ReadingEndDetectorTests {
             Notification(name: .readerPageMapDidChange, object: shortBook, userInfo: ReaderEventSource.userInfo(UUID())),
             Notification(name: .readerPageMapDidChange, object: shortBook, userInfo: nil),
         ] where note.readerToken == token {
-            detector.pageMapChanged(note.object as? ReaderPageMap)
+            _ = detector.pageMapChanged(note.object as? ReaderPageMap, isPDF: false)
         }
         #expect(detector.effectiveThreshold == ReadingEndDetector.threshold)
     }

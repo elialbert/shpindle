@@ -9,7 +9,7 @@
 //   here waits on storage, so page turns and opens are untouched.
 // - "The end" is ~98%, the start of the book's last page when that comes earlier
 //   (progressions are where a page starts), or the reader's own "last screen"
-//   signal (a short or single-position EPUB). `ReadingEndDetector` decides once
+//   signal (a short or single-position EPUB); a PDF ends on its last page, exactly. `ReadingEndDetector` decides once
 //   per reading; the store only ever moves none/want/reading to finished.
 //
 // @coordinates-with: ReaderContainerView.swift, ReadingSessionRecorder.swift,
@@ -31,41 +31,68 @@ final class ReadingEndDetector {
     static let threshold = 0.98
     /// How far a place must differ from another to count as moved.
     static let moved = 0.02
+    /// How far a place must differ from where the book opened to count as a real page turn
+    /// (smaller than `moved`: one page of a long book, above a relayout's jitter).
+    static let turned = 0.005
 
-    /// Where the book's last page starts, from its page map (Readium positions or PDF pages).
+    /// Where an EPUB's last Readium position starts (nil with fewer than two positions:
+    /// a single-position book says nothing about its screens).
     private(set) var lastPageStart: Double?
+    /// A PDF's page count (from its page map); PDFs end on the last page, not at 98%.
+    private(set) var pdfPageCount: Int?
     private var origin: Double?
     private var departed = false
     private var armed = true
     private var firedAt: Double?
     private var current: Double?
+    private var currentPage: Int?
 
-    /// The progression that counts as the end: 98%, or the last page's start if earlier.
+    /// The progression that counts as the end of an EPUB: 98%, or the last position's start if earlier.
     var effectiveThreshold: Double {
         guard let lastPageStart, lastPageStart > 0 else { return Self.threshold }
         return min(Self.threshold, lastPageStart)
     }
 
-    /// The reader's page map. Print page labels are skipped: the last labelled
-    /// page may be followed by unnumbered back matter.
-    func pageMapChanged(_ map: ReaderPageMap?) {
-        guard let map, !map.usesPrintLabels, let last = map.entries.last?.fraction, last.isFinite else { return }
-        lastPageStart = last
+    /// The reader's page map. EPUB print page labels are skipped: the last labelled
+    /// page may be followed by unnumbered back matter. True when the new map puts the
+    /// place already on show at the end (a one-page PDF whose map arrives after its position).
+    func pageMapChanged(_ map: ReaderPageMap?, isPDF: Bool) -> Bool {
+        guard let map else { return false }
+        if isPDF {
+            pdfPageCount = map.count > 0 ? map.count : nil
+        } else {
+            guard !map.usesPrintLabels, map.count > 1, let last = map.entries.last?.fraction, last.isFinite else { return false }
+            lastPageStart = last
+        }
+        guard current != nil else { return false }
+        return consider(atEnd: isAtEnd(place: current ?? 0, page: currentPage))
     }
 
-    /// A new place in the book. True when this is the end and the book should be finished.
-    func positionChanged(_ progression: Double?) -> Bool {
+    /// A new place in the book (`page` is a PDF's 0-based page). True when this is the end
+    /// and the book should be finished.
+    func positionChanged(_ progression: Double?, page: Int? = nil) -> Bool {
         let place = (progression?.isFinite == true ? progression : nil) ?? 0
         current = place
-        if origin == nil { origin = place }
-        if let origin, abs(place - origin) > Self.moved { departed = true }
+        currentPage = page
+        if origin == nil { origin = place; originPage = page }
+        if let originPage, let page {
+            if page != originPage { departed = true }
+        } else if let origin, abs(place - origin) > Self.turned { departed = true }
         if let firedAt, place < firedAt - Self.moved {
             self.firedAt = nil
             armed = true
         }
-        // A one-page book (a one-page PDF) is at its end wherever it is.
-        let onlyPage = lastPageStart == 0
-        return consider(atEnd: onlyPage || place >= effectiveThreshold - 1e-9)
+        return consider(atEnd: isAtEnd(place: place, page: page))
+    }
+
+    private var originPage: Int?
+
+    private func isAtEnd(place: Double, page: Int?) -> Bool {
+        if let pdfPageCount {
+            guard let page else { return false }
+            return page + 1 >= pdfPageCount
+        }
+        return place >= effectiveThreshold - 1e-9
     }
 
     /// The reader says the screen on show is the book's last.
@@ -125,7 +152,7 @@ struct ReadingSessionTracking: ViewModifier {
                 guard notification.readerToken == token, let locator = notification.object as? Locator,
                       locator.bookFingerprint.canonicalKey == fingerprintKey else { return }
                 recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
-                if detector.positionChanged(locator.totalProgression) { finishBook() }
+                if detector.positionChanged(locator.totalProgression, page: locator.page) { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerReachedEnd)) { notification in
                 guard notification.readerToken == token else { return }
@@ -133,7 +160,8 @@ struct ReadingSessionTracking: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPageMapDidChange)) { notification in
                 guard notification.readerToken == token else { return }
-                detector.pageMapChanged(notification.object as? ReaderPageMap)
+                let isPDF = BookFormat(rawValue: format.lowercased()) == .pdf
+                if detector.pageMapChanged(notification.object as? ReaderPageMap, isPDF: isPDF) { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { notification in
                 guard notification.readerToken == token else { return }
