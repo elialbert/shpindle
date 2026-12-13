@@ -68,11 +68,11 @@ final class DiagnosticsUploadController {
 
     /// Called the moment an account transition starts or ends: the uploader drops its
     /// session and boundary first, then looks at the new account.
-    func accountDidChange() {
+    /// Returns once the uploader has dropped its session, so a caller can await it before
+    /// the transition proceeds; the follow-up flush then runs in the background.
+    func accountDidChange() async {
         guard let uploader else { return }
-        Task(priority: .utility) {
-            await uploader.accountChanged()
-            await uploader.flush(.accountChanged)
-        }
+        await uploader.accountChanged()
+        Task(priority: .utility) { await uploader.flush(.accountChanged) }
     }
 }

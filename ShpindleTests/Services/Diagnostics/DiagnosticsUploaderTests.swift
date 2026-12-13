@@ -54,6 +54,20 @@ private struct StubLogs: DiagnosticsLogSource {
     }
 }
 
+/// A log source that parks inside `recentEntries` until released.
+private actor GatedLogs: DiagnosticsLogSource {
+    let entries: [DiagnosticsLogEntry]
+    private(set) var waiting = 0
+    private var gate: [CheckedContinuation<Void, Never>] = []
+    init(entries: [DiagnosticsLogEntry]) { self.entries = entries }
+    func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {
+        waiting += 1
+        await withCheckedContinuation { gate.append($0) }
+        return entries
+    }
+    func release() { gate.forEach { $0.resume() }; gate = [] }
+}
+
 private struct Clock: Sendable {
     private let current = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
     var now: Date { current.withLock { $0 } }
@@ -346,6 +360,63 @@ extension DiagnosticsUploaderTests {
         f.clock.advance(3600)
         await uploader.flush(.periodic)
         #expect(await f.server.posts.count == 1)
+    }
+
+    @Test func aFlushSuspendedMidCollectionDoesNotPostAfterInvalidation() async {
+        let f = Fixture()
+        f.buffer.setCapturing(true)
+        f.buffer.append(sample())
+        let logs = GatedLogs(entries: [entry(1), entry(2)])
+        let clock = f.clock
+        let uploader = DiagnosticsUploader(
+            credentials: { DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: "A") },
+            transport: f.server, defaults: f.defaults, perf: f.buffer, logSource: logs,
+            now: { clock.now }, appVersion: "1.0", build: "9")
+        let inFlight = Task { await uploader.flush(.foreground) }
+        for _ in 0..<300 where await logs.waiting == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(await logs.waiting == 1)
+        await uploader.accountChanged()          // returns only once the session is dropped
+        await logs.release()
+        await inFlight.value
+        #expect(await f.server.attempts == 0)
+        #expect(await uploader.pendingCount(.log) == 0)
+        #expect(await uploader.pendingCount(.perf) == 0)
+    }
+
+    @Test func aHugeRetryAfterIsClampedToADayAndDoesNotTrap() async {
+        let f = Fixture()
+        f.buffer.setCapturing(true)
+        f.buffer.append(sample())
+        let uploader = f.uploader()
+        await f.server.set(postStatuses: [429], retryAfter: "9223372036854775807")
+        await uploader.flush(.foreground)
+        f.clock.advance(86_000)
+        await uploader.flush(.periodic)
+        #expect(await f.server.attempts == 1)    // still waiting
+        f.clock.advance(500)
+        await uploader.flush(.periodic)
+        #expect(await f.server.attempts == 2)    // a day, not forever
+    }
+
+    @Test func readAloudTextNeverLeavesUnderAnyTTSCategory() async {
+        let f = Fixture()
+        let lines = [
+            #"read aloud start: anchor=OEBPS/ch1.xhtml quote="Call me Ishmael" offset=12 reads="Some years ago""#,
+            #"read aloud page: first words="Loomings Call me Ishmael" start(page)="Call me Ishmael""#,
+        ]
+        var entries: [DiagnosticsLogEntry] = []
+        for (i, text) in lines.enumerated() {
+            entries.append(.init(date: Date(timeIntervalSince1970: 1_800_000_001 + Double(i)), level: .info, category: "tts", message: text))
+            entries.append(.init(date: Date(timeIntervalSince1970: 1_800_000_011 + Double(i)), level: .info, category: "TTS", message: text))
+        }
+        entries.append(.init(date: Date(timeIntervalSince1970: 1_800_000_020), level: .info, category: "Other", message: "fine"))
+        let uploader = f.uploader(logs: entries)
+        await uploader.flush(.foreground)
+        let texts = await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
+        #expect(texts.count == 1)
+        for secret in ["Ishmael", "Some years", "Loomings", "read aloud"] {
+            #expect(!texts.contains { $0.contains(secret) })
+        }
     }
 
     @Test func escapeHeavyBatchesStayUnderTheEncodedBodyCap() async {

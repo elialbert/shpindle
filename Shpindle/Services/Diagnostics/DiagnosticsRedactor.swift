@@ -61,7 +61,11 @@ enum DiagnosticsRedactor {
             r(#"(["']?Authorization["']?\s*[:=]\s*["']?(?:Bearer|Basic)\s+)[^"'\n,}]+"#, "$1\(p)"),
             // Cookie / Set-Cookie headers: the whole value (several cookies, `;`-joined) to the
             // end of the line or the closing quote.
-            r(#"(["']?(?:Set-)?Cookie["']?\s*[:=]\s*["']?)[^"'\n]+"#, "$1\(p)"),
+            // A value that opens with a quote (JSON-wrapped, or `Cookie: "sid=…"`) runs to its
+            // closing quote, honouring `\"`; any other value runs to the end of the line, so
+            // inner quotes (`sid="x"; other="y"`) are consumed too.
+            r(#"(["']?(?:Set-)?Cookie["']?\s*[:=]\s*(["']))(?:\\.|(?!\2)[^\\\n])+"#, "$1\(p)"),
+            r(#"(["']?(?:Set-)?Cookie["']?\s*[:=]\s*)(?!["'])[^\n]+"#, "$1\(p)"),
             // Keyed secrets, QUOTED value — consume to the CLOSING quote so a value
             // with whitespace/newlines is fully redacted (Gate-4 High).
             r(#"(["']?\#(keys)["']?\s*[:=]\s*")[^"]*(")"#, "$1\(p)$2"),

@@ -283,13 +283,13 @@ final class ShpindexSyncCoordinator {
         sync = makeSync(saved.serverURL, token)
         uploads?.accountDidSignIn(saved)
         prefs?.accountDidSignIn(saved.tokenKey)
-        diagnostics?.accountDidChange()
+        await diagnostics?.accountDidChange()
     }
 
     func signOut() async {
         guard !isUpdatingAccount, let account else { return }
         librarySession = UUID()
-        diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
+        await diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
         isUpdatingAccount = true
         defer { isUpdatingAccount = false }
         lastError = nil
@@ -326,7 +326,7 @@ final class ShpindexSyncCoordinator {
             defaults.removeObject(forKey: Self.accountKey)
             defaults.removeObject(forKey: Self.reLoginKey)
             defaults.removeObject(forKey: Self.lastSyncKey)
-            diagnostics?.accountDidChange()
+            await diagnostics?.accountDidChange()
         } catch {
             requiresSignIn = true
             defaults.set(true, forKey: Self.reLoginKey)
@@ -625,7 +625,7 @@ final class ShpindexSyncCoordinator {
         requiresSignIn = true
         defaults.set(true, forKey: Self.reLoginKey)
         lastError = message
-        diagnostics?.accountDidChange()
+        await diagnostics?.accountDidChange()
         guard let key = account?.tokenKey else { return }
         let deletion = Task { [tokens] in
             do {

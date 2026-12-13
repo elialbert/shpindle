@@ -110,6 +110,8 @@ actor DiagnosticsUploader {
 
     private var states: [Kind: KindState] = [.perf: KindState(), .log: KindState()]
     private var account: String?
+    /// A server Retry-After is honoured up to a day.
+    static let maxRetryAfterSeconds: Int64 = 86_400
     private var generation = 0
     private var enabled = false
     private var flagCheckedAt: Date?
@@ -242,7 +244,7 @@ actor DiagnosticsUploader {
         for kind in Kind.allCases {
             while generation == started, !Task.isCancelled, let batch = nextBatch(kind) {
                 do {
-                    try await send(batch, kind: kind, session: session)
+                    try await send(batch, kind: kind, session: session, sessionGeneration: started)
                     guard generation == started else { return }
                     states[kind]?.inflight = nil
                     sentOK(at: now())
@@ -365,13 +367,15 @@ actor DiagnosticsUploader {
         let lines: [WireLine]
     }
 
-    private func send(_ batch: Batch, kind: Kind, session: DiagnosticsUploadSession) async throws {
+    private func send(_ batch: Batch, kind: Kind, session: DiagnosticsUploadSession, sessionGeneration: Int) async throws {
         let payload = Payload(
             deviceId: deviceID, appVersion: appVersion, build: build, kind: kind.rawValue,
             batchSeq: batch.seq, lines: batch.lines.map { .init(ts: $0.ts, text: $0.text) })
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let body = try encoder.encode(payload)
+        try Task.checkCancellation()    // the session fence: nothing posts once invalidated
+        guard generation == sessionGeneration else { throw CancellationError() }
         let response = try await transport.send(Self.request("POST", session, "/v1/diagnostics", body: body))
         guard (200..<300).contains(response.statusCode) else { throw response.failure(message: "diagnostics", now: now()) }
     }
@@ -403,15 +407,18 @@ actor DiagnosticsUploader {
         switch error as? ShpindexSyncError {
         case .retryAfter(_, let wait):
             let parts = wait.components
-            let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
-            if seconds.isFinite { delay = max(delay, seconds) }
+            // Clamp in Int64 first so no huge server value reaches a Double or Int conversion.
+            let whole = min(max(parts.seconds, 0), Self.maxRetryAfterSeconds)
+            let seconds = whole >= Self.maxRetryAfterSeconds
+                ? Double(Self.maxRetryAfterSeconds) : Double(whole) + Double(parts.attoseconds) / 1e18
+            delay = max(delay, seconds)
         case .httpError(403, _):
             delay = max(delay, 900)
             flagCheckedAt = nil    // the flag may have been revoked
         default: break
         }
         nextAttempt = now().addingTimeInterval(delay)
-        Self.logger.notice("Diagnostics upload failed (\(error.shpindexLogSummary, privacy: .public)); next try in \(Int(delay), privacy: .public) s")
+        Self.logger.notice("Diagnostics upload failed (\(error.shpindexLogSummary, privacy: .public)); next try in \(delay, format: .fixed(precision: 0), privacy: .public) s")
     }
 
     private static func isPermanentRejection(_ error: Error) -> Bool {
@@ -463,7 +470,9 @@ actor DiagnosticsUploader {
 /// page text are dropped, and quoted text fields are blanked in every other category.
 enum DiagnosticsUploadFilter {
     /// `reopen` (DEBUG only, task 0127) logs the visible page text and the anchor's context.
-    static let excludedCategories: Set<String> = ["reopen"]
+    /// Categories whose lines carry book text: `reopen` (text/was/anchor) and read-aloud
+    /// (`tts`/`TTS`: quote=, reads=, first words=, start(page)=). Compared case-insensitively.
+    static let excludedCategories: Set<String> = ["reopen", "tts"]
     static let textPlaceholder = "‹text›"
 
     private static let scrubs: [NSRegularExpression] = [
@@ -475,7 +484,7 @@ enum DiagnosticsUploadFilter {
 
     /// The text of the line to upload for `entry`, or nil to leave it out.
     static func text(for entry: DiagnosticsLogEntry) -> String? {
-        guard !excludedCategories.contains(entry.category) else { return nil }
+        guard !excludedCategories.contains(entry.category.lowercased()) else { return nil }
         var text = DiagnosticsLogStore.lineBody(entry)
         for (index, regex) in scrubs.enumerated() {
             let template = index == 0 ? "$1=\"\(textPlaceholder)\"" : "$1\"\(textPlaceholder)\""

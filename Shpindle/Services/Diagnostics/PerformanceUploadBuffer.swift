@@ -54,9 +54,9 @@ final class PerformanceUploadBuffer: Sendable {
         let record = PerformanceUploadRecord(date: date, sample: sample)
         let displaced: PerformanceUploadRecord? = state.withLock {
             guard $0.capturing else { return nil }
-            if $0.slots.isEmpty { $0.slots = Array(repeating: nil, count: Self.maxRecords) }
-            if $0.count < Self.maxRecords {
-                $0.slots[($0.head + $0.count) % Self.maxRecords] = record
+            // Storage grows with use (amortised append); it only becomes a ring at the cap.
+            if $0.slots.count < Self.maxRecords {
+                $0.slots.append(record)
                 $0.count += 1
                 return nil
             }
@@ -68,20 +68,23 @@ final class PerformanceUploadBuffer: Sendable {
         _ = displaced
     }
 
-    /// Takes every held record, oldest first.
+    /// Takes every held record, oldest first. The storage is swapped out under the lock
+    /// (O(1)); the ordered copy is built after it is released.
     func drain() -> [PerformanceUploadRecord] {
-        state.withLock { s in
-            guard s.count > 0 else { return [] }
-            var out: [PerformanceUploadRecord] = []
-            out.reserveCapacity(s.count)
-            for i in 0..<s.count {
-                let index = (s.head + i) % Self.maxRecords
-                if let r = s.slots[index] { out.append(r) }
-                s.slots[index] = nil
-            }
+        let (taken, head): ([PerformanceUploadRecord?], Int) = state.withLock { s in
+            var slots = [PerformanceUploadRecord?]()
+            swap(&slots, &s.slots)
+            let head = s.head
             s.head = 0
             s.count = 0
-            return out
+            return (slots, head)
         }
+        guard !taken.isEmpty else { return [] }
+        var out: [PerformanceUploadRecord] = []
+        out.reserveCapacity(taken.count)
+        for i in 0..<taken.count {
+            if let r = taken[(head + i) % taken.count] { out.append(r) }
+        }
+        return out
     }
 }

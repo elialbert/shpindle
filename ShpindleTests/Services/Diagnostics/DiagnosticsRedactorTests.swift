@@ -18,6 +18,9 @@ struct DiagnosticsRedactorTests {
         "Cookie: session=abc123; theme=dark",
         "Set-Cookie: sid=zzz999; Path=/; HttpOnly",
         #"{"Cookie":"sid=zzz999; other=q1w2e3"}"#,
+        #"Cookie: sid="abc123"; other="q1w2e3"; theme="dark""#,
+        #"Set-Cookie: sid="zzz999"; Path=/"#,
+        #"Cookie: "sid=abc123; other=q1w2e3; theme=dark""#,
     ])
     func redactsCookieHeaders(_ input: String) {
         let out = DiagnosticsRedactor.redact(input)
