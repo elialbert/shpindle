@@ -63,6 +63,10 @@ struct ReadiumEPUBHost: View {
     var isDrawModeActive: Bool = false
     /// Task 0023: called when the user taps Done in the floating draw toolbar.
     var onExitDrawMode: (() -> Void)? = nil
+    /// Task 0182: the top-right bookmark button's state; this host tells it
+    /// about the page on screen.
+    var bookmarks: ReaderBookmarkController? = nil
+    @State var bookmarkToken: UUID?
 
     /// Not `private` — the `+Body` extension's `coreBody`/`openHostTask` read &
     /// write it (a `private` @State is file-scoped, invisible to an extension in
@@ -246,6 +250,15 @@ struct ReadiumEPUBHost: View {
             Task { @MainActor in
                 await reloadInkAnnotations()
             }
+        }
+        // Task 0182: attach once the container's controller exists.
+        .onChange(of: bookmarks.map(ObjectIdentifier.init), initial: true) { _, _ in
+            guard let bookmarks, bookmarkToken == nil else { return }
+            bookmarkToken = bookmarks.attach(bookmarkPage { [highlightAdapter] in highlightAdapter.spineHrefs })
+        }
+        .onDisappear {
+            if let bookmarks, let bookmarkToken { bookmarks.detach(bookmarkToken) }
+            bookmarkToken = nil
         }
     }
 

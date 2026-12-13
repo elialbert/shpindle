@@ -96,6 +96,9 @@ struct ReaderContainerView: View {
     @State var ttsService = TTSService()
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
+    /// Task 0182: the top-right bookmark button (filled icon, toggle). Made
+    /// once per reader; the format host attaches its page to it.
+    @State var bookmarkController: ReaderBookmarkController?
     /// Whole-book plain text for read-aloud, loaded lazily on first speaker tap.
     @State var ttsBookText: TTSBookText?
     /// Task 0101: the open Shpindex position offer for this book, if any.
@@ -288,7 +291,7 @@ struct ReaderContainerView: View {
                 showMorePopover, isChromeVisible, annotationsRoute != nil,
             ])))
         .modifier(ReaderLookupTranslateAttachment())
-        .onAppear { attachTTSRemote() }
+        .onAppear { attachTTSRemote(); setUpBookmarks() }
         .modifier(ReaderReadAloudObserver(
             speakSelection: { info in
                 // Task 0126: EPUB reads the book on from the selection (the
@@ -514,8 +517,21 @@ struct ReaderContainerView: View {
         }
         // Task 0107: the device library defers evicting a book while it is open.
         .marksBookOpen(book.fingerprintKey)
+        // Task 0182: a bookmark tap the store refused.
+        .alert(
+            "Bookmark",
+            isPresented: Binding(
+                get: { bookmarkController?.failureMessage != nil },
+                set: { if !$0 { bookmarkController?.failureMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { bookmarkController?.failureMessage = nil }
+        } message: {
+            Text(bookmarkController?.failureMessage ?? "")
+        }
         .onDisappear {
             ttsService.attachRemote(nil)
+            bookmarkController?.stop()
             #if DEBUG
             debugBridgeSearchTask?.cancel()
             debugBridgeSearchTask = nil
@@ -749,7 +765,8 @@ struct ReaderContainerView: View {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isDrawModeActive = false
                     }
-                }
+                },
+                bookmarks: bookmarkController
             )
         case .pdfKit:
             PDFReaderHost(
@@ -758,7 +775,8 @@ struct ReaderContainerView: View {
                 modelContainer: modelContext.container,
                 ttsService: ttsService,
                 settingsStore: settingsStore,
-                isChromeVisible: isChromeVisible
+                isChromeVisible: isChromeVisible,
+                bookmarks: bookmarkController
             )
         case .unsupportedKindle:
             unsupportedKindleView

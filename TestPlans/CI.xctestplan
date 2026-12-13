@@ -39,6 +39,7 @@
         "DebugReaderRegistryTests",
         "DebugSnapshotTests",
         "PDFReopenPageTests",
+        "ReadiumBookmarkPageTests",
         "ReadiumDebugProbeTests",
         "ReadiumChapterEntryWhileSettlingTests",
         "ReadiumEPUBReopenAnchorTests",

@@ -20,6 +20,8 @@ struct PDFReaderHost: View {
     /// previews and ad-hoc test harnesses source-compatible.
     var settingsStore: ReaderSettingsStore?
     var isChromeVisible = true
+    /// Task 0182: the top-right bookmark button's state.
+    var bookmarks: ReaderBookmarkController? = nil
 
     @State private var viewModel: PDFReaderViewModel?
 
@@ -29,7 +31,7 @@ struct PDFReaderHost: View {
                 PDFReaderContainerView(
                     fileURL: fileURL, viewModel: viewModel, modelContainer: modelContainer,
                     ttsService: ttsService, settingsStore: settingsStore,
-                    isChromeVisible: isChromeVisible
+                    isChromeVisible: isChromeVisible, bookmarks: bookmarks
                 )
             } else {
                 ProgressView()
