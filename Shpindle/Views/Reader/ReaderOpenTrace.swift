@@ -22,13 +22,14 @@ enum ReaderOpenTrace {
     static var onMark: ((String, CFTimeInterval) -> Void)?
     #endif
 
-    /// The library tap.
-    static func begin(book: LibraryBookItem) {
+    /// The library tap, or (task 0205, `restoring`) the launch reopening the
+    /// book that was open when the app died.
+    static func begin(book: LibraryBookItem, restoring: Bool = false) {
         // A superseded open keeps its pooled-view count (review of PR #197).
         end(completed: false)
         ReaderPerformance.bookBytes = book.fileByteCount
         ReaderPerformance.chapters = nil
-        let operation: ReaderPerformance.Operation = lastBook.map {
+        let operation: ReaderPerformance.Operation = restoring ? .openRestore : lastBook.map {
             $0 == book.fingerprintKey ? .openSame : .openDifferent
         } ?? .openCold
         lastBook = book.fingerprintKey
@@ -36,6 +37,10 @@ enum ReaderOpenTrace {
         if operation == .openCold {
             trace.metric("appInitToLibrary", ms: ReaderPerformance.libraryReadyMs)
             trace.metric("libraryMainCPU", ms: ReaderPerformance.libraryMainCPUMs)
+        }
+        // Task 0205: launch to the restore starting; launch to page is this plus totalMs.
+        if operation == .openRestore, let launch = ReaderPerformance.launchStarted {
+            trace.metric("appInitToRestore", ms: (CACurrentMediaTime() - launch) * 1000)
         }
         // Task 0195: counts, not ms. Ship with every open sample (and the
         // diagnostics upload), so device opens split by whether the pool was warm.
@@ -63,11 +68,17 @@ enum ReaderOpenTrace {
 
     /// The saved page is on screen.
     static func end(completed: Bool = true) {
+        let opened = completed && performance != nil
         if let taken = pooledTakenAtTap {
             performance?.metric("pooledWebViewsTaken", ms: Double(EPUBWebViewPool.takenCount - taken))
             pooledTakenAtTap = nil
         }
         performance?.finish(completed: completed)
         performance = nil
+        // Task 0205: the footprint with the book on screen.
+        if opened {
+            ReaderMemoryMarks.resetTurns()
+            ReaderMemoryMarks.record(.readerOpen)
+        }
     }
 }

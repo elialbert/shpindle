@@ -102,7 +102,8 @@ extension ReadiumEPUBHost {
         content
             .task(id: isPublicationReady, priority: .utility) { await loadPageMap() }
             .onChange(of: pageMap) { _, map in
-                NotificationCenter.default.post(name: .readerPageMapDidChange, object: map)
+                NotificationCenter.default.post(
+                    name: .readerPageMapDidChange, object: map, userInfo: ReaderEventSource.userInfo(readerToken))
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
                 guard let fraction = note.object as? Double, isPublicationReady else { return }

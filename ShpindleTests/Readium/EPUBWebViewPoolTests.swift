@@ -12,7 +12,11 @@ import ReadiumShared
 @MainActor
 @Suite("EPUBWebViewPool — prewarmed reader web views", .serialized)
 struct EPUBWebViewPoolTests {
-    init() { EPUBWebViewPool.drain() }
+    init() {
+        EPUBWebViewPool.drain()
+        // Task 0205: the app's responder holds refills off after a warning.
+        ReaderMemoryPressure.shared.forgetWarning()
+    }
 
     @Test func prewarmFillsToCapacityOnceAndDrainEmpties() {
         defer { EPUBWebViewPool.drain() }
@@ -82,6 +86,19 @@ struct EPUBWebViewPoolTests {
         ReaderWebViewPrewarm.libraryShown(formats: ["pdf", "PDF"])
         #expect(EPUBWebViewPool.count == 0)
         ReaderWebViewPrewarm.libraryShown(formats: ["pdf", "EPUB"])
+        #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
+    }
+
+    // MARK: - Task 0205: a launch reopening a book
+
+    @Test func aLaunchReopeningAnEPUBStartsThePoolAndOneReopeningAPDFDoesNot() {
+        defer { EPUBWebViewPool.drain() }
+        let sha = String(repeating: "a", count: 64)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "pdf:\(sha):100")
+        ReaderWebViewPrewarm.restoreStarting(bookKey: nil)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "not a key")
+        #expect(EPUBWebViewPool.count == 0)
+        ReaderWebViewPrewarm.restoreStarting(bookKey: "epub:\(sha):100")
         #expect(EPUBWebViewPool.count == EPUBWebViewPool.capacity)
     }
 
@@ -159,7 +176,7 @@ struct EPUBWebViewPoolTests {
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195:\(UUID().uuidString)"))
         _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
         ReaderOpenTrace.end()
-        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
         let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         let phases = try #require(json["phasesMs"] as? [String: Double])
         #expect(phases["pooledWebViewsAtTap"] == Double(EPUBWebViewPool.capacity))
@@ -171,7 +188,7 @@ struct EPUBWebViewPoolTests {
         ReaderPerformance.resetSamples()
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195:\(UUID().uuidString)"))
         ReaderOpenTrace.end()
-        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
         let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         let phases = try #require(json["phasesMs"] as? [String: Double])
         #expect(phases["pooledWebViewsAtTap"] == 0)
@@ -220,7 +237,7 @@ struct EPUBWebViewPoolTests {
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195a:\(UUID().uuidString)"))
         _ = try #require(EPUBWebViewPool.take(server: server(), editingActions: editingActions()))
         ReaderOpenTrace.begin(book: .stub(fingerprintKey: "epub:pool0195b:\(UUID().uuidString)"))
-        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last)
+        let line = try #require(ReaderPerformance.exportText().split(separator: "\n").last { !$0.contains(#""operation":"memory""#) })
         let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         #expect(json["completed"] as? Bool == false)
         let phases = try #require(json["phasesMs"] as? [String: Double])

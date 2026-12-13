@@ -6,6 +6,7 @@
 
 import Foundation
 import CoreGraphics
+import SwiftUI
 
 extension Notification.Name {
     /// Posted by reader bridges when the user taps the content area.
@@ -100,6 +101,11 @@ extension Notification.Name {
     /// Task 0078: posted by the format host once its `ReaderPageMap` is ready
     /// (`object` is the map). Display only; never synced.
     static let readerPageMapDidChange = Notification.Name("shpindle.readerPageMapDidChange")
+    /// Task 0197: posted by a reader (with its token) when the screen on show is
+    /// the last of the book and the position alone could not say so (a short EPUB
+    /// whose last screen starts before the last position). The reading-session
+    /// tracker finishes the book on it.
+    static let readerReachedEnd = Notification.Name("shpindle.readerReachedEnd")
     /// Task 0023: posted by the bottom chrome toolbar Draw button to enter/exit
     /// translucent highlighter ink draw mode.
     static let readerToggleDrawMode = Notification.Name("shpindle.readerToggleDrawMode")
@@ -258,4 +264,28 @@ enum ReaderNavigationIntent {
     static func userInfo(_ source: ReaderJumpSource) -> [AnyHashable: Any] {
         [sourceKey: source, performanceKey: source.performanceOperation, contentsKey: source == .contents]
     }
+}
+
+/// Task 0180: which reader posted a position, page map or content tap. The
+/// reader's `ReaderContainerView.readerToken` rides in `userInfo`, so a
+/// consumer can ignore a replaced reader's late event (even for the same book).
+enum ReaderEventSource {
+    static let tokenKey = "shpindle.readerToken"
+    /// On `.readerReachedEnd`: whether the checked screen is the last (Bool).
+    static let isLastScreenKey = "shpindle.readerIsLastScreen"
+
+    static func userInfo(_ token: UUID?) -> [AnyHashable: Any]? {
+        token.map { [tokenKey: $0] }
+    }
+}
+
+extension Notification {
+    /// The token of the reader that posted it, when it said.
+    var readerToken: UUID? { userInfo?[ReaderEventSource.tokenKey] as? UUID }
+}
+
+extension EnvironmentValues {
+    /// Task 0180: the enclosing `ReaderContainerView`'s reader token, for
+    /// readers that post events without being handed it.
+    @Entry var readerInstanceToken: UUID?
 }

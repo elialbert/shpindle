@@ -59,8 +59,17 @@ enum ReaderWebViewPrewarm {
     static func refill<Formats: Sequence<String>>(
         formats: Formats, isLibraryShowing: Bool, isAppInBackground: Bool
     ) {
-        guard isLibraryShowing, !isAppInBackground else { return }
+        // Task 0205: not straight after a memory warning drained the pool.
+        guard isLibraryShowing, !isAppInBackground, ReaderMemoryPressure.shared.allowsPoolRefill else { return }
         libraryShown(formats: formats)
+    }
+
+    /// Task 0205: a launch about to reopen the book left open. An EPUB (its
+    /// fingerprint key names the format) gets its web views at once, before the
+    /// library has loaded; the reader takes them from the pool.
+    static func restoreStarting(bookKey: String?) {
+        guard let bookKey, DocumentFingerprint(canonicalKey: bookKey)?.format == .epub else { return }
+        libraryShown(formats: ["epub"])
     }
 
     /// A PDF reader never uses the EPUB web views.

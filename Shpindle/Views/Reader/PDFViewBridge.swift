@@ -72,11 +72,16 @@ struct PDFViewBridge: UIViewRepresentable {
     var layout: EPUBLayoutPreference?
 
     func makeUIView(context: Context) -> PDFView {
+        context.coordinator.readerToken = context.environment.readerInstanceToken
         let pdfView = SelectionMenuSuppressingPDFView()
         pdfView.alpha = 0
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
+        #if DEBUG
+        // Task 0205: how many bridges a PDF open makes (see LiveReaderObjects).
+        LiveReaderObjects.track(context.coordinator, as: "pdfBridgeCoordinator")
+        #endif
 
         // Accessibility
         pdfView.accessibilityIdentifier = "pdfView"
@@ -141,6 +146,7 @@ struct PDFViewBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ pdfView: PDFView, context: Context) {
+        context.coordinator.readerToken = context.environment.readerInstanceToken
         // Bug #198: re-apply theme background when the user switches theme
         // mid-session. The reverse path (concrete-theme -> nil) isn't
         // handled because it doesn't exist in production wiring
@@ -300,6 +306,10 @@ struct PDFViewBridge: UIViewRepresentable {
 
             await MainActor.run {
                 pdfView.document = document
+                #if DEBUG
+                LiveReaderObjects.track(pdfView, as: "pdfView")
+                LiveReaderObjects.track(document, as: "pdfDocument")
+                #endif
 
                 if document.isLocked {
                     if let pwd, document.unlock(withPassword: pwd) {
@@ -375,6 +385,8 @@ struct PDFViewBridge: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var viewModel: PDFReaderViewModel?
+        /// Task 0180: the reader's token, carried on the content taps it posts.
+        var readerToken: UUID?
         weak var pdfView: PDFView?
         /// The page request last applied, so `updateUIView` applies each once.
         var lastRestoreRequest: PDFPageRequest?
@@ -678,10 +690,12 @@ struct PDFViewBridge: UIViewRepresentable {
                 ReaderTapZoneRouter.dispatch(
                     x: location.x,
                     totalWidth: pdfView.bounds.width,
-                    layout: pagedLayout
+                    layout: pagedLayout,
+                    readerToken: readerToken
                 )
             } else {
-                NotificationCenter.default.post(name: .readerContentTapped, object: nil)
+                NotificationCenter.default.post(
+                    name: .readerContentTapped, object: nil, userInfo: ReaderEventSource.userInfo(readerToken))
             }
         }
 

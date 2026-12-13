@@ -64,10 +64,27 @@ enum ReaderTOCFactory {
 
     private static let epubCache = EPUBTOCCache()
 
+    /// Task 0205: a memory warning drops the finished tables of contents
+    /// (they rebuild on the next open); builds in flight finish as usual.
+    static func dropCachedContents() {
+        Task { await epubCache.removeCompleted() }
+    }
+
+    #if DEBUG
+    static func cachedContentsCount() async -> Int { await epubCache.completedCount }
+    #endif
+
     private actor EPUBTOCCache {
         private var inFlight: [DocumentFingerprint: Task<EPUBResult, Never>] = [:]
         private var completed: [DocumentFingerprint: DetailedResult] = [:]
         private var insertionOrder: [DocumentFingerprint] = []
+
+        var completedCount: Int { completed.count }
+
+        func removeCompleted() {
+            completed.removeAll()
+            insertionOrder.removeAll()
+        }
 
         func result(
             for fingerprint: DocumentFingerprint,

@@ -18,6 +18,8 @@ struct ShpindleApp: App {
     /// that need direct access without protocol wrapping.
     private let persistenceActor: PersistenceActor?
     @State private var shpindexSync: ShpindexSyncCoordinator?
+    /// Task 0180: records reading sessions and the first-open reading status.
+    private let readingSessions: ReadingSessionRecorder?
     @Environment(\.scenePhase) private var scenePhase
 
     /// Live BookImporter — exposed via SwiftUI Environment for the Shpindex
@@ -43,6 +45,8 @@ struct ShpindleApp: App {
     init() {
         ReaderPerformance.launchStarted = CACurrentMediaTime()
         ReaderPerformance.launchCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        // Task 0205: give back caches and idle web views when iOS warns.
+        ReaderMemoryPressure.shared.start()
         Task.detached(priority: .utility) { LegacyWebDAVCleanup.run() }
         let resolvedConfig = AppConfiguration()
         self.appConfig = resolvedConfig
@@ -62,6 +66,7 @@ struct ShpindleApp: App {
             self.bookImporterRef = nil
             self.fileURLRouter = nil
             self.debugBridge = nil
+            self.readingSessions = nil
             return
         }
         #endif
@@ -220,12 +225,31 @@ struct ShpindleApp: App {
                 preferenceStore: UserDefaultsPreferenceStore()
             )
             #if DEBUG
+            // UI tests keep reading stats in memory, like their library.
+            let statsDirectory = config.isUITesting ? nil : ReadingStatsStore.appSupportDirectory()
+            #else
+            let statsDirectory = ReadingStatsStore.appSupportDirectory()
+            #endif
+            let readingStats = ReadingStatsStore(directory: statsDirectory, resolver: persistence)
+            #if DEBUG
             let shpindex = ProcessInfo.processInfo.arguments.contains(ShpindexFixtureServer.launchArgument)
                 ? ShpindexFixtureServer.coordinator(store: persistence)
-                : ShpindexSyncCoordinator(store: persistence)
+                : ShpindexSyncCoordinator(store: persistence, readingStats: readingStats)
             #else
-            let shpindex = ShpindexSyncCoordinator(store: persistence)
+            let shpindex = ShpindexSyncCoordinator(store: persistence, readingStats: readingStats)
             #endif
+            let recorder = ReadingSessionRecorder(store: readingStats)
+            // §24.1: each write belongs to the account signed in when it happened.
+            recorder.owner = { [weak shpindex] in shpindex?.readingStatsOwner ?? .active }
+            recorder.pushInBackground = { [weak shpindex] in
+                guard let task = shpindex?.flushPendingPush(reason: "reading session", force: true) else { return }
+                let backgroundTask = BackgroundTaskGuard(name: "Reading session push")
+                Task {
+                    await task.value
+                    backgroundTask.end()
+                }
+            }
+            self.readingSessions = recorder
             libraryViewModel.importKindle = { try await ShpindexKindleImport(sync: shpindex).upload($0) }
             let deviceLibrary = ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer)
             shpindex.attachDeviceLibrary(deviceLibrary)
@@ -266,6 +290,7 @@ struct ShpindleApp: App {
             self.persistenceActor = nil
             self.bookImporterRef = nil
             self.fileURLRouter = nil
+            self.readingSessions = nil
             #if DEBUG
             self.debugBridge = nil
             #endif
@@ -276,6 +301,7 @@ struct ShpindleApp: App {
         WindowGroup {
             appContent
                 .environment(\.shpindexSync, shpindexSync)
+                .environment(\.readingSessions, readingSessions)
                 .task { shpindexSync?.requestSync(reconcileLibrary: true) }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
@@ -287,6 +313,10 @@ struct ShpindleApp: App {
                     }
                     if phase != .active { shpindexSync?.diagnostics?.appLeftForeground() }
                     if phase == .background {
+                        // Task 0205: the footprint iOS weighs while the app is suspended.
+                        ReaderMemoryMarks.record(.background)
+                        // Task 0205: a book open now comes back if iOS kills the app.
+                        OpenBookRestore().markOpenBookSurvived()
                         flushShpindexPushInBackground()
                         flushDiagnosticsInBackground()
                     }
