@@ -1,7 +1,7 @@
 ---
 id: 0178
 title: Load preloaded neighbour spreads after the current page shows
-owner: claude (coordinator t1b)
+owner: claude-eli worker vreader-0178 (opus)
 depends-on: 0173 (touches Readium spread load; rebase on it, do not touch the settle sleeps)
 branch: task/0178-defer-preload
 ---
