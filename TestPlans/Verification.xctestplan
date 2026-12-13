@@ -30,6 +30,8 @@
         "Feature62AnnotationsSplitVerificationTests\/test_verify_feature_62_contents_button_opens_toc_sheet()",
         "Feature62AnnotationsSplitVerificationTests\/test_verify_feature_62_notes_button_opens_highlights_sheet()",
         "Feature63SearchPanelVerificationTests\/test_verify_feature_63_C3_grouped_results_list_for_matches()",
+        "ReaderBookmarkButtonTests\/testEPUBBookmarkFollowsThePageSurvivesReflowAndRemoves()",
+        "ReaderBookmarkButtonTests\/testPDFBookmarkFollowsThePageAndRemoves()",
         "Task0010ReadiumSelectionMenuTests\/test_highlightColorTap_persistsHighlight_acrossReopen()",
         "Task0010ReadiumSelectionMenuTests\/test_noteTap_savesNote()",
         "Task0014RemoveHighlightsNotesTests\/test_cardNote_addEditDeleteNote_highlightSurvivesReopen()",

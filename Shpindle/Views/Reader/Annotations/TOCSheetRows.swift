@@ -230,6 +230,10 @@ struct TOCBookmarkRow: View {
                         .frame(height: 0.5)
                 }
             }
+            // Task 0182: the whole row is the button. With the plain style
+            // only drawn pixels took taps, so the gap between the text and
+            // the chevron (the row's middle) did nothing.
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

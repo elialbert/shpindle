@@ -571,6 +571,46 @@ struct ShpindexAnnotationSyncTests {
         #expect(await server.liveRowCount == 1)
     }
 
+    @Test("Task 0182: a bookmark from the reader button reaches device B with its place, and B finds its chapter")
+    func readerButtonBookmarkRoundTrip() async throws {
+        let server = await makeServer()
+        let deviceA = try await makeDevice()
+        let deviceB = try await makeDevice()
+        // As ReadiumEPUBHost saves it: OPF-relative chapter, progressions, the
+        // page's first words and the text before them; titled with the chapter.
+        let saved = Shpindle.Locator(
+            bookFingerprint: fingerprint, href: "ch09.xhtml", progression: 0.42, totalProgression: 0.51,
+            cfi: nil, page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: "nobody spoke of the war", textContextBefore: "the lamps were lit and ",
+            textContextAfter: nil)
+        let bookmark = try await deviceA.addBookmark(locator: saved, title: "Chapter Nine", toBookWithKey: bookKey)
+        _ = try await client(deviceA, server, device: "device-a").syncAll()
+        _ = try await client(deviceB, server, device: "device-b").syncAll()
+
+        let onB = try #require(try await deviceB.fetchBookmarks(forBookWithKey: bookKey).first)
+        #expect(onB.bookmarkId == bookmark.bookmarkId)
+        #expect(onB.title == "Chapter Nine")
+        #expect(onB.locator.textQuote == "nobody spoke of the war")
+        #expect(onB.locator.textContextBefore == "the lamps were lit and ")
+        #expect(onB.locator.progression == 0.42)
+        #expect(onB.locator.totalProgression == 0.51)
+        // B's reader matches it to the chapter on screen (Readium's reading order).
+        let readingOrder = ["OEBPS/ch08.xhtml", "OEBPS/ch09.xhtml"]
+        #expect(ReaderBookmarkVisibility.inChapter(
+            [onB], currentHref: "OEBPS/ch09.xhtml", readingOrder: readingOrder).count == 1)
+        #expect(ReaderBookmarkVisibility.inChapter(
+            [onB], currentHref: "OEBPS/ch08.xhtml", readingOrder: readingOrder).isEmpty)
+    }
+
+    @Test("Task 0182: a PDF bookmark round-trips its page")
+    func pdfBookmarkLocatorRoundTrip() throws {
+        let pdf = DocumentFingerprint(contentSHA256: sha, fileByteCount: 10, format: .pdf)
+        let locator = try #require(LocatorFactory.pdf(fingerprint: pdf, page: 41, totalProgression: 0.34))
+        let wire = try #require(ShpindexAnnotationLocator.encode(locator, quote: nil))
+        let decoded = try #require(ShpindexAnnotationLocator.decode(wire, fingerprint: pdf))
+        #expect(decoded.page == 41)
+    }
+
     // MARK: - Locators
 
     @Test("A PDF highlight pushes the closest spec form and round-trips its page")

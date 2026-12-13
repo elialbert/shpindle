@@ -165,6 +165,8 @@ extension ReadiumEPUBHost {
                     href: locator.href.string, progression: locator.locations.progression,
                     position: locator.locations.position)
                 inkSession?.notifyPageChanged()
+                // Task 0182: the bookmark icon follows the page on screen.
+                bookmarks?.pageDidChange()
                 // Feature #85 WI-1: record the freshest engine-neutral position
                 // for the next host to read on a mode toggle / reopen.
                 if let neutral = ReadiumEPUBReaderViewModel.makeShpindleLocator(
@@ -240,14 +242,30 @@ extension ReadiumEPUBHost {
                 ?? source.performanceOperation
             let trace = ReaderPerformance(operation)
             guard let vLocator = notification.object as? Locator,
-                  let readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
+                  var readiumLocator = ReadiumEPUBReaderViewModel.readiumLocator(
                     fromShpindle: vLocator,
                     spineHrefs: publication.readingOrder.map(\.href)
                   ) else {
                 trace.finish(completed: false)
                 return
             }
+            // Task 0173: a synced position keeps its place in the text.
+            if let data = notification.userInfo?[ReaderNavigationIntent.locatorDataKey] as? Data {
+                readiumLocator = ReadiumEPUBReaderViewModel.attachingContentAnchor(
+                    from: data, to: readiumLocator, readingOrder: publication.readingOrder.map(\.href))
+            }
             trace.mark("mapped")
+            // Task 0182: a bookmark goes by its saved text, which a reflow may
+            // have moved off the saved progression's page.
+            if source == .bookmark, let quote = vLocator.textQuote, !quote.isEmpty,
+               let jump = navCommander.navigateToBookmark {
+                let target = ReadiumShared.Locator(
+                    href: readiumLocator.href, mediaType: readiumLocator.mediaType,
+                    locations: readiumLocator.locations)
+                jump(target, .init(quote: quote, before: vLocator.textContextBefore,
+                                   progression: vLocator.progression), trace)
+                return
+            }
             if let navigate = navCommander.tracedNavigate {
                 navigate(readiumLocator, source, trace)
             } else {

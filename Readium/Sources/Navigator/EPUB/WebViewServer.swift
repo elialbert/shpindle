@@ -126,7 +126,15 @@ import WebKit
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let taskID = ObjectIdentifier(urlSchemeTask)
         activeTasks[taskID] = Task {
+            #if DEBUG
+            let isOpeningDocument = OpenBenchmark.webView === webView
+                && OpenBenchmark.documentURL == urlSchemeTask.request.url
+            if isOpeningDocument { OpenBenchmark.mark("documentRequest", for: webView) }
+            #endif
             await serve(urlSchemeTask)
+            #if DEBUG
+            if isOpeningDocument { OpenBenchmark.mark("documentServed", for: webView) }
+            #endif
             _ = activeTasks.removeValue(forKey: taskID)
         }
     }
