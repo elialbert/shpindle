@@ -40,13 +40,9 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     override func clear() {
+        // Cleans up go to continuations (Shpindle 0178: in `releasePendingGoTo()`,
+        // called by `super.clear()`).
         super.clear()
-
-        // Clean up go to continuations.
-        for continuation in goToContinuations {
-            continuation.resume()
-        }
-        goToContinuations.removeAll()
 
         scrollDidEnd()
     }
@@ -325,6 +321,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
 
     override func go(to location: PageLocation, animated: Bool) async {
         guard isSpreadLoaded else {
+            // Shpindle 0178: a spread that will never load does not wait.
+            guard !hasStoppedLoading else {
+                return
+            }
             // Delays moving to the location until the document is loaded.
             pendingLocation = PendingLocation(location: location, animated: animated)
 
@@ -351,10 +351,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     private func didCompleteGoTo() {
-        for cont in goToContinuations {
+        releasePendingGoTo()
+    }
+
+    /// Shpindle 0178: also called by `clear()` and on a failed load.
+    override func releasePendingGoTo() {
+        let continuations = goToContinuations
+        goToContinuations.removeAll()
+        for cont in continuations {
             cont.resume()
         }
-        goToContinuations.removeAll()
     }
 
     private var goToContinuations: [CheckedContinuation<Void, Never>] = []
