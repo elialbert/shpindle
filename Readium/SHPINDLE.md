@@ -56,11 +56,34 @@ behavioural edits in the commit message; this file does not need a changelog.
 - Task 0173, `Scripts/src/utils.js` `snapOffset`: uses the live `window.innerWidth` (the cached
   `viewportWidth` is 0 until an animation frame runs, so a progression restore in a hidden spread
   snapped to NaN and opened on page 1). Bundles rebuilt with `scripts/readium-js-build.sh`.
+- Task 0184, selection messages: `Scripts/src/throttle.js` `selectionThrottle` replaces the 50 ms
+  trailing-only debounce on `selectionchange` (`utils.js`): a new selection posts at once, a drag
+  posts every 50 ms and its final state 50 ms after it stops. Exposed as
+  `readium.selectionThrottle`, and the bundle as `ReadiumPageScripts.reflowable`, for tests.
 - Task 0177, open trace (DEBUG only, active only with `SHPINDLE_PERF_LOG`): `OpenBenchmark` in
   `EPUBSpreadView.swift` and its marks in `EPUBNavigatorViewController.initialize()` (positions),
   `EPUBSpreadView` (WebView allocation, provisional navigation, spread loaded, showSpread),
   `EPUBReflowableSpreadView` (load call, layout/scroll settle) and `WebViewServer` (document
   request/served). Formerly `scripts/perf-readium-open.patch` (task 0063).
+- Task 0178, neighbour preload: `Sources/Navigator/Toolkit/SpreadLoadQueue.swift` (load order:
+  current, following, preceding) drives `PaginationView`. With
+  `Configuration.holdsNeighbourPreloadUntilReleased` the first load holds the neighbours until the
+  host calls `releaseNeighbourPreload()`. The app leaves the hold off (it slowed the first
+  chapter-edge turn after open with no open-time gain on the simulator) but calls the release at
+  reveal, so turning it on is one line in `ReadiumNavigatorRepresentable`. A turn to a spread
+  not loaded and shown yet loads it first (`PageView.waitUntilShown()`, finished when
+  `EPUBSpreadView.showSpread()`'s fade completes, the same moment as 0179's `isSpreadShown`, or by
+  `clear()` since a removed spread never shows) instead of sliding to a transparent page. A spread
+  that will never load (cleared, or a failed navigation, `didFail`/`didFailProvisionalNavigation`)
+  also releases pending `go(to:)` calls, fixed layout included, and `waitUntilShown()` returns
+  false; the turn is bounded by `PaginationView.onDemandLoadTimeout` (10 s) and the caller's
+  cancellation, and a failed or abandoned turn returns false and keeps the current page. Removing
+  the pagination view stops its load loops and drops the queue. The hold is released only once the
+  host asked for it *and* the current spread is shown. As upstream, several
+  load loops may pop the queue (the open loads its current and next spread at once, which measured
+  faster than one at a time); a loop skips a spread another loop is loading to the same place.
+  `PaginationView` and its protocols are `@_spi(ShpindleTesting)` public for the app's tests, so
+  the navigator's delegate conformance moved to a private adapter.
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup. Versions are

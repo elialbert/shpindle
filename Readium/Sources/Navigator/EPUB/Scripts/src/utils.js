@@ -8,6 +8,7 @@
 
 import { TextQuoteAnchor } from "./vendor/hypothesis/anchoring/types";
 import { getCurrentSelection } from "./selection";
+import { selectionThrottle } from "./throttle";
 
 window.addEventListener(
   "error",
@@ -131,9 +132,11 @@ function onScroll() {
   ticking = true;
 }
 
+// Shpindle 0184: a new selection (a long press) posts at once; a handle drag
+// posts every 50 ms while it moves and its final state 50 ms after it stops.
 document.addEventListener(
   "selectionchange",
-  debounce(50, function () {
+  selectionThrottle(50, function () {
     webkit.messageHandlers.selectionChanged.postMessage(getCurrentSelection());
   })
 );
@@ -376,20 +379,6 @@ export function removeProperty(key) {
 }
 
 /// Toolkit
-
-function debounce(delay, func) {
-  var timeout;
-  return function () {
-    var self = this;
-    var args = arguments;
-    function callback() {
-      func.apply(self, args);
-      timeout = null;
-    }
-    clearTimeout(timeout);
-    timeout = setTimeout(callback, delay);
-  };
-}
 
 export function log() {
   var message = Array.prototype.slice.call(arguments).join(" ");

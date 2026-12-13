@@ -65,6 +65,9 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   Last seen: 0158 review round 2 (2026-12).
 - `Task0010ReadiumSelectionMenuTests.test_highlightColorTap_persistsHighlight_acrossReopen`:
   fails only in the parallel Verification plan. Last seen: 0163 (2026-12).
+- `ReaderRenderReadAloudTests.testFollowAlongLandsOnTheSpokenTextWithUnevenLayout`: "Failed to
+  determine hittability of readerBackButton" once in a ReaderRender run; class passed 6/6 alone.
+  Last seen: 0184 (2026-12).
 - `ReadiumEPUBReopenStaleFitTests.testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore` and
   `ReadiumEPUBReopenCoverTests.testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage`:
   each failed in one parallel Fast run (another worker was building), passed alone. Last seen: 0170 (2026-12).
@@ -87,6 +90,7 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   reader shows on open, re-layout and return, and that touches on highlights,
   ink and links leave it responding. ReaderIntegration is the real-WebKit reopen classes.
   The factory's deploy script must call scripts/deploy-gate.sh, not run-tests.sh directly.
+  deploy-gate.sh forces PARALLEL=0 for ReaderIntegration whatever the caller exports (0186).
 - The tests read ReaderRenderRecorder's log (DEBUG only). Wait on its events,
   never sleep. An XCTExpectFailure there marks a known open bug.
 
