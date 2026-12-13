@@ -64,6 +64,21 @@ final class ReadiumNavCommander {
     var firstVisibleText: (@MainActor () async -> ReadAloudVisibleText?)?
     /// Task 0133: read aloud's follow-along on the page on screen.
     var readAloud: ReadAloudPageActions?
+    /// Task 0182: the navigator's current location (the page on screen).
+    var currentLocation: (@MainActor () -> ReadiumShared.Locator?)?
+    /// Task 0182: the first words on the page on screen, without the read-aloud
+    /// DEBUG checks (a bookmark saves them).
+    var pageFirstText: (@MainActor () async -> ReadAloudVisibleText?)?
+    /// Task 0182: runs a bookmark page probe (built off main) on the page on
+    /// screen: one result per quote.
+    var bookmarkQuotesOnPage: (@MainActor (ReadiumReaderCoordinator.BookmarkProbe) async
+        -> [ReaderBookmarkVisibility.QuoteResult]?)?
+    /// Task 0182: fixed layout (each visible resource is a whole page).
+    var isFixedLayout: (@MainActor () -> Bool)?
+    /// Task 0182: the Bookmarks tab's jump (progression, then the saved text's page).
+    var navigateToBookmark: (@MainActor (
+        ReadiumShared.Locator, ReadiumReaderCoordinator.BookmarkQuote, ReaderPerformance
+    ) -> Void)?
     /// Set by the coordinator on `attach`; each forwards to the live navigator.
     /// `@MainActor @Sendable` so they survive the navigator-delegate boundary
     /// under `SWIFT_STRICT_CONCURRENCY = complete`.
@@ -113,6 +128,11 @@ final class ReadiumNavCommander {
         visibleProgressions = nil
         firstVisibleText = nil
         readAloud = nil
+        currentLocation = nil
+        pageFirstText = nil
+        bookmarkQuotesOnPage = nil
+        isFixedLayout = nil
+        navigateToBookmark = nil
         // Task 0159: the stacks outlive the navigator (they are the book's).
         linkHistory.cancelPending()
     }
@@ -361,7 +381,7 @@ extension ReadiumReaderCoordinator {
 
     /// Every locator jump goes through here, so no earlier page turn or drag
     /// rollback can act on the destination.
-    private func afterPageTurns<T>(_ navigate: @MainActor () async -> T) async -> T {
+    func afterPageTurns<T>(_ navigate: @MainActor () async -> T) async -> T {
         guard let pageTurns else { return await navigate() }
         return await pageTurns.jump(navigate)
     }

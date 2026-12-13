@@ -45,6 +45,26 @@ protocol EPUBSpreadViewDelegate: AnyObject {
     func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck)
 }
 
+#if DEBUG
+// Shpindle (0063, vendored in 0177): open-trace phases for the app's DEBUG perf
+// log, posted synchronously on the main actor. Only active when the
+// benchmark log is on (SHPINDLE_PERF_LOG), which `ReaderPerformance` observes.
+// Traces the first spread's WebView of each open: positions, allocation, load
+// call, provisional navigation, document request/served, spread-load waits,
+// showSpread.
+@MainActor enum OpenBenchmark {
+    static let enabled = ProcessInfo.processInfo.environment["SHPINDLE_PERF_LOG"] != nil
+    static weak var webView: WKWebView?
+    static var selected = false
+    static var documentURL: URL?
+
+    static func mark(_ name: String, for view: WKWebView? = nil) {
+        guard enabled, view == nil || view === webView else { return }
+        NotificationCenter.default.post(name: Notification.Name("ShpindleReadiumOpenPhase"), object: name)
+    }
+}
+#endif
+
 class EPUBSpreadView: UIView, Loggable, PageView {
     weak var delegate: EPUBSpreadViewDelegate?
     let viewModel: EPUBNavigatorViewModel
@@ -62,6 +82,10 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private var activityIndicatorStopWorkItem: DispatchWorkItem?
 
     private(set) var isSpreadLoaded = false
+    /// Shpindle (task 0179): true once `showSpread()` has made the spread
+    /// visible, i.e. after the load settled and the position was applied.
+    /// `isSpreadLoaded` turns true before both.
+    private(set) var isSpreadShown = false
     private var spreadLoadTask: Task<Void, Never>?
 
     required init(
@@ -84,8 +108,18 @@ class EPUBSpreadView: UIView, Loggable, PageView {
             config.writingToolsBehavior = .none
         }
 
+        #if DEBUG
+        if !OpenBenchmark.selected { OpenBenchmark.mark("webViewAllocationStart") }
+        #endif
         webView = WebView(editingActions: viewModel.editingActions, configuration: config)
 
+        #if DEBUG
+        if OpenBenchmark.enabled, !OpenBenchmark.selected {
+            OpenBenchmark.selected = true
+            OpenBenchmark.webView = webView
+            OpenBenchmark.mark("webViewAllocated", for: webView)
+        }
+        #endif
         super.init(frame: .zero)
 
         isOpaque = false
@@ -401,6 +435,9 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private func spreadDidLoad(_ body: Any) {
         spreadLoadTask?.cancel()
         spreadLoadTask = Task { @MainActor in
+            #if DEBUG
+            OpenBenchmark.mark("spreadLoadedMessage", for: webView)
+            #endif
             isSpreadLoaded = true
             applySettings()
             await spreadDidLoad()
@@ -437,10 +474,15 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     }
 
     func showSpread() {
+        #if DEBUG
+        OpenBenchmark.mark("showSpread", for: webView)
+        #endif
         activityIndicatorView?.stopAnimating()
         activityIndicatorStopWorkItem?.cancel()
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
             self.scrollView.alpha = 1
+        }, completion: { [weak self] _ in
+            self?.isSpreadShown = true
         })
     }
 
@@ -486,6 +528,33 @@ class EPUBSpreadView: UIView, Loggable, PageView {
 
     func go(to location: PageLocation, animated: Bool) async {
         fatalError("go(to:) must be implemented in subclasses")
+    }
+
+    // MARK: - Frame ready (Shpindle, task 0179)
+
+    /// Only a spread that is on screen (settled, positioned, shown) can tell
+    /// when its next frame is drawn; one still settling keeps the fixed delay.
+    var canSignalFrame: Bool { isSpreadShown }
+
+    /// Resolves after two animation frames in the page: the second callback
+    /// runs once the frame after this call has been committed. Returns `false`
+    /// at once when the caller is cancelled; a late WebKit reply is ignored and
+    /// holds neither this view nor the caller's task.
+    func nextFrame() async -> Bool {
+        await CancellableCallback.value(default: false) { [weak webView] resume in
+            guard let webView else {
+                resume(false)
+                return
+            }
+            webView.callAsyncJavaScript(
+                "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));",
+                arguments: [:], in: nil, in: .defaultClient
+            ) { result in
+                let drawn: Bool
+                if case .success = result { drawn = true } else { drawn = false }
+                Task { @MainActor in resume(drawn) }
+            }
+        }
     }
 
     enum Direction: CustomStringConvertible {
@@ -646,6 +715,12 @@ extension EPUBSpreadView: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         log(.error, error)
     }
+
+    #if DEBUG
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        OpenBenchmark.mark("provisionalNavigation", for: webView)
+    }
+    #endif
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         setNeedsStopActivityIndicator()
