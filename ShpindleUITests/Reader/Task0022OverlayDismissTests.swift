@@ -328,9 +328,12 @@ final class Task0022OverlayDismissTests: XCTestCase {
         center.tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))
         rightEdge.press(forDuration: 0.05, thenDragTo: leftEdge, withVelocity: .fast, thenHoldForDuration: 0)
+        // Task 0183: a swipe from the page turns it with the HUD up and leaves the HUD up.
+        XCTAssertTrue(waitForChapter(next), "a swipe forward turns the page with the HUD up")
         XCTAssertTrue(chrome.isHittable)
-        XCTAssertTrue(waitForReaderSettled())
-        XCTAssertEqual(shownChapter(), start)
+        leftEdge.press(forDuration: 0.05, thenDragTo: rightEdge, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(waitForChapter(start), "a swipe back returns with the HUD up")
+        XCTAssertTrue(chrome.isHittable)
 
         let link = app.webViews.links["Read Footnote 1"]
         XCTAssertTrue(link.exists)

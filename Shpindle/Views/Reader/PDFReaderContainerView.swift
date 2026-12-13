@@ -49,6 +49,8 @@ struct PDFReaderContainerView: View {
     @State var passwordAttemptId: Int = 0
     /// The page to show; a new request (even for the same page) navigates.
     @State var restoredPage: PDFPageRequest?
+    /// Task 0180: this reader's token, carried on the positions and page maps it posts.
+    @Environment(\.readerInstanceToken) private var readerInstanceToken
     @State var readingProgress: Double = 0
     /// Task 0114: the scrubber's drag preview. Read only by the chrome, so a
     /// drag tick does not re-render this view or the PDF bridge.
@@ -250,7 +252,17 @@ struct PDFReaderContainerView: View {
         }
         .onChange(of: viewModel.totalPages, initial: true) { _, total in
             NotificationCenter.default.post(
-                name: .readerPageMapDidChange, object: ReaderPageMap.pdf(totalPages: total))
+                name: .readerPageMapDidChange, object: ReaderPageMap.pdf(totalPages: total),
+                userInfo: ReaderEventSource.userInfo(readerInstanceToken))
+        }
+        .onChange(of: viewModel.isOpenPositionSettled, initial: true) { _, _ in
+            // Task 0180: say where the book opened, once the saved page is placed
+            // (not the placeholder page 0). A book opened on its current page
+            // never changes `currentPageIndex`, so nothing else would.
+            guard let locator = viewModel.settledOpeningLocator else { return }
+            NotificationCenter.default.post(
+                name: .readerPositionDidChange, object: locator,
+                userInfo: ReaderEventSource.userInfo(readerInstanceToken))
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerGoToFraction)) { note in
             guard viewModel.isDocumentLoaded, let fraction = note.object as? Double else { return }
@@ -270,7 +282,8 @@ struct PDFReaderContainerView: View {
             bookmarks?.pageDidChange()
             let locator = viewModel.makeCurrentLocator()
             NotificationCenter.default.post(
-                name: .readerPositionDidChange, object: locator
+                name: .readerPositionDidChange, object: locator,
+                userInfo: ReaderEventSource.userInfo(readerInstanceToken)
             )
         }
         .onReceive(NotificationCenter.default.publisher(for: .readerTextSelected)) { notification in

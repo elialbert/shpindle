@@ -22,7 +22,7 @@ import ReadiumNavigator
 @MainActor
 final class ReadiumReaderCoordinator: NSObject {
     let fingerprintKey: String
-    private let readerToken: UUID
+    let readerToken: UUID
     // Not `private`/`fileprivate` so the WI-9a `+Navigation` extension's nav
     // methods can log a no-navigator dispatch.
     let log = Logger(subsystem: "com.elialbert.shpindle", category: "ReadiumEPUB")
@@ -91,8 +91,10 @@ final class ReadiumReaderCoordinator: NSObject {
     var lineFitTask: Task<Void, Never>?
     /// Task 0149: which line-fit runs may start, and the one held back.
     var lineFitGate = LineFitRefitGate()
-    /// True while a delayed (rotation/prefs) refit is waiting to measure.
+    #if DEBUG
+    /// Tests: true while a delayed (rotation/prefs) refit is waiting to measure.
     var lineFitDelayPending: Bool { lineFitGate.delayedPending }
+    #endif
     /// Task 0149: waits for CSS that lands after an early settings pull.
     var lineFitLateWatch: Task<Void, Never>?
     /// The chapter that watch is for.
@@ -118,6 +120,9 @@ final class ReadiumReaderCoordinator: NSObject {
     /// Task 0047: the saved position being reopened, until its page is
     /// uncovered (see `+Restore`; Readium places it, task 0173).
     var restoreTarget: ReadiumShared.Locator?
+    /// Task 0198: the restore is a relayout's (a width change after the
+    /// open), which ends on Readium's place rather than on `restoreTarget`.
+    var isRelayoutRestore = false
     var restoreTask: Task<Void, Never>?
     /// The restore's own move while it runs: Readium refuses a turn or jump
     /// made during another move, so those wait for it (see `goForRestore`).
@@ -232,6 +237,7 @@ final class ReadiumReaderCoordinator: NSObject {
         self.boundNavigator = navigator
         readerBridge.coordinator = self
         restoreTarget = restoring
+        isRelayoutRestore = false
         if restoring != nil { bumpBridgeGeneration() }
         // Task 0058: before the first layout, so `initialLocation` lands in it.
         seedLineFit(on: navigator)
@@ -336,6 +342,7 @@ final class ReadiumReaderCoordinator: NSObject {
         restoreTask?.cancel()
         restoreTask = nil
         restoreTarget = nil
+        isRelayoutRestore = false
         widthObservation = nil
         inkRevealTask?.cancel()
         inkRevealTask = nil
@@ -393,6 +400,13 @@ final class ReadiumReaderCoordinator: NSObject {
 // MARK: - Navigator delegate
 
 extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
+    /// Task 0196: VoiceOver turns pages through Readium directly, not through
+    /// `PageTurnDriver`; count it, so a bookmark-jump correction does not
+    /// override it.
+    func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {
+        pageTurns?.noteExternalNavigation()
+    }
+
     nonisolated func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
         // Surfaced by Readium for resource-load errors; logged, not fatal.
         Task { @MainActor in

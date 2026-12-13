@@ -82,6 +82,9 @@ final class ShpindexSyncCoordinator {
     @ObservationIgnored private var positionTimer: Task<Void, Never>?
     @ObservationIgnored private var positionObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var annotationObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var readingStatsObserver: (any NSObjectProtocol)?
+    /// Task 0180: reading sessions and status, kept per account (§24.1).
+    @ObservationIgnored private var readingStats: ReadingStatsStore?
     @ObservationIgnored private var pending = false
     @ObservationIgnored private var retryAfter: ContinuousClock.Instant?
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
@@ -94,14 +97,16 @@ final class ShpindexSyncCoordinator {
         defaults: UserDefaults = .standard,
         tokens: any ShpindexTokenStoring = ShpindexKeychain(),
         transport: any ShpindexHTTPTransport = URLSessionShpindexTransport(),
-        prefsDefaults: UserDefaults = .standard
+        prefsDefaults: UserDefaults = .standard,
+        readingStats: ReadingStatsStore? = nil
     ) {
         // Task 0111: reader/library settings live in the app's defaults; the sync
         // state for them is kept with the account in the coordinator's defaults.
         let prefs = ShpindexPrefsSync(prefsDefaults: prefsDefaults, stateDefaults: defaults, durableFile: .appSupport(), deviceType: .current)
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
-                baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs
+                baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs,
+                readingStats: readingStats
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
@@ -111,6 +116,7 @@ final class ShpindexSyncCoordinator {
         })
         uploads = ShpindexBookUploader(sync: self, store: store)
         attachPrefs(prefs)
+        if let readingStats { attachReadingStats(readingStats) }
         // Not `queue: .main`: PersistenceActor posts these off main, and must
         // not wait for the main thread (task 0163).
         positionObserver = NotificationCenter.default.addMainActorObserver(
@@ -121,6 +127,12 @@ final class ShpindexSyncCoordinator {
         // Task 0095: a highlight, note or bookmark change syncs after the edit debounce (§16.5).
         annotationObserver = NotificationCenter.default.addMainActorObserver(
             forName: .shpindexAnnotationDidChange
+        ) { [weak self] in
+            _ = self?.localInkDidChange()
+        }
+        // Task 0180: a queued reading session or a status edit pushes after the edit debounce.
+        readingStatsObserver = NotificationCenter.default.addMainActorObserver(
+            forName: .readingStatsDidChange
         ) { [weak self] in
             _ = self?.localInkDidChange()
         }
@@ -136,6 +148,19 @@ final class ShpindexSyncCoordinator {
         prefs = engine
         engine.setAccount(requiresSignIn ? nil : account?.tokenKey)
         engine.onLocalChange = { [weak self] in _ = self?.localInkDidChange() }
+    }
+
+    /// Task 0180: the account reading-stats writes belong to now (nil signed
+    /// out); any active one when this coordinator does not run the stats store.
+    var readingStatsOwner: ReadingStatsOwner { readingStats == nil ? .active : .account(account?.tokenKey) }
+
+    /// Task 0180: the reading-stats store follows the signed-in account. Test seam too.
+    func attachReadingStats(_ stats: ReadingStatsStore) {
+        readingStats = stats
+        // A new store has no account. Only a known account is sent from here:
+        // an unordered "no account" could land after `activate()` signs in.
+        guard let key = account?.tokenKey else { return }
+        Task { await stats.setAccount(key) }
     }
 
     func attachDeviceLibrary(_ library: ShpindexDeviceLibrary) {
@@ -283,6 +308,7 @@ final class ShpindexSyncCoordinator {
         sync = makeSync(saved.serverURL, token)
         uploads?.accountDidSignIn(saved)
         prefs?.accountDidSignIn(saved.tokenKey)
+        await readingStats?.setAccount(saved.tokenKey)
         await diagnostics?.accountDidChange()
     }
 
@@ -320,6 +346,7 @@ final class ShpindexSyncCoordinator {
             self.account = nil
             clearRestoreIds()
             prefs?.accountDidSignOut()
+            await readingStats?.setAccount(nil)
             requiresSignIn = false
             serverName = nil
             lastSync = nil

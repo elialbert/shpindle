@@ -259,10 +259,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         webView.evaluateJavaScript(Self.unstick)
     }
 
+    #if DEBUG
     private func anchorDidCheck(_ body: Any) {
         guard let check = ContentAnchorCheck(json: body, href: spread.first.link.href) else { return }
         delegate?.spreadView(self, didCheckContentAnchor: check)
     }
+    #endif
 
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
         guard !viewModel.scroll else {
@@ -495,6 +497,24 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         setNeedsNotifyPagesDidChange()
     }
 
+    /// Shpindle 0198: the page's progression read now, as `onScroll` in
+    /// `utils.js` computes it, instead of an animation frame after the last
+    /// scroll (when the page script posts `progressionChanged`). Paginated
+    /// only: the anchor scrolls that make the posted one late are paginated.
+    func readProgressionFromPage() async {
+        guard isSpreadLoaded, !viewModel.scroll else { return }
+        let script = """
+            (function () {
+                var root = document.scrollingElement;
+                if (!root || root.scrollWidth === 0 || root.scrollHeight === 0) { return null; }
+                var x = Math.abs(window.scrollX);
+                return { first: x / root.scrollWidth, last: (x + window.innerWidth) / root.scrollWidth };
+            })()
+            """
+        guard case let .success(body) = await evaluateScript(script), body is [String: Any] else { return }
+        progressionDidChange(body)
+    }
+
     private func setNeedsNotifyPagesDidChange() {
         // Makes sure we always receive the "ending scroll" event.
         // ie. https://stackoverflow.com/a/1857162/1474476
@@ -517,7 +537,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     override func registerJSMessages() {
         super.registerJSMessages()
         registerJSMessage(named: "progressionChanged") { [weak self] in self?.progressionDidChange($0) }
+        // Shpindle 0181: the anchor checks feed a DEBUG invariant only. The page
+        // script measures and posts them only while this handler exists, so a
+        // release build does none of that work on a restore or relayout.
+        #if DEBUG
         registerJSMessage(named: "anchorChecked") { [weak self] in self?.anchorDidCheck($0) }
+        #endif
     }
 
     // MARK: - WKNavigationDelegate
