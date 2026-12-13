@@ -132,13 +132,14 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         else{var pe=e.parentElement,pv=pe?d.defaultView.getComputedStyle(pe).getPropertyValue('--vr-ll-pub').trim():'';\
         if(pv)e.style.setProperty('--vr-ll-pub',' ');else e.style.removeProperty('--vr-ll-pub');}}\
         if(had)r.style.setProperty('--vr-ll-img',had);}\
-        function marks(d,done){var sv=d.querySelectorAll('svg'),roots=[];\
+        function marks(d){var old=d.querySelectorAll('[data-vr-root],[data-vr-own]');\
+        for(var o=0;o<old.length;o++){old[o].removeAttribute('data-vr-root');old[o].removeAttribute('data-vr-own');}\
+        var sv=d.querySelectorAll('svg'),roots=[];\
         for(var i=0;i<sv.length;i++){var R=sv[i];if(R.id==='\(dimHostID)')continue;\
         var p=R.parentElement,root=true;\
         while(p){if(p.localName==='foreignObject')break;if(p.localName==='svg'){root=false;break;}p=p.parentElement;}\
         if(root){R.setAttribute('data-vr-root','');roots.push(R);}}\
-        for(var j=0;j<roots.length;j++){R=roots[j];if(R.__vrLLOwn||!R.querySelector('text,foreignObject'))continue;\
-        if(done)R.__vrLLOwn=1;\
+        for(var j=0;j<roots.length;j++){R=roots[j];if(!R.querySelector('text,foreignObject'))continue;\
         var sh=R.querySelectorAll('path,rect,circle,ellipse,line,polyline,polygon,image,use,video');\
         for(var k=0;k<sh.length;k++){var e=sh[k];\
         if(e.closest('defs,symbol,clipPath,mask,pattern,marker'))continue;\
@@ -151,7 +152,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(v.img&&d.body)sample(d,r);\
         if(!d.getElementById('\(styleID)')){var el=d.createElement('style');el.id='\(styleID)';\
         el.textContent='\(css)';r.appendChild(el);}var s=r.style;\
-        if(v.img&&d.body)marks(d,d.readyState==='complete');\
+        if(v.img&&d.body)marks(d);\
         if(v.link){s.setProperty('--vr-ll-link',v.link);s.setProperty('--vr-ll-visited',v.visited);}\
         else{s.removeProperty('--vr-ll-link');s.removeProperty('--vr-ll-visited');}\
         if(v.img){s.setProperty('--vr-ll-img',v.img);}else{s.removeProperty('--vr-ll-img');}\
@@ -165,11 +166,11 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         var ct=d.createElementNS(N,'feComponentTransfer');\
         ['feFuncR','feFuncG','feFuncB'].forEach(function(n){var fn=d.createElementNS(N,n);fn.setAttribute('type','linear');ct.appendChild(fn);});\
         fl.appendChild(ct);h.appendChild(fl);d.body.appendChild(h);}\
-        var E=0,rs=d.querySelectorAll('svg[data-vr-root]');\
-        for(var m=0;m<rs.length;m++){var vb=rs[m].viewBox&&rs[m].viewBox.baseVal;if(vb)E=Math.max(E,vb.width,vb.height);}\
-        var F=h.firstChild,big=E>6000;\
-        F.setAttribute('x',big?'-1000':'-4000');F.setAttribute('y',big?'-1000':'-4000');\
-        F.setAttribute('width',big?String(E+2000):'8000');F.setAttribute('height',big?String(E+2000):'8000');\
+        var x0=-4000,x1=4000,rs=d.querySelectorAll('svg[data-vr-root]');\
+        for(var m=0;m<rs.length;m++){var vb=rs[m].viewBox&&rs[m].viewBox.baseVal;\
+        if(vb&&vb.width>0){x0=Math.min(x0,vb.x-1000,vb.y-1000);x1=Math.max(x1,vb.x+vb.width+1000,vb.y+vb.height+1000);}}\
+        var F=h.firstChild;F.setAttribute('x',String(x0));F.setAttribute('y',String(x0));\
+        F.setAttribute('width',String(x1-x0));F.setAttribute('height',String(x1-x0));\
         var fs=h.querySelectorAll('feComponentTransfer > *');\
         for(var k=0;k<fs.length;k++){fs[k].setAttribute('slope',v.img);}}\
         else if(h){h.remove();}\
