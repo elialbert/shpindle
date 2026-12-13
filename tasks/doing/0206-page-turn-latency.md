@@ -1,9 +1,9 @@
 ---
 id: "0206"
 title: Profile and cut page-turn latency (tap ~200 ms, swipe ~400 ms)
-owner:
+owner: claude (coordinator t1b)
 depends-on:
-branch:
+branch: task/0206-page-turn-latency
 difficulty: Opus (perf, rendering/timing, cross-module)
 ---
 # 0206: profile a full page turn and cut where the time goes
