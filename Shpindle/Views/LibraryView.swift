@@ -135,16 +135,18 @@ struct LibraryView: View {
             .task(id: prewarmRefillRequest) {
                 guard prewarmRefillRequest > 0 else { return }
                 do { try await Task.sleep(for: ReaderWebViewPrewarm.readerClosedDelay) } catch { return }
-                // Task 0205: the footprint once the closed reader is gone, before the refill.
-                if readerClosedMarkPending, navigationPath.isEmpty {
-                    readerClosedMarkPending = false
-                    ReaderMemoryMarks.record(.readerClosed)
-                }
                 ReaderWebViewPrewarm.refill(
                     formats: viewModel.books.lazy.map(\.format),
                     isLibraryShowing: navigationPath.isEmpty,
                     isAppInBackground: UIApplication.shared.applicationState == .background
                 )
+                // Task 0205: the footprint once the closed reader is gone. Task 0209:
+                // after its close save lets go; the refilled web-view pool counts (the
+                // library's real footprint, and the cost the pool earns).
+                guard readerClosedMarkPending, navigationPath.isEmpty else { return }
+                if await ReaderMemoryMarks.readerClosedSettled(isLibraryShowing: { navigationPath.isEmpty }) {
+                    readerClosedMarkPending = false
+                }
             }
             // Task 0195: no idle WebContent processes in the background; the
             // pool fills again once the app is active with the library showing.
@@ -156,7 +158,11 @@ struct LibraryView: View {
                 }
             }
             .onChange(of: navigationPath) { _, newPath in
-                if !newPath.isEmpty { viewModel.cancelPendingOpen() }
+                if !newPath.isEmpty {
+                    viewModel.cancelPendingOpen()
+                    // Task 0209: a reader opened before the last close's mark; that close is unmeasured.
+                    readerClosedMarkPending = false
+                }
                 // Reset chrome visibility when returning from reader (bug #72)
                 if newPath.isEmpty {
                     isPushingReader = false
