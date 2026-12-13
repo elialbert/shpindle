@@ -19,7 +19,8 @@ import WebKit
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController)
 
     /// Shpindle 0173: where the content anchor of the spread on screen is,
-    /// after a restore or a relayout (for a DEBUG invariant).
+    /// after a restore or a relayout (for a DEBUG invariant). Called in DEBUG
+    /// builds only (0181).
     func navigator(_ navigator: EPUBNavigatorViewController, didCheckContentAnchor check: ContentAnchorCheck)
 }
 
