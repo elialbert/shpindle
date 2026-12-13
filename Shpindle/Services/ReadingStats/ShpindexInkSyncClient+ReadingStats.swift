@@ -8,9 +8,10 @@
 // A status edit adopts the server entity on `conflict`, like other book states.
 // A 410 runs the §9 recovery once and pushes again.
 //
-// Each request skips the ops already sent in this cycle, so ops answering
-// `retry` (or unanswered) wait for the next sync without blocking the rest
-// (§24.4: a session never blocks other ops).
+// Each request skips the ops already sent in this cycle, and the store hands
+// out sessions round robin across requests and syncs, so ops answering `retry`
+// (or unanswered) never keep the rest from being tried (§24.4: a session never
+// blocks other ops).
 //
 // @coordinates-with: ReadingStatsStore.swift, ShpindexInkSyncClient.swift
 
@@ -33,9 +34,9 @@ extension ShpindexInkSyncClient {
         var attempted = Set<ReadingStatsPushOp.Target>()
         while rounds < Self.maxReadingStatsPushRounds {
             rounds += 1
-            let state = try await store.fetchInkSyncState()
             let ops = await stats.claimPushOps(excluding: attempted)
             guard !ops.isEmpty else { break }
+            let state = try await store.fetchInkSyncState()
             var envelope: [String: ShpindexJSONValue] = ["ops": .array(ops.map(\.json))]
             if let epoch = state.syncEpoch, !epoch.isEmpty { envelope["epoch"] = .string(epoch) }
             let body = try compactEncoder().encode(ShpindexJSONValue.object(envelope))
@@ -131,6 +132,9 @@ extension ShpindexInkSyncClient {
     /// (book links still describe the state before it). Throws when the store
     /// cannot save, so the resync is not committed.
     func readingStatsSnapshot(_ snapshot: InkPullChangeBatch, recovery: ReadingStatsRecovery) async throws {
-        try await readingStats?.applySnapshot(snapshot.bookStates, books: snapshot.books, recovery: recovery)
+        try await readingStats?.applySnapshot(
+            snapshot.bookStates, recovery: recovery,
+            context: ReadingStatsServerContext(tenant: snapshot.tenantId, epoch: snapshot.epoch)
+        )
     }
 }

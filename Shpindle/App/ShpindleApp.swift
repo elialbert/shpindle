@@ -237,6 +237,8 @@ struct ShpindleApp: App {
             let shpindex = ShpindexSyncCoordinator(store: persistence, readingStats: readingStats)
             #endif
             let recorder = ReadingSessionRecorder(store: readingStats)
+            // §24.1: each write belongs to the account signed in when it happened.
+            recorder.owner = { [weak shpindex] in shpindex?.readingStatsOwner ?? .active }
             recorder.pushInBackground = { [weak shpindex] in
                 guard let task = shpindex?.flushPendingPush(reason: "reading session", force: true) else { return }
                 let backgroundTask = BackgroundTaskGuard(name: "Reading session push")

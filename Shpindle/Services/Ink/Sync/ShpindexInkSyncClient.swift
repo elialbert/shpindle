@@ -131,7 +131,10 @@ actor ShpindexInkSyncClient {
                 throw CocoaError(.fileWriteUnknown)
             }
             // Task 0180: book states too (they apply idempotently by rev).
-            try await readingStats?.applyFeed(batch.bookStates)
+            try await readingStats?.applyFeed(
+                batch.bookStates,
+                context: ReadingStatsServerContext(tenant: response.tenantId, epoch: response.epoch)
+            )
             try await store.applyIncrementalSyncPull(batch)
 
             cursor = response.cursor
@@ -724,7 +727,8 @@ actor ShpindexInkSyncClient {
             annotations: allAnnotations.values.sorted { $0.rev < $1.rev },
             unparsedAnnotationIds: allUnparsed.subtracting(allAnnotations.keys),
             prefs: allPrefs.values.filter { !$0.deleted }.sorted { $0.rev < $1.rev },
-            bookStates: allBookStates.values.filter { !$0.deleted }.sorted { $0.rev < $1.rev }
+            // Tombstones kept: §9 never rebuilds a row the snapshot holds a tombstone for.
+            bookStates: allBookStates.values.sorted { $0.rev < $1.rev }
         )
     }
 

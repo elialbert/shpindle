@@ -156,6 +156,27 @@ struct ReadingStatsPushTests {
         #expect(await sentOps(transport, type: "session").count == ReadingStatsStore.maxOpsPerPush + 1)
     }
 
+    @Test("More retrying sessions than one sync sends: the next sync starts where it stopped (review round 2 #9)")
+    func rotationAcrossSyncs() async throws {
+        let transport = StatsTransport()
+        let stats = ReadingStatsStore(directory: nil, resolver: FakeReadingStatsResolver())
+        let client = try makeClient(transport, stats: stats)
+        let perSync = ReadingStatsStore.maxOpsPerPush * ShpindexInkSyncClient.maxReadingStatsPushRounds
+        var ids: [String] = []
+        for _ in 0..<(perSync + 1) {
+            ids.append(await queue(stats, seconds: 120).id.uuidString.lowercased())
+        }
+        await transport.setRetrySessions(Set(ids))
+
+        let first = try await client.pushReadingStats()
+        #expect(first.retry == perSync)
+        let last = try #require(ids.last)
+        #expect(!(await sentOps(transport, type: "session").contains { $0["id"] as? String == last }))
+        try await client.pushReadingStats()
+        #expect(await sentOps(transport, type: "session").contains { $0["id"] as? String == last })
+        #expect(Set(await sentOps(transport, type: "session").compactMap { $0["id"] as? String }) == Set(ids))
+    }
+
     @Test("A lost response is replayed with the same op and session id and is counted once")
     func lostResponseReplay() async throws {
         let transport = StatsTransport()

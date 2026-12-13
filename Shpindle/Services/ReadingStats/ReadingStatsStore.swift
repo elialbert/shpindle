@@ -8,19 +8,32 @@
 //   Support, written temp → F_FULLFSYNC → rename on this actor (never the main
 //   thread). Signed out, nothing is kept. Not SwiftData: the queue is a separate
 //   set from the outbox (§24.4) and must survive every outbox rebuild.
-// - An op is frozen when first sent: its op id, book reference and (for a
-//   status) `base_rev` never change, so a retry or a `pruned` resync replays it
-//   unchanged (§9, §24.4). Only an epoch or tenant recovery re-sends, with a
-//   fresh op id and the book as `book: {sha256}` (§24.4; status edits at
-//   `base_rev` 0, §9).
+// - Every write names the account it was made in (the recorder captures it on
+//   the main thread with the event). A write that lands after an account switch
+//   goes to its own account's file (a status edit is dropped instead), never
+//   into the new account.
+// - Every session, checkpoint and status edit carries its origin: the tenant,
+//   epoch and server book id it was written under (read with the link in one
+//   sync-store read). Each claim compares an item's origin with the current
+//   context and applies §24.4 / §9 then: same context → the frozen op goes
+//   again unchanged (a retry, a `pruned` resync); another epoch → fresh op id,
+//   `book: {sha256}`, status at `base_rev` 0; another tenant → the same, except
+//   an item on an old-tenant book the new tenant does not have is dropped
+//   (never-synced local books are kept); a purged book → dropped. So an item
+//   written at any moment of a resync, or kept in another account's file while
+//   that account was away, is judged by where it was written. Items whose link
+//   was not read in this claim wait for the next one.
 // - A status edit carries the `base_rev` of the row the user edited, taken when
 //   the edit starts, so a concurrent change on another device is a `conflict`,
-//   never silently overwritten (§8). Later edits join it; a sent op is never
-//   changed: the next edit starts a new op carrying every pending field.
-// - Durability failures are surfaced: a feed or snapshot that cannot be saved
-//   throws, so the sync cursor does not move past it (§9). Other writes are
-//   retried on the next change; an unreadable file is moved aside, never
-//   overwritten.
+//   never silently overwritten (§8). A sent op is never changed: the next edit
+//   starts a new op carrying every pending field.
+// - Sessions are claimed round-robin across requests and syncs, so every one is
+//   tried even when hundreds keep answering `retry` (§24.4: a session never
+//   blocks other ops). Status edits go first.
+// - Durability: a feed or snapshot that cannot be saved throws, so the sync
+//   cursor does not move past it (§9). Any other failed save keeps the state in
+//   memory (per account, also across a switch) and is retried on a timer; an
+//   unreadable file is moved aside, never overwritten.
 // - No cap on the queue: §24.4 keeps a session until the server answers.
 //
 // @coordinates-with: ReadingSessionMachine.swift, ReadingSessionRecorder.swift,
@@ -50,10 +63,31 @@ enum ReadingStatsBookLink: Sendable, Equatable {
     }
 }
 
+/// The sync store's state, read in one go with the links asked for.
+struct ReadingStatsContext: Sendable, Equatable {
+    /// Whose sync state it is (`ShpindexAccount.tokenKey`); nil when unowned.
+    var account: String?
+    /// Nil until the account's first pull.
+    var tenant: String?
+    var epoch: String?
+    var links: [String: ReadingStatsBookLink] = [:]
+
+    func link(_ key: String) -> ReadingStatsBookLink { links[key] ?? .unlinked }
+}
+
 protocol ReadingStatsBookResolving: Sendable {
-    func readingStatsLink(fingerprintKey: String) async -> ReadingStatsBookLink
+    /// The sync context and the links of `fingerprintKeys` (an entry for each).
+    func readingStatsContext(fingerprintKeys: Set<String>) async -> ReadingStatsContext
     /// The local book a server book id is linked to, if any.
     func readingStatsFingerprintKey(bookId: String) async -> String?
+}
+
+/// Which account a write belongs to.
+enum ReadingStatsOwner: Sendable, Equatable {
+    /// Whichever account is active when the write lands (tests, recovery).
+    case active
+    /// The account signed in when the event happened; nil when signed out.
+    case account(String?)
 }
 
 /// Which §9 full resync just completed.
@@ -63,6 +97,12 @@ enum ReadingStatsRecovery: Sendable, Equatable {
     case epochChanged
     /// `tenant_changed` or `tenant_and_epoch_changed`.
     case tenantChanged
+}
+
+/// The tenant and epoch pulled rows come from.
+struct ReadingStatsServerContext: Codable, Sendable, Equatable {
+    var tenant: String?
+    var epoch: String?
 }
 
 /// A pulled or pushed-back `book_state` row (§24.3).
@@ -109,6 +149,7 @@ struct ReadingStatsPushOp: Sendable {
     let json: ShpindexJSONValue
 }
 
+
 enum ReadingStatsStoreError: Error {
     case notSaved
 }
@@ -125,10 +166,21 @@ actor ReadingStatsStore {
         }
     }
 
+    /// Where an item was written (or last reconciled): the tenant and epoch,
+    /// and the server book its book was linked to then. Nil when unknown (a
+    /// write kept for an account that was not active, or a §9 rebuild): such an
+    /// item is treated as being on a local book.
+    struct Origin: Codable, Sendable, Equatable {
+        var tenant: String?
+        var epoch: String?
+        var bookId: String?
+    }
+
     struct QueuedSession: Codable, Sendable, Equatable {
         var session: ClosedReadingSession
         var opId: UUID?
         var ref: BookRef?
+        var origin: Origin?
     }
 
     struct ServerState: Codable, Sendable, Equatable {
@@ -149,16 +201,20 @@ actor ReadingStatsStore {
         var sent = false
         /// The rev of the row the user edited (§8 `base_rev`), 0 when there was none.
         var baseRev: Int64 = 0
-        /// Set when sent, or by a §9 recovery (sha256).
+        /// Set when sent, or by a §9 re-send (sha256).
         var ref: BookRef?
+        var origin: Origin?
     }
 
     struct State: Codable, Sendable, Equatable {
-        var version = 2
+        var version = 3
         var openSession: OpenReadingSession?
+        var openOrigin: Origin?
         var queue: [QueuedSession] = []
         /// By server book id.
         var serverStates: [String: ServerState] = [:]
+        /// Where `serverStates` were pulled from.
+        var serverContext: ReadingStatsServerContext?
         /// By local fingerprint key.
         var edits: [String: StatusEdit] = [:]
         /// Server book ids learnt from push results, for books not yet linked by the feed.
@@ -174,15 +230,28 @@ actor ReadingStatsStore {
     private var accountKey: String?
     private var state = State()
     private var loaded = false
-    /// The last save failed: the next change saves again.
+    /// The active partition's last save failed: it is saved again (timer or next change).
     private var dirty = false
+    /// Other accounts' partitions not saved yet (a failed save before a switch,
+    /// or a write that raced one). Saved by the retry timer; used when the
+    /// account is active again.
+    private var unsaved: [String: State] = [:]
+    private var retryTask: Task<Void, Never>?
+    private var retryAttempt = 0
+    private let retryDelay: Duration
+    /// Where the next claim starts in the session queue (round robin).
+    private var rotation = 0
     private var recoverOpenSession: (@Sendable (OpenReadingSession) -> ClosedReadingSession?)?
 
     /// `directory` nil keeps everything in memory (tests, UI tests). Until an
     /// account is set (signed out), nothing is written.
-    init(directory: URL?, resolver: (any ReadingStatsBookResolving)?, account: String? = nil) {
+    init(
+        directory: URL?, resolver: (any ReadingStatsBookResolving)?, account: String? = nil,
+        retryDelay: Duration = .seconds(5)
+    ) {
         self.directory = directory
         self.resolver = resolver
+        self.retryDelay = retryDelay
         accountKey = account
     }
 
@@ -191,9 +260,9 @@ actor ReadingStatsStore {
             .appendingPathComponent("ReadingStats", isDirectory: true)
     }
 
-    private var fileURL: URL? {
-        guard let directory, let accountKey else { return nil }
-        let digest = SHA256.hash(data: Data(accountKey.utf8))
+    private func fileURL(_ account: String?) -> URL? {
+        guard let directory, let account else { return nil }
+        let digest = SHA256.hash(data: Data(account.utf8))
         let name = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent("reading-stats-\(name).json")
     }
@@ -202,35 +271,139 @@ actor ReadingStatsStore {
 
     /// The signed-in account (`ShpindexAccount.tokenKey`), or nil when signed out.
     /// Each account has its own sessions, statuses and checkpoint; a session
-    /// left open by a force-quit in this account is closed now.
+    /// left open by a force-quit in this account is closed now. A partition
+    /// that could not be saved is kept in memory and saved later, never lost.
     func setAccount(_ key: String?) {
         guard key != accountKey else { return }
-        if dirty { save() }
+        if loaded, dirty, !save(), let old = accountKey {
+            unsaved[old] = state
+            scheduleRetry()
+        }
         accountKey = key
         state = State()
         loaded = false
         dirty = false
+        if let key, let pending = unsaved.removeValue(forKey: key) {
+            state = pending
+            loaded = true
+            save()
+        }
+        rotation = 0
         recoverIfNeeded()
+    }
+
+    private func owns(_ owner: ReadingStatsOwner) -> Bool {
+        if case .account(let key) = owner { return key == accountKey }
+        return true
+    }
+
+    /// Applies `change` to the partition that owns the write: the active one,
+    /// or (a write that raced an account switch) that account's own file. A
+    /// write made signed out is dropped. False when it could not be saved yet.
+    @discardableResult
+    private func mutate(_ owner: ReadingStatsOwner, _ change: (inout State) -> Void) -> Bool {
+        if owns(owner) {
+            load()
+            change(&state)
+            return save()
+        }
+        guard case .account(let key?) = owner else {
+            logger.notice("Reading stats write dropped: made signed out")
+            return true
+        }
+        var other = unsaved[key] ?? read(fileURL(key)) ?? State()
+        change(&other)
+        guard let url = fileURL(key) else { return true }
+        do {
+            try write(other, to: url)
+            unsaved[key] = nil
+            return true
+        } catch {
+            unsaved[key] = other
+            scheduleRetry()
+            logger.error("Reading stats for another account not saved; will retry")
+            return false
+        }
+    }
+
+    // MARK: - Context
+
+    private func context(_ keys: Set<String>) async -> ReadingStatsContext? {
+        await resolver?.readingStatsContext(fingerprintKeys: keys)
+    }
+
+    /// The links and tenant are this account's (not a partition being switched).
+    private func isOwn(_ context: ReadingStatsContext) -> Bool {
+        context.account == nil || accountKey == nil || context.account == accountKey
+    }
+
+    private func origin(_ context: ReadingStatsContext?, key: String) -> Origin? {
+        guard let context, isOwn(context) else { return nil }
+        return Origin(tenant: context.tenant, epoch: context.epoch, bookId: context.link(key).bookId)
+    }
+
+    enum Decision: Equatable { case keep, resend, drop }
+
+    /// §24.4 / §9 for one queued item, written under `origin`, now that the
+    /// sync context is `current` (whose first pull is done).
+    static func decide(_ origin: Origin?, link: ReadingStatsBookLink, current: ReadingStatsContext) -> Decision {
+        if link == .purged { return .drop }
+        // Unknown, or written before the account's first pull: a local book.
+        guard let origin, let tenant = origin.tenant else { return .keep }
+        if tenant != current.tenant {
+            // Kept when the new tenant has the book, or it never left this device.
+            if link.bookId != nil || origin.bookId == nil { return .resend }
+            return .drop
+        }
+        return origin.epoch == current.epoch ? .keep : .resend
+    }
+
+    private static func retag(_ origin: Origin?, link: ReadingStatsBookLink, current: ReadingStatsContext, resent: Bool) -> Origin {
+        Origin(tenant: current.tenant, epoch: current.epoch,
+               bookId: link.bookId ?? (resent ? nil : origin?.bookId))
     }
 
     // MARK: - Sessions
 
+    /// The open session's checkpoint. Its origin is taken when the session is
+    /// first seen: a session belongs where it started.
     @discardableResult
-    func saveCheckpoint(_ open: OpenReadingSession) -> Bool {
-        load()
-        state.openSession = open
-        return save()
+    func saveCheckpoint(_ open: OpenReadingSession, owner: ReadingStatsOwner = .active) async -> Bool {
+        var origin: Origin?
+        if owns(owner) {
+            load()
+            if state.openSession?.id != open.id {
+                origin = self.origin(await context([open.book.fingerprintKey]), key: open.book.fingerprintKey)
+            }
+        }
+        return mutate(owner) { state in
+            if state.openSession?.id != open.id { state.openOrigin = origin }
+            state.openSession = open
+        }
     }
 
-    /// The session `open` ended; `closed` (if any) joins the push queue.
-    /// False when it could not be saved (it stays queued in memory and is saved
-    /// with the next change).
+    /// The session `open` ended; `closed` (if any) joins the push queue with
+    /// the checkpoint's origin. False when it could not be saved yet (it stays
+    /// in memory and is saved by the retry timer or the next change).
     @discardableResult
-    func sessionEnded(_ open: OpenReadingSession, closed: ClosedReadingSession?) -> Bool {
-        load()
-        if state.openSession?.id == open.id { state.openSession = nil }
-        if let closed { append(closed) }
-        let saved = save()
+    func sessionEnded(_ open: OpenReadingSession, closed: ClosedReadingSession?, owner: ReadingStatsOwner = .active) async -> Bool {
+        var origin: Origin?
+        if let closed, owns(owner) {
+            load()
+            if state.openSession?.id == open.id {
+                origin = state.openOrigin
+            } else {
+                origin = self.origin(await context([closed.fingerprintKey]), key: closed.fingerprintKey)
+            }
+        }
+        let saved = mutate(owner) { state in
+            if state.openSession?.id == open.id {
+                origin = origin ?? state.openOrigin
+                state.openSession = nil
+                state.openOrigin = nil
+            }
+            if let closed { Self.append(closed, origin: origin, to: &state) }
+        }
         if closed != nil { NotificationCenter.default.post(name: .readingStatsDidChange, object: nil) }
         return saved
     }
@@ -247,9 +420,11 @@ actor ReadingStatsStore {
     func recoverCheckpoint(_ finalize: @Sendable (OpenReadingSession) -> ClosedReadingSession?) -> ClosedReadingSession? {
         load()
         guard let open = state.openSession else { return nil }
+        let origin = state.openOrigin
         state.openSession = nil
+        state.openOrigin = nil
         let closed = finalize(open)
-        if let closed { append(closed) }
+        if let closed { Self.append(closed, origin: origin, to: &state) }
         save()
         logger.notice("Reading session recovered: \(open.id.uuidString.lowercased(), privacy: .public), book \(open.book.fingerprintKey, privacy: .public), duration \(closed?.durationSeconds ?? 0, privacy: .public) s, \(closed == nil ? "dropped" : "queued", privacy: .public)")
         if closed != nil { NotificationCenter.default.post(name: .readingStatsDidChange, object: nil) }
@@ -264,30 +439,31 @@ actor ReadingStatsStore {
     var queuedSessions: [QueuedSession] { load(); return state.queue }
     var checkpoint: OpenReadingSession? { load(); return state.openSession }
     var pendingEdits: [String: StatusEdit] { load(); return state.edits }
+    var hasUnsavedChanges: Bool { dirty || !unsaved.isEmpty }
 
-    private func append(_ closed: ClosedReadingSession) {
+    private static func append(_ closed: ClosedReadingSession, origin: Origin?, to state: inout State) {
         guard !state.queue.contains(where: { $0.session.id == closed.id }) else { return }
-        state.queue.append(QueuedSession(session: closed))
+        state.queue.append(QueuedSession(session: closed, origin: origin))
     }
 
     // MARK: - Status
 
     func statusInfo(fingerprintKey: String) async -> ReadingStatusInfo {
-        let bookId = await linkedBookId(fingerprintKey)
+        let context = await context([fingerprintKey])
         load()
-        return effective(fingerprintKey, bookId: bookId)
+        return effective(fingerprintKey, bookId: bookId(context, fingerprintKey))
     }
 
     /// §24.3 / task: the first open of a book with no status (or `want`) starts
     /// a read: `reading`, today's start date, and no finish date (S2: a re-read
     /// overwrites the pair).
     @discardableResult
-    func bookOpened(fingerprintKey: String, today: String) async -> ReadingStatusInfo {
-        let bookId = await linkedBookId(fingerprintKey)
-        load()
+    func bookOpened(fingerprintKey: String, today: String, owner: ReadingStatsOwner = .active) async -> ReadingStatusInfo {
+        guard let context = await editContext(fingerprintKey, owner: owner) else { return ReadingStatusInfo() }
+        let bookId = bookId(context, fingerprintKey)
         let current = effective(fingerprintKey, bookId: bookId)
         guard current.status == nil || current.status == .want else { return current }
-        var edit = startEdit(fingerprintKey, bookId: bookId)
+        var edit = startEdit(fingerprintKey, bookId: bookId, context: context)
         edit.set(.status, status: .reading)
         edit.set(.startedAt, date: today)
         if current.finishedAt != nil { edit.set(.finishedAt, date: nil) }
@@ -299,12 +475,14 @@ actor ReadingStatsStore {
     /// The status picker. `reading` starts a fresh read (§24.3 S2: a re-read
     /// overwrites the pair); `finished` stamps today's date.
     @discardableResult
-    func setStatus(_ status: ReadingStatus?, fingerprintKey: String, today: String) async -> ReadingStatusInfo {
-        let bookId = await linkedBookId(fingerprintKey)
-        load()
+    func setStatus(
+        _ status: ReadingStatus?, fingerprintKey: String, today: String, owner: ReadingStatsOwner = .active
+    ) async -> ReadingStatusInfo {
+        guard let context = await editContext(fingerprintKey, owner: owner) else { return ReadingStatusInfo() }
+        let bookId = bookId(context, fingerprintKey)
         let current = effective(fingerprintKey, bookId: bookId)
         guard current.status != status else { return current }
-        var edit = startEdit(fingerprintKey, bookId: bookId)
+        var edit = startEdit(fingerprintKey, bookId: bookId, context: context)
         edit.set(.status, status: status)
         switch status {
         case .reading:
@@ -318,10 +496,47 @@ actor ReadingStatsStore {
         return commit(edit, fingerprintKey, bookId: bookId)
     }
 
-    private func startEdit(_ key: String, bookId: String?) -> StatusEdit {
+    /// The context for an edit, or nil when the write belongs to an account
+    /// that is not active (checked again after the read: the account may switch
+    /// while it waits). A pending edit written in another context is first
+    /// brought to this one (§24.4 / §9, as a claim would).
+    private func editContext(_ key: String, owner: ReadingStatsOwner) async -> ReadingStatsContext? {
+        guard owns(owner) else {
+            logger.notice("Reading status edit dropped: made in another account")
+            return nil
+        }
+        let context = await context([key]) ?? ReadingStatsContext()
+        guard owns(owner) else {
+            logger.notice("Reading status edit dropped: the account changed")
+            return nil
+        }
+        load()
+        if isOwn(context), context.tenant != nil, var edit = state.edits[key] {
+            let link = context.link(key)
+            switch Self.decide(edit.origin, link: link, current: context) {
+            case .drop:
+                state.edits[key] = nil
+            case .resend:
+                edit.resend(key)
+                edit.origin = Self.retag(edit.origin, link: link, current: context, resent: true)
+                state.edits[key] = edit
+            case .keep:
+                break
+            }
+        }
+        return context
+    }
+
+    private func bookId(_ context: ReadingStatsContext?, _ key: String) -> String? {
+        guard let context, isOwn(context) else { return nil }
+        return context.link(key).bookId
+    }
+
+    private func startEdit(_ key: String, bookId: String?, context: ReadingStatsContext) -> StatusEdit {
         guard var edit = state.edits[key] else {
             var edit = StatusEdit()
             edit.baseRev = (bookId ?? state.bookIds[key]).flatMap { state.serverStates[$0]?.rev } ?? 0
+            edit.origin = origin(context, key: key)
             return edit
         }
         // A sent op is never modified: a new op carries every pending field, on
@@ -354,122 +569,78 @@ actor ReadingStatsStore {
         return info
     }
 
-    private func linkedBookId(_ key: String) async -> String? {
-        if case .linked(let id) = await resolver?.readingStatsLink(fingerprintKey: key) { return id }
-        return nil
-    }
-
     // MARK: - Pull (§7.2, §9)
 
     /// Feed rows, applied before the sync store commits the page's cursor.
     /// Throws when they cannot be saved, so the cursor does not move past them.
-    func applyFeed(_ rows: [ReadingStatsBookStateRow]) throws {
-        guard !rows.isEmpty else { return }
+    /// Rows from another tenant or epoch than the ones held (an account back
+    /// after a while) replace them.
+    func applyFeed(_ rows: [ReadingStatsBookStateRow], context: ReadingStatsServerContext? = nil) throws {
         load()
+        var changed = false
+        if let context, state.serverContext != context {
+            if state.serverContext != nil {
+                state.serverStates = [:]
+                state.bookIds = [:]
+            }
+            state.serverContext = context
+            changed = true
+        }
+        guard !rows.isEmpty || changed else { return }
         for row in rows { apply(row) }
         try saveOrThrow()
     }
 
-    /// A completed §9 full resync, before the sync store applies it: `books`
-    /// and `rows` are the snapshot's, and book links still describe the state
-    /// before it (so evicted old-tenant books are still known).
+    /// A completed §9 full resync, before the sync store applies it. `rows` are
+    /// the snapshot's `book_state` rows, tombstones included.
     ///
-    /// - `pruned`: pulled rows are replaced; queued sessions and status edits
-    ///   are pushed unchanged (same op ids and payloads).
-    /// - `epochChanged` / `tenantChanged`: sessions and edits on books purged in
-    ///   the snapshot are dropped; after a tenant change so are those on
-    ///   old-tenant books absent from the new snapshot (never-synced local
-    ///   books are kept). The rest are re-sent with fresh op ids and the book
-    ///   as `book: {sha256}`; status edits at `base_rev` 0 (§24.4, §9).
-    /// - `epochChanged` also re-sends, with all their fields, the acknowledged
-    ///   rows the restored server no longer has (§9).
+    /// The pulled rows are replaced. `epochChanged` also re-sends, with all
+    /// their fields, the acknowledged rows the restored server no longer has
+    /// and holds no tombstone for (§9). Queued sessions and edits are judged at
+    /// the next claim by their origin.
     ///
     /// Throws when the result cannot be saved, so the resync is not committed.
     func applySnapshot(
-        _ rows: [ReadingStatsBookStateRow], books: [ShpindexBookRecord], recovery: ReadingStatsRecovery
+        _ rows: [ReadingStatsBookStateRow], recovery: ReadingStatsRecovery,
+        context: ReadingStatsServerContext? = nil
     ) async throws {
         load()
-        guard recovery != .pruned else {
-            replaceServerStates(rows, keepBookIds: true)
-            try saveOrThrow()
-            return
-        }
-        // Links as they were before the snapshot.
-        var keyForBook: [String: String] = [:]
         if recovery == .epochChanged {
+            // Links as they were before the snapshot.
+            let seen = Set(rows.map(\.bookId))
+            var keyForBook: [String: String] = [:]
             let learnt = Dictionary(state.bookIds.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
-            for bookId in state.serverStates.keys {
+            for bookId in state.serverStates.keys where !seen.contains(bookId) {
                 if let key = learnt[bookId] {
                     keyForBook[bookId] = key
                 } else if let key = await resolver?.readingStatsFingerprintKey(bookId: bookId) {
                     keyForBook[bookId] = key
                 }
             }
-        }
-        load()
-        let keys = Set(state.queue.map(\.session.fingerprintKey))
-            .union(state.edits.keys).union(keyForBook.values)
-        var resolved: [String: ReadingStatsBookLink] = [:]
-        for key in keys {
-            resolved[key] = await resolver?.readingStatsLink(fingerprintKey: key) ?? .unlinked
-        }
-        load()
-
-        let links = resolved
-        let index = SnapshotBooks(books)
-        let isTenantChange = recovery == .tenantChanged
-        let drop: (String) -> Bool = { key in
-            let link = links[key] ?? .unlinked
-            if link == .purged { return true }
-            let bookId = link.bookId
-            if index.isLive(key: key, bookId: bookId) { return false }
-            if index.isPurged(key: key, bookId: bookId) { return true }
-            // §9 / §24.4: an old-tenant book absent from the new snapshot was
-            // evicted; a never-synced local book is kept.
-            return isTenantChange && bookId != nil
-        }
-
-        let before = state.queue.count
-        state.queue.removeAll { drop($0.session.fingerprintKey) }
-        for i in state.queue.indices {
-            state.queue[i].opId = UUID()
-            state.queue[i].ref = Self.shaRef(state.queue[i].session.fingerprintKey)
-        }
-        let droppedSessions = before - state.queue.count
-
-        var droppedEdits = 0
-        for key in Array(state.edits.keys) where drop(key) {
-            state.edits[key] = nil
-            droppedEdits += 1
-        }
-        if recovery == .epochChanged {
-            // Rows this device holds that the restored server lost: re-send them whole.
-            let seen = Set(rows.map(\.bookId))
+            load()
+            var rebuilt = 0
             for (bookId, server) in state.serverStates where !seen.contains(bookId) {
-                guard let key = keyForBook[bookId], !drop(key),
+                guard let key = keyForBook[bookId],
                       server.status != nil || server.startedAt != nil || server.finishedAt != nil else { continue }
                 var edit = state.edits[key] ?? StatusEdit()
+                // §9: one upsert carrying all its fields, by sha256, base_rev 0.
+                edit.resend(key)
+                edit.origin = nil
                 if !edit.changed.contains(.status) { edit.set(.status, status: server.status) }
                 if !edit.changed.contains(.startedAt) { edit.set(.startedAt, date: server.startedAt) }
                 if !edit.changed.contains(.finishedAt) { edit.set(.finishedAt, date: server.finishedAt) }
                 state.edits[key] = edit
+                rebuilt += 1
+            }
+            if rebuilt > 0 {
+                logger.notice("Reading stats resync (epoch): \(rebuilt, privacy: .public) statuses the server lost are re-sent")
             }
         }
-        for key in Array(state.edits.keys) {
-            state.edits[key]?.opId = UUID()
-            state.edits[key]?.sent = false
-            state.edits[key]?.baseRev = 0
-            state.edits[key]?.ref = Self.shaRef(key)
-        }
-        replaceServerStates(rows, keepBookIds: false)
-        try saveOrThrow()
-        logger.notice("Reading stats resync (\(String(describing: recovery), privacy: .public)): \(self.state.queue.count, privacy: .public) sessions and \(self.state.edits.count, privacy: .public) status edits to re-send, dropped \(droppedSessions, privacy: .public) sessions and \(droppedEdits, privacy: .public) edits on purged or evicted books")
-    }
-
-    private func replaceServerStates(_ rows: [ReadingStatsBookStateRow], keepBookIds: Bool) {
         state.serverStates = [:]
-        if !keepBookIds { state.bookIds = [:] }
+        if recovery != .pruned { state.bookIds = [:] }
         for row in rows { apply(row) }
+        if let context { state.serverContext = context }
+        try saveOrThrow()
     }
 
     private func apply(_ row: ReadingStatsBookStateRow) {
@@ -483,67 +654,28 @@ actor ReadingStatsStore {
         )
     }
 
-    private struct SnapshotBooks {
-        var liveIds = Set<String>(), liveShas = Set<String>(), liveKeys = Set<String>()
-        var purgedIds = Set<String>(), purgedShas = Set<String>(), purgedKeys = Set<String>()
-
-        init(_ books: [ShpindexBookRecord]) {
-            for book in books {
-                let sha = book.fileSha256?.lowercased()
-                if book.purged {
-                    purgedIds.insert(book.bookId)
-                    if let sha, !sha.isEmpty { purgedShas.insert(sha) }
-                    if let key = book.fingerprintKey, !key.isEmpty { purgedKeys.insert(key) }
-                } else {
-                    liveIds.insert(book.bookId)
-                    if let sha, !sha.isEmpty { liveShas.insert(sha) }
-                    if let key = book.fingerprintKey, !key.isEmpty { liveKeys.insert(key) }
-                }
-            }
-        }
-
-        func isLive(key: String, bookId: String?) -> Bool {
-            if let bookId, liveIds.contains(bookId) { return true }
-            if liveKeys.contains(key) { return true }
-            return ReadingStatsStore.sha(key).map(liveShas.contains) ?? false
-        }
-
-        func isPurged(key: String, bookId: String?) -> Bool {
-            if let bookId, purgedIds.contains(bookId) { return true }
-            if purgedKeys.contains(key) { return true }
-            return ReadingStatsStore.sha(key).map(purgedShas.contains) ?? false
-        }
-    }
-
     // MARK: - Push (§24.4, §7.3)
 
     /// Builds the ops for the next push request: pending status edits, then
-    /// queued sessions, skipping `attempted` (already sent in this sync cycle,
-    /// so one that keeps answering `retry` never blocks the rest). Sessions on a
-    /// purged book are dropped. An op is frozen when first claimed.
+    /// queued sessions round robin, skipping `attempted` (already sent in this
+    /// sync cycle). Each item is first judged against the current sync context
+    /// (see the file header). An op is frozen when first claimed. Nothing is
+    /// claimed before the account's first pull, or while the sync store holds
+    /// another account.
     func claimPushOps(excluding attempted: Set<ReadingStatsPushOp.Target> = []) async -> [ReadingStatsPushOp] {
         load()
-        let editKeys = state.edits.keys.sorted().filter { !attempted.contains(.status(fingerprintKey: $0)) }
-        let sessionIds = state.queue.map(\.session.id).filter { !attempted.contains(.session($0)) }
-        var linkKeys = Set(editKeys)
-        for entry in state.queue where sessionIds.contains(entry.session.id) {
-            linkKeys.insert(entry.session.fingerprintKey)
-        }
-        var links: [String: ReadingStatsBookLink] = [:]
-        for key in linkKeys {
-            links[key] = await resolver?.readingStatsLink(fingerprintKey: key) ?? .unlinked
+        let keys = Set(state.edits.keys).union(state.queue.map(\.session.fingerprintKey))
+        guard !keys.isEmpty, let current = await context(keys), isOwn(current), current.tenant != nil else {
+            return []
         }
         load()
+        reconcile(current)
+
         var ops: [ReadingStatsPushOp] = []
-        for key in editKeys where ops.count < Self.maxOpsPerPush {
-            guard var edit = state.edits[key] else { continue }
-            let link = links[key] ?? .unlinked
-            if link == .purged {
-                state.edits[key] = nil
-                logger.notice("Reading status edit dropped: its book was purged")
-                continue
-            }
-            if edit.ref == nil { edit.ref = bookRef(key, link: link) }
+        for key in state.edits.keys.sorted() where ops.count < Self.maxOpsPerPush {
+            guard current.links[key] != nil, !attempted.contains(.status(fingerprintKey: key)),
+                  var edit = state.edits[key] else { continue }
+            if edit.ref == nil { edit.ref = bookRef(key, link: current.link(key)) }
             guard let ref = edit.ref else { continue }
             edit.sent = true
             state.edits[key] = edit
@@ -552,33 +684,85 @@ actor ReadingStatsStore {
                 json: Self.statusOp(edit, ref: ref)
             ))
         }
-        var dropped: [UUID] = []
-        for id in sessionIds where ops.count < Self.maxOpsPerPush {
-            guard let index = state.queue.firstIndex(where: { $0.session.id == id }) else { continue }
-            var entry = state.queue[index]
-            let link = links[entry.session.fingerprintKey] ?? .unlinked
-            if link == .purged {
-                dropped.append(id)
-                continue
+
+        let count = state.queue.count
+        if count > 0 {
+            let start = rotation % count
+            var scanned = 0
+            for offset in 0..<count where ops.count < Self.maxOpsPerPush {
+                scanned = offset + 1
+                let index = (start + offset) % count
+                var entry = state.queue[index]
+                let key = entry.session.fingerprintKey
+                guard current.links[key] != nil, !attempted.contains(.session(entry.session.id)) else { continue }
+                if entry.ref == nil { entry.ref = bookRef(key, link: current.link(key)) }
+                guard let ref = entry.ref else { continue }
+                let opId = entry.opId ?? UUID()
+                entry.opId = opId
+                state.queue[index] = entry
+                ops.append(ReadingStatsPushOp(
+                    opId: opId, target: .session(entry.session.id), bookId: ref.bookId,
+                    json: Self.sessionOp(entry.session, opId: opId, ref: ref)
+                ))
             }
-            if entry.ref == nil { entry.ref = bookRef(entry.session.fingerprintKey, link: link) }
-            guard let ref = entry.ref else { continue }
-            let opId = entry.opId ?? UUID()
-            entry.opId = opId
-            state.queue[index] = entry
-            ops.append(ReadingStatsPushOp(
-                opId: opId, target: .session(id), bookId: ref.bookId,
-                json: Self.sessionOp(entry.session, opId: opId, ref: ref)
-            ))
-        }
-        if !dropped.isEmpty {
-            state.queue.removeAll { dropped.contains($0.session.id) }
-            for id in dropped {
-                logger.notice("Reading session \(id.uuidString.lowercased(), privacy: .public) dropped: book purged")
-            }
+            rotation = (start + scanned) % count
         }
         save()
         return ops
+    }
+
+    /// Judges every item whose link was read against `current`: drops those
+    /// §24.4 / §9 discard, re-makes those written in another epoch or tenant.
+    private func reconcile(_ current: ReadingStatsContext) {
+        var droppedSessions: [UUID] = []
+        var resent = 0
+        for index in state.queue.indices {
+            var entry = state.queue[index]
+            let key = entry.session.fingerprintKey
+            guard current.links[key] != nil else { continue }
+            let link = current.link(key)
+            switch Self.decide(entry.origin, link: link, current: current) {
+            case .drop:
+                droppedSessions.append(entry.session.id)
+                continue
+            case .resend:
+                entry.opId = UUID()
+                entry.ref = Self.shaRef(key)
+                entry.origin = Self.retag(entry.origin, link: link, current: current, resent: true)
+                resent += 1
+            case .keep:
+                entry.origin = Self.retag(entry.origin, link: link, current: current, resent: false)
+            }
+            state.queue[index] = entry
+        }
+        if !droppedSessions.isEmpty {
+            let dropped = Set(droppedSessions)
+            state.queue.removeAll { dropped.contains($0.session.id) }
+            for id in droppedSessions {
+                logger.notice("Reading session \(id.uuidString.lowercased(), privacy: .public) dropped: its book was purged or left with the old tenant")
+            }
+        }
+        var droppedEdits = 0
+        for key in Array(state.edits.keys) {
+            guard current.links[key] != nil, var edit = state.edits[key] else { continue }
+            let link = current.link(key)
+            switch Self.decide(edit.origin, link: link, current: current) {
+            case .drop:
+                state.edits[key] = nil
+                droppedEdits += 1
+                continue
+            case .resend:
+                edit.resend(key)
+                edit.origin = Self.retag(edit.origin, link: link, current: current, resent: true)
+                resent += 1
+            case .keep:
+                edit.origin = Self.retag(edit.origin, link: link, current: current, resent: false)
+            }
+            state.edits[key] = edit
+        }
+        if !droppedSessions.isEmpty || droppedEdits > 0 || resent > 0 {
+            logger.notice("Reading stats reconciled: \(resent, privacy: .public) re-sent with fresh op ids, \(droppedSessions.count, privacy: .public) sessions and \(droppedEdits, privacy: .public) status edits dropped")
+        }
     }
 
     private func bookRef(_ key: String, link: ReadingStatsBookLink) -> BookRef? {
@@ -594,7 +778,7 @@ actor ReadingStatsStore {
         return sha
     }
 
-    private static func shaRef(_ key: String) -> BookRef? {
+    fileprivate static func shaRef(_ key: String) -> BookRef? {
         sha(key).map { BookRef(sha256: $0) }
     }
 
@@ -645,9 +829,11 @@ actor ReadingStatsStore {
         switch outcome {
         case .applied:
             state.queue.remove(at: index)
+            if index < rotation { rotation -= 1 }
             logger.notice("Reading session pushed: \(id.uuidString.lowercased(), privacy: .public), book \(entry.session.fingerprintKey, privacy: .public), duration \(entry.session.durationSeconds, privacy: .public) s, progression \(entry.session.startProgression, privacy: .public) -> \(entry.session.endProgression, privacy: .public)")
         case .dropped(let reason):
             state.queue.remove(at: index)
+            if index < rotation { rotation -= 1 }
             logger.error("Reading session \(id.uuidString.lowercased(), privacy: .public) dropped by the server: \(reason, privacy: .public)")
         case .retry:
             break   // kept frozen: the same op goes again
@@ -704,15 +890,20 @@ actor ReadingStatsStore {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        if let read = read(fileURL(accountKey)) { state = read }
+    }
+
+    /// The partition at `url`; nil when there is none. An unreadable file is
+    /// moved aside (never overwritten) and reads as empty.
+    private func read(_ url: URL?) -> State? {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
         do {
-            let data = try Data(contentsOf: fileURL)
-            state = try JSONDecoder().decode(State.self, from: data)
+            return try JSONDecoder().decode(State.self, from: Data(contentsOf: url))
         } catch {
-            // Never overwrite what could not be read: keep it beside, start empty.
-            let aside = fileURL.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))")
-            try? FileManager.default.moveItem(at: fileURL, to: aside)
+            let aside = url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))")
+            try? FileManager.default.moveItem(at: url, to: aside)
             logger.error("Reading stats file unreadable; moved aside, starting empty")
+            return nil
         }
     }
 
@@ -727,27 +918,60 @@ actor ReadingStatsStore {
     }
 
     private func saveOrThrow() throws {
+        guard let url = fileURL(accountKey) else {
+            dirty = false
+            return
+        }
         do {
-            try write()
+            try write(state, to: url)
             dirty = false
         } catch {
             dirty = true
-            logger.error("Reading stats file not saved; will retry with the next change")
+            scheduleRetry()
+            logger.error("Reading stats file not saved; will retry")
             throw error
         }
     }
 
-    private func write() throws {
-        guard let fileURL else { return }
+    /// Saves what failed to save, after a growing delay, until it all is.
+    private func scheduleRetry() {
+        guard retryTask == nil else { return }
+        let delay = retryDelay * (1 << min(retryAttempt, 6))
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            await self?.retryWrites()
+        }
+    }
+
+    private func retryWrites() {
+        retryTask = nil
+        retryAttempt += 1
+        if dirty, loaded { save() }
+        for (key, pending) in unsaved {
+            guard let url = fileURL(key) else {
+                unsaved[key] = nil
+                continue
+            }
+            if (try? write(pending, to: url)) != nil { unsaved[key] = nil }
+        }
+        if (dirty && loaded) || !unsaved.isEmpty {
+            scheduleRetry()
+        } else {
+            retryAttempt = 0
+            logger.notice("Reading stats saved after a retry")
+        }
+    }
+
+    private func write(_ state: State, to url: URL) throws {
         let data = try JSONEncoder().encode(state)
         try FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let temp = fileURL.appendingPathExtension("tmp")
+        let temp = url.appendingPathExtension("tmp")
         try data.write(to: temp)
         Self.flush(path: temp.path)
-        guard rename(temp.path, fileURL.path) == 0 else { throw ReadingStatsStoreError.notSaved }
-        Self.flush(path: fileURL.deletingLastPathComponent().path)
+        guard rename(temp.path, url.path) == 0 else { throw ReadingStatsStoreError.notSaved }
+        Self.flush(path: url.deletingLastPathComponent().path)
     }
 
     private static func flush(path: String) {
@@ -771,5 +995,13 @@ private extension ReadingStatsStore.StatusEdit {
         case .finishedAt: finishedAt = date
         case .status: break
         }
+    }
+
+    /// §9 / §24.4: goes again as a new op, by sha256, at `base_rev` 0.
+    mutating func resend(_ key: String) {
+        opId = UUID()
+        sent = false
+        baseRev = 0
+        ref = ReadingStatsStore.shaRef(key)
     }
 }

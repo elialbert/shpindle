@@ -9,10 +9,27 @@ import Testing
 
 actor FakeReadingStatsResolver: ReadingStatsBookResolving {
     var links: [String: ReadingStatsBookLink] = [:]
+    /// The sync store's owner, tenant and epoch (first pull done by default).
+    var account: String?
+    var tenant: String? = "tenantA"
+    var epoch: String? = "ep1"
+    /// Keys left out of the answer, as if added after the read.
+    var unread: Set<String> = []
 
     func set(_ key: String, _ link: ReadingStatsBookLink) { links[key] = link }
+    func setContext(account: String? = nil, tenant: String?, epoch: String?) {
+        self.account = account
+        self.tenant = tenant
+        self.epoch = epoch
+    }
+    func setUnread(_ keys: Set<String>) { unread = keys }
 
-    func readingStatsLink(fingerprintKey: String) async -> ReadingStatsBookLink { links[fingerprintKey] ?? .unlinked }
+    func readingStatsContext(fingerprintKeys: Set<String>) async -> ReadingStatsContext {
+        var context = ReadingStatsContext(account: account, tenant: tenant, epoch: epoch)
+        for key in fingerprintKeys where !unread.contains(key) { context.links[key] = links[key] ?? .unlinked }
+        return context
+    }
+
     func readingStatsFingerprintKey(bookId: String) async -> String? {
         links.first { $0.value == .linked(bookId: bookId) }?.key
     }
@@ -341,10 +358,6 @@ struct ReadingStatsStoreTests {
 
     // MARK: - Review round 1
 
-    private func book(_ id: String, sha: String? = nil, key: String? = nil, purged: Bool = false) -> ShpindexBookRecord {
-        ShpindexBookRecord(bookId: id, fingerprintKey: key, fileSha256: sha, rev: 1, removed: false, purged: purged)
-    }
-
     @Test("Each account has its own sessions, statuses and checkpoint (review #1)")
     func accountPartitions() async throws {
         let directory = readingStatsTempDirectory()
@@ -391,7 +404,7 @@ struct ReadingStatsStoreTests {
         #expect(await store.checkpoint == nil)
     }
 
-    @Test("Epoch recovery re-sends a linked book's session by sha256 with a fresh op id (review #2)")
+    @Test("After an epoch change a linked book's session goes by sha256 with a fresh op id (review #2)")
     func epochSendsBySha() async throws {
         let resolver = FakeReadingStatsResolver()
         await resolver.set(key, .linked(bookId: "book-1"))
@@ -402,13 +415,16 @@ struct ReadingStatsStoreTests {
         #expect(object(before.json)["book_id"] == .string("book-1"))
 
         // Restored server: the link survives locally, but book-1 may not exist.
-        try await store.applySnapshot([], books: [], recovery: .epochChanged)
+        try await store.applySnapshot([], recovery: .epochChanged)
+        await resolver.setContext(tenant: "tenantA", epoch: "ep2")
         let after = try #require(await store.claimPushOps().first)
         #expect(after.opId != before.opId)
         #expect(object(after.json)["book"] == .object(["sha256": .string(sha)]))
         #expect(object(after.json)["book_id"] == nil)
         #expect(object(after.json)["id"] == object(before.json)["id"])
         #expect(object(after.json)["fields"] == object(before.json)["fields"])
+        // Re-made once: the next claim replays it.
+        #expect(try #require(await store.claimPushOps().first).opId == after.opId)
     }
 
     @Test("A pruned resync replays queued ops unchanged, even when it links the book (review #2)")
@@ -421,13 +437,13 @@ struct ReadingStatsStoreTests {
         let before = await store.claimPushOps()
         #expect(before.count == 2)
         await resolver.set(key, .linked(bookId: "book-1"))
-        try await store.applySnapshot([], books: [book("book-1", sha: sha)], recovery: .pruned)
+        try await store.applySnapshot([], recovery: .pruned)
         let after = await store.claimPushOps()
         #expect(after.map(\.opId) == before.map(\.opId))
         for (x, y) in zip(before, after) { #expect(x.json == y.json) }
     }
 
-    @Test("Epoch recovery drops sessions and edits on books purged in the snapshot")
+    @Test("After an epoch change sessions and edits on purged books are dropped")
     func epochDropsPurged() async throws {
         let resolver = FakeReadingStatsResolver()
         await resolver.set(key, .linked(bookId: "book-1"))
@@ -435,7 +451,9 @@ struct ReadingStatsStoreTests {
         let a = session()
         await store.sessionEnded(open(id: a.id, lastActivity: 600), closed: a)
         await store.setStatus(.want, fingerprintKey: key, today: "2026-12-13")
-        try await store.applySnapshot([], books: [book("book-1", sha: sha, purged: true)], recovery: .epochChanged)
+        await resolver.setContext(tenant: "tenantA", epoch: "ep2")
+        await resolver.set(key, .purged)
+        #expect(await store.claimPushOps().isEmpty)
         #expect(await store.queuedSessions.isEmpty)
         #expect(await store.pendingEdits.isEmpty)
     }
@@ -455,14 +473,17 @@ struct ReadingStatsStoreTests {
             await store.sessionEnded(open(id: closed.id, lastActivity: 600), closed: closed)
             await store.setStatus(.finished, fingerprintKey: bookKey, today: "2026-12-13")
         }
-        // The new tenant's snapshot has the kept book (another id, same file); not the evicted one.
-        try await store.applySnapshot(
-            [], books: [book("new-2", sha: String(repeating: "f", count: 64))], recovery: .tenantChanged
-        )
+        // The new tenant's snapshot is applied: the evicted link is gone, the
+        // kept book is linked to the new tenant's copy (same file).
+        try await store.applySnapshot([], recovery: .tenantChanged)
+        await resolver.setContext(tenant: "tenantB", epoch: "epB")
+        await resolver.set(evictedKey, .unlinked)
+        await resolver.set(keptKey, .linked(bookId: "new-2"))
+
+        let ops = await store.claimPushOps()
         #expect(Set(await store.queuedSessions.map(\.session.fingerprintKey)) == [localKey, keptKey])
         #expect(Set(await store.pendingEdits.keys) == [localKey, keptKey])
         // Re-sent by sha256 (never the old tenant's book_id), status edits at base_rev 0.
-        let ops = await store.claimPushOps()
         #expect(ops.count == 4)
         for op in ops {
             #expect(object(op.json)["book_id"] == nil)
@@ -480,7 +501,8 @@ struct ReadingStatsStoreTests {
         #expect(await store.claimPushOps().isEmpty)
 
         // The backup predates that row.
-        try await store.applySnapshot([], books: [book("book-1", sha: sha)], recovery: .epochChanged)
+        try await store.applySnapshot([], recovery: .epochChanged)
+        await resolver.setContext(tenant: "tenantA", epoch: "ep2")
         #expect(await store.statusInfo(fingerprintKey: key)
                 == ReadingStatusInfo(status: .finished, startedAt: "2026-11-01", finishedAt: "2026-11-20"))
         let op = object(try #require(await store.claimPushOps().first).json)
@@ -497,7 +519,7 @@ struct ReadingStatsStoreTests {
         let store = ReadingStatsStore(directory: nil, resolver: resolver)
         let row = ReadingStatsBookStateRow(bookId: "book-1", rev: 40, deleted: false, status: .reading, startedAt: "2026-11-01")
         try await store.applyFeed([row])
-        try await store.applySnapshot([row], books: [book("book-1", sha: sha)], recovery: .epochChanged)
+        try await store.applySnapshot([row], recovery: .epochChanged)
         #expect(await store.claimPushOps().isEmpty)
         #expect(await store.statusInfo(fingerprintKey: key).status == .reading)
     }
@@ -530,7 +552,7 @@ struct ReadingStatsStoreTests {
             try await store.applyFeed([ReadingStatsBookStateRow(bookId: "b", rev: 1, deleted: false, status: .want)])
         }
         await #expect(throws: (any Error).self) {
-            try await store.applySnapshot([], books: [], recovery: .epochChanged)
+            try await store.applySnapshot([], recovery: .epochChanged)
         }
         let a = session()
         #expect(await store.sessionEnded(open(id: a.id, lastActivity: 600), closed: a) == false)

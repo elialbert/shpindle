@@ -15,6 +15,10 @@
 //   Clock and sleep are injected, so tests drive it without real waits.
 // - Every reader event carries the reader's token: only the reader that opened
 //   the current book moves its session (a replaced reader's late event cannot).
+// - Every write carries the account signed in when its event happened (read on
+//   the main thread from `owner`; a session's, when it started), so a write
+//   that lands after a switch goes to its own account, never the next one
+//   (§24.1).
 // - Logs carry session UUIDs, book keys, durations and progressions only.
 //
 // @coordinates-with: ReadingSessionMachine.swift, ReadingStatsStore.swift,
@@ -44,13 +48,16 @@ final class ReadingSessionRecorder {
     private var readerToken: UUID?
     /// A session closed while the app is in the background: push it before iOS suspends us.
     var pushInBackground: (@MainActor () -> Void)?
+    /// The account a write made now belongs to. Unset, writes go to whichever
+    /// account is active when they land.
+    var owner: (@MainActor () -> ReadingStatsOwner)?
 
     private enum Write: Sendable {
         case recover
-        case checkpoint(OpenReadingSession)
-        case ended(OpenReadingSession, ClosedReadingSession?, background: Bool)
-        case bookOpened(String, today: String)
-        case setStatus(ReadingStatus?, String, today: String, CheckedContinuation<ReadingStatusInfo, Never>)
+        case checkpoint(OpenReadingSession, ReadingStatsOwner)
+        case ended(OpenReadingSession, ClosedReadingSession?, background: Bool, ReadingStatsOwner)
+        case bookOpened(String, today: String, ReadingStatsOwner)
+        case setStatus(ReadingStatus?, String, today: String, ReadingStatsOwner, CheckedContinuation<ReadingStatusInfo, Never>)
         case statusInfo(String, CheckedContinuation<ReadingStatusInfo, Never>)
         case barrier(@Sendable () -> Void)
     }
@@ -100,7 +107,7 @@ final class ReadingSessionRecorder {
         readerToken = token
         let time = now()
         apply(machine.open(ReadingSessionBook(fingerprintKey: fingerprintKey, hasRealPages: hasRealPages), now: time))
-        writes.yield(.bookOpened(fingerprintKey, today: ReadingStatusDate.string(from: time)))
+        writes.yield(.bookOpened(fingerprintKey, today: ReadingStatusDate.string(from: time), currentOwner))
     }
 
     func readerPosition(totalProgression: Double?, page: Int?, token: UUID) {
@@ -145,7 +152,7 @@ final class ReadingSessionRecorder {
         let today = ReadingStatusDate.string(from: now())
         return await withCheckedContinuation { continuation in
             // A finished stream would never answer: resume rather than hang the caller.
-            if case .terminated = writes.yield(.setStatus(status, fingerprintKey, today: today, continuation)) {
+            if case .terminated = writes.yield(.setStatus(status, fingerprintKey, today: today, currentOwner, continuation)) {
                 continuation.resume(returning: ReadingStatusInfo())
             }
         }
@@ -168,16 +175,21 @@ final class ReadingSessionRecorder {
 
     // MARK: - Internals
 
+    private var currentOwner: ReadingStatsOwner { owner?() ?? .active }
+    /// The account the open session started in: its checkpoints and its end go there.
+    private var sessionOwner: ReadingStatsOwner = .active
+
     private func apply(_ events: [ReadingSessionEvent], background: Bool = false) {
         for event in events {
             switch event {
             case .started(let open):
                 lastCheckpoint = open.startedAt
-                writes.yield(.checkpoint(open))
+                sessionOwner = currentOwner
+                writes.yield(.checkpoint(open, sessionOwner))
                 logger.notice("Reading session opened: \(open.id.uuidString.lowercased(), privacy: .public), book \(open.book.fingerprintKey, privacy: .public)")
             case .ended(let open, let closed, let reason):
                 lastCheckpoint = nil
-                writes.yield(.ended(open, closed, background: background))
+                writes.yield(.ended(open, closed, background: background, sessionOwner))
                 if let closed {
                     logger.notice("Reading session closed (\(reason.rawValue, privacy: .public)): \(open.id.uuidString.lowercased(), privacy: .public), book \(open.book.fingerprintKey, privacy: .public), duration \(closed.durationSeconds, privacy: .public) s, progression \(closed.startProgression, privacy: .public) -> \(closed.endProgression, privacy: .public), pages \(closed.pages.map { String($0) } ?? "server", privacy: .public)")
                 } else {
@@ -188,7 +200,7 @@ final class ReadingSessionRecorder {
         if let open = machine.session, let last = lastCheckpoint,
            open.lastActivity.timeIntervalSince(last) >= checkpointInterval {
             lastCheckpoint = open.lastActivity
-            writes.yield(.checkpoint(open))
+            writes.yield(.checkpoint(open, sessionOwner))
         }
         if machine.session == nil {
             idleTimer?.cancel()
@@ -244,20 +256,20 @@ final class ReadingSessionRecorder {
         case .recover:
             let machine = ReadingSessionMachine(rules: rules)
             await store.installRecovery { machine.recover($0) }
-        case .checkpoint(let open):
-            await store.saveCheckpoint(open)
-        case .ended(let open, let closed, let background):
-            if !(await store.sessionEnded(open, closed: closed)) {
+        case .checkpoint(let open, let owner):
+            await store.saveCheckpoint(open, owner: owner)
+        case .ended(let open, let closed, let background, let owner):
+            if !(await store.sessionEnded(open, closed: closed, owner: owner)) {
                 Logger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
-                    .error("Reading session \(open.id.uuidString.lowercased(), privacy: .public) not saved yet; kept in memory and saved with the next change")
+                    .error("Reading session \(open.id.uuidString.lowercased(), privacy: .public) not saved yet; kept in memory, the store retries")
             }
             if background, closed != nil {
                 await MainActor.run { recorder?.pushInBackground?() }
             }
-        case .bookOpened(let key, let today):
-            await store.bookOpened(fingerprintKey: key, today: today)
-        case .setStatus(let status, let key, let today, let continuation):
-            continuation.resume(returning: await store.setStatus(status, fingerprintKey: key, today: today))
+        case .bookOpened(let key, let today, let owner):
+            await store.bookOpened(fingerprintKey: key, today: today, owner: owner)
+        case .setStatus(let status, let key, let today, let owner, let continuation):
+            continuation.resume(returning: await store.setStatus(status, fingerprintKey: key, today: today, owner: owner))
         case .statusInfo(let key, let continuation):
             continuation.resume(returning: await store.statusInfo(fingerprintKey: key))
         case .barrier(let done):

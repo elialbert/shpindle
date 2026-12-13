@@ -150,6 +150,10 @@ final class ShpindexSyncCoordinator {
         engine.onLocalChange = { [weak self] in _ = self?.localInkDidChange() }
     }
 
+    /// Task 0180: the account reading-stats writes belong to now (nil signed
+    /// out); any active one when this coordinator does not run the stats store.
+    var readingStatsOwner: ReadingStatsOwner { readingStats == nil ? .active : .account(account?.tokenKey) }
+
     /// Task 0180: the reading-stats store follows the signed-in account. Test seam too.
     func attachReadingStats(_ stats: ReadingStatsStore) {
         readingStats = stats
