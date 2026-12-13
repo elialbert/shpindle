@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var isCopyingLogs = false
     @State private var logsCopy = LogCopyFeedback.idle
     @State private var performanceLogCopy = LogCopyFeedback.idle
+    @State private var reportModel: ReportProblemModel?
     @State private var logsReset = CopyResetTimer()
     @State private var performanceReset = CopyResetTimer()
 
@@ -56,6 +57,7 @@ struct SettingsView: View {
         }
         .preferredColorScheme(displayStore.theme.preferredColorScheme)
         .accessibilityIdentifier("settingsView")
+        .sheet(item: $reportModel) { ReportProblemSheet(model: $0) }
     }
 
     /// Returns a copy-log row to its idle title after a couple of seconds.
@@ -151,6 +153,16 @@ struct SettingsView: View {
                 showsChevron: false
             )
             .accessibilityIdentifier("settingsVersion")
+            if let diagnostics = shpindexSync?.diagnostics {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: "arrow.up.doc"),
+                    iconBackground: SettingsRowPalette.diagnostics.background.color,
+                    title: diagnostics.statusLine,
+                    showsChevron: false
+                )
+                .accessibilityIdentifier("settingsDiagnosticsUpload")
+            }
             NavigationLink {
                 ThirdPartyNoticesView(theme: theme)
             } label: {
@@ -163,6 +175,21 @@ struct SettingsView: View {
                 )
             }
             .accessibilityIdentifier("settingsThirdPartyNotices")
+            Button {
+                let diagnostics = shpindexSync?.diagnostics
+                reportModel = ReportProblemModel(context: .settings) { note, context in
+                    await diagnostics?.submitReport(note: note, context: context) ?? .signedOut
+                }
+            } label: {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: "exclamationmark.bubble"),
+                    iconBackground: SettingsRowPalette.diagnostics.background.color,
+                    title: "Report a problem",
+                    showsChevron: true
+                )
+            }
+            .accessibilityIdentifier("settingsReportProblem")
             Button {
                 guard !isCopyingLogs else { return }
                 isCopyingLogs = true

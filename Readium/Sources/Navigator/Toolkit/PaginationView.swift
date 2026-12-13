@@ -7,7 +7,10 @@
 import ReadiumShared
 import UIKit
 
-enum PageLocation: Equatable {
+// Shpindle 0178: `PageLocation`, `PageView`, `PaginationViewDelegate` and
+// `PaginationView` are SPI-public so the app's tests can drive the pagination
+// with stand-in pages (`@_spi(ShpindleTesting) import ReadiumNavigator`).
+@_spi(ShpindleTesting) public enum PageLocation: Equatable {
     case start
     case end
     case locator(Locator)
@@ -29,9 +32,15 @@ enum PageLocation: Equatable {
     }
 }
 
-protocol PageView {
+@_spi(ShpindleTesting) public protocol PageView {
     /// Moves the page to the given internal location.
     func go(to location: PageLocation, animated: Bool) async
+
+    /// Shpindle 0178: returns `true` once the page is visible (it may move to
+    /// its location before it is shown), or `false` once it will never show
+    /// (its load failed, or it was removed). A page that will never load must
+    /// also return from `go(to:)` instead of waiting for the load.
+    func waitUntilShown() async -> Bool
 
     /// Whether the page has live content that can report a drawn frame
     /// (`nextFrame()`). False while it is still loading.
@@ -42,7 +51,11 @@ protocol PageView {
     func nextFrame() async -> Bool
 }
 
-protocol PaginationViewDelegate: AnyObject {
+@_spi(ShpindleTesting) public extension PageView {
+    func waitUntilShown() async -> Bool { true }
+}
+
+@_spi(ShpindleTesting) public protocol PaginationViewDelegate: AnyObject {
     /// Creates the page view for the page at given index.
     func paginationView(_ paginationView: PaginationView, pageViewAtIndex index: Int) -> (UIView & PageView)?
 
@@ -53,28 +66,58 @@ protocol PaginationViewDelegate: AnyObject {
     func paginationView(_ paginationView: PaginationView, positionCountAtIndex index: Int) -> Int
 }
 
-final class PaginationView: UIView, Loggable {
-    weak var delegate: PaginationViewDelegate?
+@_spi(ShpindleTesting) public final class PaginationView: UIView, Loggable {
+    public weak var delegate: PaginationViewDelegate?
 
     /// Total number of page views to be paginated.
-    private(set) var pageCount: Int = 0
+    public private(set) var pageCount: Int = 0
 
     /// Index of the page currently being displayed.
-    private(set) var currentIndex: Int = 0
+    public private(set) var currentIndex: Int = 0
 
     /// Direction for the reading progression.
     private(set) var readingProgression: ReadingProgression = .ltr
 
     /// Pre-loaded page views, indexed by their position.
-    private(set) var loadedViews: [Int: UIView & PageView] = [:]
+    public private(set) var loadedViews: [Int: UIView & PageView] = [:]
+
+    /// Shpindle 0178: page views whose `go(to:)` has completed and that are
+    /// shown, so a turn to one shows a laid-out page.
+    private var readyIndices: Set<Int> = []
+
+    /// Shpindle 0178: bumped when the loaded views are thrown away (reload,
+    /// removal), so a load awaited across it does not touch the new state.
+    private var generation = 0
 
     /// Number of positions (as in `Publication.positionList`) to preload before and after the
     /// current page.
     private let preloadPreviousPositionCount: Int
     private let preloadNextPositionCount: Int
 
-    /// Queue of page index to be loaded next.
-    private var loadingIndexQueue: [(index: Int, location: PageLocation)] = []
+    /// Shpindle 0178: the pages to load next, current first, neighbours held
+    /// until `releaseNeighbourPreload()` when the host asked for a hold.
+    private var loadQueue: SpreadLoadQueue<PageLocation>
+
+    /// Shpindle 0178: load loops running. As upstream, a replaced loop keeps
+    /// popping the queue, so the open loads its current and next spread at
+    /// once (measured faster on the simulator than one at a time).
+    private var runningLoads = 0
+
+    /// Shpindle 0178: spreads a loop is loading, and where to, so another loop
+    /// does not load the same spread to the same place at the same time.
+    private var inFlight: [Int: PageLocation] = [:]
+
+    /// Shpindle 0178: the view left its superview; load loops stop and queued
+    /// work is dropped until the next `reloadAtIndex`.
+    private var isTornDown = false
+
+    /// Shpindle 0178: the host asked for the held neighbours; they load once
+    /// the current page is also shown.
+    private var isNeighbourReleaseRequested = false
+
+    /// Shpindle 0178: how long a turn waits for a neighbour that is not loaded
+    /// yet before giving up and staying on the current page.
+    public var onDemandLoadTimeout: TimeInterval = 10
 
     /// Returns whether the page views are loaded.
     var isEmpty: Bool {
@@ -107,19 +150,23 @@ final class PaginationView: UIView, Loggable {
     private var isAnimatingContentOffset = false
 
     /// Allows the scroll view to scroll.
-    var isScrollEnabled: Bool {
+    public var isScrollEnabled: Bool {
         didSet { scrollView.isScrollEnabled = isScrollEnabled }
     }
 
-    init(
+    /// - Parameter holdsNeighbourPreload: Shpindle 0178: load only the current
+    ///   page until `releaseNeighbourPreload()`.
+    public init(
         frame: CGRect,
         preloadPreviousPositionCount: Int,
         preloadNextPositionCount: Int,
-        isScrollEnabled: Bool
+        isScrollEnabled: Bool,
+        holdsNeighbourPreload: Bool = false
     ) {
         self.preloadPreviousPositionCount = preloadPreviousPositionCount
         self.preloadNextPositionCount = preloadNextPositionCount
         self.isScrollEnabled = isScrollEnabled
+        loadQueue = SpreadLoadQueue(holdsNeighbours: holdsNeighbourPreload)
 
         super.init(frame: frame)
 
@@ -143,11 +190,11 @@ final class PaginationView: UIView, Loggable {
     }
 
     @available(*, unavailable)
-    required init?(coder aDecoder: NSCoder) {
+    public required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func layoutSubviews() {
+    override public func layoutSubviews() {
         guard !loadedViews.isEmpty else {
             scrollView.contentSize = bounds.size
             return
@@ -165,7 +212,7 @@ final class PaginationView: UIView, Loggable {
         }
     }
 
-    override func willMove(toSuperview newSuperview: UIView?) {
+    override public func willMove(toSuperview newSuperview: UIView?) {
         super.willMove(toSuperview: newSuperview)
 
         if newSuperview == nil {
@@ -174,10 +221,18 @@ final class PaginationView: UIView, Loggable {
                 view.removeFromSuperview()
             }
             loadedViews.removeAll()
+            readyIndices.removeAll()
+            inFlight.removeAll()
+            generation += 1
+            // Shpindle 0178: stop the load loops for good; a loop released
+            // from a removed spread's wait must not create new spreads.
+            isTornDown = true
+            loadQueue.removeAll()
+            loadPagesTask?.cancel()
         }
     }
 
-    override func didMoveToWindow() {
+    override public func didMoveToWindow() {
         super.didMoveToWindow()
 
         if window == nil {
@@ -201,7 +256,7 @@ final class PaginationView: UIView, Loggable {
     ///   - location: Location to be displayed in the page.
     ///   - pageCount: Total number of pages in the pagination view.
     ///   - readingProgression: Direction of reading progression.
-    func reloadAtIndex(_ index: Int, location: PageLocation, pageCount: Int, readingProgression: ReadingProgression) {
+    public func reloadAtIndex(_ index: Int, location: PageLocation, pageCount: Int, readingProgression: ReadingProgression) {
         precondition(pageCount >= 1)
         precondition(0 ..< pageCount ~= index)
 
@@ -212,9 +267,16 @@ final class PaginationView: UIView, Loggable {
             view.removeFromSuperview()
         }
         loadedViews.removeAll()
-        loadingIndexQueue.removeAll()
+        readyIndices.removeAll()
+        inFlight.removeAll()
+        generation += 1
+        loadQueue.removeAll()
+        isTornDown = false
 
         setCurrentIndex(index, location: location)
+        #if DEBUG
+        isInitialLoad = true
+        #endif
     }
 
     /// Updates the current and pre-loaded views.
@@ -230,18 +292,32 @@ final class PaginationView: UIView, Loggable {
         let location = location ?? (movingBackward ? .end : .start)
 
         currentIndex = index
+        #if DEBUG
+        isInitialLoad = false
+        #endif
 
         // To make sure that the views the most likely to be visible are loaded first, we first load
-        // the current one, then the next ones and to finish the previous ones.
-        scheduleLoadPage(at: index, location: location)
-        let lastIndex = scheduleLoadPages(from: index, upToPositionCount: preloadNextPositionCount, direction: .forward, location: .start)
-        let firstIndex = scheduleLoadPages(from: index, upToPositionCount: preloadPreviousPositionCount, direction: .backward, location: .end)
+        // the current one, then the next ones and to finish the previous ones (`SpreadLoadQueue`).
+        let keptIndices = loadQueue.setCurrent(
+            index,
+            location: location,
+            pageCount: pageCount,
+            nextPositionCount: preloadNextPositionCount,
+            previousPositionCount: preloadPreviousPositionCount,
+            following: .start,
+            preceding: .end,
+            positionCount: { [weak self] in
+                guard let self else { return nil }
+                return self.delegate?.paginationView(self, positionCountAtIndex: $0)
+            }
+        )
 
         for (i, view) in loadedViews {
             // Flushes the views that are not needed anymore.
-            guard firstIndex ... lastIndex ~= i else {
+            guard keptIndices ~= i else {
                 view.removeFromSuperview()
                 loadedViews.removeValue(forKey: i)
+                readyIndices.remove(i)
                 continue
             }
         }
@@ -249,82 +325,252 @@ final class PaginationView: UIView, Loggable {
         loadPages()
     }
 
+    /// Shpindle 0178: the host is done with the open; load the neighbours held
+    /// back by `holdsNeighbourPreload` as soon as the current page is shown
+    /// (at once if it already is). Does nothing without a hold.
+    public func releaseNeighbourPreload() {
+        guard loadQueue.holdsNeighbours else {
+            return
+        }
+        isNeighbourReleaseRequested = true
+        releaseHeldNeighboursIfShown()
+    }
+
+    /// Releases the held neighbours once both the host asked for them and the
+    /// current page is shown (it reports its location before that).
+    private func releaseHeldNeighboursIfShown() {
+        guard
+            loadQueue.holdsNeighbours,
+            isNeighbourReleaseRequested,
+            readyIndices.contains(currentIndex),
+            !isTornDown
+        else {
+            return
+        }
+        loadQueue.releaseNeighbours()
+        // A running loop carries on with the neighbours.
+        if runningLoads == 0, window != nil {
+            loadPages()
+        }
+    }
+
     private func loadPages() {
+        guard !isTornDown else {
+            return
+        }
         loadPagesTask.replace { @MainActor in
-            await loadNextPage()
+            await loadQueuedPages()
+            guard !isTornDown else {
+                return
+            }
             delegate?.paginationViewDidUpdateViews(self)
         }
     }
 
     private var loadPagesTask: Task<Void, Never>?
 
-    private func loadNextPage() async {
-        guard let (index, location) = loadingIndexQueue.popFirst() else {
-            return
-        }
+    /// Loads the queued pages in order. Several loops may run (see `runningLoads`).
+    private func loadQueuedPages() async {
+        runningLoads += 1
+        defer { runningLoads -= 1 }
 
-        if
-            loadedViews[index] == nil,
-            let view = delegate?.paginationView(self, pageViewAtIndex: index)
-        {
-            loadedViews[index] = view
-            scrollView.addSubview(view)
-            setNeedsLayout()
+        while !isTornDown, let entry = loadQueue.popNext() {
+            guard inFlight[entry.index] != entry.location, let view = addView(at: entry.index) else {
+                continue
+            }
+            let generation = generation
+            inFlight[entry.index] = entry.location
+            await WaiterShield.ignoringCancellation { await view.go(to: entry.location, animated: false) }
+            if generation == self.generation, inFlight[entry.index] == entry.location {
+                inFlight[entry.index] = nil
+            }
+            if isTornDown {
+                return
+            }
+            if entry.index == currentIndex {
+                // The current page reports its location once moved: the host's
+                // restore overlaps the spread's settle before it shows.
+                markReadyWhenShown(view, at: entry.index)
+                continue
+            }
+            let shown = await WaiterShield.ignoringCancellation { await view.waitUntilShown() }
+            if isTornDown {
+                return
+            }
+            guard generation == self.generation, loadedViews[entry.index] === view else {
+                continue
+            }
+            guard shown else {
+                // Failed: drop it so a turn to it starts a fresh load.
+                discardView(at: entry.index)
+                continue
+            }
+            readyIndices.insert(entry.index)
+            #if DEBUG
+            if entry.index != currentIndex {
+                Self.postNeighbourLoaded(offset: entry.index - currentIndex, initial: isInitialLoad)
+            }
+            #endif
         }
-
-        guard let view = loadedViews[index] else {
-            return
-        }
-
-        await view.go(to: location, animated: false)
-        await loadNextPage()
     }
 
-    /// Queue views to be loaded until reaching the given number of pre-loaded positions.
-    ///
-    /// - Parameters:
-    ///   - positionCount: Number of positions to pre-load before stopping.
-    ///   - sourceIndex: Starting page index from which to pre-load the views.
-    ///   - direction: The direction in which to load the views from the sourceIndex.
-    /// - Returns: The last page index to be loaded after reaching the requested number of positions.
-    private func scheduleLoadPages(from sourceIndex: Int, upToPositionCount positionCount: Int, direction: PageIndexDirection, location: PageLocation) -> Int {
-        let index = sourceIndex + direction.rawValue
-        guard
-            positionCount > 0,
-            scheduleLoadPage(at: index, location: location),
-            let indexPositionCount = delegate?.paginationView(self, positionCountAtIndex: index)
-        else {
-            return sourceIndex
-        }
+    // Shpindle 0192: the preload loop's waits use `WaiterShield.ignoringCancellation`. Page
+    // waiters leave when their task is cancelled; a loop that `loadPages()` replaced (or a
+    // window removal cancelled) must still wait for its spread as before, or it would clear
+    // `inFlight` early and discard a spread that is still loading. Only turns
+    // (`loadOnDemand`) give up their waits on cancellation.
 
-        return scheduleLoadPages(
-            from: index,
-            upToPositionCount: positionCount - indexPositionCount,
-            direction: direction,
-            location: location
-        )
+    /// Counts `view` as ready for turns once it is shown, unless it was
+    /// replaced or the pagination reloaded meanwhile.
+    private func markReadyWhenShown(_ view: UIView & PageView, at index: Int) {
+        let generation = generation
+        Task { @MainActor [weak self, weak view] in
+            guard
+                await view?.waitUntilShown() == true,
+                let self, let view, generation == self.generation, self.loadedViews[index] === view
+            else {
+                return
+            }
+            self.readyIndices.insert(index)
+            self.releaseHeldNeighboursIfShown()
+        }
     }
 
-    /// Queue a page to be loaded at the given index, if it's not already loaded.
+    /// Removes a page view that failed to load, so the next use reloads it.
+    private func discardView(at index: Int) {
+        guard index != currentIndex, let view = loadedViews.removeValue(forKey: index) else {
+            return
+        }
+        readyIndices.remove(index)
+        view.removeFromSuperview()
+    }
+
+    /// The page view at `index`, created if it is not loaded yet.
+    private func addView(at index: Int) -> (UIView & PageView)? {
+        if let view = loadedViews[index] {
+            return view
+        }
+        guard let view = delegate?.paginationView(self, pageViewAtIndex: index) else {
+            return nil
+        }
+        loadedViews[index] = view
+        scrollView.addSubview(view)
+        setNeedsLayout()
+        return view
+    }
+
+    /// Shpindle 0178: a turn that outruns the preload waits for its page here
+    /// rather than sliding to a page that has not been laid out (blank).
     ///
-    /// - Returns: Whether page is or will be loaded.
-    @discardableResult
-    private func scheduleLoadPage(at index: Int, location: PageLocation) -> Bool {
-        guard 0 ..< pageCount ~= index else {
+    /// - Returns: false when the page failed to load, did not show within
+    ///   `onDemandLoadTimeout`, the caller was cancelled, or the pagination was
+    ///   reloaded or removed meanwhile. The turn then keeps the current page.
+    private func loadOnDemand(at index: Int, location: PageLocation) async -> Bool {
+        guard !readyIndices.contains(index) else {
+            return true
+        }
+        guard !isTornDown, let view = addView(at: index) else {
             return false
         }
-
-        loadingIndexQueue.removeAll { $0.index == index }
-        loadingIndexQueue.append((index: index, location: location))
-        return true
+        let generation = generation
+        let outcome = await PageLoadWait.run(timeout: onDemandLoadTimeout) { [weak view] in
+            guard let view else {
+                return false
+            }
+            await view.go(to: location, animated: false)
+            return await view.waitUntilShown()
+        }
+        guard generation == self.generation, loadedViews[index] === view else {
+            return false
+        }
+        switch outcome {
+        case .shown:
+            readyIndices.insert(index)
+            return true
+        case .failed:
+            discardView(at: index)
+            return false
+        case .timedOut:
+            // Still loading: keep it, a later turn or the preload may finish it.
+            log(.warning, "Page \(index) did not show within \(onDemandLoadTimeout)s; staying on the current page")
+            return false
+        }
     }
 
-    private enum PageIndexDirection: Int {
-        case forward = 1
-        case backward = -1
+    #if DEBUG
+    /// Shpindle 0178: set by `reloadAtIndex` until the reader moves, so the app's
+    /// DEBUG perf log can time the open's neighbour loads apart from later ones.
+    private var isInitialLoad = false
+
+    /// Shpindle 0178: a neighbour spread (`offset` from the current one, in
+    /// reading order) finished loading. Posted on the main actor; the app
+    /// observes it only while benchmarking.
+    private static func postNeighbourLoaded(offset: Int, initial: Bool) {
+        NotificationCenter.default.post(
+            name: Notification.Name("ShpindleReadiumNeighbourLoaded"), object: nil,
+            userInfo: ["offset": offset, "initial": initial]
+        )
     }
+    #endif
 
     // MARK: - Navigation
+
+    /// Shpindle 0178: waits for a page load with a time limit and the
+    /// caller's cancellation, returning as soon as either ends it. The load
+    /// task is cancelled but not awaited past the return; a page releases it
+    /// when it loads, fails or is removed.
+    @MainActor
+    enum PageLoadWait {
+        enum Outcome: Equatable {
+            /// The page loaded and is shown.
+            case shown
+            /// The page will never show (failed or removed).
+            case failed
+            /// The time ran out or the caller was cancelled first.
+            case timedOut
+        }
+
+        static func run(timeout: TimeInterval, load: @escaping @MainActor () async -> Bool) async -> Outcome {
+            let gate = Gate()
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
+                    gate.continuation = continuation
+                    if Task.isCancelled {
+                        gate.finish(.timedOut)
+                        return
+                    }
+                    gate.loadTask = Task { @MainActor in
+                        gate.finish(await load() ? .shown : .failed)
+                    }
+                    gate.timeoutTask = Task { @MainActor in
+                        try? await Task.sleep(seconds: timeout)
+                        gate.finish(.timedOut)
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor in gate.finish(.timedOut) }
+            }
+        }
+
+        @MainActor
+        private final class Gate {
+            var continuation: CheckedContinuation<Outcome, Never>?
+            var loadTask: Task<Void, Never>?
+            var timeoutTask: Task<Void, Never>?
+
+            func finish(_ outcome: Outcome) {
+                guard let continuation else {
+                    return
+                }
+                self.continuation = nil
+                loadTask?.cancel()
+                timeoutTask?.cancel()
+                loadTask = nil
+                timeoutTask = nil
+                continuation.resume(returning: outcome)
+            }
+        }
+    }
 
     /// Go to the page view with given index.
     ///
@@ -332,7 +578,7 @@ final class PaginationView: UIView, Loggable {
     ///   - index: The index to move to.
     ///   - location: The location to move the future current page view to.
     /// - Returns: Whether the move is possible.
-    func goToIndex(_ index: Int, location: PageLocation, options: NavigatorGoOptions) async -> Bool {
+    public func goToIndex(_ index: Int, location: PageLocation, options: NavigatorGoOptions) async -> Bool {
         guard 0 ..< pageCount ~= index else {
             return false
         }
@@ -342,6 +588,12 @@ final class PaginationView: UIView, Loggable {
         if currentIndex == index {
             await scrollToView(at: index, location: location, animated: shouldAnimate)
         } else if abs(currentIndex - index) == 1 {
+            let from = currentIndex
+            guard await loadOnDemand(at: index, location: location), currentIndex == from else {
+                // Reloaded, removed or moved elsewhere while waiting: a slide
+                // from here would start from a stale page.
+                return false
+            }
             await slideToView(at: index, location: location, animated: shouldAnimate)
         } else {
             await fadeToView(at: index, location: location, animated: shouldAnimate)
@@ -504,21 +756,21 @@ extension PaginationView: UIScrollViewDelegate {
     // Note: using this approach might provide a better experience:
     // https://oleb.net/blog/2014/05/scrollviews-inside-scrollviews/
 
-    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+    public func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         scrollView.isScrollEnabled = false
     }
 
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         scrollView.isScrollEnabled = isScrollEnabled
     }
 
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         if !decelerate {
             scrollView.isScrollEnabled = isScrollEnabled
         }
     }
 
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         // A programmatic slide animation sets isScrollEnabled = false and drives the
         // content offset directly. If a delegate callback fires during or just after
         // that window it could call setCurrentIndex with a stale offset, so we bail out.

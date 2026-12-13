@@ -13,9 +13,6 @@ extension Notification.Name {
     static let readerContentTapped = Notification.Name("shpindle.readerContentTapped")
     /// Task 0159: PDFKit followed an internal link (object: `PDFLinkJump`).
     static let readerPDFLinkFollowed = Notification.Name("shpindle.readerPDFLinkFollowed")
-    /// Posted by ReaderContainerView when the user taps the bookmark button.
-    /// Format-specific container views observe this and save a bookmark at the current position.
-    static let readerBookmarkRequested = Notification.Name("shpindle.readerBookmarkRequested")
     /// Posted by ReaderContainerView when the user taps a search result.
     /// The notification's `object` is the `Locator` to navigate to.
     /// Format-specific container views observe this and scroll/navigate accordingly.
@@ -126,6 +123,7 @@ extension Notification.Name {
     static let readerMoreBookDetails = Notification.Name("shpindle.readerMoreBookDetails")
     static let readerMoreShareBook = Notification.Name("shpindle.readerMoreShareBook")
     static let readerMoreExportAnnotations = Notification.Name("shpindle.readerMoreExportAnnotations")
+    static let readerMoreReportProblem = Notification.Name("shpindle.readerMoreReportProblem")
     /// Posted when a footnote link is detected in EPUB content (foliate-js).
     /// Object is [String: String] with "href" and "text" keys.
     static let epubFootnoteDetected = Notification.Name("shpindle.epubFootnoteDetected")

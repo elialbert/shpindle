@@ -3,7 +3,7 @@
 
 import Testing
 import UIKit
-@testable import ReadiumNavigator
+@_spi(ShpindleTesting) @testable import ReadiumNavigator
 
 @MainActor
 @Suite("PaginationView — snapshot release after a non-animated move")

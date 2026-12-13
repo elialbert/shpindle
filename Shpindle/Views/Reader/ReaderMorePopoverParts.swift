@@ -37,6 +37,7 @@ struct ReaderMoreMenuActionObservers: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreBookDetails), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreShareBook), perform: dispatch)
             .onReceive(NotificationCenter.default.publisher(for: .readerMoreExportAnnotations), perform: dispatch)
+            .onReceive(NotificationCenter.default.publisher(for: .readerMoreReportProblem), perform: dispatch)
     }
 
     /// Resolves the posting row from the notification name and fires

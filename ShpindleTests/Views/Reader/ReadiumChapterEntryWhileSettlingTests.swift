@@ -2,19 +2,21 @@
 // settling (loaded, not yet shown) must not probe it for a frame: two
 // animation frames can pass while the page is still hidden, and the snapshot
 // would come off a blank page. Real WebKit, so it runs in ReaderIntegration.
+// Task 0178: the turn now waits until that spread is shown before it slides,
+// so the slide never starts on a settling spread and probes a visible page.
 
 #if canImport(UIKit)
 import XCTest
 import UIKit
 import WebKit
-@testable import ReadiumNavigator
+@_spi(ShpindleTesting) @testable import ReadiumNavigator
 import ReadiumShared
 @testable import Shpindle
 
 @MainActor
 final class ReadiumChapterEntryWhileSettlingTests: XCTestCase {
 
-    func testEnteringAChapterWhileItSettlesKeepsTheFixedDelay() async throws {
+    func testEnteringAChapterWhileItSettlesSlidesOnceItIsShown() async throws {
         let url = try XCTUnwrap(Bundle.main.url(
             forResource: "multi-chapter-epub", withExtension: "epub", subdirectory: "DebugFixtures"))
         let viewModel = ReadiumEPUBReaderViewModel(fileURL: url)
@@ -39,9 +41,10 @@ final class ReadiumChapterEntryWhileSettlingTests: XCTestCase {
             }
             XCTAssertTrue(reader.sampledViolations.isEmpty,
                           "attempt \(attempt): canSignalFrame while hidden: \(reader.sampledViolations)")
-            if decision.targetLoaded, !decision.targetShown {
-                XCTAssertFalse(decision.probed, "attempt \(attempt): settling spread was probed")
-                XCTAssertEqual(reader.release, .fixedDelay)
+            if decision.enteredWhileSettling {
+                XCTAssertTrue(decision.targetShown, "attempt \(attempt): slid to a spread that was not shown")
+                XCTAssertEqual(decision.targetAlpha, 1, accuracy: 0.001, "attempt \(attempt): slid to a hidden spread")
+                XCTAssertTrue(decision.probed, "attempt \(attempt): shown spread was not probed")
                 caught = true
             }
         }
@@ -56,6 +59,8 @@ private final class ChapterReader: NSObject {
         var targetLoaded: Bool
         var targetShown: Bool
         var targetAlpha: CGFloat
+        /// The move started while the target spread was loaded but not shown.
+        var enteredWhileSettling = false
     }
 
     private let window: UIWindow
@@ -94,7 +99,7 @@ private final class ChapterReader: NSObject {
 
     /// Waits (frame by frame) for the first chapter to be on screen and the
     /// second to be loaded but not yet shown, then moves to the second chapter
-    /// without animation and returns what the slide decided.
+    /// without animation and returns what the slide decided when it ran.
     func enterNextChapterWhileItSettles(at target: ReadiumShared.Locator) async throws -> Decision {
         let decision: Decision = try await withCheckedThrowingContinuation { continuation in
             var moved = false
@@ -122,7 +127,8 @@ private final class ChapterReader: NSObject {
                         probed: probed,
                         targetLoaded: spread?.isSpreadLoaded ?? false,
                         targetShown: spread?.isSpreadShown ?? false,
-                        targetAlpha: spread?.scrollView.alpha ?? 0))
+                        targetAlpha: spread?.scrollView.alpha ?? 0,
+                        enteredWhileSettling: settling))
                 }
                 Task { @MainActor in
                     let went = await self.navigator.go(to: target, options: NavigatorGoOptions(animated: false))

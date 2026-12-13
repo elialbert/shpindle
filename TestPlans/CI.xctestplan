@@ -39,6 +39,7 @@
         "DebugReaderRegistryTests",
         "DebugSnapshotTests",
         "PDFReopenPageTests",
+        "ReadiumBookmarkPageTests",
         "ReadiumDebugProbeTests",
         "ReadiumChapterEntryWhileSettlingTests",
         "ReadiumEPUBReopenAnchorTests",
@@ -49,6 +50,7 @@
         "ReadiumEPUBReopenStaleFitTests",
         "ReadiumEPUBReopenTypographyTests",
         "ReadiumHighlightPageTurnTests",
+        "ReadiumPrewarmedOpenTests",
         "RealDebugBridgeContextTests"
       ],
       "target" : {

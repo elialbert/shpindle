@@ -20,6 +20,7 @@ import {
   setCSSProperties,
 } from "./utils";
 import { getDecorations, registerTemplates } from "./decorator";
+import { selectionThrottle } from "./throttle";
 
 // Public API used by the navigator.
 global.readium = {
@@ -39,4 +40,7 @@ global.readium = {
 
   // DOM
   findFirstVisibleLocator: findFirstVisibleLocator,
+
+  // Shpindle 0184: exposed so its timing can be unit-tested.
+  selectionThrottle: selectionThrottle,
 };
