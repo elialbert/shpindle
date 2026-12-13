@@ -139,7 +139,7 @@ extension ReadiumReaderCoordinator {
     /// Whether the text sample was measured on the page `location` reports.
     nonisolated static func textPairing(_ text: ReadAloudVisibleText?, with location: ReadiumShared.Locator) -> TextPairing {
         guard let text else { return .fresh }
-        if let resource = text.resource, !sameResource(resource, location.href.string) { return .stale }
+        if let resource = text.resource, !sameResource(servedPath(resource), location.href.string) { return .stale }
         guard text.resource != nil, let page = text.pageProgression, let span = text.pageSpan,
               let progression = location.locations.progression else { return .unverified }
         return abs(page - progression) < span / 2 ? .fresh : .stale
@@ -313,14 +313,29 @@ extension ReadiumReaderCoordinator {
             && a.locations.totalProgression == b.locations.totalProgression
     }
 
-    /// Two hrefs name the same resource (one may carry a fragment, or be
-    /// relative to a different root).
+    /// Two publication-relative hrefs name the same resource (one may carry a
+    /// fragment or query, a leading slash, or percent-encoding). Not a suffix
+    /// match: `Part/ch1.xhtml` and `ch1.xhtml` are different files.
     nonisolated static func sameResource(_ a: String, _ b: String) -> Bool {
-        func path(_ href: String) -> String {
-            String(href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
-        }
-        let (x, y) = (path(a), path(b))
-        return x == y || x.hasSuffix("/" + y) || y.hasSuffix("/" + x)
+        canonicalHref(a) == canonicalHref(b)
+    }
+
+    nonisolated static func canonicalHref(_ href: String) -> String {
+        var path = href
+        if let cut = path.firstIndex(where: { $0 == "#" || $0 == "?" }) { path = String(path[..<cut]) }
+        path = path.removingPercentEncoding ?? path
+        while path.hasPrefix("/") { path.removeFirst() }
+        return path
+    }
+
+    /// The publication-relative href for a page's `location.pathname`, which
+    /// is `/<serving base>/<href>` (Readium serves a publication under one
+    /// random path component). Strips only that base.
+    nonisolated static func servedPath(_ pathname: String) -> String {
+        guard pathname.hasPrefix("/") else { return pathname }
+        let rest = pathname.dropFirst()
+        guard let slash = rest.firstIndex(of: "/") else { return "" }
+        return String(rest[rest.index(after: slash)...])
     }
 
     nonisolated static func bookmarkProbeScript(_ quotes: [BookmarkQuote]) -> String? {
