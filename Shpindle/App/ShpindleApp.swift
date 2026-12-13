@@ -47,6 +47,8 @@ struct ShpindleApp: App {
         ReaderPerformance.launchCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         // Task 0205: give back caches and idle web views when iOS warns.
         ReaderMemoryPressure.shared.start()
+        // Task 0208: a launch reopening an EPUB starts its web views when the scene connects.
+        ReaderWebViewPrewarm.startPoolWhenTheSceneConnects()
         Task.detached(priority: .utility) { LegacyWebDAVCleanup.run() }
         let resolvedConfig = AppConfiguration()
         self.appConfig = resolvedConfig

@@ -78,7 +78,9 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
   host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
   `testGesturesOverDecoratedPages` ("on the ink page", right after open) again in a serial class run
-  at host load ~156; the class passed on the runs either side. Last seen: 0206 (2026-12).
+  at host load ~156 (0206); the class passed on the runs either side.
+  `ReaderRenderGestureTests.testGesturesOverDecoratedPages` alone failed again in a parallel run
+  with 0201 (deletion only), passed on rerun. Last seen: 0201 (2026-12-13).
 
 - iPhone 16 sim (iOS 27.2) only: `ReaderRenderGestureTests.testGesturesOverDecoratedPages`,
   `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` and

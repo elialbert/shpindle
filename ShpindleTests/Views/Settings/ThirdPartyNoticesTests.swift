@@ -43,14 +43,21 @@ struct ThirdPartyNoticesTests {
     @Test(arguments: [
         "VReader", "Readium Swift Toolkit", "ReadiumCSS", "CryptoSwift", "BigInt",
         "SwiftSoup", "LRUCache", "Fuzi", "ZIPFoundation", "Zip", "MiniZip",
-        "Info-ZIP encryption code", "DifferenceKit", "DataCompression",
-        "OpenDyslexic", "AccessibleDfA", "iA Writer Duospace", "Thorium Locales",
+        "Info-ZIP encryption code", "DifferenceKit",
+        "AccessibleDfA", "iA Writer Duospace",
         "Hypothesis client", "@juggle/resize-observer", "approx-string-match",
         "css-selector-generator", "string.prototype.matchall",
         "JavaScript helper packages",
     ])
     func notices_listShippedComponent(name: String) {
         #expect(ThirdPartyNotice.all.contains { $0.name == name })
+    }
+
+    /// Components dropped with the dead Readium code (0201) no longer ship, so
+    /// they must not be listed.
+    @Test(arguments: ["OpenDyslexic", "DataCompression", "Thorium Locales"])
+    func notices_omitRemovedComponent(name: String) {
+        #expect(!ThirdPartyNotice.all.contains { $0.name == name })
     }
 
     /// Every font family registered in `UIAppFonts` needs a notice carrying the
