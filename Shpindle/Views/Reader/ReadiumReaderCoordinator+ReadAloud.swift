@@ -56,7 +56,8 @@ extension ReadiumReaderCoordinator {
         return visible
     }
 
-    private func findFirstVisibleText() async -> ReadAloudVisibleText? {
+    /// The first text on the visible page, without the DEBUG checks (task 0182: bookmarks).
+    func findFirstVisibleText() async -> ReadAloudVisibleText? {
         guard let navigator = boundNavigator else { return nil }
         if case .success(let value) = await evaluate(Self.firstVisibleTextScript, in: navigator),
            let json = value as? String,

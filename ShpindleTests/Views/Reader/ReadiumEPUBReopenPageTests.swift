@@ -550,6 +550,13 @@ final class ReadiumEPUBReopenTypographyTests: ReadiumEPUBReopenPageTestCase {
         // already uses: no CSS changes, the bridge sees nothing, and the fit
         // pulls after the short settings wait.
         for fontSize: CGFloat? in [24, 20, 28, 20, nil] {
+            if fontSize == nil {
+                // Late reflow events of the previous font change would show up
+                // as a layout change after the baseline and make the bridge
+                // "see" this no-CSS change (0186).
+                await reader.lineFitSettled()
+                try await reader.bridgeQuiet()
+            }
             let runs = reader.lineFitRuns.count
             let trace = fontSize.map { reader.changeFontSize($0) } ?? reader.changeIgnoredLayoutPreference()
             let cssChanges = fontSize != nil
@@ -1227,6 +1234,24 @@ private final class Reader {
     var lateTypographyRefits: Int { coordinator.lateTypographyRefitsForTests }
     var lineFitRuns: [LineFitRunRecord] { coordinator.lineFitRunsForTests }
     var lineFitExtra: CGFloat { coordinator.lineFitExtra }
+
+    /// Until the page stops mutating: late reflow/layout events from an earlier
+    /// change would otherwise count as a layout change for the next settings fit
+    /// (its baseline is the bridge's latest sample). Asks the page for a fresh
+    /// sample (a new bridge generation) and repeats until a round brings no new
+    /// mutations since the one before.
+    func bridgeQuiet() async throws {
+        func latest() -> ReaderBridgeMessage? {
+            ReadiumReaderCoordinator.pageWebView(in: navigator.view).flatMap { coordinator.readerBridge.sample(in: $0)?.message }
+        }
+        for _ in 0..<20 {
+            let mutations = latest()?.mutationCount
+            guard let generation = coordinator.bumpBridgeGeneration() else { return }
+            try await waitUntil("a fresh bridge sample") { (latest()?.generation ?? -1) >= generation }
+            if let mutations, latest()?.mutationCount == mutations { return }
+        }
+        XCTFail("the page kept changing layout")
+    }
 
     /// Until no line fit is running or about to start.
     func lineFitSettled() async {

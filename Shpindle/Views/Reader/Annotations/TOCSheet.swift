@@ -314,7 +314,8 @@ struct TOCSheet: View {
 
     @ViewBuilder
     private var bookmarksBody: some View {
-        let bookmarks = bookmarkVM?.bookmarks ?? []
+        // Task 0182: in reading order, not newest first.
+        let bookmarks = ReaderBookmarkController.sorted(bookmarkVM?.bookmarks ?? [], spineHrefs: spineHrefs)
         if !bookmarks.isEmpty {
             LazyVStack(spacing: 0) {
                 ForEach(Array(bookmarks.enumerated()), id: \.element.id) { index, bookmark in

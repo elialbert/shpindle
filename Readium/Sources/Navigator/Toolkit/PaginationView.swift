@@ -39,6 +39,14 @@ import UIKit
     /// Shpindle 0178: returns once the page is visible (it may move to its
     /// location before it is shown).
     func waitUntilShown() async
+
+    /// Whether the page has live content that can report a drawn frame
+    /// (`nextFrame()`). False while it is still loading.
+    var canSignalFrame: Bool { get }
+
+    /// Returns `true` once the page has drawn a frame after this call, or
+    /// `false` if it could not tell. Shpindle (task 0179).
+    func nextFrame() async -> Bool
 }
 
 @_spi(ShpindleTesting) public extension PageView {
@@ -491,10 +499,60 @@ import UIKit
         }
 
         // There are visual glitches when scrolling web views into view.
-        // To prevent these, we wait a few ms before removing the snapshot.
+        // To prevent these, we keep the snapshot until the new page has drawn.
         // See https://github.com/readium/swift-toolkit/issues/737#issuecomment-4090386881
         if !animated {
-            try? await Task.sleep(seconds: 0.1)
+            await waitForPaint(of: loadedViews[index])
+        }
+    }
+
+    /// How the snapshot of a non-animated slide was released.
+    enum SnapshotRelease: Equatable {
+        /// The target page reported a drawn frame.
+        case frame
+        /// The target page did not report a frame within `frameReadyTimeout`.
+        case timedOut
+        /// The target page was still loading: upstream's fixed delay.
+        case fixedDelay
+    }
+
+    /// Upper bound on waiting for the target page's frame, so a stuck web view
+    /// can never keep the snapshot up.
+    static let frameReadyTimeout: TimeInterval = 0.15
+    /// Upstream's flat wait, kept for a page that is still loading.
+    static let loadingPageDelay: TimeInterval = 0.1
+
+    #if DEBUG
+        /// The last non-animated slide's release path, for tests.
+        private(set) var lastSnapshotRelease: SnapshotRelease?
+        /// Called when a non-animated slide decides how to release its
+        /// snapshot, before waiting: the target page and whether it is probed
+        /// for a frame (else the fixed delay). For tests.
+        var onSnapshotDecision: ((_ target: (UIView & PageView)?, _ probesFrame: Bool) -> Void)?
+    #endif
+
+    /// Shpindle (task 0179): ends the post-slide wait when the target page has
+    /// painted instead of after a flat 0.1 s.
+    private func waitForPaint(of view: (UIView & PageView)?) async {
+        let release: SnapshotRelease
+        let probes = view?.canSignalFrame == true
+        #if DEBUG
+            onSnapshotDecision?(view, probes)
+        #endif
+        if let view, probes {
+            let outcome = await FrameReadyWait.run(timeout: Self.frameReadyTimeout) { [weak view] in
+                await view?.nextFrame() ?? false
+            }
+            release = (outcome == .frame) ? .frame : .timedOut
+        } else {
+            try? await Task.sleep(seconds: Self.loadingPageDelay)
+            release = .fixedDelay
+        }
+        #if DEBUG
+            lastSnapshotRelease = release
+        #endif
+        if release == .timedOut {
+            log(.warning, "Page did not report a frame within \(Self.frameReadyTimeout)s after sliding; removing the snapshot anyway")
         }
     }
 

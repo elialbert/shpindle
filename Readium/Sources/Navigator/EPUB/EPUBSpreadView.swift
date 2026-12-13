@@ -82,6 +82,10 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private var activityIndicatorStopWorkItem: DispatchWorkItem?
 
     private(set) var isSpreadLoaded = false
+    /// Shpindle (task 0179): true once `showSpread()` has made the spread
+    /// visible, i.e. after the load settled and the position was applied.
+    /// `isSpreadLoaded` turns true before both.
+    private(set) var isSpreadShown = false
     private var spreadLoadTask: Task<Void, Never>?
 
     required init(
@@ -147,6 +151,10 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     func clear() {
         webView.stopLoading()
 
+        // Shpindle 0178: a cleared spread never shows; release its waiters.
+        isCleared = true
+        resumeShownWaiters()
+
         spreadLoadTask?.cancel()
         spreadLoadTask = nil
 
@@ -194,6 +202,7 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         super.didMoveToSuperview()
 
         if superview != nil {
+            isCleared = false
             enableJSMessages()
             scrollView.delegate = self
         }
@@ -477,25 +486,35 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         activityIndicatorStopWorkItem?.cancel()
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
             self.scrollView.alpha = 1
+        }, completion: { [weak self] _ in
+            self?.isSpreadShown = true
+            // Shpindle 0178
+            self?.resumeShownWaiters()
         })
-        // Shpindle 0178
-        isSpreadShown = true
-        let waiting = shownContinuations
-        shownContinuations = []
-        waiting.forEach { $0.resume() }
     }
 
-    /// Shpindle 0178: the spread's web view is visible. `go(to:)` can return
-    /// before that (a reflowable spread settles its layout after the move), and
-    /// a turn must not slide to a page that is still transparent.
-    private var isSpreadShown = false
+    /// Shpindle 0178: callers of `waitUntilShown()` waiting for `showSpread()`.
     private var shownContinuations: [CheckedContinuation<Void, Never>] = []
+    /// Shpindle 0178: `clear()` ran and the spread has not been added back.
+    private var isCleared = false
 
+    /// Shpindle 0178: returns once the spread's web view is visible
+    /// (`isSpreadShown`), or once the spread is cleared (removed or freed),
+    /// since a cleared spread never shows. Callers check that the view is still
+    /// in use. `go(to:)` can return before the spread is shown (a reflowable
+    /// spread settles its layout after the move), and a turn must not slide to
+    /// a page that is still transparent.
     func waitUntilShown() async {
-        guard !isSpreadShown else {
+        guard !isSpreadShown, !isCleared else {
             return
         }
         await withCheckedContinuation { shownContinuations.append($0) }
+    }
+
+    private func resumeShownWaiters() {
+        let waiting = shownContinuations
+        shownContinuations = []
+        waiting.forEach { $0.resume() }
     }
 
     /// Called by the JavaScript layer when the user selection changed.
@@ -540,6 +559,33 @@ class EPUBSpreadView: UIView, Loggable, PageView {
 
     func go(to location: PageLocation, animated: Bool) async {
         fatalError("go(to:) must be implemented in subclasses")
+    }
+
+    // MARK: - Frame ready (Shpindle, task 0179)
+
+    /// Only a spread that is on screen (settled, positioned, shown) can tell
+    /// when its next frame is drawn; one still settling keeps the fixed delay.
+    var canSignalFrame: Bool { isSpreadShown }
+
+    /// Resolves after two animation frames in the page: the second callback
+    /// runs once the frame after this call has been committed. Returns `false`
+    /// at once when the caller is cancelled; a late WebKit reply is ignored and
+    /// holds neither this view nor the caller's task.
+    func nextFrame() async -> Bool {
+        await CancellableCallback.value(default: false) { [weak webView] resume in
+            guard let webView else {
+                resume(false)
+                return
+            }
+            webView.callAsyncJavaScript(
+                "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));",
+                arguments: [:], in: nil, in: .defaultClient
+            ) { result in
+                let drawn: Bool
+                if case .success = result { drawn = true } else { drawn = false }
+                Task { @MainActor in resume(drawn) }
+            }
+        }
     }
 
     enum Direction: CustomStringConvertible {

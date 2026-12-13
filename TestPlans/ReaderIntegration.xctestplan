@@ -28,6 +28,8 @@
       "parallelizable" : false,
       "selectedTests" : [
         "PDFReopenPageTests",
+        "ReadiumBookmarkPageTests",
+        "ReadiumChapterEntryWhileSettlingTests",
         "ReadiumEPUBReopenAnchorTests",
         "ReadiumEPUBReopenCoverTests",
         "ReadiumEPUBReopenLateLayoutTests",

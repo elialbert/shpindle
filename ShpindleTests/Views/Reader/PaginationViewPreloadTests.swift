@@ -53,6 +53,10 @@ struct PaginationViewPreloadTests {
 
         var isAwaitingShow: Bool { !waitingForShow.isEmpty }
 
+        // Task 0179's frame probe: never offered, so slides keep the fixed delay.
+        var canSignalFrame: Bool { false }
+        func nextFrame() async -> Bool { false }
+
         func finishLoading() {
             isLoaded = true
             let waiting = waiting

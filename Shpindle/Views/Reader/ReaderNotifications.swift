@@ -13,9 +13,6 @@ extension Notification.Name {
     static let readerContentTapped = Notification.Name("shpindle.readerContentTapped")
     /// Task 0159: PDFKit followed an internal link (object: `PDFLinkJump`).
     static let readerPDFLinkFollowed = Notification.Name("shpindle.readerPDFLinkFollowed")
-    /// Posted by ReaderContainerView when the user taps the bookmark button.
-    /// Format-specific container views observe this and save a bookmark at the current position.
-    static let readerBookmarkRequested = Notification.Name("shpindle.readerBookmarkRequested")
     /// Posted by ReaderContainerView when the user taps a search result.
     /// The notification's `object` is the `Locator` to navigate to.
     /// Format-specific container views observe this and scroll/navigate accordingly.

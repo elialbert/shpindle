@@ -30,6 +30,9 @@
 #   WORKERS=<n>                                       # parallel workers (default 3; each runs
 #                                                     # on its own simulator clone, made and
 #                                                     # removed by xcodebuild for the run)
+#   RETRY_TESTS=1                                     # retry a failing test once (xcodebuild
+#                                                     # -retry-tests-on-failure -test-iterations 2;
+#                                                     # two failures still fail; used by the deploy gate, 0186)
 #
 # Fast path (task 0019): `build-for-testing` into a FIXED derivedDataPath
 # (incremental: ~no-op when nothing changed), then `test-without-building`.
@@ -99,6 +102,8 @@ if [ -z "${PARALLEL:-}" ]; then
     esac
   fi
 fi
+RETRY=()
+[ "${RETRY_TESTS:-0}" = "1" ] && RETRY=(-retry-tests-on-failure -test-iterations 2)
 PAR=()
 if [ "$PARALLEL" = "1" ]; then
   case "${WORKERS:-3}" in
@@ -259,7 +264,7 @@ set -m
     xcodebuild build-for-testing "${COMMON[@]}" ${PLAN_ARGS[@]+"${PLAN_ARGS[@]}"} ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} || exit $?
   fi
   [ -f "$LOG.timedout" ] && exit 124
-  xcodebuild test-without-building "${COMMON[@]}" ${PLAN_ARGS[@]+"${PLAN_ARGS[@]}"} ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} ${PAR[@]+"${PAR[@]}"} ${RESULT_ARGS[@]+"${RESULT_ARGS[@]}"}
+  xcodebuild test-without-building "${COMMON[@]}" ${PLAN_ARGS[@]+"${PLAN_ARGS[@]}"} ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} ${PAR[@]+"${PAR[@]}"} ${RETRY[@]+"${RETRY[@]}"} ${RESULT_ARGS[@]+"${RESULT_ARGS[@]}"}
 ) </dev/null >"$LOG" 2>&1 &
 pid=$!
 

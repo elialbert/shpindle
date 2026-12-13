@@ -278,6 +278,18 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.firstVisibleText = { [weak self] in
             await self?.firstVisibleText()
         }
+        navCommander?.currentLocation = { [weak self] in self?.boundNavigator?.currentLocation }
+        navCommander?.pageFirstText = { [weak self] in await self?.findFirstVisibleText() }
+        navCommander?.bookmarkQuotesOnPage = { [weak self] probe in
+            await self?.bookmarkQuotesOnPage(probe)
+        }
+        navCommander?.isFixedLayout = { [weak self] in
+            self?.boundNavigator?.publication.metadata.layout == .fixed
+        }
+        navCommander?.navigateToBookmark = { [weak self] target, quote, trace in
+            guard let self else { return trace.finish(completed: false) }
+            navigateToBookmark(target, quote: quote, performance: trace)
+        }
         navCommander?.readAloud = ReadAloudPageActions(
             shown: { [weak self] in self?.boundNavigator?.currentLocation },
             place: { [weak self] span, barTop in await self?.placeSpoken(span, barTop: barTop) },
