@@ -238,3 +238,52 @@ struct ShpindexPositionSamePlaceAnchorTests {
             try json("c1.xhtml", progression: 0.55, anchor: bad)))
     }
 }
+
+/// Task 0210: the upload decision treats an anchor upgrade as a change, the
+/// offer decision (`samePlace`) does not.
+struct ShpindexPositionAnchorUploadTests {
+    private func json(progression: Double = 0.40, position: Int? = 9, anchor: Int? = nil) throws -> Data {
+        var locations: [String: Any] = ["progression": progression]
+        if let position { locations["position"] = position }
+        if let anchor {
+            locations["shpindleAnchor"] = ["v": 1, "offset": anchor, "length": 90_000,
+                                           "prefix": "the end of a ", "suffix": "sentence here"] as [String: Any]
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "href": "c1.xhtml", "type": "application/xhtml+xml", "locations": locations,
+        ])
+    }
+
+    @Test func anchoredLocalOverUnanchoredServerIsPushed() throws {
+        let local = try json(anchor: 1234), server = try json()
+        #expect(!ShpindexPositionLocator.isRedundantUpload(local, over: server))
+        // The offer path still calls it the same place: no prompt.
+        #expect(ShpindexPositionLocator.samePlace(local, server))
+    }
+
+    @Test func unanchoredLocalOverAnchoredServerIsNeverPushed() throws {
+        #expect(ShpindexPositionLocator.isRedundantUpload(try json(), over: try json(anchor: 1234)))
+    }
+
+    @Test func equalAnchorsAreRedundantAndDifferentAnchorsAreNot() throws {
+        #expect(ShpindexPositionLocator.isRedundantUpload(try json(anchor: 1234), over: try json(anchor: 1234)))
+        #expect(!ShpindexPositionLocator.isRedundantUpload(try json(anchor: 1234), over: try json(anchor: 5678)))
+    }
+
+    @Test func neitherAnchoredFollowsTheOldRule() throws {
+        #expect(ShpindexPositionLocator.isRedundantUpload(try json(), over: try json()))
+        #expect(!ShpindexPositionLocator.isRedundantUpload(try json(progression: 0.5), over: try json()))
+    }
+
+    @Test func aRealMoveIsPushedWhateverTheAnchors() throws {
+        #expect(!ShpindexPositionLocator.isRedundantUpload(try json(progression: 0.6), over: try json(anchor: 1234)))
+    }
+
+    @Test func shortBookAtProgressionZeroAndOne() throws {
+        let start = try json(progression: 0, position: 1, anchor: 0), bare = try json(progression: 0, position: 1)
+        #expect(!ShpindexPositionLocator.isRedundantUpload(start, over: bare))
+        #expect(ShpindexPositionLocator.isRedundantUpload(bare, over: start))
+        #expect(!ShpindexPositionLocator.isRedundantUpload(try json(progression: 1, position: 1), over: bare))
+    }
+}
+

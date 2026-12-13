@@ -44,11 +44,11 @@ extension PersistenceActor: ShpindexPositionPersisting {
         guard let state = try positionState(bookId: linked.bookId, create: true, in: context) else { return false }
         let openOffer = try positionOffer(bookId: linked.bookId, create: false, in: context).flatMap { $0.isOpen ? $0 : nil }
         if state.pendingOpId == nil, !state.serverDeleted,
-           ShpindexPositionLocator.samePlace(state.serverLocatorData, locator) {
+           ShpindexPositionLocator.isRedundantUpload(locator, over: state.serverLocatorData) {
             return false
         }
         if state.pendingOpId != nil, !state.pendingSent,
-           ShpindexPositionLocator.samePlace(state.pendingLocatorData, locator) {
+           ShpindexPositionLocator.isRedundantUpload(locator, over: state.pendingLocatorData) {
             return false
         }
         // §16.2: a sent op is never modified; a newer position gets a new op id.

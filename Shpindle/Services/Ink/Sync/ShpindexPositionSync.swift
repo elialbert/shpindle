@@ -142,6 +142,20 @@ enum ShpindexPositionLocator {
         return a.href == b.href && close(a.progression, b.progression) && a.position == b.position
     }
 
+    /// Whether queuing `new` is redundant given what the server (or an unsent
+    /// op) already holds as `existing` (task 0210). Same place skips the push,
+    /// except an anchor upgrade: `new` carries a valid content anchor and
+    /// `existing` has none, at the same place otherwise. That is pushed (once:
+    /// after the echo both are anchored and equal). The reverse, an unanchored
+    /// `new` over an anchored `existing`, is never pushed, so the anchor is not
+    /// stripped. Not for the offer path, where an anchor-only difference is
+    /// the same visible place (`samePlace`).
+    static func isRedundantUpload(_ new: Data?, over existing: Data?) -> Bool {
+        guard samePlace(new, existing) else { return false }
+        let upgrade = contentAnchor(of: new) != nil && contentAnchor(of: existing) == nil
+        return !upgrade
+    }
+
     private static func unitNumber(_ value: Any) -> Double? {
         guard let number = value as? NSNumber, !(value is Bool) else { return nil }
         let double = number.doubleValue
