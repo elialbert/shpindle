@@ -44,10 +44,18 @@ extension PersistenceActor: ShpindexPositionPersisting {
         guard let state = try positionState(bookId: linked.bookId, create: true, in: context) else { return false }
         let openOffer = try positionOffer(bookId: linked.bookId, create: false, in: context).flatMap { $0.isOpen ? $0 : nil }
         if state.pendingOpId == nil, !state.serverDeleted,
-           ShpindexPositionLocator.samePlace(state.serverLocatorData, locator) {
+           ShpindexPositionLocator.isRedundantUpload(locator, over: state.serverLocatorData) {
             return false
         }
         if state.pendingOpId != nil, !state.pendingSent,
+           ShpindexPositionLocator.isRedundantUpload(locator, over: state.pendingLocatorData) {
+            return false
+        }
+        // 0210: an anchored op already in flight must not be followed by an
+        // unanchored one for the same place; applied late it would strip the anchor.
+        if state.pendingOpId != nil, state.pendingSent,
+           ShpindexPositionLocator.contentAnchor(of: state.pendingLocatorData) != nil,
+           ShpindexPositionLocator.contentAnchor(of: locator) == nil,
            ShpindexPositionLocator.samePlace(state.pendingLocatorData, locator) {
             return false
         }
