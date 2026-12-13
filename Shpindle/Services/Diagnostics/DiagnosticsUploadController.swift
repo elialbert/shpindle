@@ -36,7 +36,8 @@ final class DiagnosticsUploadController {
         let line = MetricKitReport.launchLine(
             build: info?["CFBundleVersion"] as? String ?? "",
             version: info?["CFBundleShortVersionString"] as? String ?? "", cold: true)
-        Task(priority: .utility) { await uploader.submit([line], kind: .log, at: Date()) }
+        let epoch = uploader.epoch
+        Task(priority: .utility) { await uploader.submit([line], kind: .log, at: Date(), epoch: epoch) }
     }
 
     /// The uploader reports from its own actor.

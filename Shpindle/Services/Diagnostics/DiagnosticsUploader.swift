@@ -29,6 +29,7 @@
 //   DiagnosticsLogStore.swift, ShpindexSyncCoordinator+Diagnostics.swift
 
 import Foundation
+import os
 import OSLog
 
 struct DiagnosticsUploadSession: Sendable, Equatable {
@@ -113,6 +114,12 @@ actor DiagnosticsUploader {
     /// A server Retry-After is honoured up to a day.
     static let maxRetryAfterSeconds: Int64 = 86_400
     private var generation = 0
+    /// Bumped whenever pending lines are discarded for a boundary (account change, sign-out).
+    /// Submitters read it when they capture data; a late submission with an older epoch is dropped.
+    private nonisolated let epochLock = OSAllocatedUnfairLock(initialState: 0)
+    nonisolated var epoch: Int { epochLock.withLock { $0 } }
+    /// The first account binding since launch has happened; only that one keeps early submissions.
+    private var initialBindingDone = false
     private var enabled = false
     private var flagCheckedAt: Date?
     private var nextAttempt: Date = .distantPast
@@ -207,7 +214,7 @@ actor DiagnosticsUploader {
             await reset(account: nil)
             return
         }
-        if session.accountKey != account { await reset(account: session.accountKey, keepPending: account == nil) }
+        if session.accountKey != account { await reset(account: session.accountKey, keepPending: !initialBindingDone) }
         let started = generation
         guard !Task.isCancelled else { return }
         let host = session.server.host() ?? session.server.absoluteString
@@ -290,9 +297,20 @@ actor DiagnosticsUploader {
         }, kind: .log)
     }
 
+    /// Whether a submission captured at `epoch` would be kept now. Callers check this before they
+    /// build any strings: it is false once the account moved on, while the server flag is known to be
+    /// off, or while the kind's pending queue is already past half the cap (backpressure).
+    func accepts(kind: Kind, epoch submitted: Int) -> Bool {
+        guard submitted == epoch else { return false }
+        if flagCheckedAt != nil, !enabled { return false }
+        return (states[kind]?.pendingBytes ?? 0) < Self.maxPendingBytes / 2
+    }
+
     /// Queues device-level lines (a MetricKit report, the launch heartbeat) for `kind`. They wait
-    /// for the next flush, which sends them only if the server flag allows it (a "no" clears them).
-    func submit(_ texts: [String], kind: Kind, at date: Date) {
+    /// for the next flush, which sends them only if the server flag allows it. Dropped when the
+    /// account changed since `epoch` was read, or while the flag is known to be off.
+    func submit(_ texts: [String], kind: Kind, at date: Date, epoch submitted: Int) {
+        guard submitted == epoch, !(flagCheckedAt != nil && !enabled) else { return }
         let ts = Self.timestamp(date)
         enqueue(texts.map { Line(ts: ts, text: $0) }, kind: kind)
     }
@@ -450,6 +468,8 @@ actor DiagnosticsUploader {
     /// up to now (the log cursor).
     private func resetState(account new: String?, boundary: Bool, stopCapture: Bool, keepPending: Bool = false) {
         generation += 1
+        initialBindingDone = true
+        if !keepPending { epochLock.withLock { $0 += 1 } }
         if boundary {
             lastSentLoaded = true
             lastSent = nil

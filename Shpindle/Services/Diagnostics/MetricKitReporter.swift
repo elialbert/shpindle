@@ -41,19 +41,25 @@ final class MetricKitReporter: NSObject, MXMetricManagerSubscriber, Sendable {
     /// Formats and queues; returns the task so tests can await it.
     @discardableResult
     func ingest(diagnosticJSON data: Data) -> Task<Void, Never> {
-        submit(MetricKitReport.diagnosticLines(fromJSON: data), kind: .crash)
+        submit(data, kind: .crash, format: { MetricKitReport.diagnosticLines(fromJSON: $0) })
     }
 
     @discardableResult
     func ingest(metricJSON data: Data) -> Task<Void, Never> {
-        submit(MetricKitReport.metricLines(fromJSON: data), kind: .metrics)
+        submit(data, kind: .metrics, format: { MetricKitReport.metricLines(fromJSON: $0) })
     }
 
-    private func submit(_ lines: [String], kind: DiagnosticsUploader.Kind) -> Task<Void, Never> {
+    /// The uploader is asked first (stale account, flag off, queue full) so no strings are built
+    /// for a payload that would be dropped; the epoch read now fences a late hand-over.
+    private func submit(_ data: Data, kind: DiagnosticsUploader.Kind,
+                        format: @escaping @Sendable (Data) -> [String]) -> Task<Void, Never> {
         let date = now()
+        let epoch = uploader.epoch
         return Task(priority: .utility) { [uploader] in
+            guard await uploader.accepts(kind: kind, epoch: epoch) else { return }
+            let lines = format(data)
             guard !lines.isEmpty else { return }
-            await uploader.submit(lines, kind: kind, at: date)
+            await uploader.submit(lines, kind: kind, at: date, epoch: epoch)
         }
     }
 }

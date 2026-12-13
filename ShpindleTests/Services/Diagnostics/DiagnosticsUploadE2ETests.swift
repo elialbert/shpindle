@@ -90,7 +90,7 @@ struct DiagnosticsUploadE2ETests {
         let metrics = Data(#"{"timeStampBegin":"x","memoryMetrics":{"marker":"\#(marker)"}}"#.utf8)
         await reporter.ingest(diagnosticJSON: crash).value
         await reporter.ingest(metricJSON: metrics).value
-        await up.submit([MetricKitReport.launchLine(build: "0", version: "e2e", cold: true) + " \(marker)"], kind: .log, at: Date())
+        await up.submit([MetricKitReport.launchLine(build: "0", version: "e2e", cold: true) + " \(marker)"], kind: .log, at: Date(), epoch: up.epoch)
         await up.flush(.foreground)
         let posts = await transport.calls.filter { $0.method == "POST" && $0.path == "/v1/diagnostics" }
         #expect(posts.count >= 3)
@@ -103,7 +103,7 @@ struct DiagnosticsUploadE2ETests {
         let up = uploader(token: Env.bToken!, transport: transport, buffer: PerformanceUploadBuffer(), marker: "0189-e2e-b")
         let reporter = MetricKitReporter(uploader: up)
         await reporter.ingest(diagnosticJSON: Data(#"{"crashDiagnostics":[{"a":1}]}"#.utf8)).value
-        await up.submit(["launch build=0 version=e2e cold=true"], kind: .log, at: Date())
+        await up.submit(["launch build=0 version=e2e cold=true"], kind: .log, at: Date(), epoch: up.epoch)
         await up.flush(.foreground)
         #expect(await transport.calls.contains { $0.path == "/v1/diagnostics" } == false)
     }

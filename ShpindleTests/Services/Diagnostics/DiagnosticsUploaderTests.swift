@@ -2,6 +2,7 @@
 // batching, the 2 MB cap, retry and backoff.
 
 import Foundation
+import MetricKit
 import os
 import Testing
 @testable import Shpindle
@@ -551,25 +552,110 @@ struct MetricKitReportTests {
         #expect(MetricKitReport.diagnosticLines(fromJSON: Data("{}".utf8)).isEmpty)
     }
 
+    private func framesPayload(count: Int) throws -> Data {
+        let frames = (0..<count).map { i -> [String: Any] in
+            ["binaryUUID": "6A8CB813-45F6-3652-AD33-778FD1EAB196", "binaryName": "Shpindle",
+             "offsetIntoBinaryTextSegment": 100_000 + i, "address": 4_300_000_000 + i]
+        }
+        return try JSONSerialization.data(withJSONObject: ["crashDiagnostics": [[
+            "callStackTree": ["callStacks": [["threadAttributed": true, "callStackRootFrames": frames]]],
+        ]]])
+    }
+
     @Test func aBigCallStackIsSplitIntoOrderedPartsThatFitTheServerLimit() throws {
-        let frames = (0..<2000).map { "frame\($0)ünï" }
-        let payload = try JSONSerialization.data(withJSONObject: ["crashDiagnostics": [["callStackTree": frames]]])
-        let lines = MetricKitReport.diagnosticLines(fromJSON: payload)
+        let lines = MetricKitReport.diagnosticLines(fromJSON: try framesPayload(count: 400))
         #expect(lines.count > 1)
         #expect(lines.allSatisfy { $0.utf8.count <= DiagnosticsUploader.maxLineBytes })
         #expect(lines[0].hasPrefix("part 1/\(lines.count) id="))
         // The parts put back together are the original record.
         let joined = lines.map { String($0.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: false)[3]) }.joined()
-        #expect(joined.contains("frame1999ünï"))
+        #expect(joined.contains("\"offsetIntoBinaryTextSegment\":100399"))
         #expect(try JSONSerialization.jsonObject(with: Data(joined.utf8)) is [String: Any])
     }
 
     @Test func aHugeRecordIsCappedAndMarkedTruncated() throws {
-        let big = String(repeating: "x", count: MetricKitReport.maxRecordBytes * 2)
-        let payload = try JSONSerialization.data(withJSONObject: ["crashDiagnostics": [["blob": big]]])
-        let lines = MetricKitReport.diagnosticLines(fromJSON: payload)
-        #expect(lines.allSatisfy { $0.contains(" truncated ") || !$0.hasPrefix("part") })
+        let lines = MetricKitReport.diagnosticLines(fromJSON: try framesPayload(count: 2900))
+        #expect(lines.allSatisfy { $0.contains(" truncated ") })
         #expect(lines.reduce(0) { $0 + $1.utf8.count } < MetricKitReport.maxRecordBytes + 4096)
+    }
+
+    @Test func oversizedInputIsReplacedByANoteWithoutParsing() {
+        let big = Data(repeating: 0x20, count: MetricKitReport.maxInputBytes + 1)
+        let lines = MetricKitReport.diagnosticLines(fromJSON: big)
+        #expect(lines.count == 1 && lines[0].contains("oversized"))
+        #expect(MetricKitReport.metricLines(fromJSON: big).count == 1)
+    }
+
+    @Test func outputIsBoundedByRecordCountAndAggregateBytes() throws {
+        let item: [String: Any] = ["diagnosticMetaData": ["exceptionType": 1]]
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "crashDiagnostics": Array(repeating: item, count: 500),
+        ])
+        #expect(MetricKitReport.diagnosticLines(fromJSON: payload).count == MetricKitReport.maxRecords)
+    }
+
+    /// Free text a crash report can carry: a book sentence, an email, an ObjC exception reason.
+    private static let secretSentence = "Call me Ishmael, said the reader at qa.secret.reader@example.com"
+
+    @Test func freeTextNeverReachesTheOutput() throws {
+        let s = Self.secretSentence
+        let diagnostic: [String: Any] = [
+            "version": s,
+            "diagnosticMetaData": [
+                "appBuildVersion": "42", "exceptionType": 6, "exceptionCode": 0, "signal": 6,
+                "terminationReason": "Namespace SIGNAL, Code 6",
+                "objectiveCexceptionReason": [
+                    "composedMessage": s, "message": s, "arguments": [s], "exceptionType": "NSInvalidArgumentException",
+                    "className": s, "name": s,
+                ],
+                "exceptionReason": s, "message": s, "appVersion": s, "osVersion": "iPhone OS 27.2 (24A100)",
+                "hangDuration": s, "somethingNew": s,
+            ],
+            "callStackTree": [
+                "callStackPerThread": true, "extra": s,
+                "callStacks": [[
+                    "threadAttributed": true, "note": s,
+                    "callStackRootFrames": [[
+                        "binaryUUID": "6A8CB813-45F6-3652-AD33-778FD1EAB196", "binaryName": s,
+                        "symbolName": s, "offsetIntoBinaryTextSegment": 123, "sampleCount": 1,
+                        "subFrames": [["binaryName": "Shpindle", "binaryUUID": s, "address": 7, "symbol": s]],
+                    ]],
+                ]],
+            ],
+        ]
+        let crash = try JSONSerialization.data(withJSONObject: [
+            "timeStampBegin": "2026-12-11 00:00:00", "timeStampEnd": s, "crashDiagnostics": [diagnostic],
+            "hangDiagnostics": [["diagnosticMetaData": ["hangDuration": s, "terminationReason": s]]],
+        ])
+        let metrics = try JSONSerialization.data(withJSONObject: [
+            "timeStampBegin": "2026-12-11", "note": s, s: 1, "latestApplicationVersion": s,
+            "memoryMetrics": ["peakMemoryUsage": "310000 kB", "label": s, "list": [s, 5]],
+        ])
+        let out = MetricKitReport.diagnosticLines(fromJSON: crash) + MetricKitReport.metricLines(fromJSON: metrics)
+        #expect(!out.isEmpty)
+        let all = out.joined(separator: "\n")
+        for needle in ["Ishmael", "example.com", "qa.secret", "reader", "NSInvalidArgument", "composedMessage", "symbolName"] {
+            #expect(!all.contains(needle), "leaked \(needle)")
+        }
+        // The safe fields survive.
+        #expect(all.contains("\"exceptionType\":6"))
+        #expect(all.contains("Namespace SIGNAL, Code 6"))
+        #expect(all.contains("6A8CB813-45F6-3652-AD33-778FD1EAB196"))
+        #expect(all.contains("\"offsetIntoBinaryTextSegment\":123"))
+        #expect(all.contains("310000 kB"))
+    }
+
+    @Test func theCallbackEntryPointsAcceptEmptyPayloadLists() async {
+        // MXMetricPayload / MXDiagnosticPayload have no public initializer, so the simulator cannot
+        // hand the real callbacks a payload. This drives the real entry points with what the API
+        // allows (empty lists) and checks nothing is queued and nothing crashes.
+        let f = Fixture()
+        let uploader = f.uploader()
+        let reporter = MetricKitReporter(uploader: uploader, now: { f.clock.now })
+        reporter.didReceive([MXMetricPayload]())
+        reporter.didReceive([MXDiagnosticPayload]())
+        #expect(await uploader.pendingCount(.crash) == 0)
+        #expect(await uploader.pendingCount(.metrics) == 0)
     }
 
     @Test func launchLineNamesBuildVersionAndColdness() {
@@ -585,7 +671,7 @@ struct MetricKitUploadTests {
         let reporter = MetricKitReporter(uploader: uploader, now: { f.clock.now })
         await reporter.ingest(diagnosticJSON: crashFixture).value
         await reporter.ingest(metricJSON: metricsFixture).value
-        await uploader.submit(["launch build=9 version=1.0 cold=true"], kind: .log, at: f.clock.now)
+        await uploader.submit(["launch build=9 version=1.0 cold=true"], kind: .log, at: f.clock.now, epoch: uploader.epoch)
         await uploader.flush(.foreground)
         let posts = await f.server.posts
         #expect(posts.first { $0.kind == "crash" }?.texts.count == 2)
@@ -600,7 +686,7 @@ struct MetricKitUploadTests {
         let reporter = MetricKitReporter(uploader: uploader, now: { f.clock.now })
         await reporter.ingest(diagnosticJSON: crashFixture).value
         await reporter.ingest(metricJSON: metricsFixture).value
-        await uploader.submit(["launch build=9 version=1.0 cold=true"], kind: .log, at: f.clock.now)
+        await uploader.submit(["launch build=9 version=1.0 cold=true"], kind: .log, at: f.clock.now, epoch: uploader.epoch)
         await uploader.flush(.foreground)
         #expect(await f.server.attempts == 0)
         #expect(await uploader.pendingCount(.crash) == 0)
@@ -611,7 +697,7 @@ struct MetricKitUploadTests {
     @Test func nothingIsSentWithoutAnAccount() async {
         let f = Fixture()
         let uploader = f.uploader(account: nil)
-        await uploader.submit(["launch build=9 version=1.0 cold=true"], kind: .log, at: f.clock.now)
+        await uploader.submit(["launch build=9 version=1.0 cold=true"], kind: .log, at: f.clock.now, epoch: uploader.epoch)
         await uploader.flush(.foreground)
         #expect(await f.server.meCalls == 0)
         #expect(await f.server.attempts == 0)
@@ -622,8 +708,51 @@ struct MetricKitUploadTests {
         let f = Fixture()
         let uploader = f.uploader()
         await uploader.flush(.foreground)
-        await uploader.submit(["crash line"], kind: .crash, at: f.clock.now)
+        await uploader.submit(["crash line"], kind: .crash, at: f.clock.now, epoch: uploader.epoch)
         await uploader.accountChanged()
         #expect(await uploader.pendingCount(.crash) == 0)
+    }
+
+    @Test func submissionsAfterTheFlagIsKnownOffAreDropped() async {
+        let f = Fixture()
+        await f.server.set(flag: false)
+        let uploader = f.uploader()
+        await uploader.flush(.foreground)      // learns the flag is off
+        await uploader.submit(["late"], kind: .crash, at: f.clock.now, epoch: uploader.epoch)
+        #expect(await uploader.pendingCount(.crash) == 0)
+        #expect(await uploader.accepts(kind: .crash, epoch: uploader.epoch) == false)
+    }
+
+    @Test func aSubmissionFromBeforeAnAccountChangeIsNotKeptForTheNextAccount() async {
+        let f = Fixture()
+        let uploader = f.uploader()
+        await uploader.flush(.foreground)
+        let stale = uploader.epoch
+        await uploader.accountChanged()
+        await uploader.submit(["old account"], kind: .crash, at: f.clock.now, epoch: stale)
+        #expect(await uploader.pendingCount(.crash) == 0)
+    }
+
+    @Test func onlyTheFirstBindingKeepsEarlySubmissions() async {
+        let f = Fixture()
+        let uploader = f.uploader()
+        await uploader.accountChanged()                     // before any flush; the binding after it is not "first"
+        await uploader.submit(["after change"], kind: .crash, at: f.clock.now, epoch: uploader.epoch)
+        await uploader.flush(.foreground)                   // binds the account now
+        #expect(await uploader.pendingCount(.crash) == 0)
+        #expect(await f.server.posts.contains { $0.kind == "crash" } == false)
+    }
+
+    @Test func ingestSkipsFormattingWhenTheQueueIsFull() async {
+        let f = Fixture()
+        let uploader = f.uploader()
+        let big = String(repeating: "x", count: DiagnosticsUploader.maxLineBytes)
+        for _ in 0..<(DiagnosticsUploader.maxPendingBytes / DiagnosticsUploader.maxLineBytes) {
+            await uploader.submit([big], kind: .crash, at: f.clock.now, epoch: uploader.epoch)
+        }
+        let before = await uploader.pendingCount(.crash)
+        let reporter = MetricKitReporter(uploader: uploader, now: { f.clock.now })
+        await reporter.ingest(diagnosticJSON: crashFixture).value
+        #expect(await uploader.pendingCount(.crash) == before)
     }
 }
