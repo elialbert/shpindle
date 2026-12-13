@@ -79,4 +79,32 @@ struct DiagnosticsUploadE2ETests {
         #expect(calls.contains { $0.path == "/v1/diagnostics" } == false)
         #expect(buffer.isCapturing == false)
     }
+
+    @Test func allowListedUserUploadsCrashMetricsAndLaunchRows() async throws {
+        let transport = Recording()
+        let buffer = PerformanceUploadBuffer()
+        let marker = "0189-e2e-\(UUID().uuidString.prefix(8))"
+        let up = uploader(token: Env.aToken!, transport: transport, buffer: buffer, marker: marker)
+        let reporter = MetricKitReporter(uploader: up)
+        let crash = Data(#"{"timeStampBegin":"2026-12-11 00:00:00","timeStampEnd":"2026-12-12 00:00:00","crashDiagnostics":[{"diagnosticMetaData":{"exceptionType":1,"signal":11}}]}"#.utf8)
+        let metrics = Data(#"{"timeStampBegin":"2026-12-11","memoryMetrics":{"peakMemoryUsage":"310000 kB"}}"#.utf8)
+        await reporter.ingest(diagnosticJSON: crash).value
+        await reporter.ingest(metricJSON: metrics).value
+        await up.submit([MetricKitReport.launchLine(build: "0", version: "e2e", cold: true) + " \(marker)"], kind: .log, at: Date(), epoch: up.epoch)
+        await up.flush(.foreground)
+        let posts = await transport.calls.filter { $0.method == "POST" && $0.path == "/v1/diagnostics" }
+        #expect(posts.count >= 3)
+        #expect(posts.allSatisfy { $0.status == 200 && $0.body.contains("\"duplicate\":false") })
+        print("0189-e2e marker \(marker)")
+    }
+
+    @Test func userNotOnTheAllowListSendsNoMetricKitOrLaunchRows() async throws {
+        let transport = Recording()
+        let up = uploader(token: Env.bToken!, transport: transport, buffer: PerformanceUploadBuffer(), marker: "0189-e2e-b")
+        let reporter = MetricKitReporter(uploader: up)
+        await reporter.ingest(diagnosticJSON: Data(#"{"crashDiagnostics":[{"a":1}]}"#.utf8)).value
+        await up.submit(["launch build=0 version=e2e cold=true"], kind: .log, at: Date(), epoch: up.epoch)
+        await up.flush(.foreground)
+        #expect(await transport.calls.contains { $0.path == "/v1/diagnostics" } == false)
+    }
 }
