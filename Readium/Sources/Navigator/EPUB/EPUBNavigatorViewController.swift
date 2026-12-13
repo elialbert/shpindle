@@ -731,7 +731,7 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         if
             let locator,
             let reflowable = spreadView as? EPUBReflowableSpreadView,
-            let current = await reflowable.currentContentAnchor()
+            let current = await measuredContentAnchor(of: reflowable)
         {
             // The page was just put back on its anchor: the progression read
             // above is the page it left. Keep the last location; the scroll
@@ -742,6 +742,16 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             return (current.anchor.attached(to: locator), viewport)
         }
         return (locator, viewport)
+    }
+
+    private func measuredContentAnchor(
+        of reflowable: EPUBReflowableSpreadView
+    ) async -> (anchor: ContentAnchor, moved: Bool)? {
+        #if DEBUG
+        let started = CACurrentMediaTime()
+        defer { didReadContentAnchor?((CACurrentMediaTime() - started) * 1000) }
+        #endif
+        return await reflowable.currentContentAnchor()
     }
 
     /// Shpindle 0173: once the layout of the spread on screen has settled,
@@ -765,6 +775,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     /// Shpindle 0181, tests: awaited in a location update after the spread's
     /// progression is read and before its content anchor is.
     @_spi(ShpindleTesting) public var willReadContentAnchor: ((Locator) async -> Void)?
+    /// Shpindle 0202, perf: milliseconds one content-anchor round trip took.
+    @_spi(ShpindleTesting) public var didReadContentAnchor: (@MainActor (Double) -> Void)?
     /// Shpindle 0181, tests: each location update's result, and whether it
     /// became the current location.
     @_spi(ShpindleTesting) public var didComputeLocation: ((Locator?, _ kept: Bool) -> Void)?
