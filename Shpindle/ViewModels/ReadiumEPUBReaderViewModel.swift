@@ -229,6 +229,15 @@ final class ReadiumEPUBReaderViewModel {
         // Task 0203: a write queued by an earlier flush (a background retry)
         // may still be running; close must not return before it finishes.
         await lastWrite?.value
+        // Task 0203 (PR review): a write that failed while close was waiting
+        // restored its place to pending (only when nothing newer exists), and
+        // nothing flushes after close. Write it once more, awaited: bounded,
+        // no loop. A second failure is dropped (the store is failing).
+        if let retry = pendingReadiumLocator {
+            pendingReadiumLocator = nil
+            await persist(retry)
+            pendingReadiumLocator = nil
+        }
         NotificationCenter.default.post(name: .readerDidClose, object: fingerprint.canonicalKey)
     }
 
@@ -251,6 +260,7 @@ final class ReadiumEPUBReaderViewModel {
     }
 
     /// Test seam (task 0203): whether a reported place still waits for a flush.
+    var isClosedForTests: Bool { isClosed }
     var hasPendingPlace: Bool { pendingReadiumLocator != nil }
 
 

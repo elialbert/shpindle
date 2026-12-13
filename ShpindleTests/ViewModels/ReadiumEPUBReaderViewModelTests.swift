@@ -621,12 +621,55 @@ struct PersistenceActorShpindleLocatorTests {
             await reader.closeAndFlush()
             closed = true
         }
-        for _ in 0 ..< 20 { await Task.yield() }
+        // Barrier: close has entered teardown (and is waiting on the write).
+        while !reader.isClosedForTests { await Task.yield() }
         #expect(!closed)
         await store.release()
         await close.value
         #expect(await store.savedProgressions == [0.33, 0.41])
         await flush.value
+    }
+
+    /// Task 0203 (PR review round 2): the write in flight fails while close
+    /// waits for it; close writes that place once more.
+    @MainActor
+    @Test func writeFailingDuringCloseIsRetriedOnce() async throws {
+        let store = FlakyLocatorStore(failingWrites: [2], holdingWrite: 2)
+        let reader = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fingerprint(),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.onBackground()
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        let flush = Task { @MainActor in await reader.onBackground() } // A: held, fails
+        await store.waitUntilHeld()
+        let close = Task { @MainActor in await reader.closeAndFlush() }
+        while !reader.isClosedForTests { await Task.yield() }
+        await store.release()
+        await flush.value
+        await close.value
+        #expect(await store.savedProgressions == [0.33, 0.41])
+    }
+
+    /// A store that keeps failing: close still returns, and writes once more only.
+    @MainActor
+    @Test func closeReturnsWhenTheStoreKeepsFailing() async throws {
+        let store = FlakyLocatorStore(failingWrites: [2, 3, 4, 5], holdingWrite: 2)
+        let reader = ReadiumEPUBReaderViewModel(
+            fileURL: URL(fileURLWithPath: "/dev/null/x.epub"), fingerprint: fingerprint(),
+            persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
+        reader.save(readiumLocator: try anchoredLocator(0.33, anchorAt: 1200))
+        await reader.onBackground()
+        reader.save(readiumLocator: try anchoredLocator(0.41, anchorAt: 1900))
+        let flush = Task { @MainActor in await reader.onBackground() }
+        await store.waitUntilHeld()
+        let close = Task { @MainActor in await reader.closeAndFlush() }
+        while !reader.isClosedForTests { await Task.yield() }
+        await store.release()
+        await flush.value
+        await close.value
+        #expect(await store.writeCount == 3) // P, failed A, one retry
+        #expect(await store.savedProgressions == [0.33])
     }
 
     /// Task 0181 (PR #202 review): the retry of a failed place is already
@@ -679,6 +722,7 @@ private actor FlakyLocatorStore: ShpindleLocatorPersisting {
     private let failingWrites: Set<Int>
     private let holdingWrite: Int?
     private var writes = 0
+    var writeCount: Int { writes }
     private var held: CheckedContinuation<Void, Never>?
     private var heldWaiters: [CheckedContinuation<Void, Never>] = []
     private(set) var savedProgressions: [Double?] = []
