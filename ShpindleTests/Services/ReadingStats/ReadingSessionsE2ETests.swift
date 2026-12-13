@@ -6,7 +6,8 @@
 // Scenario: push two sessions through the app's push path, one of them a second
 // time after a lost response; `GET /v1/sessions` lists each once with the
 // duration and progressions sent. Then set a reading status and read it back
-// from `GET /v1/books/{id}` (the user's previous status is restored after).
+// from `GET /v1/books/{id}`; the book's exact original status and dates are
+// restored afterwards with `PATCH /v1/books/{id}`, also when a step fails.
 
 import Foundation
 import Testing
@@ -44,6 +45,16 @@ private func get(_ server: URL, _ token: String, _ pathAndQuery: String) async t
     return try #require(try JSONSerialization.jsonObject(with: response.body) as? [String: Any])
 }
 
+private func restore(_ fields: [String: Any], server: URL, token: String, bookId: String) async throws {
+    let url = try #require(URL(string: server.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/books/\(bookId)"))
+    let response = try await URLSessionShpindexTransport().send(ShpindexHTTPRequest(
+        method: "PATCH", url: url,
+        headers: ["Authorization": "Bearer \(token)", "Content-Type": "application/json"],
+        body: try JSONSerialization.data(withJSONObject: fields)
+    ))
+    try #require(response.statusCode == 200, "PATCH restore → \(response.statusCode)")
+}
+
 @Suite("Reading sessions e2e against shpindex dev (task 0180)", .enabled(if: SessionsE2EEnv.available))
 struct ReadingSessionsE2ETests {
     @Test("Sessions push once each (a replay included) and reading status round-trips")
@@ -58,7 +69,6 @@ struct ReadingSessionsE2ETests {
         let key = "epub:\(String(repeating: "0", count: 64)):1"
         let resolver = FakeReadingStatsResolver()
         await resolver.set(key, .linked(bookId: bookId))
-        await resolver.setTenant(nil)
 
         let stats = ReadingStatsStore(directory: nil, resolver: resolver)
         let transport = LossyTransport()
@@ -122,10 +132,31 @@ struct ReadingSessionsE2ETests {
         let second = try #require(rows.first { $0["id"] as? String == sessions[1].id.uuidString.lowercased() })
         #expect((second["pages"] as? NSNumber)?.doubleValue == 3)
 
-        // Reading status: set, push, read back; then put the previous one back.
+        // Reading status: set, push, read back. The book's exact original fields
+        // are put back afterwards, also when a step throws.
         let before = try await get(server, token, "/v1/books/\(bookId)")
-        let previous = (before["status"] as? String).flatMap(ReadingStatus.init(rawValue:))
-        let target: ReadingStatus = previous == .dnf ? .want : .dnf
+        var original: [String: Any] = [:]
+        for field in ["status", "started_at", "finished_at"] { original[field] = before[field] ?? NSNull() }
+        do {
+            try await statusRoundTrip(stats: stats, client: client, key: key, server: server, token: token,
+                                      bookId: bookId, previous: before["status"] as? String)
+        } catch {
+            try await restore(original, server: server, token: token, bookId: bookId)
+            throw error
+        }
+        try await restore(original, server: server, token: token, bookId: bookId)
+        let restored = try await get(server, token, "/v1/books/\(bookId)")
+        for field in ["status", "started_at", "finished_at"] {
+            #expect(String(describing: restored[field] ?? NSNull()) == String(describing: original[field] ?? NSNull()),
+                    "\(field) restored")
+        }
+    }
+
+    private func statusRoundTrip(
+        stats: ReadingStatsStore, client: ShpindexInkSyncClient, key: String,
+        server: URL, token: String, bookId: String, previous: String?
+    ) async throws {
+        let target: ReadingStatus = previous == ReadingStatus.dnf.rawValue ? .want : .dnf
         await stats.setStatus(target, fingerprintKey: key, today: ReadingStatusDate.string(from: Date()))
         try await client.pushReadingStats()
         let after = try await get(server, token, "/v1/books/\(bookId)")
@@ -136,12 +167,5 @@ struct ReadingSessionsE2ETests {
         #expect(try await client.pushReadingStats().applied == 1)
         let cleared = try await get(server, token, "/v1/books/\(bookId)")
         #expect(cleared["status"] is NSNull)
-
-        if let previous {
-            await stats.setStatus(previous, fingerprintKey: key, today: ReadingStatusDate.string(from: Date()))
-            try await client.pushReadingStats()
-            let restored = try await get(server, token, "/v1/books/\(bookId)")
-            #expect(restored["status"] as? String == previous.rawValue)
-        }
     }
 }
