@@ -854,18 +854,17 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
             fingerprint: DocumentFingerprint(contentSHA256: String(repeating: "b", count: 64),
                                              fileByteCount: 4096, format: .epub),
             persistence: store, deviceId: "dev-1", positionSaveDebounceNs: 60_000_000_000)
-        let saved = locator(publication.readingOrder[0], progression: 0.999)
-        viewModel.noteRestoredPlace(saved)
         let reader = try await Reader(
             defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
-            initialLocation: saved, onDeliver: { viewModel.save(readiumLocator: $0) })
+            initialLocation: nil, onDeliver: { viewModel.save(readiumLocator: $0) })
         defer { reader.close() }
-        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
-        var last = try await reader.settledPage()
-        for _ in 0..<4 where last.index < last.count - 1 {
-            await reader.turnForward(1)
-            last = try await reader.settledPage()
-        }
+        // Chapter one's last page: chapter two's first, one page back.
+        await reader.go(to: publication.readingOrder[1])
+        _ = try await reader.settledPage()
+        await reader.turnBackward(1)
+        let last = try await reader.settledPage()
+        XCTAssertEqual(reader.currentLocation.map { InkAnchorBuilder.normalizeHref($0.href.string) },
+                       InkAnchorBuilder.normalizeHref(publication.readingOrder[0].href))
         XCTAssertEqual(last.index, last.count - 1, "not on chapter one's last page")
 
         let deliveredBefore = reader.locators.count
@@ -1498,6 +1497,12 @@ private final class Reader {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTFail("timed out waiting for \(what)")
+    }
+
+    func turnBackward(_ count: Int) async {
+        for _ in 0..<count {
+            _ = await navigator.goBackward(options: NavigatorGoOptions(animated: false))
+        }
     }
 
     func turnForward(_ count: Int) async {
