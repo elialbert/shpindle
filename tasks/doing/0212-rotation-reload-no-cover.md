@@ -1,7 +1,7 @@
 ---
 id: "0212"
 title: Remove the rotation cover glue by fixing the spread reload
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: "0206"
 branch: task/0212-rotation-reload-no-cover
 difficulty: Opus (Readium internals, rendering race)
