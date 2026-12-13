@@ -14,6 +14,29 @@ struct DiagnosticsRedactorTests {
         #expect(out.contains("Authorization: Bearer \(DiagnosticsRedactor.placeholder)"))
     }
 
+    @Test(arguments: [
+        "Cookie: session=abc123; theme=dark",
+        "Set-Cookie: sid=zzz999; Path=/; HttpOnly",
+        #"{"Cookie":"sid=zzz999; other=q1w2e3"}"#,
+        #"Cookie: sid="abc123"; other="q1w2e3"; theme="dark""#,
+        #"Set-Cookie: sid="zzz999"; Path=/"#,
+        #"Cookie: "sid=abc123; other=q1w2e3; theme=dark""#,
+    ])
+    func redactsCookieHeaders(_ input: String) {
+        let out = DiagnosticsRedactor.redact(input)
+        for secret in ["abc123", "zzz999", "q1w2e3", "dark"] { #expect(!out.contains(secret)) }
+        #expect(out.contains(DiagnosticsRedactor.placeholder))
+        #expect(DiagnosticsRedactor.redact(out) == out)
+    }
+
+    @Test func redactsURLQueryStrings() {
+        let out = DiagnosticsRedactor.redact("GET https://cdn.example.com/b/cover.jpg?sig=deadbeef&exp=17 failed")
+        #expect(!out.contains("deadbeef"))
+        #expect(out.contains("https://cdn.example.com/b/cover.jpg?"))
+        #expect(out.hasSuffix(" failed"))
+        #expect(DiagnosticsRedactor.redact(out) == out)
+    }
+
     @Test func redactsBasicAuth() {
         let out = DiagnosticsRedactor.redact("Authorization: Basic YWxpY2U6aHVudGVyMg==")
         #expect(!out.contains("YWxpY2U6aHVudGVyMg=="))

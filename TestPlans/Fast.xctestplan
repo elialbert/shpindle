@@ -50,6 +50,7 @@
         "ReadiumEPUBReopenStaleFitTests",
         "ReadiumEPUBReopenTypographyTests",
         "ReadiumHighlightPageTurnTests",
+        "ReadiumPrewarmedOpenTests",
         "RealDebugBridgeContextTests"
       ],
       "target" : {

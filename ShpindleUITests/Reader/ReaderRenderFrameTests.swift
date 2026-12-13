@@ -146,24 +146,6 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         return session
     }
 
-    /// Scrolls the Display sheet until the font size track can be touched.
-    private func scrollToFontSize() -> XCUIElement {
-        let panel = app.otherElements[AccessibilityID.readerSettingsPanel]
-        XCTAssertTrue(panel.waitForExistence(timeout: 20), "Display sheet")
-        let slider = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", "Font size")).firstMatch
-        for _ in 0..<10 where !(slider.exists && slider.isHittable) {
-            // Hold before lifting, so the list does not fling past the row.
-            panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(
-                forDuration: 0.05,
-                thenDragTo: panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
-                withVelocity: .slow, thenHoldForDuration: 0.2
-            )
-        }
-        XCTAssertTrue(slider.waitForHittable(timeout: 10), "font size slider")
-        return slider
-    }
-
     // MARK: - Assertions
 
     /// Between open and settled the user sees one page and nothing else.
