@@ -524,6 +524,10 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
             ReaderOpenTrace.mark("uncoveredLocation")
             ReaderOpenTrace.end()
         }
+        // Task 0178: an open without a saved place has no cover. Its first
+        // location can arrive before the spread is shown; Readium holds the
+        // neighbours until it is. (A no-op while the hold is off.)
+        if !isPageCovered { releaseNeighbourPreload() }
     }
 }
 
