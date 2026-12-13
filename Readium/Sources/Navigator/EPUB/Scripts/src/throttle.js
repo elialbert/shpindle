@@ -21,8 +21,9 @@ export function selectionThrottle(interval, func, timers) {
   function tick() {
     if (pending) {
       pending = false;
-      func.apply(self, args);
+      // Scheduled first, so a throwing `func` cannot leave it stuck.
       timeout = set(tick, interval);
+      func.apply(self, args);
     } else {
       timeout = null;
     }
@@ -31,8 +32,8 @@ export function selectionThrottle(interval, func, timers) {
     self = this;
     args = arguments;
     if (timeout === null) {
-      func.apply(self, args);
       timeout = set(tick, interval);
+      func.apply(self, args);
     } else {
       pending = true;
     }

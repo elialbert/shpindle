@@ -19,7 +19,7 @@ struct SelectionThrottleScriptTests {
     /// Runs `scenario` against a throttle with a 50 ms interval on a fake clock.
     /// The scenario sees `call()` (a selection change), `advance(ms)` and `now`;
     /// returns the fake times at which the throttle posted.
-    private func postTimes(_ scenario: String) async throws -> [Double] {
+    private func postTimes(_ scenario: String, throwing: Bool = false) async throws -> [Double] {
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         let waiter = ThrottleLoadWaiter()
         webView.navigationDelegate = waiter
@@ -47,11 +47,14 @@ struct SelectionThrottleScriptTests {
               if (!t || t.at > end) break;
               timers.shift();
               now = t.at;
-              t.f();
+              try { t.f(); } catch (e) {} // as a real timer: the error stays in its task
             }
             now = end;
           };
-          const call = readium.selectionThrottle(50, () => posts.push(now), { set });
+          const post = \(throwing
+              ? "(boom) => { if (boom) { throw new Error('boom'); } posts.push(now); }"
+              : "() => posts.push(now)")
+          const call = readium.selectionThrottle(50, post, { set });
           \(scenario)
           return JSON.stringify(posts);
         })()
@@ -79,6 +82,17 @@ struct SelectionThrottleScriptTests {
     func nextSelectionAfterQuietPostsAtOnce() async throws {
         let posts = try await postTimes("call(); advance(10); call(); advance(300); call(); advance(300);")
         #expect(posts == [0, 50, 310])
+    }
+
+    @Test("A post that throws (an odd selection in a book) does not stop later posts")
+    func throwingPostDoesNotWedge() async throws {
+        // `call(true)` throws inside the post, on the leading edge and on a tick.
+        let posts = try await postTimes("""
+            const tryCall = (boom) => { try { call(boom); } catch (e) {} };
+            tryCall(true); advance(10); call(true); advance(300);
+            call(false); advance(10); call(false); advance(300);
+            """, throwing: true)
+        #expect(posts == [310, 360])
     }
 }
 
