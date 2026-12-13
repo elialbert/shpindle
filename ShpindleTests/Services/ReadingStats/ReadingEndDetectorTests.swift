@@ -1,0 +1,120 @@
+// Purpose: Task 0197 — a book is finished when the reader reaches its end, once per
+// reading: ~98%, the last page when it starts earlier (short books), the reader's own
+// "last screen" signal (single-position EPUBs); never from where the book opened.
+
+import Foundation
+import Testing
+@testable import Shpindle
+
+@MainActor
+@Suite("Reading end detector (task 0197)")
+struct ReadingEndDetectorTests {
+    private func map(_ fractions: [Double], printLabels: Bool = false) -> ReaderPageMap {
+        ReaderPageMap(entries: fractions.enumerated().map { .init(label: "\($0.offset + 1)", fraction: $0.element) },
+                      usesPrintLabels: printLabels)
+    }
+
+    @Test("Without a page map the end is 98%")
+    func defaultThreshold() {
+        let detector = ReadingEndDetector()
+        #expect(detector.effectiveThreshold == 0.98)
+        #expect(!detector.positionChanged(0))
+        #expect(!detector.positionChanged(0.97))
+        #expect(detector.positionChanged(0.981))
+    }
+
+    @Test("A short book's last page starts below 98%: reaching it finishes, not before")
+    func shortBookLastPage() {
+        let detector = ReadingEndDetector()
+        detector.pageMapChanged(map([0, 0.5]))
+        #expect(detector.effectiveThreshold == 0.5)
+        #expect(!detector.positionChanged(0))
+        #expect(detector.positionChanged(0.5))
+    }
+
+    @Test("A long book keeps 98%; print page labels are not an end signal")
+    func longBookAndPrintLabels() {
+        let detector = ReadingEndDetector()
+        detector.pageMapChanged(map(stride(from: 0.0, to: 1.0, by: 0.001).map { $0 }))
+        #expect(detector.effectiveThreshold == 0.98)
+        let printed = ReadingEndDetector()
+        printed.pageMapChanged(map([0, 0.3, 0.6], printLabels: true))
+        #expect(printed.effectiveThreshold == 0.98)
+    }
+
+    @Test("A single-position EPUB finishes on the reader's last-screen signal, not before")
+    func singlePositionBook() {
+        let detector = ReadingEndDetector()
+        // One position: every location reports the book's start.
+        #expect(!detector.positionChanged(0))
+        #expect(!detector.positionChanged(nil))
+        #expect(detector.endScreenReached())
+    }
+
+    @Test("A one-page PDF is at its end on open")
+    func onePagePDF() {
+        let detector = ReadingEndDetector()
+        detector.pageMapChanged(map([0]))
+        #expect(detector.positionChanged(0))
+    }
+
+    @Test("An EPUB whose last screen starts before the last position finishes on the screen signal")
+    func lastScreenSignal() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0))
+        #expect(!detector.positionChanged(0.4))       // not the last screen: no signal
+        #expect(!detector.positionChanged(0.7))
+        #expect(detector.endScreenReached())
+    }
+
+    @Test("Finishing happens once; moving back from the end re-arms it")
+    func oncePerReading() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0))
+        #expect(!detector.positionChanged(0.9))
+        #expect(detector.positionChanged(0.99))
+        #expect(!detector.positionChanged(1))         // same end, further turn: no second finish
+        #expect(!detector.endScreenReached())
+        #expect(!detector.positionChanged(0.99))      // a relayout at the end: still no
+        #expect(!detector.positionChanged(0.6))       // moved away
+        #expect(detector.positionChanged(0.99))       // and back: finishes again
+    }
+
+    @Test("Reopening on the last page of a book set back to reading does not finish it")
+    func reopenAtTheEnd() {
+        let byProgress = ReadingEndDetector()
+        #expect(!byProgress.positionChanged(0.995))
+        #expect(!byProgress.positionChanged(0.995))   // relayout / restore settling
+        let byScreen = ReadingEndDetector()
+        #expect(!byScreen.positionChanged(0.5))       // short EPUB restored on its last screen
+        #expect(!byScreen.endScreenReached())
+        #expect(!byScreen.positionChanged(0.5))
+        #expect(!byScreen.endScreenReached())
+        // Moving away and coming back is reaching the end again.
+        #expect(!byScreen.positionChanged(0.1))
+        #expect(!byScreen.positionChanged(0.5))
+        #expect(byScreen.endScreenReached())
+    }
+
+    @Test("Opened mid-book, reaching the end finishes")
+    func openedMidBook() {
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0.4))
+        #expect(!detector.positionChanged(0.7))
+        #expect(detector.positionChanged(0.99))
+    }
+
+    @Test("A page map from another reader cannot lower this book's end threshold (#21)")
+    func pageMapFromAnotherReader() {
+        let token = UUID()
+        let detector = ReadingEndDetector()
+        let shortBook = map([0, 0.5])
+        for note in [
+            Notification(name: .readerPageMapDidChange, object: shortBook, userInfo: ReaderEventSource.userInfo(UUID())),
+            Notification(name: .readerPageMapDidChange, object: shortBook, userInfo: nil),
+        ] where note.readerToken == token {
+            detector.pageMapChanged(note.object as? ReaderPageMap)
+        }
+        #expect(detector.effectiveThreshold == ReadingEndDetector.threshold)
+    }
+}

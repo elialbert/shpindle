@@ -101,6 +101,11 @@ extension Notification.Name {
     /// Task 0078: posted by the format host once its `ReaderPageMap` is ready
     /// (`object` is the map). Display only; never synced.
     static let readerPageMapDidChange = Notification.Name("shpindle.readerPageMapDidChange")
+    /// Task 0197: posted by a reader (with its token) when the screen on show is
+    /// the last of the book and the position alone could not say so (a short EPUB
+    /// whose last screen starts before the last position). The reading-session
+    /// tracker finishes the book on it.
+    static let readerReachedEnd = Notification.Name("shpindle.readerReachedEnd")
     /// Task 0023: posted by the bottom chrome toolbar Draw button to enter/exit
     /// translucent highlighter ink draw mode.
     static let readerToggleDrawMode = Notification.Name("shpindle.readerToggleDrawMode")

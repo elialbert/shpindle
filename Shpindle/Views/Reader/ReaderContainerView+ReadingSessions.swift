@@ -1,35 +1,44 @@
-// Purpose: Task 0180 — the reader's side of reading sessions and status: feeds
-// the session recorder (open, page turns, taps, read-aloud, leave) and offers a
-// non-modal "Mark as finished?" once the reader passes ~98% of a book that is
-// not finished yet.
+// Purpose: Task 0180/0197 — the reader's side of reading sessions and status:
+// feeds the session recorder (open, page turns, taps, read-aloud, leave) and
+// marks the book finished when the reader reaches its end (no prompt).
 //
 // Key decisions:
-// - Positions, page maps and taps count only when they carry this reader's
-//   token (its readers put it in `userInfo`): the bus is app-wide.
+// - Positions, page maps, end signals and taps count only when they carry this
+//   reader's token (its readers put it in `userInfo`): the bus is app-wide.
 // - Every hook only hands a timestamp or a progression to the recorder; nothing
 //   here waits on storage, so page turns and opens are untouched.
-// - "Near the end" is ~98%, or the start of the book's last page when that
-//   comes earlier: progressions are where a page starts, so a short EPUB's last
-//   page can start well below 98% (the page map gives that start).
-// - The prompt checks the status once per open, off the main thread, and only
-//   after the threshold is crossed. A check that finishes after the user already
-//   closed the prompt (or left) never brings it back.
+// - "The end" is ~98%, the start of the book's last page when that comes earlier
+//   (progressions are where a page starts), or the reader's own "last screen"
+//   signal (a short or single-position EPUB). `ReadingEndDetector` decides once
+//   per reading; the store only ever moves none/want/reading to finished.
 //
 // @coordinates-with: ReaderContainerView.swift, ReadingSessionRecorder.swift,
-//   ReadingStatsStore.swift, ShpindexPositionOfferBanner.swift (look)
+//   ReadingStatsStore.swift, ReadiumReaderCoordinator+EndOfBook.swift
 
 import SwiftUI
 
+/// Decides when the reader has reached the end of the book, once per reading.
+///
+/// - A place counts as the end at `effectiveThreshold`, or when the reader says
+///   the screen on show is the last (`endScreenReached`).
+/// - Where the book was opened does not count: reopening on the last page of a
+///   book the user set back to "reading" must not finish it again. Only a place
+///   the reader moved to counts, except for a book opened at its very start (a
+///   one-screen book has nowhere to move to).
+/// - After it fires it fires again only once the reader has moved back from the end.
 @MainActor
-@Observable
-final class ReadingFinishPrompt {
+final class ReadingEndDetector {
     static let threshold = 0.98
+    /// How far a place must differ from another to count as moved.
+    static let moved = 0.02
 
-    private(set) var isVisible = false
-    @ObservationIgnored private var checked = false
-    @ObservationIgnored private var answered = false
     /// Where the book's last page starts, from its page map (Readium positions or PDF pages).
-    @ObservationIgnored private(set) var lastPageStart: Double?
+    private(set) var lastPageStart: Double?
+    private var origin: Double?
+    private var departed = false
+    private var armed = true
+    private var firedAt: Double?
+    private var current: Double?
 
     /// The progression that counts as the end: 98%, or the last page's start if earlier.
     var effectiveThreshold: Double {
@@ -44,72 +53,33 @@ final class ReadingFinishPrompt {
         lastPageStart = last
     }
 
-    /// Call with each new place in the book. Cheap below the threshold.
-    func progressionChanged(_ progression: Double?, check: @escaping @MainActor () async -> ReadingStatus?) {
-        guard !checked, !answered, let progression, progression.isFinite,
-              progression >= effectiveThreshold - 1e-9 else { return }
-        checked = true
-        Task { [weak self] in
-            let status = await check()
-            guard let self, !self.answered, status != .finished else { return }
-            withAnimation { self.isVisible = true }
+    /// A new place in the book. True when this is the end and the book should be finished.
+    func positionChanged(_ progression: Double?) -> Bool {
+        let place = (progression?.isFinite == true ? progression : nil) ?? 0
+        current = place
+        if origin == nil { origin = place }
+        if let origin, abs(place - origin) > Self.moved { departed = true }
+        if let firedAt, place < firedAt - Self.moved {
+            self.firedAt = nil
+            armed = true
         }
+        // A one-page book (a one-page PDF) is at its end wherever it is.
+        let onlyPage = lastPageStart == 0
+        return consider(atEnd: onlyPage || place >= effectiveThreshold - 1e-9)
     }
 
-    /// The user answered (either way): the prompt does not come back this open.
-    func answer() {
-        answered = true
-        withAnimation { isVisible = false }
+    /// The reader says the screen on show is the book's last.
+    func endScreenReached() -> Bool {
+        consider(atEnd: true)
     }
-}
 
-struct ReadingFinishBanner: View {
-    let theme: ReaderThemeV2
-    let onFinish: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle")
-                .foregroundStyle(Color(theme.subColor))
-                .accessibilityHidden(true)
-            Text("Mark as finished?")
-                .font(.subheadline)
-                .foregroundStyle(Color(theme.inkColor))
-                .accessibilityIdentifier("finishPrompt.message")
-            Spacer(minLength: 4)
-            Button(action: onDismiss) {
-                Text("Not now")
-                    .font(.subheadline)
-                    .foregroundStyle(Color(theme.subColor))
-                    .frame(minHeight: 36)
-            }
-            .accessibilityIdentifier("finishPrompt.dismiss")
-            Button(action: onFinish) {
-                Text("Finished")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(theme.paperColor))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 36)
-                    .background(Capsule().fill(Color(theme.inkColor)))
-            }
-            .accessibilityIdentifier("finishPrompt.finish")
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(theme == .photo ? theme.backgroundColor : theme.paperColor))
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(theme.ruleColor))
-        )
-        .environment(\.colorScheme, theme.preferredColorScheme)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("finishPrompt.banner")
+    private func consider(atEnd: Bool) -> Bool {
+        guard atEnd, armed else { return false }
+        // Still where the book opened (not at its start): not reached, just resumed.
+        if !departed, let origin, origin > 0.01 { return false }
+        armed = false
+        firedAt = current
+        return true
     }
 }
 
@@ -119,7 +89,7 @@ struct ReadingSessionTracking: ViewModifier {
     let fingerprintKey: String
     let format: String
     let isSpeaking: Bool
-    let prompt: ReadingFinishPrompt
+    let detector: ReadingEndDetector
     /// Where the reader already is when the session opens (a position posted
     /// before `onAppear` would otherwise be missed).
     let currentLocator: Locator?
@@ -128,6 +98,13 @@ struct ReadingSessionTracking: ViewModifier {
     /// late event (even for the same book) is not taken for this one's.
     let token: UUID
     @Environment(\.readingSessions) private var recorder
+
+    /// Queued behind the first-open write; never replaces a status the user chose.
+    private func finishBook() {
+        guard let recorder else { return }
+        let key = fingerprintKey
+        Task { await recorder.finishAtEnd(fingerprintKey: key) }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -148,15 +125,15 @@ struct ReadingSessionTracking: ViewModifier {
                 guard notification.readerToken == token, let locator = notification.object as? Locator,
                       locator.bookFingerprint.canonicalKey == fingerprintKey else { return }
                 recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
-                guard let recorder else { return }
-                let key = fingerprintKey
-                prompt.progressionChanged(locator.totalProgression) { @MainActor in
-                    await recorder.statusInfo(fingerprintKey: key).status
-                }
+                if detector.positionChanged(locator.totalProgression) { finishBook() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .readerReachedEnd)) { notification in
+                guard notification.readerToken == token else { return }
+                if detector.endScreenReached() { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPageMapDidChange)) { notification in
                 guard notification.readerToken == token else { return }
-                prompt.pageMapChanged(notification.object as? ReaderPageMap)
+                detector.pageMapChanged(notification.object as? ReaderPageMap)
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { notification in
                 guard notification.readerToken == token else { return }
@@ -165,30 +142,5 @@ struct ReadingSessionTracking: ViewModifier {
             .onChange(of: isSpeaking) { _, speaking in
                 recorder?.readAloudChanged(active: speaking, token: token)
             }
-    }
-}
-
-extension ReaderContainerView {
-    @ViewBuilder
-    func finishPromptOverlay(bottomSafeArea: CGFloat, hidden: Bool) -> some View {
-        if finishPrompt.isVisible, !hidden {
-            ReadingFinishBanner(
-                theme: settingsStore.theme,
-                onFinish: { markFinished() },
-                onDismiss: { finishPrompt.answer() }
-            )
-            .frame(maxWidth: 520)
-            .padding(.horizontal, 16)
-            .padding(.bottom, bottomSafeArea + 72)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-
-    private func markFinished() {
-        finishPrompt.answer()
-        guard let recorder = readingSessions else { return }
-        let key = book.fingerprintKey
-        Task { _ = await recorder.setStatus(.finished, fingerprintKey: key) }
     }
 }
