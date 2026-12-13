@@ -1,9 +1,9 @@
 ---
 id: "0205"
 title: Memory footprint + fast, correct relaunch after iOS kills the app
-owner:
+owner: claude (coordinator t1b)
 depends-on:
-branch:
+branch: task/0205-memory-and-relaunch
 difficulty: Opus (memory/perf, lifecycle, cross-module)
 ---
 # 0205: keep memory low, and make the relaunch after a jetsam kill fast and bug-free
