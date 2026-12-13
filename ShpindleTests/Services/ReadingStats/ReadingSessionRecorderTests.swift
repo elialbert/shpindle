@@ -203,4 +203,40 @@ struct ReadingSessionRecorderTests {
         #expect(info.status == .reading)
         #expect(info.startedAt == ReadingStatusDate.string(from: t0))
     }
+
+    @Test("Reaching the end finishes a reading book from today, queued like a picked status")
+    func finishAtEndFinishesReading() async {
+        let clock = ReadingTestClock(t0)
+        let recorder = makeRecorder(clock: clock)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
+        let info = await recorder.finishAtEnd(fingerprintKey: key)   // queued behind the first-open write
+        #expect(info.status == .finished)
+        #expect(info.finishedAt == ReadingStatusDate.string(from: t0))
+        #expect(await recorder.statusInfo(fingerprintKey: key).status == .finished)
+    }
+
+    @Test("Reaching the end never replaces a status the user chose")
+    func finishAtEndKeepsUserStatus() async {
+        let clock = ReadingTestClock(t0)
+        let recorder = makeRecorder(clock: clock)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
+        _ = await recorder.setStatus(.dnf, fingerprintKey: key)
+        #expect(await recorder.finishAtEnd(fingerprintKey: key).status == .dnf)
+        #expect(await recorder.statusInfo(fingerprintKey: key).status == .dnf)
+    }
+
+    @Test("A book set back to reading after finishing is not finished again by the same end")
+    func setBackToReadingStaysReading() async {
+        let clock = ReadingTestClock(t0)
+        let recorder = makeRecorder(clock: clock)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
+        _ = await recorder.finishAtEnd(fingerprintKey: key)
+        _ = await recorder.setStatus(.reading, fingerprintKey: key)
+        let detector = ReadingEndDetector()
+        #expect(!detector.positionChanged(0))
+        #expect(detector.positionChanged(0.99))
+        // The detector (once per reading) does not ask again for the same end.
+        #expect(!detector.positionChanged(1))
+        #expect(await recorder.statusInfo(fingerprintKey: key).status == .reading)
+    }
 }

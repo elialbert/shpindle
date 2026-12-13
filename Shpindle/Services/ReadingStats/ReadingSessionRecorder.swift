@@ -57,7 +57,7 @@ final class ReadingSessionRecorder {
         case checkpoint(OpenReadingSession, ReadingStatsOwner)
         case ended(OpenReadingSession, ClosedReadingSession?, background: Bool, ReadingStatsOwner)
         case bookOpened(String, today: String, ReadingStatsOwner)
-        case setStatus(ReadingStatus?, String, today: String, ReadingStatsOwner, CheckedContinuation<ReadingStatusInfo, Never>)
+        case setStatus(ReadingStatus?, String, today: String, ReadingStatsOwner, onlyFrom: [ReadingStatus?]?, CheckedContinuation<ReadingStatusInfo, Never>)
         case statusInfo(String, CheckedContinuation<ReadingStatusInfo, Never>)
         case barrier(@Sendable () -> Void)
     }
@@ -149,10 +149,22 @@ final class ReadingSessionRecorder {
     /// A status the user picked. Queued behind the first-open write, so that
     /// write can never land after (and undo) the user's choice.
     func setStatus(_ status: ReadingStatus?, fingerprintKey: String) async -> ReadingStatusInfo {
+        await setStatus(status, fingerprintKey: fingerprintKey, onlyFrom: nil)
+    }
+
+    /// Task 0197: the reader reached the end. Finishes a book that has no status,
+    /// "want to read" or "reading", and leaves one the user already finished or
+    /// gave up on. Queued and synced like a picked status.
+    @discardableResult
+    func finishAtEnd(fingerprintKey: String) async -> ReadingStatusInfo {
+        await setStatus(.finished, fingerprintKey: fingerprintKey, onlyFrom: [nil, .want, .reading])
+    }
+
+    private func setStatus(_ status: ReadingStatus?, fingerprintKey: String, onlyFrom: [ReadingStatus?]?) async -> ReadingStatusInfo {
         let today = ReadingStatusDate.string(from: now())
         return await withCheckedContinuation { continuation in
             // A finished stream would never answer: resume rather than hang the caller.
-            if case .terminated = writes.yield(.setStatus(status, fingerprintKey, today: today, currentOwner, continuation)) {
+            if case .terminated = writes.yield(.setStatus(status, fingerprintKey, today: today, currentOwner, onlyFrom: onlyFrom, continuation)) {
                 continuation.resume(returning: ReadingStatusInfo())
             }
         }
@@ -268,8 +280,9 @@ final class ReadingSessionRecorder {
             }
         case .bookOpened(let key, let today, let owner):
             await store.bookOpened(fingerprintKey: key, today: today, owner: owner)
-        case .setStatus(let status, let key, let today, let owner, let continuation):
-            continuation.resume(returning: await store.setStatus(status, fingerprintKey: key, today: today, owner: owner))
+        case .setStatus(let status, let key, let today, let owner, let onlyFrom, let continuation):
+            continuation.resume(returning: await store.setStatus(
+                status, fingerprintKey: key, today: today, owner: owner, onlyFrom: onlyFrom))
         case .statusInfo(let key, let continuation):
             continuation.resume(returning: await store.statusInfo(fingerprintKey: key))
         case .barrier(let done):
