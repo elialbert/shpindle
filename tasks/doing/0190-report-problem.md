@@ -1,7 +1,7 @@
 ---
 id: 0190
 title: "Report a problem" — one tap sends note + context + recent logs
-owner: unassigned
+owner: claude (coordinator t1b)
 depends-on: [0188]
 branch: task/0190-report-problem
 ---
