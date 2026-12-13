@@ -53,9 +53,9 @@ final class ReaderRenderReadAloudSmokeTests: ReaderRenderTestCase {
 
         // 3. Speed through the real slider: up, then back down (#155).
         let initial = try XCTUnwrap(lastUtterance())
-        let fast = setSpeed(position: 0.95, after: "raising the speed")
+        let fast = try setSpeed(position: 0.95, after: "raising the speed")
         XCTAssertGreaterThan(fast.rate ?? 0, initial.rate ?? 0, "engine rate did not follow the slider up")
-                let slow = setSpeed(position: 0.2, after: "lowering the speed")
+        let slow = try setSpeed(position: 0.2, after: "lowering the speed")
         XCTAssertLessThan(slow.rate ?? 1, fast.rate ?? 0, "engine rate stuck high (#155)")
 
         // 4. Pause / resume from the bar, and a remote command off the main thread.
@@ -113,20 +113,22 @@ final class ReaderRenderReadAloudSmokeTests: ReaderRenderTestCase {
     /// final setting: its speed is the slider's final value and its engine rate is
     /// the one that speed maps to, in the same event. Chunk changes and the
     /// intermediate restarts of the drag do not match.
-    private func setSpeed(position: CGFloat, after what: String) -> RenderEvent {
+    private func setSpeed(position: CGFloat, after what: String) throws -> RenderEvent {
         XCTAssertTrue(slider.waitForHittable(timeout: 10), "speed slider")
         let mark = events().count
         slider.adjust(toNormalizedSliderPosition: position)
-        // The slider's value is the speed setting itself (range 0...1.67, step 0.05).
-        let target = Double("\(slider.value ?? "")") ?? -1
-        XCTAssertGreaterThanOrEqual(target, 0, "slider value is not a speed")
-        let expectedRate = expectedEngineRate(forSpeed: target)
+        // Task 0213: the slider's value is the visible label ("1.3x"), as VoiceOver reads it.
+        // It is the same text as the bar's speed label, and the engine speed must map to it.
+        let value = "\(slider.value ?? "")"
+        XCTAssertTrue(value.hasSuffix("x"), "slider value is not a speed label: \(value)")
+        let shown = try XCTUnwrap(Double(value.dropLast()), "slider value is not a speed label: \(value)")
+        // label = 0.5 + 1.5 * setting, rounded to 0.1x, so match the engine speed within half a step.
         let matches: (RenderEvent) -> Bool = {
             $0.event == "tts" && $0.name == "utterance"
-                && abs(($0.speed ?? -1) - target) < 0.01
-                && abs(($0.rate ?? -1) - expectedRate) < 0.01
+                && abs((($0.speed ?? -9) * 1.5 + 0.5) - shown) < 0.051
+                && abs(($0.rate ?? -1) - self.expectedEngineRate(forSpeed: $0.speed ?? -1)) < 0.01
         }
-        let lines = waitForEvents(after: mark, "an utterance at speed \(target), rate \(expectedRate), after \(what)", timeout: 30) {
+        let lines = waitForEvents(after: mark, "an utterance at speed \(value), after \(what)", timeout: 30) {
             $0.contains(where: matches)
         }
         return lines.last(where: matches)!

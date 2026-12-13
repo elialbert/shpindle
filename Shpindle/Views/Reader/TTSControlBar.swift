@@ -80,6 +80,7 @@ struct TTSControlBar: View {
             Slider(value: $ttsService.rate, in: 0.0...TTSService.maxRate, step: 0.05)
                 .frame(width: 100)
                 .accessibilityLabel("Speech speed")
+                .accessibilityValue(Self.speedLabel(for: ttsService.rate))
                 .accessibilityIdentifier("ttsSpeedSlider")
         }
         .padding(.horizontal, 16)
