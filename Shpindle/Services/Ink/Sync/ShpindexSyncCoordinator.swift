@@ -289,9 +289,9 @@ final class ShpindexSyncCoordinator {
     func signOut() async {
         guard !isUpdatingAccount, let account else { return }
         librarySession = UUID()
-        await diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
-        isUpdatingAccount = true
+        isUpdatingAccount = true    // before the await: a second signOut must not pass the guard
         defer { isUpdatingAccount = false }
+        await diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
         lastError = nil
         sync = nil
         pending = false
