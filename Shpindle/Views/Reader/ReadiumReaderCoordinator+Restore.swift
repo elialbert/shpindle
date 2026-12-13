@@ -131,10 +131,12 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Covers the page until the relayout restore ends. Locations are not
-    /// passed on meanwhile, and turns are ignored.
+    /// passed on meanwhile, and turns are ignored. During an open's restore
+    /// the open goes on (it still passes on the saved place).
     private func coverUntilRelaidOut() {
         guard let navigator = boundNavigator,
               let target = restoreTarget ?? navigator.currentLocation ?? lastDeliveredLocation else { return }
+        if restoreTarget == nil { isRelayoutRestore = true }
         restoreTarget = target
         restoreTask?.cancel()
         restoreTask = nil
@@ -180,6 +182,13 @@ extension ReadiumReaderCoordinator {
                 }
                 guard !Task.isCancelled else { return }
             }
+            // Task 0198: a rotation may have reloaded the spread (two-page
+            // spreads on or off); the anchor can only be put back, and the
+            // place read, once the new one is up.
+            if self?.isRelayoutRestore == true {
+                _ = await navigator.waitUntilCurrentSpreadShown()
+                guard !Task.isCancelled else { return }
+            }
             // The fit's inset relays the chapter out: once that settles, the
             // anchor's page is put back and checked (nil for fixed layout).
             let check = await navigator.settledContentAnchor()
@@ -191,9 +200,22 @@ extension ReadiumReaderCoordinator {
             #endif
             ReaderOpenTrace.mark("matched")
             self?.layoutPerformance?.mark("matched")
-            // The position asked for, as before 0173: Readium's own location
-            // may have been read mid-relayout (its progression lags a frame).
-            self?.endRestore(reached: target)
+            // An open passes on the position asked for, as before 0173.
+            // Task 0198: a relayout passes on Readium's place now that the
+            // anchor is back: the same text at the new layout's progression,
+            // or where a turn still loading when the width changed landed.
+            // Readium reports those while the page is covered (not passed on)
+            // and does not repeat them. Computed afresh: `currentLocation`
+            // may still be the pending place of a reload, from before a turn
+            // that has just landed, or read before the anchor scroll above
+            // reached Readium (see `refreshCurrentLocation`).
+            var reached = target
+            if self?.isRelayoutRestore == true {
+                let location = await navigator.refreshCurrentLocation()
+                guard !Task.isCancelled else { return }
+                reached = location ?? target
+            }
+            self?.endRestore(reached: reached)
         }
     }
 
@@ -244,6 +266,7 @@ extension ReadiumReaderCoordinator {
     func endRestore(reached: ReadiumShared.Locator?) {
         guard restoreTarget != nil else { return }
         restoreTarget = nil
+        isRelayoutRestore = false
         restoreTask?.cancel()
         restoreTask = nil
         let openingHref = hasRevealedPage ? nil : reached?.href.string
