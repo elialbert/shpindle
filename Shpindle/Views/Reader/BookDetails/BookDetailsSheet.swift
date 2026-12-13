@@ -104,9 +104,11 @@ struct BookDetailsSheet: View {
             ScrollView {
                 VStack(spacing: 22) {
                     header
-                    if let store = readingSessions?.store {
+                    if let readingSessions {
                         section(label: "Reading") {
-                            ReadingStatusPicker(fingerprintKey: book.fingerprintKey, theme: theme, store: store)
+                            ReadingStatusPicker(
+                                fingerprintKey: book.fingerprintKey, theme: theme, recorder: readingSessions
+                            )
                         }
                     }
                     section(label: "Metadata") { metadataCard }

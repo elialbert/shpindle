@@ -25,7 +25,7 @@ final class ReadingFinishPrompt {
     @ObservationIgnored private var answered = false
 
     /// Call with each new place in the book. Cheap below the threshold.
-    func progressionChanged(_ progression: Double?, check: @escaping @Sendable () async -> ReadingStatus?) {
+    func progressionChanged(_ progression: Double?, check: @escaping @MainActor () async -> ReadingStatus?) {
         guard !checked, !answered, let progression, progression.isFinite, progression >= Self.threshold else { return }
         checked = true
         Task { [weak self] in
@@ -100,24 +100,27 @@ struct ReadingSessionTracking: ViewModifier {
     let isSpeaking: Bool
     let prompt: ReadingFinishPrompt
     @Environment(\.readingSessions) private var recorder
+    /// This reader instance, so a replaced reader cannot close its successor's session.
+    @State private var token = UUID()
 
     func body(content: Content) -> some View {
         content
             .onAppear {
                 recorder?.readerOpened(
                     fingerprintKey: fingerprintKey,
-                    hasRealPages: BookFormat(rawValue: format.lowercased()) == .pdf
+                    hasRealPages: BookFormat(rawValue: format.lowercased()) == .pdf,
+                    token: token
                 )
                 recorder?.readAloudChanged(active: isSpeaking)
             }
-            .onDisappear { recorder?.readerClosed(fingerprintKey: fingerprintKey) }
+            .onDisappear { recorder?.readerClosed(token: token) }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
                 guard let locator = notification.object as? Locator else { return }
                 recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page)
-                guard let store = recorder?.store else { return }
+                guard let recorder else { return }
                 let key = fingerprintKey
-                prompt.progressionChanged(locator.totalProgression) {
-                    await store.statusInfo(fingerprintKey: key).status
+                prompt.progressionChanged(locator.totalProgression) { @MainActor in
+                    await recorder.statusInfo(fingerprintKey: key).status
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { _ in
@@ -148,9 +151,8 @@ extension ReaderContainerView {
 
     private func markFinished() {
         finishPrompt.answer()
-        guard let store = readingSessions?.store else { return }
+        guard let recorder = readingSessions else { return }
         let key = book.fingerprintKey
-        let today = ReadingStatusDate.string(from: Date())
-        Task { await store.setStatus(.finished, fingerprintKey: key, today: today) }
+        Task { _ = await recorder.setStatus(.finished, fingerprintKey: key) }
     }
 }

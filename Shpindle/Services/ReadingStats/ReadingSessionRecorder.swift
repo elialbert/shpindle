@@ -36,6 +36,8 @@ final class ReadingSessionRecorder {
     private let writes: AsyncStream<Write>.Continuation
     private var writer: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
+    /// The reader instance that opened the current book.
+    private var readerToken: UUID?
     /// A session closed while the app is in the background: push it before iOS suspends us.
     var pushInBackground: (@MainActor () -> Void)?
 
@@ -44,6 +46,8 @@ final class ReadingSessionRecorder {
         case checkpoint(OpenReadingSession)
         case ended(OpenReadingSession, ClosedReadingSession?, background: Bool)
         case bookOpened(String, today: String)
+        case setStatus(ReadingStatus?, String, today: String, CheckedContinuation<ReadingStatusInfo, Never>)
+        case statusInfo(String, CheckedContinuation<ReadingStatusInfo, Never>)
         case barrier(@Sendable () -> Void)
     }
 
@@ -86,7 +90,10 @@ final class ReadingSessionRecorder {
 
     // MARK: - Events (main thread, cheap)
 
-    func readerOpened(fingerprintKey: String, hasRealPages: Bool) {
+    /// `token` identifies the reader instance; a repeated call from the same one is ignored.
+    func readerOpened(fingerprintKey: String, hasRealPages: Bool, token: UUID) {
+        guard readerToken != token else { return }
+        readerToken = token
         let time = now()
         apply(machine.open(ReadingSessionBook(fingerprintKey: fingerprintKey, hasRealPages: hasRealPages), now: time))
         writes.yield(.bookOpened(fingerprintKey, today: ReadingStatusDate.string(from: time)))
@@ -105,11 +112,27 @@ final class ReadingSessionRecorder {
         armIdleTimer()
     }
 
-    /// `fingerprintKey`: only the reader that opened the book may close it (a
-    /// reopened reader's late `onDisappear` must not end the new session).
-    func readerClosed(fingerprintKey: String) {
-        guard machine.book?.fingerprintKey == fingerprintKey else { return }
+    /// Only the reader that opened the book may close it: a replaced reader's late
+    /// `onDisappear` (even for the same book) must not end the new session.
+    func readerClosed(token: UUID) {
+        guard readerToken == token else { return }
+        readerToken = nil
         apply(machine.close(now: now()))
+    }
+
+    // MARK: - Reading status (ordered after the first-open write)
+
+    /// The status as the user sees it. Queued behind earlier writes, so it
+    /// reflects the first-open `reading`.
+    func statusInfo(fingerprintKey: String) async -> ReadingStatusInfo {
+        await withCheckedContinuation { writes.yield(.statusInfo(fingerprintKey, $0)) }
+    }
+
+    /// A status the user picked. Queued behind the first-open write, so that
+    /// write can never land after (and undo) the user's choice.
+    func setStatus(_ status: ReadingStatus?, fingerprintKey: String) async -> ReadingStatusInfo {
+        let today = ReadingStatusDate.string(from: now())
+        return await withCheckedContinuation { writes.yield(.setStatus(status, fingerprintKey, today: today, $0)) }
     }
 
     func appDidEnterBackground() {
@@ -195,6 +218,10 @@ final class ReadingSessionRecorder {
             }
         case .bookOpened(let key, let today):
             await store.bookOpened(fingerprintKey: key, today: today)
+        case .setStatus(let status, let key, let today, let continuation):
+            continuation.resume(returning: await store.setStatus(status, fingerprintKey: key, today: today))
+        case .statusInfo(let key, let continuation):
+            continuation.resume(returning: await store.statusInfo(fingerprintKey: key))
         case .barrier(let done):
             done()
         }

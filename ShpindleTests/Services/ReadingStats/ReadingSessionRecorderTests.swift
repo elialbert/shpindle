@@ -21,6 +21,7 @@ final class ReadingTestClock: Sendable {
 struct ReadingSessionRecorderTests {
     private let key = "epub:\(String(repeating: "e", count: 64)):4096"
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private let reader = UUID()
 
     private func makeRecorder(
         directory: URL? = nil, clock: ReadingTestClock, sleeper: ManualSleeper = ManualSleeper()
@@ -36,7 +37,7 @@ struct ReadingSessionRecorderTests {
         let clock = ReadingTestClock(t0)
         let sleeper = ManualSleeper()
         let recorder = makeRecorder(clock: clock, sleeper: sleeper)
-        recorder.readerOpened(fingerprintKey: key, hasRealPages: false)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
         recorder.readerPosition(totalProgression: 0.3, page: nil)
         await sleeper.waitUntilSleeping()
 
@@ -66,7 +67,7 @@ struct ReadingSessionRecorderTests {
         let recorder = makeRecorder(clock: clock)
         var pushes = 0
         recorder.pushInBackground = { pushes += 1 }
-        recorder.readerOpened(fingerprintKey: key, hasRealPages: false)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
         recorder.readerPosition(totalProgression: 0.5, page: nil)
         clock.advance(90)
         recorder.readerActivity()
@@ -87,7 +88,7 @@ struct ReadingSessionRecorderTests {
         let directory = readingStatsTempDirectory()
         let clock = ReadingTestClock(t0)
         var recorder: ReadingSessionRecorder? = makeRecorder(directory: directory, clock: clock)
-        recorder?.readerOpened(fingerprintKey: key, hasRealPages: false)
+        recorder?.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
         recorder?.readerPosition(totalProgression: 0.1, page: nil)
         clock.advance(45)
         recorder?.readerPosition(totalProgression: 0.12, page: nil)   // checkpoint (≥ 30 s)
@@ -108,22 +109,38 @@ struct ReadingSessionRecorderTests {
         #expect(await relaunched.store.checkpoint == nil)
     }
 
-    @Test("A late onDisappear from another reader does not close the open book's session")
+    @Test("A replaced reader's late onDisappear (same book) does not close the new reader's session")
     func staleCloseIgnored() {
         let clock = ReadingTestClock(t0)
         let recorder = makeRecorder(clock: clock)
-        recorder.readerOpened(fingerprintKey: key, hasRealPages: false)
-        recorder.readerClosed(fingerprintKey: "pdf:other:1")
+        let old = UUID(), new = UUID()
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: old)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: new)
+        let session = recorder.machine.session?.id
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: new)   // repeated onAppear
+        #expect(recorder.machine.session?.id == session)
+        recorder.readerClosed(token: old)
         #expect(recorder.machine.session != nil)
-        recorder.readerClosed(fingerprintKey: key)
+        recorder.readerClosed(token: new)
         #expect(recorder.machine.session == nil)
+    }
+
+    @Test("A status picked right after opening is never undone by the first-open write")
+    func pickAfterOpenWins() async {
+        let clock = ReadingTestClock(t0)
+        let recorder = makeRecorder(clock: clock)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
+        let picked = await recorder.setStatus(.want, fingerprintKey: key)
+        #expect(picked.status == .want)
+        await recorder.flushWrites()
+        #expect(await recorder.statusInfo(fingerprintKey: key).status == .want)
     }
 
     @Test("Opening a book with no status marks it reading from today")
     func firstOpenStatus() async {
         let clock = ReadingTestClock(t0)
         let recorder = makeRecorder(clock: clock)
-        recorder.readerOpened(fingerprintKey: key, hasRealPages: false)
+        recorder.readerOpened(fingerprintKey: key, hasRealPages: false, token: reader)
         await recorder.flushWrites()
         let info = await recorder.store.statusInfo(fingerprintKey: key)
         #expect(info.status == .reading)

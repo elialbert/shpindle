@@ -1,7 +1,7 @@
 // Purpose: Task 0180 — the reading-status row of Book Details: Want to read /
 // Reading / Finished / Did not finish (or none), with the started and finished
-// dates. Changes go to `ReadingStatsStore` and push as `book_state/update`
-// (shpindex §24.3).
+// dates. Changes go through the recorder's ordered writes to `ReadingStatsStore`
+// and push as `book_state/update` (shpindex §24.3).
 //
 // Key decisions:
 // - Loads the status when shown; a load that lands after the user already
@@ -15,7 +15,7 @@ import SwiftUI
 struct ReadingStatusPicker: View {
     let fingerprintKey: String
     let theme: ReaderThemeV2
-    let store: ReadingStatsStore
+    let recorder: ReadingSessionRecorder
 
     @State private var info = ReadingStatusInfo()
     @State private var loaded = false
@@ -44,6 +44,8 @@ struct ReadingStatusPicker: View {
                     .foregroundStyle(Color(theme.inkColor))
                 }
                 .disabled(!loaded)
+                .accessibilityLabel("Reading status")
+                .accessibilityValue(info.status?.label ?? "None")
                 .accessibilityIdentifier("bookDetails.readingStatus")
             }
             if let dates = datesLine {
@@ -56,7 +58,7 @@ struct ReadingStatusPicker: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .task {
-            let current = await store.statusInfo(fingerprintKey: fingerprintKey)
+            let current = await recorder.statusInfo(fingerprintKey: fingerprintKey)
             if !picked { info = current }
             loaded = true
         }
@@ -69,9 +71,8 @@ struct ReadingStatusPicker: View {
                 picked = true
                 info.status = status
                 let key = fingerprintKey
-                let today = ReadingStatusDate.string(from: Date())
                 Task {
-                    let updated = await store.setStatus(status, fingerprintKey: key, today: today)
+                    let updated = await recorder.setStatus(status, fingerprintKey: key)
                     // A later pick wins over an earlier write's answer.
                     if info.status == updated.status { info = updated }
                 }
