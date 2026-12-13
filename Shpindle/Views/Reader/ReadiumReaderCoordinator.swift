@@ -235,6 +235,10 @@ final class ReadiumReaderCoordinator: NSObject {
     func attach(navigator: EPUBNavigatorViewController, restoring: ReadiumShared.Locator? = nil) {
         webFrameProbeID = nil
         self.boundNavigator = navigator
+        #if DEBUG
+        LiveReaderObjects.track(self, as: "epubCoordinator")
+        LiveReaderObjects.track(navigator, as: "epubNavigator")
+        #endif
         readerBridge.coordinator = self
         restoreTarget = restoring
         isRelayoutRestore = false
