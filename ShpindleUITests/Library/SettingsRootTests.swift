@@ -26,18 +26,20 @@ final class SettingsRootTests: XCTestCase {
         // covers the copied/empty split.
         let copyLogs = app.buttons["settingsCopyLogs"]
         var swipes = 0
-        while !copyLogs.isHittable, swipes < 6 {    // the Diagnostics row pushed it below the fold
+        // (A lazy list does not build the row until it scrolls near, so it may not exist yet.)
+        while !copyLogs.waitForHittable(timeout: 2), swipes < 6 {    // the Diagnostics row pushed it below the fold
             app.swipeUp()
             swipes += 1
         }
         copyLogs.tap()
-        let copied = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Logs Copied")).firstMatch
-        let empty = app.staticTexts["No log lines yet"]
-        let failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't read logs")).firstMatch
-        let deadline = Date().addingTimeInterval(5)
-        while !(copied.exists || empty.exists || failed.exists), Date() < deadline {
-            _ = copied.waitForExistence(timeout: 0.25)
-        }
-        XCTAssertTrue(copied.exists || empty.exists || failed.exists, "Copy Logs gave no feedback")
+        // One query for the three results, awaited once: the row says "Copying…"
+        // from the tap until the OSLog read ends (many seconds on a loaded host),
+        // then shows the result for 3 s. A single wait cannot miss it between
+        // reads, and "Copying…" alone is not feedback.
+        let result = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR label == %@ OR label BEGINSWITH %@",
+            "Logs Copied", "No log lines yet", "Couldn't read logs"
+        )).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 60), "Copy Logs gave no feedback")
     }
 }

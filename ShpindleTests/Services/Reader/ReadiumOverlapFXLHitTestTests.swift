@@ -51,7 +51,7 @@ struct ReadiumOverlapFXLHitTestTests {
         // Bounded by the clock, not a yield count: under parallel Fast 60 yields can pass
         // before layout does (flaked in 0169).
         var answer: [String]?
-        await pollUntil(timeout: .seconds(10), interval: .milliseconds(10)) {
+        await pollUntil(timeout: .seconds(30), interval: .milliseconds(10)) {
             answer = await ReadiumDecorationHighlightAdapter.renderedHits(at: point, in: host, badgeId: nil)
             return answer != nil && (!untilHit || answer?.isEmpty == false)
         }

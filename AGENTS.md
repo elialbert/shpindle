@@ -68,6 +68,10 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
 - `ReaderRenderReadAloudTests.testFollowAlongLandsOnTheSpokenTextWithUnevenLayout`: "Failed to
   determine hittability of readerBackButton" once in a ReaderRender run; class passed 6/6 alone.
   Last seen: 0184 (2026-12).
+  0207 made `showReaderHUD` wait for the back button to become hittable instead of asking
+  `isHittable` (which hard-fails when the app is busy); it passed 3/3 after, not 20/20, so keep the line.
+- `ContentAnchorScriptTests.settleNeverPassesItsBudget`: measures wall time in JS (`ms < 142`), so a
+  starved host can exceed it. Not seen failing; left as is by 0207 (a fix would loosen what it proves).
 - `ReadiumEPUBReopenStaleFitTests.testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore` and
   `ReadiumEPUBReopenCoverTests.testRestoreSlowerThanTheFallbackShowsOnlyTheSavedPage`:
   each failed in one parallel Fast run (another worker was building), passed alone. Last seen: 0170 (2026-12).

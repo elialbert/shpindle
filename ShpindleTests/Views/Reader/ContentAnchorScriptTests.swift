@@ -55,7 +55,9 @@ struct ContentAnchorScriptTests {
         _ = try await webView.evaluateJavaScript(ContentAnchor.scriptSource + ";1")
         // A web view put on screen resets its scroll once it first lays out.
         _ = try await webView.callAsyncJavaScript("await __vrAnchor.settle()", contentWorld: .page)
-        try await Task.sleep(for: .milliseconds(300))
+        // `settle` gives up after a second, which a loaded host can use up: wait
+        // until the columns and the scroll position have stopped changing.
+        try await waitForStableLayout(webView)
         return webView
     }
 
@@ -63,15 +65,42 @@ struct ContentAnchorScriptTests {
         try await webView.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page)
     }
 
+    /// Waits (up to `seconds`) for `condition`, polling with a short pause; the
+    /// deadline only bounds a real hang, a loaded host takes many seconds here.
+    private func waitUntil(_ seconds: Double = 60, _ condition: () async throws -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline {
+            if try await condition() { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
+    /// The columns' size and the page on screen unchanged over several polls.
+    private func waitForStableLayout(_ webView: WKWebView) async throws {
+        var last = ""
+        var same = 0
+        let stable = try await waitUntil {
+            let key = try await self.call(webView, """
+                return [innerWidth, innerHeight, document.scrollingElement.scrollWidth, scrollX].join(":")
+                """) as? String ?? ""
+            guard !key.isEmpty else { same = 0; return false }   // no reading is not a stable one
+            same = key == last ? same + 1 : 0
+            last = key
+            return same >= 5
+        }
+        #expect(stable, "layout never settled: \(last)")
+    }
+
     /// Pages as the reader turns them: the scroll view moves, the page follows.
     private func scroll(_ webView: WKWebView, toPage page: Int) async throws {
         let width = webView.scrollView.bounds.width
-        webView.scrollView.setContentOffset(CGPoint(x: CGFloat(page) * width, y: 0), animated: false)
-        for _ in 0..<100 {
-            if let x = try await call(webView, "return Math.round(scrollX / innerWidth)") as? Int, x == page { return }
-            try await Task.sleep(for: .milliseconds(10))
+        let arrived = try await waitUntil {
+            // Set again on each poll: a layout in flight can reset the offset.
+            webView.scrollView.setContentOffset(CGPoint(x: CGFloat(page) * width, y: 0), animated: false)
+            return try await self.call(webView, "return Math.round(scrollX / innerWidth)") as? Int == page
         }
-        Issue.record("page \(page) never scrolled into view")
+        #expect(arrived, "page \(page) never scrolled into view")
     }
 
     private func paragraphs(_ count: Int) -> String {
@@ -332,8 +361,10 @@ struct ContentAnchorScriptTests {
         #expect(try await call(webView, "return __vrAnchor.sticky !== null") as? Bool == true)
         let page = try #require(try await call(webView, "return Math.round(scrollX / innerWidth)") as? Int)
         try await scroll(webView, toPage: page + 1)
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(try await call(webView, "return __vrAnchor.sticky === null") as? Bool == true)
+        let unstuck = try await waitUntil {
+            try await self.call(webView, "return __vrAnchor.sticky === null") as? Bool == true
+        }
+        #expect(unstuck, "the anchor stayed sticky after the page moved")
     }
 
     /// Review 184 P2: the settle ends by its deadline, not up to a timer

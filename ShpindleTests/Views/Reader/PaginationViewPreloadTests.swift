@@ -503,6 +503,9 @@ struct PaginationViewPreloadTests {
         try page(5).finishLoading()
         try page(6).fail()
         try await settle("7 asked for") { delegate.pages[7] != nil }
+        // The loop that loaded 5 asks for 7 while the one waiting on 6 is still
+        // to resume and drop it: wait for the drop itself, not for its order.
+        try await settle("6 dropped") { pagination.loadedViews[6] == nil }
         #expect(pagination.loadedViews[6] == nil)
     }
 
