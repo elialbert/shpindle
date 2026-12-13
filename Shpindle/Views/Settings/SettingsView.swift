@@ -151,6 +151,16 @@ struct SettingsView: View {
                 showsChevron: false
             )
             .accessibilityIdentifier("settingsVersion")
+            if let diagnostics = shpindexSync?.diagnostics {
+                SettingsIconRow(
+                    theme: theme,
+                    icon: Image(systemName: "arrow.up.doc"),
+                    iconBackground: SettingsRowPalette.diagnostics.background.color,
+                    title: diagnostics.statusLine,
+                    showsChevron: false
+                )
+                .accessibilityIdentifier("settingsDiagnosticsUpload")
+            }
             NavigationLink {
                 ThirdPartyNoticesView(theme: theme)
             } label: {

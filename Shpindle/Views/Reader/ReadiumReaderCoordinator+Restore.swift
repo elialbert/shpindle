@@ -45,6 +45,21 @@ extension ReadiumReaderCoordinator {
         ReaderOpenTrace.mark("restoreFallback")
         layoutPerformance?.mark("restoreFallback")
         revealPage()
+        releaseNeighbourPreload()
+    }
+
+    /// Task 0178: the open is done, so Readium may load the neighbouring
+    /// spreads it held back (`holdsNeighbourPreloadUntilReleased`, off in the
+    /// app for now: a no-op then). Readium itself waits until the current
+    /// spread is shown, so calling this before that is safe. Not from `detach()`: a closing
+    /// reader has no use for them.
+    func releaseNeighbourPreload() {
+        #if DEBUG
+        // UI tests: keep the hold they asked for, so every turn to a neighbour
+        // loads it on demand.
+        if ProcessInfo.processInfo.arguments.contains("--hold-neighbour-preload") { return }
+        #endif
+        boundNavigator?.releaseNeighbourPreload()
     }
 
     var isPageCovered: Bool { boundNavigator?.view.layer.mask != nil }
@@ -248,7 +263,10 @@ extension ReadiumReaderCoordinator {
             }
             await self?.waitForSpreadShown()
             if let openingHref { await self?.waitForOpenHighlights(in: openingHref) }
-            if self?.restoreTarget == nil { self?.revealPage() }
+            if self?.restoreTarget == nil {
+                self?.revealPage()
+                self?.releaseNeighbourPreload()
+            }
         }
     }
 

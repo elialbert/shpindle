@@ -47,6 +47,20 @@ final class ReadingPerformanceTests: XCTestCase {
         }
     }
 
+    /// Task 0177: process-cold opens of the large fixture only, one per
+    /// launch, so "Readium positions", the WebView phases (DEBUG
+    /// `OpenBenchmark` marks in vendored Readium) and "navigator → location"
+    /// are sampled without the small book or same-process reopens in between.
+    func testLargeColdOpens() throws {
+        try start("cold-opens", position: "ink", large: true, seedSavedPosition: true)
+        for _ in 0..<repetitions {
+            app.terminate()
+            app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+            app.launch()
+            try open("Large Performance Fixture", as: "openCold")
+        }
+    }
+
     /// Every four launches cover both fixtures in both arms. Alternating the
     /// flag on each launch keeps neighbouring samples close in host load.
     func testOpenDifferentInterleaved() throws {
@@ -113,6 +127,28 @@ final class ReadingPerformanceTests: XCTestCase {
             if outcomes.count == directions.count, outcomes.values.allSatisfy({ $0 >= repetitions }) { return }
         }
         XCTFail("Expected \(repetitions) crossings in each direction and gesture, got \(outcomes)")
+    }
+
+    /// Task 0178: the first turns straight after the page is shown, across the
+    /// chapter edge, where the next spread must be loaded. Each run is a fresh
+    /// launch on the last page of chapter 1; the turns start as soon as the
+    /// open's sample lands (the page uncovered).
+    func testTurnsRightAfterOpen() throws {
+        try start("open-turns", position: "chapterEnd")
+        for run in 0..<repetitions {
+            if run > 0 {
+                app.terminate()
+                app.launchArguments = ["--uitesting", "--uitesting-no-seed"]
+                app.launch()
+            }
+            let card = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'bookCard_' AND label CONTAINS %@", "Reader Render Fixture"
+            )).firstMatch
+            XCTAssertTrue(card.waitForHittable(timeout: 30))
+            try measure("openCold") { card.tap() }
+            try measure("chapterTapForward") { driveTurn(true, swipe: false) }
+            try measure("chapterTapBackward") { driveTurn(false, swipe: false) }
+        }
     }
 
     func testJumps() throws {

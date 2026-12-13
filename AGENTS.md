@@ -90,6 +90,7 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   reader shows on open, re-layout and return, and that touches on highlights,
   ink and links leave it responding. ReaderIntegration is the real-WebKit reopen classes.
   The factory's deploy script must call scripts/deploy-gate.sh, not run-tests.sh directly.
+  deploy-gate.sh forces PARALLEL=0 for ReaderIntegration whatever the caller exports (0186).
 - The tests read ReaderRenderRecorder's log (DEBUG only). Wait on its events,
   never sleep. An XCTExpectFailure there marks a known open bug.
 

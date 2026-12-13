@@ -40,13 +40,9 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     override func clear() {
+        // Cleans up go to continuations (Shpindle 0178: in `releasePendingGoTo()`,
+        // called by `super.clear()`).
         super.clear()
-
-        // Clean up go to continuations.
-        for continuation in goToContinuations {
-            continuation.resume()
-        }
-        goToContinuations.removeAll()
 
         scrollDidEnd()
     }
@@ -90,6 +86,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return
         }
         let url = viewModel.url(to: spread.first.link)
+        #if DEBUG
+        if OpenBenchmark.webView === webView {
+            OpenBenchmark.documentURL = url.url
+            OpenBenchmark.mark("webLoadCalled", for: webView)
+        }
+        #endif
         webView.load(URLRequest(url: url.url))
     }
 
@@ -162,11 +164,21 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         // (bounded at 1 s), and a locator with a content anchor is placed from
         // the live layout. The spread stays hidden until this returns.
         let location = pendingLocation
+        #if DEBUG
+        OpenBenchmark.mark("layoutWaitStart", for: webView)
+        #endif
         if anchor(for: location.location) == nil {
             await settleLayout()
         }
+        #if DEBUG
+        OpenBenchmark.mark("layoutWaitEnd", for: webView)
+        #endif
         await go(to: location.location, animated: location.animated)
 
+        #if DEBUG
+        OpenBenchmark.mark("scrollWaitStart", for: webView)
+        defer { OpenBenchmark.mark("scrollWaitEnd", for: webView) }
+        #endif
         if !location.location.isStart, anchor(for: location.location) == nil {
             // A progression move: let it apply before the spread is shown, then
             // hold the text it landed on through the next relayouts (a line fit,
@@ -309,6 +321,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
 
     override func go(to location: PageLocation, animated: Bool) async {
         guard isSpreadLoaded else {
+            // Shpindle 0178: a spread that will never load does not wait.
+            guard !hasStoppedLoading else {
+                return
+            }
             // Delays moving to the location until the document is loaded.
             pendingLocation = PendingLocation(location: location, animated: animated)
 
@@ -335,10 +351,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     private func didCompleteGoTo() {
-        for cont in goToContinuations {
+        releasePendingGoTo()
+    }
+
+    /// Shpindle 0178: also called by `clear()` and on a failed load.
+    override func releasePendingGoTo() {
+        let continuations = goToContinuations
+        goToContinuations.removeAll()
+        for cont in continuations {
             cont.resume()
         }
-        goToContinuations.removeAll()
     }
 
     private var goToContinuations: [CheckedContinuation<Void, Never>] = []

@@ -24,7 +24,13 @@ final class SettingsRootTests: XCTestCase {
         // lines yet" instead of "Logs Copied"). Which one depends on the sim, so
         // the test checks that the row gives feedback; LogCopyFeedbackTests
         // covers the copied/empty split.
-        app.buttons["settingsCopyLogs"].tap()
+        let copyLogs = app.buttons["settingsCopyLogs"]
+        var swipes = 0
+        while !copyLogs.isHittable, swipes < 6 {    // the Diagnostics row pushed it below the fold
+            app.swipeUp()
+            swipes += 1
+        }
+        copyLogs.tap()
         let copied = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Logs Copied")).firstMatch
         let empty = app.staticTexts["No log lines yet"]
         let failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't read logs")).firstMatch

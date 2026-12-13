@@ -278,6 +278,18 @@ final class ReadiumReaderCoordinator: NSObject {
         navCommander?.firstVisibleText = { [weak self] in
             await self?.firstVisibleText()
         }
+        navCommander?.currentLocation = { [weak self] in self?.boundNavigator?.currentLocation }
+        navCommander?.pageFirstText = { [weak self] in await self?.findFirstVisibleText() }
+        navCommander?.bookmarkQuotesOnPage = { [weak self] probe in
+            await self?.bookmarkQuotesOnPage(probe)
+        }
+        navCommander?.isFixedLayout = { [weak self] in
+            self?.boundNavigator?.publication.metadata.layout == .fixed
+        }
+        navCommander?.navigateToBookmark = { [weak self] target, quote, trace in
+            guard let self else { return trace.finish(completed: false) }
+            navigateToBookmark(target, quote: quote, performance: trace)
+        }
         navCommander?.readAloud = ReadAloudPageActions(
             shown: { [weak self] in self?.boundNavigator?.currentLocation },
             place: { [weak self] span, barTop in await self?.placeSpoken(span, barTop: barTop) },
@@ -512,6 +524,10 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
             ReaderOpenTrace.mark("uncoveredLocation")
             ReaderOpenTrace.end()
         }
+        // Task 0178: an open without a saved place has no cover. Its first
+        // location can arrive before the spread is shown; Readium holds the
+        // neighbours until it is. (A no-op while the hold is off.)
+        if !isPageCovered { releaseNeighbourPreload() }
     }
 }
 
