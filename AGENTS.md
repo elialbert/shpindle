@@ -77,6 +77,8 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   rotation) and `ReaderRenderEarlyTurnTests.testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand`
   (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
   host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
+  `ReaderRenderGestureTests.testGesturesOverDecoratedPages` alone failed again in a parallel run
+  with 0201 (deletion only), passed on rerun. Last seen: 0201 (2026-12-13).
 
 - iPhone 16 sim (iOS 27.2) only: `ReaderRenderGestureTests.testGesturesOverDecoratedPages`,
   `ReaderRenderFrameTests.testBackgroundRotationAndFontSizeKeepThePlace` and

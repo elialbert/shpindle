@@ -115,3 +115,11 @@ normal app build does not need node.
   own test targets). Get them from the 3.9.0 tag if you want them back.
 - `TestApp/`, `Playground/`, `docs/`, `BuildTools/`, `Support/` (CocoaPods/Carthage), `Makefile`,
   `CHANGELOG.md`, `CONTRIBUTING.md`, `MAINTAINING.md`, upstream CI.
+
+- Task 0201, dead code dropped: OpenDyslexic (four Navigator fonts, the Streamer copy, its
+  registration in `EPUBNavigatorViewModel`, `FontFamily.openDyslexic`), `Streamer/Toolkit/DataCompression.swift`,
+  `AccessibilityMetadataDisplayGuide` with its generated strings and the `W3CAccessibilityMetadataDisplayGuide.strings`
+  files (Shared and Streamer no longer have a resource bundle), `CancellableObject`, `MediatorCancellable`,
+  `_Strong`. `Cancellable` (protocol) and `throttle` stay: `DefaultHTTPClient` and `NowPlayingInfo` use them.
+  Notices for OpenDyslexic, DataCompression and Thorium Locales removed. `AccessibleDfA` and
+  `iAWriterDuospace` are loaded by `ReadiumCSS-before.css` and stay.

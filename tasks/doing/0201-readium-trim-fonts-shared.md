@@ -1,7 +1,7 @@
 ---
 id: 0201
 title: Drop OpenDyslexic and remaining dead Readium Shared code (DataCompression, accessibility guide strings)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0201)
 branch: task/0201-readium-trim-fonts-shared
 depends-on: 0181
 difficulty: Sonnet (deletion + notice/test edits)
@@ -22,5 +22,5 @@ difficulty: Sonnet (deletion + notice/test edits)
 - Log edits in `Readium/SHPINDLE.md`. Do not touch `readium-css/fonts/AccessibleDfA.otf` / `iAWriterDuospace-Regular.ttf` (loaded by `ReadiumCSS-before.css`).
 
 ## Acceptance
-- [ ] Debug and Release build clean; Fast + ReaderRender green (fonts/rendering unchanged).
-- [ ] Report lines removed and app size delta.
+- [x] Debug and Release build clean; Fast + ReaderRender green (fonts/rendering unchanged).
+- [x] Report lines removed and app size delta.
