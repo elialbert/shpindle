@@ -131,9 +131,12 @@ function onScroll() {
   ticking = true;
 }
 
+// Shpindle 0184: the first change after a quiet spell (a long press making
+// a selection) posts at once; a burst (a handle drag) still posts its last
+// state 50 ms after it stops.
 document.addEventListener(
   "selectionchange",
-  debounce(50, function () {
+  leadingDebounce(50, function () {
     webkit.messageHandlers.selectionChanged.postMessage(getCurrentSelection());
   })
 );
@@ -377,17 +380,27 @@ export function removeProperty(key) {
 
 /// Toolkit
 
-function debounce(delay, func) {
-  var timeout;
+// Calls `func` at once when no call came in the last `delay` ms, and once
+// more `delay` ms after the last call of a burst that followed.
+function leadingDebounce(delay, func) {
+  var timeout = null;
+  var pending = false;
   return function () {
     var self = this;
     var args = arguments;
-    function callback() {
+    if (timeout === null) {
       func.apply(self, args);
-      timeout = null;
+    } else {
+      pending = true;
+      clearTimeout(timeout);
     }
-    clearTimeout(timeout);
-    timeout = setTimeout(callback, delay);
+    timeout = setTimeout(function () {
+      timeout = null;
+      if (pending) {
+        pending = false;
+        func.apply(self, args);
+      }
+    }, delay);
   };
 }
 
