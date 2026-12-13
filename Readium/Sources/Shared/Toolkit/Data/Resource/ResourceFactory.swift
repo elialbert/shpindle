@@ -17,24 +17,6 @@ public enum ResourceMakeError: Error {
     case schemeNotSupported(URLScheme)
 }
 
-/// Default implementation of ``ResourceFactory`` supporting file and http
-/// schemes.
-public final class DefaultResourceFactory: CompositeResourceFactory {
-    /// - Parameters:
-    ///   - httpClient: HTTP client used to support HTTP schemes.
-    ///   - additionalFactories: Additional ``ResourceFactory`` to support more
-    ///     schemes.
-    public init(
-        httpClient: HTTPClient,
-        additionalFactories: [ResourceFactory] = []
-    ) {
-        super.init(additionalFactories + [
-            FileResourceFactory(),
-            HTTPResourceFactory(client: httpClient),
-        ])
-    }
-}
-
 /// A composite ``ResourceFactory`` which tries several factories until it
 /// finds one which supports the URL scheme.
 public class CompositeResourceFactory: ResourceFactory {

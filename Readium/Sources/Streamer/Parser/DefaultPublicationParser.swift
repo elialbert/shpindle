@@ -7,20 +7,10 @@
 import Foundation
 import ReadiumShared
 
-/// Default implementation of ``PublicationParser`` handling all the
-/// publication formats supported by Readium.
+/// Default implementation of ``PublicationParser``. Shpindle only hands EPUBs to Readium
+/// (PDFs open in PDFKit), so this is the EPUB parser alone.
 public final class DefaultPublicationParser: CompositePublicationParser {
-    public init(
-        httpClient: HTTPClient,
-        assetRetriever: AssetRetriever,
-        pdfFactory: PDFDocumentFactory,
-        additionalParsers: [PublicationParser] = []
-    ) {
-        super.init(additionalParsers + Array(ofNotNil:
-            EPUBParser(),
-            PDFParser(pdfFactory: pdfFactory),
-            ReadiumWebPubParser(pdfFactory: pdfFactory, httpClient: httpClient),
-            ImageParser(assetRetriever: assetRetriever),
-            AudioParser(assetRetriever: assetRetriever)))
+    public init(additionalParsers: [PublicationParser] = []) {
+        super.init(additionalParsers + [EPUBParser()])
     }
 }

@@ -13,22 +13,14 @@ public struct PublicationServicesBuilder {
     private var factories: [String: PublicationServiceFactory] = [:]
 
     public init(
-        content: ContentServiceFactory? = nil,
         contentProtection: ContentProtectionServiceFactory? = nil,
-        cover: CoverServiceFactory? = ResourceCoverService.makeFactory(),
-        guidedNavigation: GuidedNavigationServiceFactory? = nil,
         locator: LocatorServiceFactory? = { DefaultLocatorService(publication: $0.publication) },
         positions: PositionsServiceFactory? = nil,
-        search: SearchServiceFactory? = nil,
         setup: (inout PublicationServicesBuilder) -> Void = { _ in }
     ) {
-        setContentServiceFactory(content)
         setContentProtectionServiceFactory(contentProtection)
-        setCoverServiceFactory(cover)
-        setGuidedNavigationServiceFactory(guidedNavigation)
         setLocatorServiceFactory(locator)
         setPositionsServiceFactory(positions)
-        setSearchServiceFactory(search)
         setup(&self)
     }
 
