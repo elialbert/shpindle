@@ -268,9 +268,7 @@ extension ReadiumReaderCoordinator {
     }
 
     /// A pull only describes the spread and resource it was sent to.
-    func measureLineFit(
-        of navigator: EPUBNavigatorViewController, expectedHeight: CGFloat? = nil
-    ) async -> PulledLineFit {
+    func measureLineFit(of navigator: EPUBNavigatorViewController) async -> PulledLineFit {
         guard let webView = Self.pageWebView(in: navigator.view), let url = webView.url else { return .stale }
         let expectedHref = expectedLineFitHref
         let result = await evaluate(Self.lineFitScript, in: navigator)
@@ -279,7 +277,7 @@ extension ReadiumReaderCoordinator {
               case let .success(value) = result else { return .stale }
         return Self.decodePulledLineFit(
             value, urlPath: url.path, expectedHref: expectedHref,
-            readingOrder: navigator.publication.readingOrder.map(\.href), expectedHeight: expectedHeight
+            readingOrder: navigator.publication.readingOrder.map(\.href)
         ) { pitch in
             lineFit(pitch: pitch, in: navigator)
         }

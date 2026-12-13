@@ -38,6 +38,7 @@
         "ReadiumEPUBReopenStaleFitTests",
         "ReadiumEPUBReopenTypographyTests",
         "ReadiumHighlightPageTurnTests",
+        "ReadiumLocationOrderTests",
         "ReadiumPrewarmedOpenTests"
       ],
       "target" : {

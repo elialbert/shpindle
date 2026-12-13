@@ -313,14 +313,20 @@ extension ReadiumReaderCoordinator {
             && a.locations.totalProgression == b.locations.totalProgression
     }
 
-    /// Two hrefs name the same resource (one may carry a fragment, or be
-    /// relative to a different root).
+    /// Two publication-relative hrefs name the same resource (one may carry a
+    /// fragment or query, a leading slash, or percent-encoding; a page's
+    /// `location.pathname` is `/<href>`, the UUID being the URL's host). Not a suffix
+    /// match: `Part/ch1.xhtml` and `ch1.xhtml` are different files.
     nonisolated static func sameResource(_ a: String, _ b: String) -> Bool {
-        func path(_ href: String) -> String {
-            String(href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
-        }
-        let (x, y) = (path(a), path(b))
-        return x == y || x.hasSuffix("/" + y) || y.hasSuffix("/" + x)
+        canonicalHref(a) == canonicalHref(b)
+    }
+
+    nonisolated static func canonicalHref(_ href: String) -> String {
+        var path = href
+        if let cut = path.firstIndex(where: { $0 == "#" || $0 == "?" }) { path = String(path[..<cut]) }
+        path = path.removingPercentEncoding ?? path
+        while path.hasPrefix("/") { path.removeFirst() }
+        return path
     }
 
     nonisolated static func bookmarkProbeScript(_ quotes: [BookmarkQuote]) -> String? {
