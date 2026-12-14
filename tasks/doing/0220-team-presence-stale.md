@@ -1,9 +1,9 @@
 ---
 id: 0220
 title: Team presence badges stale or missing on the progress bar
-owner: unassigned (Opus: root cause unknown, cache/refresh timing)
+owner: claude-opus (coordinator t1d)
 depends-on: none
-branch: task/220-team-presence-stale
+branch: task/0220-team-presence-stale
 ---
 
 # 0220 Team presence badges are stale or missing
