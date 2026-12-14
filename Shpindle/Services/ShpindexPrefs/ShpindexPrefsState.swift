@@ -97,7 +97,8 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// Task 0214 (review of #219): the `head_rev` of the last read that listed every
     /// live entry (`GET /v1/prefs`; for a feed resync, its newest rev). A tombstone
     /// at or below it already existed then and was left out as history; one above
-    /// it is a reset made since, which the feed brings (§23.7). nil on older state.
+    /// it is a reset made since, which the feed brings (§23.7). nil on older state
+    /// (and before the first read): every tombstone conflict is then a reset.
     var listedThroughRev: Int64?
     /// What the engine last saw in UserDefaults for each catalog key, saved with the
     /// state. A staged remote value waits to be applied, so the stored state alone
@@ -268,14 +269,15 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// the setting, so the edit is resent on top of the tombstone's rev instead.
     /// History means at or below `listedThroughRev`: a reset made after that read
     /// (another device set and reset the key while this one was offline) is news,
-    /// and wins as rule 5 says (review of #219). State from before the cursor was
-    /// kept can only tell an edit of a key it never saw (base 0).
+    /// and wins as rule 5 says (review of #219). State saved before the cursor was
+    /// kept cannot tell the two apart: the tombstone wins (review round 2), until the
+    /// next full read sets the cursor.
     mutating func adoptConflicts(_ rows: [ShpindexPulledPref], sent: [ShpindexPrefPendingChange]) {
         let sentCounts = Dictionary(sent.map { ($0.id, $0.editCount) }, uniquingKeysWith: { first, _ in first })
         for row in rows where Self.isAcceptable(row) {
             var entry = entries[row.id] ?? ShpindexPrefEntry()
             let editedSince = entry.pending && sentCounts[row.id].map { entry.editCount != $0 } == true
-            if editedSince || (entry.pending && row.deleted && entry.isBasedOnNoValue && isHistory(row, base: entry.baseRev)) {
+            if editedSince || (entry.pending && row.deleted && entry.isBasedOnNoValue && isHistory(row)) {
                 entry.rev = row.rev
                 entry.baseRev = row.rev
                 entry.baseHadValue = !row.deleted
@@ -289,8 +291,9 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     }
 
     /// A tombstone the last full read left out, rather than a reset made since.
-    private func isHistory(_ tombstone: ShpindexPulledPref, base: Int64) -> Bool {
-        guard let listedThroughRev else { return base == 0 }
+    /// Unknown without the cursor, and then treated as a reset (rule 5).
+    private func isHistory(_ tombstone: ShpindexPulledPref) -> Bool {
+        guard let listedThroughRev else { return false }
         return tombstone.rev <= listedThroughRev
     }
 

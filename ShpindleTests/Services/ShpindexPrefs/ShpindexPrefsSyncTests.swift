@@ -17,7 +17,9 @@ private final class PrefsHarness {
     let defaults: UserDefaults
     let stateDefaults: UserDefaults
     let server: ShpindexPrefsFakeServer
-    let engine: ShpindexPrefsSync
+    private(set) var engine: ShpindexPrefsSync
+    private let deviceType: ShpindexPrefDeviceType
+    private let account: String?
     private let openFlag = OpenFlag()
     var bookOpen: Bool {
         get { openFlag.value }
@@ -31,6 +33,8 @@ private final class PrefsHarness {
         defaults = UserDefaults(suiteName: suite)!
         stateDefaults = UserDefaults(suiteName: suite + ".state")!
         self.server = server
+        self.deviceType = deviceType
+        self.account = account
         http = ShpindexPrefsHTTP(baseURL: URL(string: "https://prefs.test")!, token: "t",
                                  transport: ShpindexPrefsFakeTransport(server: server, device: device))
         let flag = openFlag
@@ -50,6 +54,20 @@ private final class PrefsHarness {
     }
 
     func sync() async throws { try await engine.syncBeforePull(http) }
+
+    /// The app relaunches after an upgrade: a new engine loads the saved state, with
+    /// `fields` removed as an older version wrote it.
+    func relaunch(droppingSavedFields fields: [String]) throws {
+        let key = ShpindexPrefsSync.stateKeyPrefix + (account ?? "")
+        let data = try #require(stateDefaults.data(forKey: key))
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for field in fields { #expect(object.removeValue(forKey: field) != nil, "\(field) was saved") }
+        stateDefaults.set(try JSONSerialization.data(withJSONObject: object), forKey: key)
+        let flag = openFlag
+        engine = ShpindexPrefsSync(prefsDefaults: defaults, stateDefaults: stateDefaults,
+                                   deviceType: deviceType, isBookOpen: { flag.value }, observeDefaults: false)
+        engine.setAccount(account)
+    }
 
     /// Pulls the feed rows the server has after `since`.
     func pullFeed(since: Int64 = 0) async {
@@ -472,6 +490,28 @@ struct ShpindexPrefsPushTests {
         await server.serverSet("reader.theme", nil, device: "ipad-1")
         try await phone.sync()
         #expect(await server.value("reader.theme") == nil)
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+    }
+
+    /// Review round 2 of #219: state saved before the read cursor existed cannot tell
+    /// history from a reset made since, so the tombstone wins (rule 5), even for a key
+    /// this device never saw.
+    @Test func afterAnUpgradeWithoutTheReadCursorAResetStillWins() async throws {
+        let server = ShpindexPrefsFakeServer()
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        try phone.relaunch(droppingSavedFields: ["listedThroughRev"])
+        #expect(phone.engine.state.initialLoadDone)
+        #expect(phone.engine.state.listedThroughRev == nil)
+
+        phone.edit(setTheme(.sepia))  // offline
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        let reset = await server.rev("reader.theme")
+        try await phone.sync()
+
+        #expect(await server.value("reader.theme") == nil, "the ipad's reset was overwritten")
+        #expect(await server.rev("reader.theme") == reset)
         #expect(phone.engine.state.pendingChanges().isEmpty)
     }
 
