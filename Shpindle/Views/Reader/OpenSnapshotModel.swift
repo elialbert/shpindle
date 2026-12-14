@@ -63,6 +63,12 @@ final class OpenSnapshotModel {
     @ObservationIgnored private var saveTail: Task<Void, Never>?
     /// Replaces the store write (tests).
     @ObservationIgnored var saveImpl: (@Sendable (UIImage, OpenSnapshotKey) -> Void)?
+    /// Review of #219: the page on screen, the place the stored picture shows
+    /// (outer nil: not read yet), and what the store was last told.
+    @ObservationIgnored private var pageOnScreen: OpenSnapshotKey?
+    @ObservationIgnored private var storedPlace: OpenSnapshotKey??
+    @ObservationIgnored private var markedMoved: Bool?
+    @ObservationIgnored private var detached = false
 
     init(store: OpenSnapshotStore = .shared) {
         self.store = store
@@ -89,6 +95,33 @@ final class OpenSnapshotModel {
               let picture = source.take(book: book) else { return }
         restorePicture = picture
         resolve()
+    }
+
+    /// Review of #219: the reader is on this page (every relocate). When it is not
+    /// the page the stored picture shows, the store is told, so a launch, which
+    /// cannot read the position, does not show an older page.
+    func pageShown(_ key: OpenSnapshotKey) {
+        pageOnScreen = key
+        updatePageMoved()
+    }
+
+    private func updatePageMoved() {
+        guard let page = pageOnScreen else { return }
+        if storedPlace == nil { storedPlace = .some(store.storedKey(book: page.book)) }
+        let moved = storedPlace??.showsSamePlace(as: page) == false
+        guard moved != markedMoved else { return }
+        markedMoved = moved
+        store.setPageMoved(moved, book: page.book)
+    }
+
+    /// A save finished: the stored picture now shows `key`, or, if it failed,
+    /// whatever is on disk is read again. A closed reader's late save leaves the
+    /// mark alone: a reopened reader of the book may have set it since.
+    private func pictureSaved(_ key: OpenSnapshotKey, saved: Bool) {
+        guard !detached else { return }
+        storedPlace = saved ? .some(key) : nil
+        markedMoved = nil
+        updatePageMoved()
     }
 
     /// The area's place on screen, read by the overlay.
@@ -221,15 +254,21 @@ final class OpenSnapshotModel {
         let placement = self.placement.flatMap {
             $0.holds(CGSize(width: key.width, height: key.height)) ? $0 : nil
         }
-        let save = saveImpl ?? { [store] image, key in store.save(image, key: key, placement: placement) }
+        let save: @Sendable (UIImage, OpenSnapshotKey) -> Bool
+        if let impl = saveImpl {
+            save = { @Sendable image, key in impl(image, key); return true }
+        } else {
+            save = { [store] image, key in store.save(image, key: key, placement: placement) }
+        }
         let image = taken.image
         let task = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
         // Saves run one after another, oldest first, so the latest capture is
         // always the one left on disk (a same-key save cannot be told apart).
         // The order is kept per book across models: a reopened reader's save
         // must not race one still pending from the previous reader.
-        saveTail = OpenSnapshotSaveChain.enqueue(book: key.book) {
-            save(image, key)
+        saveTail = OpenSnapshotSaveChain.enqueue(book: key.book) { [weak self] in
+            let saved = save(image, key)
+            await self?.pictureSaved(key, saved: saved)
             #if DEBUG
             // Task 0214: a relaunch test kills the app only after this.
             await MainActor.run { ReaderRenderRecorder.snapshotSaved() }
@@ -251,6 +290,7 @@ final class OpenSnapshotModel {
 
     /// Drops the closures that point back at the host.
     func detach() {
+        detached = true
         leaving = nil
         capture = nil
         hasSelection = nil

@@ -103,6 +103,11 @@ struct OpenSnapshotKey: Codable, Equatable, Sendable {
     /// Opacity of black drawn over a picture taken at `stored`'s low-light step so it
     /// shows at this one's. 0 when the picture is not brighter than the page is now: a
     /// darker picture is shown as it is (the live page fades in over it).
+    /// The same page of the same book (whatever the look).
+    func showsSamePlace(as other: OpenSnapshotKey) -> Bool {
+        book == other.book && href == other.href && progression == other.progression
+    }
+
     func redimOpacity(forPictureTakenAt stored: OpenSnapshotKey) -> Double {
         guard stored.lowLight > 0, lowLight < stored.lowLight else { return 0 }
         return 1 - Double(max(0, lowLight)) / Double(stored.lowLight)
@@ -167,6 +172,7 @@ struct OpenSnapshotStore: Sendable {
 
     private func imageURL(_ book: String) -> URL { directory.appendingPathComponent(name(for: book) + ".jpg") }
     private func keyURL(_ book: String) -> URL { directory.appendingPathComponent(name(for: book) + ".json") }
+    private func movedURL(_ book: String) -> URL { directory.appendingPathComponent(name(for: book) + ".moved") }
 
     /// What the `.json` beside the picture holds. Before task 0214 it held the bare
     /// key, which still loads (without a placement).
@@ -221,6 +227,29 @@ struct OpenSnapshotStore: Sendable {
         record(book: book).flatMap(picture)
     }
 
+    /// The key of the book's stored picture, without reading the picture.
+    func storedKey(book: String) -> OpenSnapshotKey? {
+        record(book: book)?.key
+    }
+
+    /// Review of #219: the reader has left the page the stored picture shows and no
+    /// newer picture was saved (ink mode, a selection or a sheet skip the capture;
+    /// the app may be killed in the foreground). A launch reads no position, so it
+    /// must not show this picture. Cleared by the reader once a save of the page
+    /// on screen has finished; a mark left behind only costs a plain cover.
+    func setPageMoved(_ moved: Bool, book: String) {
+        if moved {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: movedURL(book).path, contents: nil)
+        } else {
+            try? FileManager.default.removeItem(at: movedURL(book))
+        }
+    }
+
+    func pageMoved(book: String) -> Bool {
+        FileManager.default.fileExists(atPath: movedURL(book).path)
+    }
+
     private func record(book: String) -> Record? {
         guard let data = try? Data(contentsOf: keyURL(book)), data.count < 16_384 else { return nil }
         if let record = try? JSONDecoder().decode(Record.self, from: data) { return record }
@@ -241,6 +270,7 @@ struct OpenSnapshotStore: Sendable {
     func remove(book: String) {
         try? FileManager.default.removeItem(at: imageURL(book))
         try? FileManager.default.removeItem(at: keyURL(book))
+        try? FileManager.default.removeItem(at: movedURL(book))
     }
 }
 #endif

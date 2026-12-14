@@ -209,6 +209,65 @@ struct OpenSnapshotRestoreTests {
         }
     }
 
+    // MARK: - Page left since the picture (review of #219)
+
+    /// Ink mode, a selection or a sheet skip the capture while the position still
+    /// saves: a launch must not show the page the reader has left.
+    @Test func aPageLeftWithoutANewPictureIsNotShownAtLaunch() {
+        let defaults = makeDefaults()
+        let store = saved(defaults)
+        let model = OpenSnapshotModel(store: store)
+        model.pageShown(key(defaults))
+        #expect(source(store, defaults).picture != nil, "still on the pictured page")
+
+        model.pageShown(key(defaults, progression: 0.6))
+        model.hasSelection = { true }
+        model.captureNow(key: key(defaults, progression: 0.6))  // skipped: the old picture stays
+        #expect(store.storedKey(book: "book:1")?.showsSamePlace(as: key(defaults)) == true)
+        #expect(source(store, defaults).picture == nil, "the old page at launch")
+
+        model.pageShown(key(defaults))
+        #expect(source(store, defaults).picture != nil, "back on the pictured page")
+    }
+
+    @Test func aNewPictureOfThePageOnScreenIsShownAgain() async throws {
+        let defaults = makeDefaults()
+        let store = saved(defaults)
+        let model = OpenSnapshotModel(store: store)
+        model.capture = { [self] in (image(), size) }
+        model.updatePlacement(origin: CGPoint(x: 0, y: 62), window: window)
+        let next = key(defaults, progression: 0.6)
+        model.pageShown(next)
+        #expect(source(store, defaults).picture == nil)
+
+        model.captureNow(key: next)
+        await model.waitForSaves()
+        let picture = try #require(source(store, defaults).picture)
+        #expect(picture.key.showsSamePlace(as: next))
+
+        model.pageShown(key(defaults, progression: 0.7))
+        #expect(source(store, defaults).picture == nil, "moved on after that save")
+    }
+
+    /// A closed reader's save that lands late must not clear a mark a reopened
+    /// reader of the book has set since.
+    @Test func aClosedReadersLateSaveLeavesTheMarkAlone() async {
+        let defaults = makeDefaults()
+        let store = saved(defaults)
+        let closing = OpenSnapshotModel(store: store)
+        closing.capture = { [self] in (image(), size) }
+        closing.updatePlacement(origin: CGPoint(x: 0, y: 62), window: window)
+        closing.pageShown(key(defaults, progression: 0.6))
+        closing.captureNow(key: key(defaults, progression: 0.6))
+        closing.detach()
+
+        let reopened = OpenSnapshotModel(store: store)
+        reopened.pageShown(key(defaults, progression: 0.7))
+        await closing.waitForSaves()
+        #expect(store.pageMoved(book: "book:1"))
+        #expect(source(store, defaults).picture == nil)
+    }
+
     @Test func readerOfAnotherSizeOrBookNeverShowsIt() {
         let defaults = makeDefaults()
         let store = saved(defaults)

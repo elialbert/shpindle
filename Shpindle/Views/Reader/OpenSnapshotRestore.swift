@@ -10,8 +10,9 @@
 //   the picture was taken. The reader's overlay then takes the same picture
 //   from `OpenSnapshotRestorePicture` in its first frame, before the saved
 //   position is read, and checks it against the real key once it is.
-// - At launch only what is in UserDefaults can be checked (theme, typography);
-//   the position and the reader's size are checked by the reader.
+// - At launch only what is in UserDefaults can be checked (theme, typography),
+//   plus the store's mark that the reader left the pictured page without a new
+//   picture (review of #219); the position and size are checked by the reader.
 // - `OpenRestoreTimeline` logs when the cover came up and when the page was
 //   revealed, relative to the first frame, under the `snapshot` category (no
 //   book or text in it), and adds both to the restore's performance sample.
@@ -48,6 +49,12 @@ struct OpenSnapshotRestorePicture {
         }
         guard let placement = stored.placement else {
             OpenSnapshotModel.log.notice("restore cover: picture has no placement")
+            return nil
+        }
+        // The launch cannot read the saved position; the reader marks a picture it
+        // has moved away from (review of #219).
+        guard !store.pageMoved(book: book) else {
+            OpenSnapshotModel.log.notice("restore cover: the page moved since the picture")
             return nil
         }
         let expected = launchKey(like: stored.key, defaults: defaults, screenBrightness: screenBrightness)
