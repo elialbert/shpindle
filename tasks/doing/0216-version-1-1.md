@@ -1,7 +1,7 @@
 ---
 id: "0216"
 title: vreader 1.1 version bump + run-tests.sh mini sharing
-owner: claude (coordinator subagent)
+owner: claude (coordinator t1b)
 depends-on: ""
 branch: task/0216-version-1-1
 difficulty: trivial
