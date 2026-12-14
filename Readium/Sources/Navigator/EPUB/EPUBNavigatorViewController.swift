@@ -1532,4 +1532,3 @@ extension EPUBNavigatorViewController {
         spreads[index].positionCount(in: readingOrder, positionsByReadingOrder: positionsByReadingOrder)
     }
 }
-

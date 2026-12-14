@@ -1017,4 +1017,3 @@ extension PaginationView: UIScrollViewDelegate {
         setCurrentIndex(newIndex)
     }
 }
-

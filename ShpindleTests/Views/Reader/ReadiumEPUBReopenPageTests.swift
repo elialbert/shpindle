@@ -795,9 +795,7 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
             defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688), initialLocation: saved)
 
         reader.resize(to: CGSize(width: 688, height: 402))
-        // Covered while Readium relays (or reloads) the chapter for the width.
-        XCTAssertTrue(reader.isCovered)
-        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        try await reader.waitForRelayoutRestore()
         let rotated = try await reader.settledPage()
         let probe = try await reader.topOfPage(saved: top.first)
         XCTAssertTrue(probe.savedOnPage, "rotated: \"\(top.firstText)\" is not on the page; top is \"\(probe.firstText)\"")
@@ -812,7 +810,7 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
     /// Task 0198: after a rotation the reader is told Readium's place in the new
     /// layout (same text, the new progression), not the one from before it,
     /// so the page label and the ink follow the new pages. Opened without a
-    /// saved place: the first rotation is then the first cover.
+    /// saved place: the first rotation is then the first restore.
     func testRotationDeliversThePlaceInTheNewLayout() async throws {
         try await assertRotationDeliversThePlaceInTheNewLayout(reloadingSpreads: false)
     }
@@ -840,14 +838,13 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         } else {
             reader.resize(to: CGSize(width: 688, height: 402))
         }
-        XCTAssertTrue(reader.isCovered)
-        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        try await reader.waitForRelayoutRestore()
         _ = try await reader.settledPage()
         let shown = try XCTUnwrap(reader.currentLocation)
         XCTAssertNotEqual(
             shown.locations.progression, before.locations.progression,
             "the rotation kept the progression; the test shows nothing")
-        // Every report from the uncover on is the place shown: not the place
+        // Every report from the restore's end on is the place shown: not the place
         // from before, not a page read before the scroll was put back.
         let after = Array(reader.locators.dropFirst(deliveredBefore))
         let progressions = after.map { $0.locations.progression ?? -1 }
@@ -861,7 +858,7 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
     }
 
     /// Task 0198: a turn into the next chapter that is still loading when the
-    /// width changes lands there under the cover. That chapter is the place
+    /// width changes lands there during the relayout restore. That chapter is the place
     /// passed on and saved, not the page the turn started from.
     func testTurnAcrossAChapterEdgeThenRotationSavesTheNewChapter() async throws {
         let publication = try await open(twoChapterBook())
@@ -893,8 +890,7 @@ final class ReadiumEPUBReopenResizeTests: ReadiumEPUBReopenPageTestCase {
         let deliveredBefore = reader.locators.count
         await reader.startTurnForward()
         reader.resize(to: CGSize(width: 688, height: 402))
-        XCTAssertTrue(reader.isCovered)
-        try await reader.waitUntil("the page to come back") { !reader.isCovered }
+        try await reader.waitForRelayoutRestore()
         // The app goes to the background right after: what is pending is written.
         await viewModel.onBackground()
         _ = try await reader.settledPage()
@@ -1522,6 +1518,15 @@ private final class Reader {
     func swipeForward() async {
         coordinator.goToNextPage()
         await coordinator.pageTurns?.waitUntilIdle()
+    }
+
+    /// After a width change: the relayout restore it started (the place is
+    /// passed on again once the anchor is back in the new layout) has ended.
+    /// Task 0212: the page is never covered meanwhile (0056's cover is gone).
+    func waitForRelayoutRestore(file: StaticString = #filePath, line: UInt = #line) async throws {
+        XCTAssertFalse(restoreFinished, "the width change started no relayout restore", file: file, line: line)
+        try await waitUntil("the relayout restore to end") { restoreFinished || isCovered }
+        XCTAssertFalse(isCovered, "a relayout covered the page", file: file, line: line)
     }
 
     func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
