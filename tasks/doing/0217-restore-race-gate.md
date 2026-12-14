@@ -1,7 +1,7 @@
 ---
 id: "0217"
 title: Fix ReaderRender restore race (book opens at chapter1 page 1)
-owner: claude
+owner: claude (coordinator t1b)
 depends-on: ""
 branch: task/0217-restore-race-gate
 difficulty: hard
