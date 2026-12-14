@@ -27,7 +27,7 @@
 #   DERIVED_DATA=<dir>                                # default: ./.derived (gitignored)
 #   PARALLEL=1|0                                      # parallel XCTest workers; default 1 for
 #                                                     # --plan Fast|ReaderRender, else 0 (0163)
-#   WORKERS=<n>                                       # parallel workers (default 3; each runs
+#   WORKERS=<n>                                       # parallel workers (default 2; each runs
 #                                                     # on its own simulator clone, made and
 #                                                     # removed by xcodebuild for the run)
 #   RETRY_TESTS=1                                     # retry a failing test once (xcodebuild
@@ -89,7 +89,7 @@ fi
 
 DERIVED_DATA="${DERIVED_DATA:-.derived}"
 # Parallel defaults (task 0163): the Fast and ReaderRender plans run on WORKERS
-# simulator clones (default 3, measured on the shared mini: Fast 500 s -> ~310 s,
+# simulator clones (default 2, measured on the shared mini: Fast 500 s -> ~310 s,
 # ReaderRender 1000 s -> ~450 s). Other plans and --only runs stay serial: the
 # UI plan gained little and clone setup costs more than a few classes take;
 # ReaderIntegration (0171) measured ~430 s on 3 workers vs ~453 s serial
@@ -108,8 +108,8 @@ RETRY=()
 [ "${RETRY_TESTS:-0}" = "1" ] && RETRY=(-retry-tests-on-failure -test-iterations 2)
 PAR=()
 if [ "$PARALLEL" = "1" ]; then
-  case "${WORKERS:-3}" in
-    [1-9]|[1-9][0-9]) PAR=(-parallel-testing-enabled YES -parallel-testing-worker-count "${WORKERS:-3}") ;;
+  case "${WORKERS:-2}" in
+    [1-9]|[1-9][0-9]) PAR=(-parallel-testing-enabled YES -parallel-testing-worker-count "${WORKERS:-2}") ;;
     *) usage "WORKERS must be a number from 1 to 99, got '$WORKERS'" ;;
   esac
 else
@@ -249,7 +249,7 @@ mk_tmp "" log
 # run failed or timed out, the log.
 echo "[run-tests] mode=$([ "$BUILD_ONLY" -eq 1 ] && echo build-only || echo test) plan=${PLAN_NAME:-none} targets=${ONLY_ARGS[*]:-(plan)} dest=$DEST_ARG timeout=${TIMEOUT_SECS}s log=$LOG"
 
-COMMON=(-project "$PROJECT" -scheme "$SCHEME" -destination "$DEST_ARG" -derivedDataPath "$DERIVED_DATA")
+COMMON=(-project "$PROJECT" -scheme "$SCHEME" -destination "$DEST_ARG" -derivedDataPath "$DERIVED_DATA" -jobs "${BUILDQ_GRANTED_CORES:-4}")
 RESULT_ARGS=()
 [ -n "${RESULT_BUNDLE:-}" ] && RESULT_ARGS=(-resultBundlePath "$RESULT_BUNDLE")
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
