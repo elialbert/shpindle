@@ -122,6 +122,22 @@ behavioural edits in the commit message; this file does not need a changelog.
   - `computeAndNotifyLocation` keeps and notifies nothing for a cancelled task (only the refresh
     can be one) and schedules a regular update instead.
   - The app's relayout restore waits for the spread, puts the anchor back, and ends on the refresh.
+- Task 0206, page-turn latency:
+  - `Scripts/src/gestures.js` `onClick`: the `tap` message no longer carries
+    `targetElement: event.target.outerHTML` (and `ClickEvent` drops the field, which nothing read).
+    A margin tap hits `<body>`, so every page-turn tap serialized and posted the whole chapter;
+    the web process was busy with it when the turn's `scrollBy` arrived (tap navigation ~21 ms
+    vs ~0.3 ms for a swipe). Bundles rebuilt with `scripts/readium-js-build.sh`.
+  - `EPUBNavigatorViewController.waitForNextFrame(timeout:)` (public, with `NextFrameOutcome`):
+    the spread on screen's two-animation-frame signal from task 0179, so the app's in-chapter
+    turn reveals the new page when it is drawn instead of after a flat 34 ms.
+  - `EPUBNavigatorViewController.state`: a move asked for without animation (`go(to: direction)`
+    with `animated: false`, every app page turn) no longer switches `isUserInteractionEnabled` off
+    on the pagination view. With the web view first responder (WebKit takes it on each single
+    tap), UIKit resigned and re-promoted it inside every turn, rebuilding the keyboard input views
+    on the main thread (Time Profiler: the largest main-thread cost of a tap turn). Animated moves,
+    jumps and loads still switch it off. This retires the app's 0057 swipe-only workaround
+    (`PageTurnResponder.swift`).
 
 - Task 0212, rotation without the app's cover (spread reload handoff):
   - `PaginationView.reloadAtIndex` no longer removes the page on screen at once: a shown current

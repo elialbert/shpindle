@@ -918,13 +918,11 @@ private extension EPUBSpreadView {
 struct ClickEvent {
     let defaultPrevented: Bool
     let point: CGPoint
-    let targetElement: String
     let interactiveElement: String?
 
     init(dict: [String: Any]) {
         defaultPrevented = dict["defaultPrevented"] as? Bool ?? false
         point = CGPoint(x: dict["x"] as? Double ?? 0, y: dict["y"] as? Double ?? 0)
-        targetElement = dict["targetElement"] as? String ?? ""
         interactiveElement = dict["interactiveElement"] as? String
     }
 

@@ -255,6 +255,9 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         case moved
     }
 
+    /// Shpindle (task 0206): the move under way was asked for without animation.
+    private var isMovingInstantly = false
+
     /// Current navigation state.
     private var state: State = .initializing {
         didSet {
@@ -264,6 +267,12 @@ open class EPUBNavigatorViewController: InputObservableViewController,
 
             // Disable user interaction while transitioning, to avoid UX issues.
             switch state {
+            case .moving where isMovingInstantly:
+                // Shpindle (task 0206): an instant move has no transition to
+                // protect, and switching interaction off made UIKit resign a
+                // first-responder web view and promote it again (reloading the
+                // input views twice on the main thread) on every page turn.
+                break
             case .initializing, .loading, .jumping, .moving:
                 paginationView?.isUserInteractionEnabled = false
             case .idle:
@@ -528,6 +537,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
 
     /// Goes to the next or previous page in the given scroll direction.
     private func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
+        isMovingInstantly = !options.animated
+        defer { isMovingInstantly = false }
         // Shpindle 0212: right after a reload (a rotation) the page on screen
         // is the outgoing one, kept up while the reloaded spread loads. A turn
         // waits for the reloaded spread: from one still loading it would find
@@ -601,6 +612,31 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     public func releaseNeighbourPreload() {
         isNeighbourPreloadReleased = true
         paginationView?.releaseNeighbourPreload()
+    }
+
+    /// Shpindle (task 0206): how `waitForNextFrame(timeout:)` ended.
+    public enum NextFrameOutcome: Equatable, Sendable {
+        /// The page on screen drew the frame after this call.
+        case frame
+        /// The page did not answer within the timeout.
+        case timedOut
+        /// No settled spread on screen to ask; returned at once.
+        case unavailable
+    }
+
+    /// Shpindle (task 0206): waits until the spread on screen has drawn the
+    /// frame after this call (two animation frames in the page, as the
+    /// non-animated slide's snapshot release does, task 0179), for at most
+    /// `timeout`. Lets a host that turns pages without animation reveal the new
+    /// page as soon as it is drawn instead of after a fixed delay.
+    public func waitForNextFrame(timeout: TimeInterval) async -> NextFrameOutcome {
+        guard let view = paginationView?.currentView, view.canSignalFrame else {
+            return .unavailable
+        }
+        let outcome = await FrameReadyWait.run(timeout: timeout) { [weak view] in
+            await view?.nextFrame() ?? false
+        }
+        return outcome == .frame ? .frame : .timedOut
     }
 
     private func invalidatePaginationView() {

@@ -39,6 +39,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var linkRects: ReaderLinkRects?
     var imageLoadTask: Task<Void, Never>?
     var pageTurns: PageTurnDriver?
+    /// Task 0206: how the turn under way waits for its new page to be drawn.
+    let pageTurnPaint = PageTurnPaintWait()
     /// Reads the same live settings store as the Display sheet.
     let pageTurnHaptic: PageTurnHaptic
     var pageTurnPan: UIPanGestureRecognizer?
@@ -130,8 +132,19 @@ final class ReadiumReaderCoordinator: NSObject {
     /// The restore's own move while it runs: Readium refuses a turn or jump
     /// made during another move, so those wait for it (see `goForRestore`).
     var restoreGo: Task<Bool, Never>?
-    /// How long a cover waits for a restore to end. Tests shorten it.
-    var revealFallbackDelay: UInt64 = 10_000_000_000
+    /// How long a cover waits for a restore to end. Tests shorten it. The render
+    /// UI tests lengthen it (DEBUG env `SHPINDLE_REVEAL_FALLBACK_SECS`) so a loaded
+    /// host's slow restore is waited out instead of being uncovered on the wrong page.
+    var revealFallbackDelay: UInt64 = ReadiumReaderCoordinator.defaultRevealFallbackDelay
+    static var defaultRevealFallbackDelay: UInt64 {
+        #if DEBUG
+        if let text = ProcessInfo.processInfo.environment["SHPINDLE_REVEAL_FALLBACK_SECS"],
+           let seconds = UInt64(text), (1...600).contains(seconds) {
+            return seconds * 1_000_000_000
+        }
+        #endif
+        return 10_000_000_000
+    }
     /// How many page scripts in a row have run out of time (see `+Script`).
     var unansweredScripts = 0
     var isScriptUnanswered: Bool { unansweredScripts > 0 }

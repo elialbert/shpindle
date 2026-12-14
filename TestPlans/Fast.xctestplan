@@ -50,6 +50,7 @@
         "ReadiumEPUBReopenStaleFitTests",
         "ReadiumEPUBReopenTypographyTests",
         "ReadiumHighlightPageTurnTests",
+        "ReadiumInstantTurnResponderTests",
         "ReadiumLocationOrderTests",
         "ReadiumPrewarmedOpenTests",
         "RealDebugBridgeContextTests"
