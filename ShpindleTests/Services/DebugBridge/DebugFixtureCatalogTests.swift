@@ -14,7 +14,7 @@ final class DebugFixtureCatalogTests: XCTestCase {
         let names = DebugFixtureCatalog.all().map { $0.name }
         XCTAssertEqual(Set(names), [
             "mini-epub3",
-            "multi-chapter-epub", "multi-page-pdf",
+            "multi-chapter-epub", "multi-page-pdf", "pdf-links", "pdf-links",
             "mini-epub2", "mini-rtl", "mini-cjk", "mini-cjk-vlong",
         ])
     }
