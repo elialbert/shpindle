@@ -106,7 +106,7 @@ struct OpenSnapshotRestoreTests {
     @Test func launchAtNightRedimsADaylightPicture() throws {
         let defaults = makeDefaults()
         let picture = try #require(source(saved(defaults, brightness: 1), defaults, brightness: 0).picture)
-        #expect(picture.redim > 0.5)
+        #expect(picture.redim >= 0.5)  // 0215: night step 10/20 = exactly half
     }
 
     @Test func thePictureIsLookedUpOnceAndReleased() {

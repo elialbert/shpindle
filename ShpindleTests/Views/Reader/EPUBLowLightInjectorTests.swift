@@ -79,7 +79,7 @@ struct EPUBLowLightInjectorTests {
         #expect(try await string(webView, probe) == "none")
 
         injector.update(minimum, in: container)
-        #expect(try await eventually(webView, probe, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await eventually(webView, probe, equals: "brightness(0.488)") == "brightness(0.488)")
 
         injector.update(.off, in: container)
         #expect(try await eventually(webView, probe, equals: "none") == "none")
@@ -114,7 +114,7 @@ struct EPUBLowLightInjectorTests {
         #expect(try await string(webView, filter) == "none")
 
         injector.update(minimum, in: container)
-        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await eventually(webView, filter, equals: "brightness(0.488)") == "brightness(0.488)")
         #expect(try await string(webView, opacity) == "0.3")
     }
 
@@ -130,16 +130,16 @@ struct EPUBLowLightInjectorTests {
         #expect(try await string(webView, filter("sheet")) == "brightness(0.2)")
 
         injector.update(minimum, in: container)
-        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2) brightness(0.444)")
-                == "brightness(0.2) brightness(0.444)")
-        #expect(try await string(webView, filter("inline")) == "grayscale(1) brightness(0.444)")
+        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2) brightness(0.488)")
+                == "brightness(0.2) brightness(0.488)")
+        #expect(try await string(webView, filter("inline")) == "grayscale(1) brightness(0.488)")
 
         // Back and forth never stacks the dim on itself or loses the publisher's filter.
         injector.update(full, in: container)
         #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2)") == "brightness(0.2)")
         injector.update(minimum, in: container)
-        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2) brightness(0.444)")
-                == "brightness(0.2) brightness(0.444)")
+        #expect(try await eventually(webView, filter("sheet"), equals: "brightness(0.2) brightness(0.488)")
+                == "brightness(0.2) brightness(0.488)")
     }
 
     @Test func unfilteredImageInsideAFilteredParentDoesNotInheritItsFilter() async throws {
@@ -148,7 +148,7 @@ struct EPUBLowLightInjectorTests {
         await load(page(#"<div style="--vr-ll-pub: grayscale(1)"><img id="i" width="40" height="40"></div>"#), into: webView)
         injector.update(minimum, in: container)
         let filter = "getComputedStyle(document.getElementById('i')).filter"
-        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await eventually(webView, filter, equals: "brightness(0.488)") == "brightness(0.488)")
     }
 
     @Test func readiumInvertedImagesStayInverted() async throws {
@@ -156,8 +156,8 @@ struct EPUBLowLightInjectorTests {
         let (webView, _) = makeWebView(injector)
         await load(page(#"<img id="g" class="gaiji" width="20" height="20">"#), into: webView)
         let filter = "getComputedStyle(document.getElementById('g')).filter"
-        #expect(try await eventually(webView, filter, equals: "invert(1) brightness(0.444)")
-                == "invert(1) brightness(0.444)")
+        #expect(try await eventually(webView, filter, equals: "invert(1) brightness(0.488)")
+                == "invert(1) brightness(0.488)")
     }
 
     // MARK: - 0157 highlight washes and SVG text
@@ -172,7 +172,7 @@ struct EPUBLowLightInjectorTests {
         #expect(try await string(webView, filter) == "none")
 
         injector.update(minimum, in: container)
-        #expect(try await eventually(webView, filter, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await eventually(webView, filter, equals: "brightness(0.488)") == "brightness(0.488)")
         #expect(try await string(webView, tint) == stored)
 
         injector.update(full, in: container)
@@ -189,7 +189,7 @@ struct EPUBLowLightInjectorTests {
         #expect(try await eventually(webView, rect, equals: "url(\"#vr-ll-dim\")") == "url(\"#vr-ll-dim\")")
         #expect(try await string(webView, "getComputedStyle(document.getElementById('t')).filter") == "none")
         #expect(try await string(webView, "getComputedStyle(document.getElementById('s')).filter") == "none")
-        #expect(try await string(webView, "getComputedStyle(document.getElementById('p')).filter") == "brightness(0.444)")
+        #expect(try await string(webView, "getComputedStyle(document.getElementById('p')).filter") == "brightness(0.488)")
     }
 
     /// Renders the page and returns the RGB of the pixel at `(x, y)` (points).
@@ -212,11 +212,11 @@ struct EPUBLowLightInjectorTests {
     }
 
     private func settle(_ webView: WKWebView) async throws {
-        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.444")
+        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.488")
         try await Task.sleep(for: .milliseconds(300))
     }
 
-    /// Absolute rendering: a channel-80 box renders 36 once dimmed (80 x 0.444), whether
+    /// Absolute rendering: a channel-80 box renders 39 once dimmed (80 x 0.488), whether
     /// plain, nested in a foreignObject, beside text, or drawn through `<use>`.
     @Test func illustrationsDimExactlyOnceWhereverTheyLive() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
@@ -231,7 +231,7 @@ struct EPUBLowLightInjectorTests {
         try await settle(webView)
         for (x, y) in [(20, 20), (120, 20), (20, 120), (20, 220)] {
             let (r, g, b) = try await pixel(webView, x: x, y: y)
-            #expect(abs(r - 36) <= 2 && abs(g - 36) <= 2 && abs(b - 36) <= 2, "pixel (\(x),\(y)) = \(r),\(g),\(b)")
+            #expect(abs(r - 39) <= 2 && abs(g - 39) <= 2 && abs(b - 39) <= 2, "pixel (\(x),\(y)) = \(r),\(g),\(b)")
         }
     }
 
@@ -255,7 +255,7 @@ struct EPUBLowLightInjectorTests {
         try await settle(webView)
         for (x, y) in [(20, 20), (120, 20), (20, 120), (120, 120)] {
             let (r, g, b) = try await pixel(webView, x: x, y: y)
-            #expect(abs(r - 36) <= 2 && abs(g - 36) <= 2 && abs(b - 36) <= 2, "pixel (\(x),\(y)) = \(r),\(g),\(b)")
+            #expect(abs(r - 39) <= 2 && abs(g - 39) <= 2 && abs(b - 39) <= 2, "pixel (\(x),\(y)) = \(r),\(g),\(b)")
         }
     }
 
@@ -271,7 +271,7 @@ struct EPUBLowLightInjectorTests {
         try await settle(webView)
         for (x, y) in [(10, 300), (380, 510), (200, 400)] {
             let (r, _, _) = try await pixel(webView, x: x, y: y)
-            #expect(abs(r - 36) <= 2, "pixel (\(x),\(y)) = \(r)")
+            #expect(abs(r - 39) <= 2, "pixel (\(x),\(y)) = \(r)")
         }
     }
 
@@ -287,9 +287,9 @@ struct EPUBLowLightInjectorTests {
             """), into: webView)
         try await settle(webView)
         let (r, _, _) = try await pixel(webView, x: 100, y: 605)
-        #expect(abs(r - 36) <= 2, "negative-origin rect = \(r)")
+        #expect(abs(r - 39) <= 2, "negative-origin rect = \(r)")
         let (br, _, _) = try await pixel(webView, x: 200, y: 400)
-        #expect(abs(br - 36) <= 2, "big = \(br)")
+        #expect(abs(br - 39) <= 2, "big = \(br)")
     }
 
     /// Review P2: a shape inserted later dims after the next apply; a root that loses its
@@ -321,10 +321,10 @@ struct EPUBLowLightInjectorTests {
             """), into: webView)
         try await settle(webView)
         let (lr, _, _) = try await pixel(webView, x: 80, y: 20)
-        #expect(abs(lr - 36) <= 2, "line = \(lr)")
+        #expect(abs(lr - 39) <= 2, "line = \(lr)")
         // Left edge of the thick stroke lies 10 outside the rect's own box.
         let (sr, _, _) = try await pixel(webView, x: 24, y: 65)
-        #expect(abs(sr - 36) <= 2, "stroke = \(sr)")
+        #expect(abs(sr - 39) <= 2, "stroke = \(sr)")
     }
 
     /// A background image dims, its text keeps the full body-text level.
@@ -337,10 +337,10 @@ struct EPUBLowLightInjectorTests {
             <div xmlns="http://www.w3.org/1999/xhtml" style="width:300px;height:200px;background-image:linear-gradient(rgb(80,80,80),rgb(80,80,80));color:rgb(132,132,132);font:bold 160px/200px monospace">\u{2588}</div>
             </foreignObject></svg>
             """), into: webView)
-        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.444")
+        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.488")
         try await Task.sleep(for: .milliseconds(300))
         let (br, _, _) = try await pixel(webView, x: 295, y: 5)
-        #expect(abs(br - 36) <= 2, "background = \(br)")
+        #expect(abs(br - 39) <= 2, "background = \(br)")
         let (tr, _, _) = try await pixel(webView, x: 40, y: 100)
         #expect(abs(tr - 132) <= 3, "text = \(tr)")
     }
@@ -350,7 +350,7 @@ struct EPUBLowLightInjectorTests {
         let (webView, _) = makeWebView(injector)
         await load(page(#"<div data-group="teammates"><div id="w" class="vr-tm-hl" style="background-color:#FFD60A4D"><i style="display:none"></i></div></div>"#), into: webView)
         let wash = "getComputedStyle(document.getElementById('w')).filter"
-        #expect(try await eventually(webView, wash, equals: "brightness(0.444)") == "brightness(0.444)")
+        #expect(try await eventually(webView, wash, equals: "brightness(0.488)") == "brightness(0.488)")
         #expect(try await string(webView, "getComputedStyle(document.querySelector('[data-group]')).filter") == "none")
     }
 
