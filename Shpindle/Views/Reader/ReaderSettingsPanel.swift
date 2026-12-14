@@ -352,7 +352,7 @@ struct ReaderSettingsPanel: View {
                     get: { CGFloat(store.epubTextBrightnessOffset) },
                     set: { store.epubTextBrightnessOffset = Double($0) }
                 ),
-                range: -1...1,
+                range: CGFloat(ReaderThemeV2.minEPUBTextBrightnessOffset)...CGFloat(ReaderThemeV2.maxEPUBTextBrightnessOffset),
                 step: 0.1,
                 leading: .symbol("sun.min"),
                 trailing: .symbol("sun.max"),

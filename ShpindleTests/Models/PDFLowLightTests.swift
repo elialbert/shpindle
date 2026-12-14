@@ -15,7 +15,7 @@ struct PDFLowLightTests {
 
     @Test func darkThemePageDimsLikeEPUB() {
         #expect(abs(dim(.dark, 0) - (1 - LowLight.minimumFactor)) < 1e-9)
-        #expect(abs(dim(.dark, 0) - 0.5556) < 0.001)
+        #expect(abs(dim(.dark, 0) - 0.5121) < 0.001)
         let mid = 1 - LowLight.factor(screenBrightness: 0.3)
         #expect(abs(dim(.dark, 0.3) - mid) < 1e-9)
         #expect(dim(.dark, 0.3) > 0 && dim(.dark, 0.3) < dim(.dark, 0))

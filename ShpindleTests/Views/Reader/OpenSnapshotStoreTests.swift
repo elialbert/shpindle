@@ -216,7 +216,7 @@ struct OpenSnapshotStoreTests {
         }
         // Black at 1 - now/then shows the picture at the night's step.
         #expect(abs(redim - (1 - Double(night.lowLight) / 20)) < 0.0001)
-        #expect(redim > 0.5)
+        #expect(redim >= 0.5)  // 0215: night factor ~0.49 quantizes to step 10/20
         guard case .hit(_, let none) = store.lookup(k(1)) else { Issue.record("same step"); return }
         #expect(none == 0)
         #expect(store.save(image(), key: night))

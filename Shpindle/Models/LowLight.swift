@@ -1,7 +1,7 @@
 // Purpose: Task 0152 — the one low-light rule. When the screen is dim, the
 // whole app dims with it, following the same curve the EPUB body text has used
 // since task 0146 (`ReaderThemeV2.epubTextColor`): no change at full
-// brightness, ~0.44 at minimum, eased so most of the drop happens near the
+// brightness, ~0.49 at minimum (0.444 before 0215), eased so most of the drop happens near the
 // bottom of the range.
 //
 // Key decisions:
@@ -20,10 +20,13 @@ import Foundation
 enum LowLight {
     /// Dark-theme body text channel at full screen brightness (#cfcfcf).
     static let fullBrightnessShade: Double = 207
-    /// Dark-theme body text channel at minimum screen brightness (#5c5c5c).
-    static let minimumBrightnessShade: Double = 92
+    /// Dark-theme body text channel at minimum screen brightness (#656565).
+    /// Task 0215: was 92 (#5c5c5c); ~10% brighter so dim-room text reads easier.
+    static let minimumBrightnessShade: Double = 101
+    /// The shade before 0215 (#5c5c5c); the slider can still reach below it.
+    static let previousMinimumBrightnessShade: Double = 92
 
-    /// The dim factor at zero brightness (~0.444).
+    /// The dim factor at zero brightness (~0.488).
     static var minimumFactor: Double { minimumBrightnessShade / fullBrightnessShade }
 
     /// Clamps a screen brightness to 0...1; non-finite reads as full brightness

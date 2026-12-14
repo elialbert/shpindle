@@ -17,7 +17,7 @@ import ReadiumNavigator
 struct LowLightTests {
 
     private static let grid: [Double] = stride(from: 0.0, through: 1.0, by: 0.01).map { $0 }
-    private static let offsets: [Double] = [-1, -0.5, 0, 0.5, 1]
+    private static let offsets: [Double] = [-1.2, -1, -0.5, 0, 0.5, 1]
 
     // MARK: - The factor
 
@@ -26,10 +26,32 @@ struct LowLightTests {
         #expect(LowLight.overlayOpacity(factor: LowLight.factor(screenBrightness: 1)) == 0)
     }
 
-    @Test func minimumBrightnessIsRoughlyFortyFivePercent() {
+    @Test func minimumBrightnessIsRoughlyFortyNinePercent() {
         let minimum = LowLight.factor(screenBrightness: 0)
         #expect(minimum == LowLight.minimumFactor)
-        #expect(minimum > 0.42 && minimum < 0.47)
+        #expect(minimum > 0.48 && minimum < 0.50)
+        // Task 0215: ~10% brighter than the old 92/207 minimum; full brightness unchanged.
+        #expect(abs(minimum / (92.0 / 207.0) - 1.10) < 0.01)
+        #expect(ReaderThemeV2.dark.epubTextRGB(screenBrightness: 0, offset: 0).red == 101)
+        #expect(ReaderThemeV2.dark.epubTextRGB(screenBrightness: 1, offset: 0).red == 207)
+    }
+
+    /// Task 0215: Eli can still drag below the new default, at least as dark as the old
+    /// slider minimum (shade 40 at minimum screen brightness).
+    @Test func sliderReachesTheOldDarkestShade() {
+        let floor = ReaderThemeV2.minEPUBTextBrightnessOffset
+        #expect(ReaderThemeV2.clampedEPUBTextBrightnessOffset(-5) == floor)
+        #expect(ReaderThemeV2.clampedEPUBTextBrightnessOffset(5) == 1)
+        let darkest = ReaderThemeV2.dark.epubTextRGB(screenBrightness: 0, offset: floor).red
+        #expect(darkest <= 40)
+        #expect(darkest > 0)
+    }
+
+    /// A stored offset is never migrated: it keeps its own step size on the new baseline.
+    @Test func storedOffsetKeepsItsStepOnTheNewBaseline() {
+        let base = ReaderThemeV2.dark.epubTextRGB(screenBrightness: 0, offset: 0).red
+        #expect(ReaderThemeV2.dark.epubTextRGB(screenBrightness: 0, offset: -0.5).red == base - 26)
+        #expect(ReaderThemeV2.dark.epubTextRGB(screenBrightness: 0, offset: 0.5).red == base + 20)
     }
 
     @Test func factorIsMonotonicAcrossTheRange() {
@@ -71,7 +93,7 @@ struct LowLightTests {
     }
 
     @Test func compensationUndoesTheDimmer() {
-        #expect(LowLight.compensated(channel: 92, factor: LowLight.minimumFactor) == 207)
+        #expect(LowLight.compensated(channel: 101, factor: LowLight.minimumFactor) == 207)
         #expect(LowLight.compensated(channel: 200, factor: 0.5) == 255)
         #expect(LowLight.compensated(channel: 100, factor: 1) == 100)
         #expect(LowLight.compensated(channel: 100, factor: .nan) == 100)
@@ -156,7 +178,7 @@ struct LowLightTests {
         #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 0).imageBrightnessCSS == nil)
         #expect(EPUBLowLightStyle.off.imageBrightnessCSS == nil)
         #expect(EPUBLowLightStyle(linkCSS: "a", visitedLinkCSS: "b", imageBrightness: .nan).imageBrightnessCSS == nil)
-        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 0).imageBrightnessCSS == "0.444")
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 0).imageBrightnessCSS == "0.488")
     }
 
     @MainActor

@@ -112,7 +112,13 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     var supportsLowLight: Bool { supportsEPUBTextDimming }
 
     private static let nightTextBrighteningScale: Double = 40
-    private static let nightTextDimmingScale = LowLight.minimumBrightnessShade - 40
+    /// Task 0215: fixed at the pre-0215 value (92 - 40) so a stored offset moves the
+    /// shade by the same amount as before the baseline rose.
+    private static let nightTextDimmingScale: Double = 52
+    /// Lowest offset: at minimum brightness it reaches shade ~39, at least as dark
+    /// as the pre-0215 slider minimum (92 - 52 = 40).
+    static let minEPUBTextBrightnessOffset: Double = -1.2
+    static let maxEPUBTextBrightnessOffset: Double = 1
 
     /// EPUB body ink is independent of the reader chrome palette.
     func epubTextColor(screenBrightness: Double, offset: Double) -> UIColor {
@@ -145,7 +151,7 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
     }
 
     static func clampedEPUBTextBrightnessOffset(_ offset: Double) -> Double {
-        offset.isFinite ? min(1, max(-1, offset)) : 0
+        offset.isFinite ? min(maxEPUBTextBrightnessOffset, max(minEPUBTextBrightnessOffset, offset)) : 0
     }
 
     /// Secondary text (timestamps, captions, page indicators). Per design
