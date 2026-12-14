@@ -1,7 +1,7 @@
 ---
 id: "0215"
 title: Low light — text 10% brighter at every screen brightness
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0215)
 depends-on: ""
 branch: task/0215-low-light-brighter-default
 difficulty: Sonnet (small curve change + tests)
