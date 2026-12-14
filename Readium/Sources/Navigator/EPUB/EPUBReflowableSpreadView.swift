@@ -188,6 +188,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         OpenBenchmark.mark("layoutWaitEnd", for: webView)
         #endif
         await go(to: location.location, animated: location.animated)
+        let loadMove = moveCount
 
         #if DEBUG
         OpenBenchmark.mark("scrollWaitStart", for: webView)
@@ -198,11 +199,18 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             // hold the text it landed on through the next relayouts (a line fit,
             // late fonts), as an anchored position would be held.
             await settleLayout()
+            #if DEBUG
+            await Self.willReplayLoadProgression?(self)
+            #endif
             // Shpindle 0212: a relayout during the settle (the host's line-fit
             // inset arrives about then) could leave the page clamped at the
             // start, and the text held would be page 1's. Moved again in the
-            // settled layout (a no-op when it is already there).
-            if case let .locator(locator) = location.location, !viewModel.scroll, isProgressionOnly(locator) {
+            // settled layout (a no-op when it is already there), unless the
+            // reader moved elsewhere meanwhile: the newer move wins.
+            if
+                moveCount == loadMove,
+                case let .locator(locator) = location.location, !viewModel.scroll, isProgressionOnly(locator)
+            {
                 await scroll(toProgression: locator.locations.progression ?? 0, animated: false)
             }
             if case .locator = location.location, !viewModel.scroll {
@@ -210,6 +218,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             }
         }
     }
+
+    /// Shpindle 0212: moves started once loaded (the load's own included), so
+    /// the load can tell whether a newer one started while it settled.
+    private var moveCount = 0
+
+    #if DEBUG
+    /// Shpindle 0212, tests: awaited in a progression-only load after its
+    /// settle, before the move is replayed.
+    static var willReplayLoadProgression: ((EPUBReflowableSpreadView) async -> Void)?
+    #endif
 
     /// Shpindle 0212: `isSpreadLoaded` turns true before the load's move;
     /// this, once that move (or any later one) is done.
@@ -368,6 +386,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return
         }
 
+        moveCount &+= 1
         switch location {
         case let .locator(locator):
             await go(to: locator, animated: animated)

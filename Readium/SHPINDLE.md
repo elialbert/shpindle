@@ -155,11 +155,16 @@ behavioural edits in the commit message; this file does not need a changelog.
   - `go(to direction:)` first waits for the reloaded current spread
     (`PaginationView.waitForCurrentPageLoad()`, bounded by `onDemandLoadTimeout`): from a spread
     still loading it found no page and moved to the next resource. A failed or timed-out spread
-    still lets the turn through; a reload in between drops it.
-  - `computeCurrentLocationAndViewport` keeps the last location until the current spread has
-    placed the location it was loaded for (`EPUBSpreadView.hasPlacedLocation`; reflowable: after
-    `spreadDidLoad`'s move). After a reload the navigator is idle before that, and a location read
-    then was nil or page 1; a second reload (rotating back) started from it and showed page 1.
+    still lets the turn through; a reload in between drops it. The waiter rechecks readiness
+    where it registers (a page settling just before resumes no one).
+  - `computeAndNotifyLocation` reads and notifies nothing (`.keptLastLocation`) until the current
+    spread has placed the location it was loaded for (`EPUBSpreadView.hasPlacedLocation`;
+    reflowable: once its first move after loading is done). After a reload the navigator is idle
+    before that, and a location read then was nil or page 1; a second reload (rotating back)
+    started from it and showed page 1.
+  - `EPUBReflowableSpreadView.spreadDidLoad`: a progression-only load moves to its progression
+    again after the settle, before its text is held (a relayout during the settle could leave it
+    clamped at page 1), unless a newer move started meanwhile (`moveCount`): the newer one wins.
 
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are

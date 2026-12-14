@@ -51,6 +51,7 @@
         "ReadiumEPUBReopenTypographyTests",
         "ReadiumHighlightPageTurnTests",
         "ReadiumInstantTurnResponderTests",
+        "ReadiumLoadMoveReplayTests",
         "ReadiumLocationOrderTests",
         "ReadiumPrewarmedOpenTests",
         "RealDebugBridgeContextTests"

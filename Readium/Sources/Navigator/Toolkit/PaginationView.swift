@@ -472,10 +472,16 @@ import UIKit
         let generation = generation
         let index = currentIndex
         let deadline = Date().addingTimeInterval(onDemandLoadTimeout)
-        while !readyIndices.contains(currentIndex), !isPageSettled, Date() < deadline {
+        while !isCurrentPageWaitOver(generation: generation, index: index), Date() < deadline {
             let left = deadline.timeIntervalSinceNow
             let outcome = await PageLoadWait.run(timeout: left) { [weak self] in
-                await self?.currentPageWaiters.wait(cancelledValue: ())
+                // Checked again where the waiter registers: the page may have
+                // settled (and resumed no one) before this task ran. Both on
+                // the main actor, with no suspension in between.
+                guard let self, !self.isCurrentPageWaitOver(generation: generation, index: index) else {
+                    return true
+                }
+                await self.currentPageWaiters.wait(cancelledValue: ())
                 return true
             }
             guard outcome == .shown, generation == self.generation, currentIndex == index, !isTornDown else {
@@ -483,6 +489,14 @@ import UIKit
             }
         }
         return !Task.isCancelled && !isTornDown && generation == self.generation && currentIndex == index
+    }
+
+    /// Shpindle 0212: a turn waiting since `generation` at `index` need wait
+    /// no longer: the page is ready or settled, or the pagination moved,
+    /// reloaded or was removed.
+    private func isCurrentPageWaitOver(generation: Int, index: Int) -> Bool {
+        readyIndices.contains(currentIndex) || isPageSettled
+            || generation != self.generation || currentIndex != index || isTornDown
     }
 
     /// Shpindle 0212: the load loop has finished with the current page: it

@@ -27,8 +27,11 @@ struct PaginationViewReloadHandoffTests {
     final class Delegate: @preconcurrency PaginationViewDelegate {
         var made: [StubPage] = []
         var showsLater = false
+        /// Makes the pages instead of `StubPage`, when set.
+        var makePage: ((Int) -> UIView & PageView)?
 
         func paginationView(_ paginationView: PaginationView, pageViewAtIndex index: Int) -> (UIView & PageView)? {
+            if let makePage { return makePage(index) }
             let page = StubPage(index: index)
             page.showsLater = showsLater
             made.append(page)
@@ -43,6 +46,28 @@ struct PaginationViewReloadHandoffTests {
     /// What a waiting turn got back.
     final class TurnResult {
         var value: Bool?
+    }
+
+    /// A page that settles without telling anyone: it reads as loading for
+    /// `readsLeftLoading` more reads of `isPageShown`, then as shown, and its
+    /// `waitUntilShown()` never returns (no `markReadyWhenShown`, so the
+    /// pagination resumes no waiter). Models a page that settled between a
+    /// turn's readiness check and its waiter's registration.
+    final class SilentlySettlingPage: UIView, @preconcurrency PageView, @preconcurrency LoadStatePageView {
+        var readsLeftLoading = Int.max
+        private let never = CancellableWaiters<Bool>()
+
+        func go(to location: PageLocation, animated: Bool) async {}
+        func waitUntilShown() async -> Bool { await never.wait(cancelledValue: false) }
+        var isPageShown: Bool {
+            guard readsLeftLoading > 0 else { return true }
+            readsLeftLoading -= 1
+            return false
+        }
+        var hasStoppedLoading: Bool { false }
+        var canSignalFrame: Bool { false }
+        func nextFrame() async -> Bool { false }
+        func release() { never.resumeAll(false) }
     }
 
     private static var window: UIWindow?
@@ -304,6 +329,28 @@ struct PaginationViewReloadHandoffTests {
         pagination.reloadAtIndex(3, location: .start, pageCount: 6, readingProgression: .ltr)
         try await settle("the wait ends") { result.value != nil }
         #expect(result.value == false)
+    }
+
+    /// Review (P2): the readiness check and the waiter's registration are
+    /// apart (the waiter registers in a task of its own). A page that settles
+    /// in between resumes no one; the turn sees it when it registers instead
+    /// of waiting out `onDemandLoadTimeout`.
+    @Test func aPageSettlingBeforeTheTurnWaitsIsSeen() async throws {
+        let page = SilentlySettlingPage()
+        delegate.makePage = { _ in page }
+        defer { page.release() }
+        let pagination = try makePagination()
+        pagination.onDemandLoadTimeout = 60
+        pagination.reloadAtIndex(3, location: .start, pageCount: 6, readingProgression: .ltr)
+        try await settle("the page is current") { pagination.loadedViews[pagination.currentIndex] === page }
+
+        // Loading at the turn's first check; settled from the next read on.
+        page.readsLeftLoading = 1
+        let result = TurnResult()
+        Task { result.value = await pagination.waitForCurrentPageLoad() }
+        try await settle("the turn sees the settled page") { result.value != nil }
+        #expect(result.value == true)
+        #expect(page.readsLeftLoading == 0, "the page read as loading at the first check")
     }
 
     @Test func aTurnFromAShownPageDoesNotWait() async throws {
