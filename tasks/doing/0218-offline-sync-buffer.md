@@ -1,9 +1,9 @@
 ---
 id: 0218
 title: Buffer sync when Shpindex is unreachable, flush on next open
-owner: unassigned (Opus: sync timing)
+owner: claude-opus (coordinator t1d)
 depends-on: none
-branch: task/218-offline-sync-buffer
+branch: task/0218-offline-sync-buffer
 ---
 
 # 0218 Buffer sync when the server is unreachable; flush on next open
