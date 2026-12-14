@@ -434,6 +434,47 @@ struct ShpindexPrefsPushTests {
         #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
     }
 
+    /// Review of #219: a reset this device knew, then another device's set and reset
+    /// while it was offline. The newer reset wins over the offline edit (rule 5); only a
+    /// tombstone older than this device's last full read is resent over.
+    @Test func aResetMadeWhileThisDeviceWasOfflineStillWins() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        await phone.pullFeed()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+
+        phone.edit(setTheme(.sepia))  // offline
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        let reset = await server.rev("reader.theme")
+        try await phone.sync()
+
+        #expect(await server.value("reader.theme") == nil, "the ipad's newer reset was overwritten")
+        #expect(await server.rev("reader.theme") == reset)
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+    }
+
+    /// Same, for a key this device never saw at all: a set and reset made after its
+    /// last read are news to it, not history, so they win too.
+    @Test func aSetAndResetAfterTheLastReadWinOverAnEditOfANeverSeenKey() async throws {
+        let server = ShpindexPrefsFakeServer()
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.edit(setTheme(.sepia))  // offline
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == nil)
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+    }
+
     @Test func ownEarlierWriteNeverConflicts() async throws {
         let server = ShpindexPrefsFakeServer()
         let phone = PrefsHarness(server: server)
