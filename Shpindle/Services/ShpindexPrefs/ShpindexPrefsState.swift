@@ -33,6 +33,12 @@ struct ShpindexPrefEntry: Codable, Equatable, Sendable {
     var baseRev: Int64 = 0
     /// Bumped on every local edit, so a PATCH answer can tell a newer edit.
     var editCount = 0
+    /// For a pending entry: whether it held a value at `baseRev` (false: never seen,
+    /// or a tombstone). nil on state saved before task 0214: then `baseRev != 0`.
+    var baseHadValue: Bool?
+
+    /// The pending edit was made on top of "no value here".
+    var isBasedOnNoValue: Bool { !(baseHadValue ?? (baseRev != 0)) }
 }
 
 /// One pending change as sent in a PATCH.
@@ -88,6 +94,12 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// instead of 0, which the server would answer with 409 against the tombstone.
     /// Bounded by the catalog size; nil on state saved before this existed.
     var prunedRevs: [ShpindexPrefEntryID: Int64]?
+    /// Task 0214 (review of #219): the `head_rev` of the last read that listed every
+    /// live entry (`GET /v1/prefs`; for a feed resync, its newest rev). A tombstone
+    /// at or below it already existed then and was left out as history; one above
+    /// it is a reset made since, which the feed brings (§23.7). nil on older state
+    /// (and before the first read): every tombstone conflict is then a reset.
+    var listedThroughRev: Int64?
     /// What the engine last saw in UserDefaults for each catalog key, saved with the
     /// state. A staged remote value waits to be applied, so the stored state alone
     /// cannot tell an untouched local value from an unrecorded edit made while it
@@ -103,6 +115,7 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
         if !entry.pending {
             entry.pending = true
             entry.baseRev = entry.rev
+            entry.baseHadValue = entry.value != nil
         }
         entry.value = value
         entry.editCount += 1
@@ -144,8 +157,13 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
 
     /// A read without `since` (§23.5) or a pruned/tenant resync (§23.7): the rows
     /// replace every synced entry; pending local edits stay.
-    mutating func replaceAll(with rows: [ShpindexPulledPref], epoch: String?, retaining retention: Retention = .none) {
+    mutating func replaceAll(
+        with rows: [ShpindexPulledPref], epoch: String?, headRev: Int64? = nil, retaining retention: Retention = .none
+    ) {
         let incoming = Dictionary(rows.filter(Self.isAcceptable).map { ($0.id, $0) }, uniquingKeysWith: { $0.rev >= $1.rev ? $0 : $1 })
+        let through = headRev ?? incoming.values.map(\.rev).max() ?? 0
+        let sameEpoch = epoch == nil || epoch == self.epoch
+        listedThroughRev = sameEpoch ? max(listedThroughRev ?? 0, through) : through
         // A synced entry the server no longer has becomes a local tombstone, so the
         // next apply falls back (other scope, then default) instead of leaving the
         // old value in place (review #119 finding 4).
@@ -174,12 +192,14 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
 
     /// §23.7 after `epoch_changed`/`tenant_and_epoch_changed`: a restored server may
     /// have lost entries. Keep them, resend them and every pending edit with base 0.
-    mutating func rebaseAfterEpochChange(with rows: [ShpindexPulledPref], epoch: String?) {
+    mutating func rebaseAfterEpochChange(with rows: [ShpindexPulledPref], epoch: String?, headRev: Int64? = nil) {
         let incoming = Dictionary(rows.filter(Self.isAcceptable).map { ($0.id, $0) }, uniquingKeysWith: { $0.rev >= $1.rev ? $0 : $1 })
         prunedRevs = nil  // revs of the old epoch mean nothing on the restored server
+        listedThroughRev = headRev ?? incoming.values.map(\.rev).max() ?? 0
         for (id, var entry) in entries {
             if entry.pending {
                 entry.baseRev = 0
+                entry.baseHadValue = false
                 entry.rev = incoming[id]?.rev ?? 0
             } else if let row = incoming[id] {
                 entry.rev = row.rev
@@ -229,8 +249,10 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
             if entry.editCount == change.editCount {
                 entry.pending = false
                 entry.baseRev = 0
+                entry.baseHadValue = nil
             } else {
                 entry.baseRev = result.rev
+                entry.baseHadValue = !result.deleted
             }
             entries[change.id] = entry
         }
@@ -239,13 +261,26 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
     /// `409`: the server's entries win and are staged, except where the user edited
     /// again after the request was sent — that edit is newer and is resent on top
     /// of the server's rev.
+    ///
+    /// Task 0214: also except a tombstone that is history, answering an edit made on
+    /// top of no value. `GET /v1/prefs` lists no tombstones (§23.5), so a key another
+    /// device once reset is sent with base 0 and comes back as this conflict. Both
+    /// sides say "no value": adopting it would only drop the user's edit and reset
+    /// the setting, so the edit is resent on top of the tombstone's rev instead.
+    /// History means at or below `listedThroughRev`: a reset made after that read
+    /// (another device set and reset the key while this one was offline) is news,
+    /// and wins as rule 5 says (review of #219). State saved before the cursor was
+    /// kept cannot tell the two apart: the tombstone wins (review round 2), until the
+    /// next full read sets the cursor.
     mutating func adoptConflicts(_ rows: [ShpindexPulledPref], sent: [ShpindexPrefPendingChange]) {
         let sentCounts = Dictionary(sent.map { ($0.id, $0.editCount) }, uniquingKeysWith: { first, _ in first })
         for row in rows where Self.isAcceptable(row) {
             var entry = entries[row.id] ?? ShpindexPrefEntry()
-            if entry.pending, let count = sentCounts[row.id], entry.editCount != count {
+            let editedSince = entry.pending && sentCounts[row.id].map { entry.editCount != $0 } == true
+            if editedSince || (entry.pending && row.deleted && entry.isBasedOnNoValue && isHistory(row)) {
                 entry.rev = row.rev
                 entry.baseRev = row.rev
+                entry.baseHadValue = !row.deleted
             } else {
                 entry = ShpindexPrefEntry(rev: row.rev, value: row.deleted ? nil : row.value,
                                           editCount: entry.editCount)
@@ -255,12 +290,20 @@ struct ShpindexPrefsState: Codable, Equatable, Sendable {
         }
     }
 
+    /// A tombstone the last full read left out, rather than a reset made since.
+    /// Unknown without the cursor, and then treated as a reset (rule 5).
+    private func isHistory(_ tombstone: ShpindexPulledPref) -> Bool {
+        guard let listedThroughRev else { return false }
+        return tombstone.rev <= listedThroughRev
+    }
+
     /// `422`: stop sending these entries; their values stay local.
     mutating func dropPending(_ ids: [ShpindexPrefEntryID]) {
         for id in ids {
             guard var entry = entries[id] else { continue }
             entry.pending = false
             entry.baseRev = 0
+            entry.baseHadValue = nil
             entries[id] = entry
         }
     }

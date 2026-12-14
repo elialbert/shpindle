@@ -17,7 +17,9 @@ private final class PrefsHarness {
     let defaults: UserDefaults
     let stateDefaults: UserDefaults
     let server: ShpindexPrefsFakeServer
-    let engine: ShpindexPrefsSync
+    private(set) var engine: ShpindexPrefsSync
+    private let deviceType: ShpindexPrefDeviceType
+    private let account: String?
     private let openFlag = OpenFlag()
     var bookOpen: Bool {
         get { openFlag.value }
@@ -31,6 +33,8 @@ private final class PrefsHarness {
         defaults = UserDefaults(suiteName: suite)!
         stateDefaults = UserDefaults(suiteName: suite + ".state")!
         self.server = server
+        self.deviceType = deviceType
+        self.account = account
         http = ShpindexPrefsHTTP(baseURL: URL(string: "https://prefs.test")!, token: "t",
                                  transport: ShpindexPrefsFakeTransport(server: server, device: device))
         let flag = openFlag
@@ -50,6 +54,20 @@ private final class PrefsHarness {
     }
 
     func sync() async throws { try await engine.syncBeforePull(http) }
+
+    /// The app relaunches after an upgrade: a new engine loads the saved state, with
+    /// `fields` removed as an older version wrote it.
+    func relaunch(droppingSavedFields fields: [String]) throws {
+        let key = ShpindexPrefsSync.stateKeyPrefix + (account ?? "")
+        let data = try #require(stateDefaults.data(forKey: key))
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for field in fields { #expect(object.removeValue(forKey: field) != nil, "\(field) was saved") }
+        stateDefaults.set(try JSONSerialization.data(withJSONObject: object), forKey: key)
+        let flag = openFlag
+        engine = ShpindexPrefsSync(prefsDefaults: defaults, stateDefaults: stateDefaults,
+                                   deviceType: deviceType, isBookOpen: { flag.value }, observeDefaults: false)
+        engine.setAccount(account)
+    }
 
     /// Pulls the feed rows the server has after `since`.
     func pullFeed(since: Int64 = 0) async {
@@ -394,6 +412,107 @@ struct ShpindexPrefsPushTests {
         try await phone.sync()
         #expect(await server.value("reader.show_clock") == .bool(false))
         #expect(await server.value("reader.theme") == .string("dark"))
+    }
+
+    /// Task 0214 (e2e `phoneToTabletRoundTrip`): `GET /v1/prefs` lists no tombstones,
+    /// so an edit of a key another device once reset goes out with base 0 and the
+    /// server answers 409 with the tombstone. Adopting it dropped the edit and reset
+    /// the setting. The edit was made on top of "no value" too: it is resent.
+    @Test func editOverAnUnlistedTombstoneIsResentNotLost() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.font_size", scope: "device_type:phone", .int(30), device: "old-phone")
+        await server.serverSet("reader.font_size", scope: "device_type:phone", nil, device: "old-phone")
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.edit(setFontSize(25))
+        phone.edit(setTheme(.sepia))
+        try await phone.sync()
+        #expect(await server.value("reader.font_size", scope: "device_type:phone") == .int(25))
+        #expect(await server.value("reader.theme") == .string("sepia"))
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+        #expect(!phone.engine.applyStaged(reason: .foreground), "nothing to reset locally")
+        #expect(phone.local("reader.font_size") == .int(25))
+    }
+
+    /// The other half of rule 5 stays: another device's reset of a value this device
+    /// knew wins over an edit based on that value.
+    @Test func anotherDevicesResetOfAKnownValueStillWins() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        phone.edit(setTheme(.sepia))
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == nil)
+        #expect(await server.rev("reader.theme") != nil, "still the ipad's tombstone")
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+    }
+
+    /// Review of #219: a reset this device knew, then another device's set and reset
+    /// while it was offline. The newer reset wins over the offline edit (rule 5); only a
+    /// tombstone older than this device's last full read is resent over.
+    @Test func aResetMadeWhileThisDeviceWasOfflineStillWins() async throws {
+        let server = ShpindexPrefsFakeServer()
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.engine.applyStaged(reason: .foreground)
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        await phone.pullFeed()
+        phone.engine.applyStaged(reason: .foreground)
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+
+        phone.edit(setTheme(.sepia))  // offline
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        let reset = await server.rev("reader.theme")
+        try await phone.sync()
+
+        #expect(await server.value("reader.theme") == nil, "the ipad's newer reset was overwritten")
+        #expect(await server.rev("reader.theme") == reset)
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+        phone.engine.applyStaged(reason: .bookOpen)
+        #expect(phone.local("reader.theme") == .string(ReaderThemeV2.default.rawValue))
+    }
+
+    /// Same, for a key this device never saw at all: a set and reset made after its
+    /// last read are news to it, not history, so they win too.
+    @Test func aSetAndResetAfterTheLastReadWinOverAnEditOfANeverSeenKey() async throws {
+        let server = ShpindexPrefsFakeServer()
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        phone.edit(setTheme(.sepia))  // offline
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        try await phone.sync()
+        #expect(await server.value("reader.theme") == nil)
+        #expect(phone.engine.state.pendingChanges().isEmpty)
+    }
+
+    /// Review round 2 of #219: state saved before the read cursor existed cannot tell
+    /// history from a reset made since, so the tombstone wins (rule 5), even for a key
+    /// this device never saw.
+    @Test func afterAnUpgradeWithoutTheReadCursorAResetStillWins() async throws {
+        let server = ShpindexPrefsFakeServer()
+        let phone = PrefsHarness(server: server)
+        try await phone.sync()
+        try phone.relaunch(droppingSavedFields: ["listedThroughRev"])
+        #expect(phone.engine.state.initialLoadDone)
+        #expect(phone.engine.state.listedThroughRev == nil)
+
+        phone.edit(setTheme(.sepia))  // offline
+        await server.serverSet("reader.theme", .string("paper"), device: "ipad-1")
+        await server.serverSet("reader.theme", nil, device: "ipad-1")
+        let reset = await server.rev("reader.theme")
+        try await phone.sync()
+
+        #expect(await server.value("reader.theme") == nil, "the ipad's reset was overwritten")
+        #expect(await server.rev("reader.theme") == reset)
+        #expect(phone.engine.state.pendingChanges().isEmpty)
     }
 
     @Test func ownEarlierWriteNeverConflicts() async throws {

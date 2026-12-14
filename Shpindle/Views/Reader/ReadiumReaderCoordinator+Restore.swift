@@ -73,6 +73,8 @@ extension ReadiumReaderCoordinator {
         #if DEBUG
         reopenDiagnosticsRevealed()
         #endif
+        // Task 0214: a cold restore's marks, relative to its first frame.
+        OpenRestoreTimeline.revealed()
         snapshotModel?.dismiss()
         ReaderOpenTrace.end()
         if let trace = layoutPerformance {

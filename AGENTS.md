@@ -70,6 +70,12 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   Last seen: 0184 (2026-12).
   0207 made `showReaderHUD` wait for the back button to become hittable instead of asking
   `isHittable` (which hard-fails when the app is busy); it passed 3/3 after, not 20/20, so keep the line.
+- `ReaderRenderReadAloudTests.testRightToLeftBookStartsAtTheFirstWordsOnThePage` ("read aloud started
+  at 0.0", anchor check passed): once in a parallel deploy-gate ReaderRender run on main 40326a78 at
+  host load ~100; passed in two full ReaderRender runs after (0214). Offset 0 means no start
+  candidate resolved. A suspect, not proven: the last location named another chapter than the
+  page's words (bookmarks already treat that as stale). 0214 added a `startAnchor` recorder line
+  that the failure message prints. Last seen: 0214 (2026-12-13).
 - `ContentAnchorScriptTests.settleNeverPassesItsBudget`: measures wall time in JS (`ms < 142`), so a
   starved host can exceed it. Not seen failing; left as is by 0207 (a fix would loosen what it proves).
 - `ReadiumEPUBReopenStaleFitTests.testStaleLineFitOnFirstPageIsCorrectedWithoutSlowRestore` and
@@ -81,6 +87,9 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
   rotation) and `ReaderRenderEarlyTurnTests.testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand`
   (tap-forward timeout): failed together once on iPhone 17 Pro in a parallel ReaderRender run at
   host load ~100; all passed alone (branch and main) and in a full rerun. Last seen: 0185 (2026-12).
+  `testTurnsWhileTheNeighboursAreHeldLoadThemOnDemand` alone again ("timed out waiting for a tap
+  forward to appendix.xhtml") in a parallel ReaderRender run at host load ~150; passed alone.
+  Last seen: 0214 (2026-12-13).
   `testGesturesOverDecoratedPages` ("on the ink page", right after open) again in a serial class run
   at host load ~156 (0206); the class passed on the runs either side.
   `ReaderRenderGestureTests.testGesturesOverDecoratedPages` alone failed again in a parallel run
@@ -106,8 +115,9 @@ on rerun with no code change; delete it when fixed. Format: test, symptom, last 
 
 - `ReaderRenderGestureTests.testEdgeTapOnALinkNeverAlsoTurnsThePage` (XCUnwrap of the link's touch
   points; once "the link tap hides the HUD"): failed in a parallel ReaderRender run at host load ~375
-  (0183) and ~140 (0206, both symptoms, one per run); passed alone 3/3 on rerun.
-  Last seen: 0206 (2026-12).
+  (0183) and ~140 (0206, both symptoms, one per run); passed alone 3/3 on rerun. Again in a
+  parallel ReaderRender run at host load ~150 ("timed out waiting for the link's touch points",
+  after 0207's wait), passed alone. Last seen: 0214 (2026-12-13).
 
 - `ReaderRenderReopenTests.testLaunchReopensTheBookLeftOpenMidParagraph` (one page early, 49/162 vs
   50/162 at font size 60): failed once in a parallel ReaderRender run at host load ~300, passed twice

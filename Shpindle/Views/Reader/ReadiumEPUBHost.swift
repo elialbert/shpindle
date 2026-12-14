@@ -268,7 +268,7 @@ struct ReadiumEPUBHost: View {
             // content box matches the text box.
             backgroundComposited(coreBody)
                 // Before the padding, so the picture has the navigator's frame.
-                .overlay { OpenSnapshotOverlay(model: snapshotModel) }
+                .overlay { OpenSnapshotOverlay(model: snapshotModel, book: fingerprint.canonicalKey) }
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
             inkOverlaySection
                 .padding(.bottom, ReaderMarginInfo.pageBottomMargin)

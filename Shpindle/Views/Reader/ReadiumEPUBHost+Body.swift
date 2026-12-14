@@ -157,6 +157,11 @@ extension ReadiumEPUBHost {
                     }
                 }
                 viewModel?.save(readiumLocator: locator)  // WI-6 save
+                // Review of #219: a launch shows the stored picture before it can
+                // read this position; the store learns when the page left it.
+                if let key = snapshotKey(for: locator, size: snapshotModel.size) {
+                    snapshotModel.pageShown(key)
+                }
                 // Remember the live locator (see `currentShpindleLocator`).
                 // Compose — the WI-6 save above still runs.
                 lastKnownReadiumLocator = locator
@@ -334,9 +339,11 @@ extension ReadiumEPUBHost {
         } else if let handoff = ReaderPositionHandoff.shared
             .latestLocator(forKey: fingerprint.canonicalKey) {
             pendingCrossEngineRestore = handoff
+            snapshotModel.noSavedPosition()
         } else {
             pendingCrossEngineRestore = try? await persistence.loadPosition(
                 bookFingerprintKey: fingerprint.canonicalKey)
+            snapshotModel.noSavedPosition()
         }
         // Build the parser BEFORE `vm.open()` mounts the navigator so spine hrefs
         // are available to the first relocate.
