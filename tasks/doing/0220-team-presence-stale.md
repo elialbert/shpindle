@@ -1,7 +1,7 @@
 ---
 id: 0220
 title: Team presence badges stale or missing on the progress bar
-owner: claude-opus (coordinator t1d)
+owner: claude-opus worker vreader-0220
 depends-on: none
 branch: task/0220-team-presence-stale
 ---
