@@ -41,7 +41,8 @@
         "ReadiumInstantTurnResponderTests",
         "ReadiumLoadMoveReplayTests",
         "ReadiumLocationOrderTests",
-        "ReadiumPrewarmedOpenTests"
+        "ReadiumPrewarmedOpenTests",
+        "ReadiumProgressionMoveHoldTests"
       ],
       "target" : {
         "containerPath" : "container:Shpindle.xcodeproj",

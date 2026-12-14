@@ -54,6 +54,7 @@
         "ReadiumLoadMoveReplayTests",
         "ReadiumLocationOrderTests",
         "ReadiumPrewarmedOpenTests",
+        "ReadiumProgressionMoveHoldTests",
         "RealDebugBridgeContextTests"
       ],
       "target" : {

@@ -28,6 +28,22 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     /// reader ends the sticky anchor, in the same call (no extra round trip).
     private static let unstick = "window.__vrAnchor && window.__vrAnchor.unstick();"
 
+    /// Shpindle 0217: appended to a jump's script (by progression, tag or
+    /// text) to stick the anchor of the page it landed on, in the same call.
+    /// Before this a jump left the anchor unstuck until the next reported
+    /// location stuck one, and a relayout in between (the line fit's inset,
+    /// arriving just after the restore's own move) went unanswered: the page
+    /// fell back to the chapter's first one, which the next location then
+    /// stuck, reported and saved. An instant paged scroll has landed when its
+    /// script returns; an animated one (or scroll mode, where the page script
+    /// does not snap) still sticks on the next location, as before.
+    private func stickAfterJump(animated: Bool) -> String {
+        guard !animated, !viewModel.scroll else {
+            return ""
+        }
+        return " window.__vrAnchor && window.__vrAnchor.current();"
+    }
+
     required init(
         viewModel: EPUBNavigatorViewModel,
         spread: EPUBSpread,
@@ -492,7 +508,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return true
         } else {
             let dir = viewModel.readingProgression.rawValue
-            await evaluateScript("\(Self.unstick) readium.scrollToPosition(\'\(progression)\', \'\(dir)\', \(animated))")
+            await evaluateScript(
+                "\(Self.unstick) readium.scrollToPosition(\'\(progression)\', \'\(dir)\', \(animated));"
+                    + stickAfterJump(animated: animated)
+            )
             return true
         }
     }
@@ -500,7 +519,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     /// Scrolls at the tag with ID `tagID`.
     @discardableResult
     private func scroll(toTagID tagID: String, animated: Bool) async -> Bool {
-        let result = await evaluateScript("\(Self.unstick) readium.scrollToId(\'\(tagID)\', \(animated));")
+        let result = await evaluateScript(
+            "(() => { \(Self.unstick) const moved = readium.scrollToId(\'\(tagID)\', \(animated));"
+                + stickAfterJump(animated: animated) + " return moved; })()"
+        )
         switch result {
         case let .success(value):
             return (value as? Bool) ?? false
@@ -516,7 +538,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         guard let json = try? locator.jsonString() else {
             return false
         }
-        let result = await evaluateScript("\(Self.unstick) readium.scrollToLocator(\(json), \(animated));")
+        let result = await evaluateScript(
+            "(() => { \(Self.unstick) const moved = readium.scrollToLocator(\(json), \(animated));"
+                + stickAfterJump(animated: animated) + " return moved; })()"
+        )
         switch result {
         case let .success(value):
             return (value as? Bool) ?? false

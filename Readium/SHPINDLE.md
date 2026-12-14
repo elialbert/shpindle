@@ -166,6 +166,14 @@ behavioural edits in the commit message; this file does not need a changelog.
     again after the settle, before its text is held (a relayout during the settle could leave it
     clamped at page 1), unless a newer move started meanwhile (`moveCount`): the newer one wins.
 
+- Task 0217, a jump holds the page it landed on: `EPUBReflowableSpreadView.scroll(toProgression:)`,
+  `scroll(toTagID:)` and `scroll(toLocator:)`, when instant and paginated, stick the landed page's
+  content anchor in the same script that unsticks and scrolls (`stickAfterJump`). Before, the anchor
+  stayed unstuck until the next reported location stuck one; a relayout in that gap (the app's line
+  fit inset right after the restore's own move) dropped the page to the chapter's first one, which
+  was then stuck, reported and saved (the ReaderRender gate's "opened at chapter1 page 1/18").
+  Animated jumps, page turns and scroll mode still stick on the next location.
+
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
