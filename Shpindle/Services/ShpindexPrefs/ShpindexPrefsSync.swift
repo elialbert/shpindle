@@ -444,7 +444,7 @@ final class ShpindexPrefsSync {
     /// value changed from its default that the server lacks, with base_rev 0.
     private func initialLoad(_ http: ShpindexPrefsHTTP) async throws {
         let rows = try await fetchAll(http)
-        state.replaceAll(with: rows.items, epoch: rows.epoch, retaining: retention)
+        state.replaceAll(with: rows.items, epoch: rows.epoch, headRev: rows.headRev, retaining: retention)
         // Only this account's own local values may seed its server (review #119):
         // values applied from another account stay local and are never uploaded.
         let mayUpload = localValuesBelongToCurrentAccount
@@ -504,7 +504,7 @@ final class ShpindexPrefsSync {
         Self.logger.notice("Prefs: \(keys.count, privacy: .public) new key(s), \(seeded, privacy: .public) local to upload")
     }
 
-    private func fetchAll(_ http: ShpindexPrefsHTTP) async throws -> (items: [ShpindexPulledPref], epoch: String?) {
+    private func fetchAll(_ http: ShpindexPrefsHTTP) async throws -> (items: [ShpindexPulledPref], epoch: String?, headRev: Int64?) {
         let response = try await http.send("GET", "/v1/prefs")
         try Self.checkCommon(response)
         guard (200..<300).contains(response.statusCode) else {
@@ -512,7 +512,7 @@ final class ShpindexPrefsSync {
         }
         do {
             let decoded = try JSONDecoder().decode(ShpindexPrefsGetResponse.self, from: response.body)
-            return (decoded.prefs.items, decoded.epoch)
+            return (decoded.prefs.items, decoded.epoch, decoded.headRev)
         } catch {
             throw ShpindexSyncError.decodingError(error.localizedDescription)
         }
@@ -547,7 +547,7 @@ final class ShpindexPrefsSync {
                 guard !recoveredEpoch else { return }
                 recoveredEpoch = true
                 let rows = try await fetchAll(http)
-                state.rebaseAfterEpochChange(with: rows.items, epoch: rows.epoch)
+                state.rebaseAfterEpochChange(with: rows.items, epoch: rows.epoch, headRev: rows.headRev)
                 Self.logger.notice("Prefs push: 410, rebased on epoch change")
             case 422:
                 let named = problem?.changeIndices.compactMap { sent.indices.contains($0) ? sent[$0].id : nil } ?? []

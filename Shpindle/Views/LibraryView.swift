@@ -51,7 +51,7 @@ struct LibraryView: View {
     @State private var didLaunchPrewarm = false
     /// Task 0205: a cold launch that will reopen the book left open covers the
     /// library (no spinner, no library flash) until that reader is closed.
-    @State private var isRestoringOpenBook = LibraryView.restoreIsPendingAtLaunch()
+    @State private var isRestoringOpenBook = LibraryView.startRestoreIfPending()
     /// Task 0205: a reader just closed; the next refill records `readerClosed` first.
     @State private var readerClosedMarkPending = false
     /// Task 0205: the last reader theme, the colour the restore cover takes.
@@ -70,9 +70,9 @@ struct LibraryView: View {
                     .ignoresSafeArea()
 
                 if isRestoringOpenBook {
+                    // Under the cover drawn below: keeps the library out of the stack.
                     Color(uiColor: ReaderThemeV2(legacyOrNew: persistedReaderTheme).backgroundColor)
                         .ignoresSafeArea()
-                        .accessibilityIdentifier("libraryRestoreCover")
                 } else if viewModel.isInitialLoad {
                     ProgressView()
                         .controlSize(.large)
@@ -91,6 +91,12 @@ struct LibraryView: View {
             // dims with the screen by the low-light rule. One black layer over
             // the root screen only, so the pushed reader is not dimmed twice.
             .lowLightDimmed(.overlay)
+            // Task 0214: above the dimmer, like the reader it stands in for.
+            .overlay {
+                if isRestoringOpenBook {
+                    LibraryRestoreCover(theme: ReaderThemeV2(legacyOrNew: persistedReaderTheme))
+                }
+            }
             .navigationDestination(for: LibraryBookItem.self) { book in
                 ReaderContainerView(book: book)
             }
@@ -167,6 +173,7 @@ struct LibraryView: View {
                 if newPath.isEmpty {
                     isPushingReader = false
                     isRestoringOpenBook = false
+                    endRestorePicture()
                     readerClosedMarkPending = true
                     OpenBookRestore().clear()
                     prewarmRefillRequest += 1
@@ -430,6 +437,7 @@ struct LibraryView: View {
               let book = OpenBookRestore().restorableBook(in: viewModel.books),
               book.isReadable else {
             isRestoringOpenBook = false
+            endRestorePicture()
             return
         }
         OpenBookRestore().markRestoring(book.fingerprintKey)
@@ -449,6 +457,20 @@ struct LibraryView: View {
     }
 
     @MainActor private static var didAttemptRestore = false
+
+    /// `restoreIsPendingAtLaunch`, and (task 0214) the picture of the page for the
+    /// restore cover, looked up once while the first frame is built.
+    private static func startRestoreIfPending() -> Bool {
+        let pending = restoreIsPendingAtLaunch()
+        if pending { OpenSnapshotLaunchPicture.shared.prepareOnce(book: OpenBookRestore().openBookKey) }
+        return pending
+    }
+
+    /// The restore is over or did not happen: drop the picture and its marks.
+    private func endRestorePicture() {
+        OpenSnapshotLaunchPicture.shared.release()
+        OpenRestoreTimeline.reset()
+    }
 
     /// Hides the library chrome before pushing to the reader. Only rows
     /// whose file is on this device open; others explain what to do.

@@ -39,6 +39,7 @@
         "ReaderRenderReadAloudTests",
         "ReaderRenderReopenTests",
         "ReaderRenderRotationTests",
+        "ReaderRenderSnapshotTests",
         "ReaderRenderTeammateQuoteTests"
       ],
       "target" : {
