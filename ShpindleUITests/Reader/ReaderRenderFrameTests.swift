@@ -105,6 +105,9 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         try assertStaysAtPlace(rotated, progression: 0.30, "rotating to landscape")
         try assertStaysAtPlace(back, progression: 0.30, "rotating back to portrait")
         assertNoInkWithoutPage(rotated + back, "rotation")
+        // Task 0212: no cover and no blank while Readium reloads the spread.
+        assertPageAlwaysInView(rotated, "rotating to landscape")
+        assertPageAlwaysInView(back, "rotating back to portrait")
 
         // A larger font.
         let beforeResize = try currentPage()
@@ -164,34 +167,6 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
         return settled
     }
 
-    /// No line may show ink that belongs to another page.
-    private func assertInkMatchesPage(
-        _ session: [RenderEvent], _ context: String,
-        file: StaticString = #filePath, line: UInt = #line
-    ) {
-        for event in session {
-            guard let page = event.shownPage else { continue }
-            for ink in event.ink ?? [] {
-                XCTAssertTrue(
-                    ink.href == page.href && page.holds(ink.progression),
-                    "ink for progression \(ink.progression) drawn over \(page) during \(context)",
-                    file: file, line: line
-                )
-            }
-        }
-    }
-
-    /// Nor may ink be left on an uncovered screen that has no page yet.
-    private func assertNoInkWithoutPage(
-        _ session: [RenderEvent], _ context: String,
-        file: StaticString = #filePath, line: UInt = #line
-    ) {
-        let bare = session.filter {
-            $0.event == "page" && $0.covered == false && $0.page == nil && !($0.ink ?? []).isEmpty
-        }
-        XCTAssertEqual(bare.count, 0, "ink drawn with no page during \(context)", file: file, line: line)
-    }
-
     /// The page and its ink come up together: no bare page before the ink.
     private func assertInkOnEveryFrame(
         _ session: [RenderEvent], _ context: String,
@@ -236,10 +211,55 @@ final class ReaderRenderFrameTests: ReaderRenderTestCase {
                 && $0.compactMap(\.shownPage).last.map { $0.pages != before } == true
         }
     }
+}
+
+// Shared with `ReaderRenderRotationTests` (task 0212).
+extension ReaderRenderTestCase {
+    /// No line may show ink that belongs to another page.
+    func assertInkMatchesPage(
+        _ session: [RenderEvent], _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        for event in session {
+            guard let page = event.shownPage else { continue }
+            for ink in event.ink ?? [] {
+                XCTAssertTrue(
+                    ink.href == page.href && page.holds(ink.progression),
+                    "ink for progression \(ink.progression) drawn over \(page) during \(context)",
+                    file: file, line: line
+                )
+            }
+        }
+    }
+
+    /// Nor may ink be left on an uncovered screen that has no page yet.
+    func assertNoInkWithoutPage(
+        _ session: [RenderEvent], _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let bare = session.filter {
+            $0.event == "page" && $0.covered == false && $0.page == nil && !($0.ink ?? []).isEmpty
+        }
+        XCTAssertEqual(bare.count, 0, "ink drawn with no page during \(context)", file: file, line: line)
+    }
+
+    /// Task 0212: every frame shows a page (the cover, or a blank screen
+    /// while Readium reloads the spread, would show none).
+    func assertPageAlwaysInView(
+        _ session: [RenderEvent], _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let frames = session.filter { $0.event == "page" }
+        let bare = frames.filter { $0.shownPage == nil }
+        XCTAssertEqual(
+            bare.count, 0, "\(bare.count) of \(frames.count) frames without a page during \(context)",
+            file: file, line: line
+        )
+    }
 
     /// Re-layout may pass through intermediate page counts, but each one shown
     /// must be at the reader's place (a page either side, for rounding).
-    private func assertStaysAtPlace(
+    func assertStaysAtPlace(
         _ session: [RenderEvent], progression: Double, _ context: String,
         file: StaticString = #filePath, line: UInt = #line
     ) throws {

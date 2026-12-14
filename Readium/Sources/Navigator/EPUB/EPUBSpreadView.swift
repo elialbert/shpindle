@@ -86,6 +86,20 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     /// visible, i.e. after the load settled and the position was applied.
     /// `isSpreadLoaded` turns true before both.
     private(set) var isSpreadShown = false
+    /// Shpindle 0212: held through a rotation (`OutgoingPageView`): the
+    /// content inset is not changed meanwhile. Reapplied when released.
+    var isLayoutHeld = false {
+        didSet {
+            if oldValue, !isLayoutHeld { layoutHoldDidEnd() }
+        }
+    }
+
+    /// Shpindle 0212: the hold ended without a reload; catch up.
+    func layoutHoldDidEnd() {}
+
+    /// Shpindle 0212: the spread has loaded and moved to the location it was
+    /// loaded for, so a location read from it is the reader's.
+    var hasPlacedLocation: Bool { isSpreadLoaded }
     private var spreadLoadTask: Task<Void, Never>?
 
     required init(
@@ -1078,4 +1092,22 @@ private extension KeyEvent.Phase {
         default: return nil
         }
     }
+}
+
+// Shpindle 0212: kept on screen over a reload until the reloaded spread is
+// shown (`PaginationView.reloadAtIndex`). It is only drawn meanwhile: its page
+// script still keeps the reader's place through the new size (the sticky
+// content anchor), but nothing it posts reaches the navigator, whose spread
+// it no longer is (locations, anchor checks, selection, taps).
+extension EPUBSpreadView: OutgoingPageView, LoadStatePageView {
+    func setLayoutHeld(_ held: Bool) {
+        isLayoutHeld = held
+    }
+
+    func willStayAsOutgoingPage() {
+        disableJSMessages()
+        activityIndicatorView?.stopAnimating()
+    }
+
+    var isPageShown: Bool { isSpreadShown }
 }

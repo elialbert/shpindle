@@ -247,15 +247,19 @@ enum EPUBScriptScope {
     private(set) var spreadEnabled: Bool = false
     private var viewSize: CGSize?
 
-    func viewSizeWillChange(_ newSize: CGSize) {
+    /// Returns whether the new size reloads the spreads (Shpindle 0212).
+    @discardableResult
+    func viewSizeWillChange(_ newSize: CGSize) -> Bool {
         guard viewSize != newSize else {
-            return
+            return false
         }
         viewSize = newSize
-        updateSpread()
+        return updateSpread()
     }
 
-    private func updateSpread() {
+    /// Returns whether the spreads will be reloaded.
+    @discardableResult
+    private func updateSpread() -> Bool {
         let size = viewSize ?? .zero
         let isLandscape = size.width > size.height
         let oldEnabled = spreadEnabled
@@ -271,7 +275,9 @@ enum EPUBScriptScope {
 
         if oldEnabled != spreadEnabled {
             setNeedsInvalidatePagination()
+            return true
         }
+        return false
     }
 
     // MARK: - Readium CSS

@@ -66,13 +66,18 @@ final class ReadiumLocationOrderTests: XCTestCase {
             navigator.currentLocation?.href.isEquivalentTo(chapter2.url()) == true
         }
 
-        // The chapter 1 update finishes last.
+        // The chapter 1 update finishes after the chapter 2 one. (Since task
+        // 0212 chapter 2's first location comes once its spread is placed, and
+        // its later updates, settle and show, may still be running: one of
+        // them can finish first. The held one is still the late one.)
         let before = results.count
         gate.open()
-        try await waitUntil("the held update finished") { results.count > before }
+        try await waitUntil("the held update finished") {
+            results.dropFirst(before).contains { $0.href == chapter1.url().string }
+        }
 
-        XCTAssertEqual(results.last?.href, chapter1.url().string, "the held update was not the last one")
-        XCTAssertEqual(results.last?.kept, false, "the late chapter 1 location replaced the newer one")
+        let late = try XCTUnwrap(results.dropFirst(before).first { $0.href == chapter1.url().string })
+        XCTAssertEqual(late.kept, false, "the late chapter 1 location replaced the newer one")
         XCTAssertTrue(
             navigator.currentLocation?.href.isEquivalentTo(chapter2.url()) == true,
             "current location went back to \(navigator.currentLocation?.href.string ?? "nil")")

@@ -15,7 +15,8 @@
 // progression page check (`ReadiumRestoreCheck`).
 //
 // Page turns are ignored while the cover is up. Only the app's own turns and
-// jumps end a restore early.
+// jumps end a restore early. A relayout (rotation) restore is not covered
+// (task 0212): Readium keeps the page in view through a spread reload.
 //
 // @coordinates-with: ReadiumReaderCoordinator.swift, ReadiumReaderCoordinator+LineFit.swift,
 //   Readium/Sources/Navigator/EPUB/EPUBReflowableSpreadView.swift
@@ -85,10 +86,13 @@ extension ReadiumReaderCoordinator {
     }
 
     /// A width change (rotation) refits the lines once Readium has relaid the
-    /// chapter out. The place is Readium's to keep (the sticky anchor), but
-    /// Readium may reload the spread for the new width, and the frames of that
-    /// reload are not the reader's page: the page stays covered until the fit
-    /// is in and the anchor is back on screen (task 0056's cover, kept).
+    /// chapter out. The place is Readium's to keep (the sticky anchor). When
+    /// Readium reloads the spread for the new width (two-page spreads on or
+    /// off), it keeps the page that was on screen up until the reloaded one is
+    /// shown at the anchor (task 0212), so the page is not covered: task
+    /// 0056's rotation cover is gone. Meanwhile locations are not passed on;
+    /// a turn or jump ends the relayout restore (Readium waits for the
+    /// reloaded spread before turning).
     func refitOnWidthChange(of navigator: EPUBNavigatorViewController) {
         observedWidth = navigator.view.bounds.width
         widthObservation = navigator.view.layer.observe(\.bounds) { [weak self] layer, _ in
@@ -100,7 +104,7 @@ extension ReadiumReaderCoordinator {
                 guard !isFirstLayout else { return }
                 self.layoutPerformance?.finish(completed: false)
                 self.layoutPerformance = ReaderPerformance(.rotation)
-                self.coverUntilRelaidOut()
+                self.beginRelayoutRestore()
                 self.refitLines(delay: 600_000_000, afterRotation: true)
                 self.measureRenderedPagination(delay: 350_000_000)
                 self.remeasureLinkRects()
@@ -132,25 +136,25 @@ extension ReadiumReaderCoordinator {
         }
     }
 
-    /// Covers the page until the relayout restore ends. Locations are not
-    /// passed on meanwhile, and turns are ignored. During an open's restore
-    /// the open goes on (it still passes on the saved place).
-    private func coverUntilRelaidOut() {
+    /// Starts a relayout restore: locations are not passed on until the
+    /// anchor is back in the new layout. During an open's restore the open
+    /// goes on (it still passes on the saved place, still covered).
+    private func beginRelayoutRestore() {
         guard let navigator = boundNavigator,
               let target = restoreTarget ?? navigator.currentLocation ?? lastDeliveredLocation else { return }
         if restoreTarget == nil { isRelayoutRestore = true }
         restoreTarget = target
         restoreTask?.cancel()
         restoreTask = nil
-        coverPageUntilRestored(navigator)
     }
 
     /// Called for each location while a restore is pending; the first one
     /// (the chapter has rendered, Readium has placed the position) starts it.
     func restoreAfterLineFit() {
         guard restoreTask == nil, let navigator = boundNavigator, let target = restoreTarget else { return }
-        // The fallback may have uncovered a chapter that was slow to load.
-        if !isPageCovered { coverPageUntilRestored(navigator) }
+        // The fallback may have uncovered a chapter that was slow to load. A
+        // relayout is never covered (task 0212): the page stays in view.
+        if !isPageCovered, !isRelayoutRestore { coverPageUntilRestored(navigator) }
         restoreTask = Task { @MainActor [weak self, weak navigator] in
             // A later location restarts the fit, so wait for the newest one.
             // Task 0139: a fit whose pull went unanswered (a busy page, or a
