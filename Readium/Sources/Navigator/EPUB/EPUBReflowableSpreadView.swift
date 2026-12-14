@@ -167,6 +167,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     override func spreadDidLoad() async {
+        // Shpindle 0212: taken before the first suspension. The load's own
+        // move below is the next one; any other is a newer move (a seek while
+        // this loads), which the replay after the settle must not undo.
+        let loadMove = moveCount &+ 1
         let link = spread.first.link
         if let linkJSON = try? link.jsonString() {
             await evaluateScript("readium.link = \(linkJSON);")
@@ -188,7 +192,6 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         OpenBenchmark.mark("layoutWaitEnd", for: webView)
         #endif
         await go(to: location.location, animated: location.animated)
-        let loadMove = moveCount
 
         #if DEBUG
         OpenBenchmark.mark("scrollWaitStart", for: webView)
@@ -227,6 +230,9 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     /// Shpindle 0212, tests: awaited in a progression-only load after its
     /// settle, before the move is replayed.
     static var willReplayLoadProgression: ((EPUBReflowableSpreadView) async -> Void)?
+    /// Shpindle 0212, tests: awaited in each move once loaded, after the
+    /// scroll and before the move completes.
+    static var willCompleteMove: ((EPUBReflowableSpreadView) async -> Void)?
     #endif
 
     /// Shpindle 0212: `isSpreadLoaded` turns true before the load's move;
@@ -396,6 +402,9 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             await scroll(toProgression: 1, animated: animated)
         }
 
+        #if DEBUG
+        await Self.willCompleteMove?(self)
+        #endif
         // Shpindle 0212: the first move once loaded is the load's own.
         isLocationPlaced = true
         didCompleteGoTo()

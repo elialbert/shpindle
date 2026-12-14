@@ -17,10 +17,29 @@ final class ReadiumLoadMoveReplayTests: XCTestCase {
 
     override func tearDown() async throws {
         EPUBReflowableSpreadView.willReplayLoadProgression = nil
+        EPUBReflowableSpreadView.willCompleteMove = nil
         try await super.tearDown()
     }
 
+    /// The reader jumps to 0.8 while the load (at 0.3) settles after its move.
     func testAMoveDuringTheLoadSettleIsNotUndoneByTheReplay() async throws {
+        try await assertAJumpDuringTheLoadWins { jump in
+            EPUBReflowableSpreadView.willReplayLoadProgression = jump
+        }
+    }
+
+    /// Review round 2: the reader jumps to 0.8 during the load's own move (it
+    /// has scrolled to 0.3 and not completed yet). The load must not take
+    /// that jump for its own move and replay 0.3 over it.
+    func testAMoveDuringTheLoadsOwnMoveIsNotUndoneByTheReplay() async throws {
+        try await assertAJumpDuringTheLoadWins { jump in
+            EPUBReflowableSpreadView.willCompleteMove = jump
+        }
+    }
+
+    private func assertAJumpDuringTheLoadWins(
+        at install: (@escaping (EPUBReflowableSpreadView) async -> Void) -> Void
+    ) async throws {
         let url = try XCTUnwrap(Bundle.main.url(
             forResource: "long-chapter", withExtension: "epub", subdirectory: "DebugFixtures"))
         let viewModel = ReadiumEPUBReaderViewModel(fileURL: url)
@@ -35,9 +54,9 @@ final class ReadiumLoadMoveReplayTests: XCTestCase {
                 locations: .init(progression: progression))
         }
 
-        // The reader jumps to 0.8 while the load (at 0.3) settles.
+        // Once only: the jump's own move passes the same hook.
         var jumped = false
-        EPUBReflowableSpreadView.willReplayLoadProgression = { spread in
+        install { spread in
             guard !jumped else { return }
             jumped = true
             await spread.go(to: .locator(at(0.8)), animated: false)
@@ -53,7 +72,7 @@ final class ReadiumLoadMoveReplayTests: XCTestCase {
         let window = try Self.show(navigator)
         defer { Self.close(navigator, window) }
 
-        try await waitUntil("the load settled") { jumped }
+        try await waitUntil("the jump") { jumped }
         let shown = await navigator.waitUntilCurrentSpreadShown(timeout: .seconds(10))
         XCTAssertTrue(shown, "the spread was never shown")
         try await waitUntil("a location") { navigator.currentLocation != nil }
