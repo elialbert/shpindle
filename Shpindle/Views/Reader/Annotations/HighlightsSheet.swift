@@ -54,6 +54,12 @@ struct HighlightsSheet: View {
     let bookmarks: [BookmarkRecord]
     let onBookmarkJump: (Locator) -> Void
     let onDismiss: () -> Void
+    /// Task 0223: where the reader is now (nil: no place yet, so no marker and no hiding).
+    let currentLocator: Locator?
+    /// The chapter fraction on screen (EPUB); nil when the reader did not say.
+    let currentVisibleRange: ClosedRange<Double>?
+    /// Task 0223: ahead rows stay hidden until shown, once per sheet open (never saved).
+    @State var showAhead = false
     /// Task 0164: the teammate annotations the open reader is drawing.
     let teammateFeed: TeammateAnnotationFeed
     @AppStorage(TeamPresenceController.enabledKey) var presenceEnabled = true
@@ -83,12 +89,16 @@ struct HighlightsSheet: View {
         theme: ReaderThemeV2,
         initialFilter: HighlightsSheetFilter = .all,
         bookmarks: [BookmarkRecord] = [],
+        currentLocator: Locator? = nil,
+        currentVisibleRange: ClosedRange<Double>? = nil,
         onNavigate: @escaping (Locator) -> Void,
         onBookmarkJump: @escaping (Locator) -> Void = { _ in },
         onDismiss: @escaping () -> Void,
         teammateFeed: TeammateAnnotationFeed = .shared
     ) {
         self.teammateFeed = teammateFeed
+        self.currentLocator = currentLocator
+        self.currentVisibleRange = currentVisibleRange
         self.bookFingerprintKey = bookFingerprintKey
         self.modelContainer = modelContainer
         self.tocEntries = tocEntries
@@ -295,18 +305,17 @@ struct HighlightsSheet: View {
         let rows = currentRows
         let marks = activeFilter == .bookmarks ? shownBookmarks(person: resolvedPerson) : []
         if !marks.isEmpty {
-            bookmarkRows(marks)
+            positioned(marks, spot: { AnnotationSpot($0.locator) }) { shown, ahead in
+                bookmarkRows(shown, ahead: ahead)
+            }
         } else if !rows.isEmpty {
-            LazyVStack(spacing: 0) {
-                ForEach(rows) { row in
-                    switch row {
-                    case .own(let item): card(for: item)
-                    case .teammate(let display): teammateCard(for: display)
+            positioned(rows, spot: AnnotationSpot.init) { shown, ahead in
+                LazyVStack(spacing: 0) {
+                    ForEach(shown) { row in
+                        aheadTagged(ahead) { rowView(row) }
                     }
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 24)
         } else if didLoad {
             AnnotationsEmptyStateView(
                 theme: theme,
@@ -317,6 +326,14 @@ struct HighlightsSheet: View {
             )
         } else {
             Color.clear.frame(height: 1)
+        }
+    }
+
+    @ViewBuilder
+    func rowView(_ row: MergedListRow) -> some View {
+        switch row {
+        case .own(let item): card(for: item)
+        case .teammate(let display): teammateCard(for: display)
         }
     }
 

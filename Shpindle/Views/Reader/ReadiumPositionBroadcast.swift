@@ -41,6 +41,7 @@
 //   ReaderContainerView.swift (consumer), TOCSheet+Support.swift (href match)
 
 import Foundation
+import ReadiumNavigator
 
 /// Posts the live Readium reading position onto the cross-component bus.
 enum ReadiumPositionBroadcast {
@@ -93,9 +94,34 @@ enum ReadiumPositionBroadcast {
     /// Post `vLocator` as `.readerPositionDidChange`. No-op when `vLocator` is
     /// nil (the relocate couldn't be resolved to a spine href) so a good
     /// `currentLocator` is never overwritten with nothing.
-    static func post(_ vLocator: Locator?, on center: NotificationCenter = .default, readerToken: UUID? = nil) {
+    /// Task 0223: re-announce only the chapter fraction on screen, for changes that leave the
+    /// locator alone (font size, rotation) — Readium does not re-report an unchanged locator,
+    /// so the range from the last relocate would be stale. A nil range tells the Annotations
+    /// sheet the range is unknown, and it falls back to the page start (never shows early).
+    /// The chapter fraction of `href` that `viewport` shows; nil when the viewport or the
+    /// chapter is unknown (the sheet then treats only the page start as read).
+    static func visibleRange(in viewport: NavigatorViewport?, href: String?) -> ClosedRange<Double>? {
+        guard let viewport, let href else { return nil }
+        return viewport.resources.first { $0.href.string == href }?.progression
+    }
+
+    static func postVisibleRange(
+        _ visible: ClosedRange<Double>?, on center: NotificationCenter = .default, readerToken: UUID? = nil
+    ) {
+        var info = ReaderEventSource.userInfo(readerToken) ?? [:]
+        if let visible { info[ReaderEventSource.visibleRangeKey] = [visible.lowerBound, visible.upperBound] }
+        center.post(name: .readerVisibleRangeDidChange, object: nil, userInfo: info.isEmpty ? nil : info)
+    }
+
+    static func post(
+        _ vLocator: Locator?, on center: NotificationCenter = .default, readerToken: UUID? = nil,
+        visible: ClosedRange<Double>? = nil
+    ) {
         guard let vLocator else { return }
-        center.post(name: .readerPositionDidChange, object: vLocator, userInfo: ReaderEventSource.userInfo(readerToken))
+        var info = ReaderEventSource.userInfo(readerToken) ?? [:]
+        // Task 0223: the chapter fraction on screen, for the Annotations "You are here" split.
+        if let visible { info[ReaderEventSource.visibleRangeKey] = [visible.lowerBound, visible.upperBound] }
+        center.post(name: .readerPositionDidChange, object: vLocator, userInfo: info.isEmpty ? nil : info)
     }
 }
 

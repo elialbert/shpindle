@@ -23,16 +23,18 @@ extension HighlightsSheet {
     }
 
     @ViewBuilder
-    func bookmarkRows(_ shown: [BookmarkRecord]) -> some View {
+    func bookmarkRows(_ shown: [BookmarkRecord], ahead: Bool = false) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, bookmark in
-                TOCBookmarkRow(
-                    theme: theme,
-                    preview: Self.bookmarkPreview(bookmark),
-                    subtitle: bookmarkSubtitle(bookmark),
-                    showsSeparator: index < shown.count - 1,
-                    onTap: { jumpToBookmark(bookmark) }
-                )
+                aheadTagged(ahead) {
+                    TOCBookmarkRow(
+                        theme: theme,
+                        preview: Self.bookmarkPreview(bookmark),
+                        subtitle: bookmarkSubtitle(bookmark),
+                        showsSeparator: index < shown.count - 1,
+                        onTap: { jumpToBookmark(bookmark) }
+                    )
+                }
                 .accessibilityIdentifier("highlightsBookmarkRow-\(bookmark.bookmarkId)")
             }
         }
