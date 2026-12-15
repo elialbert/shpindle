@@ -1260,7 +1260,7 @@ private final class LibraryFixture {
         )
         await coordinator.signIn(server: "https://example.test", username: "reader", password: "password")
         container = try ModelContainer(
-            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
+            for: Schema(SchemaV17.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         store = PersistenceActor(modelContainer: container)
         let account = try #require(coordinator.account)

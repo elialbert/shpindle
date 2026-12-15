@@ -15,6 +15,8 @@ extension PersistenceActor {
 
     func applyIncrementalSyncPull(_ batch: InkPullChangeBatch) async throws {
         let context = ModelContext(modelContainer)
+        var drafts: [UpdateDraft] = []
+        if batch.recordsUpdates { drafts += newSharedBookDrafts(batch.books, in: context) }
         upsertSyncedBooks(batch.books, in: context)
 
         let pendingOutbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())
@@ -65,8 +67,14 @@ extension PersistenceActor {
             }
         }
 
-        try applyPulledPositions(batch.positions, snapshot: false, in: context)
-        let annotationsChanged = try applyPulledAnnotations(batch.annotations, snapshot: false, in: context)
+        let positionOutcome = try applyPulledPositions(batch.positions, snapshot: false, in: context)
+        let annotationLookup = try ShpindexAnnotationBatchLookup(ids: batch.annotations.map(\.id), in: context)
+        let annotationsChanged = try applyPulledAnnotations(
+            batch.annotations, snapshot: false, in: context, lookup: annotationLookup
+        )
+        if batch.recordsUpdates {
+            drafts += movedDrafts(positions: positionOutcome.moved, highlightBookIds: annotationLookup.changedServerBookIds)
+        }
 
         let state = try fetchOrCreateSyncState(in: context)
         state.syncCursor = batch.cursor
@@ -77,6 +85,8 @@ extension PersistenceActor {
         try context.save()
         postAnnotationsDidChange()
         if annotationsChanged { postPulledAnnotationChanges() }
+        // After the pull commits; recording can never fail the sync (task 0219).
+        if !drafts.isEmpty { recordUpdates(drafts) }
     }
 
     func applyIncrementalTeamPull(_ batch: TeamInkChangeBatch) async throws {

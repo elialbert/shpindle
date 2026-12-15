@@ -1,0 +1,93 @@
+// Purpose: Main-actor face of the in-app update center (task 0219). Holds the list and
+// unread count the library bell and the inbox sheet show, and turns sync failure and
+// recovery into the "N changes waiting" entry.
+//
+// Key decisions:
+// - `pendingChangeCount` is a seam. Today it is the pending position-op count; task 0218
+//   (PR #225, in review) adds the coordinator's real pending count and should replace it.
+// - Reloads are triggered by `.updateCenterDidChange`, which the store posts from its
+//   actor, so the observer hops to main with `addMainActorObserver`.
+// - A late reload never reverses a user action: every reload reads the store afresh, and
+//   user actions write to the store first.
+//
+// @coordinates-with: PersistenceActor+UpdateCenter.swift, ShpindexSyncCoordinator.swift
+
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class UpdateCenter {
+    private(set) var entries: [UpdateEntryRecord] = []
+    private(set) var unreadCount = 0
+
+    @ObservationIgnored private let store: PersistenceActor
+    @ObservationIgnored private let pendingChangeCount: @Sendable () async -> Int
+    @ObservationIgnored private var observer: (any NSObjectProtocol)?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    /// Bumped by sign-out so a reload that started earlier cannot publish old rows.
+    @ObservationIgnored private var generation = 0
+
+    init(store: PersistenceActor, pendingChangeCount: (@Sendable () async -> Int)? = nil) {
+        self.store = store
+        self.pendingChangeCount = pendingChangeCount ?? { [store] in
+            (try? await store.pendingPositionOpCount()) ?? 0
+        }
+        observer = NotificationCenter.default.addMainActorObserver(
+            forName: .updateCenterDidChange
+        ) { [weak self] in self?.refresh() }
+        refresh()
+    }
+
+    isolated deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    /// Reloads the list and count from the store.
+    func refresh() {
+        reloadTask?.cancel()
+        let started = generation
+        reloadTask = Task { [store] in
+            let rows = await store.fetchUpdateEntries()
+            let unread = await store.unreadUpdateCount()
+            guard !Task.isCancelled, started == generation else { return }
+            entries = rows
+            unreadCount = unread
+        }
+    }
+
+    func markAllRead() {
+        // Optimistic, then durable; the store notification reloads the truth.
+        entries = entries.map { UpdateEntryRecord(
+            id: $0.id, kind: $0.kind, fingerprintKey: $0.fingerprintKey, title: $0.title,
+            detail: $0.detail, createdAt: $0.createdAt, isRead: true
+        ) }
+        unreadCount = 0
+        Task { [store] in await store.markAllUpdatesRead() }
+    }
+
+    func markRead(_ id: UUID) {
+        Task { [store] in await store.markUpdateRead(id: id) }
+    }
+
+    // MARK: - Sync hooks
+
+    func syncFailed() {
+        Task { [store, pendingChangeCount] in
+            let pending = await pendingChangeCount()
+            await store.recordSyncProblem(pendingCount: pending)
+        }
+    }
+
+    func syncSucceeded() {
+        Task { [store] in await store.clearSyncProblems() }
+    }
+
+    func accountDidSignOut() {
+        generation += 1
+        reloadTask?.cancel()
+        entries = []
+        unreadCount = 0
+        Task { [store] in await store.deleteAllUpdateEntries() }
+    }
+}

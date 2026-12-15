@@ -108,6 +108,8 @@ actor ShpindexInkSyncClient {
         var summary = ShpindexPullSummary()
         var state = try await store.fetchInkSyncState()
         var cursor = state.syncCursor
+        // A device with no cursor is on its first sync: baseline silently (task 0219).
+        let isBaseline = cursor == nil
 
         while true {
             let response: ShpindexSyncChangesResponse
@@ -120,7 +122,8 @@ actor ShpindexInkSyncClient {
             }
 
             summary.pagesFetched += 1
-            let batch = try parseOwnFeedPage(response)
+            var batch = try parseOwnFeedPage(response)
+            batch.recordsUpdates = !isBaseline
             summary.inkUpsertsApplied += batch.inkUpserts.count
             summary.tombstonesApplied += batch.annotationTombstones.count
             for row in batch.annotations { summary.annotations.add(row.kind, deleted: row.deleted) }

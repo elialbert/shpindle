@@ -198,7 +198,11 @@ extension PersistenceActor: ShpindexPositionPersisting {
 
     // MARK: - Pull application (called inside the reconcile contexts)
 
-    struct PositionPullOutcome: Sendable { var rows = 0, deleted = 0, adopted = 0, offers = 0 }
+    struct PositionPullOutcome: Sendable {
+        var rows = 0, deleted = 0, adopted = 0, offers = 0
+        /// Books whose position moved (adopted or offered) and the device that moved it (task 0219).
+        var moved: [(bookId: String, deviceName: String?)] = []
+    }
 
     /// Applies pulled `position` rows. `snapshot` rows are authoritative and are
     /// applied even when their rev is not newer than the stored baseline.
@@ -229,9 +233,11 @@ extension PersistenceActor: ShpindexPositionPersisting {
                     localLocator: state.pendingLocatorData, in: context
                 ) {
                     outcome.offers += 1
+                    outcome.moved.append((row.bookId, row.deviceName))
                 }
             } else if try adoptServerPosition(state, in: context) {
                 outcome.adopted += 1
+                outcome.moved.append((row.bookId, row.deviceName))
             }
         }
         if outcome.rows > 0 {

@@ -82,7 +82,7 @@ struct SchemaV11AIRemovalMigrationTests {
         let config = ModelConfiguration(url: url)
         #expect(ModelContainerFactory.shouldApplyMigrationPlan(storeURL: config.url))
         return try ModelContainerFactory.makeContainer(
-            schema: Schema(SchemaV16.models), configuration: config)
+            schema: Schema(SchemaV17.models), configuration: config)
     }
 
     private func expectLibrarySurvived(_ container: ModelContainer) async throws {

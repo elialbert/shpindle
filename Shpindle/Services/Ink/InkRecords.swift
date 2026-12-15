@@ -146,6 +146,8 @@ struct ShpindexBookRecord: Equatable, Sendable {
     let rev: Int64
     let removed: Bool
     let purged: Bool
+    /// Only if the server sends one; the own feed usually carries no title (task 0219).
+    var title: String? = nil
 }
 
 /// Value-type snapshot of persisted sync cursor, epoch, and tenant state.
@@ -178,6 +180,9 @@ struct InkPullChangeBatch: Sendable {
     var prefs: [ShpindexPulledPref] = []
     /// Own-feed `book_state` rows (task 0180, §24.3).
     var bookStates: [ReadingStatsBookStateRow] = []
+    /// True for an incremental pull on a device that already has a cursor. A first sync,
+    /// snapshot or recovery sets baseline silently: no update-center entries (task 0219).
+    var recordsUpdates = false
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

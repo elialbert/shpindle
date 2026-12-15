@@ -88,7 +88,7 @@ struct SchemaV8MigrationTests {
 
         // Reopen under the current schema with the migration plan.
         let v8 = try ModelContainer(
-            for: Schema(SchemaV16.models),
+            for: Schema(SchemaV17.models),
             migrationPlan: ShpindleMigrationPlan.self,
             configurations: [ModelConfiguration(url: storeURL)]
         )
@@ -107,7 +107,7 @@ struct SchemaV8MigrationTests {
     // MARK: - V8 row can store + read back a ShpindleLocator envelope
 
     @Test func v8ReadingPositionStoresAndReadsBackShpindleLocator() throws {
-        let schema = Schema(SchemaV16.models)
+        let schema = Schema(SchemaV17.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -147,7 +147,7 @@ struct SchemaV8MigrationTests {
     }
 
     @Test func v8ReadingPositionDefaultsShpindleLocatorDataToNil() throws {
-        let schema = Schema(SchemaV16.models)
+        let schema = Schema(SchemaV17.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)

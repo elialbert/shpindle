@@ -90,6 +90,8 @@ final class ShpindexSyncCoordinator {
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var pendingManual = false
     @ObservationIgnored private var consecutiveFailures = 0
+    /// Task 0219: the in-app update list hears about sync failures, recovery and sign-out.
+    @ObservationIgnored private var updateCenter: UpdateCenter?
     @ObservationIgnored private var directUploads: [UUID: Task<Void, any Error>] = [:]
 
     convenience init(
@@ -142,6 +144,9 @@ final class ShpindexSyncCoordinator {
     func attachUploads(_ uploader: ShpindexBookUploader) {
         uploads = uploader
     }
+
+    /// Task 0219: the update center. Test seam too.
+    func attachUpdateCenter(_ center: UpdateCenter) { updateCenter = center }
 
     /// Task 0111: preference sync for the signed-in account. Test seam too.
     func attachPrefs(_ engine: ShpindexPrefsSync) {
@@ -318,6 +323,7 @@ final class ShpindexSyncCoordinator {
         isUpdatingAccount = true    // before the await: a second signOut must not pass the guard
         defer { isUpdatingAccount = false }
         await diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
+        updateCenter?.accountDidSignOut()
         lastError = nil
         sync = nil
         pending = false
@@ -613,6 +619,7 @@ final class ShpindexSyncCoordinator {
                 retryAfter = nil
                 consecutiveFailures = 0
                 inkRevision += 1
+                updateCenter?.syncSucceeded()
                 await evaluateRestoreIfNeeded()
                 if libraryReconcileDue, !pending {
                     libraryReconcileDue = false
@@ -626,8 +633,10 @@ final class ShpindexSyncCoordinator {
                     await markUnauthorized()
                 } else if recordServerRetry(error, server: account.serverURL) {
                     lastError = ShpindexAccountError.message(for: error)
+                    updateCenter?.syncFailed()
                 } else {
                     lastError = ShpindexAccountError.message(for: error)
+                    updateCenter?.syncFailed()
                     consecutiveFailures = min(consecutiveFailures + 1, 6)
                     let backoff = Double(5 * (1 << consecutiveFailures)) * jitter()
                     retryAfter = clock.now.advanced(by: .seconds(backoff))
