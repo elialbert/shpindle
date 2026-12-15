@@ -1078,6 +1078,44 @@ struct ShpindexDeviceLibraryTests {
         #expect(fixture.savedState().manualIntents.map(\.state) == [.pinned])
     }
 
+    /// Task 0218: a timeout or no route to the server keeps the queued manual intent and the
+    /// report outbox; the next pass, once the server is back, sends both.
+    @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost])
+    func anUnreachableServerKeepsIntentsAndReportsForTheNextPass(code: URLError.Code) async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let a = Shelf(271)
+        let b = Shelf(272)
+        try await fixture.holdLinked(a)
+        fixture.server.shelves = [b]
+        fixture.server.intents = [b.bookID: .init(state: "pinned", rev: 1)]
+        fixture.server.head = 1
+        fixture.server.fileFailure = URLError(.notConnectedToInternet)
+        fixture.server.reportResponder = { items in items.isEmpty ? nil : .init(statusCode: 503) }
+        fixture.library.manualActionTrigger = {}
+        await fixture.library.reconcile()   // context, and a failure report for `b` left in the outbox
+        #expect(fixture.savedState().outbox.count == 1)
+
+        var state = fixture.savedState()
+        state.queueManualIntent(bookID: a.bookID, state: .pinned, now: fixture.clock.now)
+        try fixture.saveState(state)
+        fixture.server.networkFailure = URLError(code)
+        await fixture.library.reconcile()
+        #expect(fixture.savedState().manualIntents.count == 1)
+        #expect(fixture.savedState().outbox.count == 1)
+        #expect(fixture.server.intentPosts.isEmpty)
+
+        fixture.server.networkFailure = nil
+        fixture.server.reportResponder = nil
+        fixture.server.reports = []
+        await fixture.library.reconcile()
+        #expect(fixture.savedState().manualIntents.isEmpty)
+        #expect(fixture.server.intentPosts.contains {
+            (($0["items"] as? [[String: Any]]) ?? []).contains { $0["book_id"] as? String == a.bookID }
+        })
+        #expect(!fixture.server.reportItems(for: b).isEmpty)
+    }
+
     @Test func theContextBindingIsSavedBeforeTheFirstSend() async throws {
         let fixture = try await LibraryFixture()
         defer { fixture.cleanUp() }
@@ -1397,6 +1435,8 @@ private final class LibraryServer: ShpindexHTTPTransport {
     var rejectDuplicateBooks = true
     var bookJSON: ((Shelf) -> String)?
     var failIntentPosts = false
+    /// Task 0218: every device-library request throws this (a timeout, no route).
+    var networkFailure: URLError?
     /// Awaited when an intent POST arrives, before it is answered: lets a test hold the POST in flight.
     var beforeIntentPost: (@MainActor () async -> Void)?
     var intentPosts: [[String: Any]] = []
@@ -1411,6 +1451,7 @@ private final class LibraryServer: ShpindexHTTPTransport {
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
         requests.append(request)
         let path = request.url.path
+        if let networkFailure, path.hasPrefix("/v1/devices/") { throw networkFailure }
         switch path {
         case "/v1/server":
             return json(["name": "Index", "version": "1", "api_versions": ["v1"], "sync_protocol": 1,
