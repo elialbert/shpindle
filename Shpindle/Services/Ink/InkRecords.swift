@@ -148,6 +148,14 @@ struct ShpindexBookRecord: Equatable, Sendable {
     let purged: Bool
     /// Only if the server sends one; the own feed usually carries no title (task 0219).
     var title: String? = nil
+    /// Who added the book (booksync 0048, `added_by`); nil when the server sends none (task 0222).
+    var addedBy: ShpindexBookAdder? = nil
+}
+
+/// The user who added a shared book, as the own feed names them (task 0222).
+struct ShpindexBookAdder: Equatable, Sendable {
+    let userId: String
+    let username: String?
 }
 
 /// Value-type snapshot of persisted sync cursor, epoch, and tenant state.
@@ -187,6 +195,8 @@ struct InkPullChangeBatch: Sendable {
     var recordsUpdates = false
     /// This device's server id, to drop its own position echoes (task 0219).
     var ownDeviceId: String?
+    /// The signed-in user's id, to leave out books they added themselves (task 0222).
+    var ownUserId: String?
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

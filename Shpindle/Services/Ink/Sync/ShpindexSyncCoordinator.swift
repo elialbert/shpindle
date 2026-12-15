@@ -20,6 +20,10 @@ final class ShpindexSyncCoordinator {
         defaults.data(forKey: accountKey)
             .flatMap { try? JSONDecoder().decode(ShpindexAccount.self, from: $0) }?.deviceID.lowercased()
     }
+    static func storedUserID(in defaults: UserDefaults) -> String? {
+        defaults.data(forKey: accountKey)
+            .flatMap { try? JSONDecoder().decode(ShpindexAccount.self, from: $0) }?.userID.lowercased()
+    }
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
@@ -133,7 +137,7 @@ final class ShpindexSyncCoordinator {
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
                 baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs,
-                readingStats: readingStats, ownDeviceId: Self.storedDeviceID(in: defaults)
+                readingStats: readingStats, ownDeviceId: Self.storedDeviceID(in: defaults), ownUserId: Self.storedUserID(in: defaults)
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in

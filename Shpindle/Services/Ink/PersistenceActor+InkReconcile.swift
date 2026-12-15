@@ -16,7 +16,7 @@ extension PersistenceActor {
     func applyIncrementalSyncPull(_ batch: InkPullChangeBatch) async throws {
         let context = ModelContext(modelContainer)
         var drafts: [UpdateDraft] = []
-        if batch.recordsUpdates { drafts += newSharedBookDrafts(batch.books, in: context) }
+        if batch.recordsUpdates { drafts += newSharedBookDrafts(batch.books, ownUserId: batch.ownUserId, in: context) }
         upsertSyncedBooks(batch.books, in: context)
 
         let pendingOutbox = try context.fetch(FetchDescriptor<InkSyncOutboxEntry>())

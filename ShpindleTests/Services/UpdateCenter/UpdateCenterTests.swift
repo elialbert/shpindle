@@ -34,8 +34,8 @@ struct UpdateCenterTests {
         DocumentFingerprint(contentSHA256: sha, fileByteCount: 2048, format: .epub)
     }
 
-    private func bookPage(title: String?, rev: Int64, cursorRev: Int64 = 7) -> String {
-        let titleJSON = title.map { #","title":"\#($0)""# } ?? ""
+    private func bookPage(title: String?, rev: Int64, cursorRev: Int64 = 7, addedBy: String? = nil) -> String {
+        let titleJSON = (title.map { #","title":"\#($0)""# } ?? "") + (addedBy.map { #","added_by":\#($0)"# } ?? "")
         return """
         {"changes":[
           {"type":"book","id":"\(serverBookId)","rev":\(rev),"deleted":false,
@@ -56,9 +56,10 @@ struct UpdateCenterTests {
         """
     }
 
-    private func makeClient(_ pages: [String], persistence: PersistenceActor) -> ShpindexInkSyncClient {
+    private func makeClient(_ pages: [String], persistence: PersistenceActor, ownUserId: String? = nil) -> ShpindexInkSyncClient {
         ShpindexInkSyncClient(
-            baseURL: baseURL, bearerToken: "tok", transport: UpdateFeedTransport(pages: pages), store: persistence
+            baseURL: baseURL, bearerToken: "tok", transport: UpdateFeedTransport(pages: pages), store: persistence,
+            ownUserId: ownUserId
         )
     }
 
@@ -101,6 +102,48 @@ struct UpdateCenterTests {
         #expect(entries.first?.title == "The Witch")
         #expect(entries.first?.isRead == false)
         #expect(await persistence.unreadUpdateCount() == 1)
+    }
+
+    @Test("A book another user added says who added it")
+    func sharedBookNamesTheAdder() async throws {
+        let persistence = try await makeSyncedPersistence()
+        let page = bookPage(title: "The Witch", rev: 8, addedBy: #"{"user_id":"u-eli","username":"Eli"}"#)
+        _ = try await makeClient([page], persistence: persistence, ownUserId: "u-sara").pullChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.map(\.detail) == ["Eli added \u{201C}The Witch\u{201D}"])
+        #expect(entries.first?.title == "The Witch")
+    }
+
+    @Test("A null or missing added_by keeps the old wording")
+    func nullAdderKeepsOldWording() async throws {
+        for added in ["null", nil, #"{"user_id":null}"#] as [String?] {
+            let persistence = try await makeSyncedPersistence()
+            let page = bookPage(title: "The Witch", rev: 8, addedBy: added)
+            _ = try await makeClient([page], persistence: persistence, ownUserId: "u-sara").pullChanges()
+            #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["New book in the shared library"])
+        }
+    }
+
+    @Test("A book you added yourself makes no entry, and is not announced later either")
+    func selfAddedBookIsLeftOut() async throws {
+        let persistence = try await makeSyncedPersistence()
+        let page = bookPage(title: "The Witch", rev: 8, addedBy: #"{"user_id":"U-SARA","username":"Sara"}"#)
+        _ = try await makeClient([page], persistence: persistence, ownUserId: "u-sara").pullChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+        _ = try await makeClient([bookPage(title: "The Witch", rev: 9, cursorRev: 9)], persistence: persistence).pullChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+    }
+
+    @Test("added_by decodes with and without the field")
+    func addedByDecoding() throws {
+        func record(_ extra: String) throws -> ShpindexBookRecord? {
+            let json = #"{"type":"book","id":"b","rev":1,"deleted":false,"data":{"removed":false\#(extra)}}"#
+            return try JSONDecoder().decode(ShpindexSyncChangeItem.self, from: Data(json.utf8)).toBookRecord()
+        }
+        #expect(try record("")?.addedBy == nil)
+        #expect(try record(#","added_by":null"#)?.addedBy == nil)
+        #expect(try record(#","added_by":{"user_id":"u1","username":"Eli"}"#)?.addedBy == ShpindexBookAdder(userId: "u1", username: "Eli"))
+        #expect(try record(#","added_by":{"user_id":"u1"}"#)?.addedBy == ShpindexBookAdder(userId: "u1", username: nil))
     }
 
     @Test("A feed without a title still makes an entry with generic text")

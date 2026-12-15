@@ -63,6 +63,8 @@ actor ShpindexInkSyncClient {
     let readingStats: ReadingStatsStore?
     /// This device's id on the server (task 0219).
     let ownDeviceId: String?
+    /// The signed-in user (task 0222: a book you added yourself is not news).
+    let ownUserId: String?
     let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
@@ -75,9 +77,11 @@ actor ShpindexInkSyncClient {
         maxPushRequestBytes: Int = ShpindexInkSyncClient.defaultMaxPushRequestBytes,
         prefs: ShpindexPrefsSync? = nil,
         readingStats: ReadingStatsStore? = nil,
-        ownDeviceId: String? = nil
+        ownDeviceId: String? = nil,
+        ownUserId: String? = nil
     ) {
         self.ownDeviceId = ownDeviceId
+        self.ownUserId = ownUserId
         self.prefs = prefs
         self.readingStats = readingStats
         self.baseURL = baseURL
@@ -138,6 +142,7 @@ actor ShpindexInkSyncClient {
             var batch = try parseOwnFeedPage(response)
             batch.recordsUpdates = !isBaseline
             batch.ownDeviceId = ownDeviceId
+            batch.ownUserId = ownUserId
             summary.inkUpsertsApplied += batch.inkUpserts.count
             summary.tombstonesApplied += batch.annotationTombstones.count
             for row in batch.annotations { summary.annotations.add(row.kind, deleted: row.deleted) }

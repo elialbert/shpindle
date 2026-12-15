@@ -315,6 +315,17 @@ struct ShpindexSyncChangeItem: Decodable, Sendable {
     let deleted: Bool
     let data: ShpindexJSONValue?
 
+    /// `added_by {user_id, username}`; null, missing or malformed means nobody is named (task 0222).
+    private static func addedBy(_ value: ShpindexJSONValue?) -> ShpindexBookAdder? {
+        guard case .object(let obj) = value, case .string(let id) = obj["user_id"], !id.isEmpty else { return nil }
+        var name: String?
+        if case .string(let n) = obj["username"] {
+            let trimmed = n.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { name = String(trimmed.prefix(TeamMember.maxUsernameLength)) }
+        }
+        return ShpindexBookAdder(userId: String(id.prefix(64)), username: name)
+    }
+
     /// Extracts a `ShpindexBookRecord` when `type == "book"`.
     func toBookRecord() -> ShpindexBookRecord? {
         guard type == "book" else { return nil }
@@ -348,7 +359,8 @@ struct ShpindexSyncChangeItem: Decodable, Sendable {
             rev: rev,
             removed: removed,
             purged: false,
-            title: title
+            title: title,
+            addedBy: Self.addedBy(dict["added_by"])
         )
     }
 
