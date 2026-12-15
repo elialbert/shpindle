@@ -30,14 +30,19 @@
 // - Task 0224: images dim by the text's own factor (offset included, see
 //   `ReaderThemeV2.epubLowLightStyle`). In the Dark theme (`--vr-ll-orn`, at any
 //   brightness) a small image (height within 3 lines, or both sides within a third
-//   of the column) whose 16x16 sample is mostly opaque and light, i.e. a light box
-//   such as a section-break bar, is marked `data-vr-orn` and inverted (hue kept) onto
-//   the dark page, then dimmed. Large pictures, covers, dark-on-transparent glyphs and
-//   publisher-filtered images only dim. Text-free elements that draw a CSS background
-//   (or ::before/::after) image, found once per loaded document from its stylesheets,
-//   are marked `data-vr-bg` and dim (and blend, when small and light) the same way;
-//   elements holding text are left alone. Each element is classified once, when its
-//   image has loaded: a page turn only re-reads per-element flags.
+//   of the column) that looks like an ornament in a 24x24 sample (mostly opaque, light,
+//   near-grey, and at least half of it one flat ground tone: a light bar with ink on it,
+//   never a photograph) is marked `data-vr-orn` and inverted (hue kept) onto the dark
+//   page, then dimmed. Anything ambiguous, large pictures, covers, dark-on-transparent
+//   glyphs and publisher-filtered images only dim. Text-free elements that draw a CSS
+//   background image (on themselves or their ::before/::after), found once per loaded
+//   document from its stylesheets, are marked `data-vr-bg` and dim (and blend, when small
+//   and ornament-like) the same way; elements holding text, or whose positioned
+//   descendants a filter would re-anchor (a filter makes a containing block, review r1),
+//   are left alone. An image is classified once it has loaded with real dimensions and
+//   is laid out (a later `load`, e.g. a new src, classifies it again). Once a loaded
+//   document has nothing pending it is marked done: a page turn's re-assert does no
+//   per-image work.
 //
 // @coordinates-with: LowLight.swift (EPUBLowLightStyle),
 //   ReadiumReaderCoordinator+LowLight.swift, ReadiumNavigatorRepresentable.swift
@@ -139,7 +144,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         else if(e.hasAttribute('data-vr-ll-color')){\
         e.style.setProperty('color',e.getAttribute('data-vr-ll-color'),'important');\
         e.removeAttribute('data-vr-ll-color');}}}\
-        function sample(d,r){var done=d.readyState==='complete';\
+        function sample(d,r){if(d.__vrLLS)return;var done=d.readyState==='complete';\
         var w=d.defaultView;\
         if(!done&&!d.__vrLLLoad){d.__vrLLLoad=1;w.addEventListener('load',function(){apply(d,w.__vrLLv);},{once:true});}\
         var had=r.style.getPropertyValue('--vr-ll-img'),ho=r.style.getPropertyValue('--vr-ll-orn');\
@@ -150,7 +155,8 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(f&&f!=='none')e.style.setProperty('--vr-ll-pub',f);\
         else{var pe=e.parentElement,pv=pe?d.defaultView.getComputedStyle(pe).getPropertyValue('--vr-ll-pub').trim():'';\
         if(pv)e.style.setProperty('--vr-ll-pub',' ');else e.style.removeProperty('--vr-ll-pub');}}\
-        if(had)r.style.setProperty('--vr-ll-img',had);if(ho)r.style.setProperty('--vr-ll-orn',ho);}\
+        if(had)r.style.setProperty('--vr-ll-img',had);if(ho)r.style.setProperty('--vr-ll-orn',ho);\
+        if(done)d.__vrLLS=1;}\
         function marks(d){var old=d.querySelectorAll('[data-vr-root],[data-vr-own]');\
         for(var o=0;o<old.length;o++){old[o].removeAttribute('data-vr-root');old[o].removeAttribute('data-vr-own');}\
         var sv=d.querySelectorAll('svg'),roots=[];\
@@ -166,15 +172,24 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(q!==R)continue;\
         var fo=e.closest('foreignObject');if(fo&&R.contains(fo))continue;\
         e.setAttribute('data-vr-own','');}}}\
-        function lb(d,im){try{var c=d.createElement('canvas');c.width=16;c.height=16;var x=c.getContext('2d');\
-        x.drawImage(im,0,0,16,16);var p=x.getImageData(0,0,16,16).data,a=0,l=0;\
-        for(var i=0;i<p.length;i+=4){var al=p[i+3]/255;a+=al;l+=al*(0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2])/255;}\
-        return a>=128&&l/a>=0.5;}catch(e){return false;}}\
+        function lb(d,im){try{var N=24,c=d.createElement('canvas');c.width=N;c.height=N;var x=c.getContext('2d');\
+        x.drawImage(im,0,0,N,N);var p=x.getImageData(0,0,N,N).data,o=0,l=0,ch=0,h=[],k,t=0;for(k=0;k<16;k++)h[k]=0;\
+        for(var i=0;i<p.length;i+=4){if(p[i+3]<128)continue;o++;var R=p[i]/255,G=p[i+1]/255,B=p[i+2]/255,L=0.2126*R+0.7152*G+0.0722*B;\
+        l+=L;ch+=Math.max(R,G,B)-Math.min(R,G,B);h[Math.min(15,Math.floor(L*16))]++;}\
+        if(o<N*N/2)return false;for(k=0;k<16;k++)t=Math.max(t,h[k]);\
+        return l/o>=0.5&&ch/o<0.12&&t>=o*0.5;}catch(e){return false;}}\
         function sm(d,e){var w=d.defaultView,R=e.getBoundingClientRect(),b=w.getComputedStyle(d.body||d.documentElement);\
+        if(!(R.width>0&&R.height>0))return null;\
         var lh=parseFloat(b.lineHeight);if(!(lh>0))lh=(parseFloat(b.fontSize)||16)*1.2;\
         var cc=parseInt(w.getComputedStyle(d.documentElement).columnCount,10),cw=w.innerWidth/(cc>0?cc:1);\
         return R.height<=3*lh||(R.width<=cw/3&&R.height<=cw/3);}\
         function cov(e){return /cover/i.test((e.id||'')+' '+(e.getAttribute('class')||'')+' '+(e.getAttribute('src')||''));}\
+        function pos(w,e){var st=w.getComputedStyle(e).position==='static';\
+        function bad(x){return x==='fixed'||(st&&x==='absolute');}\
+        function any(n){return bad(w.getComputedStyle(n).position)||bad(w.getComputedStyle(n,'::before').position)\
+        ||bad(w.getComputedStyle(n,'::after').position);}\
+        if(bad(w.getComputedStyle(e,'::before').position)||bad(w.getComputedStyle(e,'::after').position))return true;\
+        var ds=e.getElementsByTagName('*');for(var i=0;i<ds.length;i++){if(any(ds[i]))return true;}return false;}\
         function bgs(d){if(d.__vrLLBg||d.readyState!=='complete')return;d.__vrLLBg=1;var w=d.defaultView,sel=[],c=[];\
         function walk(rs){for(var i=0;i<rs.length;i++){var q=rs[i];\
         if(!q.selectorText){if(q.cssRules){try{walk(q.cssRules);}catch(e){}}continue;}\
@@ -188,19 +203,22 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(e.textContent.trim()||e.querySelector('img,svg,video,iframe,object,embed,[data-vr-bg]'))continue;\
         if(e.parentElement&&e.parentElement.closest('[data-vr-bg]'))continue;\
         var cs=w.getComputedStyle(e);if(cs.filter&&cs.filter!=='none')continue;\
-        var u=/url\\(["']?([^"')]+)/.exec(cs.backgroundImage)||/url\\(["']?([^"')]+)/.exec(w.getComputedStyle(e,'::before').content)\
-        ||/url\\(["']?([^"')]+)/.exec(w.getComputedStyle(e,'::after').content);if(!u)continue;\
+        var U=/url\\(["']?([^"')]+)/,b4=w.getComputedStyle(e,'::before'),af=w.getComputedStyle(e,'::after');\
+        var u=U.exec(cs.backgroundImage)||U.exec(b4.backgroundImage)||U.exec(af.backgroundImage)||U.exec(b4.content)||U.exec(af.content);\
+        if(!u||pos(w,e))continue;\
         e.setAttribute('data-vr-bg','');if(cov(e)||!sm(d,e))continue;\
         (function(e,im){im.addEventListener('load',function(){if(lb(d,im))e.setAttribute('data-vr-orn','');},{once:true});im.src=u[1];})(e,d.createElement('img'));}}\
-        function cls(d,e){if(e.__vrOrn)return;e.__vrOrn=1;\
-        if(!e.naturalWidth||(e.getAttribute('style')||'').indexOf('--vr-ll-pub')>=0||cov(e))return;\
-        if(sm(d,e)&&lb(d,e))e.setAttribute('data-vr-orn','');}\
-        function orn(d){var w=d.defaultView,ims=d.querySelectorAll('img');\
+        function cls(d,e){if(e.__vrOrn)return 1;\
+        if(!e.complete||!e.naturalWidth||!e.naturalHeight){\
+        if(e.complete&&(e.getAttribute('src')||e.getAttribute('srcset'))){e.__vrOrn=1;return 1;}return 2;}\
+        if((e.getAttribute('style')||'').indexOf('--vr-ll-pub')>=0||cov(e)){e.__vrOrn=1;return 1;}\
+        var s=sm(d,e);if(s===null){e.__vrOrnT=(e.__vrOrnT||0)+1;if(e.__vrOrnT<3)return 0;s=false;}\
+        e.__vrOrn=1;if(s&&lb(d,e))e.setAttribute('data-vr-orn','');return 1;}\
+        function orn(d){if(d.__vrOrnDone)return;var ims=d.querySelectorAll('img'),pend=0;\
         for(var i=0;i<ims.length;i++){var e=ims[i];if(e.__vrOrn)continue;\
-        if(!e.complete){if(!e.__vrOrnL){e.__vrOrnL=1;\
-        e.addEventListener('load',function(){var v=w.__vrLLv;if(v&&v.orn)cls(d,this);},{once:true});}continue;}\
-        cls(d,e);}\
-        bgs(d);}\
+        if(!e.__vrOrnL){e.__vrOrnL=1;e.addEventListener('load',function(){this.__vrOrn=0;this.removeAttribute('data-vr-orn');cls(d,this);});}\
+        if(cls(d,e)===0)pend++;}\
+        bgs(d);if(d.readyState==='complete'&&!pend)d.__vrOrnDone=1;}\
         function apply(d,v){try{var r=d&&d.documentElement;if(!r)return;\
         if(d.defaultView)d.defaultView.__vrLLv=v;\
         if((v.img||v.orn)&&d.body)sample(d,r);\

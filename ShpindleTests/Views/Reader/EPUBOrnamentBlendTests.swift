@@ -222,6 +222,94 @@ struct EPUBOrnamentBlendTests {
         #expect(try await eventually(webView, filter("d"), equals: "brightness(0.488)") == "brightness(0.488)")
         #expect(try await string(webView, filter("t")) == "none")
     }
+
+    // MARK: - Review r1 (PR #230)
+
+    /// r1 #1: a filter makes its element the containing block of positioned descendants;
+    /// an element whose positioned child (or pseudo-element) would move is left unfiltered.
+    @Test func backgroundElementWithPositionedDescendantsKeepsTheirPlace() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        let head = """
+            div.band{width:290px;height:24px;margin-top:100px;background:url(\(Self.ornament)) no-repeat}
+            span.pin{position:absolute;left:10px;top:400px;width:5px;height:5px}
+            hr.pseudo{border:0;width:290px;height:24px;margin:1em 0;background:url(\(Self.ornament)) no-repeat}
+            hr.pseudo::after{content:"";position:absolute;left:0;top:500px;width:5px;height:5px;background:red}
+            hr.plain{border:0;width:290px;height:24px;margin:1em 0;background:url(\(Self.ornament)) no-repeat}
+            """
+        await load(page(#"<div id="b" class="band"><span id="s" class="pin"></span></div><hr id="q" class="pseudo"/><hr id="h" class="plain"/>"#,
+                        head: head), into: webView)
+        // The plain break proves the scan ran.
+        #expect(try await eventually(webView, filter("h"), equals: Self.blended) == Self.blended)
+        #expect(try await string(webView, "String(document.getElementById('s').getBoundingClientRect().top)") == "400")
+        #expect(try await string(webView, filter("b")) == "none")
+        #expect(try await string(webView, filter("q")) == "none")
+    }
+
+    /// r1 #2: a small, light photograph (colour, gradients, no flat ground) is not an
+    /// ornament: it only dims.
+    @Test func smallLightPhotographIsNotInverted() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 60), format: format).image { ctx in
+            for x in 0..<90 {
+                for y in stride(from: 0, to: 60, by: 3) {
+                    UIColor(red: 0.75 + CGFloat(x) / 400, green: 0.7 + CGFloat(y) / 300,
+                            blue: 0.55 + CGFloat((x + y) % 30) / 100, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: x, y: y, width: 1, height: 3))
+                }
+            }
+        }
+        let url = "data:image/png;base64," + (photo.pngData()?.base64EncodedString() ?? "")
+        await load(page(#"<img id="p" src="\#(url)"><img id="o" src="\#(Self.ornament)">"#), into: webView)
+        #expect(try await eventually(webView, filter("o"), equals: Self.blended) == Self.blended)
+        #expect(try await string(webView, filter("p")) == "brightness(0.488)")
+    }
+
+    /// r1 #3: once a loaded document's images are classified, a page turn's re-assert
+    /// (and a live change) neither rescans its images nor measures any.
+    @Test func reassertAfterClassificationMeasuresNothing() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, container) = makeWebView(injector)
+        await load(page(#"<img id="o" src="\#(Self.ornament)"><img id="p" src="\#(Self.picture)">"#), into: webView)
+        #expect(try await eventually(webView, filter("o"), equals: Self.blended) == Self.blended)
+        _ = try await string(webView, """
+            window.__rects=0;window.__scans=0;var g=Element.prototype.getBoundingClientRect;\
+            Element.prototype.getBoundingClientRect=function(){window.__rects++;return g.call(this);};\
+            var q=Document.prototype.querySelectorAll;\
+            Document.prototype.querySelectorAll=function(s){if(/img/.test(s))window.__scans++;return q.call(this,s);};1
+            """)
+        _ = try await string(webView, EPUBLowLightInjector.applyJS(minimum) + ";1")
+        injector.update(full, in: container)
+        #expect(try await eventually(webView, filter("o"), equals: Self.blendedFull) == Self.blendedFull)
+        #expect(try await string(webView, "String(window.__rects)") == "0")
+        #expect(try await string(webView, "String(window.__scans)") == "0", "no per-image rescan once done")
+    }
+
+    /// r1 #4: an image whose source arrives after the script first ran is classified once
+    /// it has loaded, not skipped for good.
+    @Test func imageWhoseSourceArrivesLateIsStillClassified() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page(#"<img id="o">"#), into: webView)
+        _ = try await eventually(webView, "document.readyState", equals: "complete")
+        _ = try await string(webView, "document.getElementById('o').src='\(Self.ornament)';1")
+        #expect(try await eventually(webView, filter("o"), equals: Self.blended) == Self.blended)
+    }
+
+    /// r1 #5: a break whose bar is a pseudo-element's background image dims and blends.
+    @Test func pseudoElementBackgroundImageCounts() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        let head = """
+            hr.sb{border:0;height:24px;width:290px;margin:1em 0}
+            hr.sb::before{content:"";display:block;width:290px;height:24px;background-image:url(\(Self.ornament))}
+            """
+        await load(page(#"<hr id="h" class="sb"/>"#, head: head), into: webView)
+        #expect(try await eventually(webView, filter("h"), equals: Self.blended) == Self.blended)
+    }
 }
 
 private final class OrnamentLoadWaiter: NSObject, WKNavigationDelegate {
