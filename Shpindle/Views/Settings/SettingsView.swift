@@ -77,6 +77,13 @@ struct SettingsView: View {
                     Label(shpindexSync.settingsRowTitle, systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("settingsShpindexAccount")
+                // Task 0218: a quiet line while changes wait for the server; no alert.
+                if let pending = shpindexSync.pendingStatusText {
+                    Text(pending)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settingsSyncPendingStatus")
+                }
                 if shpindexSync.account != nil, !shpindexSync.requiresSignIn {
                     SettingsToggleRow(
                         theme: theme,
@@ -93,6 +100,7 @@ struct SettingsView: View {
             SettingsSectionHeader(theme: theme, title: "Account")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
+        .task { await shpindexSync?.refreshPendingChanges() }
     }
 
     private var displaySection: some View {

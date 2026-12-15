@@ -49,6 +49,7 @@ struct ShpindexAccountView: View {
                 server = account.serverURL.absoluteString
                 username = account.username
             }
+            await coordinator.refreshPendingChanges()
         }
     }
 
@@ -90,6 +91,12 @@ struct ShpindexAccountView: View {
                 } else {
                     Text("Never")
                 }
+            }
+            if let pending = coordinator.pendingStatusText {
+                Text(pending)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("shpindexSyncPendingStatus")
             }
             Toggle("Show teammate presence", isOn: $showTeammatePresence)
             Button("Sync Now") { coordinator.requestSync(manual: true) }
