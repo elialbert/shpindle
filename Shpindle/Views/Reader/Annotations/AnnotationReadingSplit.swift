@@ -7,8 +7,10 @@
 // - PDF rows compare by page; the page you are on is read.
 // - EPUB rows compare by spine position then place in the chapter, the same order
 //   `MergedAnnotationList` uses. A row on your page counts as read: the reader's place
-//   is where the page starts, so a row within `pageSlack` of it (a chapter fraction,
-//   about one page of a long chapter) is read too.
+//   is where the page starts, so a row in the same chapter within `pageSlack` of it (a
+//   chapter fraction, about one page of a long chapter) is read too. The slack never
+//   crosses a chapter boundary. The reader does not expose the visible page's end, so this
+//   is an estimate. A row with no place in its chapter falls back to the book-wide place.
 // - A row whose place cannot be compared (chapter not in the spine, no progress) is
 //   read: hiding it would only hide something the list cannot place anyway.
 //
@@ -69,20 +71,28 @@ struct AnnotationReadingSplit: Sendable {
     func isAhead(_ spot: AnnotationSpot) -> Bool {
         guard let current, hasPosition else { return false }
         if let page = spot.page, let here = current.page { return page > here }
-        if let a = chapterPlace(spot), let b = chapterPlace(current) {
-            return a > b + Self.pageSlack
+        // Different chapters: the spine order decides, never the page slack, so a row at the
+        // start of the next chapter is ahead even when you are at the end of this one.
+        if let a = chapterIndex(spot), let b = chapterIndex(current) {
+            if a != b { return a > b }
+            // Same chapter: compare the place in it, if both sides have one.
+            if let x = localProgression(spot), let y = localProgression(current) {
+                return x > y + Self.pageSlack
+            }
         }
+        // Chapters unresolved, or no place in the chapter on one side: the book-wide place.
         if let a = finite(spot.totalProgression), let b = finite(current.totalProgression) {
             return a > b + 1e-6
         }
         return false
     }
 
-    /// Spine index plus place in the chapter (0 when the row has none).
-    private func chapterPlace(_ spot: AnnotationSpot) -> Double? {
-        guard spot.page == nil, let index = spine.index(of: spot.href) else { return nil }
-        let local = finite(spot.progression).map { min(max($0, 0), 1) } ?? 0
-        return Double(index) + local
+    private func chapterIndex(_ spot: AnnotationSpot) -> Int? {
+        spot.page == nil ? spine.index(of: spot.href) : nil
+    }
+
+    private func localProgression(_ spot: AnnotationSpot) -> Double? {
+        finite(spot.progression).map { min(max($0, 0), 1) }
     }
 
     private func finite(_ value: Double?) -> Double? {
