@@ -69,6 +69,6 @@ struct SchemaV1Tests {
 
     @Test func migrationPlanHasExplicitStages() {
         // Explicit lightweight stages connect V10 through V16.
-        #expect(ShpindleMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 7)
     }
 }

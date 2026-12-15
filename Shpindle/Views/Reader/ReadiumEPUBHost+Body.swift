@@ -200,7 +200,8 @@ extension ReadiumEPUBHost {
                         // to its OPF spine href instead of being skipped.
                         readingOrderHrefs: publication.readingOrder.map(\.href)
                     ),
-                    readerToken: readerToken
+                    readerToken: readerToken,
+                    visible: navCommander.visibleProgressions?()?[locator.href.string]
                 )
             },
             onRenderedPaginationChange: { href, metrics in
@@ -233,6 +234,9 @@ extension ReadiumEPUBHost {
         )
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) Shpindle
         // `Locator` href against the publication's reading-order.
+        .onReceive(NotificationCenter.default.publisher(for: .readerRefreshVisibleRange)) { _ in
+            broadcastVisibleRange()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
             guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
             navCommander.nextPage()
@@ -456,3 +460,13 @@ extension ReadiumEPUBHost {
     }
 }
 #endif
+
+extension ReadiumEPUBHost {
+    /// Task 0223: the chapter fraction on screen right now, announced for the Annotations sheet.
+    @MainActor
+    func broadcastVisibleRange() {
+        let href = navCommander.currentLocation?()?.href.string
+        let range = href.flatMap { navCommander.visibleProgressions?()?[$0] }
+        ReadiumPositionBroadcast.postVisibleRange(range, readerToken: readerToken)
+    }
+}

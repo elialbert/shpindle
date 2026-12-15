@@ -420,6 +420,15 @@ final class ReadiumReaderCoordinator: NSObject {
 // MARK: - Navigator delegate
 
 extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
+    /// Task 0223: the viewport changes without a new locator when the font or size changes
+    /// (Readium does not re-report an unchanged locator), so re-announce the visible range
+    /// here for the Annotations sheet. A nil viewport announces "unknown".
+    func navigator(_ navigator: any ViewportObservingNavigator, viewportDidChange viewport: NavigatorViewport?) {
+        ReadiumPositionBroadcast.postVisibleRange(
+            ReadiumPositionBroadcast.visibleRange(in: viewport, href: navigator.currentLocation?.href.string),
+            readerToken: readerToken)
+    }
+
     /// Task 0196: VoiceOver turns pages through Readium directly, not through
     /// `PageTurnDriver`; count it, so a bookmark-jump correction does not
     /// override it.

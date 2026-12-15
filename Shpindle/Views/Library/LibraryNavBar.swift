@@ -5,7 +5,7 @@
 // Layout keeps 1 leading pill, the decorative spool mark right beside
 // it, and at most 3 trailing pills:
 //
-//   [Settings] [spool]    [Search?] [Shpindex library] [More …]
+//   [Settings] [spool]    [Search?] [Updates?] [Shpindex library] [More …]
 //
 // The spool is a plain, non-interactive image (hidden from VoiceOver) the
 // same height as a pill. The trailing "…" menu holds less-frequent actions.
@@ -36,6 +36,15 @@ struct LibraryNavBar: View {
     let onShpindexLibrary: () -> Void
     let onViewModeToggle: () -> Void
     let onImport: () -> Void
+    /// Task 0219: unread count on the Updates bell. The bell shows only when `onUpdates` is set.
+    var unreadUpdates: Int = 0
+    var onUpdates: (() -> Void)?
+
+    static let updatesAccessibilityIdentifier = "updatesBellButton"
+
+    static func updatesAccessibilityLabel(unread: Int) -> String {
+        unread == 0 ? "Updates" : "Updates, \(unread) unread"
+    }
 
     var body: some View {
         HStack(spacing: LibraryCardTokens.navPillSpacing) {
@@ -72,6 +81,15 @@ struct LibraryNavBar: View {
                     action: onSearchToggle
                 )
             }
+            if let onUpdates {
+                Button(action: onUpdates) {
+                    LibraryPillLabel(systemImage: unreadUpdates == 0 ? "bell" : "bell.fill")
+                        .overlay(alignment: .topTrailing) { updatesBadge }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.updatesAccessibilityLabel(unread: unreadUpdates))
+                .accessibilityIdentifier(Self.updatesAccessibilityIdentifier)
+            }
             LibraryPillButton(
                 systemImage: Self.shpindexSystemImage,
                 accessibilityLabel: Self.shpindexAccessibilityLabel,
@@ -81,6 +99,21 @@ struct LibraryNavBar: View {
             moreMenu
         }
         .padding(.horizontal, LibraryCardTokens.shellEdgePadding)
+    }
+
+    @ViewBuilder
+    private var updatesBadge: some View {
+        if unreadUpdates > 0 {
+            Text(unreadUpdates > 99 ? "99+" : "\(unreadUpdates)")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .frame(minWidth: 18, minHeight: 18)
+                .background(Capsule().fill(Color.red))
+                .offset(x: 6, y: -4)
+                .accessibilityHidden(true)
+                .accessibilityIdentifier("updatesBadge")
+        }
     }
 
     private var moreMenu: some View {

@@ -321,7 +321,8 @@ extension PersistenceActor: InkPersisting {
             tenantId: state.tenantId,
             teamCursor: state.teamCursor,
             headRev: state.headRev,
-            teamHeadRev: state.teamHeadRev
+            teamHeadRev: state.teamHeadRev,
+            ownerKey: state.stateKey
         )
     }
 
