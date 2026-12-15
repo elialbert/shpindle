@@ -26,6 +26,7 @@ final class UpdateCenter {
     @ObservationIgnored private let pendingChangeCount: @Sendable () async -> Int
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
     /// Bumped by sign-out so a reload that started earlier cannot publish old rows.
     @ObservationIgnored private var generation = 0
 
@@ -73,23 +74,35 @@ final class UpdateCenter {
 
     // MARK: - Sync hooks
 
+    /// Failure and recovery writes run in order, so a slow failure write can never land
+    /// after the success that cleared it.
     func syncFailed() {
-        Task { [store, pendingChangeCount] in
+        let previous = syncTask
+        syncTask = Task { [store, pendingChangeCount] in
+            await previous?.value
             let pending = await pendingChangeCount()
             await store.recordSyncProblem(pendingCount: pending)
         }
     }
 
     func syncSucceeded() {
-        Task { [store] in await store.clearSyncProblems() }
+        let previous = syncTask
+        syncTask = Task { [store] in
+            await previous?.value
+            await store.clearSyncProblems()
+        }
     }
 
     func accountDidSignOut() {
         generation += 1
         reloadTask?.cancel()
+        let previous = syncTask
+        syncTask = Task { [store] in
+            await previous?.value
+            await store.deleteAllUpdateEntries()
+        }
         entries = []
         unreadCount = 0
-        Task { [store] in await store.deleteAllUpdateEntries() }
     }
 }
 

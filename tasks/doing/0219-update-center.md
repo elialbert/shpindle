@@ -1,7 +1,7 @@
 ---
 id: 0219
 title: In-app notification center for sync updates
-owner: claude-sonnet (coordinator t1d)
+owner: claude-sonnet (worker vreader-0219)
 depends-on: 0218 (status/pending counts; can start UI in parallel)
 branch: task/0219-update-center
 ---
