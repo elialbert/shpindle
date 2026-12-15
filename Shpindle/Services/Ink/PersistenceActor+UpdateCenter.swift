@@ -24,20 +24,31 @@ extension PersistenceActor {
 
     /// Live books the server lists that this device has neither synced before nor holds locally.
     /// Must run BEFORE `upsertSyncedBooks`.
-    func newSharedBookDrafts(_ records: [ShpindexBookRecord], in context: ModelContext) -> [UpdateDraft] {
+    func newSharedBookDrafts(
+        _ records: [ShpindexBookRecord], ownUserId: String? = nil, in context: ModelContext
+    ) -> [UpdateDraft] {
         guard UpdateCategory.sharedBooks.isEnabled(), !records.isEmpty else { return [] }
         let known = Set(((try? context.fetch(FetchDescriptor<ShpindexSyncedBook>())) ?? []).map(\.bookId))
         var seen = Set<String>()
         var drafts: [UpdateDraft] = []
         for record in records where !record.removed && !record.purged && !known.contains(record.bookId) {
             guard seen.insert(record.bookId).inserted else { continue }
+            // A book this user added themselves is not news (task 0222).
+            if let ownUserId, let adder = record.addedBy, adder.userId.lowercased() == ownUserId.lowercased() { continue }
             if let key = record.fingerprintKey, localBookTitle(fingerprintKey: key, in: context) != nil { continue }
             drafts.append(UpdateDraft(
                 kind: .sharedBook, bookServerId: record.bookId, fingerprintKey: record.fingerprintKey,
-                title: record.title, detail: "New book in the shared library"
+                title: record.title, detail: Self.sharedBookDetail(adder: record.addedBy?.username, title: record.title)
             ))
         }
         return drafts
+    }
+
+    /// "<Name> added “<Title>”", or today's wording when the feed names nobody.
+    static func sharedBookDetail(adder: String?, title: String?) -> String {
+        guard let adder else { return "New book in the shared library" }
+        guard let title else { return "\(adder) added a book" }
+        return "\(adder) added \u{201C}\(title)\u{201D}"
     }
 
     /// The name this device registered with at login (`ShpindexAccount.login`), which the
