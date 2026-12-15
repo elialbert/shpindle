@@ -42,7 +42,7 @@ struct ShpindexInkSyncTests {
 
     private func makePersistence() throws -> PersistenceActor {
         let container = try ModelContainer(
-            for: Schema(SchemaV16.models),
+            for: Schema(SchemaV17.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         return PersistenceActor(modelContainer: container)
@@ -105,7 +105,7 @@ struct ShpindexInkSyncTests {
         }
 
         // Reopen under SchemaV13 with ShpindleMigrationPlan.
-        let current = try ModelContainerFactory.makeContainer(schema: Schema(SchemaV16.models), configuration: ModelConfiguration(url: url))
+        let current = try ModelContainerFactory.makeContainer(schema: Schema(SchemaV17.models), configuration: ModelConfiguration(url: url))
         let persistence = PersistenceActor(modelContainer: current)
         let ink = try sampleInkRecord()
         _ = try await persistence.saveLocalInkUpsert(ink)

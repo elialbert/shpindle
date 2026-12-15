@@ -339,13 +339,16 @@ struct ShpindexSyncChangeItem: Decodable, Sendable {
         }
         let removed: Bool
         if case .bool(let r) = dict["removed"] { removed = r } else { removed = false }
+        var title: String?
+        if case .string(let t) = dict["title"], !t.isEmpty { title = String(t.prefix(300)) }
         return ShpindexBookRecord(
             bookId: id,
             fingerprintKey: fingerprint,
             fileSha256: sha,
             rev: rev,
             removed: removed,
-            purged: false
+            purged: false,
+            title: title
         )
     }
 
