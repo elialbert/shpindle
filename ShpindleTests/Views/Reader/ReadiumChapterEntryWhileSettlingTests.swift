@@ -4,8 +4,12 @@
 // would come off a blank page. Real WebKit, so it runs in ReaderIntegration.
 // Task 0178: the turn now waits until that spread is shown before it slides,
 // so the slide never starts on a settling spread and probes a visible page.
+// Task 0221: the settling window used to be caught by sampling display frames,
+// which missed it under load. The next chapter's own load move is now held
+// (`EPUBReflowableSpreadView.willCompleteMove`, an existing DEBUG seam) so the
+// spread stays loaded and hidden until the turn is waiting for it.
 
-#if canImport(UIKit)
+#if canImport(UIKit) && DEBUG
 import XCTest
 import UIKit
 import WebKit
@@ -15,6 +19,11 @@ import ReadiumShared
 
 @MainActor
 final class ReadiumChapterEntryWhileSettlingTests: XCTestCase {
+
+    override func tearDown() async throws {
+        EPUBReflowableSpreadView.willCompleteMove = nil
+        try await super.tearDown()
+    }
 
     func testEnteringAChapterWhileItSettlesSlidesOnceItIsShown() async throws {
         let url = try XCTUnwrap(Bundle.main.url(
@@ -29,26 +38,58 @@ final class ReadiumChapterEntryWhileSettlingTests: XCTestCase {
             href: chapter2.url(), mediaType: chapter2.mediaType ?? .xhtml,
             locations: .init(progression: 0))
 
-        var caught = false
-        for attempt in 1 ... 3 where !caught {
-            let reader = try ChapterReader(publication: publication)
-            defer { reader.close() }
-            let decision = try await reader.enterNextChapterWhileItSettles(at: target)
-            // The rule under review: a probe only for a page that is on screen.
-            if decision.probed {
-                XCTAssertTrue(decision.targetShown, "attempt \(attempt): probed a spread that was not shown")
-                XCTAssertEqual(decision.targetAlpha, 1, accuracy: 0.001, "attempt \(attempt): probed a hidden spread")
-            }
-            XCTAssertTrue(reader.sampledViolations.isEmpty,
-                          "attempt \(attempt): canSignalFrame while hidden: \(reader.sampledViolations)")
-            if decision.enteredWhileSettling {
-                XCTAssertTrue(decision.targetShown, "attempt \(attempt): slid to a spread that was not shown")
-                XCTAssertEqual(decision.targetAlpha, 1, accuracy: 0.001, "attempt \(attempt): slid to a hidden spread")
-                XCTAssertTrue(decision.probed, "attempt \(attempt): shown spread was not probed")
-                caught = true
-            }
+        let hold = SettleHold(href: chapter2.url())
+        EPUBReflowableSpreadView.willCompleteMove = { spread in await hold.pass(spread) }
+        defer { hold.release() }
+
+        let reader = try ChapterReader(publication: publication)
+        defer { reader.close() }
+        let decision = try await reader.enterNextChapterWhileItSettles(at: target, hold: hold)
+
+        XCTAssertFalse(decision.slidWhileHeld, "slid to the chapter while its spread was still settling")
+        XCTAssertTrue(decision.targetShown, "slid to a spread that was not shown")
+        XCTAssertEqual(decision.targetAlpha, 1, accuracy: 0.001, "slid to a hidden spread")
+        // The rule under review: a probe only for a page that is on screen;
+        // and a shown page is probed.
+        XCTAssertTrue(decision.probed, "shown spread was not probed")
+        XCTAssertTrue(reader.sampledViolations.isEmpty,
+                      "canSignalFrame while hidden: \(reader.sampledViolations)")
+    }
+}
+
+/// Holds the next chapter's own load move (after `isSpreadLoaded`, before
+/// `showSpread()`), so its spread settles for as long as the test needs.
+/// Other spreads, and later moves of that spread, pass straight through.
+@MainActor
+private final class SettleHold {
+    private let href: AnyURL
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var released = false
+    /// The held spread, once its load move reached the hook.
+    private(set) weak var spread: EPUBReflowableSpreadView?
+    /// Moves of the held spread that passed the hook while it was held (the turn's).
+    private(set) var movesPassedWhileHeld = 0
+
+    init(href: AnyURL) {
+        self.href = href
+    }
+
+    var isHolding: Bool { continuation != nil }
+
+    func pass(_ spread: EPUBReflowableSpreadView) async {
+        guard spread.spread.first.link.url().isEquivalentTo(href) else { return }
+        if self.spread == nil, !released, !spread.isSpreadShown {
+            self.spread = spread
+            await withCheckedContinuation { continuation = $0 }
+        } else if spread === self.spread, isHolding {
+            movesPassedWhileHeld += 1
         }
-        XCTAssertTrue(caught, "never entered the chapter while its spread was settling")
+    }
+
+    func release() {
+        released = true
+        continuation?.resume()
+        continuation = nil
     }
 }
 
@@ -56,17 +97,15 @@ final class ReadiumChapterEntryWhileSettlingTests: XCTestCase {
 private final class ChapterReader: NSObject {
     struct Decision {
         var probed: Bool
-        var targetLoaded: Bool
         var targetShown: Bool
         var targetAlpha: CGFloat
-        /// The move started while the target spread was loaded but not shown.
-        var enteredWhileSettling = false
+        /// The slide decided while the target's load move was still held.
+        var slidWhileHeld: Bool
     }
 
     private let window: UIWindow
     private let navigator: EPUBNavigatorViewController
     private var link: CADisplayLink?
-    private var onTick: (() -> Void)?
     /// Spreads seen reporting `canSignalFrame` while not fully visible.
     private(set) var sampledViolations: [String] = []
 
@@ -97,56 +136,63 @@ private final class ChapterReader: NSObject {
     var pagination: PaginationView? { Self.find(PaginationView.self, in: navigator.view) }
     var release: PaginationView.SnapshotRelease? { pagination?.lastSnapshotRelease }
 
-    /// Waits (frame by frame) for the first chapter to be on screen and the
-    /// second to be loaded but not yet shown, then moves to the second chapter
-    /// without animation and returns what the slide decided when it ran.
-    func enterNextChapterWhileItSettles(at target: ReadiumShared.Locator) async throws -> Decision {
-        let decision: Decision = try await withCheckedThrowingContinuation { continuation in
-            var moved = false
-            var resumed = false
-            var frames = 0
-            onTick = { [weak self] in
-                guard let self, !moved else { return }
-                frames += 1
-                guard let pagination = self.pagination else { return }
-                let first = pagination.loadedViews[0] as? EPUBSpreadView
-                let next = pagination.loadedViews[1] as? EPUBSpreadView
-                let settling = next.map { $0.isSpreadLoaded && !$0.isSpreadShown } ?? false
-                // Move at the first frame the next spread is settling; if the
-                // window was missed, move anyway once it is shown (the attempt
-                // then only checks the probe rule).
-                guard first?.isSpreadShown == true, settling || next?.isSpreadShown == true || frames > 1200
-                else { return }
-                moved = true
-                pagination.onSnapshotDecision = { view, probed in
-                    let spread = view as? EPUBSpreadView
-                    pagination.onSnapshotDecision = nil
-                    guard !resumed else { return }
-                    resumed = true
-                    continuation.resume(returning: Decision(
-                        probed: probed,
-                        targetLoaded: spread?.isSpreadLoaded ?? false,
-                        targetShown: spread?.isSpreadShown ?? false,
-                        targetAlpha: spread?.scrollView.alpha ?? 0,
-                        enteredWhileSettling: settling))
-                }
-                Task { @MainActor in
-                    let went = await self.navigator.go(to: target, options: NavigatorGoOptions(animated: false))
-                    // A move that never reached the slide (refused, or a fade).
-                    guard !resumed else { return }
-                    resumed = true
-                    pagination.onSnapshotDecision = nil
-                    continuation.resume(throwing: CocoaError(.featureUnsupported, userInfo: [
-                        NSDebugDescriptionErrorKey: "no non-animated slide (go returned \(went))",
-                    ]))
-                }
-            }
+    /// Waits for the first chapter to be on screen and the second to be
+    /// loaded and held before it shows, moves to the second chapter without
+    /// animation, releases the hold once the turn waits for that spread (or
+    /// has already slid), and returns what the slide decided.
+    func enterNextChapterWhileItSettles(
+        at target: ReadiumShared.Locator, hold: SettleHold
+    ) async throws -> Decision {
+        // Event-driven waits: the bounds only stop a broken run from hanging.
+        let shown = await navigator.waitUntilCurrentSpreadShown(timeout: .seconds(30))
+        XCTAssertTrue(shown, "first chapter never shown")
+        try await Self.waitUntil("next chapter's load move held") { hold.isHolding }
+        let pagination = try XCTUnwrap(pagination)
+        let next = try XCTUnwrap(hold.spread)
+        XCTAssertTrue(next.isSpreadLoaded && !next.isSpreadShown, "held spread is not settling")
+        XCTAssertTrue(pagination.loadedViews[1] === next, "held spread is not the next one")
+
+        var decision: Decision?
+        pagination.onSnapshotDecision = { view, probed in
+            pagination.onSnapshotDecision = nil
+            let spread = view as? EPUBSpreadView
+            decision = Decision(
+                probed: probed,
+                targetShown: spread?.isSpreadShown ?? false,
+                targetAlpha: spread?.scrollView.alpha ?? 0,
+                slidWhileHeld: hold.isHolding)
         }
+        defer { pagination.onSnapshotDecision = nil }
+        // The turn waits on the hold: never let it give up meanwhile.
+        pagination.onDemandLoadTimeout = 60
+        var went: Bool?
+        Task { @MainActor in
+            went = await self.navigator.go(to: target, options: NavigatorGoOptions(animated: false))
+        }
+        // The turn has moved the held spread and waits for it to show, beside
+        // the preload loop. A turn that does not wait slides first instead.
+        try await Self.waitUntil("turn waiting for the settling spread, or slid") {
+            decision != nil || went != nil
+                || (hold.movesPassedWhileHeld > 0 && next.pendingWaiterCount >= 2)
+        }
+        hold.release()
+        try await Self.waitUntil("slide decided") { decision != nil || went != nil }
+        let result = try XCTUnwrap(decision, "no non-animated slide (go returned \(String(describing: went)))")
         // Let the slide finish so `release` is set.
-        for _ in 0 ..< 100 where release == nil {
-            try await Task.sleep(for: .milliseconds(20))
+        try await Self.waitUntil("snapshot released") { self.release != nil }
+        return result
+    }
+
+    private static func waitUntil(
+        _ what: String, timeout: Duration = .seconds(30), _ condition: () -> Bool
+    ) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                throw CocoaError(.userCancelled, userInfo: [NSDebugDescriptionErrorKey: "timed out: \(what)"])
+            }
+            try await Task.sleep(for: .milliseconds(10))
         }
-        return decision
     }
 
     @objc private func tick() {
@@ -158,7 +204,6 @@ private final class ChapterReader: NSObject {
                 }
             }
         }
-        onTick?()
     }
 
     private static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
@@ -170,7 +215,6 @@ private final class ChapterReader: NSObject {
     func close() {
         link?.invalidate()
         link = nil
-        onTick = nil
         navigator.willMove(toParent: nil)
         navigator.view.removeFromSuperview()
         navigator.removeFromParent()
