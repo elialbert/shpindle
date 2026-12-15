@@ -5,18 +5,32 @@
 
 import Foundation
 
+/// Task 0218: how long a Shpindex request may wait for the server before it fails.
+/// The server is reachable only over Tailscale, so an off-tailnet phone used to wait out
+/// URLSession's 60 s default on every request; sync now fails fast and retries later.
+enum ShpindexHTTPTimeout {
+    /// Every sync, account, library and diagnostics request (seconds without data).
+    static let request: TimeInterval = 15
+    /// Book upload requests: the final chunk is re-hashed, and a Kindle file converted,
+    /// before the server answers.
+    static let upload: TimeInterval = 300
+}
+
 /// Value-type HTTP request sent by `ShpindexInkSyncClient`.
 struct ShpindexHTTPRequest: Sendable, Equatable {
     let method: String
     let url: URL
     let headers: [String: String]
     let body: Data?
+    /// Nil: `ShpindexHTTPTimeout.request`.
+    let timeout: TimeInterval?
 
-    init(method: String, url: URL, headers: [String: String] = [:], body: Data? = nil) {
+    init(method: String, url: URL, headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval? = nil) {
         self.method = method
         self.url = url
         self.headers = headers
         self.body = body
+        self.timeout = timeout
     }
 }
 
@@ -84,17 +98,26 @@ extension ShpindexHTTPTransport {
 final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Sendable {
     private let session: URLSession
 
-    init(session: URLSession = URLSession(configuration: .ephemeral)) {
+    init(session: URLSession = URLSessionShpindexTransport.makeSession()) {
         self.session = session
     }
 
+    /// Ephemeral, with the sync timeout, and failing at once when there is no route
+    /// (no `waitsForConnectivity`): the coordinator retries on its own triggers.
+    static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = ShpindexHTTPTimeout.request
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }
+
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
-        let (data, response) = try await session.data(for: urlRequest(request), delegate: ShpindexRedirectPolicy())
+        let (data, response) = try await session.data(for: Self.urlRequest(request), delegate: ShpindexRedirectPolicy())
         return try httpResponse(response, body: data)
     }
 
     func receive(_ request: ShpindexHTTPRequest, into receive: @escaping ShpindexStreamReceiver) async throws {
-        let (bytes, response) = try await session.bytes(for: urlRequest(request), delegate: ShpindexRedirectPolicy())
+        let (bytes, response) = try await session.bytes(for: Self.urlRequest(request), delegate: ShpindexRedirectPolicy())
         defer { bytes.task.cancel() }
         try await receive(.response(httpResponse(response)))
 
@@ -116,8 +139,11 @@ final class URLSessionShpindexTransport: ShpindexHTTPTransport, @unchecked Senda
         if !buffer.isEmpty { try await receive(.bytes(buffer)) }
     }
 
-    private func urlRequest(_ request: ShpindexHTTPRequest) -> URLRequest {
-        var urlRequest = URLRequest(url: request.url, cachePolicy: .reloadIgnoringLocalCacheData)
+    static func urlRequest(_ request: ShpindexHTTPRequest) -> URLRequest {
+        var urlRequest = URLRequest(
+            url: request.url, cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: request.timeout ?? ShpindexHTTPTimeout.request
+        )
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
         for (key, value) in request.headers {
@@ -194,10 +220,25 @@ enum ShpindexSyncError: Error, Sendable, Equatable {
 }
 
 extension Error {
+    /// Task 0218: the request never got an answer from the server: no network, no
+    /// route (off the tailnet), DNS, or the sync timeout. A later pass may succeed.
+    var isShpindexUnreachable: Bool {
+        guard let error = self as? URLError else { return false }
+        switch error.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+             .notConnectedToInternet, .dnsLookupFailed, .internationalRoamingOff,
+             .dataNotAllowed, .callIsActive:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Task 0145: what sync logs may say about a failure. Server error bodies
     /// (`httpError.message`, decode details) can hold server text, so only the
     /// status code or the case name is logged.
     var shpindexLogSummary: String {
+        if let error = self as? URLError { return "network(\(shpindexNetworkName(error.code)))" }
         guard let error = self as? ShpindexSyncError else { return String(describing: type(of: self)) }
         switch error {
         case .httpError(let status, _): return "httpError(\(status))"
@@ -209,5 +250,19 @@ extension Error {
         case .cursorExpired(let reason): return "cursorExpired(\(reason.rawValue))"
         case .recoveryLoopExceeded: return "recoveryLoopExceeded"
         }
+    }
+}
+
+private func shpindexNetworkName(_ code: URLError.Code) -> String {
+    switch code {
+    case .timedOut: "timedOut"
+    case .cannotFindHost: "cannotFindHost"
+    case .cannotConnectToHost: "cannotConnectToHost"
+    case .networkConnectionLost: "networkConnectionLost"
+    case .notConnectedToInternet: "notConnectedToInternet"
+    case .dnsLookupFailed: "dnsLookupFailed"
+    case .secureConnectionFailed: "secureConnectionFailed"
+    case .cancelled: "cancelled"
+    default: "\(code.rawValue)"
     }
 }

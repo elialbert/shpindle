@@ -3,8 +3,8 @@
 // recovery into the "N changes waiting" entry.
 //
 // Key decisions:
-// - `pendingChangeCount` is a seam. Today it is the pending position-op count; task 0218
-//   (PR #225, in review) adds the coordinator's real pending count and should replace it.
+// - `pendingChangeCount` is a seam. Today it is the pending position-op count; task 0218's
+//   coordinator count is passed in by the coordinator; the seam remains for tests.
 // - Reloads are triggered by `.updateCenterDidChange`, which the store posts from its
 //   actor, so the observer hops to main with `addMainActorObserver`.
 // - A late reload never reverses a user action: every reload reads the store afresh, and
@@ -76,11 +76,12 @@ final class UpdateCenter {
 
     /// Failure and recovery writes run in order, so a slow failure write can never land
     /// after the success that cleared it.
-    func syncFailed() {
+    /// `pending` is the coordinator's own count (task 0218) when it has one; otherwise the seam is asked.
+    func syncFailed(pending knownPending: Int? = nil) {
         let previous = syncTask
         syncTask = Task { [store, pendingChangeCount] in
             await previous?.value
-            let pending = await pendingChangeCount()
+            let pending = if let knownPending { knownPending } else { await pendingChangeCount() }
             await store.recordSyncProblem(pendingCount: pending)
         }
     }

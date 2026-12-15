@@ -260,6 +260,8 @@ struct ShpindleApp: App {
             let deviceLibrary = ShpindexDeviceLibrary(sync: shpindex, store: persistence, importer: importer)
             shpindex.attachDeviceLibrary(deviceLibrary)
             shpindex.attachDiagnostics(DiagnosticsUploadController())
+            // Task 0218: a network change (Tailscale coming up) flushes buffered changes.
+            shpindex.startNetworkMonitoring()
             libraryViewModel.willDeleteBook = { await deviceLibrary.recordLocalDelete(fingerprintKey: $0) }
             libraryViewModel.removeDownloadHandler = { await deviceLibrary.removeDownload(fingerprintKey: $0) }
             libraryViewModel.downloadBookHandler = { await deviceLibrary.downloadBook(fingerprintKey: $0) }
@@ -318,10 +320,15 @@ struct ShpindleApp: App {
                         // Task 0111 (§23.8 rule 2): pulled settings apply on foreground,
                         // unless a book is on screen.
                         shpindexSync?.prefs?.applyStaged(reason: .foreground)
-                        shpindexSync?.requestSync(reconcileLibrary: true)
+                        // Task 0218: also retries mid-backoff, so changes buffered
+                        // while Shpindex was unreachable go out now.
+                        shpindexSync?.appBecameActive()
                         shpindexSync?.diagnostics?.appBecameActive()
                     }
-                    if phase != .active { shpindexSync?.diagnostics?.appLeftForeground() }
+                    if phase != .active {
+                        shpindexSync?.appLeftForeground()
+                        shpindexSync?.diagnostics?.appLeftForeground()
+                    }
                     if phase == .background {
                         // Task 0205: the footprint iOS weighs while the app is suspended.
                         ReaderMemoryMarks.record(.background)

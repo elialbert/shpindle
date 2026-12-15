@@ -11,12 +11,18 @@ final class ShpindexSyncCoordinator {
     typealias Delay = @Sendable (Duration) async throws -> Void
     /// Server book ids to download on a fresh device, or nil when the local library is not empty.
     typealias RestoreCandidates = @MainActor () async throws -> [String]?
+    /// Task 0218: changes waiting to be sent, across every outbox.
+    typealias CountPending = @MainActor () async -> Int
 
     private static let accountKey = "shpindex.account"
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
     private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
+    /// Task 0218: when the current run of failed syncs began, and how many attempts it has
+    /// had. Kept across launches so the line logged on recovery covers days away.
+    static let failingSinceKey = "shpindex.syncFailingSince"
+    static let failedAttemptsKey = "shpindex.syncFailedAttempts"
     /// Set once new-device restore has been evaluated; it never runs again (task 92).
     static let restoreEvaluatedKey = "shpindex.restoreEvaluated"
     /// Restore recent unfinished books on a fresh device. Absent means on.
@@ -65,6 +71,12 @@ final class ShpindexSyncCoordinator {
         return "Drawings already synced with \(previous) will be removed from this phone (they stay on that account). Drawings never synced will upload to \(pendingSignIn.account.username)."
     }
     var isSyncing: Bool { cycle != nil }
+    /// Task 0218: changes waiting to sync, refreshed after each sync and by Settings.
+    private(set) var pendingChanges = 0
+    /// Task 0218: the last sync failed (the server was unreachable or answered an error).
+    private(set) var lastCycleFailed = false
+    /// Task 0218: timers and network retries run only while the app is in the foreground.
+    private(set) var isAppActive = true
 
     private let defaults: UserDefaults
     let tokens: any ShpindexTokenStoring
@@ -93,6 +105,14 @@ final class ShpindexSyncCoordinator {
     /// Task 0219: the in-app update list hears about sync failures, recovery and sign-out.
     @ObservationIgnored private var updateCenter: UpdateCenter?
     @ObservationIgnored private var directUploads: [UUID: Task<Void, any Error>] = [:]
+    /// Task 0218: counts every outbox; set by the production initializer. Test seam.
+    @ObservationIgnored var countPending: CountPending = { 0 }
+    /// Task 0218: sleeps for the backoff retry and the network-change settle. Nil (tests
+    /// that do not drive them): no backoff timer, and a path change retries at once.
+    @ObservationIgnored private let timerSleep: DebounceSleep?
+    @ObservationIgnored private var retryTimer: Task<Void, Never>?
+    @ObservationIgnored private var pathTimer: Task<Void, Never>?
+    @ObservationIgnored private var networkMonitor: ShpindexNetworkMonitor?
 
     convenience init(
         store: PersistenceActor,
@@ -115,7 +135,11 @@ final class ShpindexSyncCoordinator {
             try await store.prepareInkSyncAccount(key, reset: reset)
         }, restoreCandidates: {
             try await store.positionRestoreBookIds(now: Date())
-        })
+        }, timerSleep: DebounceSleeper.system)
+        countPending = { [weak self] in
+            await Self.countPending(store: store, prefs: prefs, readingStats: readingStats,
+                                    deviceLibrary: self?.deviceLibrary)
+        }
         uploads = ShpindexBookUploader(sync: self, store: store)
         attachPrefs(prefs)
         if let readingStats { attachReadingStats(readingStats) }
@@ -194,8 +218,10 @@ final class ShpindexSyncCoordinator {
         prepareAccount: @escaping PrepareAccount = { _, _ in true },
         restoreCandidates: @escaping RestoreCandidates = { nil },
         delay: @escaping Delay = { try await Task.sleep(for: $0) },
-        jitter: @escaping () -> Double = { Double.random(in: 0.5...1) }
+        jitter: @escaping () -> Double = { Double.random(in: 0.5...1) },
+        timerSleep: DebounceSleep? = nil
     ) {
+        self.timerSleep = timerSleep
         self.defaults = defaults
         self.tokens = tokens
         self.transport = transport
@@ -310,6 +336,8 @@ final class ShpindexSyncCoordinator {
         lastError = nil
         retryAfter = nil
         consecutiveFailures = 0
+        cancelRetryTimers()
+        lastCycleFailed = false
         sync = makeSync(saved.serverURL, token)
         uploads?.accountDidSignIn(saved)
         prefs?.accountDidSignIn(saved.tokenKey)
@@ -329,6 +357,7 @@ final class ShpindexSyncCoordinator {
         pending = false
         editTimer?.cancel()
         positionTimer?.cancel()
+        cancelRetryTimers()
         cycle?.cancel()
         libraryReconcileDue = false
         deviceLibrary?.cancel()
@@ -356,6 +385,9 @@ final class ShpindexSyncCoordinator {
             requiresSignIn = false
             serverName = nil
             lastSync = nil
+            lastCycleFailed = false
+            pendingChanges = 0
+            clearFailureStreak()
             defaults.removeObject(forKey: Self.accountKey)
             defaults.removeObject(forKey: Self.reLoginKey)
             defaults.removeObject(forKey: Self.lastSyncKey)
@@ -618,8 +650,13 @@ final class ShpindexSyncCoordinator {
                 lastError = nil
                 retryAfter = nil
                 consecutiveFailures = 0
+                lastCycleFailed = false
+                retryTimer?.cancel()
+                retryTimer = nil
+                noteRecovery()
                 inkRevision += 1
                 updateCenter?.syncSucceeded()
+                await refreshPendingChanges()
                 await evaluateRestoreIfNeeded()
                 if libraryReconcileDue, !pending {
                     libraryReconcileDue = false
@@ -633,18 +670,156 @@ final class ShpindexSyncCoordinator {
                     await markUnauthorized()
                 } else if recordServerRetry(error, server: account.serverURL) {
                     lastError = ShpindexAccountError.message(for: error)
-                    updateCenter?.syncFailed()
+                    lastCycleFailed = true
+                    if case .retryAfter(_, let wait) = error as? ShpindexSyncError {
+                        await noteFailure(error, retryIn: Double(wait.components.seconds))
+                    }
+                    await refreshPendingChanges()
+                    updateCenter?.syncFailed(pending: pendingChanges)
                 } else {
                     lastError = ShpindexAccountError.message(for: error)
-                    updateCenter?.syncFailed()
+                    lastCycleFailed = true
                     consecutiveFailures = min(consecutiveFailures + 1, 6)
-                    let backoff = Double(5 * (1 << consecutiveFailures)) * jitter()
+                    let backoff = Self.networkBackoff(failures: consecutiveFailures) * jitter()
                     retryAfter = clock.now.advanced(by: .seconds(backoff))
                     if pendingManual { continue }
+                    await noteFailure(error, retryIn: backoff)
+                    updateCenter?.syncFailed(pending: pendingChanges)
                 }
                 return
             }
         } while pending
+    }
+
+    // MARK: - Task 0218: retries after the server was unreachable
+
+    /// The app came to the foreground: sync now, even mid-backoff (a server
+    /// Retry-After is still honoured). A foreground is a user's action, never a loop.
+    @discardableResult
+    func appBecameActive() -> Task<Void, Never>? {
+        isAppActive = true
+        retryAfter = nil
+        return requestSync(reconcileLibrary: true)
+    }
+
+    /// Inactive or background: no timers and no network-change retries until the
+    /// next foreground (the background push flush still runs on its own).
+    func appLeftForeground() {
+        isAppActive = false
+        cancelRetryTimers()
+    }
+
+    /// Watches the network path for the app's lifetime (production only).
+    func startNetworkMonitoring() {
+        guard networkMonitor == nil else { return }
+        let monitor = ShpindexNetworkMonitor { [weak self] satisfied in
+            self?.networkPathDidChange(satisfied: satisfied)
+        }
+        networkMonitor = monitor
+        monitor.start()
+    }
+
+    /// The network path changed (Tailscale coming up counts). Once it has settled for
+    /// `networkChangeSettle`, retries when the last sync failed or changes are waiting.
+    /// Supersedes the backoff timer: if this retry fails, a new one is armed.
+    @discardableResult
+    func networkPathDidChange(satisfied: Bool) -> Task<Void, Never>? {
+        guard satisfied, isAppActive, skipReason == nil else { return nil }
+        pathTimer?.cancel()
+        retryTimer?.cancel()
+        retryTimer = nil
+        let sleep = timerSleep
+        let task = Task { [weak self] in
+            if let sleep {
+                do { try await sleep(Self.networkChangeSettle) } catch { return }
+            }
+            guard !Task.isCancelled, let self, self.isAppActive else { return }
+            self.pathTimer = nil
+            await self.retryAfterNetworkChange()
+        }
+        pathTimer = task
+        return task
+    }
+
+    private func retryAfterNetworkChange() async {
+        if !lastCycleFailed {
+            await refreshPendingChanges()
+            guard pendingChanges > 0, !Task.isCancelled else { return }
+        }
+        guard isAppActive, !Task.isCancelled else { return }
+        Self.logger.notice("Network changed: syncing (last sync failed \(self.lastCycleFailed, privacy: .public), pending \(self.pendingChanges, privacy: .public))")
+        retryAfter = nil
+        await requestSync(reconcileLibrary: true)?.value
+    }
+
+    private func cancelRetryTimers() {
+        retryTimer?.cancel()
+        retryTimer = nil
+        pathTimer?.cancel()
+        pathTimer = nil
+    }
+
+    /// Retries after `seconds` while the app stays active. Each failure re-arms it with
+    /// a longer wait (`networkBackoff`), so an unreachable server is tried at most
+    /// every few minutes, and never from the background.
+    private func scheduleBackoffRetry(after seconds: Double) {
+        retryTimer?.cancel()
+        retryTimer = nil
+        // A cycle cancelled by sign-out or a new account must not arm a timer after
+        // they cleared theirs.
+        guard isAppActive, !Task.isCancelled, skipReason == nil, let sleep = timerSleep else { return }
+        retryTimer = Task { [weak self] in
+            do { try await sleep(.seconds(seconds)) } catch { return }
+            guard !Task.isCancelled, let self, self.isAppActive else { return }
+            self.retryTimer = nil
+            Self.logger.notice("Sync retry after backoff")
+            self.retryAfter = nil
+            await self.requestSync()?.value
+        }
+    }
+
+    /// Counts what is waiting, for the status line. A count for an account that has
+    /// since changed is dropped.
+    func refreshPendingChanges() async {
+        let session = librarySession
+        guard account != nil, !requiresSignIn else {
+            pendingChanges = 0
+            return
+        }
+        let count = await countPending()
+        guard session == librarySession else { return }
+        pendingChanges = count
+    }
+
+    /// One log line per failed sync (it reaches diagnostics on allow-listed accounts),
+    /// then the backoff timer.
+    private func noteFailure(_ error: any Error, retryIn seconds: Double) async {
+        guard !Task.isCancelled else { return }
+        let since = defaults.object(forKey: Self.failingSinceKey) as? Date ?? Date()
+        if defaults.object(forKey: Self.failingSinceKey) == nil { defaults.set(since, forKey: Self.failingSinceKey) }
+        let attempts = defaults.integer(forKey: Self.failedAttemptsKey) + 1
+        defaults.set(attempts, forKey: Self.failedAttemptsKey)
+        await refreshPendingChanges()
+        let line = Self.failureLogLine(
+            error: error, pending: pendingChanges, failures: attempts, retryIn: isAppActive ? seconds : nil,
+            failingSince: since
+        )
+        Self.logger.error("\(line, privacy: .public)")
+        scheduleBackoffRetry(after: seconds)
+    }
+
+    /// The first good sync after failures: one line saying how long sync was down.
+    private func noteRecovery() {
+        guard let since = defaults.object(forKey: Self.failingSinceKey) as? Date else { return }
+        let attempts = defaults.integer(forKey: Self.failedAttemptsKey)
+        clearFailureStreak()
+        let minutes = Int(Date().timeIntervalSince(since) / 60)
+        Self.logger.notice("Sync recovered: after \(attempts, privacy: .public) failed attempts over \(minutes, privacy: .public) min")
+    }
+
+    private func clearFailureStreak() {
+        defaults.removeObject(forKey: Self.failingSinceKey)
+        defaults.removeObject(forKey: Self.failedAttemptsKey)
     }
 
     /// State changes at once; returns after the rejected token is deleted.
@@ -654,6 +829,7 @@ final class ShpindexSyncCoordinator {
         cycle?.cancel()
         editTimer?.cancel()
         positionTimer?.cancel()
+        cancelRetryTimers()
         uploads?.cancel()
         directUploads.values.forEach { $0.cancel() }
         libraryReconcileDue = false
@@ -743,8 +919,10 @@ final class ShpindexSyncCoordinator {
         guard let url = components.url else { throw ShpindexSyncError.invalidHTTPResponse }
         // Callers may override Accept/Content-Type, never Authorization.
         let extra = headers.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
+        // Task 0218: upload requests may wait on the server's re-hash and conversion.
+        let timeout = path.hasPrefix("/v1/uploads") ? ShpindexHTTPTimeout.upload : nil
         return (.init(method: base.method, url: url, headers: base.headers.merging(extra) { _, value in value },
-                      body: body), account.serverURL)
+                      body: body, timeout: timeout), account.serverURL)
     }
 
     private func checkLibraryResponse(_ response: ShpindexHTTPResponse, session: UUID, server: URL) async throws {

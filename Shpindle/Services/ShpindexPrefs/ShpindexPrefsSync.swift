@@ -115,6 +115,12 @@ final class ShpindexPrefsSync {
 
     var isEnabled: Bool { prefsDefaults.object(forKey: Self.enabledKey) as? Bool ?? true }
 
+    /// Task 0218: edits not yet accepted by the server (the Settings status line).
+    var pendingCount: Int {
+        guard isEnabled, accountKey != nil else { return 0 }
+        return state.pendingChanges(limit: .max).count
+    }
+
     init(
         prefsDefaults: UserDefaults = .standard,
         stateDefaults: UserDefaults = .standard,
@@ -339,11 +345,14 @@ final class ShpindexPrefsSync {
         } catch let error as ShpindexSyncError {
             if case .retryAfter = error { throw error }
             if error == .unauthorized { throw error }
-            Self.logger.error("Prefs sync failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("Prefs sync failed: \(error.shpindexLogSummary, privacy: .public)")
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            Self.logger.error("Prefs sync failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("Prefs sync failed: \(error.shpindexLogSummary, privacy: .public), \(self.state.pendingChanges().count, privacy: .public) kept pending")
+            // Task 0218: an unreachable server fails the feed pull too; ending the cycle
+            // here saves waiting out a second timeout. The edits stay pending.
+            if error.isShpindexUnreachable { throw error }
         }
     }
 
