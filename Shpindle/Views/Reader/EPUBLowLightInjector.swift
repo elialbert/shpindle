@@ -183,7 +183,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         for(var k=0;k<d.styleSheets.length;k++){try{walk(d.styleSheets[k].cssRules);}catch(e){}}\
         sel.push('[style*="url(" i]');\
         for(var j=0;j<sel.length;j++){if(!sel[j].trim())continue;try{var m=d.querySelectorAll(sel[j]);\
-        for(var n=0;n<m.length;n++)if(c.indexOf(m[n])<0)c.push(m[n]);}catch(e){}}\
+        for(var n=0;n<m.length;n++)if(!m[n].__vrBgC){m[n].__vrBgC=1;c.push(m[n]);}}catch(e){}}\
         for(var i=0;i<c.length;i++){var e=c[i];if(e===d.documentElement||e===d.body||e.namespaceURI!==d.documentElement.namespaceURI)continue;\
         if(e.textContent.trim()||e.querySelector('img,svg,video,iframe,object,embed,[data-vr-bg]'))continue;\
         if(e.parentElement&&e.parentElement.closest('[data-vr-bg]'))continue;\
