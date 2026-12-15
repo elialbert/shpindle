@@ -53,6 +53,64 @@ private final class RetryFixture {
 @MainActor
 struct ShpindexSyncRetryTests {
 
+    // MARK: - Launch
+
+    @Test("A relaunch after the app was killed with changes waiting sends them at launch")
+    func launchFlushesChangesLeftByAKilledSession() async throws {
+        let sha = String(repeating: "f", count: 64)
+        let bookId = "6f1c2a8e-0b7d-4f43-9a51-3c0de2b1a219"
+        let fingerprint = DocumentFingerprint(contentSHA256: sha, fileByteCount: 4096, format: .epub)
+        let server = ShpindexAnnotationFakeServer()
+        await server.addBook(id: bookId, sha: sha, fingerprint: fingerprint.canonicalKey)
+        let transport = LaunchTransport(account: AccountTransport(), sync: server)
+        transport.account.syncErrorCode = nil
+        let store = try PersistenceTestHelper.makePersistence()
+        _ = try await PersistenceTestHelper.insertBook(persistence: store, sha: sha, byteCount: 4096)
+        let defaults = UserDefaults(suiteName: "ShpindexSyncRetryTests.launch.\(UUID())")!
+        let tokens = MemoryTokens()
+
+        // The first process signs in, then reads offline and is killed before any push.
+        var first: ShpindexSyncCoordinator? = ShpindexSyncCoordinator(
+            store: store, defaults: defaults, tokens: tokens, transport: transport
+        )
+        await first?.signIn(server: "https://example.test", username: "reader", password: "password")
+        let key = try #require(first?.account?.tokenKey)
+        first = nil    // killed: its position debounce never fires
+        let json = """
+        {"id":"\(bookId)","rev":1,"title":"Linked","authors":[],
+         "file":{"sha256":"\(sha)","size":4096,"fingerprint":"\(fingerprint.canonicalKey)"}}
+        """
+        try await store.linkShpindexLibraryBook(
+            try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8)), fingerprint: fingerprint,
+            accountKey: key
+        )
+        let legacy = Shpindle.Locator(
+            bookFingerprint: fingerprint, href: "ch5.xhtml", progression: 0.55, totalProgression: 0.37,
+            cfi: nil, page: nil, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil
+        )
+        try await store.saveShpindleLocator(
+            bookFingerprintKey: fingerprint.canonicalKey,
+            shpindleLocator: ShpindleLocator(
+                fingerprintKey: fingerprint.canonicalKey, originalFormat: .epub, engine: .readium,
+                readiumLocatorJSON: #"{"href":"ch5.xhtml","type":"application/xhtml+xml","locations":{"progression":0.55}}"#,
+                legacyLocator: legacy
+            ),
+            legacyLocator: legacy, deviceId: "device-1"
+        )
+
+        // Relaunch: a new coordinator over the same store; the app's launch task syncs.
+        let relaunched = ShpindexSyncCoordinator(store: store, defaults: defaults, tokens: tokens, transport: transport)
+        await relaunched.refreshPendingChanges()
+        #expect(relaunched.pendingChanges == 1)
+        #expect(relaunched.pendingStatusText?.hasPrefix("1 change waiting to sync") == true)
+        await relaunched.requestSync(reconcileLibrary: true)?.value
+        let pushed = try JSONSerialization.jsonObject(with: Data(try await server.opsJSON(ofType: "position"))) as? [[String: Any]]
+        #expect(pushed?.count == 1)
+        #expect(relaunched.pendingChanges == 0)
+        #expect(relaunched.pendingStatusText == nil)
+    }
+
     // MARK: - Foreground
 
     @Test("Returning to the foreground retries at once, even while backing off")
@@ -256,5 +314,24 @@ struct ShpindexSyncRetryTests {
             retryIn: 10, failingSince: Date()
         )
         #expect(!server.contains("SECRET"))
+    }
+}
+
+/// Account requests go to `AccountTransport`, sync requests to the fake sync server.
+@MainActor
+private final class LaunchTransport: ShpindexHTTPTransport {
+    let account: AccountTransport
+    let sync: ShpindexAnnotationFakeServer
+
+    init(account: AccountTransport, sync: ShpindexAnnotationFakeServer) {
+        self.account = account
+        self.sync = sync
+    }
+
+    func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
+        if request.url.path.hasPrefix("/v1/sync/") || request.url.path.hasPrefix("/v1/team/") {
+            return try await sync.handle(request, device: "phone")
+        }
+        return try await account.send(request)
     }
 }
