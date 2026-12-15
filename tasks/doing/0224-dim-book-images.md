@@ -1,7 +1,7 @@
 ---
 id: 0224
 title: Book images (section-break ornaments) stay too bright with brightness down
-owner: claude (coordinator t1d)
+owner: claude (worker vreader-0224)
 depends-on: none
 branch: task/0224-dim-book-images
 ---
