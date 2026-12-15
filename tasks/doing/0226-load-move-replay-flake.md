@@ -1,7 +1,7 @@
 ---
 id: 0226
 title: Fix or de-flake ReadiumLoadMoveReplayTests move-vs-replay
-owner: unassigned (Opus)
+owner: claude (coordinator t1d)
 depends-on: none
 branch: task/0226-load-move-replay-flake
 ---
