@@ -20,7 +20,7 @@ typealias AnnotationThreadStore = HighlightPersisting & HighlightReplyPersisting
 
 @MainActor
 @Observable
-final class AnnotationThreadModel {
+final class AnnotationThreadModel: Identifiable {
     /// The annotation that was tapped (any member of the thread).
     private(set) var source: AnnotationThreadSource?
     /// Your highlights in this book, as last loaded.
@@ -44,8 +44,10 @@ final class AnnotationThreadModel {
     var isOpen: Bool { source != nil }
 
     /// Opens the thread of `source`. Your highlights load first; the sheet shows
-    /// once they are in (or at once when they cannot load).
-    func open(_ source: AnnotationThreadSource) async {
+    /// once they are in (or at once when they cannot load). False when another
+    /// open or a close came first (this result is stale and was dropped).
+    @discardableResult
+    func open(_ source: AnnotationThreadSource) async -> Bool {
         generation += 1
         let token = generation
         self.source = source
@@ -54,9 +56,10 @@ final class AnnotationThreadModel {
         errorMessage = nil
         isLoaded = false
         let rows = (try? await store?.fetchHighlights(forBookWithKey: bookKey)) ?? []
-        guard token == generation else { return }
+        guard token == generation else { return false }
         own = rows
         isLoaded = true
+        return true
     }
 
     func close() {

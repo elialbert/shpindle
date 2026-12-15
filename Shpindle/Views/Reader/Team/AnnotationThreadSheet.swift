@@ -12,7 +12,8 @@ import SwiftUI
 struct AnnotationThreadView: View {
     let thread: AnnotationThread
     @Bindable var model: AnnotationThreadModel
-    let onSend: () -> Void
+    /// Saves the draft; true when it was saved.
+    let onSend: @MainActor () async -> Bool
     let onDelete: (UUID) -> Void
     @FocusState private var fieldFocused: Bool
 
@@ -138,7 +139,10 @@ struct AnnotationThreadView: View {
                     .submitLabel(.send)
                     .accessibilityLabel(model.editing == nil ? replyPrompt : "Edit your reply")
                     .accessibilityIdentifier("annotationThreadReplyField")
-                Button(action: onSend) {
+                Button {
+                    // Saved: the keyboard goes, so the whole thread (and your reply) shows.
+                    Task { if await onSend() { fieldFocused = false } }
+                } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
                         .symbolRenderingMode(.hierarchical)
                 }
@@ -165,7 +169,9 @@ struct AnnotationThreadPresenter: ViewModifier {
     /// Turning "Show teammate presence" off closes the sheet: it holds teammates' names and notes.
     @AppStorage(TeamPresenceController.enabledKey) private var presenceEnabled = true
     @State private var model: AnnotationThreadModel?
-    @State private var presented = false
+    /// The model the sheet shows. The sheet is given it as its item: a content
+    /// closure reading `model` sees the copy from before the tap (nil).
+    @State private var shown: AnnotationThreadModel?
 
     func body(content: Content) -> some View {
         content
@@ -174,14 +180,14 @@ struct AnnotationThreadPresenter: ViewModifier {
                 open(AnnotationThreadSource(tapId: event.annotationId))
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
-                guard presented, let model else { return }
-                Task { await model.reload() }
+                guard let shown else { return }
+                Task { await shown.reload() }
             }
             .onChange(of: presenceEnabled) { _, enabled in
-                if !enabled { presented = false }
+                if !enabled { shown = nil }
             }
-            .sheet(isPresented: $presented, onDismiss: { model?.close() }) {
-                sheetContent
+            .sheet(item: $shown, onDismiss: { model?.close() }) { model in
+                sheetContent(model)
                     .lowLightDimmed(.overlay, isActive: isLowLight)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
@@ -191,12 +197,15 @@ struct AnnotationThreadPresenter: ViewModifier {
     private func open(_ source: AnnotationThreadSource) {
         let model = self.model ?? AnnotationThreadModel(store: store, bookKey: bookKey)
         self.model = model
+        // One tap can arrive twice (a decoration and its badge, or two observers):
+        // the thread already opening or open for it stays as it is.
+        if model.source == source, shown != nil || !model.isLoaded { return }
         Task {
-            await model.open(source)
+            // A newer tap or a close came first: this one is stale.
+            guard await model.open(source) else { return }
             // A tap on something that is gone by now (stale decoration) shows nothing.
-            guard model.source == source else { return }
             if model.thread(teammates: controller.annotationDisplays(), me: controller.me) != nil {
-                presented = true
+                shown = model
             } else {
                 model.close()
             }
@@ -204,15 +213,14 @@ struct AnnotationThreadPresenter: ViewModifier {
     }
 
     @ViewBuilder
-    private var sheetContent: some View {
-        if let model, let thread = model.thread(teammates: controller.annotationDisplays(), me: controller.me) {
+    private func sheetContent(_ model: AnnotationThreadModel) -> some View {
+        if let thread = model.thread(teammates: controller.annotationDisplays(), me: controller.me) {
             AnnotationThreadView(
                 thread: thread, model: model,
                 onSend: {
                     let teammates = controller.annotationDisplays()
                     let me = controller.me
-                    let anchor = pdfAnchor
-                    Task { await model.send(teammates: teammates, me: me, pdfAnchor: anchor) }
+                    return await model.send(teammates: teammates, me: me, pdfAnchor: pdfAnchor)
                 },
                 onDelete: { id in Task { await model.delete(id) } })
         } else {
