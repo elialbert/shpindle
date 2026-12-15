@@ -104,6 +104,13 @@ final class ReaderRenderRecorder: NSObject {
         appendLine(["event": "restoreCover", "name": picture ? "picture" : "plain"])
     }
 
+    /// Task 0225: the PDF reader's chrome (HUD) was shown or hidden. A test waits on
+    /// this line instead of asking XCUITest, whose snapshots of a busy reader can
+    /// take seconds (a slow "is it up yet?" led a test to tap the HUD off again).
+    static func chrome(visible: Bool) {
+        appendLine(["event": "chrome", "name": visible ? "shown" : "hidden"])
+    }
+
     /// Task 0214: a picture of the page is on disk (written with or without a reader).
     static func snapshotSaved() {
         appendLine(["event": "snapshotSaved"])

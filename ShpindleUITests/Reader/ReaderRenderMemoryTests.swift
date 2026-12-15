@@ -6,8 +6,10 @@
 // background mark per trip to the home screen) until they are gone, bounded.
 // Task 0209: the same for a PDF, which also holds one PDFView and one
 // PDFDocument while open (a view-tree swap during open had built two).
+// Task 0225: the PDF test waits on the app's `chrome` line for the HUD.
 //
-// @coordinates-with: ReaderMemoryMarks.swift, LibraryView.swift
+// @coordinates-with: ReaderMemoryMarks.swift, LibraryView.swift,
+//   PDFReaderContainerView.swift (chrome line)
 
 import XCTest
 
@@ -53,7 +55,7 @@ final class ReaderRenderMemoryTests: ReaderRenderTestCase {
             for kind in Self.pdfKinds {
                 XCTAssertEqual(open[kind], 1, "one \(kind) while the PDF is open, round \(round): \(open)")
             }
-            XCTAssertTrue(showReaderHUD(in: app, at: CGVector(dx: 0.5, dy: 0.78), timeout: 20), "HUD")
+            showHUD(round: round)
             let closed = events().count
             app.buttons[AccessibilityID.readerBackButton].tap()
             var live = try mark("readerClosed", after: closed, round: round)
@@ -69,6 +71,18 @@ final class ReaderRenderMemoryTests: ReaderRenderTestCase {
             for kind in Self.pdfKinds {
                 XCTAssertEqual(live[kind], 0, "\(kind) still alive after close, round \(round): \(live)")
             }
+        }
+    }
+
+    /// Task 0225: one tap on the page, then the app's own `chrome` line. Not
+    /// `showReaderHUD`: on a loaded host a snapshot of the open PDF took 2-6 s,
+    /// so its 3 s hittability wait ran out with the HUD already up and its next
+    /// tap hid it again (tap, hide, show... until the 20 s ran out).
+    private func showHUD(round: Int) {
+        let tapped = events().count
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).tap()
+        waitForEvents(after: tapped, "the HUD shown by a tap on the page, round \(round)") { all in
+            all.last { $0.event == "chrome" }?.name == "shown"
         }
     }
 
