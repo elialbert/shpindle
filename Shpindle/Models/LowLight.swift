@@ -124,15 +124,32 @@ struct EPUBLowLightStyle: Equatable, Sendable {
 
     var isActive: Bool { linkCSS != nil }
 
+    /// Task 0224: in the Dark theme, small light images (ornaments, dividers) are also
+    /// inverted onto the dark page; large images and covers only dim. Same gate as the rest.
+    var blendsOrnaments: Bool {
+        #if DEBUG
+        if Self.debugNoBlend { return false }
+        #endif
+        return isActive
+    }
+
+    #if DEBUG
+    /// Screenshot capture only (`LowLightScreenshotTests`): the page as before task 0224.
+    static let debugNoBlend = ProcessInfo.processInfo.arguments.contains("--low-light-no-blend")
+    #endif
+
     /// `text` is the body text colour already computed for this brightness and
-    /// offset (so the offset applies to links too).
+    /// offset (so the offset applies to links too). `textFactor` is that colour's
+    /// shade over the full-brightness shade, unrounded: task 0224 dims images by
+    /// the same factor as the text, text-brightness offset included (never above 1).
     static func make(
-        isActive: Bool, screenBrightness: Double, text: (red: Int, green: Int, blue: Int)
+        isActive: Bool, textFactor: Double, text: (red: Int, green: Int, blue: Int)
     ) -> EPUBLowLightStyle {
         guard isActive else { return .off }
         let link = LowLight.linkRGB(text: text, tint: LowLight.linkTint)
         let visited = LowLight.linkRGB(text: text, tint: LowLight.visitedLinkTint)
-        let brightness = (LowLight.factor(screenBrightness: screenBrightness) * 1000).rounded() / 1000
+        let factor = textFactor.isFinite ? min(1, max(0, textFactor)) : 1
+        let brightness = (factor * 1000).rounded() / 1000
         return EPUBLowLightStyle(
             linkCSS: cssRGB(link), visitedLinkCSS: cssRGB(visited), imageBrightness: brightness)
     }
