@@ -565,6 +565,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 context.insert(bookmark)
             }
             state.bookFingerprintKey = book.fingerprintKey
+            // A newly created highlight/note counts as an update for the inbox (task 0219).
+            if kind != .bookmark, let bookId = state.serverBookId {
+                lookup.changedServerBookIds.insert(bookId)
+            }
             changed = true
         }
         return changed

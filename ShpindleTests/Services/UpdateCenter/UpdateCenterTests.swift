@@ -15,6 +15,7 @@ private actor UpdateFeedTransport: ShpindexHTTPTransport {
             throw ShpindexSyncError.httpError(statusCode: 404, message: "unrouted")
         }
         let body = pages.isEmpty ? UpdateCenterTests.emptyPage : pages.removeFirst()
+        if body == "FAIL" { throw URLError(.notConnectedToInternet) }
         return ShpindexHTTPResponse(statusCode: 200, body: Data(body.utf8))
     }
 }
@@ -144,17 +145,24 @@ struct UpdateCenterTests {
     func ownPositionEchoIsDropped() async throws {
         let persistence = try PersistenceTestHelper.makePersistence()
         let drafts = await persistence.movedDrafts(
-            positions: [(bookId: "b1", deviceName: "Sara's iPhone"), (bookId: "b2", deviceName: "Web"),
-                        (bookId: "b3", deviceName: nil)],
+            positions: [(bookId: "b1", deviceName: "Sara's iPhone", deviceId: nil),
+                        (bookId: "b2", deviceName: "Web", deviceId: nil), (bookId: "b3", deviceName: nil, deviceId: nil)],
             highlightBookIds: [], ownDeviceName: "Sara's iPhone"
         )
         #expect(drafts.map(\.bookServerId) == ["b2", "b3"])
         #expect(drafts.first?.detail == "Position updated from Web")
         // The real own name (what login registered) is the default.
         let echo = await persistence.movedDrafts(
-            positions: [(bookId: "b1", deviceName: PersistenceActor.thisDeviceName)], highlightBookIds: []
+            positions: [(bookId: "b1", deviceName: PersistenceActor.thisDeviceName, deviceId: nil)], highlightBookIds: []
         )
         #expect(echo.isEmpty)
+        // Two phones with the same name: the device id decides.
+        let twins = await persistence.movedDrafts(
+            positions: [(bookId: "mine", deviceName: "iPhone", deviceId: "AAA"),
+                        (bookId: "theirs", deviceName: "iPhone", deviceId: "bbb")],
+            highlightBookIds: [], ownDeviceName: "iPhone", ownDeviceId: "aaa"
+        )
+        #expect(twins.map(\.bookServerId) == ["theirs"])
     }
 
     @Test("Direct dedupe: same kind and book collapses while unread, a read one starts a new entry")
@@ -275,6 +283,83 @@ struct UpdateCenterTests {
         let after = await persistence.fetchUpdateEntries()
         #expect(after.map(\.title) == before.map(\.title))
         #expect(after.first?.fingerprintKey == fingerprint.canonicalKey)
+    }
+
+    // MARK: - Review fixes (PR 226)
+
+    private func highlightPage(rev: Int64) -> String {
+        """
+        {"changes":[
+          {"type":"annotation","id":"\(UUID().uuidString.lowercased())","rev":\(rev),"deleted":false,
+           "data":{"book_id":"\(serverBookId)","kind":"highlight",
+                   "locator":{"href":"OEBPS/ch09.xhtml","locations":{"progression":0.42},
+                              "text":{"highlight":"nobody spoke"}},
+                   "color":"pink","file_sha256":"\(sha)","client_created_at":"2026-12-04T22:40:51Z"}}
+        ],"cursor":"i:ep1:tenantA:\(rev)","epoch":"ep1","tenant_id":"tenantA","has_more":false,"head_rev":\(rev)}
+        """
+    }
+
+    @Test("A highlight pulled from another device, new to this one, makes an entry; the baseline stays silent")
+    func newHighlightMakesEntry() async throws {
+        let persistence = try await makeSyncedPersistence(linkedLocalBook: true)
+        _ = try await makeClient([highlightPage(rev: 9)], persistence: persistence).pullChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.map(\.kind) == [.highlightsMoved])
+
+        // A first sync (no cursor) pulling the same kind of row records nothing.
+        let fresh = try PersistenceTestHelper.makePersistence()
+        _ = try await PersistenceTestHelper.insertBook(persistence: fresh, title: "The Witch", sha: sha, byteCount: 2048)
+        #expect(try await fresh.prepareInkSyncAccount("acct", reset: false))
+        _ = try await makeClient([bookPage(title: "The Witch", rev: 8), highlightPage(rev: 9)], persistence: fresh).pullChanges()
+        #expect(await fresh.fetchUpdateEntries().isEmpty)
+    }
+
+    @Test("A sync problem that was read is refreshed in place, not duplicated, keeping its first time")
+    func readSyncProblemIsRefreshed() async throws {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        await persistence.recordSyncProblem(pendingCount: 2, now: t0)
+        await persistence.markAllUpdatesRead()
+        await persistence.recordSyncProblem(pendingCount: 5, now: t0.addingTimeInterval(900))
+        let entries = await persistence.fetchUpdateEntries(now: t0.addingTimeInterval(1000))
+        #expect(entries.count == 1)
+        #expect(entries.first?.createdAt == t0)
+        #expect(entries.first?.detail == "5 changes waiting, server unreachable")
+    }
+
+    @Test("An interrupted first sync stays silent when it resumes")
+    func interruptedFirstSyncStaysSilent() async throws {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
+        let firstPage = """
+        {"changes":[],"cursor":"i:ep1:tenantA:6","epoch":"ep1","tenant_id":"tenantA","has_more":true,"head_rev":9}
+        """
+        await #expect(throws: (any Error).self) {
+            _ = try await makeClient([firstPage, "FAIL"], persistence: persistence).pullChanges()
+        }
+        // The cursor is now stored, but the initial sync never finished.
+        _ = try await makeClient([bookPage(title: "The Witch", rev: 8)], persistence: persistence).pullChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+        // Once it completed, later pulls announce again.
+        _ = try await makeClient([bookPage(title: "Another", rev: 9, cursorRev: 9)
+            .replacingOccurrences(of: serverBookId, with: "11111111-2222-4333-8444-555555555555")], persistence: persistence).pullChanges()
+        #expect(await persistence.fetchUpdateEntries().count == 1)
+    }
+
+    @MainActor
+    @Test("Account change wipes the inbox, and a failure that outlived the account writes nothing")
+    func accountChangeWipesAndBlocksLateFailures() async throws {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        await persistence.recordUpdates([UpdateDraft(kind: .sharedBook, bookServerId: "b", title: "Old", detail: "d")])
+        let center = UpdateCenter(store: persistence, pendingChangeCount: { 3 })
+        center.syncFailed(pending: 3) // issued while the old account was active
+        center.accountDidSignOut()
+        await center.accountDidChange()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+        #expect(center.entries.isEmpty)
+        // A later failure for the new account still records.
+        center.syncFailed(pending: 1)
+        try await waitUntil { center.unreadCount == 1 }
     }
 
     private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {

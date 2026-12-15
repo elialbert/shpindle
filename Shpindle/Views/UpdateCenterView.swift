@@ -109,12 +109,25 @@ struct UpdateCenterView: View {
 
     private func tap(_ entry: UpdateEntryRecord) {
         center.markRead(entry.id)
-        guard let key = entry.fingerprintKey else { return }
-        if let book = books.first(where: { $0.fingerprintKey == key }) {
-            onOpenBook(book)
-        } else {
+        let key = entry.fingerprintKey
+        switch Self.tapDestination(for: entry, hasLocalBook: key.map { key in books.contains { $0.fingerprintKey == key } } ?? false) {
+        case .book:
+            if let key, let book = books.first(where: { $0.fingerprintKey == key }) { onOpenBook(book) }
+        case .missingBook:
             missing = entry
+        case .none:
+            break
         }
+    }
+
+    enum TapDestination: Equatable { case book, missingBook, none }
+
+    /// A shared book with no local copy, or none the entry can name, still offers
+    /// "Open Shared Library" through the missing-book alert.
+    static func tapDestination(for entry: UpdateEntryRecord, hasLocalBook: Bool) -> TapDestination {
+        if hasLocalBook { return .book }
+        if entry.fingerprintKey != nil || entry.kind == .sharedBook { return .missingBook }
+        return .none
     }
 
     // MARK: - Presentation helpers

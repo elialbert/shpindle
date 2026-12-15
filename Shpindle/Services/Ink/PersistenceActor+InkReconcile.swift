@@ -73,7 +73,10 @@ extension PersistenceActor {
             batch.annotations, snapshot: false, in: context, lookup: annotationLookup
         )
         if batch.recordsUpdates {
-            drafts += movedDrafts(positions: positionOutcome.moved, highlightBookIds: annotationLookup.changedServerBookIds)
+            drafts += movedDrafts(
+                positions: positionOutcome.moved, highlightBookIds: annotationLookup.changedServerBookIds,
+                ownDeviceId: batch.ownDeviceId
+            )
         }
 
         let state = try fetchOrCreateSyncState(in: context)

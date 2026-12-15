@@ -17,6 +17,14 @@ struct UpdateCenterPresentationTests {
         )
     }
 
+    @Test func tapOnSharedBookWithoutFingerprintOffersSharedLibrary() {
+        let shared = record(.sharedBook)
+        #expect(shared.fingerprintKey == nil)
+        #expect(UpdateCenterView.tapDestination(for: shared, hasLocalBook: false) == .missingBook)
+        #expect(UpdateCenterView.tapDestination(for: shared, hasLocalBook: true) == .book)
+        #expect(UpdateCenterView.tapDestination(for: record(.syncProblem), hasLocalBook: false) == .none)
+    }
+
     @Test func groupsByDayNewestFirst() {
         let groups = UpdateCenterView.groupedByDay([
             record(title: "old", ago: 5 * 86_400), record(title: "a", ago: 0), record(title: "b", ago: 1),

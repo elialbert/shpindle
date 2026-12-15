@@ -158,6 +158,8 @@ struct InkSyncCursorState: Equatable, Sendable {
     let teamCursor: String?
     let headRev: Int64
     let teamHeadRev: Int64
+    /// Whose state this is (`account:<key>`); tells a first sync of one account from another's (task 0219).
+    var ownerKey: String? = nil
 }
 
 /// Staged delta pulled from `GET /v1/sync/changes`.
@@ -183,6 +185,8 @@ struct InkPullChangeBatch: Sendable {
     /// True for an incremental pull on a device that already has a cursor. A first sync,
     /// snapshot or recovery sets baseline silently: no update-center entries (task 0219).
     var recordsUpdates = false
+    /// This device's server id, to drop its own position echoes (task 0219).
+    var ownDeviceId: String?
 }
 
 /// Ordered event from `GET /v1/team/changes` so within-page ordering

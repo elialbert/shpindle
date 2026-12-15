@@ -201,7 +201,7 @@ extension PersistenceActor: ShpindexPositionPersisting {
     struct PositionPullOutcome: Sendable {
         var rows = 0, deleted = 0, adopted = 0, offers = 0
         /// Books whose position moved (adopted or offered) and the device that moved it (task 0219).
-        var moved: [(bookId: String, deviceName: String?)] = []
+        var moved: [(bookId: String, deviceName: String?, deviceId: String?)] = []
     }
 
     /// Applies pulled `position` rows. `snapshot` rows are authoritative and are
@@ -233,11 +233,11 @@ extension PersistenceActor: ShpindexPositionPersisting {
                     localLocator: state.pendingLocatorData, in: context
                 ) {
                     outcome.offers += 1
-                    outcome.moved.append((row.bookId, row.deviceName))
+                    outcome.moved.append((row.bookId, row.deviceName, row.deviceId))
                 }
             } else if try adoptServerPosition(state, in: context) {
                 outcome.adopted += 1
-                outcome.moved.append((row.bookId, row.deviceName))
+                outcome.moved.append((row.bookId, row.deviceName, row.deviceId))
             }
         }
         if outcome.rows > 0 {

@@ -47,15 +47,21 @@ extension PersistenceActor {
         return name.isEmpty ? "iOS device" : name
     }
 
-    /// Position moves from `ownDeviceName` are this device's own pushes coming back, not news.
+    /// Position moves from this device are its own pushes coming back, not news. The
+    /// server's `device_id` decides when both ids are known; names are only the fallback
+    /// (two phones can share a name).
     func movedDrafts(
-        positions: [(bookId: String, deviceName: String?)], highlightBookIds: Set<String>,
-        ownDeviceName: String = PersistenceActor.thisDeviceName
+        positions: [(bookId: String, deviceName: String?, deviceId: String?)], highlightBookIds: Set<String>,
+        ownDeviceName: String = PersistenceActor.thisDeviceName, ownDeviceId: String? = nil
     ) -> [UpdateDraft] {
+        func isOwn(_ moved: (bookId: String, deviceName: String?, deviceId: String?)) -> Bool {
+            if let ownDeviceId, let id = moved.deviceId { return id.lowercased() == ownDeviceId.lowercased() }
+            return moved.deviceName == ownDeviceName
+        }
         var drafts: [UpdateDraft] = []
         if UpdateCategory.myDevices.isEnabled() {
             var seen = Set<String>()
-            for moved in positions where moved.deviceName != ownDeviceName && seen.insert(moved.bookId).inserted {
+            for moved in positions where !isOwn(moved) && seen.insert(moved.bookId).inserted {
                 let device = moved.deviceName.flatMap { $0.isEmpty ? nil : String($0.prefix(60)) }
                 drafts.append(UpdateDraft(
                     kind: .positionMoved, bookServerId: moved.bookId,
@@ -97,7 +103,10 @@ extension PersistenceActor {
             if draft.kind != .sharedBook, draft.kind != .syncProblem, localTitle == nil { continue }
             let title = draft.title ?? localTitle ?? "A new book"
             if let match = existing.first(where: {
-                $0.kind == draft.kind.rawValue && $0.bookServerId == draft.bookServerId && $0.readAt == nil
+                $0.kind == draft.kind.rawValue && $0.bookServerId == draft.bookServerId
+                    // A sync problem is one row for as long as it lasts, read or not, so retries
+                    // refresh it instead of piling up; other kinds start a new row once read.
+                    && ($0.readAt == nil || draft.kind == .syncProblem)
             }) {
                 match.detail = draft.detail
                 match.title = title

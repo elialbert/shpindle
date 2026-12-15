@@ -79,9 +79,13 @@ final class UpdateCenter {
     /// `pending` is the coordinator's own count (task 0218) when it has one; otherwise the seam is asked.
     func syncFailed(pending knownPending: Int? = nil) {
         let previous = syncTask
-        syncTask = Task { [store, pendingChangeCount] in
+        let started = generation
+        syncTask = Task { [weak self, store, pendingChangeCount] in
             await previous?.value
+            // A failure that outlived its account must not write into the next one's inbox.
+            guard let self, generation == started else { return }
             let pending = if let knownPending { knownPending } else { await pendingChangeCount() }
+            guard generation == started else { return }
             await store.recordSyncProblem(pendingCount: pending)
         }
     }
@@ -104,6 +108,13 @@ final class UpdateCenter {
         }
         entries = []
         unreadCount = 0
+    }
+
+    /// The signed-in account changed or ended. Call it once the sync cycle has drained,
+    /// so nothing of the old account can land afterwards: returns after the wipe committed.
+    func accountDidChange() async {
+        accountDidSignOut()
+        await syncTask?.value
     }
 }
 
