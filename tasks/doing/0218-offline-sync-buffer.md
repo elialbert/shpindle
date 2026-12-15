@@ -1,7 +1,7 @@
 ---
 id: 0218
 title: Buffer sync when Shpindex is unreachable, flush on next open
-owner: claude-opus (coordinator t1d)
+owner: claude-opus-5.5 worker, worktree vreader-0218 (coordinator t1d)
 depends-on: none
 branch: task/0218-offline-sync-buffer
 ---
