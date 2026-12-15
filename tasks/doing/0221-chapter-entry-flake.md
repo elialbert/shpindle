@@ -1,7 +1,7 @@
 ---
 id: 0221
 title: De-flake ReadiumChapterEntryWhileSettlingTests under full-plan load
-owner: unassigned (Opus: WebKit timing)
+owner: claude-opus (coordinator t1d)
 depends-on: none
 branch: task/0221-chapter-entry-flake
 ---
