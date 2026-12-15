@@ -40,8 +40,9 @@ struct UpdateCenterPresentationTests {
         #expect(unread.hasPrefix("Unread. The Witch."))
         let read = UpdateCenterView.accessibilityLabel(for: record(title: "The Witch", read: true))
         #expect(!read.contains("Unread"))
+        // The row's own time says when a problem began; the text must not repeat it.
         let problem = UpdateCenterView.detail(for: record(.syncProblem))
-        #expect(problem.contains("since"))
+        #expect(problem == "Detail")
         #expect(UpdateCenterView.detail(for: record(.positionMoved)) == "Detail")
     }
 

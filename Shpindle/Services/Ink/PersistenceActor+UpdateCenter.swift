@@ -13,6 +13,7 @@
 // @coordinates-with: UpdateEntry.swift, PersistenceActor+InkReconcile.swift, UpdateCenter.swift
 
 import Foundation
+import UIKit
 import SwiftData
 
 extension PersistenceActor {
@@ -39,11 +40,22 @@ extension PersistenceActor {
         return drafts
     }
 
-    func movedDrafts(positions: [(bookId: String, deviceName: String?)], highlightBookIds: Set<String>) -> [UpdateDraft] {
+    /// The name this device registered with at login (`ShpindexAccount.login`), which the
+    /// server echoes back as `device_name` on rows this device pushed.
+    static var thisDeviceName: String {
+        let name = String(UIDevice.current.name.unicodeScalars.prefix(255))
+        return name.isEmpty ? "iOS device" : name
+    }
+
+    /// Position moves from `ownDeviceName` are this device's own pushes coming back, not news.
+    func movedDrafts(
+        positions: [(bookId: String, deviceName: String?)], highlightBookIds: Set<String>,
+        ownDeviceName: String = PersistenceActor.thisDeviceName
+    ) -> [UpdateDraft] {
         var drafts: [UpdateDraft] = []
         if UpdateCategory.myDevices.isEnabled() {
             var seen = Set<String>()
-            for moved in positions where seen.insert(moved.bookId).inserted {
+            for moved in positions where moved.deviceName != ownDeviceName && seen.insert(moved.bookId).inserted {
                 let device = moved.deviceName.flatMap { $0.isEmpty ? nil : String($0.prefix(60)) }
                 drafts.append(UpdateDraft(
                     kind: .positionMoved, bookServerId: moved.bookId,

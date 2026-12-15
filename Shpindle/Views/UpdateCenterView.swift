@@ -128,11 +128,8 @@ struct UpdateCenterView: View {
         }
     }
 
-    /// A sync problem reads "since <time>" from when it first appeared.
-    static func detail(for entry: UpdateEntryRecord) -> String {
-        guard entry.kind == .syncProblem else { return entry.detail }
-        return "\(entry.detail) since \(entry.createdAt.formatted(date: .omitted, time: .shortened))"
-    }
+    /// The row's own timestamp already says when a sync problem began, so the detail stays as stored.
+    static func detail(for entry: UpdateEntryRecord) -> String { entry.detail }
 
     static func accessibilityLabel(for entry: UpdateEntryRecord) -> String {
         "\(entry.isRead ? "" : "Unread. ")\(entry.title). \(detail(for: entry)). "

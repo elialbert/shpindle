@@ -140,6 +140,23 @@ struct UpdateCenterTests {
         #expect(entries.first?.detail == "Position updated from Web")
     }
 
+    @Test("A position this device pushed itself is not announced when it comes back")
+    func ownPositionEchoIsDropped() async throws {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        let drafts = await persistence.movedDrafts(
+            positions: [(bookId: "b1", deviceName: "Sara's iPhone"), (bookId: "b2", deviceName: "Web"),
+                        (bookId: "b3", deviceName: nil)],
+            highlightBookIds: [], ownDeviceName: "Sara's iPhone"
+        )
+        #expect(drafts.map(\.bookServerId) == ["b2", "b3"])
+        #expect(drafts.first?.detail == "Position updated from Web")
+        // The real own name (what login registered) is the default.
+        let echo = await persistence.movedDrafts(
+            positions: [(bookId: "b1", deviceName: PersistenceActor.thisDeviceName)], highlightBookIds: []
+        )
+        #expect(echo.isEmpty)
+    }
+
     @Test("Direct dedupe: same kind and book collapses while unread, a read one starts a new entry")
     func dedupeRules() async throws {
         let persistence = try PersistenceTestHelper.makePersistence()
