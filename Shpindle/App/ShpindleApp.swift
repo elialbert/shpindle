@@ -18,6 +18,7 @@ struct ShpindleApp: App {
     /// that need direct access without protocol wrapping.
     private let persistenceActor: PersistenceActor?
     @State private var shpindexSync: ShpindexSyncCoordinator?
+    @State private var updateCenter: UpdateCenter?
     /// Task 0180: records reading sessions and the first-open reading status.
     private let readingSessions: ReadingSessionRecorder?
     @Environment(\.scenePhase) private var scenePhase
@@ -74,7 +75,7 @@ struct ShpindleApp: App {
         #endif
 
         do {
-            let schema = Schema(SchemaV16.models)
+            let schema = Schema(SchemaV17.models)
 
             #if DEBUG
             // Use in-memory store for UI testing to ensure clean state
@@ -201,6 +202,9 @@ struct ShpindleApp: App {
                             await TestSeeder.seedInProgress(persistence: persistence)
                         }
                     }
+                    if ProcessInfo.processInfo.arguments.contains(TestSeeder.updateCenterArgument) {
+                        await TestSeeder.seedUpdateCenter(persistence: persistence)
+                    }
                     semaphore.signal()
                 }
                 // The render fixture's first seed after an install can pass 5 s
@@ -264,6 +268,9 @@ struct ShpindleApp: App {
             self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
             _shpindexSync = State(initialValue: shpindex)
+            let updates = UpdateCenter(store: persistence)
+            shpindex.attachUpdateCenter(updates)
+            _updateCenter = State(initialValue: updates)
             self.bookImporterRef = importer
             // Feature #59 WI-2: route incoming file:// URLs from iOS Share
             // Sheet / "Open in Shpindle" to the just-constructed importer.
@@ -305,6 +312,7 @@ struct ShpindleApp: App {
         WindowGroup {
             appContent
                 .environment(\.shpindexSync, shpindexSync)
+                .environment(\.updateCenter, updateCenter)
                 .environment(\.readingSessions, readingSessions)
                 .task { shpindexSync?.requestSync(reconcileLibrary: true) }
                 .onChange(of: scenePhase) { _, phase in
