@@ -1,0 +1,95 @@
+// Purpose: Task 0219 simulator check. Seeds the inbox (`--seed-update-center`) and drives the
+// bell, badge, list, Mark all read, a missing-book tap and the three Settings toggles.
+//
+// @coordinates-with: TestSeeder+UpdateCenter.swift, UpdateCenterView.swift, SettingsView.swift
+
+import XCTest
+
+@MainActor
+final class UpdateCenterUITests: XCTestCase {
+    private func launch(dark: Bool) -> XCUIApplication {
+        launchApp(
+            seed: .books, colorScheme: dark ? .dark : .light, resetPreferences: true,
+            extraLaunchArguments: ["--shpindex-fixture", "--seed-update-center", "-readerTheme", dark ? "dark" : "paper"]
+        )
+    }
+
+    func testInboxListBadgeAndMarkAllRead() {
+        let app = launch(dark: false)
+        let bell = app.buttons["updatesBellButton"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 10))
+        XCTAssertTrue(bell.label.contains("unread"), "bell label: \(bell.label)")
+        XCTAssertTrue(app.otherElements["updatesBadge"].exists || app.staticTexts["updatesBadge"].exists)
+        attach("1-badge-light")
+
+        bell.tap()
+        XCTAssertTrue(app.otherElements["updatesView"].waitForExistence(timeout: 5)
+            || app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        let rows = app.descendants(matching: .any).matching(identifier: "updateRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(rows.count, 5)
+        attach("2-inbox-light")
+
+        // A deleted/unknown book explains itself instead of doing nothing.
+        let missing = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A book that was deleted'")).firstMatch
+        if missing.exists {
+            missing.tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+            attach("3-missing-book-alert")
+            app.alerts.firstMatch.buttons["OK"].tap()
+        }
+
+        let markAll = app.buttons["updatesMarkAllReadButton"]
+        XCTAssertTrue(markAll.isEnabled)
+        markAll.tap()
+        XCTAssertFalse(markAll.isEnabled, "Mark all read should disable once nothing is unread")
+        attach("4-inbox-all-read")
+        app.buttons["updatesDoneButton"].tap()
+        XCTAssertEqual(app.buttons["updatesBellButton"].label, "Updates")
+    }
+
+    func testInboxDark() {
+        let app = launch(dark: true)
+        app.buttons["updatesBellButton"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "updateRow").firstMatch
+            .waitForExistence(timeout: 10))
+        attach("5-inbox-dark")
+    }
+
+    func testSettingsTogglesDefaultOnAndFlip() {
+        let app = launch(dark: false)
+        app.buttons["settingsToolbarButton"].tap()
+        let shared = app.switches["updatesSharedBooksToggle"]
+        let devices = app.switches["updatesMyDevicesToggle"]
+        let problems = app.switches["updatesSyncProblemsToggle"]
+        for toggle in [shared, devices, problems] {
+            var swipes = 0
+            while !toggle.exists && swipes < 6 { app.swipeUp(); swipes += 1 }
+            XCTAssertTrue(toggle.exists)
+            XCTAssertEqual(toggle.value as? String, "1", "on by default")
+        }
+        attach("6-settings-toggles")
+        for toggle in [shared, devices, problems] {
+            flip(toggle)
+            XCTAssertEqual(toggle.value as? String, "0")
+            flip(toggle)
+            XCTAssertEqual(toggle.value as? String, "1")
+        }
+    }
+
+    /// The label spans the row; the switch sits at the trailing edge.
+    private func flip(_ toggle: XCUIElement) {
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    }
+
+    private func attach(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let a = XCTAttachment(screenshot: shot)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        if let dir = ProcessInfo.processInfo.environment["UPDATES_SHOT_DIR"] {
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
+    }
+}

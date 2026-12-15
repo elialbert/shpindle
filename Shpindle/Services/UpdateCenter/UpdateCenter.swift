@@ -14,6 +14,7 @@
 
 import Foundation
 import Observation
+import SwiftUI
 
 @MainActor
 @Observable
@@ -90,4 +91,8 @@ final class UpdateCenter {
         unreadCount = 0
         Task { [store] in await store.deleteAllUpdateEntries() }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var updateCenter: UpdateCenter?
 }

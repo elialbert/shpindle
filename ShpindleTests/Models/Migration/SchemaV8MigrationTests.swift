@@ -48,7 +48,7 @@ struct SchemaV8MigrationTests {
 
     @Test func migrationPlanIncludesFourExplicitStages() {
         // V7→V8 is implicit lightweight; explicit stages start at V10.
-        #expect(ShpindleMigrationPlan.stages.count == 6)
+        #expect(ShpindleMigrationPlan.stages.count == 7)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil
