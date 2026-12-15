@@ -30,7 +30,7 @@ final class ReaderRenderAheadAnnotationsTests: ReaderRenderTestCase {
     }
 
     private func aheadTextCount() -> Int {
-        app.descendants(matching: .any)
+        app.otherElements[AccessibilityID.highlightsSheet].descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", aheadText, aheadText)).count
     }
 
@@ -55,7 +55,9 @@ final class ReaderRenderAheadAnnotationsTests: ReaderRenderTestCase {
         checkHiddenThenShown("light")
 
         // Close and reopen: hidden again.
-        app.otherElements[AccessibilityID.highlightsSheet].swipeDown()
+        let sheet = app.otherElements[AccessibilityID.highlightsSheet]
+        let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.0)).withOffset(CGVector(dx: 0, dy: 6))
+        top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
         XCTAssertTrue(app.otherElements[AccessibilityID.highlightsSheet].waitForNonExistence(timeout: 10))
         openSheet()
         XCTAssertEqual(aheadTextCount(), 0, "hidden again after reopening")
