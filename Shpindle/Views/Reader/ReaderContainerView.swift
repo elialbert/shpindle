@@ -342,6 +342,10 @@ struct ReaderContainerView: View {
             #endif
         }
         #if DEBUG
+        // Task 0225: the render harness reads the HUD's state from its log.
+        .onChange(of: isChromeVisible && !isDrawModeActive) { _, visible in
+            ReaderRenderRecorder.chrome(visible: visible)
+        }
         // Bug #144: pull bridge-driven theme changes into the live store.
         // `RealDebugBridgeContext.theme(_:_:)` writes UserDefaults via a
         // short-lived `ReaderSettingsStore`; this observer mirrors the
