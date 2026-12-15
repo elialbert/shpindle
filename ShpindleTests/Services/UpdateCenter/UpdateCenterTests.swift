@@ -16,6 +16,7 @@ private actor UpdateFeedTransport: ShpindexHTTPTransport {
         }
         let body = pages.isEmpty ? UpdateCenterTests.emptyPage : pages.removeFirst()
         if body == "FAIL" { throw URLError(.notConnectedToInternet) }
+        if body == "GONE" { return ShpindexHTTPResponse(statusCode: 410, body: Data("{}".utf8)) }
         return ShpindexHTTPResponse(statusCode: 200, body: Data(body.utf8))
     }
 }
@@ -343,6 +344,27 @@ struct UpdateCenterTests {
         // Once it completed, later pulls announce again.
         _ = try await makeClient([bookPage(title: "Another", rev: 9, cursorRev: 9)
             .replacingOccurrences(of: serverBookId, with: "11111111-2222-4333-8444-555555555555")], persistence: persistence).pullChanges()
+        #expect(await persistence.fetchUpdateEntries().count == 1)
+    }
+
+    @Test("A successful snapshot recovery ends the silent baseline; a failed one keeps it")
+    func snapshotRecoveryClearsBaseline() async throws {
+        let firstPage = """
+        {"changes":[],"cursor":"i:ep1:tenantA:6","epoch":"ep1","tenant_id":"tenantA","has_more":true,"head_rev":9}
+        """
+        let persistence = try PersistenceTestHelper.makePersistence()
+        #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
+        _ = try? await makeClient([firstPage, "FAIL"], persistence: persistence).pullChanges()
+        let key = ShpindexInkSyncClient.baselineIncompleteKey
+        #expect(UserDefaults.standard.string(forKey: key) != nil)
+
+        _ = try? await makeClient(["GONE", "FAIL"], persistence: persistence).pullChanges()
+        #expect(UserDefaults.standard.string(forKey: key) != nil)
+
+        _ = try await makeClient(["GONE", Self.emptyPage], persistence: persistence).pullChanges()
+        #expect(UserDefaults.standard.string(forKey: key) == nil)
+        // The next incremental pull announces again.
+        _ = try await makeClient([bookPage(title: "The Witch", rev: 9, cursorRev: 9)], persistence: persistence).pullChanges()
         #expect(await persistence.fetchUpdateEntries().count == 1)
     }
 

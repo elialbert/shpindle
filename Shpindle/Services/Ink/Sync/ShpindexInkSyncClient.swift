@@ -128,6 +128,9 @@ actor ShpindexInkSyncClient {
             } catch ShpindexSyncError.cursorExpired(let reason) {
                 summary.recoveryReason = reason
                 try await handleOwnFeedCursorExpired(reason: reason, storedTenantId: state.tenantId)
+                // A recovery that rebuilt the own feed completes the baseline too; a failed one
+                // threw above and keeps the marker (task 0219).
+                if reason != .teamChanged { UserDefaults.standard.removeObject(forKey: flagKey) }
                 return summary
             }
 
