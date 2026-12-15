@@ -1,7 +1,7 @@
 ---
 id: 0225
 title: De-flake ReaderRenderMemoryTests PDF HUD wait
-owner: unassigned (Opus)
+owner: claude (coordinator t1d)
 depends-on: none
 branch: task/0225-pdf-memory-flake
 ---
