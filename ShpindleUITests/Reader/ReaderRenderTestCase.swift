@@ -74,6 +74,8 @@ struct RenderEvent: Decodable, Equatable {
     let speed: Double?
     /// A `lowLight` line's document id: a reload gives the page a new one.
     let doc: String?
+    /// Task 0224: a `lowLight` line's computed filter of each `rr-` fixture element, by id.
+    let filters: [String: String]?
     /// Task 0205: a `memory` line's footprint and the reader objects still alive, by kind.
     let megabytes: Double?
     let live: [String: Int]?

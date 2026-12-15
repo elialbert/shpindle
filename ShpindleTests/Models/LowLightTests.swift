@@ -130,7 +130,33 @@ struct LowLightTests {
         let dimmer = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0.3, offset: -1)
         let brighter = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0.3, offset: 1)
         #expect(dimmer.linkCSS != brighter.linkCSS)
-        #expect(dimmer.imageBrightness == brighter.imageBrightness)
+        #expect(dimmer.imageBrightness < brighter.imageBrightness)
+    }
+
+    /// Task 0224: images dim by the text's own factor (its shade over the full-brightness
+    /// shade), text-brightness offset included, and never brighten past their own colours.
+    @Test(arguments: [0.0, 0.3, 0.7, 1.0])
+    func imagesDimByTheSameFactorAsTheText(_ brightness: Double) {
+        for offset in Self.offsets {
+            let style = ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: brightness, offset: offset)
+            let text = Double(ReaderThemeV2.dark.epubTextRGB(screenBrightness: brightness, offset: offset).red)
+            let expected = min(1, text / LowLight.fullBrightnessShade)
+            #expect(abs(style.imageBrightness - expected) < 0.004, "b \(brightness) offset \(offset)")
+            #expect(style.imageBrightness <= 1)
+        }
+        // Full brightness, darker text: images follow it down (a rule applies).
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: -1).imageBrightnessCSS != nil)
+        // Brighter text never brightens images.
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 1).imageBrightnessCSS == nil)
+    }
+
+    /// Task 0224: ornaments blend in the Dark theme at every brightness; never elsewhere.
+    @Test func ornamentsBlendInDarkOnly() {
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 1, offset: 0).blendsOrnaments)
+        #expect(ReaderThemeV2.dark.epubLowLightStyle(screenBrightness: 0, offset: 0).blendsOrnaments)
+        for theme in [ReaderThemeV2.paper, .sepia, .photo] {
+            #expect(!theme.epubLowLightStyle(screenBrightness: 0, offset: 0).blendsOrnaments)
+        }
     }
 
     @Test func linkChannelsAreClampedOnBadInput() {

@@ -18,6 +18,9 @@
 // - Task 0166: `--render-book=repeat` (`reader-render-repeat.epub`): one sentence
 //   twice, highlighted by you both times and shared by a teammate only the second
 //   time, plus a 3-character overlap between yours and a teammate's.
+// - Task 0224: `--render-book=ornament` (`reader-render-ornament.epub`, built by
+//   scripts/make-ornament-fixture.py): a section-break image, the same bar as a CSS
+//   background, and a large plate on the first page (`--render-position=ornament`).
 //
 // @coordinates-with: ShpindleApp.swift, ReaderRenderRecorder.swift,
 //   ShpindleUITests/Reader/ReaderRenderTestCase.swift
@@ -42,6 +45,8 @@ extension TestSeeder {
         "image": 0.0,
         // Task 0126 read-aloud books (layout progressions).
         "uneven": 0.85, "rtl": 0.50, "inline": 0.0, "repeat": 0.0,
+        // Task 0224: the ornament book's first page (an ornament, a CSS-background break, a plate).
+        "ornament": 0.0,
         // Task 0178: either side of the chapter edge (see `renderPositionHrefs`).
         "chapterEnd": 0.999, "appendix": 0.0,
     ]
@@ -78,6 +83,10 @@ extension TestSeeder {
             return RenderBook(
                 resource: "reader-render-inline", title: "Reader Render Inline",
                 sha: "00000000000000000000000000000000000000000000000000000000e9b01263", decorated: false)
+        case "ornament":
+            return RenderBook(
+                resource: "reader-render-ornament", title: "Reader Render Ornament",
+                sha: "00000000000000000000000000000000000000000000000000000000e9b01265", decorated: false)
         case "rtl":
             return RenderBook(
                 resource: "reader-render-rtl", title: "Reader Render RTL",

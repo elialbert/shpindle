@@ -337,10 +337,13 @@ struct EPUBLowLightInjectorTests {
             <div xmlns="http://www.w3.org/1999/xhtml" style="width:300px;height:200px;background-image:linear-gradient(rgb(80,80,80),rgb(80,80,80));color:rgb(132,132,132);font:bold 160px/200px monospace">\u{2588}</div>
             </foreignObject></svg>
             """), into: webView)
-        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: "0.488")
+        // Task 0224: images take the text's factor, offset included (0.681 here).
+        let factor = try #require(style.imageBrightnessCSS)
+        _ = try await eventually(webView, "getComputedStyle(document.documentElement).getPropertyValue('--vr-ll-img').trim()", equals: factor)
         try await Task.sleep(for: .milliseconds(300))
         let (br, _, _) = try await pixel(webView, x: 295, y: 5)
-        #expect(abs(br - 39) <= 2, "background = \(br)")
+        let expected = Int((80 * style.imageBrightness).rounded())
+        #expect(abs(br - expected) <= 2, "background = \(br), expected \(expected)")
         let (tr, _, _) = try await pixel(webView, x: 40, y: 100)
         #expect(abs(tr - 132) <= 3, "text = \(tr)")
     }

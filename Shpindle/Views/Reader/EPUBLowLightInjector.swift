@@ -27,6 +27,24 @@
 //   on, it answers with the current values into that exact frame. Live changes
 //   go to every loaded web view, preloaded spreads included.
 // - Values cross into JS: colours are sanitized, numbers are formatted.
+// - Task 0224: images dim by the text's own factor (offset included, see
+//   `ReaderThemeV2.epubLowLightStyle`). In the Dark theme (`--vr-ll-orn`, at any
+//   brightness) a small image (height within 3 lines, or both sides within a third
+//   of the column) that looks like an ornament in a sample of up to 96x96 (mostly opaque,
+//   light, near-grey, at least half of it one flat ground tone, and the rest sparse ink
+//   that fills at most half of its own bounding box: a light bar with ink on it, never
+//   a photograph, framed or not) is marked `data-vr-orn` and inverted (hue kept) onto the dark
+//   page, then dimmed. Anything ambiguous, large pictures, covers, dark-on-transparent
+//   glyphs and publisher-filtered images only dim. Text-free elements that draw a CSS
+//   background image (on themselves or their ::before/::after), found once per loaded
+//   document from its stylesheets, are marked `data-vr-bg` and dim (and blend, when small
+//   and ornament-like) the same way; elements holding text, or whose positioned
+//   descendants a filter would re-anchor (a filter makes a containing block, review r1),
+//   are left alone. An image is classified once it has loaded with real dimensions and
+//   is laid out: until then its own `load` listener, or a ResizeObserver while it has no
+//   size (hidden), classifies it later (a new src classifies it again). Once a loaded
+//   document has been scanned it is marked done: a page turn's re-assert does no
+//   per-image work.
 //
 // @coordinates-with: LowLight.swift (EPUBLowLightStyle),
 //   ReadiumReaderCoordinator+LowLight.swift, ReadiumNavigatorRepresentable.swift
@@ -56,6 +74,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         let links = #":root[style*="readium-night-on"][style*="--vr-ll-link"]"#
         let images = #":root[style*="--vr-ll-img"]"#
         let inverted = #":root[style*="readium-night-on"][style*="--vr-ll-img"]"#
+        let ornaments = #":root[style*="--vr-ll-orn"]"#
         // Task 0168: a publisher's own `filter` (sampled per element into `--vr-ll-pub`
         // by the script, before our rule applies) comes first, then ours: the two compose
         // instead of ours replacing theirs. Unset, the empty fallback leaves just ours.
@@ -96,6 +115,13 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
             // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
             + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#
             + "{filter:var(--vr-ll-pub,invert(100%)) brightness(var(--vr-ll-img)) !important;}"
+            // Task 0224: a text-free element drawing a CSS background image (marked
+            // `data-vr-bg` once per document) dims like an image.
+            + "\(images) [data-vr-bg]{\(brightness)}"
+            // Task 0224: small light images (ornaments, dividers; marked `data-vr-orn` once
+            // per element) are inverted onto the dark page, hue kept, then dimmed with the
+            // text. Last, so it wins over the image rules of equal specificity.
+            + "\(ornaments) [data-vr-orn]{filter:invert(1) hue-rotate(180deg) brightness(var(--vr-ll-img,1)) !important;}"
     }
 
     nonisolated static let dimFilterID = "vr-ll-dim"
@@ -107,7 +133,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
             value.map { "'\(ReadiumReaderCoordinator.sanitizedCSSColor($0))'" } ?? "null"
         }
         let values = "{link:\(literal(style.linkCSS)),visited:\(literal(style.visitedLinkCSS)),"
-            + "img:\(style.imageBrightnessCSS.map { "'\($0)'" } ?? "null")}"
+            + "img:\(style.imageBrightnessCSS.map { "'\($0)'" } ?? "null"),orn:\(style.blendsOrnaments)}"
         return """
         (function(v){\
         function inline(d,on){if(d.__vrLLInline===on)return;\
@@ -120,18 +146,19 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         else if(e.hasAttribute('data-vr-ll-color')){\
         e.style.setProperty('color',e.getAttribute('data-vr-ll-color'),'important');\
         e.removeAttribute('data-vr-ll-color');}}}\
-        function sample(d,r){var done=d.readyState==='complete';\
+        function sample(d,r){if(d.__vrLLS)return;var done=d.readyState==='complete';\
         var w=d.defaultView;\
         if(!done&&!d.__vrLLLoad){d.__vrLLLoad=1;w.addEventListener('load',function(){apply(d,w.__vrLLv);},{once:true});}\
-        var had=r.style.getPropertyValue('--vr-ll-img');\
-        if(had)r.style.removeProperty('--vr-ll-img');\
+        var had=r.style.getPropertyValue('--vr-ll-img'),ho=r.style.getPropertyValue('--vr-ll-orn');\
+        if(had)r.style.removeProperty('--vr-ll-img');if(ho)r.style.removeProperty('--vr-ll-orn');\
         var els=d.querySelectorAll('img,video,svg');\
         for(var i=0;i<els.length;i++){var e=els[i];if(e.__vrLLPub)continue;if(done)e.__vrLLPub=1;\
         var f=d.defaultView.getComputedStyle(e).filter;\
         if(f&&f!=='none')e.style.setProperty('--vr-ll-pub',f);\
         else{var pe=e.parentElement,pv=pe?d.defaultView.getComputedStyle(pe).getPropertyValue('--vr-ll-pub').trim():'';\
         if(pv)e.style.setProperty('--vr-ll-pub',' ');else e.style.removeProperty('--vr-ll-pub');}}\
-        if(had)r.style.setProperty('--vr-ll-img',had);}\
+        if(had)r.style.setProperty('--vr-ll-img',had);if(ho)r.style.setProperty('--vr-ll-orn',ho);\
+        if(done)d.__vrLLS=1;}\
         function marks(d){var old=d.querySelectorAll('[data-vr-root],[data-vr-own]');\
         for(var o=0;o<old.length;o++){old[o].removeAttribute('data-vr-root');old[o].removeAttribute('data-vr-own');}\
         var sv=d.querySelectorAll('svg'),roots=[];\
@@ -147,15 +174,72 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(q!==R)continue;\
         var fo=e.closest('foreignObject');if(fo&&R.contains(fo))continue;\
         e.setAttribute('data-vr-own','');}}}\
+        function lb(d,im){try{var W=Math.max(1,Math.min(96,im.naturalWidth||24)),H=Math.max(1,Math.min(96,im.naturalHeight||24));\
+        var c=d.createElement('canvas');c.width=W;c.height=H;var cx=c.getContext('2d');cx.drawImage(im,0,0,W,H);\
+        var p=cx.getImageData(0,0,W,H).data,A=W*H,Ls=new Float32Array(A),o=0,l=0,ch=0,h=[],k,t=0,tb=0,i,L;for(k=0;k<16;k++)h[k]=0;\
+        for(i=0;i<A;i++){var j=i*4;if(p[j+3]<128){Ls[i]=-1;continue;}o++;var R=p[j]/255,G=p[j+1]/255,B=p[j+2]/255;\
+        L=0.2126*R+0.7152*G+0.0722*B;Ls[i]=L;l+=L;ch+=Math.max(R,G,B)-Math.min(R,G,B);h[Math.min(15,Math.floor(L*16))]++;}\
+        if(o<A/2)return false;for(k=0;k<16;k++)if(h[k]>t){t=h[k];tb=k;}\
+        if(!(l/o>=0.5&&ch/o<0.12&&t>=o*0.5))return false;\
+        var g=0,gn=0;for(i=0;i<A;i++){if(Ls[i]>=0&&Math.min(15,Math.floor(Ls[i]*16))===tb){g+=Ls[i];gn++;}}g/=gn;\
+        var n=0,x0=W,x1=-1,y0=H,y1=-1;for(i=0;i<A;i++){if(Ls[i]>=0&&Math.abs(Ls[i]-g)>0.15){n++;\
+        var px=i%W,py=(i/W)|0;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py;}}\
+        return !n||n/((x1-x0+1)*(y1-y0+1))<=0.5;}catch(e){return false;}}\
+        function sm(d,e){var w=d.defaultView,R=e.getBoundingClientRect(),b=w.getComputedStyle(d.body||d.documentElement);\
+        if(!(R.width>0&&R.height>0))return null;\
+        var lh=parseFloat(b.lineHeight);if(!(lh>0))lh=(parseFloat(b.fontSize)||16)*1.2;\
+        var cc=parseInt(w.getComputedStyle(d.documentElement).columnCount,10),cw=w.innerWidth/(cc>0?cc:1);\
+        return R.height<=3*lh||(R.width<=cw/3&&R.height<=cw/3);}\
+        function cov(e){return /cover/i.test((e.id||'')+' '+(e.getAttribute('class')||'')+' '+(e.getAttribute('src')||''));}\
+        function pos(w,e){var st=w.getComputedStyle(e).position==='static';\
+        function bad(x){return x==='fixed'||(st&&x==='absolute');}\
+        function any(n){return bad(w.getComputedStyle(n).position)||bad(w.getComputedStyle(n,'::before').position)\
+        ||bad(w.getComputedStyle(n,'::after').position);}\
+        if(bad(w.getComputedStyle(e,'::before').position)||bad(w.getComputedStyle(e,'::after').position))return true;\
+        var ds=e.getElementsByTagName('*');for(var i=0;i<ds.length;i++){if(any(ds[i]))return true;}return false;}\
+        function bgs(d){if(d.__vrLLBg||d.readyState!=='complete')return;d.__vrLLBg=1;var w=d.defaultView,sel=[],c=[];\
+        function walk(rs){for(var i=0;i<rs.length;i++){var q=rs[i];\
+        if(!q.selectorText){if(q.cssRules){try{walk(q.cssRules);}catch(e){}}continue;}\
+        var st=q.style;if(/url\\(/i.test(st.backgroundImage||'')||/url\\(/i.test(st.content||''))\
+        sel.push(q.selectorText.replace(/::?(before|after|marker|first-line|first-letter)\\b/gi,''));}}\
+        for(var k=0;k<d.styleSheets.length;k++){try{walk(d.styleSheets[k].cssRules);}catch(e){}}\
+        sel.push('[style*="url(" i]');\
+        for(var j=0;j<sel.length;j++){if(!sel[j].trim())continue;try{var m=d.querySelectorAll(sel[j]);\
+        for(var n=0;n<m.length;n++)if(!m[n].__vrBgC){m[n].__vrBgC=1;c.push(m[n]);}}catch(e){}}\
+        for(var i=0;i<c.length;i++){var e=c[i];if(e===d.documentElement||e===d.body||e.namespaceURI!==d.documentElement.namespaceURI)continue;\
+        if(e.textContent.trim()||e.querySelector('img,svg,video,iframe,object,embed,[data-vr-bg]'))continue;\
+        if(e.parentElement&&e.parentElement.closest('[data-vr-bg]'))continue;\
+        var cs=w.getComputedStyle(e);if(cs.filter&&cs.filter!=='none')continue;\
+        var U=/url\\(["']?([^"')]+)/,b4=w.getComputedStyle(e,'::before'),af=w.getComputedStyle(e,'::after');\
+        var u=U.exec(cs.backgroundImage)||U.exec(b4.backgroundImage)||U.exec(af.backgroundImage)||U.exec(b4.content)||U.exec(af.content);\
+        if(!u||pos(w,e))continue;\
+        e.setAttribute('data-vr-bg','');if(cov(e)||!sm(d,e))continue;\
+        (function(e,im){im.addEventListener('load',function(){if(lb(d,im))e.setAttribute('data-vr-orn','');},{once:true});im.src=u[1];})(e,d.createElement('img'));}}\
+        function cls(d,e){if(e.__vrOrn)return 1;\
+        if(!e.complete||!e.naturalWidth||!e.naturalHeight){\
+        if(e.complete&&(e.getAttribute('src')||e.getAttribute('srcset'))){e.__vrOrn=1;return 1;}return 2;}\
+        if((e.getAttribute('style')||'').indexOf('--vr-ll-pub')>=0||cov(e)){e.__vrOrn=1;return 1;}\
+        var s=sm(d,e);if(s===null){wt(d,e);return 0;}\
+        e.__vrOrn=1;if(s&&lb(d,e))e.setAttribute('data-vr-orn','');return 1;}\
+        function wt(d,e){var w=d.defaultView;if(e.__vrOrnW||!w.ResizeObserver)return;e.__vrOrnW=1;\
+        var ro=new w.ResizeObserver(function(es){var b=es[es.length-1].contentRect;\
+        if(b.width>0&&b.height>0){ro.disconnect();e.__vrOrnW=0;cls(d,e);}});ro.observe(e);}\
+        function orn(d){if(d.__vrOrnDone)return;var ims=d.querySelectorAll('img');\
+        for(var i=0;i<ims.length;i++){var e=ims[i];if(e.__vrOrn)continue;\
+        if(!e.__vrOrnL){e.__vrOrnL=1;e.addEventListener('load',function(){this.__vrOrn=0;this.removeAttribute('data-vr-orn');cls(d,this);});}\
+        cls(d,e);}\
+        bgs(d);if(d.readyState==='complete')d.__vrOrnDone=1;}\
         function apply(d,v){try{var r=d&&d.documentElement;if(!r)return;\
         if(d.defaultView)d.defaultView.__vrLLv=v;\
-        if(v.img&&d.body)sample(d,r);\
+        if((v.img||v.orn)&&d.body)sample(d,r);\
+        if(v.orn&&d.body)orn(d);\
         if(!d.getElementById('\(styleID)')){var el=d.createElement('style');el.id='\(styleID)';\
         el.textContent='\(css)';r.appendChild(el);}var s=r.style;\
         if(v.img&&d.body)marks(d);\
         if(v.link){s.setProperty('--vr-ll-link',v.link);s.setProperty('--vr-ll-visited',v.visited);}\
         else{s.removeProperty('--vr-ll-link');s.removeProperty('--vr-ll-visited');}\
         if(v.img){s.setProperty('--vr-ll-img',v.img);}else{s.removeProperty('--vr-ll-img');}\
+        if(v.orn){s.setProperty('--vr-ll-orn','1');}else{s.removeProperty('--vr-ll-orn');}\
         var h=d.getElementById('\(dimHostID)');\
         if(v.img&&d.body){var N='http://www.w3.org/2000/svg';\
         if(!h){h=d.createElementNS(N,'svg');h.id='\(dimHostID)';h.setAttribute('width','0');h.setAttribute('height','0');\
