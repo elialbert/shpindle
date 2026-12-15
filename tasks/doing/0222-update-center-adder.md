@@ -1,7 +1,7 @@
 ---
 id: 0222
 title: Update center shows who added a shared book
-owner: claude (coordinator t1d)
+owner: claude (worker vreader-0222)
 depends-on: booksync 0048 (book added_by in the feed), vreader 0219
 branch: task/0222-update-center-adder
 ---
