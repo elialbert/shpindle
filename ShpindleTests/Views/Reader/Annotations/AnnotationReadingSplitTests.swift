@@ -38,7 +38,7 @@ struct AnnotationReadingSplitTests {
     @Test func onTheCurrentPageCountsAsRead() {
         let s = split(here())
         #expect(!s.isAhead(spot("ch2.xhtml", 0.5)))
-        #expect(!s.isAhead(spot("ch2.xhtml", 0.51)))
+        #expect(s.isAhead(spot("ch2.xhtml", 0.51)))
     }
 
     @Test func noPositionMeansEverythingRead() {
@@ -93,18 +93,41 @@ struct AnnotationReadingSplitTests {
         let s = split(here("ch1.xhtml", 0.99, total: 0.33))
         #expect(s.isAhead(spot("ch2.xhtml", 0.0, total: 0.34)))
         #expect(s.isAhead(spot("ch2.xhtml", 0.001)))
-        #expect(!s.isAhead(spot("ch1.xhtml", 1.0)))
+        let seen = AnnotationReadingSplit(
+            current: here("ch1.xhtml", 0.99, total: 0.33), visible: 0.99...1.0, spineHrefs: spine)
+        #expect(!seen.isAhead(spot("ch1.xhtml", 1.0)))
     }
 
-    @Test func slackStaysWithinOneChapterFraction() {
-        // Long chapter: a row clearly past the page is ahead; one within the slack is read.
-        let s = split(here("ch2.xhtml", 0.30, total: 0.4))
-        #expect(!s.isAhead(spot("ch2.xhtml", 0.30 + AnnotationReadingSplit.pageSlack)))
-        #expect(s.isAhead(spot("ch2.xhtml", 0.30 + AnnotationReadingSplit.pageSlack + 0.01)))
-        // Short chapter: the slack is still a small fraction, never a jump to the next chapter.
-        let short = split(here("ch2.xhtml", 0.95, total: 0.6))
-        #expect(!short.isAhead(spot("ch2.xhtml", 0.96)))
-        #expect(short.isAhead(spot("ch3.xhtml", 0.0)))
+    @Test func visibleRangeDecidesTheCurrentPage() {
+        // Long chapter (50+ screens): a page is ~0.01 of it. Page at 0.50 ends at 0.51.
+        let s = AnnotationReadingSplit(
+            current: here("ch2.xhtml", 0.50, total: 0.5), visible: 0.50...0.51, spineHrefs: spine)
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.505)))
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.51)))
+        #expect(s.isAhead(spot("ch2.xhtml", 0.515)))
+        #expect(s.isAhead(spot("ch2.xhtml", 0.52)))
+    }
+
+    @Test func shortChapterPageReachesFarther() {
+        // Short chapter: one page spans most of it, so a later same-page row is read.
+        let s = AnnotationReadingSplit(
+            current: here("ch2.xhtml", 0.0, total: 0.4), visible: 0.0...0.8, spineHrefs: spine)
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.7)))
+        #expect(s.isAhead(spot("ch2.xhtml", 0.9)))
+        #expect(s.isAhead(spot("ch3.xhtml", 0.0)))
+    }
+
+    @Test func noVisibleRangeTreatsOnlyThePageStartAsRead() {
+        let s = split(here("ch2.xhtml", 0.50, total: 0.5))
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.50)))
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.49)))
+        #expect(s.isAhead(spot("ch2.xhtml", 0.515)))
+    }
+
+    @Test func visibleRangeNeverLeaksIntoTheNextChapter() {
+        let s = AnnotationReadingSplit(
+            current: here("ch1.xhtml", 0.99, total: 0.33), visible: 0.99...1.0, spineHrefs: spine)
+        #expect(s.isAhead(spot("ch2.xhtml", 0.0)))
     }
 
     @Test func missingChapterProgressionUsesBookProgress() {
@@ -141,5 +164,20 @@ struct AnnotationReadingSplitTests {
         #expect(notes.read == [.standalone(readNote)])
         let marks = s.split([mark]) { AnnotationSpot($0.locator) }
         #expect(marks.read.isEmpty && marks.ahead.count == 1)
+    }
+
+    @Test func positionBroadcastCarriesTheVisibleRange() {
+        let center = NotificationCenter()
+        var got: ClosedRange<Double>?
+        var none = true
+        let token = center.addObserver(forName: .readerPositionDidChange, object: nil, queue: nil) {
+            got = $0.visibleRange
+        }
+        defer { center.removeObserver(token) }
+        ReadiumPositionBroadcast.post(here(), on: center, visible: 0.5...0.51)
+        #expect(got == 0.5...0.51)
+        ReadiumPositionBroadcast.post(here(), on: center)
+        none = got == nil
+        #expect(none)
     }
 }

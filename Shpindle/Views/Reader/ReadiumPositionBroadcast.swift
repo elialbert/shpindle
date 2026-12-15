@@ -93,9 +93,15 @@ enum ReadiumPositionBroadcast {
     /// Post `vLocator` as `.readerPositionDidChange`. No-op when `vLocator` is
     /// nil (the relocate couldn't be resolved to a spine href) so a good
     /// `currentLocator` is never overwritten with nothing.
-    static func post(_ vLocator: Locator?, on center: NotificationCenter = .default, readerToken: UUID? = nil) {
+    static func post(
+        _ vLocator: Locator?, on center: NotificationCenter = .default, readerToken: UUID? = nil,
+        visible: ClosedRange<Double>? = nil
+    ) {
         guard let vLocator else { return }
-        center.post(name: .readerPositionDidChange, object: vLocator, userInfo: ReaderEventSource.userInfo(readerToken))
+        var info = ReaderEventSource.userInfo(readerToken) ?? [:]
+        // Task 0223: the chapter fraction on screen, for the Annotations "You are here" split.
+        if let visible { info[ReaderEventSource.visibleRangeKey] = [visible.lowerBound, visible.upperBound] }
+        center.post(name: .readerPositionDidChange, object: vLocator, userInfo: info.isEmpty ? nil : info)
     }
 }
 

@@ -13,7 +13,8 @@ import SwiftUI
 extension HighlightsSheet {
 
     var readingSplit: AnnotationReadingSplit {
-        AnnotationReadingSplit(current: currentLocator, spineHrefs: spineHrefs)
+        AnnotationReadingSplit(
+            current: currentLocator, visible: currentVisibleRange, spineHrefs: spineHrefs)
     }
 
     /// Read rows, the marker, then the ahead rows behind their toggle. With no place

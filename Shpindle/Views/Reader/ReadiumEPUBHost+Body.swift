@@ -200,7 +200,8 @@ extension ReadiumEPUBHost {
                         // to its OPF spine href instead of being skipped.
                         readingOrderHrefs: publication.readingOrder.map(\.href)
                     ),
-                    readerToken: readerToken
+                    readerToken: readerToken,
+                    visible: navCommander.visibleProgressions?()?[locator.href.string]
                 )
             },
             onRenderedPaginationChange: { href, metrics in

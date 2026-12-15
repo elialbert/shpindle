@@ -56,6 +56,8 @@ struct HighlightsSheet: View {
     let onDismiss: () -> Void
     /// Task 0223: where the reader is now (nil: no place yet, so no marker and no hiding).
     let currentLocator: Locator?
+    /// The chapter fraction on screen (EPUB); nil when the reader did not say.
+    let currentVisibleRange: ClosedRange<Double>?
     /// Task 0223: ahead rows stay hidden until shown, once per sheet open (never saved).
     @State var showAhead = false
     /// Task 0164: the teammate annotations the open reader is drawing.
@@ -88,6 +90,7 @@ struct HighlightsSheet: View {
         initialFilter: HighlightsSheetFilter = .all,
         bookmarks: [BookmarkRecord] = [],
         currentLocator: Locator? = nil,
+        currentVisibleRange: ClosedRange<Double>? = nil,
         onNavigate: @escaping (Locator) -> Void,
         onBookmarkJump: @escaping (Locator) -> Void = { _ in },
         onDismiss: @escaping () -> Void,
@@ -95,6 +98,7 @@ struct HighlightsSheet: View {
     ) {
         self.teammateFeed = teammateFeed
         self.currentLocator = currentLocator
+        self.currentVisibleRange = currentVisibleRange
         self.bookFingerprintKey = bookFingerprintKey
         self.modelContainer = modelContainer
         self.tocEntries = tocEntries

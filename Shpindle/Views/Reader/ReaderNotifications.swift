@@ -273,6 +273,8 @@ enum ReaderEventSource {
     static let tokenKey = "shpindle.readerToken"
     /// On `.readerReachedEnd`: whether the checked screen is the last (Bool).
     static let isLastScreenKey = "shpindle.readerIsLastScreen"
+    /// On `.readerPositionDidChange`: the chapter fraction on screen, [lower, upper] (Double).
+    static let visibleRangeKey = "shpindle.readerVisibleRange"
 
     static func userInfo(_ token: UUID?) -> [AnyHashable: Any]? {
         token.map { [tokenKey: $0] }
@@ -282,6 +284,13 @@ enum ReaderEventSource {
 extension Notification {
     /// The token of the reader that posted it, when it said.
     var readerToken: UUID? { userInfo?[ReaderEventSource.tokenKey] as? UUID }
+
+    /// The chapter fraction on screen when the reader said (task 0223).
+    var visibleRange: ClosedRange<Double>? {
+        guard let pair = userInfo?[ReaderEventSource.visibleRangeKey] as? [Double],
+              pair.count == 2, pair[0] <= pair[1] else { return nil }
+        return pair[0]...pair[1]
+    }
 }
 
 extension EnvironmentValues {

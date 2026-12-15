@@ -6,11 +6,11 @@
 //   as read and the sheet shows no marker.
 // - PDF rows compare by page; the page you are on is read.
 // - EPUB rows compare by spine position then place in the chapter, the same order
-//   `MergedAnnotationList` uses. A row on your page counts as read: the reader's place
-//   is where the page starts, so a row in the same chapter within `pageSlack` of it (a
-//   chapter fraction, about one page of a long chapter) is read too. The slack never
-//   crosses a chapter boundary. The reader does not expose the visible page's end, so this
-//   is an estimate. A row with no place in its chapter falls back to the book-wide place.
+//   `MergedAnnotationList` uses. A row on your page counts as read: the reader's viewport
+//   gives the chapter fraction on screen, and a same-chapter row up to its end is read.
+//   Without that range only the page start counts, so the next page is never shown
+//   early. Another chapter is decided by spine order alone. A row with no place in its
+//   chapter falls back to the book-wide place.
 // - A row whose place cannot be compared (chapter not in the spine, no progress) is
 //   read: hiding it would only hide something the list cannot place anyway.
 //
@@ -51,14 +51,20 @@ struct AnnotationSpot: Equatable, Sendable {
 }
 
 struct AnnotationReadingSplit: Sendable {
-    /// How far past the page start still counts as the same page (chapter fraction).
-    static let pageSlack = 0.02
+    /// How far past the current place a same-chapter row sits when the visible range is
+    /// unknown: none, so a row after the page start is ahead (the spoiler-safe side).
+    private static let epsilon = 1e-6
 
     private let current: AnnotationSpot?
+    /// The chapter fraction on screen now (this chapter), from the reader's viewport.
+    private let visible: ClosedRange<Double>?
     private let spine: MergedAnnotationList.SpineIndex
 
-    init(current: Locator?, spineHrefs: [String]) {
+    init(current: Locator?, visible: ClosedRange<Double>? = nil, spineHrefs: [String]) {
         self.current = current.map(AnnotationSpot.init)
+        self.visible = visible.flatMap {
+            $0.lowerBound.isFinite && $0.upperBound.isFinite ? $0 : nil
+        }
         self.spine = MergedAnnotationList.SpineIndex(spineHrefs)
     }
 
@@ -77,7 +83,10 @@ struct AnnotationReadingSplit: Sendable {
             if a != b { return a > b }
             // Same chapter: compare the place in it, if both sides have one.
             if let x = localProgression(spot), let y = localProgression(current) {
-                return x > y + Self.pageSlack
+                // Read through the end of the visible page; with no range, only the
+                // page start counts (never guess how far the page reaches).
+                let end = max(visible?.upperBound ?? y, y)
+                return x > end + Self.epsilon
             }
         }
         // Chapters unresolved, or no place in the chapter on one side: the book-wide place.

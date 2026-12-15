@@ -99,6 +99,8 @@ struct ReaderContainerView: View {
     @State var ttsService = TTSService()
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
+    /// Task 0223: the chapter fraction on screen (EPUB), for the Annotations split.
+    @State var currentVisibleRange: ClosedRange<Double>?
     /// Task 0182: the top-right bookmark button (filled icon, toggle). Made
     /// once per reader; the format host attaches its page to it.
     @State var bookmarkController: ReaderBookmarkController?
@@ -318,6 +320,7 @@ struct ReaderContainerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
             currentLocator = locator
+            currentVisibleRange = notification.visibleRange
             #if DEBUG
             // Bug #257: surface the live reading position into the DebugBridge
             // probe so `snapshot.position` reflects where the reader actually
