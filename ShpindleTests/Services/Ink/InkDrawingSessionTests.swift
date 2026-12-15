@@ -111,7 +111,7 @@ struct InkDrawingSessionTests {
 
     private func makePersistence() throws -> PersistenceActor {
         let container = try ModelContainer(
-            for: Schema(SchemaV17.models),
+            for: Schema(SchemaV18.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]
         )
         return PersistenceActor(modelContainer: container)

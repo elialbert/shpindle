@@ -20,4 +20,6 @@ struct HighlightRecord: Sendable, Equatable, Identifiable {
     let note: String?
     let createdAt: Date
     let updatedAt: Date
+    /// Task 0227: the root this highlight answers, or nil for a plain highlight.
+    var replyTo: AnnotationReplyTo? = nil
 }

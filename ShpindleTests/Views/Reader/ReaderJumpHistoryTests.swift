@@ -252,7 +252,7 @@ struct ReaderJumpHistoryTests {
     @Test func positionSnapshotPairsPositionWithItsWriter() async throws {
         let fp = DocumentFingerprint(contentSHA256: String(repeating: "d", count: 64), fileByteCount: 10, format: .pdf)
         let container = try ModelContainer(
-            for: Schema(SchemaV17.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            for: Schema(SchemaV18.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let persistence = PersistenceActor(modelContainer: container)
         _ = try await persistence.insertBook(BookRecord(
             fingerprintKey: fp.canonicalKey, title: "Snapshot", author: nil, coverImagePath: nil,

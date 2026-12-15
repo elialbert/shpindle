@@ -329,7 +329,7 @@ struct ShpindexPositionOfferTests {
 
         do {
             let container = try ModelContainerFactory.makeContainer(
-                schema: Schema(SchemaV17.models), configuration: configuration
+                schema: Schema(SchemaV18.models), configuration: configuration
             )
             let persistence = PersistenceActor(modelContainer: container)
             try await link(persistence, fingerprint: fingerprint)
@@ -340,7 +340,7 @@ struct ShpindexPositionOfferTests {
         }
 
         let reopened = PersistenceActor(modelContainer: try ModelContainerFactory.makeContainer(
-            schema: Schema(SchemaV17.models), configuration: configuration
+            schema: Schema(SchemaV18.models), configuration: configuration
         ))
         let offer = try #require(try await reopened.openPositionOffer(bookFingerprintKey: fingerprint.canonicalKey))
         #expect(offer.rev == 9)

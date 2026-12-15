@@ -212,7 +212,7 @@ struct ReadiumEPUBReaderViewModelTests {
 struct PersistenceActorShpindleLocatorTests {
 
     private func makeContainer() throws -> ModelContainer {
-        let schema = Schema(SchemaV17.models)
+        let schema = Schema(SchemaV18.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [config])
     }

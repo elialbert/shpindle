@@ -74,7 +74,7 @@ struct ShpindexPositionHardeningTests {
     @Test("600 sent ops that keep failing do not hold back a fresh one")
     func claimDoesNotStarve() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV17.models),
+            for: Schema(SchemaV18.models),
             configurations: [ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true)]
         )
         let context = ModelContext(container)

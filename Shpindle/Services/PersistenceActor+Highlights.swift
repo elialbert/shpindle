@@ -56,8 +56,11 @@ extension PersistenceActor: HighlightPersisting {
         // When anchor is present, require both profileKey AND anchorHash to match.
         // When anchor is nil (legacy), fall back to profileKey-only among nil-anchor highlights.
         let profileKey = "\(locator.bookFingerprint.canonicalKey):\(locator.canonicalHash)"
-        if let existing = book.highlights.first(where: { existing in
-            guard existing.profileKey == profileKey else { return false }
+        // Task 0227: a reply (copied from its root's spot) is never "the same highlight".
+        let samePlace = book.highlights.filter { $0.profileKey == profileKey }
+        let replies = samePlace.isEmpty ? [:] : try replyLinks(for: samePlace.map(\.highlightId), in: context)
+        if let existing = samePlace.first(where: { existing in
+            guard replies[existing.highlightId] == nil else { return false }
             switch (existing.anchor, anchor) {
             case (nil, nil):
                 return true
@@ -68,7 +71,7 @@ extension PersistenceActor: HighlightPersisting {
                 return false
             }
         }) {
-            return highlightToRecord(existing)
+            return highlightToRecord(existing, replyTo: nil)
         }
 
         let highlight = Highlight(
@@ -86,7 +89,7 @@ extension PersistenceActor: HighlightPersisting {
         postAnnotationsDidChange()
         postShpindexAnnotationChange()
 
-        return highlightToRecord(highlight)
+        return highlightToRecord(highlight, replyTo: nil)
     }
 
     func removeHighlight(highlightId: UUID) async throws {
@@ -102,6 +105,7 @@ extension PersistenceActor: HighlightPersisting {
 
         queueAnnotationDelete(id: highlightId, in: context)
         context.delete(highlight)
+        try deleteReplyLink(highlightId: highlightId, in: context)
         try context.save()
         postAnnotationsDidChange()
         postShpindexAnnotationChange()
@@ -155,9 +159,9 @@ extension PersistenceActor: HighlightPersisting {
             return []
         }
 
-        return book.highlights
-            .sorted { $0.createdAt > $1.createdAt }
-            .map { highlightToRecord($0) }
+        let rows = book.highlights.sorted { $0.createdAt > $1.createdAt }
+        let links = try replyLinks(for: rows.map(\.highlightId), in: context)
+        return rows.map { highlightToRecord($0, replyTo: links[$0.highlightId]) }
     }
 
     /// Fetches a single highlight by id, scoped to the book identified by
@@ -183,7 +187,7 @@ extension PersistenceActor: HighlightPersisting {
         guard let highlight = try context.fetch(descriptor).first else {
             return nil
         }
-        return highlightToRecord(highlight)
+        return highlightToRecord(highlight, replyTo: try replyLinks(for: [highlightID], in: context)[highlightID])
     }
 
     /// Total count of all highlights in the library, across all books.
@@ -196,7 +200,7 @@ extension PersistenceActor: HighlightPersisting {
 
     // MARK: - Private
 
-    private func highlightToRecord(_ highlight: Highlight) -> HighlightRecord {
+    func highlightToRecord(_ highlight: Highlight, replyTo: AnnotationReplyTo?) -> HighlightRecord {
         HighlightRecord(
             highlightId: highlight.highlightId,
             locator: highlight.locator,
@@ -206,7 +210,8 @@ extension PersistenceActor: HighlightPersisting {
             color: highlight.color,
             note: highlight.note,
             createdAt: highlight.createdAt,
-            updatedAt: highlight.updatedAt
+            updatedAt: highlight.updatedAt,
+            replyTo: replyTo
         )
     }
 }

@@ -75,7 +75,7 @@ struct ShpindleApp: App {
         #endif
 
         do {
-            let schema = Schema(SchemaV17.models)
+            let schema = Schema(SchemaV18.models)
 
             #if DEBUG
             // Use in-memory store for UI testing to ensure clean state
