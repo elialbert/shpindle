@@ -36,6 +36,11 @@ extension Notification.Name {
     /// Posted by format-specific containers when the reading position changes.
     /// The notification's `object` is the current `Locator`.
     static let readerPositionDidChange = Notification.Name("shpindle.readerPositionDidChange")
+    /// Task 0223: the chapter fraction on screen changed without a new locator (the range is
+    /// in userInfo, absent when unknown).
+    static let readerVisibleRangeDidChange = Notification.Name("shpindle.readerVisibleRangeDidChange")
+    /// Task 0223: asks the reader to re-announce the visible range (the Annotations sheet opening).
+    static let readerRefreshVisibleRange = Notification.Name("shpindle.readerRefreshVisibleRange")
     /// Posted by TapZoneOverlay when the user taps the "previous page" zone.
     static let readerPreviousPage = Notification.Name("shpindle.readerPreviousPage")
     /// Posted by TapZoneOverlay when the user taps the "next page" zone.

@@ -317,6 +317,17 @@ struct ReaderContainerView: View {
                 }
             }
         ))
+        .onReceive(NotificationCenter.default.publisher(for: .readerVisibleRangeDidChange)) { notification in
+            guard notification.readerToken == nil || notification.readerToken == readerToken else { return }
+            if currentVisibleRange != notification.visibleRange { currentVisibleRange = notification.visibleRange }
+        }
+        .onChange(of: annotationsRoute != nil) { _, isOpen in
+            // Task 0223: the range is read fresh when the sheet opens.
+            if isOpen {
+                NotificationCenter.default.post(
+                    name: .readerRefreshVisibleRange, object: nil, userInfo: ReaderEventSource.userInfo(readerToken))
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
             guard let locator = notification.object as? Locator else { return }
             currentLocator = locator

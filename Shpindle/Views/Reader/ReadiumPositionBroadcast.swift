@@ -93,6 +93,18 @@ enum ReadiumPositionBroadcast {
     /// Post `vLocator` as `.readerPositionDidChange`. No-op when `vLocator` is
     /// nil (the relocate couldn't be resolved to a spine href) so a good
     /// `currentLocator` is never overwritten with nothing.
+    /// Task 0223: re-announce only the chapter fraction on screen, for changes that leave the
+    /// locator alone (font size, rotation) — Readium does not re-report an unchanged locator,
+    /// so the range from the last relocate would be stale. A nil range tells the Annotations
+    /// sheet the range is unknown, and it falls back to the page start (never shows early).
+    static func postVisibleRange(
+        _ visible: ClosedRange<Double>?, on center: NotificationCenter = .default, readerToken: UUID? = nil
+    ) {
+        var info = ReaderEventSource.userInfo(readerToken) ?? [:]
+        if let visible { info[ReaderEventSource.visibleRangeKey] = [visible.lowerBound, visible.upperBound] }
+        center.post(name: .readerVisibleRangeDidChange, object: nil, userInfo: info.isEmpty ? nil : info)
+    }
+
     static func post(
         _ vLocator: Locator?, on center: NotificationCenter = .default, readerToken: UUID? = nil,
         visible: ClosedRange<Double>? = nil

@@ -177,6 +177,20 @@ struct AnnotationReadingSplitTests {
         #expect(marks.read.isEmpty && marks.ahead.count == 1)
     }
 
+    @Test func visibleRangeBroadcastIsFreshAndClearsWhenUnknown() {
+        let center = NotificationCenter()
+        var seen: [ClosedRange<Double>?] = []
+        let token = center.addObserver(forName: .readerVisibleRangeDidChange, object: nil, queue: nil) {
+            seen.append($0.visibleRange)
+        }
+        defer { center.removeObserver(token) }
+        ReadiumPositionBroadcast.postVisibleRange(0.0...1.0, on: center)
+        ReadiumPositionBroadcast.postVisibleRange(0.0...0.4, on: center)   // font enlarged
+        ReadiumPositionBroadcast.postVisibleRange(nil, on: center)         // unknown: not stale
+        #expect(seen.count == 3)
+        #expect(seen[0] == 0.0...1.0 && seen[1] == 0.0...0.4 && seen[2] == nil)
+    }
+
     @Test func positionBroadcastCarriesTheVisibleRange() {
         let center = NotificationCenter()
         var got: ClosedRange<Double>?

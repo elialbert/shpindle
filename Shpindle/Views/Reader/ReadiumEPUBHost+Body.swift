@@ -206,6 +206,8 @@ extension ReadiumEPUBHost {
             },
             onRenderedPaginationChange: { href, metrics in
                 inkLayer.recordRenderedMetrics(metrics, forHref: href)
+                // Task 0223: a font or size change re-paginates without a new locator.
+                broadcastVisibleRange()
             },
             // WI-8 (new-highlight): cache the finalized selection + surface the
             // designed color-picker popover (handler in `+Highlights`).
@@ -234,6 +236,9 @@ extension ReadiumEPUBHost {
         )
         // WI-9a: the jump observer resolves a (legacy, OPF-relative) Shpindle
         // `Locator` href against the publication's reading-order.
+        .onReceive(NotificationCenter.default.publisher(for: .readerRefreshVisibleRange)) { _ in
+            broadcastVisibleRange()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readerNextPage)) { _ in
             guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
             navCommander.nextPage()
@@ -457,3 +462,13 @@ extension ReadiumEPUBHost {
     }
 }
 #endif
+
+extension ReadiumEPUBHost {
+    /// Task 0223: the chapter fraction on screen right now, announced for the Annotations sheet.
+    @MainActor
+    func broadcastVisibleRange() {
+        let href = navCommander.currentLocation?()?.href.string
+        let range = href.flatMap { navCommander.visibleProgressions?()?[$0] }
+        ReadiumPositionBroadcast.postVisibleRange(range, readerToken: readerToken)
+    }
+}
