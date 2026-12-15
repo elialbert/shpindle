@@ -1,7 +1,7 @@
 ---
 id: 0223
 title: Annotations list marks what's ahead of you and hides spoilers
-owner: unassigned (Sonnet)
+owner: claude (coordinator t1d)
 depends-on: none
 branch: task/0223-annotations-spoilers
 ---
