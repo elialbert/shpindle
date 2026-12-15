@@ -1,7 +1,7 @@
 ---
 id: 0227
 title: Reply to a teammate's highlight from the reader
-owner: claude-opus (coordinator t1d)
+owner: claude-opus (worker vreader-0227)
 depends-on: booksync 0050 (reply_to field, deployed to prod)
 branch: task/0227-reply-to-teammate-highlight
 ---
