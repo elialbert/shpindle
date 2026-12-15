@@ -210,6 +210,11 @@ struct PDFReaderContainerView: View {
             beginOpeningIfNeeded()
         }
         .onDisappear { closeSaving() }
+        #if DEBUG
+        // Task 0225: the render harness reads the HUD's state from its log. PDF
+        // only: an EPUB log's waits expect `settled` as its newest line.
+        .onChange(of: isChromeVisible) { _, visible in ReaderRenderRecorder.chrome(visible: visible) }
+        #endif
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:

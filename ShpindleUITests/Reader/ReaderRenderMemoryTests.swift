@@ -9,7 +9,7 @@
 // Task 0225: the PDF test waits on the app's `chrome` line for the HUD.
 //
 // @coordinates-with: ReaderMemoryMarks.swift, LibraryView.swift,
-//   ReaderContainerView.swift (chrome line)
+//   PDFReaderContainerView.swift (chrome line)
 
 import XCTest
 
