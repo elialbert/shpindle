@@ -30,9 +30,10 @@
 // - Task 0224: images dim by the text's own factor (offset included, see
 //   `ReaderThemeV2.epubLowLightStyle`). In the Dark theme (`--vr-ll-orn`, at any
 //   brightness) a small image (height within 3 lines, or both sides within a third
-//   of the column) that looks like an ornament in a 24x24 sample (mostly opaque, light,
-//   near-grey, and at least half of it one flat ground tone: a light bar with ink on it,
-//   never a photograph) is marked `data-vr-orn` and inverted (hue kept) onto the dark
+//   of the column) that looks like an ornament in a sample of up to 96x96 (mostly opaque,
+//   light, near-grey, at least half of it one flat ground tone, and the rest sparse ink
+//   that fills at most half of its own bounding box: a light bar with ink on it, never
+//   a photograph, framed or not) is marked `data-vr-orn` and inverted (hue kept) onto the dark
 //   page, then dimmed. Anything ambiguous, large pictures, covers, dark-on-transparent
 //   glyphs and publisher-filtered images only dim. Text-free elements that draw a CSS
 //   background image (on themselves or their ::before/::after), found once per loaded
@@ -40,8 +41,9 @@
 //   and ornament-like) the same way; elements holding text, or whose positioned
 //   descendants a filter would re-anchor (a filter makes a containing block, review r1),
 //   are left alone. An image is classified once it has loaded with real dimensions and
-//   is laid out (a later `load`, e.g. a new src, classifies it again). Once a loaded
-//   document has nothing pending it is marked done: a page turn's re-assert does no
+//   is laid out: until then its own `load` listener, or a ResizeObserver while it has no
+//   size (hidden), classifies it later (a new src classifies it again). Once a loaded
+//   document has been scanned it is marked done: a page turn's re-assert does no
 //   per-image work.
 //
 // @coordinates-with: LowLight.swift (EPUBLowLightStyle),
@@ -172,12 +174,17 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(q!==R)continue;\
         var fo=e.closest('foreignObject');if(fo&&R.contains(fo))continue;\
         e.setAttribute('data-vr-own','');}}}\
-        function lb(d,im){try{var N=24,c=d.createElement('canvas');c.width=N;c.height=N;var x=c.getContext('2d');\
-        x.drawImage(im,0,0,N,N);var p=x.getImageData(0,0,N,N).data,o=0,l=0,ch=0,h=[],k,t=0;for(k=0;k<16;k++)h[k]=0;\
-        for(var i=0;i<p.length;i+=4){if(p[i+3]<128)continue;o++;var R=p[i]/255,G=p[i+1]/255,B=p[i+2]/255,L=0.2126*R+0.7152*G+0.0722*B;\
-        l+=L;ch+=Math.max(R,G,B)-Math.min(R,G,B);h[Math.min(15,Math.floor(L*16))]++;}\
-        if(o<N*N/2)return false;for(k=0;k<16;k++)t=Math.max(t,h[k]);\
-        return l/o>=0.5&&ch/o<0.12&&t>=o*0.5;}catch(e){return false;}}\
+        function lb(d,im){try{var W=Math.max(1,Math.min(96,im.naturalWidth||24)),H=Math.max(1,Math.min(96,im.naturalHeight||24));\
+        var c=d.createElement('canvas');c.width=W;c.height=H;var cx=c.getContext('2d');cx.drawImage(im,0,0,W,H);\
+        var p=cx.getImageData(0,0,W,H).data,A=W*H,Ls=new Float32Array(A),o=0,l=0,ch=0,h=[],k,t=0,tb=0,i,L;for(k=0;k<16;k++)h[k]=0;\
+        for(i=0;i<A;i++){var j=i*4;if(p[j+3]<128){Ls[i]=-1;continue;}o++;var R=p[j]/255,G=p[j+1]/255,B=p[j+2]/255;\
+        L=0.2126*R+0.7152*G+0.0722*B;Ls[i]=L;l+=L;ch+=Math.max(R,G,B)-Math.min(R,G,B);h[Math.min(15,Math.floor(L*16))]++;}\
+        if(o<A/2)return false;for(k=0;k<16;k++)if(h[k]>t){t=h[k];tb=k;}\
+        if(!(l/o>=0.5&&ch/o<0.12&&t>=o*0.5))return false;\
+        var g=0,gn=0;for(i=0;i<A;i++){if(Ls[i]>=0&&Math.min(15,Math.floor(Ls[i]*16))===tb){g+=Ls[i];gn++;}}g/=gn;\
+        var n=0,x0=W,x1=-1,y0=H,y1=-1;for(i=0;i<A;i++){if(Ls[i]>=0&&Math.abs(Ls[i]-g)>0.15){n++;\
+        var px=i%W,py=(i/W)|0;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py;}}\
+        return !n||n/((x1-x0+1)*(y1-y0+1))<=0.5;}catch(e){return false;}}\
         function sm(d,e){var w=d.defaultView,R=e.getBoundingClientRect(),b=w.getComputedStyle(d.body||d.documentElement);\
         if(!(R.width>0&&R.height>0))return null;\
         var lh=parseFloat(b.lineHeight);if(!(lh>0))lh=(parseFloat(b.fontSize)||16)*1.2;\
@@ -212,13 +219,16 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(!e.complete||!e.naturalWidth||!e.naturalHeight){\
         if(e.complete&&(e.getAttribute('src')||e.getAttribute('srcset'))){e.__vrOrn=1;return 1;}return 2;}\
         if((e.getAttribute('style')||'').indexOf('--vr-ll-pub')>=0||cov(e)){e.__vrOrn=1;return 1;}\
-        var s=sm(d,e);if(s===null){e.__vrOrnT=(e.__vrOrnT||0)+1;if(e.__vrOrnT<3)return 0;s=false;}\
+        var s=sm(d,e);if(s===null){wt(d,e);return 0;}\
         e.__vrOrn=1;if(s&&lb(d,e))e.setAttribute('data-vr-orn','');return 1;}\
-        function orn(d){if(d.__vrOrnDone)return;var ims=d.querySelectorAll('img'),pend=0;\
+        function wt(d,e){var w=d.defaultView;if(e.__vrOrnW||!w.ResizeObserver)return;e.__vrOrnW=1;\
+        var ro=new w.ResizeObserver(function(es){var b=es[es.length-1].contentRect;\
+        if(b.width>0&&b.height>0){ro.disconnect();e.__vrOrnW=0;cls(d,e);}});ro.observe(e);}\
+        function orn(d){if(d.__vrOrnDone)return;var ims=d.querySelectorAll('img');\
         for(var i=0;i<ims.length;i++){var e=ims[i];if(e.__vrOrn)continue;\
         if(!e.__vrOrnL){e.__vrOrnL=1;e.addEventListener('load',function(){this.__vrOrn=0;this.removeAttribute('data-vr-orn');cls(d,this);});}\
-        if(cls(d,e)===0)pend++;}\
-        bgs(d);if(d.readyState==='complete'&&!pend)d.__vrOrnDone=1;}\
+        cls(d,e);}\
+        bgs(d);if(d.readyState==='complete')d.__vrOrnDone=1;}\
         function apply(d,v){try{var r=d&&d.documentElement;if(!r)return;\
         if(d.defaultView)d.defaultView.__vrLLv=v;\
         if((v.img||v.orn)&&d.body)sample(d,r);\

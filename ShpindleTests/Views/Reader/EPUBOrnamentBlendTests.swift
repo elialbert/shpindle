@@ -28,7 +28,8 @@ struct EPUBOrnamentBlendTests {
 
     /// A PNG data URL: `background` filled, then `marks` dark squares across the middle.
     private static func png(
-        width: Int, height: Int, background: UIColor, marks: Int = 0, mark: UIColor = .darkGray
+        width: Int, height: Int, background: UIColor, marks: Int = 0, mark: UIColor = .darkGray,
+        side: CGFloat? = nil
     ) -> String {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -37,7 +38,7 @@ struct EPUBOrnamentBlendTests {
             background.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
             mark.setFill()
-            let side = CGFloat(height) * 0.5
+            let side = side ?? CGFloat(height) * 0.5
             for i in 0..<marks {
                 let x = CGFloat(width) * CGFloat(i + 1) / CGFloat(marks + 1) - side / 2
                 ctx.fill(CGRect(x: x, y: (CGFloat(height) - side) / 2, width: side, height: side))
@@ -201,8 +202,8 @@ struct EPUBOrnamentBlendTests {
     @Test func sizeDecidesWhatCountsAsAnOrnament() async throws {
         let injector = EPUBLowLightInjector(style: minimum)
         let (webView, _) = makeWebView(injector)
-        let square = Self.png(width: 60, height: 60, background: UIColor(white: 0.9, alpha: 1), marks: 1)
-        let tall = Self.png(width: 60, height: 300, background: UIColor(white: 0.9, alpha: 1), marks: 1)
+        let square = Self.png(width: 60, height: 60, background: UIColor(white: 0.9, alpha: 1), marks: 3, side: 6)
+        let tall = Self.png(width: 60, height: 300, background: UIColor(white: 0.9, alpha: 1), marks: 3, side: 6)
         await load(page(#"<img id="s" src="\#(square)"><img id="t" src="\#(tall)">"#), into: webView)
         #expect(try await eventually(webView, filter("s"), equals: Self.blended) == Self.blended)
         #expect(try await string(webView, filter("t")) == "brightness(0.488)")
@@ -309,6 +310,45 @@ struct EPUBOrnamentBlendTests {
             """
         await load(page(#"<hr id="h" class="sb"/>"#, head: head), into: webView)
         #expect(try await eventually(webView, filter("h"), equals: Self.blended) == Self.blended)
+    }
+
+    // MARK: - Review r2 (PR #230)
+
+    /// r2 #1: a greyscale photograph framed by a light margin is near-grey, light and mostly
+    /// one flat tone, but its picture is a solid block, not sparse ink: it only dims.
+    @Test func greyscalePhotographWithLightMarginsIsNotInverted() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 40), format: format).image { ctx in
+            UIColor(white: 0.92, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 40))
+            for x in 30..<90 {
+                for y in 5..<35 {
+                    UIColor(white: 0.15 + CGFloat((x * 7 + y * 13) % 60) / 100, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        let url = "data:image/png;base64," + (photo.pngData()?.base64EncodedString() ?? "")
+        await load(page(#"<img id="p" src="\#(url)"><img id="o" src="\#(Self.ornament)">"#), into: webView)
+        #expect(try await eventually(webView, filter("o"), equals: Self.blended) == Self.blended)
+        #expect(try await string(webView, filter("p")) == "brightness(0.488)")
+    }
+
+    /// r2 #2: an image with no source when the document finished, whose source then loads
+    /// while it is hidden, is classified once it is shown.
+    @Test func lateSourceLoadedWhileHiddenIsClassifiedWhenShown() async throws {
+        let injector = EPUBLowLightInjector(style: minimum)
+        let (webView, _) = makeWebView(injector)
+        await load(page(#"<p>Text.</p><img id="o" style="display:none">"#), into: webView)
+        _ = try await eventually(webView, "document.readyState", equals: "complete")
+        _ = try await string(webView, "document.getElementById('o').src='\(Self.ornament)';1")
+        _ = try await eventually(webView, "String(document.getElementById('o').naturalWidth)", equals: "290")
+        try await Task.sleep(for: .milliseconds(100))
+        _ = try await string(webView, "document.getElementById('o').style.display='block';1")
+        #expect(try await eventually(webView, filter("o"), equals: Self.blended) == Self.blended)
     }
 }
 
