@@ -27,6 +27,17 @@
 //   on, it answers with the current values into that exact frame. Live changes
 //   go to every loaded web view, preloaded spreads included.
 // - Values cross into JS: colours are sanitized, numbers are formatted.
+// - Task 0224: images dim by the text's own factor (offset included, see
+//   `ReaderThemeV2.epubLowLightStyle`). In the Dark theme (`--vr-ll-orn`, at any
+//   brightness) a small image (height within 3 lines, or both sides within a third
+//   of the column) whose 16x16 sample is mostly opaque and light, i.e. a light box
+//   such as a section-break bar, is marked `data-vr-orn` and inverted (hue kept) onto
+//   the dark page, then dimmed. Large pictures, covers, dark-on-transparent glyphs and
+//   publisher-filtered images only dim. Text-free elements that draw a CSS background
+//   (or ::before/::after) image, found once per loaded document from its stylesheets,
+//   are marked `data-vr-bg` and dim (and blend, when small and light) the same way;
+//   elements holding text are left alone. Each element is classified once, when its
+//   image has loaded: a page turn only re-reads per-element flags.
 //
 // @coordinates-with: LowLight.swift (EPUBLowLightStyle),
 //   ReadiumReaderCoordinator+LowLight.swift, ReadiumNavigatorRepresentable.swift
@@ -56,6 +67,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         let links = #":root[style*="readium-night-on"][style*="--vr-ll-link"]"#
         let images = #":root[style*="--vr-ll-img"]"#
         let inverted = #":root[style*="readium-night-on"][style*="--vr-ll-img"]"#
+        let ornaments = #":root[style*="--vr-ll-orn"]"#
         // Task 0168: a publisher's own `filter` (sampled per element into `--vr-ll-pub`
         // by the script, before our rule applies) comes first, then ours: the two compose
         // instead of ours replacing theirs. Unset, the empty fallback leaves just ours.
@@ -96,6 +108,13 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
             // ReadiumCSS night mode inverts gaiji and lone title-page images; keep that.
             + #"\#(inverted) img[class*="gaiji"],\#(inverted) *[epub\\:type~="titlepage"] img:only-child"#
             + "{filter:var(--vr-ll-pub,invert(100%)) brightness(var(--vr-ll-img)) !important;}"
+            // Task 0224: a text-free element drawing a CSS background image (marked
+            // `data-vr-bg` once per document) dims like an image.
+            + "\(images) [data-vr-bg]{\(brightness)}"
+            // Task 0224: small light images (ornaments, dividers; marked `data-vr-orn` once
+            // per element) are inverted onto the dark page, hue kept, then dimmed with the
+            // text. Last, so it wins over the image rules of equal specificity.
+            + "\(ornaments) [data-vr-orn]{filter:invert(1) hue-rotate(180deg) brightness(var(--vr-ll-img,1)) !important;}"
     }
 
     nonisolated static let dimFilterID = "vr-ll-dim"
@@ -107,7 +126,7 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
             value.map { "'\(ReadiumReaderCoordinator.sanitizedCSSColor($0))'" } ?? "null"
         }
         let values = "{link:\(literal(style.linkCSS)),visited:\(literal(style.visitedLinkCSS)),"
-            + "img:\(style.imageBrightnessCSS.map { "'\($0)'" } ?? "null")}"
+            + "img:\(style.imageBrightnessCSS.map { "'\($0)'" } ?? "null"),orn:\(style.blendsOrnaments)}"
         return """
         (function(v){\
         function inline(d,on){if(d.__vrLLInline===on)return;\
@@ -123,15 +142,15 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         function sample(d,r){var done=d.readyState==='complete';\
         var w=d.defaultView;\
         if(!done&&!d.__vrLLLoad){d.__vrLLLoad=1;w.addEventListener('load',function(){apply(d,w.__vrLLv);},{once:true});}\
-        var had=r.style.getPropertyValue('--vr-ll-img');\
-        if(had)r.style.removeProperty('--vr-ll-img');\
+        var had=r.style.getPropertyValue('--vr-ll-img'),ho=r.style.getPropertyValue('--vr-ll-orn');\
+        if(had)r.style.removeProperty('--vr-ll-img');if(ho)r.style.removeProperty('--vr-ll-orn');\
         var els=d.querySelectorAll('img,video,svg');\
         for(var i=0;i<els.length;i++){var e=els[i];if(e.__vrLLPub)continue;if(done)e.__vrLLPub=1;\
         var f=d.defaultView.getComputedStyle(e).filter;\
         if(f&&f!=='none')e.style.setProperty('--vr-ll-pub',f);\
         else{var pe=e.parentElement,pv=pe?d.defaultView.getComputedStyle(pe).getPropertyValue('--vr-ll-pub').trim():'';\
         if(pv)e.style.setProperty('--vr-ll-pub',' ');else e.style.removeProperty('--vr-ll-pub');}}\
-        if(had)r.style.setProperty('--vr-ll-img',had);}\
+        if(had)r.style.setProperty('--vr-ll-img',had);if(ho)r.style.setProperty('--vr-ll-orn',ho);}\
         function marks(d){var old=d.querySelectorAll('[data-vr-root],[data-vr-own]');\
         for(var o=0;o<old.length;o++){old[o].removeAttribute('data-vr-root');old[o].removeAttribute('data-vr-own');}\
         var sv=d.querySelectorAll('svg'),roots=[];\
@@ -147,15 +166,52 @@ final class EPUBLowLightInjector: NSObject, WKScriptMessageHandler {
         if(q!==R)continue;\
         var fo=e.closest('foreignObject');if(fo&&R.contains(fo))continue;\
         e.setAttribute('data-vr-own','');}}}\
+        function lb(d,im){try{var c=d.createElement('canvas');c.width=16;c.height=16;var x=c.getContext('2d');\
+        x.drawImage(im,0,0,16,16);var p=x.getImageData(0,0,16,16).data,a=0,l=0;\
+        for(var i=0;i<p.length;i+=4){var al=p[i+3]/255;a+=al;l+=al*(0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2])/255;}\
+        return a>=128&&l/a>=0.5;}catch(e){return false;}}\
+        function sm(d,e){var w=d.defaultView,R=e.getBoundingClientRect(),b=w.getComputedStyle(d.body||d.documentElement);\
+        var lh=parseFloat(b.lineHeight);if(!(lh>0))lh=(parseFloat(b.fontSize)||16)*1.2;\
+        var cc=parseInt(w.getComputedStyle(d.documentElement).columnCount,10),cw=w.innerWidth/(cc>0?cc:1);\
+        return R.height<=3*lh||(R.width<=cw/3&&R.height<=cw/3);}\
+        function cov(e){return /cover/i.test((e.id||'')+' '+(e.getAttribute('class')||'')+' '+(e.getAttribute('src')||''));}\
+        function bgs(d){if(d.__vrLLBg||d.readyState!=='complete')return;d.__vrLLBg=1;var w=d.defaultView,sel=[],c=[];\
+        function walk(rs){for(var i=0;i<rs.length;i++){var q=rs[i];\
+        if(!q.selectorText){if(q.cssRules){try{walk(q.cssRules);}catch(e){}}continue;}\
+        var st=q.style;if(/url\\(/i.test(st.backgroundImage||'')||/url\\(/i.test(st.content||''))\
+        sel.push(q.selectorText.replace(/::?(before|after|marker|first-line|first-letter)\\b/gi,''));}}\
+        for(var k=0;k<d.styleSheets.length;k++){try{walk(d.styleSheets[k].cssRules);}catch(e){}}\
+        sel.push('[style*="url(" i]');\
+        for(var j=0;j<sel.length;j++){if(!sel[j].trim())continue;try{var m=d.querySelectorAll(sel[j]);\
+        for(var n=0;n<m.length;n++)if(c.indexOf(m[n])<0)c.push(m[n]);}catch(e){}}\
+        for(var i=0;i<c.length;i++){var e=c[i];if(e===d.documentElement||e===d.body||e.namespaceURI!==d.documentElement.namespaceURI)continue;\
+        if(e.textContent.trim()||e.querySelector('img,svg,video,iframe,object,embed,[data-vr-bg]'))continue;\
+        if(e.parentElement&&e.parentElement.closest('[data-vr-bg]'))continue;\
+        var cs=w.getComputedStyle(e);if(cs.filter&&cs.filter!=='none')continue;\
+        var u=/url\\(["']?([^"')]+)/.exec(cs.backgroundImage)||/url\\(["']?([^"')]+)/.exec(w.getComputedStyle(e,'::before').content)\
+        ||/url\\(["']?([^"')]+)/.exec(w.getComputedStyle(e,'::after').content);if(!u)continue;\
+        e.setAttribute('data-vr-bg','');if(cov(e)||!sm(d,e))continue;\
+        (function(e,im){im.addEventListener('load',function(){if(lb(d,im))e.setAttribute('data-vr-orn','');},{once:true});im.src=u[1];})(e,d.createElement('img'));}}\
+        function cls(d,e){if(e.__vrOrn)return;e.__vrOrn=1;\
+        if(!e.naturalWidth||(e.getAttribute('style')||'').indexOf('--vr-ll-pub')>=0||cov(e))return;\
+        if(sm(d,e)&&lb(d,e))e.setAttribute('data-vr-orn','');}\
+        function orn(d){var w=d.defaultView,ims=d.querySelectorAll('img');\
+        for(var i=0;i<ims.length;i++){var e=ims[i];if(e.__vrOrn)continue;\
+        if(!e.complete){if(!e.__vrOrnL){e.__vrOrnL=1;\
+        e.addEventListener('load',function(){var v=w.__vrLLv;if(v&&v.orn)cls(d,this);},{once:true});}continue;}\
+        cls(d,e);}\
+        bgs(d);}\
         function apply(d,v){try{var r=d&&d.documentElement;if(!r)return;\
         if(d.defaultView)d.defaultView.__vrLLv=v;\
-        if(v.img&&d.body)sample(d,r);\
+        if((v.img||v.orn)&&d.body)sample(d,r);\
+        if(v.orn&&d.body)orn(d);\
         if(!d.getElementById('\(styleID)')){var el=d.createElement('style');el.id='\(styleID)';\
         el.textContent='\(css)';r.appendChild(el);}var s=r.style;\
         if(v.img&&d.body)marks(d);\
         if(v.link){s.setProperty('--vr-ll-link',v.link);s.setProperty('--vr-ll-visited',v.visited);}\
         else{s.removeProperty('--vr-ll-link');s.removeProperty('--vr-ll-visited');}\
         if(v.img){s.setProperty('--vr-ll-img',v.img);}else{s.removeProperty('--vr-ll-img');}\
+        if(v.orn){s.setProperty('--vr-ll-orn','1');}else{s.removeProperty('--vr-ll-orn');}\
         var h=d.getElementById('\(dimHostID)');\
         if(v.img&&d.body){var N='http://www.w3.org/2000/svg';\
         if(!h){h=d.createElementNS(N,'svg');h.id='\(dimHostID)';h.setAttribute('width','0');h.setAttribute('height','0');\
