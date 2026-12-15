@@ -229,6 +229,16 @@ final class ShpindexDeviceLibrary {
         return true
     }
 
+    /// Task 0218: manual pin/evict actions not yet sent (the Settings status line).
+    var pendingManualIntentCount: Int {
+        if let activePass { return activePass.state.manualIntents.count }
+        guard let account = sync?.libraryAccount,
+              let stateStore = try? ShpindexDeviceLibraryStateStore(
+                accountKey: account.tokenKey, deviceID: account.deviceID, root: stateRoot
+              ) else { return 0 }
+        return stateStore.load().manualIntents.count
+    }
+
     /// True when the user's latest manual action for this book is a pin that is not yet sent.
     private func hasQueuedPin(bookID: String) -> Bool {
         if let activePass { return activePass.state.hasQueuedPin(bookID) }
