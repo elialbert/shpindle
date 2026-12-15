@@ -63,6 +63,11 @@ struct AnnotationThreadAuthor: Equatable, Sendable {
     /// "You", or the teammate's name ("S (teammate)" when unknown).
     let label: String
     let isMe: Bool
+    /// The teammate's username; nil for you or when unknown.
+    var name: String? = nil
+
+    /// "Your highlight", "Sara's highlight", "Teammate's highlight".
+    var possessive: String { isMe ? "Your" : "\(name ?? "Teammate")'s" }
 }
 
 /// One highlight or note in a thread.
@@ -147,7 +152,8 @@ enum AnnotationThreads {
                 key: AnnotationKey(userId: display.annotation.userId, annotationId: display.annotation.id),
                 replyTo: display.annotation.replyTo,
                 author: AnnotationThreadAuthor(
-                    initial: content.initial, colorSlot: content.colorSlot, label: content.authorLabel, isMe: false),
+                    initial: content.initial, colorSlot: content.colorSlot, label: content.authorLabel, isMe: false,
+                    name: display.member.username),
                 quote: display.annotation.quote, note: content.note?.isEmpty == false ? content.note : nil,
                 createdAt: display.annotation.createdAt)
         }

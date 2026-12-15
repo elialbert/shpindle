@@ -160,6 +160,8 @@ struct TeamAnnotationCache: Sendable {
     struct Entry: Codable, Sendable, Equatable {
         var members: [TeamMember]
         var annotations: [TeammateAnnotation]
+        /// Task 0227: the signed-in user's own team row. Optional so older caches decode.
+        var current: TeamMember? = nil
     }
 
     static let maxFileBytes = 4 * 1024 * 1024

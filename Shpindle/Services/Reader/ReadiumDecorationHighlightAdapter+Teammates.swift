@@ -101,9 +101,14 @@ extension ReadiumDecorationHighlightAdapter {
     static var teammateGroup: DecorationGroup { "teammate-highlights" }
 
     /// Replaces the teammate set. Empty clears every teammate decoration.
-    func setTeammateAnnotations(_ items: [TeammateAnnotationDisplay]) {
-        guard items != teammateItems else { return }
+    func setTeammateAnnotations(_ items: [TeammateAnnotationDisplay], me: TeamMember? = nil) {
+        guard items != teammateItems || me != teammateMe else { return }
+        let ownFoldChanged = AnnotationThreads.renderPlan(own: ownRecords, teammates: items, me: me).hiddenOwn
+            != threadPlan.hiddenOwn
         teammateItems = items
+        teammateMe = me
+        // Task 0227: a teammate root arriving or leaving folds or unfolds your replies.
+        if ownFoldChanged { restore(records: ownRecords, forHref: nil, using: nil) }
         applyTeammateDecorations()
     }
 
@@ -111,9 +116,27 @@ extension ReadiumDecorationHighlightAdapter {
         guard let navigator else { return }
         // Task 0105: each own quote is normalised once per pass, not once per pair.
         let own = ownSpans.map { (href: $0.href, text: TeammateQuoteText($0.quote)) }
-        let slots = Self.badgeSlots(for: teammateItems, spineHrefs: spineHrefs)
-        let decorations = teammateItems.flatMap {
-            Self.teammateDecorations(for: $0, spineHrefs: spineHrefs, own: own, badgeSlot: slots[$0.id] ?? 0)
+        // Task 0227: replies whose root is drawn are not drawn; their authors' badges
+        // stack after the root's.
+        let plan = threadPlan
+        let drawn = teammateItems.filter { !plan.hiddenTeammates.contains($0.id) }
+        let ownRoots = ownRecords.filter { plan.replyBadges[.own($0.highlightId)] != nil }
+        let slots = Self.badgeSlots(
+            for: ownRoots.map { (id: AnnotationThreadSource.own($0.highlightId).tapId, href: Self.spineHref(for: $0),
+                                 quote: $0.selectedText, width: plan.replyBadges[.own($0.highlightId)]?.count ?? 0) }
+                + drawn.map { (id: $0.id, href: $0.annotation.href, quote: $0.annotation.quote,
+                               width: 1 + (plan.replyBadges[.teammate($0.id)]?.count ?? 0)) },
+            spineHrefs: spineHrefs)
+        var decorations = drawn.flatMap {
+            Self.teammateDecorations(
+                for: $0, spineHrefs: spineHrefs, own: own, badgeSlot: slots[$0.id] ?? 0,
+                replyBadges: plan.replyBadges[.teammate($0.id)] ?? [])
+        }
+        for record in ownRoots {
+            let id = AnnotationThreadSource.own(record.highlightId).tapId
+            decorations += Self.ownRootReplyBadges(
+                for: record, authors: plan.replyBadges[.own(record.highlightId)] ?? [],
+                spineHrefs: spineHrefs, firstSlot: slots[id] ?? 0)
         }
         guard decorations != teammateSubmitted, teammateApplied || !decorations.isEmpty else { return }
         teammateSubmitted = decorations
@@ -147,6 +170,12 @@ extension ReadiumDecorationHighlightAdapter {
         var rest = String(id.dropFirst(TeammateAnnotationDisplay.decorationPrefix.count))
         if rest.hasSuffix(ReadiumTeammateBadge.suffix) {
             rest.removeLast(ReadiumTeammateBadge.suffix.count)
+            // Task 0227: a reply badge `…:r<N>:badge` belongs to the thread's root.
+            if let marker = rest.range(of: replyBadgeInfix, options: .backwards),
+               !rest[marker.upperBound...].isEmpty,
+               rest[marker.upperBound...].allSatisfy({ $0.isASCII && $0.isNumber }) {
+                rest = String(rest[..<marker.lowerBound])
+            }
         } else if let marker = rest.range(of: partSuffix, options: .backwards),
                   !rest[marker.upperBound...].isEmpty, rest[marker.upperBound...].allSatisfy({ $0.isASCII && $0.isNumber }) {
             rest = String(rest[..<marker.lowerBound])
@@ -155,6 +184,31 @@ extension ReadiumDecorationHighlightAdapter {
     }
 
     nonisolated static var partSuffix: String { ":part" }
+    /// Task 0227: `team:<root>:r<N>:badge` is the badge of the root's N-th reply.
+    nonisolated static var replyBadgeInfix: String { ":r" }
+
+    /// Task 0227: the badges of the replies to one of your highlights (yours have no
+    /// badge of their own), from `firstSlot` on. Their id names your highlight as
+    /// `own-<uuid>`, so a tap opens its thread.
+    nonisolated static func ownRootReplyBadges(
+        for record: HighlightRecord, authors: [AnnotationThreadAuthor], spineHrefs: [String], firstSlot: Int
+    ) -> [Decoration] {
+        guard let base = decoration(for: record, spineHrefs: spineHrefs) else { return [] }
+        let prefix = TeammateAnnotationDisplay.decorationPrefix + AnnotationThreadSource.own(record.highlightId).tapId
+        return replyBadges(authors, prefix: prefix, locator: base.locator, firstSlot: firstSlot)
+    }
+
+    nonisolated static func replyBadges(
+        _ authors: [AnnotationThreadAuthor], prefix: String, locator: ReadiumShared.Locator, firstSlot: Int
+    ) -> [Decoration] {
+        authors.enumerated().map { index, author in
+            Decoration(
+                id: prefix + replyBadgeInfix + String(index) + ReadiumTeammateBadge.suffix, locator: locator,
+                style: .init(id: ReadiumTeammateBadge.styleId, config: ReadiumTeammateBadge.Config(
+                    initial: author.initial, hex: TeammateColor.hex(forSlot: author.colorSlot), activable: true,
+                    slot: firstSlot + index)))
+        }
+    }
 
     /// The tinted highlight (one decoration per segment) plus a badge, or none when
     /// the annotation cannot be anchored.
@@ -167,7 +221,8 @@ extension ReadiumDecorationHighlightAdapter {
     nonisolated static func teammateDecorations(
         for item: TeammateAnnotationDisplay, spineHrefs: [String] = [],
         own: [(href: String, text: TeammateQuoteText)] = [],
-        badgeSlot: Int = 0
+        badgeSlot: Int = 0,
+        replyBadges authors: [AnnotationThreadAuthor] = []
     ) -> [Decoration] {
         let annotation = item.annotation
         guard !annotation.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -206,6 +261,8 @@ extension ReadiumDecorationHighlightAdapter {
                 // Task 0164: always tappable, so a teammate highlight fully covered by
                 // another annotation can still be reached; the tap lists everything there.
                 initial: item.member.initial, hex: hex, activable: true, slot: badgeSlot))))
+        // Task 0227: "s" becomes "s e": the repliers' badges, side by side after the root's.
+        decorations += replyBadges(authors, prefix: item.decorationId, locator: locator(nil), firstSlot: badgeSlot + 1)
         return decorations
     }
 
@@ -214,9 +271,18 @@ extension ReadiumDecorationHighlightAdapter {
     nonisolated static func badgeSlots(
         for items: [TeammateAnnotationDisplay], spineHrefs: [String]
     ) -> [String: Int] {
-        let prepared: [(id: String, href: String?, text: TeammateQuoteText)] = items.map {
-            let href = $0.annotation.href.map { resolveHref($0, against: spineHrefs) ?? $0 }
-            return ($0.id, href, TeammateQuoteText($0.annotation.quote))
+        badgeSlots(for: items.map { (id: $0.id, href: $0.annotation.href, quote: $0.annotation.quote, width: 1) },
+                   spineHrefs: spineHrefs)
+    }
+
+    /// Task 0227: the same, for badge groups `width` badges wide (a root and its
+    /// repliers): each starts after the badges of the earlier groups sharing its text.
+    nonisolated static func badgeSlots(
+        for groups: [(id: String, href: String?, quote: String, width: Int)], spineHrefs: [String]
+    ) -> [String: Int] {
+        let prepared: [(id: String, href: String?, text: TeammateQuoteText, width: Int)] = groups.map {
+            let href = $0.href.map { resolveHref($0, against: spineHrefs) ?? $0 }
+            return ($0.id, href, TeammateQuoteText($0.quote), $0.width)
         }
         var slots: [String: Int] = [:]
         for (index, item) in prepared.enumerated() where item.href != nil {
@@ -225,7 +291,8 @@ extension ReadiumDecorationHighlightAdapter {
                     && (!item.text.overlaps(with: [other.text]).isEmpty
                         || !other.text.overlaps(with: [item.text]).isEmpty)
             }
-            if !earlier.isEmpty { slots[item.id] = min(earlier.count, ReadiumTeammateBadge.maxSlot) }
+            let taken = earlier.reduce(0) { $0 + $1.width }
+            if taken > 0 { slots[item.id] = min(taken, ReadiumTeammateBadge.maxSlot) }
         }
         return slots
     }

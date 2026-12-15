@@ -71,6 +71,22 @@ enum ShpindexTeamWire {
         }
     }
 
+    /// Task 0227: the signed-in user's own row of `GET /v1/team` (`current == true`):
+    /// their badge letter and colour, as teammates see them. Nil when absent.
+    static func currentMember(from data: Data) -> TeamMember? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let rows = root["members"] as? [[String: Any]],
+              let row = rows.prefix(maxMembers).first(where: { ($0["current"] as? Bool) == true }),
+              let id = row["id"] as? String, !id.isEmpty, id.utf8.count <= 128 else { return nil }
+        let name = (row["username"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            .prefix(TeamMember.maxUsernameLength)
+        let initial = (row["initial"] as? String).flatMap(firstCharacter)
+            ?? name.flatMap { firstCharacter(String($0)) } ?? AnnotationThreads.fallbackMyInitial
+        return TeamMember(
+            id: id, initial: initial, colorSlot: (row["color_slot"] as? NSNumber)?.intValue ?? -1,
+            username: name.flatMap { $0.isEmpty ? nil : String($0) })
+    }
+
     static func positions(from data: Data) -> [TeammatePosition]? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let rows = root["positions"] as? [[String: Any]] else { return nil }
@@ -90,7 +106,7 @@ enum ShpindexTeamWire {
         }
     }
 
-    private static func firstCharacter(_ text: String) -> String? {
+    static func firstCharacter(_ text: String) -> String? {
         text.first(where: { !$0.isWhitespace }).map { String($0).uppercased() }
     }
 }

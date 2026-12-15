@@ -188,17 +188,17 @@ struct PDFReaderContainerView: View {
         )
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: viewModel.bookFingerprint))
         .modifier(TeammateAnnotationsPainter(
-            controller: teamPresence, isLowLight: (settingsStore?.theme ?? .default).supportsLowLight
-        ) { [teammateRenderer, highlightRenderer] in
-            teammateRenderer.ownAnnotations = { highlightRenderer.annotationMap.values.flatMap { $0 } }
-            teammateRenderer.setDisplays($0)
+            controller: teamPresence, bookKey: viewModel.bookFingerprintKey,
+            isLowLight: (settingsStore?.theme ?? .default).supportsLowLight,
+            pdfAnchor: { [teammateRenderer] in teammateRenderer.anchor(forTeammateId: $0) }
+        ) { [teammateRenderer, highlightRenderer] set in
+            Self.bindOwn(teammateRenderer, to: highlightRenderer)
+            teammateRenderer.setDisplays(set.displays, me: set.me)
         })
         // The document loads after the first poll can land; redraw against it.
         .onChange(of: viewModel.isDocumentLoaded) { _, loaded in
             if loaded {
-                teammateRenderer.ownAnnotations = { [highlightRenderer] in
-                    highlightRenderer.annotationMap.values.flatMap { $0 }
-                }
+                Self.bindOwn(teammateRenderer, to: highlightRenderer)
                 teammateRenderer.refresh()
             }
         }
@@ -304,7 +304,11 @@ struct PDFReaderContainerView: View {
         // Bug #88: re-render highlights after annotation import
         .onReceive(NotificationCenter.default.publisher(for: .readerHighlightsDidImport)) { _ in
             if let coordinator = highlightCoordinator {
-                Task { await coordinator.restoreAll() }
+                Task {
+                    await coordinator.restoreAll()
+                    // Task 0227: a new or pulled reply folds into its root.
+                    teammateRenderer.refresh()
+                }
             }
         }
         // Phase R4b: delegate highlight removal to coordinator (fixes bug #87)
@@ -312,10 +316,15 @@ struct PDFReaderContainerView: View {
             guard let idString = notification.object as? String,
                   let highlightId = UUID(uuidString: idString) else { return }
             if let coordinator = highlightCoordinator {
-                Task { await coordinator.handleRemoval(highlightId: highlightId) }
+                Task {
+                    await coordinator.handleRemoval(highlightId: highlightId)
+                    // Task 0227: a deleted reply takes its badge off the root.
+                    teammateRenderer.refresh()
+                }
             } else {
                 // Fallback: direct renderer removal
                 highlightRenderer.remove(id: highlightId)
+                teammateRenderer.refresh()
             }
             savedHighlightRecords?.removeAll { $0.highlightId == highlightId }
         }

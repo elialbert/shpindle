@@ -21,6 +21,16 @@ final class PDFTeammateAnnotationRenderer {
     /// The user's own highlight annotations. After every redraw they are re-added so
     /// they keep drawing on top of the teammate ones (PDFKit paints in add order).
     var ownAnnotations: () -> [PDFAnnotation] = { [] }
+    /// Task 0227: your highlights and their drawn annotations by id, to fold your
+    /// replies into a drawn root and to badge your highlights' replies.
+    var ownRecords: () -> [HighlightRecord] = { [] }
+    var ownAnnotationsById: () -> [UUID: [PDFAnnotation]] = { [:] }
+    /// Task 0227: told which of your replies fold into a drawn root (not drawn).
+    var setOwnHidden: (Set<UUID>) -> Void = { _ in }
+    /// Task 0227: you, for the badge your replies add.
+    private(set) var me: TeamMember?
+    /// Task 0227: the reply badges per thread root (tap id: a teammate's id or `own-<uuid>`).
+    private(set) var replyBadgeMap: [String: [PDFAnnotation]] = [:]
 
     /// Located line rects per annotation id, so a redraw never searches again.
     private struct Located { let quote: String; let page: Int; let document: ObjectIdentifier; let rects: [CGRect] }
@@ -30,15 +40,28 @@ final class PDFTeammateAnnotationRenderer {
     static let tapSlop: CGFloat = 4
 
     /// Replaces the set to draw. Empty clears everything.
-    func setDisplays(_ items: [TeammateAnnotationDisplay]) {
-        guard items != displays else { return }
+    func setDisplays(_ items: [TeammateAnnotationDisplay], me: TeamMember? = nil) {
+        guard items != displays || me != self.me else { return }
         displays = items
+        self.me = me
         refresh()
+    }
+
+    /// Task 0227: the drawn spot of a teammate's highlight as a PDF anchor, so a
+    /// reply to it is drawn in the same place when its root is gone.
+    func anchor(forTeammateId id: String) -> AnnotationAnchor? {
+        guard let spot = located[id], !spot.rects.isEmpty, let document = pdfView?.document,
+              ObjectIdentifier(document) == spot.document, let page = document.page(at: spot.page) else { return nil }
+        let rects = PDFAnnotationBridge.normalizeRects(spot.rects, pageBounds: page.bounds(for: .mediaBox))
+        return rects.isEmpty ? nil : .pdf(page: spot.page, rects: rects)
     }
 
     /// Redraws against the document that is loaded now (call again once it loads).
     func refresh() {
         clear()
+        // Task 0227: one highlight per thread whose root is here.
+        let plan = AnnotationThreads.renderPlan(own: ownRecords(), teammates: displays, me: me)
+        setOwnHidden(plan.hiddenOwn)
         guard let document = pdfView?.document, !displays.isEmpty else { located = [:]; return }
         let documentId = ObjectIdentifier(document)
         let liveIds = Set(displays.map(\.id))
@@ -53,11 +76,46 @@ final class PDFTeammateAnnotationRenderer {
                 let rects = lineRects(for: quote, on: page, text: pageText[pageIndex] ?? "")
                 located[item.id] = Located(quote: quote, page: pageIndex, document: documentId, rects: rects)
             }
+            guard !plan.hiddenTeammates.contains(item.id) else { continue }
             let drawn = draw(item, rects: located[item.id]?.rects ?? [], on: page)
             if !drawn.isEmpty { annotationMap[item.id] = drawn }
-            if let badge = drawn.last, drawn.count > 1 { badgeMap[item.id] = badge }
+            if let badge = drawn.last, drawn.count > 1 {
+                badgeMap[item.id] = badge
+                let authors = plan.replyBadges[.teammate(item.id)] ?? []
+                replyBadgeMap[item.id] = drawReplyBadges(authors, after: badge.bounds, slot: 1, on: page)
+            }
+        }
+        // Your highlights that teammates (or you) replied to get the repliers' badges.
+        let own = ownAnnotationsById()
+        for (source, authors) in plan.replyBadges {
+            guard case .own(let id) = source, let first = own[id]?.first, let page = first.page else { continue }
+            let origin = CGRect(x: first.bounds.minX - 3, y: first.bounds.maxY - 1, width: 14, height: 12)
+            replyBadgeMap[source.tapId] = drawReplyBadges(authors, after: origin, slot: 0, on: page)
         }
         raiseOwnAnnotations()
+    }
+
+    /// Badges side by side from `slot` widths right of `base` (the root's badge).
+    private func drawReplyBadges(
+        _ authors: [AnnotationThreadAuthor], after base: CGRect, slot: Int, on page: PDFPage
+    ) -> [PDFAnnotation] {
+        authors.enumerated().map { index, author in
+            let frame = base.offsetBy(dx: CGFloat(slot + index) * (base.width + 2), dy: 0)
+            let badge = makeBadge(author.initial, hex: TeammateColor.hex(forSlot: author.colorSlot), frame: frame)
+            page.addAnnotation(badge)
+            return badge
+        }
+    }
+
+    private func makeBadge(_ initial: String, hex: UInt32, frame: CGRect) -> PDFAnnotation {
+        let badge = PDFAnnotation(bounds: frame, forType: .freeText, withProperties: nil)
+        badge.contents = initial
+        badge.font = .systemFont(ofSize: 8, weight: .semibold)
+        badge.fontColor = .white
+        badge.color = UIColor(hex: hex)
+        badge.alignment = .center
+        badge.border = nil
+        return badge
     }
 
     private func raiseOwnAnnotations() {
@@ -74,6 +132,8 @@ final class PDFTeammateAnnotationRenderer {
         }
         annotationMap = [:]
         badgeMap = [:]
+        for annotation in replyBadgeMap.values.joined() { annotation.page?.removeAnnotation(annotation) }
+        replyBadgeMap = [:]
     }
 
     /// Task 0166: the teammate whose badge is under a page point (exact bounds, no
@@ -84,6 +144,12 @@ final class PDFTeammateAnnotationRenderer {
         for item in displays {
             guard let badge = badgeMap[item.id], badge.page === page, badge.bounds.contains(point) else { continue }
             hit = (item.id, badge.bounds)
+        }
+        // Task 0227: a reply badge opens its root's thread (drawn after, so on top).
+        for (root, badges) in replyBadgeMap {
+            if let badge = badges.first(where: { $0.page === page && $0.bounds.contains(point) }) {
+                hit = (root, badge.bounds)
+            }
         }
         return hit
     }
@@ -128,15 +194,9 @@ final class PDFTeammateAnnotationRenderer {
         }
         if let first = rects.first {
             let side: CGFloat = 12
-            let badge = PDFAnnotation(
-                bounds: CGRect(x: first.minX - 3, y: first.maxY - 1, width: side + 2, height: side),
-                forType: .freeText, withProperties: nil)
-            badge.contents = item.member.initial
-            badge.font = .systemFont(ofSize: 8, weight: .semibold)
-            badge.fontColor = .white
-            badge.color = base
-            badge.alignment = .center
-            badge.border = nil
+            let badge = makeBadge(
+                item.member.initial, hex: TeammateColor.hex(forSlot: item.member.colorSlot),
+                frame: CGRect(x: first.minX - 3, y: first.maxY - 1, width: side + 2, height: side))
             page.addAnnotation(badge)
             drawn.append(badge)
         }

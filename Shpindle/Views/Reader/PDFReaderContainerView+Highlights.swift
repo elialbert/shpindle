@@ -184,3 +184,16 @@ extension PDFReaderContainerView {
     }
 }
 #endif
+
+extension PDFReaderContainerView {
+    /// Task 0164/0227: what the teammate renderer reads of your highlights: the drawn
+    /// annotations (kept on top), the records (to fold your replies into a drawn
+    /// root), and where to hide those replies.
+    @MainActor
+    static func bindOwn(_ teammates: PDFTeammateAnnotationRenderer, to own: PDFHighlightRenderer) {
+        teammates.ownAnnotations = { [own] in own.annotationMap.values.flatMap { $0 } }
+        teammates.ownAnnotationsById = { [own] in own.annotationMap }
+        teammates.ownRecords = { [own] in Array(own.records.values) }
+        teammates.setOwnHidden = { [own] in own.setHidden($0) }
+    }
+}

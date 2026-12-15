@@ -23,6 +23,8 @@ final class TeamPresenceController {
     @ObservationIgnored var cache: TeamAnnotationCache = .standard
     @ObservationIgnored private(set) var currentHref: String?
     @ObservationIgnored private var attachedKey: String?
+    /// Task 0227: the signed-in account, for "me" before `/v1/team` answers.
+    @ObservationIgnored private(set) var account: (userId: String, username: String)?
 
     func noteLocation(href: String) {
         currentHref = href
@@ -31,7 +33,8 @@ final class TeamPresenceController {
 
     /// Wires polling for `fingerprint` when signed in and the book is on the server.
     func attach(sync: ShpindexSyncCoordinator?, store: PersistenceActor?, fingerprint: DocumentFingerprint) async {
-        guard let sync, let store, sync.libraryAccount != nil else { detach(); return }
+        guard let sync, let store, let signedIn = sync.libraryAccount else { detach(); return }
+        account = (signedIn.userID, signedIn.username)
         let key = fingerprint.canonicalKey
         if attachedKey == key, model != nil { return }
         guard let bookId = await store.shpindexServerBookId(
@@ -47,7 +50,31 @@ final class TeamPresenceController {
         model?.stop()
         model = nil
         attachedKey = nil
+        account = nil
     }
+
+    /// Task 0227: the signed-in user as their badge shows: the server's own row of
+    /// `/v1/team` when known, else the account name's first letter in grey. Nil
+    /// when signed out.
+    var me: TeamMember? {
+        if let current = model?.currentMember { return current }
+        guard let account else {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes") {
+                return TeamMember(id: Self.renderMeId, initial: "E", colorSlot: 4, username: "eli")
+            }
+            #endif
+            return nil
+        }
+        let initial = ShpindexTeamWire.firstCharacter(account.username) ?? AnnotationThreads.fallbackMyInitial
+        return TeamMember(id: account.userId.lowercased(), initial: initial, colorSlot: -1, username: account.username)
+    }
+
+    #if DEBUG
+    static let renderMeId = "eeeeeeee-0000-4000-8000-0000000000e1"
+    static let renderTeammateId = "aaaaaaaa-0000-4000-8000-0000000000a1"
+    static let renderRootId = "aaaaaaaa-0000-4000-8000-0000000000b1"
+    #endif
 
     /// Run or pause polling. Never polls when the setting is off.
     func setActive(_ active: Bool, defaults: UserDefaults = .standard) {
@@ -72,13 +99,19 @@ final class TeamPresenceController {
         #if DEBUG
         // Task 0135: the render harness paints fixed teammate quotes (no server).
         if ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes") {
-            let member = TeamMember(id: "render-teammate", initial: "T", colorSlot: 0)
+            // Task 0227: `--render-teammate-thread` gives the teammate and the first quote
+            // server-shaped (UUID) ids, so a reply can name them.
+            let thread = ProcessInfo.processInfo.arguments.contains("--render-teammate-thread")
+            let member = thread
+                ? TeamMember(id: Self.renderTeammateId, initial: "S", colorSlot: 1, username: "sara")
+                : TeamMember(id: "render-teammate", initial: "T", colorSlot: 0)
             // Task 0164: `--render-teammate-cover` gives the first quote a note to open.
             let noted = ProcessInfo.processInfo.arguments.contains("--render-teammate-cover")
             return TestSeeder.renderTeammateQuotes.enumerated().map { index, row in
                 TeammateAnnotationDisplay(
                     annotation: TeammateAnnotation(
-                        id: row.id, userId: member.id, kind: .highlight, quote: row.quote,
+                        id: thread && index == 0 ? Self.renderRootId : row.id,
+                        userId: member.id, kind: .highlight, quote: row.quote,
                         note: row.note ?? (noted && index == 0 ? "Teammate note on the shared line" : nil),
                         href: "OEBPS/chapter1.xhtml", progression: nil, totalProgression: nil, page: nil,
                         textBefore: row.before, textAfter: row.after),
@@ -108,6 +141,13 @@ final class TeamPresenceController {
                     throw ShpindexSyncError.decodingError("team")
                 }
                 return list
+            },
+            membersWithCurrent: {
+                let body = try await get("/v1/team")
+                guard let list = ShpindexTeamWire.members(from: body) else {
+                    throw ShpindexSyncError.decodingError("team")
+                }
+                return (list, ShpindexTeamWire.currentMember(from: body))
             },
             positions: {
                 let path = "/v1/books/\(encodedId)/team/positions"
