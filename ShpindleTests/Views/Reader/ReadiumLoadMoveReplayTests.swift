@@ -54,10 +54,15 @@ final class ReadiumLoadMoveReplayTests: XCTestCase {
                 locations: .init(progression: progression))
         }
 
-        // Once only: the jump's own move passes the same hook.
+        // Once only: the jump's own move passes the same hook. The hooks are
+        // static and the neighbouring chapters load alongside (0226): chapter
+        // 2 is smaller and often finishes first, and its own move (to its
+        // start) passed the move hook first. The jump then went to a spread
+        // without chapter 1 and was refused, so nothing moved the load under
+        // test. Only the spread loading chapter 1 jumps.
         var jumped = false
         install { spread in
-            guard !jumped else { return }
+            guard !jumped, spread.spread.first.link.href == chapter.href else { return }
             jumped = true
             await spread.go(to: .locator(at(0.8)), animated: false)
         }
