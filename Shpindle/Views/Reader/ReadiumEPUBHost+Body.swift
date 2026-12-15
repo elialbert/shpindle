@@ -206,8 +206,6 @@ extension ReadiumEPUBHost {
             },
             onRenderedPaginationChange: { href, metrics in
                 inkLayer.recordRenderedMetrics(metrics, forHref: href)
-                // Task 0223: a font or size change re-paginates without a new locator.
-                broadcastVisibleRange()
             },
             // WI-8 (new-highlight): cache the finalized selection + surface the
             // designed color-picker popover (handler in `+Highlights`).

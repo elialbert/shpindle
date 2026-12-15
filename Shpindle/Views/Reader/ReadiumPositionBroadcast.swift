@@ -41,6 +41,7 @@
 //   ReaderContainerView.swift (consumer), TOCSheet+Support.swift (href match)
 
 import Foundation
+import ReadiumNavigator
 
 /// Posts the live Readium reading position onto the cross-component bus.
 enum ReadiumPositionBroadcast {
@@ -97,6 +98,13 @@ enum ReadiumPositionBroadcast {
     /// locator alone (font size, rotation) — Readium does not re-report an unchanged locator,
     /// so the range from the last relocate would be stale. A nil range tells the Annotations
     /// sheet the range is unknown, and it falls back to the page start (never shows early).
+    /// The chapter fraction of `href` that `viewport` shows; nil when the viewport or the
+    /// chapter is unknown (the sheet then treats only the page start as read).
+    static func visibleRange(in viewport: NavigatorViewport?, href: String?) -> ClosedRange<Double>? {
+        guard let viewport, let href else { return nil }
+        return viewport.resources.first { $0.href.string == href }?.progression
+    }
+
     static func postVisibleRange(
         _ visible: ClosedRange<Double>?, on center: NotificationCenter = .default, readerToken: UUID? = nil
     ) {
