@@ -15,6 +15,11 @@ final class ShpindexSyncCoordinator {
     typealias CountPending = @MainActor () async -> Int
 
     private static let accountKey = "shpindex.account"
+    /// The signed-in device's server id (task 0219: tells this device's own pushes apart).
+    static func storedDeviceID(in defaults: UserDefaults) -> String? {
+        defaults.data(forKey: accountKey)
+            .flatMap { try? JSONDecoder().decode(ShpindexAccount.self, from: $0) }?.deviceID.lowercased()
+    }
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
     private static let lastSyncKey = "shpindex.lastSync"
@@ -102,6 +107,8 @@ final class ShpindexSyncCoordinator {
     @ObservationIgnored private var serverRetryAfter: [URL: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var pendingManual = false
     @ObservationIgnored private var consecutiveFailures = 0
+    /// Task 0219: the in-app update list hears about sync failures, recovery and sign-out.
+    @ObservationIgnored private var updateCenter: UpdateCenter?
     @ObservationIgnored private var directUploads: [UUID: Task<Void, any Error>] = [:]
     /// Task 0218: counts every outbox; set by the production initializer. Test seam.
     @ObservationIgnored var countPending: CountPending = { 0 }
@@ -126,7 +133,7 @@ final class ShpindexSyncCoordinator {
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
                 baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs,
-                readingStats: readingStats
+                readingStats: readingStats, ownDeviceId: Self.storedDeviceID(in: defaults)
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
@@ -166,6 +173,9 @@ final class ShpindexSyncCoordinator {
     func attachUploads(_ uploader: ShpindexBookUploader) {
         uploads = uploader
     }
+
+    /// Task 0219: the update center. Test seam too.
+    func attachUpdateCenter(_ center: UpdateCenter) { updateCenter = center }
 
     /// Task 0111: preference sync for the signed-in account. Test seam too.
     func attachPrefs(_ engine: ShpindexPrefsSync) {
@@ -321,6 +331,7 @@ final class ShpindexSyncCoordinator {
         defaults.set(devices, forKey: Self.devicesKey)
         defaults.removeObject(forKey: Self.reLoginKey)
         if account?.tokenKey != saved.tokenKey {
+            await updateCenter?.accountDidChange()    // the previous account's updates are not this one's
             clearRestoreIds()
             lastSync = nil
             defaults.removeObject(forKey: Self.lastSyncKey)
@@ -346,6 +357,7 @@ final class ShpindexSyncCoordinator {
         isUpdatingAccount = true    // before the await: a second signOut must not pass the guard
         defer { isUpdatingAccount = false }
         await diagnostics?.accountDidChange()    // the session ends now, not after the network calls below
+        updateCenter?.accountDidSignOut()
         lastError = nil
         sync = nil
         pending = false
@@ -359,6 +371,8 @@ final class ShpindexSyncCoordinator {
         let direct = Array(directUploads.values)
         direct.forEach { $0.cancel() }
         await cycle?.value
+        // The cycle has drained: nothing of this account can be recorded any more.
+        await updateCenter?.accountDidChange()
         await uploads?.stop()
         for upload in direct { _ = await upload.result }
 
@@ -649,6 +663,7 @@ final class ShpindexSyncCoordinator {
                 retryTimer = nil
                 noteRecovery()
                 inkRevision += 1
+                updateCenter?.syncSucceeded()
                 await refreshPendingChanges()
                 await evaluateRestoreIfNeeded()
                 if libraryReconcileDue, !pending {
@@ -667,6 +682,9 @@ final class ShpindexSyncCoordinator {
                     if case .retryAfter(_, let wait) = error as? ShpindexSyncError {
                         await noteFailure(error, retryIn: Double(wait.components.seconds))
                     }
+                    await refreshPendingChanges()
+                    guard !Task.isCancelled else { return }
+                    updateCenter?.syncFailed(pending: pendingChanges)
                 } else {
                     lastError = ShpindexAccountError.message(for: error)
                     lastCycleFailed = true
@@ -675,6 +693,8 @@ final class ShpindexSyncCoordinator {
                     retryAfter = clock.now.advanced(by: .seconds(backoff))
                     if pendingManual { continue }
                     await noteFailure(error, retryIn: backoff)
+                    guard !Task.isCancelled else { return }
+                    updateCenter?.syncFailed(pending: pendingChanges)
                 }
                 return
             }

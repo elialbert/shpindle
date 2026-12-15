@@ -61,6 +61,8 @@ actor ShpindexInkSyncClient {
     let prefs: ShpindexPrefsSync?
     /// Task 0180: reading sessions and status ride this cycle (§24.4).
     let readingStats: ReadingStatsStore?
+    /// This device's id on the server (task 0219).
+    let ownDeviceId: String?
     let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
@@ -72,8 +74,10 @@ actor ShpindexInkSyncClient {
         maxPushBatchSize: Int = 500,
         maxPushRequestBytes: Int = ShpindexInkSyncClient.defaultMaxPushRequestBytes,
         prefs: ShpindexPrefsSync? = nil,
-        readingStats: ReadingStatsStore? = nil
+        readingStats: ReadingStatsStore? = nil,
+        ownDeviceId: String? = nil
     ) {
+        self.ownDeviceId = ownDeviceId
         self.prefs = prefs
         self.readingStats = readingStats
         self.baseURL = baseURL
@@ -103,11 +107,19 @@ actor ShpindexInkSyncClient {
 
     // MARK: - Own Feed Pull (§7.2, §9)
 
+    static let baselineIncompleteKey = "vreader.updateCenter.baselineIncomplete"
+
     @discardableResult
     func pullChanges() async throws -> ShpindexPullSummary {
         var summary = ShpindexPullSummary()
         var state = try await store.fetchInkSyncState()
         var cursor = state.syncCursor
+        // The first sync (no cursor yet) baselines silently, across every page and any
+        // interruption: the flag stays set until the feed completes (task 0219).
+        let flagKey = Self.baselineIncompleteKey
+        let owner = state.ownerKey ?? ""
+        if cursor == nil { UserDefaults.standard.set(owner, forKey: flagKey) }
+        let isBaseline = UserDefaults.standard.string(forKey: flagKey) == owner
 
         while true {
             let response: ShpindexSyncChangesResponse
@@ -116,11 +128,16 @@ actor ShpindexInkSyncClient {
             } catch ShpindexSyncError.cursorExpired(let reason) {
                 summary.recoveryReason = reason
                 try await handleOwnFeedCursorExpired(reason: reason, storedTenantId: state.tenantId)
+                // A recovery that rebuilt the own feed completes the baseline too; a failed one
+                // threw above and keeps the marker (task 0219).
+                if reason != .teamChanged { UserDefaults.standard.removeObject(forKey: flagKey) }
                 return summary
             }
 
             summary.pagesFetched += 1
-            let batch = try parseOwnFeedPage(response)
+            var batch = try parseOwnFeedPage(response)
+            batch.recordsUpdates = !isBaseline
+            batch.ownDeviceId = ownDeviceId
             summary.inkUpsertsApplied += batch.inkUpserts.count
             summary.tombstonesApplied += batch.annotationTombstones.count
             for row in batch.annotations { summary.annotations.add(row.kind, deleted: row.deleted) }
@@ -143,6 +160,7 @@ actor ShpindexInkSyncClient {
                 break
             }
         }
+        UserDefaults.standard.removeObject(forKey: flagKey)
         // Task 0180: rows held from another epoch are reconciled once the feed is complete.
         try await readingStats?.feedCompleted()
         if summary.annotations.total > 0 {

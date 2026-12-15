@@ -194,6 +194,8 @@ struct ShpindexPulledPosition: Sendable, Equatable {
     let clientTime: Date?
     let updatedAt: Date?
     let deviceName: String?
+    /// The pushing device's id (`device_id`), used to tell this device's own echoes apart (task 0219).
+    var deviceId: String? = nil
 }
 
 extension ShpindexSyncChangeItem {
@@ -220,7 +222,8 @@ extension ShpindexSyncChangeItem {
             fileSha256: string("file_sha256").map { String($0.prefix(128)) },
             clientTime: ShpindexWireDate.parse(string("client_time")),
             updatedAt: ShpindexWireDate.parse(string("updated_at")),
-            deviceName: string("device_name").map { String($0.prefix(200)) }
+            deviceName: string("device_name").map { String($0.prefix(200)) },
+            deviceId: string("device_id").map { String($0.prefix(64)).lowercased() }
         )
     }
 }

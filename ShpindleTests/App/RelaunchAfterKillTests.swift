@@ -31,7 +31,7 @@ struct RelaunchAfterKillTests {
         try FileManager.default.createDirectory(
             at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         return try ModelContainer(
-            for: Schema(SchemaV16.models), configurations: [ModelConfiguration(url: storeURL)])
+            for: Schema(SchemaV17.models), configurations: [ModelConfiguration(url: storeURL)])
     }
 
     private func insertBook(_ persistence: PersistenceActor) async throws {

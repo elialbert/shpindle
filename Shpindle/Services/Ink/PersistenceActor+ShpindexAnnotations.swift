@@ -503,7 +503,11 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
 
         let protected = Self.split(state.dirtyFields).union(Self.split(state.inflightFields))
         if protected.contains(Self.fullCreate) { return false }
-        return updateLocalRow(id: row.id, kind: kind, fields: fields, protected: protected, lookup: lookup)
+        let didChange = updateLocalRow(id: row.id, kind: kind, fields: fields, protected: protected, lookup: lookup)
+        if didChange, kind != .bookmark, let bookId = row.bookId ?? state.serverBookId {
+            lookup.changedServerBookIds.insert(bookId)
+        }
+        return didChange
     }
 
     /// Creates local rows for live server annotations that have none on this device
@@ -561,6 +565,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 context.insert(bookmark)
             }
             state.bookFingerprintKey = book.fingerprintKey
+            // A newly created highlight/note counts as an update for the inbox (task 0219).
+            if kind != .bookmark, let bookId = state.serverBookId {
+                lookup.changedServerBookIds.insert(bookId)
+            }
             changed = true
         }
         return changed
@@ -877,6 +885,8 @@ final class ShpindexAnnotationBatchLookup {
     private(set) var highlights: [UUID: Highlight] = [:]
     private(set) var notes: [UUID: AnnotationNote] = [:]
     private(set) var bookmarks: [UUID: Bookmark] = [:]
+    /// Server book ids whose live highlights or notes changed locally in this batch (task 0219).
+    var changedServerBookIds: Set<String> = []
     /// Fetches issued through this lookup, for tests.
     private(set) var fetches = 0
 

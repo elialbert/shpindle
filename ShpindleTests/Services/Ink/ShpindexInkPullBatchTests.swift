@@ -19,7 +19,7 @@ struct ShpindexInkPullBatchTests {
 
     private func makePersistence() throws -> PersistenceActor {
         PersistenceActor(modelContainer: try ModelContainer(
-            for: Schema(SchemaV16.models),
+            for: Schema(SchemaV17.models),
             configurations: [ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true)]
         ))
     }

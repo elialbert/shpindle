@@ -11,6 +11,10 @@ struct SettingsView: View {
     @AppStorage(EdgeBrightnessGesture.enabledKey) private var brightnessGesture = true
     /// Task 0111: sync reader and library settings with Shpindex. On by default.
     @AppStorage(ShpindexPrefsSync.enabledKey) private var syncSettings = true
+    /// Task 0219: which update-center categories record entries. All on by default.
+    @AppStorage(UpdateCategory.sharedBooks.defaultsKey) private var updatesSharedBooks = true
+    @AppStorage(UpdateCategory.myDevices.defaultsKey) private var updatesMyDevices = true
+    @AppStorage(UpdateCategory.syncProblems.defaultsKey) private var updatesSyncProblems = true
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
     /// here are what the Display sheet and the next opened book read.
     @State private var displayStore = ReaderSettingsStore()
@@ -45,6 +49,7 @@ struct SettingsView: View {
             NavigationStack {
                 Form {
                     if shpindexSync != nil { accountSection }
+                    if shpindexSync != nil { updatesSection }
                     displaySection
                     readingSection
                     aboutSection
@@ -101,6 +106,22 @@ struct SettingsView: View {
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
         .task { await shpindexSync?.refreshPendingChanges() }
+    }
+
+    private var updatesSection: some View {
+        Section {
+            Toggle("Shared books", isOn: $updatesSharedBooks)
+                .accessibilityIdentifier("updatesSharedBooksToggle")
+            Toggle("My devices", isOn: $updatesMyDevices)
+                .accessibilityIdentifier("updatesMyDevicesToggle")
+            Toggle("Sync problems", isOn: $updatesSyncProblems)
+                .accessibilityIdentifier("updatesSyncProblemsToggle")
+        } header: {
+            SettingsSectionHeader(theme: theme, title: "Updates")
+        } footer: {
+            Text("Choose what the bell in the library lists: new books in the shared library, reading progress and highlights from your other devices, and sync problems.")
+        }
+        .listRowBackground(Color(theme.sheetCardSurfaceColor))
     }
 
     private var displaySection: some View {

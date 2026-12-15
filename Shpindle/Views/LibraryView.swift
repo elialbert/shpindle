@@ -29,6 +29,7 @@ struct LibraryView: View {
     @State var isShowingImporter = false
     @State private var isShowingSettings = false
     @State private var isShowingShpindexLibrary = false
+    @State private var isShowingUpdates = false
     /// Feature #60 WI-9: raw search text. Empty unless the search bar
     /// is open and the user has typed. `LibraryContainerModel` trims it.
     @State private var searchQuery: String = ""
@@ -57,6 +58,7 @@ struct LibraryView: View {
     /// Task 0205: the last reader theme, the colour the restore cover takes.
     @AppStorage(ReaderSettingsStore.themeKey) private var persistedReaderTheme: String?
     @Environment(\.shpindexSync) private var shpindexSync
+    @Environment(\.updateCenter) private var updateCenter
     @Environment(\.scenePhase) private var scenePhase
 
     init(viewModel: LibraryViewModel) {
@@ -182,6 +184,9 @@ struct LibraryView: View {
             .onChange(of: isShowingShpindexLibrary) { _, showing in
                 if showing { viewModel.cancelPendingOpen() }
             }
+            .onChange(of: isShowingUpdates) { _, showing in
+                if showing { viewModel.cancelPendingOpen() }
+            }
             .onChange(of: coverPickCoordinator.isPickerPresented) { _, showing in
                 if showing { viewModel.cancelPendingOpen() }
             }
@@ -221,6 +226,22 @@ struct LibraryView: View {
                 isShowingSettings: $isShowingSettings,
                 coverPickCoordinator: coverPickCoordinator
             ))
+            .sheet(isPresented: $isShowingUpdates) {
+                if let updateCenter {
+                    UpdateCenterView(
+                        center: updateCenter,
+                        books: viewModel.books,
+                        onOpenBook: { book in
+                            isShowingUpdates = false
+                            tapBook(book)
+                        },
+                        onOpenSharedLibrary: {
+                            isShowingUpdates = false
+                            isShowingShpindexLibrary = true
+                        }
+                    )
+                }
+            }
             .shpindexLibrarySheet(
                 isPresented: $isShowingShpindexLibrary,
                 onImported: { await viewModel.refresh(force: true) },
@@ -324,7 +345,9 @@ struct LibraryView: View {
             },
             onShpindexLibrary: { isShowingShpindexLibrary = true },
             onViewModeToggle: { viewModel.toggleViewMode() },
-            onImport: { isShowingImporter = true }
+            onImport: { isShowingImporter = true },
+            unreadUpdates: updateCenter?.unreadCount ?? 0,
+            onUpdates: updateCenter == nil ? nil : { isShowingUpdates = true }
         )
         .padding(.top, 6)
         .opacity(isPushingReader ? 0 : 1)
