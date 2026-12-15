@@ -25,6 +25,7 @@
     {
       "parallelizable" : false,
       "selectedTests" : [
+        "ReaderRenderAheadAnnotationsTests",
         "ReaderRenderEarlyTurnTests",
         "ReaderRenderEarlyTypographyTests",
         "ReaderRenderFrameTests",

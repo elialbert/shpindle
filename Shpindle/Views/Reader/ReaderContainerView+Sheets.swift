@@ -380,6 +380,8 @@ extension ReaderContainerView {
                 theme: settingsStore.theme,
                 initialFilter: initialFilter,
                 bookmarks: bookmarkController?.bookmarks ?? [],
+                currentLocator: currentLocator,
+                currentVisibleRange: currentVisibleRange,
                 onNavigate: { locator in
                     NotificationCenter.default.post(
                         name: .readerNavigateToLocator, object: locator,
