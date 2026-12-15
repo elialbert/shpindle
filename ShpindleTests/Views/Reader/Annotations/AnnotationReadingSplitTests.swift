@@ -103,9 +103,20 @@ struct AnnotationReadingSplitTests {
         let s = AnnotationReadingSplit(
             current: here("ch2.xhtml", 0.50, total: 0.5), visible: 0.50...0.51, spineHrefs: spine)
         #expect(!s.isAhead(spot("ch2.xhtml", 0.505)))
-        #expect(!s.isAhead(spot("ch2.xhtml", 0.51)))
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.5099)))
+        // A highlight on the next page starts exactly where this page's range ends.
+        #expect(s.isAhead(spot("ch2.xhtml", 0.51)))
         #expect(s.isAhead(spot("ch2.xhtml", 0.515)))
         #expect(s.isAhead(spot("ch2.xhtml", 0.52)))
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.50)))
+        #expect(!s.isAhead(spot("ch2.xhtml", 0.40)))
+    }
+
+    @Test func terminalRangeIncludesTheChapterEnd() {
+        let s = AnnotationReadingSplit(
+            current: here("ch2.xhtml", 0.99, total: 0.6), visible: 0.99...1.0, spineHrefs: spine)
+        #expect(!s.isAhead(spot("ch2.xhtml", 1.0)))
+        #expect(s.isAhead(spot("ch3.xhtml", 0.0)))
     }
 
     @Test func shortChapterPageReachesFarther() {

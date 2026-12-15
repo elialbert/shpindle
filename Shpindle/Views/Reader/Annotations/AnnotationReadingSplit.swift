@@ -85,8 +85,13 @@ struct AnnotationReadingSplit: Sendable {
             if let x = localProgression(spot), let y = localProgression(current) {
                 // Read through the end of the visible page; with no range, only the
                 // page start counts (never guess how far the page reaches).
-                let end = max(visible?.upperBound ?? y, y)
-                return x > end + Self.epsilon
+                // The viewport's upper bound is where the NEXT page starts, and a row on
+                // that page carries exactly that value, so it is exclusive unless it is
+                // the end of the chapter.
+                guard let end = visible?.upperBound, end > y + Self.epsilon else {
+                    return x > y + Self.epsilon
+                }
+                return end >= 1 - Self.epsilon ? x > end + Self.epsilon : x >= end - Self.epsilon
             }
         }
         // Chapters unresolved, or no place in the chapter on one side: the book-wide place.
