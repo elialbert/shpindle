@@ -135,7 +135,12 @@ final class LowLightScreenshotTests: XCTestCase {
                     let paper = app.buttons["Paper theme"]
                     XCTAssertTrue(paper.waitForHittable(timeout: 10))
                     paper.tap()
-                    app.swipeDown()
+                    // Dismiss the sheet by tapping the page above it, then let the HUD fade.
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+                    settle(app)
+                    if app.buttons["readerDisplayButton"].exists {
+                        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+                    }
                     settle(app, seconds: 3)
                     try save("ornament-paper", level: level.name)
                 }
