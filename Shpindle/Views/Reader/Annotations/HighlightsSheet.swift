@@ -365,7 +365,9 @@ struct HighlightsSheet: View {
         TeammateListCard(
             theme: theme,
             display: display,
-            metaLabel: locator.map(metaLabel(for:)) ?? "",
+            metaLabel: MergedAnnotationList.withReplyLabel(
+                locator.map(metaLabel(for:)) ?? "", replyTo: display.annotation.replyTo,
+                own: highlights, teammates: teammateFeed.displays),
             onJump: {
                 guard let locator else { return }
                 onNavigate(locator)

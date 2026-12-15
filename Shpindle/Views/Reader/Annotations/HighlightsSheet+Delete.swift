@@ -176,7 +176,9 @@ extension HighlightsSheet {
             HighlightCardV3(
                 theme: theme,
                 highlight: record,
-                metaLabel: metaLabel(for: record.locator),
+                metaLabel: MergedAnnotationList.withReplyLabel(
+                    metaLabel(for: record.locator), replyTo: record.replyTo,
+                    own: highlights, teammates: teammateFeed.displays),
                 onJump: { onNavigate($0); onDismiss() },
                 usesBodyOverride: overrides,
                 jumpEnabled: canJump,
