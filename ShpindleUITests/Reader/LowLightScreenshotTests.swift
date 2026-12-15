@@ -116,6 +116,34 @@ final class LowLightScreenshotTests: XCTestCase {
         }
     }
 
+    /// Task 0224: the ornament book's first page (a section-break image, the same bar as a
+    /// CSS background, a large plate), Dark theme at each level, without (`before`, the DEBUG
+    /// `--low-light-no-blend` switch: the pre-0224 page at offset 0) and with the blend, then
+    /// Paper theme at full brightness (unchanged).
+    func testOrnamentPage() throws {
+        let book = ["--seed-reader-render", "--render-book=ornament", "--render-position=ornament"]
+        for level in Self.levels {
+            for (variant, extra) in [("before", ["--low-light-no-blend"]), ("after", [String]())] {
+                let app = launch(book + extra, level: level.value)
+                openFirstBook(app)
+                XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30))
+                settle(app, seconds: 3)
+                try save("ornament-dark-\(variant)", level: level.name)
+                if level.value == "1.0" && variant == "after" {
+                    XCTAssertTrue(showReaderHUD(in: app))
+                    app.buttons["readerDisplayButton"].tap()
+                    let paper = app.buttons["Paper theme"]
+                    XCTAssertTrue(paper.waitForHittable(timeout: 10))
+                    paper.tap()
+                    app.swipeDown()
+                    settle(app, seconds: 3)
+                    try save("ornament-paper", level: level.name)
+                }
+                app.terminate()
+            }
+        }
+    }
+
     func testPDFPage() throws {
         for level in Self.levels {
             let app = launch(["--seed-reader-render", "--perf-seed-pdf"], level: level.value)

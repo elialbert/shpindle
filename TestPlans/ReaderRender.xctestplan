@@ -34,6 +34,7 @@
         "ReaderRenderLowLightTests",
         "ReaderRenderMemoryTests",
         "ReaderRenderOpenTests",
+        "ReaderRenderOrnamentTests",
         "ReaderRenderPDFLowLightTests",
         "ReaderRenderReadAloudSmokeTests",
         "ReaderRenderReadAloudTests",
