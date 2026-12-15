@@ -135,18 +135,25 @@ enum ReaderThemeV2: String, CaseIterable, Sendable {
             inkColor.getRed(&r, green: &g, blue: &b, alpha: &a)
             return (Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
         }
-        let shade = LowLight.fullBrightnessShade * LowLight.factor(screenBrightness: screenBrightness)
-        let offset = Self.clampedEPUBTextBrightnessOffset(offset)
-        let scale = offset < 0 ? Self.nightTextDimmingScale : Self.nightTextBrighteningScale
-        let adjusted = shade + scale * offset
-        let channel = Int(min(255, max(0, adjusted)).rounded())
+        let channel = Int(min(255, max(0, epubTextShade(screenBrightness: screenBrightness, offset: offset))).rounded())
         return (channel, channel, channel)
     }
 
-    /// Task 0152: link colours + image opacity for the EPUB page.
+    /// Dark-theme body text shade before rounding: the low-light shade moved by the offset.
+    private func epubTextShade(screenBrightness: Double, offset: Double) -> Double {
+        let shade = LowLight.fullBrightnessShade * LowLight.factor(screenBrightness: screenBrightness)
+        let offset = Self.clampedEPUBTextBrightnessOffset(offset)
+        let scale = offset < 0 ? Self.nightTextDimmingScale : Self.nightTextBrighteningScale
+        return shade + scale * offset
+    }
+
+    /// Task 0152: link colours + image opacity for the EPUB page. Task 0224: images
+    /// take the text's own factor (offset included), so they dim exactly as the text does.
     func epubLowLightStyle(screenBrightness: Double, offset: Double) -> EPUBLowLightStyle {
-        EPUBLowLightStyle.make(
-            isActive: supportsLowLight, screenBrightness: screenBrightness,
+        guard supportsLowLight else { return .off }
+        return EPUBLowLightStyle.make(
+            isActive: true,
+            textFactor: epubTextShade(screenBrightness: screenBrightness, offset: offset) / LowLight.fullBrightnessShade,
             text: epubTextRGB(screenBrightness: screenBrightness, offset: offset))
     }
 

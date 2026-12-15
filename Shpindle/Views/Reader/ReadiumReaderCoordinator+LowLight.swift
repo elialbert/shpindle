@@ -38,15 +38,18 @@ extension ReadiumReaderCoordinator {
     #if DEBUG
     /// Task 0152 render test: what the visible page computes for its first link
     /// (colour) and first image (filter brightness, 1 when unfiltered), plus a
-    /// per-document id that a reload would change.
+    /// per-document id that a reload would change. Task 0224: and the computed
+    /// filter of every fixture element whose id starts `rr-`.
     static let lowLightProbeScript = """
     (function(){if(!window.__vrDocId){window.__vrDocId=String(Math.random()).slice(2);}\
     var a=document.querySelector('a[href]');var i=document.querySelector('img');\
     var m=i?/brightness\\(([0-9.]+)\\)/.exec(getComputedStyle(i).filter):null;\
     var g=document.querySelector('[data-group] :not(:has(*))');\
     var gm=g?/brightness\\(([0-9.]+)\\)/.exec(getComputedStyle(g).filter):null;\
+    var fs={},fe=document.querySelectorAll('[id^="rr-"]');\
+    for(var k=0;k<fe.length;k++){fs[fe[k].id]=getComputedStyle(fe[k]).filter;}\
     return JSON.stringify({link:a?getComputedStyle(a).color:'',\
-    image:i?(m?parseFloat(m[1]):1):-1,highlight:g?(gm?parseFloat(gm[1]):1):-1,doc:window.__vrDocId});})()
+    image:i?(m?parseFloat(m[1]):1):-1,highlight:g?(gm?parseFloat(gm[1]):1):-1,doc:window.__vrDocId,filters:fs});})()
     """
 
     func recordLowLightForTests() {
@@ -59,7 +62,8 @@ extension ReadiumReaderCoordinator {
                 link: probe["link"] as? String ?? "",
                 image: (probe["image"] as? NSNumber)?.doubleValue ?? -1,
                 highlight: (probe["highlight"] as? NSNumber)?.doubleValue ?? -1,
-                doc: probe["doc"] as? String ?? "")
+                doc: probe["doc"] as? String ?? "",
+                filters: probe["filters"] as? [String: String] ?? [:])
         }
     }
     #endif
