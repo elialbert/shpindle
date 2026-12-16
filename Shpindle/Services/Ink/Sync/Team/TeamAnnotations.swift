@@ -28,6 +28,13 @@ struct TeammateAnnotation: Sendable, Equatable, Identifiable, Codable {
     let page: Int?
     let textBefore: String?
     let textAfter: String?
+    /// Task 0227: the root this annotation answers. Optional with a default so
+    /// caches written before it still decode.
+    var replyTo: AnnotationReplyTo? = nil
+    /// `client_created_at`, else `created_at`: orders a thread's replies.
+    var createdAt: Date? = nil
+    /// The highlight colour name, copied onto a reply.
+    var color: String? = nil
 }
 
 /// A teammate annotation joined with its author. This is all the reader renders.
@@ -139,7 +146,11 @@ extension ShpindexTeamWire {
             id: id, userId: userId, kind: kind, quote: quote, note: noteText, href: href,
             progression: unit(locations["progression"]),
             totalProgression: unit(row["total_progression"]) ?? unit(locations["totalProgression"]),
-            page: page, textBefore: clipped(text["before"], 1024), textAfter: clipped(text["after"], 1024))
+            page: page, textBefore: clipped(text["before"], 1024), textAfter: clipped(text["after"], 1024),
+            replyTo: AnnotationReplyTo(wire: row["reply_to"]),
+            createdAt: ShpindexWireDate.parse(row["client_created_at"] as? String)
+                ?? ShpindexWireDate.parse(row["created_at"] as? String),
+            color: clipped(row["color"], 32).flatMap { $0.isEmpty ? nil : $0 })
     }
 }
 
@@ -149,6 +160,8 @@ struct TeamAnnotationCache: Sendable {
     struct Entry: Codable, Sendable, Equatable {
         var members: [TeamMember]
         var annotations: [TeammateAnnotation]
+        /// Task 0227: the signed-in user's own team row. Optional so older caches decode.
+        var current: TeamMember? = nil
     }
 
     static let maxFileBytes = 4 * 1024 * 1024

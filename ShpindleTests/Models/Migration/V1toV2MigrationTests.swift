@@ -34,7 +34,7 @@ struct V1toV2MigrationTests {
         // V1→V2 is a lightweight additive migration (optional field).
         // SwiftData infers it automatically — no explicit stages needed.
         // Explicit lightweight stages run from V10→V11 through V15→V16 (task 0101).
-        #expect(ShpindleMigrationPlan.stages.count == 7)
+        #expect(ShpindleMigrationPlan.stages.count == 8)
     }
 
     // MARK: - Highlight with Anchor

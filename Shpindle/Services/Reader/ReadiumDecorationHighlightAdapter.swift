@@ -77,6 +77,8 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     var teammateApplied = false
     /// The teammate decorations last submitted; an unchanged set is not resubmitted.
     var teammateSubmitted: [Decoration] = []
+    /// Task 0227: you, for the badge your replies add at a teammate's highlight.
+    var teammateMe: TeamMember?
 
     init() {}
 
@@ -202,7 +204,10 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
     private func rebuildAndApply(clearingEmptyGroup: Bool = true) {
         guard let navigator else { return }
         let hrefs = spineHrefs
-        let decorations = records.values.compactMap { Self.decoration(for: $0, spineHrefs: hrefs) }
+        // Task 0227: a reply whose root is drawn folds into it (one highlight, stacked badges).
+        let hidden = threadPlan.hiddenOwn
+        let decorations = records.values.filter { !hidden.contains($0.highlightId) }
+            .compactMap { Self.decoration(for: $0, spineHrefs: hrefs) }
         decoratedHrefs = Set(decorations.map { InkAnchorBuilder.normalizeHref($0.locator.href.string) })
         guard clearingEmptyGroup || !decorations.isEmpty else { return }
         navigator.apply(decorations: decorations, in: Self.group)
@@ -213,7 +218,9 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
 
     /// Resolved href and quote of each own highlight, for teammate overlap checks.
     var ownSpans: [(href: String, quote: String)] {
-        records.values.compactMap { record in
+        let hidden = threadPlan.hiddenOwn
+        return records.values.compactMap { record in
+            guard !hidden.contains(record.highlightId) else { return nil }
             guard let stored = Self.spineHref(for: record) else { return nil }
             return (Self.resolveHref(stored, against: spineHrefs) ?? stored, record.selectedText)
         }
@@ -226,14 +233,24 @@ final class ReadiumDecorationHighlightAdapter: HighlightRenderer {
         func href(_ stored: String?) -> String? {
             stored.map { Self.resolveHref($0, against: spineHrefs) ?? $0 }
         }
-        let own = Array(records.values)
+        // Task 0227: folded replies are not drawn, so they are not "at the spot" either.
+        let plan = threadPlan
+        let own = records.values.filter { !plan.hiddenOwn.contains($0.highlightId) }
         let candidates =
             own.map { AnnotationOverlap.candidate(own: $0, location: href(Self.spineHref(for: $0))) }
-            + teammateItems.map {
+            + teammateItems.filter { !plan.hiddenTeammates.contains($0.id) }.map {
                 AnnotationOverlap.candidate(teammate: $0, location: href($0.annotation.href))
             }
         return AnnotationOverlap.postIfOverlapping(
             tapped: tapped, hit: hit, candidates: candidates, own: own, teammates: teammateItems, rect: rect)
+    }
+
+    /// Task 0227: your highlights, for the thread plan.
+    var ownRecords: [HighlightRecord] { Array(records.values) }
+
+    /// Task 0227: which replies fold into their root, and the badges they add.
+    var threadPlan: AnnotationThreadRenderPlan {
+        AnnotationThreads.renderPlan(own: ownRecords, teammates: teammateItems, me: teammateMe)
     }
 
     // MARK: - Pure mapping (unit-testable without a navigator)

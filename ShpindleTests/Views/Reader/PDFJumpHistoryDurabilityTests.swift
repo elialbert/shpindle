@@ -133,7 +133,7 @@ struct PDFJumpHistoryDurabilityTests {
     /// the view model applies the snapshot's position, not a second load.
     @Test func openingPositionComesFromTheSnapshot() async throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV17.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            for: Schema(SchemaV18.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let persistence = PersistenceActor(modelContainer: container)
         _ = try await persistence.insertBook(BookRecord(
             fingerprintKey: fingerprint.canonicalKey, title: "Snapshot", author: nil, coverImagePath: nil,

@@ -312,6 +312,8 @@ struct ShpindexAnnotationFields {
     var fileSha256: String?
     var anchor: AnnotationAnchor?
     var clientCreatedAt: Date?
+    /// Task 0227: the root a reply answers; nil when absent, null or malformed.
+    var replyTo: AnnotationReplyTo?
 
     init?(payload: Data?) {
         guard let payload, let object = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] else {
@@ -340,6 +342,7 @@ struct ShpindexAnnotationFields {
         fileSha256 = (object["file_sha256"] as? String).map { String($0.prefix(64)) }
         anchor = ShpindexAnnotationLocator.anchor(fromClientData: object["client_data"])
         clientCreatedAt = ShpindexWireDate.parse(object["client_created_at"] as? String)
+        replyTo = AnnotationReplyTo(wire: object["reply_to"])
     }
 }
 

@@ -1,8 +1,8 @@
 // Purpose: Task 0164 — the popover for a tap on text covered by more than one
 // annotation. Lists every one (yours first, then teammates by position) with who
 // made it, the highlighted text and the note. A row opens that annotation's usual
-// detail: yours in the editable highlight popover, a teammate's in the read-only
-// card.
+// detail: yours in the editable highlight popover, a teammate's in its thread
+// sheet (task 0227).
 //
 // @coordinates-with: AnnotationOverlap.swift, TeammateAnnotationTap.swift,
 //   TeammateAnnotationCard.swift, HighlightPopoverModifier.swift
@@ -56,16 +56,15 @@ struct AnnotationOverlapList: View {
     }
 }
 
-/// Shows the overlap list on `.annotationOverlapTapped`. A teammate row swaps the
-/// list for the read-only card in the same sheet; one of yours closes the sheet and
-/// then opens the usual highlight popover.
+/// Shows the overlap list on `.annotationOverlapTapped`. A row closes the sheet and
+/// then opens that annotation's detail: your highlight popover, or a teammate's
+/// thread sheet (task 0227).
 struct AnnotationOverlapPresenter: ViewModifier {
     let controller: TeamPresenceController
     var isLowLight = false
     /// Turning "Show teammate presence" off closes the sheet: it holds teammates' names and notes.
     @AppStorage(TeamPresenceController.enabledKey) private var presenceEnabled = true
     @State private var event: AnnotationOverlapEvent?
-    @State private var detail: TeammateAnnotationCardContent?
     /// Run once the sheet has finished closing.
     @State private var afterDismiss: (@MainActor () -> Void)?
 
@@ -73,48 +72,40 @@ struct AnnotationOverlapPresenter: ViewModifier {
         content
             .onReceive(NotificationCenter.default.publisher(for: .annotationOverlapTapped)) { note in
                 guard let tapped = note.object as? AnnotationOverlapEvent else { return }
-                detail = nil
                 event = tapped
             }
             .onChange(of: presenceEnabled) { _, enabled in
                 guard !enabled else { return }
                 afterDismiss = nil
-                detail = nil
                 event = nil
             }
             .sheet(item: Binding(
                 get: { event.map { Item(event: $0) } },
-                set: { if $0 == nil { event = nil; detail = nil } }
+                set: { if $0 == nil { event = nil } }
             ), onDismiss: {
                 let action = afterDismiss
                 afterDismiss = nil
                 action?()
             }) { item in
-                Group {
-                    if let detail {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Button { self.detail = nil } label: {
-                                Label("All annotations here", systemImage: "chevron.left").font(.footnote)
-                            }
-                            .padding(.horizontal, 16).padding(.top, 12)
-                            .accessibilityIdentifier("annotationOverlapBack")
-                            TeammateAnnotationCard(content: detail)
-                        }
-                    } else {
-                        AnnotationOverlapList(entries: item.event.entries) { select($0, in: item.event) }
-                    }
-                }
-                .lowLightDimmed(.overlay, isActive: isLowLight)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                AnnotationOverlapList(entries: item.event.entries) { select($0, in: item.event) }
+                    .lowLightDimmed(.overlay, isActive: isLowLight)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
             }
     }
 
     private func select(_ entry: AnnotationOverlapEntry, in event: AnnotationOverlapEvent) {
         switch entry.source {
         case .teammate(let id):
-            guard let display = controller.annotationDisplays().first(where: { $0.id == id }) else { return }
-            detail = TeammateAnnotationCardContent(display)
+            // Task 0227: a teammate's highlight opens its thread (with the Reply field).
+            guard controller.annotationDisplays().contains(where: { $0.id == id }) else { return }
+            let rect = event.sourceRect
+            afterDismiss = {
+                NotificationCenter.default.post(
+                    name: .teammateAnnotationTapped,
+                    object: TeammateAnnotationTapEvent(annotationId: id, sourceRect: rect))
+            }
+            self.event = nil
         case .own(let id):
             let rect = event.sourceRect
             afterDismiss = {

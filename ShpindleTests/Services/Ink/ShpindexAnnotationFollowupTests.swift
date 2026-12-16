@@ -115,7 +115,7 @@ struct ShpindexAnnotationFollowupTests {
     @Test("Push rounds fetch only states with something to push")
     func pendingStatesPredicate() throws {
         let container = try ModelContainer(
-            for: Schema(SchemaV17.models),
+            for: Schema(SchemaV18.models),
             configurations: [ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true)]
         )
         let context = ModelContext(container)

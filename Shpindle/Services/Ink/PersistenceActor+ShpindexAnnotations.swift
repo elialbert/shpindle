@@ -337,6 +337,10 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
             if let clientData = ShpindexAnnotationLocator.clientData(anchor: local.anchor) {
                 fields["client_data"] = clientData
             }
+            // Task 0227: immutable on the server, so only a create carries it.
+            if kind == .highlight, let replyTo = lookup.replyLinks[state.annotationId] {
+                fields["reply_to"] = replyTo.wireObject
+            }
             op["book_id"] = bookId
         }
         guard !fields.isEmpty else {
@@ -554,6 +558,9 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 )
                 highlight.book = book
                 context.insert(highlight)
+                if let replyTo = fields.replyTo, lookup.replyLinks[state.annotationId] == nil {
+                    context.insert(HighlightReplyLink(highlightId: state.annotationId, replyTo: replyTo))
+                }
             case .note:
                 guard let content = fields.note, !content.isEmpty else { continue }
                 let note = AnnotationNote(annotationId: state.annotationId, locator: locator, content: content, createdAt: created)
@@ -745,6 +752,12 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
                 changed = true
             }
             if changed { row.updatedAt = Date() }
+            // Task 0227: a row pulled before this client knew `reply_to` gets it now.
+            if let replyTo = fields.replyTo, lookup.replyLinks[id] == nil, let context = row.modelContext {
+                context.insert(HighlightReplyLink(highlightId: id, replyTo: replyTo))
+                lookup.noteReplyLink(id, replyTo)
+                changed = true
+            }
         case .note:
             guard let row = lookup.notes[id] else { return false }
             if noteApplies, let note = fields.note, !note.isEmpty, note != row.content {
@@ -885,6 +898,9 @@ final class ShpindexAnnotationBatchLookup {
     private(set) var highlights: [UUID: Highlight] = [:]
     private(set) var notes: [UUID: AnnotationNote] = [:]
     private(set) var bookmarks: [UUID: Bookmark] = [:]
+    /// Task 0227: `reply_to` of the loaded highlights that have one.
+    private(set) var replyLinks: [UUID: AnnotationReplyTo] = [:]
+    private var replyLinkRows: [UUID: HighlightReplyLink] = [:]
     /// Server book ids whose live highlights or notes changed locally in this batch (task 0219).
     var changedServerBookIds: Set<String> = []
     /// Fetches issued through this lookup, for tests.
@@ -919,8 +935,16 @@ final class ShpindexAnnotationBatchLookup {
             for row in try fetch(FetchDescriptor<Bookmark>(
                 predicate: #Predicate { chunk.contains($0.bookmarkId) }
             ), in: context) { bookmarks[row.bookmarkId] = row }
+            for link in try fetch(FetchDescriptor<HighlightReplyLink>(
+                predicate: #Predicate { chunk.contains($0.highlightId) }
+            ), in: context) {
+                replyLinkRows[link.highlightId] = link
+                if let value = link.replyTo { replyLinks[link.highlightId] = value }
+            }
         }
     }
+
+    func noteReplyLink(_ id: UUID, _ value: AnnotationReplyTo) { replyLinks[id] = value }
 
     func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>, in context: ModelContext) throws -> [T] {
         fetches += 1
@@ -936,6 +960,10 @@ final class ShpindexAnnotationBatchLookup {
 
     /// Deletes the local row for `id`, if any. Returns whether one existed.
     func deleteLocal(_ id: UUID, in context: ModelContext) -> Bool {
+        if let link = replyLinkRows.removeValue(forKey: id) {
+            context.delete(link)
+            replyLinks[id] = nil
+        }
         if let row = highlights.removeValue(forKey: id) { context.delete(row); return true }
         if let row = notes.removeValue(forKey: id) { context.delete(row); return true }
         if let row = bookmarks.removeValue(forKey: id) { context.delete(row); return true }

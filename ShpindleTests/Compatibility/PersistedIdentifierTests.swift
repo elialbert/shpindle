@@ -37,7 +37,7 @@ struct PersistedIdentifierTests {
     }
 
     @Test func storeKeepsLocatorColumnAndUnqualifiedEntityNames() {
-        let schema = Schema(SchemaV17.models)
+        let schema = Schema(SchemaV18.models)
         let names = schema.entities.map(\.name)
         #expect(names.contains("Book"))
         #expect(names.contains("ReadingPosition"))

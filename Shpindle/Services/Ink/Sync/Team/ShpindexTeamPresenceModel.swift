@@ -16,6 +16,9 @@ final class ShpindexTeamPresenceModel {
     /// `members` is the cheap membership check; `positions` the per-book poll.
     struct Source: Sendable {
         var members: @Sendable () async throws -> [TeamMember]
+        /// Task 0227: the same call, also giving the signed-in user's own row. Used
+        /// instead of `members` when set.
+        var membersWithCurrent: (@Sendable () async throws -> (teammates: [TeamMember], current: TeamMember?))? = nil
         var positions: @Sendable () async throws -> [TeammatePosition]
         /// Task 0099: teammates' annotations for the book. Nil when not wanted.
         var annotations: (@Sendable () async throws -> [TeammateAnnotation])?
@@ -37,6 +40,8 @@ final class ShpindexTeamPresenceModel {
     /// What the reader draws. Already empty for a solo user.
     private(set) var snapshot = TeamPresenceSnapshot.empty
     private(set) var pollCount = 0
+    /// Task 0227: the signed-in user as teammates see them (badge letter, colour).
+    private(set) var currentMember: TeamMember?
 
     @ObservationIgnored private let source: Source
     @ObservationIgnored private let delay: Delay
@@ -53,6 +58,7 @@ final class ShpindexTeamPresenceModel {
         lastActivity = clock.now
         if let cached = source.loadCache?(), !cached.members.isEmpty {
             snapshot = TeamPresenceSnapshot(members: cached.members, positions: [], annotations: cached.annotations)
+            currentMember = cached.current
         }
     }
 
@@ -92,7 +98,13 @@ final class ShpindexTeamPresenceModel {
         pollCount += 1
         do {
             if members.isEmpty {
-                members = try await source.members()
+                if let fetch = source.membersWithCurrent {
+                    let result = try await fetch()
+                    members = result.teammates
+                    if let current = result.current { currentMember = current }
+                } else {
+                    members = try await source.members()
+                }
                 confirmedSolo = members.isEmpty
             }
             guard !members.isEmpty else {
@@ -107,7 +119,7 @@ final class ShpindexTeamPresenceModel {
             if let fetch = source.annotations, let fresh = try? await fetch() {
                 // Encoding and writing up to 4 MB is main-actor work: only when it changed.
                 if fresh != snapshot.annotations || members != snapshot.members {
-                    source.saveCache?(.init(members: members, annotations: fresh))
+                    source.saveCache?(.init(members: members, annotations: fresh, current: currentMember))
                 }
                 annotations = fresh
             }

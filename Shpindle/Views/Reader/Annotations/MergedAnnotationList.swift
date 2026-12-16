@@ -84,12 +84,89 @@ enum MergedAnnotationList {
                 return passes(display, filter: filter)
             }
         }
-        guard !theirRows.isEmpty else { return ownRows.map(MergedListRow.own) }
+        guard !theirRows.isEmpty else { return groupingReplies(ownRows.map(MergedListRow.own)) }
         let merged = ownRows.map(MergedListRow.own) + theirRows.map(MergedListRow.teammate)
         let spine = SpineIndex(spineHrefs)
         let anchors = calibration(merged, spine: spine)
         let keyed = merged.map { (row: $0, key: sortKey($0, spine: spine, anchors: anchors)) }
-        return keyed.sorted { $0.key < $1.key }.map(\.row)
+        return groupingReplies(keyed.sorted { $0.key < $1.key }.map(\.row))
+    }
+
+    // MARK: - Replies (task 0227)
+
+    /// The root a row answers, or nil for a row that is not a reply.
+    private static func replyTo(_ row: MergedListRow) -> AnnotationReplyTo? {
+        switch row {
+        case .own(.highlight(let record)): return record.replyTo
+        case .own(.standalone): return nil
+        case .teammate(let display): return display.annotation.replyTo
+        }
+    }
+
+    /// Whether `row` is the annotation `target` names. A teammate's row must match
+    /// the author too; yours match by id (your user id is not known here, and ids
+    /// are UUIDs).
+    private static func row(_ row: MergedListRow, is target: AnnotationReplyTo) -> Bool {
+        switch row {
+        case .own(.highlight(let record)): return record.highlightId.uuidString.lowercased() == target.annotationId
+        case .own(.standalone(let record)): return record.annotationId.uuidString.lowercased() == target.annotationId
+        case .teammate(let display):
+            return display.annotation.id.lowercased() == target.annotationId
+                && display.annotation.userId.lowercased() == target.userId
+        }
+    }
+
+    /// Moves each reply right under its root when the root is listed, replies in
+    /// created order. A reply whose root is not listed stays where it sorted.
+    static func groupingReplies(_ rows: [MergedListRow]) -> [MergedListRow] {
+        guard rows.contains(where: { replyTo($0) != nil }) else { return rows }
+        func rootIndex(_ index: Int) -> Int? {
+            var current = index
+            for _ in 0..<AnnotationThreads.maxHops {
+                guard let target = replyTo(rows[current]),
+                      let parent = rows.firstIndex(where: { row($0, is: target) }), parent != index else { break }
+                current = parent
+            }
+            return current == index ? nil : current
+        }
+        var children: [Int: [Int]] = [:]
+        var moved = Set<Int>()
+        for index in rows.indices {
+            if let root = rootIndex(index) {
+                children[root, default: []].append(index)
+                moved.insert(index)
+            }
+        }
+        func created(_ row: MergedListRow) -> Date {
+            switch row {
+            case .own(.highlight(let record)): return record.createdAt
+            case .own(.standalone(let record)): return record.createdAt
+            case .teammate(let display): return display.annotation.createdAt ?? .distantFuture
+            }
+        }
+        var result: [MergedListRow] = []
+        for index in rows.indices where !moved.contains(index) {
+            result.append(rows[index])
+            let replies = (children[index] ?? []).sorted { created(rows[$0]) < created(rows[$1]) }
+            result += replies.map { rows[$0] }
+        }
+        return result
+    }
+
+    /// "↳ reply to Sara · <meta>" for a reply; the meta label alone otherwise.
+    static func withReplyLabel(
+        _ meta: String, replyTo: AnnotationReplyTo?, own: [HighlightRecord], teammates: [TeammateAnnotationDisplay]
+    ) -> String {
+        guard let replyTo else { return meta }
+        let label: String
+        if own.contains(where: { $0.highlightId.uuidString.lowercased() == replyTo.annotationId }) {
+            label = "\u{21B3} reply to your highlight"
+        } else if let name = teammates.first(where: { $0.member.id.lowercased() == replyTo.userId })?.member.username {
+            label = "\u{21B3} reply to \(name)"
+        } else {
+            label = "\u{21B3} reply to a teammate"
+        }
+        return meta.isEmpty ? label : "\(label) \u{00B7} \(meta)"
     }
 
     /// Chip counts for the rows the current person filter would show.

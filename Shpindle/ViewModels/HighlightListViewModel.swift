@@ -127,7 +127,7 @@ final class HighlightListViewModel {
                     anchor: old.anchor,
                     profileKey: old.profileKey, selectedText: old.selectedText,
                     color: old.color, note: note,
-                    createdAt: old.createdAt, updatedAt: Date()
+                    createdAt: old.createdAt, updatedAt: Date(), replyTo: old.replyTo
                 )
             }
         } catch {
@@ -147,7 +147,7 @@ final class HighlightListViewModel {
                     anchor: old.anchor,
                     profileKey: old.profileKey, selectedText: old.selectedText,
                     color: color, note: old.note,
-                    createdAt: old.createdAt, updatedAt: Date()
+                    createdAt: old.createdAt, updatedAt: Date(), replyTo: old.replyTo
                 )
             }
         } catch {

@@ -48,7 +48,7 @@ struct SchemaV8MigrationTests {
 
     @Test func migrationPlanIncludesFourExplicitStages() {
         // V7→V8 is implicit lightweight; explicit stages start at V10.
-        #expect(ShpindleMigrationPlan.stages.count == 7)
+        #expect(ShpindleMigrationPlan.stages.count == 8)
     }
 
     // MARK: - V7 row survives migration to V8, new field defaults nil
@@ -88,7 +88,7 @@ struct SchemaV8MigrationTests {
 
         // Reopen under the current schema with the migration plan.
         let v8 = try ModelContainer(
-            for: Schema(SchemaV17.models),
+            for: Schema(SchemaV18.models),
             migrationPlan: ShpindleMigrationPlan.self,
             configurations: [ModelConfiguration(url: storeURL)]
         )
@@ -107,7 +107,7 @@ struct SchemaV8MigrationTests {
     // MARK: - V8 row can store + read back a ShpindleLocator envelope
 
     @Test func v8ReadingPositionStoresAndReadsBackShpindleLocator() throws {
-        let schema = Schema(SchemaV17.models)
+        let schema = Schema(SchemaV18.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)
@@ -147,7 +147,7 @@ struct SchemaV8MigrationTests {
     }
 
     @Test func v8ReadingPositionDefaultsShpindleLocatorDataToNil() throws {
-        let schema = Schema(SchemaV17.models)
+        let schema = Schema(SchemaV18.models)
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         let context = ModelContext(container)

@@ -188,17 +188,17 @@ struct PDFReaderContainerView: View {
         )
         .modifier(TeamPresenceLifecycle(controller: teamPresence, fingerprint: viewModel.bookFingerprint))
         .modifier(TeammateAnnotationsPainter(
-            controller: teamPresence, isLowLight: (settingsStore?.theme ?? .default).supportsLowLight
-        ) { [teammateRenderer, highlightRenderer] in
-            teammateRenderer.ownAnnotations = { highlightRenderer.annotationMap.values.flatMap { $0 } }
-            teammateRenderer.setDisplays($0)
+            controller: teamPresence, bookKey: viewModel.bookFingerprintKey,
+            isLowLight: (settingsStore?.theme ?? .default).supportsLowLight,
+            pdfAnchor: { [teammateRenderer] in teammateRenderer.anchor(forTeammateId: $0) }
+        ) { [teammateRenderer, highlightRenderer] set in
+            Self.bindOwn(teammateRenderer, to: highlightRenderer)
+            teammateRenderer.setDisplays(set.displays, me: set.me)
         })
         // The document loads after the first poll can land; redraw against it.
         .onChange(of: viewModel.isDocumentLoaded) { _, loaded in
             if loaded {
-                teammateRenderer.ownAnnotations = { [highlightRenderer] in
-                    highlightRenderer.annotationMap.values.flatMap { $0 }
-                }
+                Self.bindOwn(teammateRenderer, to: highlightRenderer)
                 teammateRenderer.refresh()
             }
         }
@@ -304,6 +304,7 @@ struct PDFReaderContainerView: View {
         // Bug #88: re-render highlights after annotation import
         .onReceive(NotificationCenter.default.publisher(for: .readerHighlightsDidImport)) { _ in
             if let coordinator = highlightCoordinator {
+                // Task 0227: the restore re-folds replies (`onChange`, set in `bindOwn`).
                 Task { await coordinator.restoreAll() }
             }
         }
@@ -312,6 +313,7 @@ struct PDFReaderContainerView: View {
             guard let idString = notification.object as? String,
                   let highlightId = UUID(uuidString: idString) else { return }
             if let coordinator = highlightCoordinator {
+                // Task 0227: a deleted reply takes its badge off the root (`onChange`).
                 Task { await coordinator.handleRemoval(highlightId: highlightId) }
             } else {
                 // Fallback: direct renderer removal
@@ -461,7 +463,7 @@ struct PDFReaderContainerView: View {
         }
         let shownIDs = Set(shown.map(\.highlightId))
         let late = records.filter {
-            !shownIDs.contains($0.highlightId) && highlightRenderer.annotationMap[$0.highlightId] == nil
+            !shownIDs.contains($0.highlightId) && !highlightRenderer.holds($0.highlightId)
         }
         late.forEach(highlightRenderer.apply(record:))
         savedHighlightRecords = shown + late

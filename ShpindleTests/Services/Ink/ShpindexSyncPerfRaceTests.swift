@@ -111,8 +111,9 @@ struct ShpindexSyncPerfRaceTests {
         }
         let counted = try await device.countedFetchesClaimingAnnotationOps(maxCount: 50, containerKeys: [bookKey])
         #expect(counted.records == 50)
-        // Two base fetches (pending states, linked books) plus one chunk of local rows.
-        #expect(counted.fetches <= 2 + 3)
+        // Two base fetches (pending states, linked books) plus one chunk of local rows
+        // (highlights, notes, bookmarks and, task 0227, reply links).
+        #expect(counted.fetches <= 2 + 4)
     }
 
     // MARK: - Item 2: §9 epoch_changed and tenant_changed
