@@ -78,13 +78,14 @@ jobs:
       # another person uses them on this machine.
       - name: Run CI test plan (Fast + a few UI classes)
         run: |
-          set -o pipefail
           echo "DERIVED=$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
           DERIVED="$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}"
           # Use ad-hoc simulator signing (not CODE_SIGNING_ALLOWED=NO) so
           # iOS Simulator Keychain APIs get an application-identifier
           # entitlement instead of failing with errSecMissingEntitlement (-34018).
-          warmsim run -- buildq xcodebuild \
+          # exec: on cancel GitHub signals this step's shell, which wouldn't pass
+          # the signal on; warmsim must get it to stop the run and free ci-warm.
+          exec warmsim run -- buildq xcodebuild \
             -project Shpindle.xcodeproj \
             -scheme Shpindle \
             -testPlan CI \
