@@ -168,9 +168,11 @@ struct AnnotationThreadPresenter: ViewModifier {
     @Environment(\.persistenceActor) private var store
     /// Turning "Show teammate presence" off closes the sheet: it holds teammates' names and notes.
     @AppStorage(TeamPresenceController.enabledKey) private var presenceEnabled = true
-    @State private var model: AnnotationThreadModel?
-    /// The model the sheet shows. The sheet is given it as its item: a content
-    /// closure reading `model` sees the copy from before the tap (nil).
+    /// Holds the one model across taps. A reference, so the tap handler and the
+    /// sheet's dismiss read the live model, never a copy of this view from an
+    /// earlier body (a sheet closure reading an optional `@State` saw nil).
+    @State private var holder = AnnotationThreadHolder()
+    /// The model the sheet shows, handed to the sheet as its item.
     @State private var shown: AnnotationThreadModel?
 
     func body(content: Content) -> some View {
@@ -179,15 +181,18 @@ struct AnnotationThreadPresenter: ViewModifier {
                 guard let event = note.object as? TeammateAnnotationTapEvent, presenceEnabled else { return }
                 open(AnnotationThreadSource(tapId: event.annotationId))
             }
-            .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
-                guard let shown else { return }
-                Task { await shown.reload() }
-            }
             .onChange(of: presenceEnabled) { _, enabled in
                 if !enabled { shown = nil }
             }
-            .sheet(item: $shown, onDismiss: { model?.close() }) { model in
+            .sheet(item: $shown, onDismiss: { [holder] in
+                holder.isShowing = false
+                holder.model?.close()
+            }) { model in
                 sheetContent(model)
+                    // Your highlights changed (a reply saved here or by sync): re-read them.
+                    .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
+                        Task { await model.reload() }
+                    }
                     .lowLightDimmed(.overlay, isActive: isLowLight)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
@@ -195,16 +200,17 @@ struct AnnotationThreadPresenter: ViewModifier {
     }
 
     private func open(_ source: AnnotationThreadSource) {
-        let model = self.model ?? AnnotationThreadModel(store: store, bookKey: bookKey)
-        self.model = model
+        let model = holder.model ?? AnnotationThreadModel(store: store, bookKey: bookKey)
+        holder.model = model
         // One tap can arrive twice (a decoration and its badge, or two observers):
         // the thread already opening or open for it stays as it is.
-        if model.source == source, shown != nil || !model.isLoaded { return }
+        if model.source == source, holder.isShowing || !model.isLoaded { return }
         Task {
             // A newer tap or a close came first: this one is stale.
             guard await model.open(source) else { return }
             // A tap on something that is gone by now (stale decoration) shows nothing.
             if model.thread(teammates: controller.annotationDisplays(), me: controller.me) != nil {
+                holder.isShowing = true
                 shown = model
             } else {
                 model.close()
@@ -230,6 +236,14 @@ struct AnnotationThreadPresenter: ViewModifier {
                 .accessibilityIdentifier("annotationThreadGone")
         }
     }
+}
+
+/// The thread presenter's model and whether its sheet is up, kept in one
+/// reference across body updates.
+@MainActor
+final class AnnotationThreadHolder {
+    var model: AnnotationThreadModel?
+    var isShowing = false
 }
 
 extension View {

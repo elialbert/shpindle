@@ -88,9 +88,9 @@ struct AnnotationOverlapPresenter: ViewModifier {
                 action?()
             }) { item in
                 AnnotationOverlapList(entries: item.event.entries) { select($0, in: item.event) }
-                .lowLightDimmed(.overlay, isActive: isLowLight)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                    .lowLightDimmed(.overlay, isActive: isLowLight)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
             }
     }
 
