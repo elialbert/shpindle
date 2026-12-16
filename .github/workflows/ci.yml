@@ -35,22 +35,25 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
-      # buildq is a shared 2-slot build queue on the mini. The LaunchAgent PATH
-      # may not include ~/.local/bin, so resolve it explicitly.
-      - name: Locate buildq
+      # buildq (the mini's shared build queue) and warmsim (its shared warm
+      # simulator) live in ~/.local/bin, which the LaunchAgent PATH may not
+      # include, so resolve them explicitly.
+      - name: Locate buildq and warmsim
         run: |
-          if command -v buildq >/dev/null 2>&1; then
-            BQ=$(command -v buildq)
-          elif [ -x "$HOME/.local/bin/buildq" ]; then
-            BQ="$HOME/.local/bin/buildq"
-          elif [ -x /Users/sara/.local/bin/buildq ]; then
-            BQ=/Users/sara/.local/bin/buildq
-          else
-            echo "error: buildq not found" >&2
-            exit 1
-          fi
-          echo "buildq at $BQ"
-          echo "$(dirname "$BQ")" >> "$GITHUB_PATH"
+          for TOOL in buildq warmsim; do
+            if command -v "$TOOL" >/dev/null 2>&1; then
+              P=$(command -v "$TOOL")
+            elif [ -x "$HOME/.local/bin/$TOOL" ]; then
+              P="$HOME/.local/bin/$TOOL"
+            elif [ -x "/Users/sara/.local/bin/$TOOL" ]; then
+              P="/Users/sara/.local/bin/$TOOL"
+            else
+              echo "error: $TOOL not found" >&2
+              exit 1
+            fi
+            echo "$TOOL at $P"
+            echo "$(dirname "$P")" >> "$GITHUB_PATH"
+          done
 
       - name: Record Xcode version for the cache key
         id: xcode
@@ -65,52 +68,35 @@ jobs:
           path: .spm
           key: spm-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-      # Per-job simulator, deleted by UDID at the end. Never touch other
-      # simulators: another person uses them on this machine.
-      - name: Create CI simulator
-        id: sim
-        run: |
-          PAIR=$(xcrun simctl list runtimes available -j | python3 -c '
-          import json, sys
-          rts = [r for r in json.load(sys.stdin)["runtimes"]
-                 if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"]
-          rts.sort(key=lambda r: [int(x) for x in r["version"].split(".") if x.isdigit()], reverse=True)
-          for want in ("iPhone 17 Pro", "iPhone 16 Pro", "iPhone"):
-              for r in rts:
-                  for d in r.get("supportedDeviceTypes", []):
-                      n = d["name"]
-                      if (n == want) if want != "iPhone" else n.startswith("iPhone"):
-                          print(d["identifier"], r["identifier"]); sys.exit()
-          sys.exit("error: no iOS runtime with an iPhone device type")
-          ')
-          read -r DEVTYPE RUNTIME <<< "$PAIR"
-          UDID=$(xcrun simctl create "ci-${{ github.run_id }}-${{ github.run_attempt }}" "$DEVTYPE" "$RUNTIME")
-          echo "Created simulator $UDID ($DEVTYPE, $RUNTIME)"
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          echo "DERIVED=$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
-
+      # The tests run on the mini's one warm simulator (ci-warm), which stays
+      # booted between runs and which every repo's CI on the mini shares: a
+      # simulator per run cold-booted 300+ iOS processes each time and drove
+      # the mini's load past 100 on 12 cores (2026-12-16). warmsim holds the
+      # simulator for this run only, boots it through buildq if needed,
+      # uninstalls every app and resets the keychain and privacy grants first,
+      # and replaces @UDID@ with its UDID. Never touch other simulators:
+      # another person uses them on this machine.
       - name: Run CI test plan (Fast + a few UI classes)
         run: |
-          set -o pipefail
+          echo "DERIVED=$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
+          DERIVED="$RUNNER_TEMP/derived-${{ github.run_id }}-${{ github.run_attempt }}"
           # Use ad-hoc simulator signing (not CODE_SIGNING_ALLOWED=NO) so
           # iOS Simulator Keychain APIs get an application-identifier
           # entitlement instead of failing with errSecMissingEntitlement (-34018).
-          buildq xcodebuild \
+          # exec: on cancel GitHub signals this step's shell, which wouldn't pass
+          # the signal on; warmsim must get it to stop the run and free ci-warm.
+          exec warmsim run -- buildq xcodebuild \
             -project Shpindle.xcodeproj \
             -scheme Shpindle \
             -testPlan CI \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -destination "platform=iOS Simulator,id=@UDID@" \
             -derivedDataPath "$DERIVED" \
             -clonedSourcePackagesDirPath .spm \
+            -parallel-testing-enabled NO \
             CODE_SIGN_IDENTITY=- \
             test
 
-      - name: Clean up simulator and DerivedData
+      - name: Clean up DerivedData
         if: always()
         run: |
-          UDID="${{ steps.sim.outputs.udid }}"
-          if [ -n "$UDID" ]; then
-            xcrun simctl shutdown "$UDID" || true
-            xcrun simctl delete "$UDID" || true
-          fi
           [ -n "$DERIVED" ] && rm -rf "$DERIVED" || true
