@@ -32,14 +32,14 @@ struct V5toV6MigrationTests {
 
     @Test func migrationPlanLength() {
         // V1…V16, including the schema cleanup.
-        #expect(ShpindleMigrationPlan.schemas.count == 17)
+        #expect(ShpindleMigrationPlan.schemas.count == 18)
     }
 
     @Test func migrationPlanIncludesFourExplicitStages() {
         // V5→V6 is a lightweight additive migration (default String + optional String).
         // SwiftData infers V5→V6 automatically; explicit lightweight stages are
         // V10→V11 through V15→V16.
-        #expect(ShpindleMigrationPlan.stages.count == 7)
+        #expect(ShpindleMigrationPlan.stages.count == 8)
     }
 
     // MARK: - Book defaults under V6

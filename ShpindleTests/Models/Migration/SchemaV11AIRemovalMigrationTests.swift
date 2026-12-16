@@ -124,9 +124,9 @@ struct SchemaV11AIRemovalMigrationTests {
         let v10 = try #require(names.firstIndex(of: String(describing: SchemaV10.self)))
         let v11 = try #require(names.firstIndex(of: String(describing: SchemaV11.self)))
         #expect(v10 + 1 == v11)
-        #expect(names.last == String(describing: SchemaV17.self))
+        #expect(names.last == String(describing: SchemaV18.self))
         #expect(SchemaV11.versionIdentifier == Schema.Version(11, 0, 0))
-        #expect(ShpindleMigrationPlan.stages.count == 7)
+        #expect(ShpindleMigrationPlan.stages.count == 8)
     }
 
     @Test func legacyV10StillDescribesTheAIEntitiesAndBookChatSessions() throws {
