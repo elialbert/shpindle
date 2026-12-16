@@ -304,11 +304,8 @@ struct PDFReaderContainerView: View {
         // Bug #88: re-render highlights after annotation import
         .onReceive(NotificationCenter.default.publisher(for: .readerHighlightsDidImport)) { _ in
             if let coordinator = highlightCoordinator {
-                Task {
-                    await coordinator.restoreAll()
-                    // Task 0227: a new or pulled reply folds into its root.
-                    teammateRenderer.refresh()
-                }
+                // Task 0227: the restore re-folds replies (`onChange`, set in `bindOwn`).
+                Task { await coordinator.restoreAll() }
             }
         }
         // Phase R4b: delegate highlight removal to coordinator (fixes bug #87)
@@ -316,15 +313,11 @@ struct PDFReaderContainerView: View {
             guard let idString = notification.object as? String,
                   let highlightId = UUID(uuidString: idString) else { return }
             if let coordinator = highlightCoordinator {
-                Task {
-                    await coordinator.handleRemoval(highlightId: highlightId)
-                    // Task 0227: a deleted reply takes its badge off the root.
-                    teammateRenderer.refresh()
-                }
+                // Task 0227: a deleted reply takes its badge off the root (`onChange`).
+                Task { await coordinator.handleRemoval(highlightId: highlightId) }
             } else {
                 // Fallback: direct renderer removal
                 highlightRenderer.remove(id: highlightId)
-                teammateRenderer.refresh()
             }
             savedHighlightRecords?.removeAll { $0.highlightId == highlightId }
         }
@@ -470,7 +463,7 @@ struct PDFReaderContainerView: View {
         }
         let shownIDs = Set(shown.map(\.highlightId))
         let late = records.filter {
-            !shownIDs.contains($0.highlightId) && highlightRenderer.annotationMap[$0.highlightId] == nil
+            !shownIDs.contains($0.highlightId) && !highlightRenderer.holds($0.highlightId)
         }
         late.forEach(highlightRenderer.apply(record:))
         savedHighlightRecords = shown + late

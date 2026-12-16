@@ -164,11 +164,12 @@ struct AnnotationThreadRenderTests {
         teammates.setDisplays([teammate(rootId, by: sara, page: 0)], me: me)
         let anchor = try #require(teammates.anchor(forTeammateId: rootId))
         let replyRecord = myReply(anchor: anchor, to: toRoot)
+        // Teammates (cached) drawn first, then the open's restore lands: the restore
+        // itself re-folds, with no teammate poll or refresh after it (review P1).
         own.restore(records: [replyRecord], forHref: nil, using: nil)
-        #expect(own.annotationMap[replyRecord.highlightId] != nil) // drawn until the fold runs
-        teammates.refresh()
 
         #expect(own.annotationMap[replyRecord.highlightId] == nil)
+        #expect(own.holds(replyRecord.highlightId), "folded, not lost: a late-arrival pass must not redraw it")
         #expect(own.hiddenIds == [replyRecord.highlightId])
         let page = try #require(document.page(at: 0))
         let badgeTexts = page.annotations.filter { $0.type == "FreeText" }.compactMap(\.contents)
@@ -183,5 +184,58 @@ struct AnnotationThreadRenderTests {
         teammates.setDisplays([], me: me)
         #expect(own.hiddenIds.isEmpty)
         #expect(own.annotationMap[replyRecord.highlightId]?.allSatisfy { $0.page === page } == true)
+    }
+
+    private func highlightCount(on page: PDFPage) -> Int {
+        page.annotations.filter { $0.type == "Highlight" }.count
+    }
+
+    @Test("PDF: restoring again (an import, a sent reply) redraws without stacking; a delete takes all of it")
+    func pdfRestoreDoesNotStack() throws {
+        let document = try pdfDocument()
+        let page = try #require(document.page(at: 0))
+        let own = PDFHighlightRenderer()
+        own.setDocument(document)
+        let anchor = AnnotationAnchor.pdf(page: 0, rects: [CGRect(x: 0.05, y: 0.85, width: 0.6, height: 0.05)])
+        let mine = myReply(anchor: anchor, to: nil)
+        var changes = 0
+        own.onChange = { changes += 1 }
+
+        own.restore(records: [mine], forHref: nil, using: nil)
+        let once = highlightCount(on: page)
+        #expect(once > 0)
+        own.restore(records: [mine], forHref: nil, using: nil)
+        own.restore(records: [mine], forHref: nil, using: nil)
+        #expect(highlightCount(on: page) == once)
+
+        own.apply(record: mine) // drawn again (late arrival, edit)
+        #expect(highlightCount(on: page) == once)
+
+        own.remove(id: mine.highlightId)
+        #expect(highlightCount(on: page) == 0, "no old copy is left behind")
+        #expect(changes == 5, "every restore, apply and remove re-folds teammates")
+    }
+
+    @Test("PDF: a restore after a fold keeps the reply folded and the badges single")
+    func pdfRestoreKeepsFold() throws {
+        let document = try pdfDocument()
+        let page = try #require(document.page(at: 0))
+        let view = PDFView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        view.document = document
+        let own = PDFHighlightRenderer()
+        own.setDocument(document)
+        let teammates = PDFTeammateAnnotationRenderer()
+        teammates.pdfView = view
+        PDFReaderContainerView.bindOwn(teammates, to: own)
+        teammates.setDisplays([teammate(rootId, by: sara, page: 0)], me: me)
+        let reply = myReply(anchor: try #require(teammates.anchor(forTeammateId: rootId)), to: toRoot)
+
+        own.restore(records: [reply], forHref: nil, using: nil)
+        let drawn = highlightCount(on: page)
+        own.restore(records: [reply], forHref: nil, using: nil)
+
+        #expect(own.hiddenIds == [reply.highlightId])
+        #expect(highlightCount(on: page) == drawn, "only the teammate's highlight, once")
+        #expect(page.annotations.filter { $0.type == "FreeText" }.compactMap(\.contents) == ["S", "E"])
     }
 }

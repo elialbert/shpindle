@@ -38,6 +38,15 @@ final class PDFHighlightRenderer: HighlightRenderer {
     /// Task 0227: your replies whose root is drawn (by the teammate renderer).
     private(set) var hiddenIds: Set<UUID> = []
 
+    /// Task 0227: runs after your highlights change here (restore, apply, remove),
+    /// so the teammate renderer re-folds replies into their roots. Restores finish
+    /// asynchronously, after teammates (cached or polled) may already be drawn.
+    var onChange: (@MainActor () -> Void)?
+
+    /// Whether the highlight is on the page, or held off it as a folded reply.
+    /// (`annotationMap` leaves folded replies out.)
+    func holds(_ id: UUID) -> Bool { storedMap[id] != nil }
+
     /// Takes folded replies off the page (and out of hit tests) or puts them back.
     func setHidden(_ ids: Set<UUID>) {
         guard ids != hiddenIds else { return }
@@ -88,15 +97,25 @@ final class PDFHighlightRenderer: HighlightRenderer {
             anchor, color: record.color, in: document
         )
         if !annotations.isEmpty {
+            // Drawn again (an edit, a late arrival): the old annotations go, or they stack.
+            removeAnnotations(of: record.highlightId)
             storedMap[record.highlightId] = annotations
             remember([record.highlightId: annotations])
             records[record.highlightId] = record
             if hiddenIds.contains(record.highlightId) { hideFolded() }
+            onChange?()
         }
     }
 
     func remove(id: UUID) {
         records[id] = nil
+        guard storedMap[id] != nil else { return }
+        removeAnnotations(of: id)
+        onChange?()
+    }
+
+    /// Takes a highlight's annotations off their page and forgets them.
+    private func removeAnnotations(of id: UUID) {
         guard let annotations = storedMap.removeValue(forKey: id) else { return }
         for annotation in annotations {
             annotation.page?.removeAnnotation(annotation)
@@ -113,6 +132,9 @@ final class PDFHighlightRenderer: HighlightRenderer {
         // not JS — both parameters are EPUB-specific; ignored here.
         _ = (href, evaluator)
         guard let document else { return }
+        // A restore redraws everything: the annotations drawn so far go first, or
+        // each restore (an import, a sent reply) paints another copy on the page.
+        for id in Array(storedMap.keys) { removeAnnotations(of: id) }
         storedMap = PDFAnnotationBridge.restoreHighlights(
             for: document, from: records
         )
@@ -122,6 +144,7 @@ final class PDFHighlightRenderer: HighlightRenderer {
         self.records = Dictionary(
             records.filter { storedMap[$0.highlightId] != nil }.map { ($0.highlightId, $0) },
             uniquingKeysWith: { _, last in last })
+        onChange?()
     }
 }
 #endif
