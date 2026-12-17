@@ -603,4 +603,19 @@ final class ReaderRenderRecorder: NSObject {
     }
 }
 
+
+/// Task 0228: `SHPINDLE_RENDER_SLOW_SHEETS=<factor>` slows every animation in the
+/// app's windows while a sheet that asks for it is on screen, so a UI test can
+/// touch the page while that sheet is still sliding away.
+enum ReaderRenderSlowSheets {
+    @MainActor static func set(slow: Bool) {
+        guard let factor = ProcessInfo.processInfo.environment["SHPINDLE_RENDER_SLOW_SHEETS"]
+            .flatMap(Float.init), factor > 0 else { return }
+        for scene in UIApplication.shared.connectedScenes {
+            for window in (scene as? UIWindowScene)?.windows ?? [] {
+                window.layer.speed = slow ? 1 / factor : 1
+            }
+        }
+    }
+}
 #endif

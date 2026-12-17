@@ -34,6 +34,7 @@
         "ReaderRenderLowLightHighlightTests",
         "ReaderRenderLowLightTests",
         "ReaderRenderMemoryTests",
+        "ReaderRenderNoteSaveTests",
         "ReaderRenderOpenTests",
         "ReaderRenderOrnamentTests",
         "ReaderRenderPDFLowLightTests",
