@@ -1,7 +1,7 @@
 ---
 id: 0229
 title: Teammate initial badges sit in the margin, not on the text
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: []
 branch: task/0229-badges-in-margin
 ---
