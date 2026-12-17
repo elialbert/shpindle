@@ -1,7 +1,7 @@
 ---
 id: 0228
 title: Saving a note sometimes turns the page back one
-owner: claude-opus (coordinator t1b)
+owner: claude-opus (worker vreader-0228)
 depends-on: []
 branch: task/0228-note-save-page-back
 ---

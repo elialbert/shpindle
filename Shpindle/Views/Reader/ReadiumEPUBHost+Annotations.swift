@@ -59,6 +59,10 @@ struct ReadiumAnnotationObservers: ViewModifier {
                 // Match the established AddNoteSheet mounts (TXT/MD + legacy EPUB).
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
+                #if DEBUG
+                .onAppear { ReaderRenderSlowSheets.set(slow: true) }
+                .onDisappear { ReaderRenderSlowSheets.set(slow: false) }
+                #endif
             }
     }
 }
