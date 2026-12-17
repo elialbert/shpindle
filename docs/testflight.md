@@ -40,7 +40,8 @@ scripts/testflight.sh --upload
 
 Without `--upload` it stops after writing the signed `.ipa` to
 `build/testflight/export/`. The build number is a UTC timestamp; the version is
-`MARKETING_VERSION` in `project.yml`. TestFlight builds expire after 90 days.
+`MARKETING_VERSION`'s MAJOR.MINOR from `project.yml` plus the merges since it
+last changed (as phone deploys). TestFlight builds expire after 90 days.
 
 ## First run on a tester's phone
 

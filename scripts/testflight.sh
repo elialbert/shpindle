@@ -40,6 +40,17 @@ if [ -n "${ASC_KEY_PATH:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}" ]; then
         -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 fi
 
+# Same version as the factory's phone deploys: project.yml's MAJOR.MINOR, patch =
+# first-parent merges since that line last changed. Keep the timestamp build number:
+# TestFlight already holds 2026121xxxxx builds, so a commit-count number would be lower.
+if ! printf '%s\n' ${SETTINGS[@]+"${SETTINGS[@]}"} | grep -q '^MARKETING_VERSION='; then
+  base=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' project.yml | head -1)
+  if [[ "$base" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]]; then
+    vbase=$(git log -1 --first-parent --format=%H -G'^ *MARKETING_VERSION:' -- project.yml)
+    SETTINGS+=("MARKETING_VERSION=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$(git rev-list --count --first-parent "$vbase..HEAD")")
+  fi
+fi
+
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 OUT="build/testflight"
 ARCHIVE="$OUT/Shpindle.xcarchive"
