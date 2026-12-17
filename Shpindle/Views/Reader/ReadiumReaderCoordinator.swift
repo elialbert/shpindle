@@ -46,6 +46,9 @@ final class ReadiumReaderCoordinator: NSObject {
     var pageTurnPan: UIPanGestureRecognizer?
     /// Slide direction of the drag in progress.
     var pageTurnPanSign: CGFloat = -1
+    /// Task 0228: the drag in progress began while a sheet covered the page; the
+    /// pan holds it (so the web view cannot page natively) and turns nothing.
+    var pageTurnPanSwallowed = false
     var isChromeVisible = false
     /// Task 0023: when true, disables page-turn taps, swipes, text selection, and link taps.
     var isDrawModeActive = false

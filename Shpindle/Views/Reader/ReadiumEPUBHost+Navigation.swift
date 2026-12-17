@@ -250,7 +250,7 @@ extension ReadiumReaderCoordinator {
     }
 
     @objc private func handlePageTurnPan(_ pan: UIPanGestureRecognizer) {
-        guard let navigator = boundNavigator, let pageTurns else { return }
+        guard let navigator = boundNavigator, let pageTurns, !pageTurnPanSwallowed else { return }
         // Task 0183: swipes turn the page with the HUD up too, and leave it up. The HUD's
         // own controls sit above the navigator view, so their touches never reach this pan.
         let distance = pan.translation(in: pan.view).x
@@ -418,10 +418,23 @@ extension ReadiumReaderCoordinator: UIGestureRecognizerDelegate {
             return false
         }
         guard let pan = pageTurnPan, gestureRecognizer === pan,
-              let navigator = boundNavigator, !navigator.presentation.scroll,
-              navigator.currentSelection == nil else { return false }
+              let navigator = boundNavigator, !navigator.presentation.scroll else { return false }
         let velocity = pan.velocity(in: pan.view)
-        return abs(velocity.x) > abs(velocity.y)
+        let horizontal = abs(velocity.x) > abs(velocity.y)
+        // Task 0228: a sheet sliding away (the note sheet's Save) lets touches through to
+        // the page. Such a drag is not a page turn. Declining it would hand it to the web
+        // view's own paging, which turns the page all the same, so hold it and drop it.
+        // Checked before the selection: Save is still clearing the note's selection.
+        if let cover = ReaderPresentationGate.coveringController(of: navigator.view) {
+            if horizontal {
+                log.notice(
+                    "page-turn swipe ignored: \(String(describing: type(of: cover)), privacy: .public) over the reader, dismissing=\(cover.isBeingDismissed, privacy: .public)")
+            }
+            pageTurnPanSwallowed = horizontal
+            return horizontal
+        }
+        pageTurnPanSwallowed = false
+        return horizontal && navigator.currentSelection == nil
     }
 
     func gestureRecognizer(

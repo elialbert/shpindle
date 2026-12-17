@@ -32,7 +32,9 @@ extension ReadiumReaderCoordinator {
               !(await linkClaimsTap(at: event.location, begunAt: begunAt)),
               InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive),
               let navigator = boundNavigator,
-              !ReaderTapZoneRouter.isSuppressed() else { return false }
+              !ReaderTapZoneRouter.isSuppressed(),
+              // Task 0228: not while a sheet is over the page or sliding away.
+              ReaderPresentationGate.coveringController(of: navigator.view) == nil else { return false }
 
         let imageTarget = event.targetElement.flatMap {
             $0.content is ImageContentElement || $0.content is SVGContentElement ? $0 : nil
