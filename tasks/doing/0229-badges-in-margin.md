@@ -1,7 +1,7 @@
 ---
 id: 0229
 title: Teammate initial badges sit in the margin, not on the text
-owner: claude-sonnet (coordinator t1b)
+owner: claude-sonnet (worker vreader-0229)
 depends-on: []
 branch: task/0229-badges-in-margin
 ---
@@ -30,9 +30,9 @@ glyph with `left:-3px; top:-9px`.
   left page margin. Reply badges / slot offsets (task 0164, 0227) stack
   inside the margin (or, if the margin can't fit them, collapse to a "+N"
   or stack vertically; owner-may-flip, say what you chose).
-- Margin too narrow for a 14px badge (smallest page-margin setting): fall
-  back to a position that covers no text and isn't clipped (e.g. just inside
-  the line's left edge but never above the page top). State the threshold.
+- ~~Margin too narrow for a 14px badge: fall back~~ DROPPED (Eli, 2026-12-17):
+  the app has no page-margin setting; margins are fixed (24px per side) and
+  always leave room, so no threshold or fallback is needed.
 - Scroll mode and two-column/landscape spreads: badge goes in the margin of
   the column the highlight is in.
 - Tapping the badge still opens the thread (only the badge is activable;

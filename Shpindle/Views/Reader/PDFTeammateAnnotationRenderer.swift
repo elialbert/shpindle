@@ -35,6 +35,8 @@ final class PDFTeammateAnnotationRenderer {
     /// Located line rects per annotation id, so a redraw never searches again.
     private struct Located { let quote: String; let page: Int; let document: ObjectIdentifier; let rects: [CGRect] }
     private var located: [String: Located] = [:]
+    /// Text left edge per page for the current `refresh`.
+    private var textLeftCache: [ObjectIdentifier: CGFloat?] = [:]
 
     /// Hit-test slop in page points, so a thin line is still tappable.
     static let tapSlop: CGFloat = 4
@@ -59,6 +61,7 @@ final class PDFTeammateAnnotationRenderer {
     /// Redraws against the document that is loaded now (call again once it loads).
     func refresh() {
         clear()
+        textLeftCache = [:]
         // Task 0227: one highlight per thread whose root is here.
         let plan = AnnotationThreads.renderPlan(own: ownRecords(), teammates: displays, me: me)
         setOwnHidden(plan.hiddenOwn)
@@ -77,7 +80,7 @@ final class PDFTeammateAnnotationRenderer {
                 located[item.id] = Located(quote: quote, page: pageIndex, document: documentId, rects: rects)
             }
             guard !plan.hiddenTeammates.contains(item.id) else { continue }
-            let drawn = draw(item, rects: located[item.id]?.rects ?? [], on: page)
+            let drawn = draw(item, rects: located[item.id]?.rects ?? [], on: page, textLeft: textLeft(of: page))
             if !drawn.isEmpty { annotationMap[item.id] = drawn }
             if let badge = drawn.last, drawn.count > 1 {
                 badgeMap[item.id] = badge
@@ -89,18 +92,47 @@ final class PDFTeammateAnnotationRenderer {
         let own = ownAnnotationsById()
         for (source, authors) in plan.replyBadges {
             guard case .own(let id) = source, let first = own[id]?.first, let page = first.page else { continue }
-            let origin = CGRect(x: first.bounds.minX - 3, y: first.bounds.maxY - 1, width: 14, height: 12)
+            let origin = Self.badgeFrame(besideLine: first.bounds, textLeft: textLeft(of: page), pageBounds: page.bounds(for: .cropBox))
             replyBadgeMap[source.tapId] = drawReplyBadges(authors, after: origin, slot: 0, on: page)
         }
         raiseOwnAnnotations()
     }
 
-    /// Badges side by side from `slot` widths right of `base` (the root's badge).
+    /// Task 0229: a badge sits in the page's left margin, level with the quote's first
+    /// line: right of the page edge, left of the page's text (`textLeft`) when the
+    /// margin is wide enough, and always inside the page bounds, so never over the
+    /// previous line and never clipped at the top.
+    nonisolated static let badgeSide: CGFloat = 12
+    nonisolated static let maxProbedCharacters = 20_000
+
+    nonisolated static func badgeFrame(besideLine line: CGRect, textLeft: CGFloat?, pageBounds: CGRect) -> CGRect {
+        let width = badgeSide + 2
+        var x = (textLeft ?? line.minX) - width - 2
+        x = min(max(x, pageBounds.minX), pageBounds.maxX - width)
+        let y = min(max(line.midY - badgeSide / 2, pageBounds.minY), pageBounds.maxY - badgeSide)
+        return CGRect(x: x, y: y, width: width, height: badgeSide)
+    }
+
+    /// Left edge of the page's text (the smallest line start), nil for a page without text.
+    private func textLeft(of page: PDFPage) -> CGFloat? {
+        if let cached = textLeftCache[ObjectIdentifier(page)] { return cached }
+        // Per character: `selectionsByLine` can answer with whole-paragraph rects.
+        var left: CGFloat?
+        for index in 0..<min(page.numberOfCharacters, Self.maxProbedCharacters) {
+            let rect = page.characterBounds(at: index)
+            guard rect.size.width > 0, rect.size.height > 0, !rect.isNull, !rect.isInfinite else { continue }
+            left = min(left ?? rect.minX, rect.minX)
+        }
+        textLeftCache[ObjectIdentifier(page)] = .some(left)
+        return left
+    }
+
+    /// Badges stacked down the margin from `slot` places below `base` (the root's badge).
     private func drawReplyBadges(
         _ authors: [AnnotationThreadAuthor], after base: CGRect, slot: Int, on page: PDFPage
     ) -> [PDFAnnotation] {
         authors.enumerated().map { index, author in
-            let frame = base.offsetBy(dx: CGFloat(slot + index) * (base.width + 2), dy: 0)
+            let frame = base.offsetBy(dx: 0, dy: -CGFloat(slot + index) * (base.height + 2))
             let badge = makeBadge(author.initial, hex: TeammateColor.hex(forSlot: author.colorSlot), frame: frame)
             page.addAnnotation(badge)
             return badge
@@ -182,7 +214,9 @@ final class PDFTeammateAnnotationRenderer {
 
     // MARK: Drawing
 
-    private func draw(_ item: TeammateAnnotationDisplay, rects: [CGRect], on page: PDFPage) -> [PDFAnnotation] {
+    private func draw(
+        _ item: TeammateAnnotationDisplay, rects: [CGRect], on page: PDFPage, textLeft: CGFloat?
+    ) -> [PDFAnnotation] {
         guard !rects.isEmpty else { return [] }
         let base = UIColor(hex: TeammateColor.hex(forSlot: item.member.colorSlot))
         var drawn: [PDFAnnotation] = []
@@ -193,10 +227,9 @@ final class PDFTeammateAnnotationRenderer {
             drawn.append(highlight)
         }
         if let first = rects.first {
-            let side: CGFloat = 12
             let badge = makeBadge(
                 item.member.initial, hex: TeammateColor.hex(forSlot: item.member.colorSlot),
-                frame: CGRect(x: first.minX - 3, y: first.maxY - 1, width: side + 2, height: side))
+                frame: Self.badgeFrame(besideLine: first, textLeft: textLeft, pageBounds: page.bounds(for: .cropBox)))
             page.addAnnotation(badge)
             drawn.append(badge)
         }

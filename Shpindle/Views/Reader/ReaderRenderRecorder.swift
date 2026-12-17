@@ -361,6 +361,7 @@ final class ReaderRenderRecorder: NSObject {
             guard let reply = value as? [String: Any], let covered = reply["texts"] as? [String] else { return }
             let line: [String: Any] = [
                 "event": "teammates", "texts": covered, "badges": reply["badges"] as? [Bool] ?? [],
+                "badgesClear": reply["badgesClear"] as? [Bool] ?? [],
             ]
             let signature = Self.encode(line)
             guard signature != self.lastTeammates else { return }
@@ -439,6 +440,14 @@ final class ReaderRenderRecorder: NSObject {
             b.style.pointerEvents = saved;
             return hit === b;
         });
+        // Task 0229: is each badge inside the viewport and clear of every character of the page?
+        var badgeRects = Array.prototype.map.call(document.querySelectorAll('.vr-tm-badge'), function(b) {
+            return b.getBoundingClientRect();
+        });
+        var clear = badgeRects.map(function(r) {
+            return r.width > 0 && r.left >= 0 && r.top >= 0
+                && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
+        });
         var boxes = containers.map(function(c) {
             return Array.prototype.map.call(c.querySelectorAll('*'), function(b) {
                 return b.getBoundingClientRect();
@@ -447,6 +456,8 @@ final class ReaderRenderRecorder: NSObject {
         var out = boxes.map(function() { return ''; });
         var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
             acceptNode: function(n) {
+                // The badges' own initials are not book text (task 0229).
+                if (n.parentElement && n.parentElement.closest('.vr-tm-badge')) { return NodeFilter.FILTER_REJECT; }
                 return containers.some(function(c) { return c.contains(n); })
                     ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
             }
@@ -462,6 +473,10 @@ final class ReaderRenderRecorder: NSObject {
                 range.setEnd(node, i + 1);
                 var r = range.getClientRects()[0];
                 if (!r) { continue; }
+                badgeRects.forEach(function(b, k) {
+                    if (r.width > 0 && r.left < b.right - 0.5 && r.right > b.left + 0.5
+                        && r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5) { clear[k] = false; }
+                });
                 var x = r.left + r.width / 2, y = r.top + r.height / 2;
                 boxes.forEach(function(list, k) {
                     if (list.some(function(b) {
@@ -470,7 +485,7 @@ final class ReaderRenderRecorder: NSObject {
                 });
             }
         }
-        return {texts: out, badges: badges};
+        return {texts: out, badges: badges, badgesClear: clear};
     })();
     """
 

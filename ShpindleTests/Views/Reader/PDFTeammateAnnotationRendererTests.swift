@@ -76,6 +76,56 @@ struct PDFTeammateAnnotationRendererTests {
         #expect(renderer.badgeMap.isEmpty)
     }
 
+    /// Task 0229: the badge sits in the left margin, never over the page's text.
+    @Test func badgeSitsLeftOfAllPageTextAndInsidePage() throws {
+        let (view, renderer) = try fixture()
+        let page = try #require(view.document?.page(at: 0))
+        renderer.setDisplays([Self.item(page: 0, quote: "quick brown fox")])
+        let badge = try #require(renderer.badgeMap["p1"]?.bounds)
+        let bounds = page.bounds(for: .cropBox)
+        #expect(bounds.contains(badge))
+        var checked = 0
+        for index in 0..<page.numberOfCharacters {
+            let rect = page.characterBounds(at: index)
+            guard rect.size.width > 0, rect.size.height > 0 else { continue }
+            checked += 1
+            #expect(!rect.intersects(badge), "badge \(badge) covers character \(index) at \(rect), page \(bounds)")
+        }
+        #expect(checked > 100)
+    }
+
+    /// Task 0229: with `SHOTS_DIR` set (TEST_RUNNER_SHOTS_DIR), writes the page with
+    /// two teammates' badges stacked in the margin, for the screenshot.
+    @Test func writesMarginBadgeScreenshotWhenAsked() throws {
+        guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
+        let (view, renderer) = try fixture()
+        let page = try #require(view.document?.page(at: 0))
+        let other = TeammateAnnotationDisplay(
+            annotation: .init(id: "p2", userId: "c", kind: .highlight, quote: "quick brown fox", note: nil, href: nil,
+                              progression: nil, totalProgression: nil, page: 0, textBefore: nil, textAfter: nil),
+            member: TeamMember(id: "c", initial: "T", colorSlot: 1))
+        renderer.setDisplays([Self.item(page: 0, quote: "Lorem ipsum dolor"), other])
+        let image = page.thumbnail(of: CGSize(width: 612, height: 792), for: .cropBox)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try #require(image.pngData()).write(to: URL(fileURLWithPath: dir + "/0229-pdf-badges.png"))
+    }
+
+    @Test func badgeFrame_isLevelWithTheLineAndClampedInsideThePage() {
+        let page = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let mid = PDFTeammateAnnotationRenderer.badgeFrame(
+            besideLine: CGRect(x: 200, y: 300, width: 100, height: 12), textLeft: 60, pageBounds: page)
+        #expect(mid.maxX <= 60 && mid.minX >= 0)
+        #expect(mid.midY == 306)
+        // A first line at the very top of the page is not pushed over the edge.
+        let top = PDFTeammateAnnotationRenderer.badgeFrame(
+            besideLine: CGRect(x: 60, y: 596, width: 100, height: 4), textLeft: 60, pageBounds: page)
+        #expect(top.maxY <= 600 && top.minX >= 0)
+        // A margin too narrow for the badge stays on the page.
+        let narrow = PDFTeammateAnnotationRenderer.badgeFrame(
+            besideLine: CGRect(x: 5, y: 300, width: 100, height: 12), textLeft: 5, pageBounds: page)
+        #expect(narrow.minX == 0)
+    }
+
     @Test func usersOwnAnnotationsStayOnTopOfTeammates() throws {
         let (view, renderer) = try fixture()
         let page = try #require(view.document?.page(at: 0))

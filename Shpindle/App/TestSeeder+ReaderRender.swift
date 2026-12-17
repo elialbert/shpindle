@@ -103,10 +103,15 @@ extension TestSeeder {
     /// spans inline elements in `reader-render-inline.epub`.
     static var renderTeammateQuotes: [RenderTeammateQuote] {
         if renderBookName == "repeat" { return repeatTeammateQuotes }
-        return [
+        var quotes: [RenderTeammateQuote] = [
             .init(id: "inline-1", quote: "The lighthouse keeper counts the tidemarks each evening"),
             .init(id: "inline-2", quote: "checks the rope and the lantern before dusk"),
         ]
+        // Task 0229: the heading is the first line of the page.
+        if ProcessInfo.processInfo.arguments.contains("--render-teammate-first-line") {
+            quotes.append(.init(id: "inline-3", quote: "Inline Markup"))
+        }
+        return quotes
     }
 
     struct RenderTeammateQuote {

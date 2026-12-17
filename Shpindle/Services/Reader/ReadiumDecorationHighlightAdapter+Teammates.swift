@@ -55,8 +55,9 @@ enum ReadiumTeammateBadge {
     static var styleId: Decoration.Style.Id { "teammate-badge" }
     static let suffix = ":badge"
 
-    /// `slot` offsets the badge sideways so badges of teammate highlights sharing
-    /// text sit side by side instead of on top of each other (task 0164).
+    /// `slot` moves the badge down the margin so badges of teammate highlights
+    /// sharing text stack one under the other instead of on top of each other
+    /// (task 0164; vertical since 0229, as the margin is only one badge wide).
     struct Config: Hashable {
         let initial: String
         let hex: UInt32
@@ -69,11 +70,17 @@ enum ReadiumTeammateBadge {
 
     static var template: HTMLDecorationTemplate {
         HTMLDecorationTemplate(
+            // Task 0229: `.page` sizes the box to the page column starting at its left edge, and
+            // `.bounds` puts its top at the highlight's first line, so the badge sits in the left
+            // page margin (fixed 24px; the app has no margin setting) level with the first line,
+            // never over text and never above the page top.
             layout: .bounds,
+            width: .page,
             element: { decoration in markup(for: decoration.style.config as? Config) },
             stylesheet: """
             .vr-tm { position: relative; pointer-events: none; }
-            .vr-tm-badge { position: absolute; left: -3px; top: -9px; min-width: 14px; height: 14px; z-index: 2147483000;
+            .vr-tm-badge { position: absolute; left: 5px; top: 2px; top: max(0px, calc(0.5lh - 7px));
+                min-width: 14px; height: 14px; z-index: 2147483000;
                 padding: 0 3px; box-sizing: border-box; border-radius: 7px; color: #fff;
                 font: 600 9px/14px -apple-system, sans-serif; text-align: center;
                 border: 1px solid rgba(255,255,255,.85); }
@@ -86,9 +93,9 @@ enum ReadiumTeammateBadge {
         let hex = String(format: "%06X", config?.hex ?? TeammateColor.fallbackHex)
         let active = config?.activable ?? false
         let slot = min(max(config?.slot ?? 0, 0), maxSlot)
-        let left = slot == 0 ? "" : "left:\(-3 + slot * slotWidth)px;"
+        let down = slot == 0 ? "" : "margin-top:\(slot * slotWidth)px;"
         return "<div class=\"vr-tm\"><span class=\"vr-tm-badge\"\(ReadiumTeammateClickable.attribute(active)) "
-            + "style=\"\(left)background:#\(hex)\">\(text)</span>\(ReadiumTeammateClickable.parked(active))</div>"
+            + "style=\"\(down)background:#\(hex)\">\(text)</span>\(ReadiumTeammateClickable.parked(active))</div>"
     }
 
     nonisolated static func escape(_ text: String) -> String {
