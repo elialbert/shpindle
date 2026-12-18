@@ -326,6 +326,9 @@ actor EPUBParser: EPUBParserProtocol {
         let ncxHref: String?
     }
 
+    /// Title used when the OPF has no (or a blank) dc:title. Importers treat it as "absent".
+    static let untitledPlaceholder = "Untitled"
+
     static func parseOPF(_ data: Data) throws -> OPFResult {
         let delegate = OPFXMLDelegate()
         let xmlParser = XMLParser(data: data)
@@ -335,7 +338,7 @@ actor EPUBParser: EPUBParserProtocol {
             throw EPUBParserError.parsingFailed("OPF: \(errorDesc)")
         }
 
-        let title = delegate.title ?? "Untitled"
+        let title = delegate.title ?? untitledPlaceholder
         let author = delegate.author
 
         // Build spine items from spine references + manifest. The "Section N"

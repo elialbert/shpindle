@@ -73,6 +73,11 @@ struct EPUBMetadataExtractor: MetadataExtractor {
         guard let (metadata, _) = try? await Self.parseEPUBMetadata(from: fileURL) else {
             return .fromFilename(fileURL)
         }
+        // A missing or blank dc:title comes back as the parser's placeholder:
+        // name the book after its file instead.
+        if metadata.title == EPUBParser.untitledPlaceholder {
+            return .fromFilename(fileURL, author: metadata.author)
+        }
         return BookMetadata(
             title: String(metadata.title.prefix(maxTitleLength)),
             author: metadata.author,
