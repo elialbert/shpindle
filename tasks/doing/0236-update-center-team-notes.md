@@ -48,3 +48,25 @@ notes, highlights and replies never reach the update center.
 ## Phone check
 Have Sara add a note in a shared book; within a sync the bell/updates list on Eli's phone shows
 "Sara added a note" for that book; tapping opens it.
+
+## Addendum (Eli 2026-12-18): no spoilers, same as the Annotations sheet
+"it should also have the same no spoilers display as the other annotations view". The
+teammate-notes update must follow task 0223's spoiler rules (HighlightsSheet+Ahead.swift,
+AnnotationReadingSplit.swift):
+- Let the update row expand (or open a small detail list on tap; pick the one that fits the
+  update center UI) showing the new teammate notes/highlights: who, quote/note text, chapter —
+  laid out like the Annotations sheet rows.
+- Split them with `AnnotationReadingSplit` against this device's saved reading position for that
+  book (no visible range there, so the page start decides: spoiler-safe). Read ones show their
+  text; then the same "You are here" marker; ahead ones stay behind the same
+  "N annotations ahead of you, hidden to avoid spoilers" toggle, not built while hidden (text
+  not drawn nor in the accessibility tree), hidden again each time it is opened. Reuse the 0223
+  views/helpers rather than copying them.
+- The row's own summary line never shows ahead text; it may say "Sara added 3 notes (2 ahead of
+  you)".
+- If the row opens the book, open at the reader's own position, never jump to an ahead note.
+- Needs the note text/locator from the team feed: store only what the list needs on the
+  UpdateEntry or look it up from where teammate annotations already live; if that requires a
+  SwiftData model change, follow AGENTS.md migration rules.
+- Tests: split logic for the update list (read/ahead by EPUB spine+progression and PDF page;
+  no saved position = all read, as 0223), ahead text absent while hidden (UI test).
