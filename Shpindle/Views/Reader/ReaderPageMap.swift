@@ -129,7 +129,13 @@ struct ReaderPageMap: Equatable, Codable, Sendable {
 
     /// "Page 123 of 456", or nil while no map is available.
     func title(forFraction fraction: Double) -> String? {
-        label(forFraction: fraction).map { "Page \($0) of \(count)" }
+        label(forFraction: fraction).map { label in
+            // Print page lists number pages their own way: the total is the
+            // last page's label, and is dropped when that isn't a number.
+            guard usesPrintLabels else { return "Page \(label) of \(count)" }
+            if let last = entries.last?.label, Int(last) != nil { return "Page \(label) of \(last)" }
+            return "Page \(label)"
+        }
     }
 
     /// Hint for the Go to page field, e.g. "1–456".

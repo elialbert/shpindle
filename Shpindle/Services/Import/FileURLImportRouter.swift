@@ -25,17 +25,20 @@ import OSLog
 final class FileURLImportRouter {
     private let bookImporter: any BookImporting
     private let importKindle: ((URL) async -> Void)?
-    private let reportUnknownExtension: (String) -> Void
+    private let reportUnknownExtension: @MainActor (String) -> Void
+    private let reportImportFailure: @MainActor (any Error) -> Void
     private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "FileURLImportRouter")
 
     init(
         bookImporter: any BookImporting,
         importKindle: ((URL) async -> Void)? = nil,
-        reportUnknownExtension: @escaping (String) -> Void = { _ in }
+        reportUnknownExtension: @escaping @MainActor (String) -> Void = { _ in },
+        reportImportFailure: @escaping @MainActor (any Error) -> Void = { _ in }
     ) {
         self.bookImporter = bookImporter
         self.importKindle = importKindle
         self.reportUnknownExtension = reportUnknownExtension
+        self.reportImportFailure = reportImportFailure
     }
 
     /// Dispatches an incoming URL. Returns true iff this router consumed it
@@ -70,16 +73,14 @@ final class FileURLImportRouter {
 
         // Capture the URL by value before launching the Task — `url` is a
         // value type and Sendable, so this is safe.
-        Task { @MainActor [bookImporter, logger] in
+        Task { @MainActor [bookImporter, logger, reportImportFailure] in
             do {
                 let result = try await bookImporter.importFile(at: url, source: .shareSheet)
                 logger.info("Imported \(result.title, privacy: .private(mask: .hash)) from incoming URL (duplicate=\(result.isDuplicate, privacy: .public))")
             } catch {
-                // Surfacing import errors to the UI is the App-layer's job; the
-                // router only logs. The user already sees the system's "Open in
-                // Shpindle" launch state — a follow-up toast / alert would be a
-                // separate iteration's polish.
+                if error is CancellationError { return }
                 logger.error("Import failed for incoming URL: \(String(describing: error), privacy: .public)")
+                reportImportFailure(error)
             }
         }
         return true

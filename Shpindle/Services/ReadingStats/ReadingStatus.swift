@@ -40,6 +40,28 @@ enum ReadingStatusDate {
         return String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
     }
 
+    /// A `YYYY-MM-DD` day in the reader's locale, medium style ("Dec 18, 2026").
+    /// The raw string when it isn't a valid day. The day is built on the Gregorian
+    /// calendar in `timeZone` and shown in the same zone, so it never shifts.
+    static func display(
+        _ value: String, locale: Locale = .current, timeZone: TimeZone = .current
+    ) -> String {
+        guard isValid(value) else { return value }
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return value }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard let date = calendar.date(from: DateComponents(
+            year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return value }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
     /// True for a well-formed `YYYY-MM-DD` from 1900 on.
     static func isValid(_ value: String) -> Bool {
         let parts = value.split(separator: "-", omittingEmptySubsequences: false)

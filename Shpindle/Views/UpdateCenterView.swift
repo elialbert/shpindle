@@ -5,7 +5,7 @@
 // - System list styling and semantic colours only, so dark mode and Dynamic Type come free;
 //   rows combine into one VoiceOver element that reads unread state, title and detail.
 // - Tapping a book entry opens the book if it is still in the library. A deleted book gets a
-//   notice instead of a dead tap; a shared-book entry offers the Shpindex library.
+//   notice instead of a dead tap; a shared-book entry opens the Shpindex library.
 //
 // @coordinates-with: UpdateCenter.swift, LibraryView.swift, LibraryNavBar.swift
 
@@ -56,9 +56,6 @@ struct UpdateCenterView: View {
             isPresented: Binding(get: { missing != nil }, set: { if !$0 { missing = nil } }),
             presenting: missing
         ) { entry in
-            if entry.kind == .sharedBook {
-                Button("Open Shared Library") { onOpenSharedLibrary() }
-            }
             Button("OK", role: .cancel) {}
         } message: { entry in
             Text("\u{201C}\(entry.title)\u{201D} was removed from this device.")
@@ -140,6 +137,8 @@ struct UpdateCenterView: View {
         switch Self.tapDestination(for: entry, hasLocalBook: key.map { key in books.contains { $0.fingerprintKey == key } } ?? false) {
         case .book:
             if let key, let book = books.first(where: { $0.fingerprintKey == key }) { onOpenBook(book) }
+        case .sharedBook:
+            onOpenSharedLibrary()
         case .missingBook:
             missing = entry
         case .none:
@@ -147,12 +146,13 @@ struct UpdateCenterView: View {
         }
     }
 
-    enum TapDestination: Equatable { case book, missingBook, none }
+    enum TapDestination: Equatable { case book, sharedBook, missingBook, none }
 
-    /// A shared book with no local copy, or none the entry can name, still offers
-    /// "Open Shared Library" through the missing-book alert.
+    /// A shared book with no local copy was never downloaded: it opens the Shpindex library, where
+    /// it can be fetched. Any other entry whose book is gone says it was removed from this device.
     static func tapDestination(for entry: UpdateEntryRecord, hasLocalBook: Bool) -> TapDestination {
         if hasLocalBook { return .book }
+        if entry.kind == .sharedBook { return .sharedBook }
         if entry.fingerprintKey != nil || entry.kind == .sharedBook { return .missingBook }
         return .none
     }

@@ -34,23 +34,30 @@ struct BookDetailsViewModel {
     /// `true` when the title is long enough to need the multi-line
     /// long-title layout (heuristic on Character count).
     let isLongTitle: Bool
-    /// `true` when the book has an extracted cover image.
+    /// `true` when the book has a stored cover image (custom or extracted at import).
     let hasCover: Bool
 
-    init(book: LibraryBookItem) {
+    /// - Parameters:
+    ///   - pageCount: a page count read from the file (PDFs), used when the
+    ///     book record has none (nothing writes `Book.totalPageCount`).
+    ///   - coverBaseDirectory: `CustomCoverStore`'s base directory (tests).
+    init(book: LibraryBookItem, pageCount: Int? = nil, coverBaseDirectory: URL? = nil) {
         self.title = book.title
         self.author = book.author ?? "Unknown Author"
         self.formatDisplay = Self.displayFormat(book.format)
         self.fileSizeDisplay = book.fileByteCount > 0
             ? FileSizeFormatter.format(byteCount: book.fileByteCount)
             : "Unknown"
-        self.pagesDisplay = book.totalPageCount.flatMap { $0 > 0 ? String($0) : nil }
+        self.pagesDisplay = (book.totalPageCount ?? pageCount).flatMap { $0 > 0 ? String($0) : nil }
         self.fingerprintFull = book.fingerprintKey
         self.fingerprintDisplay = Self.truncateFingerprint(book.fingerprintKey)
         self.locationDisplay = "ImportedBooks/\(book.resolvedFileURL.lastPathComponent)"
         self.tags = book.tags
         self.isLongTitle = book.title.count > Self.longTitleThreshold
+        // Covers live in `CustomCoverStore` (import and replace both write there);
+        // `coverImagePath` is kept as a fallback for records that carry one.
         self.hasCover = book.coverImagePath != nil
+            || CustomCoverStore.hasCover(for: book.fingerprintKey, baseDirectory: coverBaseDirectory)
     }
 
     // MARK: - Private

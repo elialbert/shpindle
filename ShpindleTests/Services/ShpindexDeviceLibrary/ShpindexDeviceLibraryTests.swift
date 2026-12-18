@@ -503,6 +503,24 @@ struct ShpindexDeviceLibraryTests {
         #expect(try await fixture.store.fetchHighlights(forBookWithKey: a.key).map(\.note) == ["kept"])
     }
 
+    @Test func removeDownloadOutcomeNamesUnsyncedChangesAndAnOpenBook() async throws {
+        let fixture = try await LibraryFixture()
+        defer { fixture.cleanUp() }
+        let unsynced = Shelf(261)
+        let open = Shelf(262)
+        try await fixture.holdLinked(unsynced)
+        try await fixture.holdLinked(open)
+        let fingerprint = try #require(unsynced.fingerprint)
+        let locator = try #require(Locator.validated(
+            bookFingerprint: fingerprint, charOffsetUTF16: 1, charRangeStartUTF16: 1, charRangeEndUTF16: 3
+        ))
+        _ = try await fixture.store.addHighlight(locator: locator, selectedText: "oo", color: "yellow", note: nil, toBookWithKey: unsynced.key)
+        fixture.openBooks = [open.key]
+
+        #expect(await fixture.library.removeDownloadOutcome(fingerprintKey: unsynced.key) == .unsyncedChanges)
+        #expect(await fixture.library.removeDownloadOutcome(fingerprintKey: open.key) == .bookOpen)
+    }
+
     @Test func removeDownloadKeepsTheFileWhenAPinIsQueuedMeanwhile() async throws {
         let fixture = try await LibraryFixture()
         defer { fixture.cleanUp() }

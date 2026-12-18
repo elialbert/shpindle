@@ -7,10 +7,11 @@
 import SwiftUI
 
 enum ReaderMarginInfo {
-    /// "43%" for a 0…1 fraction; clamps and treats NaN as 0.
+    /// "43%" for a 0…1 fraction; clamps and treats NaN as 0. Rounds down, so
+    /// "100%" appears only at the very end of the book.
     static func percentText(_ fraction: Double) -> String {
         let clamped = fraction.isNaN ? 0 : min(max(fraction, 0), 1)
-        return "\(Int((clamped * 100).rounded()))%"
+        return "\(Int((clamped * 100 + 1e-9).rounded(.down)))%"
     }
 
     /// Shown in place of the percent until the first real location arrives.

@@ -30,15 +30,6 @@ final class UpdateCenterUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(rows.count, 5)
         attach("2-inbox-light")
 
-        // A deleted/unknown book explains itself instead of doing nothing.
-        let missing = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A book that was deleted'")).firstMatch
-        if missing.exists {
-            missing.tap()
-            XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
-            attach("3-missing-book-alert")
-            app.alerts.firstMatch.buttons["OK"].tap()
-        }
-
         let markAll = app.buttons["updatesMarkAllReadButton"]
         XCTAssertTrue(markAll.isEnabled)
         markAll.tap()
@@ -89,6 +80,28 @@ final class UpdateCenterUITests: XCTestCase {
         expectation(for: gone, evaluatedWith: open)
         waitForExpectations(timeout: 15)
         XCTAssertFalse(app.buttons["updatesBellButton"].isHittable, "the reader replaced the library")
+    }
+
+    /// Task 0234: a "new shared book" entry with no local copy opens the Shpindex library
+    /// (here the sign-in flow, signed out), not a "was removed from this device" alert.
+    func testTappingANewSharedBookOpensTheSharedLibraryNotARemovedAlert() {
+        let app = launchApp(
+            seed: .books, colorScheme: .light, resetPreferences: true,
+            extraLaunchArguments: ["--seed-update-center", "-readerTheme", "paper"]
+        )
+        let bell = app.buttons["updatesBellButton"]
+        XCTAssertTrue(bell.waitForHittable(timeout: 10))
+        bell.tap()
+        let shared = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A book that was deleted'")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        attach("3a-shared-book-row")
+        shared.tap()
+        XCTAssertTrue(
+            app.navigationBars["Shpindex Account"].waitForExistence(timeout: 10),
+            "the shared-library entry point should present after the updates sheet is gone"
+        )
+        XCTAssertFalse(app.alerts.firstMatch.exists, "no 'was removed' alert for a shared book")
+        attach("3b-shared-book-opens-shpindex")
     }
 
     func testInboxDark() {

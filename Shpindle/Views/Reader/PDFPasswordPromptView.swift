@@ -34,7 +34,7 @@ struct PDFPasswordPromptView: View {
                 SecureField("Enter password", text: $password)
                     .textFieldStyle(.roundedBorder)
                     .focused($isPasswordFocused)
-                    .onSubmit(onSubmit)
+                    .onSubmit { if !password.isEmpty { onSubmit() } }
                     .accessibilityIdentifier("pdfPasswordField")
 
                 if let errorMessage {

@@ -117,8 +117,8 @@ final class LibraryViewModel {
     /// Short, non-blocking message (a toast); the view clears it after a moment.
     private(set) var transientMessage: String?
 
-    /// Drops a downloaded book's file and keeps its data (task 0125); false when it could not.
-    var removeDownloadHandler: (@MainActor (String) async -> Bool)?
+    /// Drops a downloaded book's file and keeps its data (task 0125); says why when it could not.
+    var removeDownloadHandler: (@MainActor (String) async -> RemoveDownloadOutcome)?
 
     // MARK: - Init
 
@@ -239,11 +239,23 @@ final class LibraryViewModel {
     /// "Remove download": the file goes, the Book row and reading data stay.
     func removeDownload(fingerprintKey: String) async {
         guard let removeDownloadHandler else { return }
-        if await removeDownloadHandler(fingerprintKey) {
+        let outcome = await removeDownloadHandler(fingerprintKey)
+        if outcome == .removed {
             errorMessage = nil
             await refresh(force: true)
         } else {
-            errorMessage = "Couldn't remove the download. Close the book and try again."
+            errorMessage = Self.removeDownloadMessage(outcome)
+        }
+    }
+
+    static func removeDownloadMessage(_ outcome: RemoveDownloadOutcome) -> String {
+        switch outcome {
+        case .unsyncedChanges:
+            "This book has reading changes that haven't synced yet. Try again once you're online."
+        case .bookOpen:
+            "Couldn't remove the download. Close the book and try again."
+        case .removed, .failed:
+            "Couldn't remove the download. Try again in a moment."
         }
     }
 
@@ -362,11 +374,31 @@ final class LibraryViewModel {
         }
         // Re-sort immediately with updated data
         books = Self.sorted(unsortedBooks, by: sortOrder)
+        // The close saved the position before posting, so the stored progress is current:
+        // patch just this book's progress (task 0234), keeping the in-memory lastReadAt.
+        Task { @MainActor [weak self] in await self?.refreshProgress(fingerprintKey: fingerprintKey) }
+    }
+
+    /// Re-reads one book's reading progress from persistence into the list without touching its
+    /// other fields. A fetch that lands after the book is gone changes nothing.
+    func refreshProgress(fingerprintKey: String) async {
+        guard let fetched = try? await persistence.fetchAllLibraryBooks(),
+              let fresh = fetched.first(where: { $0.fingerprintKey == fingerprintKey }) else { return }
+        guard let idx = unsortedBooks.firstIndex(where: { $0.fingerprintKey == fingerprintKey }),
+              unsortedBooks[idx].progressFraction != fresh.progressFraction else { return }
+        unsortedBooks[idx].progressFraction = fresh.progressFraction
+        books = Self.sorted(unsortedBooks, by: sortOrder)
     }
 
     /// Clears the current error message.
     func clearError() {
         errorMessage = nil
+    }
+
+    /// The alert text for a shared or opened file Shpindle can't read (task 0234).
+    static func unsupportedFileMessage(extension ext: String) -> String {
+        let what = ext.isEmpty ? "That file type isn't" : "\".\(ext.prefix(12))\" files aren't"
+        return "\(what) supported. Shpindle reads EPUB and PDF books, and sends Kindle files to Shpindex."
     }
 
     /// Sets an error message from external callers (e.g., file importer failures).

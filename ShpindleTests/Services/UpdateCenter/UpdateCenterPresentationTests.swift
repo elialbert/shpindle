@@ -17,12 +17,20 @@ struct UpdateCenterPresentationTests {
         )
     }
 
-    @Test func tapOnSharedBookWithoutFingerprintOffersSharedLibrary() {
+    @Test func tapOnSharedBookWithoutLocalCopyOpensSharedLibrary() {
         let shared = record(.sharedBook)
         #expect(shared.fingerprintKey == nil)
-        #expect(UpdateCenterView.tapDestination(for: shared, hasLocalBook: false) == .missingBook)
+        #expect(UpdateCenterView.tapDestination(for: shared, hasLocalBook: false) == .sharedBook)
         #expect(UpdateCenterView.tapDestination(for: shared, hasLocalBook: true) == .book)
         #expect(UpdateCenterView.tapDestination(for: record(.syncProblem), hasLocalBook: false) == .none)
+    }
+
+    @Test func tapOnAMovedBookThatIsGoneSaysItWasRemoved() {
+        let moved = UpdateEntryRecord(
+            id: UUID(), kind: .positionMoved, fingerprintKey: "epub:abc:1", title: "Book",
+            detail: "Detail", createdAt: Date(), isRead: false
+        )
+        #expect(UpdateCenterView.tapDestination(for: moved, hasLocalBook: false) == .missingBook)
     }
 
     @Test func groupsByDayNewestFirst() {

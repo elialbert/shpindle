@@ -1,15 +1,12 @@
 // Purpose: Feature #60 WI-9 — the "Continue reading" horizontal rail.
 // Mirrors the design `LibraryScreen`'s continue-reading block from
 // `dev-docs/designs/shpindle-fidelity-v1/project/shpindle-library.jsx`:
-// an 18pt Source Serif 4 section header with a trailing "See all"
-// label, then a horizontally-scrolling row of `LibraryContinueCard`s.
+// an 18pt Source Serif 4 section header, then a horizontally-scrolling
+// row of `LibraryContinueCard`s.
 //
-// Design-vs-reality note (rule 51): the design's "See all" is a
-// non-interactive `<div>` (no `onClick`) — it depicts a label, not a
-// wired affordance, and there is no designed "all in-progress books"
-// destination screen. It is therefore rendered as the designed static
-// text, NOT a button. Wiring it would require an undesigned
-// destination; that is deliberately out of scope for WI-9.
+// Design-vs-reality note: the design's trailing "See all" was a static
+// label with no destination. It looked tappable and did nothing, so
+// it is not rendered (task 0234).
 //
 // Key decisions:
 // - The design caps the rail at the first 5 cards (`recent.slice(0,5)`);
@@ -51,7 +48,7 @@ struct ContinueReadingRail: View {
 
     // MARK: - Header
 
-    /// `Continue reading` title + the design's static "See all" label.
+    /// The `Continue reading` title.
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             Text("Continue reading")
@@ -62,14 +59,6 @@ struct ContinueReadingRail: View {
                 .foregroundStyle(LibraryCardTokens.ink)
 
             Spacer(minLength: 0)
-
-            // Design `See all` is a non-interactive label (no onClick).
-            Text("See all")
-                .font(.system(
-                    size: LibraryCardTokens.subtitleFontSize,
-                    weight: .medium
-                ))
-                .foregroundStyle(LibraryCardTokens.seeAllAccent)
         }
         .padding(.horizontal, LibraryCardTokens.shellContentPadding)
         .padding(.bottom, 10)

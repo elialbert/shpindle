@@ -43,8 +43,13 @@ struct ShpindexUploadQueueState: Codable, Equatable, Sendable {
     var backfilled = false
     var entries: [ShpindexUploadEntry] = []
 
+    /// Queues a book. One already queued stays as it is, except a refused one: importing the
+    /// same book again clears the refusal so it gets a fresh attempt.
     mutating func enqueue(_ fingerprintKey: String) {
-        guard !entries.contains(where: { $0.fingerprintKey == fingerprintKey }) else { return }
+        if let index = entries.firstIndex(where: { $0.fingerprintKey == fingerprintKey }) {
+            if entries[index].failed { entries[index] = .init(fingerprintKey: fingerprintKey) }
+            return
+        }
         entries.append(.init(fingerprintKey: fingerprintKey))
     }
 

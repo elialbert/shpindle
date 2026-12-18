@@ -166,6 +166,24 @@ struct ReaderScrubber: View {
             ?? valueLabel?(displayedProgress)
             ?? ReadingProgressBar.formatLabel(progress: displayedProgress, label: nil))
         .accessibilityIdentifier("readingProgressScrubber")
+        .accessibilityAdjustableAction { direction in
+            let next: Double
+            switch direction {
+            case .increment: next = Self.adjustedProgress(displayedProgress, steps: discreteSteps, forward: true)
+            case .decrement: next = Self.adjustedProgress(displayedProgress, steps: discreteSteps, forward: false)
+            @unknown default: return
+            }
+            progress = next
+            ReaderScrubDragTrace.seekRequested()
+            onSeek(next)
+            ReaderScrubDragTrace.end()
+        }
+    }
+
+    /// VoiceOver swipe up/down: one page for a stepped scrubber, else 1%.
+    static func adjustedProgress(_ current: Double, steps: Int?, forward: Bool) -> Double {
+        let step = steps.map { 1 / Double(max($0 - 1, 1)) } ?? 0.01
+        return ReadingProgressBar.clampedProgress(current + (forward ? step : -step))
     }
 
     private func seekValue(at x: CGFloat, width: CGFloat) -> Double {

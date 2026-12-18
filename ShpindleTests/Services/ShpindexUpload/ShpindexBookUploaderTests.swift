@@ -341,6 +341,34 @@ struct ShpindexBookUploaderTests {
         #expect(fixture.transport.uploadRequests.count == sent)
     }
 
+    @Test func refusedBookClearsFromTheCountOnceItsBookIsDeleted() async throws {
+        let fixture = try await UploaderFixture()
+        fixture.server.finalStatus = 422
+        try await fixture.addBook()
+        await fixture.signIn()
+        await fixture.drain()
+        #expect(fixture.uploader.failedCount == 1)
+
+        try await fixture.store.deleteBook(fingerprintKey: fixture.key)
+        fixture.coordinator.requestSync()
+        await fixture.drain()
+
+        #expect(fixture.uploader.failedCount == 0)
+        #expect(try fixture.queue.load(accountKey: fixture.accountKey()).entries.isEmpty)
+    }
+
+    @Test func importingARefusedBookAgainClearsTheRefusal() {
+        var state = ShpindexUploadQueueState()
+        state.enqueue("epub:a:1")
+        state.update("epub:a:1") { $0.failed = true; $0.attempts = 3 }
+
+        state.enqueue("epub:a:1")
+
+        #expect(state.entries.count == 1)
+        #expect(state.entries[0].failed == false)
+        #expect(state.entries[0].attempts == 0)
+    }
+
     @Test func backoffDoublesWithCapAndHonoursRetryAfter() async throws {
         let fixture = try await UploaderFixture()
         let error = ShpindexSyncError.httpError(statusCode: 500, message: "")
