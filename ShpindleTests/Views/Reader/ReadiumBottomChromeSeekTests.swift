@@ -163,13 +163,15 @@ struct ReaderProgressSeekStateTests {
 
     @Test func scrubberReleaseAndNewDragDoNotPinOrKeepThePin() throws {
         var state = ReaderProgressSeekState()
-        let scrub = try #require(state.handle(.released(0.30)))
+        let scrubOpt = state.handle(.released(0.30))
+        let scrub = try #require(scrubOpt)
         state.beginNavigation(scrub, targetHref: "c.xhtml")
         state.didStartJump(scrub)
         state.didRelocate(href: "c.xhtml", progress: 0.31)
         #expect(state.pinnedLabelFraction == nil)
 
-        let jump = try #require(state.handle(.released(0.50)))
+        let jumpOpt = state.handle(.released(0.50))
+        let jump = try #require(jumpOpt)
         state.beginNavigation(jump, targetHref: "c.xhtml", pinsLabel: true)
         state.didStartJump(jump)
         state.didRelocate(href: "c.xhtml", progress: 0.49)
@@ -180,7 +182,8 @@ struct ReaderProgressSeekStateTests {
 
     @Test func goToPageLandingWithoutRelocationPinsAgainstCurrentProgress() throws {
         var state = ReaderProgressSeekState()
-        let request = try #require(state.handle(.released(0.50)))
+        let requestOpt = state.handle(.released(0.50))
+        let request = try #require(requestOpt)
         state.beginNavigation(request, targetHref: "c.xhtml", pinsLabel: true)
         state.didStartJump(request)
         state.didLandWithoutRelocation(request, progress: 0.49)
