@@ -566,7 +566,7 @@ struct ShpindexTeamChangeItem: Decodable, Sendable {
               created > mark.addingTimeInterval(-slack) else { return nil }
         let author = userId.lowercased()
         if let ownUserId, author == ownUserId.lowercased() { return nil }
-        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind, row: wireRow(dict, author: author))
+        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind, row: wireRow(dict, author: author), annotationId: id)
     }
 
     /// The row in `team/annotations` wire shape, so the update list can parse it with

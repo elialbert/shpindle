@@ -57,9 +57,8 @@ struct UpdateCenterTeamNotesTests {
 
     private func item(
         user: String = "u-sara", kind: String = "highlight", book: String? = nil, deleted: Bool = false,
-        created: String = Self.newTime, updated: String = Self.newTime
+        created: String = Self.newTime, updated: String = Self.newTime, id: String = UUID().uuidString.lowercased()
     ) -> String {
-        let id = UUID().uuidString.lowercased()
         let bookId = book ?? serverBookId
         if deleted {
             return #"{"type":"team_annotation","id":"\#(id)","user_id":"\#(user)","rev":9,"deleted":true,"data":{"book_id":"\#(bookId)","user_id":"\#(user)"}}"#
@@ -86,6 +85,8 @@ struct UpdateCenterTeamNotesTests {
     /// A persistence holding the book (linked to the server id) and a team cursor already
     /// stored, so the next team pull is not the first one.
     private func makeTeamSyncedPersistence() async throws -> PersistenceActor {
+        // The side store is on disk and shared by tests: start each one empty.
+        TeamUpdateNoteStore.standard.clearAll()
         let persistence = try PersistenceTestHelper.makePersistence()
         _ = try await PersistenceTestHelper.insertBook(persistence: persistence, title: "The Witch", sha: sha, byteCount: 2048)
         #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
@@ -187,6 +188,63 @@ struct UpdateCenterTeamNotesTests {
         // The edit moved the mark to its updated_at (11:30), so a note created at 11:00 is now old.
         _ = try await client.pullTeamChanges()
         #expect(await persistence.fetchUpdateEntries().isEmpty)
+    }
+
+    @Test("An edit of a just-announced note is not announced again as new")
+    func editOfAnnouncedNoteIsSilent() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let id = "aaaaaaaa-0000-4000-8000-000000000001"
+        let client = makeClient(
+            [Self.page([item(kind: "note", id: id)], cursor: "ts:2"),
+             Self.page([item(kind: "note", updated: "2026-12-18T11:30:00Z", id: id)], cursor: "ts:3")],
+            persistence: persistence
+        )
+        _ = try await client.pullTeamChanges()
+        let rowId = try #require(await persistence.fetchUpdateEntries().first?.id)
+        await persistence.markUpdateRead(id: rowId)
+        _ = try await client.pullTeamChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.count == 1)
+        #expect(entries.first?.isRead == true)
+    }
+
+    @Test("A read row keeps its own notes; the next update lists only the new ones")
+    func eachRowListsItsOwnNotes() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let first = "aaaaaaaa-0000-4000-8000-00000000000a"
+        let second = "aaaaaaaa-0000-4000-8000-00000000000b"
+        let client = makeClient(
+            [Self.page([item(kind: "note", id: first)], cursor: "ts:2"),
+             Self.page([item(kind: "note", created: "2026-12-18T12:00:00Z", updated: "2026-12-18T12:00:00Z", id: second)], cursor: "ts:3")],
+            persistence: persistence
+        )
+        _ = try await client.pullTeamChanges()
+        let rowA = try #require(await persistence.fetchUpdateEntries().first?.id)
+        await persistence.markUpdateRead(id: rowA)
+        _ = try await client.pullTeamChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.count == 2)
+        let rowB = try #require(entries.first { $0.id != rowA }?.id)
+        let store = TeamUpdateNoteStore.standard
+        #expect(store.load(bookId: serverBookId, entryId: rowA.uuidString)?.annotations.map(\.id) == [first])
+        #expect(store.load(bookId: serverBookId, entryId: rowB.uuidString)?.annotations.map(\.id) == [second])
+    }
+
+    @Test("An unread row keeps growing while new notes arrive")
+    func unreadRowAccumulates() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let first = "aaaaaaaa-0000-4000-8000-00000000000c"
+        let second = "aaaaaaaa-0000-4000-8000-00000000000d"
+        let client = makeClient(
+            [Self.page([item(kind: "note", id: first)], cursor: "ts:2"),
+             Self.page([item(kind: "note", created: "2026-12-18T12:00:00Z", updated: "2026-12-18T12:00:00Z", id: second)], cursor: "ts:3")],
+            persistence: persistence
+        )
+        _ = try await client.pullTeamChanges()
+        _ = try await client.pullTeamChanges()
+        let row = try #require(await persistence.fetchUpdateEntries().first?.id)
+        #expect(Set(TeamUpdateNoteStore.standard.load(bookId: serverBookId, entryId: row.uuidString)?.annotations.map(\.id) ?? [])
+            == [first, second])
     }
 
     // MARK: - Silence

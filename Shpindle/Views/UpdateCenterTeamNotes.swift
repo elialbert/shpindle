@@ -146,7 +146,7 @@ struct UpdateCenterTeamNotes: View {
 
     private func load() async {
         guard let bookId = entry.bookServerId else { return }
-        let stored = TeamUpdateNoteStore.standard.load(bookId: bookId)
+        let stored = TeamUpdateNoteStore.standard.load(bookId: bookId, entryId: entry.id.uuidString)
         var position: Locator?
         var spine: [String] = []
         var tocEntries: [TOCEntry] = []

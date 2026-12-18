@@ -87,6 +87,8 @@ struct UpdateDraft: Sendable, Equatable {
     var fingerprintKey: String?
     var title: String?
     let detail: String
+    /// Task 0236: the teammate annotation ids this draft announces (tied to the row it lands in).
+    var noteIds: [String] = []
 }
 
 extension Notification.Name {

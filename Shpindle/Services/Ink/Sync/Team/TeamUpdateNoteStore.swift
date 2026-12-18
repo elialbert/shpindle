@@ -16,9 +16,34 @@ struct TeamUpdateNoteStore: Sendable {
         var annotations: [TeammateAnnotation]
         /// Lowercased server user id to username, as `/v1/team` named them.
         var names: [String: String]
+        /// Annotation ids already announced in an update row (oldest first, bounded), so an
+        /// edit of an announced note is never announced again as new.
+        var announced: [String] = []
+        /// The notes behind each update row: update-entry id to annotation ids (oldest first).
+        var lists: [List] = []
+
+        struct List: Codable, Sendable, Equatable {
+            var entryId: String
+            var ids: [String]
+        }
+
+        init(annotations: [TeammateAnnotation], names: [String: String]) {
+            self.annotations = annotations
+            self.names = names
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            annotations = try c.decode([TeammateAnnotation].self, forKey: .annotations)
+            names = try c.decode([String: String].self, forKey: .names)
+            announced = try c.decodeIfPresent([String].self, forKey: .announced) ?? []
+            lists = try c.decodeIfPresent([List].self, forKey: .lists) ?? []
+        }
     }
 
     static let maxPerBook = 100
+    static let maxAnnounced = 500
+    static let maxLists = 50
     static let maxFileBytes = 2 * 1024 * 1024
     let directory: URL
 
@@ -53,9 +78,53 @@ struct TeamUpdateNoteStore: Sendable {
             entry.annotations = Array(entry.annotations.suffix(Self.maxPerBook))
         }
         for (user, name) in names { entry.names[user] = name }
+        save(entry, bookId: bookId)
+    }
+
+    private func save(_ entry: Entry, bookId: String) {
         guard let data = try? JSONEncoder().encode(entry), data.count <= Self.maxFileBytes else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: file(for: bookId), options: .atomic)
+    }
+
+    /// The ids never announced before, which are now marked announced. A note announced once
+    /// stays quiet when it is edited later, even while its `created_at` is inside the window.
+    func claimUnannounced(_ ids: [String], bookId: String) -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        var entry = load(bookId: bookId) ?? Entry(annotations: [], names: [:])
+        var seen = Set(entry.announced)
+        var fresh = Set<String>()
+        for id in ids where seen.insert(id).inserted {
+            fresh.insert(id)
+            entry.announced.append(id)
+        }
+        guard !fresh.isEmpty else { return [] }
+        if entry.announced.count > Self.maxAnnounced { entry.announced = Array(entry.announced.suffix(Self.maxAnnounced)) }
+        save(entry, bookId: bookId)
+        return fresh
+    }
+
+    /// Ties announced notes to an update row. The same unread row keeps growing; a row made
+    /// after the last was read starts a fresh list.
+    func attach(_ ids: [String], entryId: String, bookId: String) {
+        guard !ids.isEmpty else { return }
+        var entry = load(bookId: bookId) ?? Entry(annotations: [], names: [:])
+        if let index = entry.lists.firstIndex(where: { $0.entryId == entryId }) {
+            let known = Set(entry.lists[index].ids)
+            entry.lists[index].ids += ids.filter { !known.contains($0) }
+        } else {
+            entry.lists.append(Entry.List(entryId: entryId, ids: ids))
+            if entry.lists.count > Self.maxLists { entry.lists = Array(entry.lists.suffix(Self.maxLists)) }
+        }
+        save(entry, bookId: bookId)
+    }
+
+    /// Only the notes tied to this update row.
+    func load(bookId: String, entryId: String) -> Entry? {
+        guard var entry = load(bookId: bookId) else { return nil }
+        let ids = Set(entry.lists.first { $0.entryId == entryId }?.ids ?? [])
+        entry.annotations = entry.annotations.filter { ids.contains($0.id) }
+        return entry
     }
 
     /// Sign-out: another account must never see this one's notes.

@@ -99,12 +99,20 @@ extension PersistenceActor {
             byBook[signal.bookId, default: []].append(signal)
         }
         rememberTeamNotes(byBook, names: names)
-        return order.map { bookId in
-            UpdateDraft(
+        var drafts: [UpdateDraft] = []
+        for bookId in order {
+            // Only ids never announced: an edit of a just-announced note is not news.
+            let all = byBook[bookId] ?? []
+            let fresh = TeamUpdateNoteStore.standard.claimUnannounced(all.compactMap(\.annotationId), bookId: bookId)
+            let news = all.filter { $0.annotationId.map(fresh.contains) ?? true }
+            guard !news.isEmpty else { continue }
+            drafts.append(UpdateDraft(
                 kind: .teamAnnotations, bookServerId: bookId,
-                detail: Self.teamNoteDetail(byBook[bookId] ?? [], names: names)
-            )
+                detail: Self.teamNoteDetail(news, names: names),
+                noteIds: news.compactMap(\.annotationId)
+            ))
         }
+        return drafts
     }
 
     /// Keeps the notes behind each row (what the expanded row lists) in the side store,
@@ -185,6 +193,9 @@ extension PersistenceActor {
                     && ($0.readAt == nil || draft.kind == .syncProblem)
             }) {
                 match.detail = draft.detail
+                if let bookId = draft.bookServerId {
+                    TeamUpdateNoteStore.standard.attach(draft.noteIds, entryId: match.entryId.uuidString, bookId: bookId)
+                }
                 match.title = title
                 match.fingerprintKey = fingerprint ?? match.fingerprintKey
                 if draft.kind != .syncProblem { match.createdAt = now }
@@ -195,6 +206,9 @@ extension PersistenceActor {
                 )
                 context.insert(entry)
                 existing.append(entry)
+                if let bookId = draft.bookServerId {
+                    TeamUpdateNoteStore.standard.attach(draft.noteIds, entryId: entry.entryId.uuidString, bookId: bookId)
+                }
             }
             changed = true
         }

@@ -61,10 +61,14 @@ extension PersistenceActor {
             (.highlightsMoved, nil, "Old highlights", "Highlights updated from iPad", 200_000),
         ]
         for (kind, key, title, detail, age) in rows {
-            context.insert(UpdateEntry(
+            let entry = UpdateEntry(
                 kind: kind, bookServerId: key == nil ? nil : "debug-\(title)", fingerprintKey: key,
                 title: title, detail: detail, createdAt: now.addingTimeInterval(-age)
-            ))
+            )
+            context.insert(entry)
+            if kind == .teamAnnotations, key != nil {
+                TeamUpdateNoteStore.standard.attach(["n1", "n2", "n3"], entryId: entry.entryId.uuidString, bookId: "debug-\(title)")
+            }
         }
         seedTeamNotes(context: context, title: firstTitle)
         try? context.save()
