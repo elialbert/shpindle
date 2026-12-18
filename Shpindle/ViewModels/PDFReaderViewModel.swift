@@ -289,6 +289,24 @@ final class PDFReaderViewModel {
         // invalid) on a non-finite progression; persistence repairs again.
     }
 
+    /// Task 0233: the locator of a highlight's own page. In continuous scroll two pages
+    /// are visible, so the page in view (`makeCurrentLocator`) may not be the selection's.
+    /// A non-PDF anchor, or a page outside the book, falls back to the current page.
+    func makeLocator(for anchor: AnnotationAnchor) -> Locator {
+        guard case .pdf(let page, _) = anchor, page >= 0,
+              totalPages == 0 || page < totalPages else {
+            return makeCurrentLocator()
+        }
+        let progression: Double? = totalPages > 0
+            ? Double(page) / Double(max(totalPages - 1, 1))
+            : nil
+        return LocatorFactory.pdf(
+            fingerprint: bookFingerprint,
+            page: page,
+            totalProgression: progression
+        ) ?? makeCurrentLocator()
+    }
+
     // MARK: - Private: Page Clamping
 
     private func clampPage(_ page: Int) -> Int {

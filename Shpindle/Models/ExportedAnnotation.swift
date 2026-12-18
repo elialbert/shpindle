@@ -30,6 +30,11 @@ struct ExportedAnnotation: Codable, Sendable, Equatable {
     let title: String?
     let createdAt: Date
     let updatedAt: Date
+    /// Task 0233: 1-based page (PDF), nil for other formats and for files written before
+    /// this field existed. `var ... = nil` keeps old files decodable and old call sites compiling.
+    var page: Int? = nil
+    /// Task 0233: how far through the book the annotation sits (0...1), nil when unknown.
+    var progression: Double? = nil
 }
 
 /// Container for a full annotation export, including book metadata.

@@ -97,6 +97,8 @@ struct ReaderContainerView: View {
     @State var tocDidLoad = false
     /// TTS service for read-aloud feature (WI-B03).
     @State var ttsService = TTSService()
+    /// The pending read-aloud start (text still loading); cancelled on close (0232).
+    @State var ttsStartTask: Task<Void, Never>?
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
     /// Task 0223: the chapter fraction on screen (EPUB), for the Annotations split.
@@ -420,17 +422,14 @@ struct ReaderContainerView: View {
         // Per-book settings + TOC prep deferred to avoid contending with the
         // format host's file-open .task.
         .task {
-            // Per-book settings (bug #84) — fast file read, do first
-            let perBook = PerBookSettingsStore.settings(
-                for: book.fingerprintKey,
+            // Per-book settings (bug #84) — fast file read, do first.
+            // Task 0231: also marks the store per-book so edits stay out of
+            // the global defaults.
+            PerBookSettingsStore.applyOnOpen(
+                to: settingsStore,
+                fingerprintKey: book.fingerprintKey,
                 baseURL: Self.perBookSettingsBaseURL
             )
-            if perBook != nil {
-                let resolved = PerBookSettingsStore.resolve(
-                    perBook: perBook, global: settingsStore
-                )
-                settingsStore.applyResolvedSettings(resolved)
-            }
             // Feature #62: build the TOC eagerly on reader load — for
             // TXT it feeds the chapter progress bar (bug #31), and for
             // every format it gets `tocEntries` populated before the
@@ -562,8 +561,13 @@ struct ReaderContainerView: View {
         } message: {
             Text(bookmarkController?.failureMessage ?? "")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .readerPopped)) { _ in
+            ttsStartTask?.cancel()
+            ttsStartTask = nil
+        }
         .onDisappear {
-            ttsService.attachRemote(nil)
+            // Not read-aloud teardown: onDisappear also fires when a full-screen
+            // sheet covers the reader. TTSService ends on `.readerPopped` (0232).
             bookmarkController?.stop()
             #if DEBUG
             debugBridgeSearchTask?.cancel()

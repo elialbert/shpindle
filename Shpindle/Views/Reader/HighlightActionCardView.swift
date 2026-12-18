@@ -29,6 +29,9 @@ struct HighlightActionCardView: View {
     let onAction: (HighlightPopoverAction) -> Void
     let onDraftChange: (String) -> Void
     let onDismiss: () -> Void
+    /// Task 0233: tallest the anchored card may be (the presenter passes the screen height
+    /// minus margins); taller content scrolls.
+    var maxCardHeight: CGFloat = 640
 
     var body: some View {
         // Task 0157: the card is presented by UIKit (popover / sheet), outside
@@ -47,7 +50,14 @@ struct HighlightActionCardView: View {
     // MARK: - Outer shells
 
     private var cardShell: some View {
-        cardContent
+        // Task 0233: at accessibility text sizes the content outgrows the popover's
+        // height; it then scrolls instead of being clipped. When it fits, nothing changes.
+        ViewThatFits(in: .vertical) {
+            cardContent
+            ScrollView { cardContent }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+            .frame(maxHeight: maxCardHeight)
             .frame(width: 320)
             .background(
                 RoundedRectangle(cornerRadius: 16)

@@ -383,40 +383,73 @@ struct PDFAnnotationBridgeTests {
 
     // MARK: - Color Mapping
 
-    @Test("colorForName maps yellow string to UIColor.yellow")
-    func colorForNameYellow() {
-        let color = PDFAnnotationBridge.colorForName("yellow")
-        #expect(color == UIColor.yellow.withAlphaComponent(0.3))
+    @Test("colorForName maps each picker name to its swatch fill")
+    func colorForNamePickerNames() {
+        for name in ["yellow", "pink", "green", "blue"] {
+            #expect(PDFAnnotationBridge.colorForName(name) == HighlightPaintColor.fill(for: name))
+        }
     }
 
-    @Test("colorForName maps blue string to blue color")
-    func colorForNameBlue() {
-        let color = PDFAnnotationBridge.colorForName("blue")
-        #expect(color == UIColor.blue.withAlphaComponent(0.3))
-    }
-
-    @Test("colorForName maps green string to green color")
-    func colorForNameGreen() {
-        let color = PDFAnnotationBridge.colorForName("green")
-        #expect(color == UIColor.green.withAlphaComponent(0.3))
-    }
-
-    @Test("colorForName maps pink string to systemPink color")
-    func colorForNamePink() {
-        let color = PDFAnnotationBridge.colorForName("pink")
-        #expect(color == UIColor.systemPink.withAlphaComponent(0.3))
+    @Test("colorForName: blue and green are not the system primaries")
+    func colorForNameNotSystemPrimaries() {
+        #expect(PDFAnnotationBridge.colorForName("blue") != UIColor.blue.withAlphaComponent(0.3))
+        #expect(PDFAnnotationBridge.colorForName("green") != UIColor.green.withAlphaComponent(0.3))
     }
 
     @Test("colorForName defaults to yellow for unknown string")
     func colorForNameUnknown() {
         let color = PDFAnnotationBridge.colorForName("magenta")
-        #expect(color == UIColor.yellow.withAlphaComponent(0.3))
+        #expect(color == HighlightPaintColor.fill(for: "yellow"))
     }
 
     @Test("colorForName handles empty string")
     func colorForNameEmpty() {
         let color = PDFAnnotationBridge.colorForName("")
-        #expect(color == UIColor.yellow.withAlphaComponent(0.3))
+        #expect(color == HighlightPaintColor.fill(for: "yellow"))
+    }
+
+    // MARK: - Cross-page selections (task 0233)
+
+    @Test("firstPageLines keeps only the lines of the page the selection starts on")
+    func firstPageLinesDropsLaterPages() {
+        let lines = [
+            PDFAnnotationBridge.SelectionLine(pageIndex: 3, bounds: CGRect(x: 10, y: 20, width: 100, height: 12), text: "end of page "),
+            PDFAnnotationBridge.SelectionLine(pageIndex: 3, bounds: CGRect(x: 10, y: 8, width: 100, height: 12), text: "last line "),
+            PDFAnnotationBridge.SelectionLine(pageIndex: 4, bounds: CGRect(x: 10, y: 700, width: 100, height: 12), text: "next page"),
+        ]
+        let result = PDFAnnotationBridge.firstPageLines(lines)
+        #expect(result?.pageIndex == 3)
+        #expect(result?.rects.count == 2)
+        #expect(result?.rects.allSatisfy { $0.origin.y < 100 } == true)
+        #expect(result?.text == "end of page last line")
+    }
+
+    @Test("firstPageLines keeps a space between lines without trailing whitespace")
+    func firstPageLinesKeepsLineBoundaries() {
+        let lines = [
+            PDFAnnotationBridge.SelectionLine(pageIndex: 1, bounds: CGRect(x: 1, y: 2, width: 3, height: 4), text: "last word"),
+            PDFAnnotationBridge.SelectionLine(pageIndex: 1, bounds: CGRect(x: 1, y: 9, width: 3, height: 4), text: "next line\n"),
+            PDFAnnotationBridge.SelectionLine(pageIndex: 2, bounds: CGRect(x: 1, y: 9, width: 3, height: 4), text: "other"),
+        ]
+        #expect(PDFAnnotationBridge.firstPageLines(lines)?.text == "last word next line")
+    }
+
+    @Test("firstPageLines leaves the text alone when one page holds the selection")
+    func firstPageLinesSinglePage() {
+        let lines = [
+            PDFAnnotationBridge.SelectionLine(pageIndex: 0, bounds: CGRect(x: 1, y: 2, width: 3, height: 4), text: "a"),
+        ]
+        let result = PDFAnnotationBridge.firstPageLines(lines)
+        #expect(result?.pageIndex == 0)
+        #expect(result?.rects.count == 1)
+        #expect(result?.text == nil)
+    }
+
+    @Test("firstPageLines skips zero bounds and returns nil when none are usable")
+    func firstPageLinesZeroBounds() {
+        #expect(PDFAnnotationBridge.firstPageLines([]) == nil)
+        let zero = [PDFAnnotationBridge.SelectionLine(pageIndex: 0, bounds: .zero, text: "x")]
+        #expect(PDFAnnotationBridge.firstPageLines(zero) == nil)
     }
 
     // MARK: - Selection Event Construction

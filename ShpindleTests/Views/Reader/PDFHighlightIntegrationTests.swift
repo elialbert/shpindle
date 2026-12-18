@@ -141,7 +141,7 @@ struct PDFHighlightIntegrationTests {
         )
 
         #expect(annotations.count == 1)
-        #expect(annotations[0].color == UIColor.blue.withAlphaComponent(0.3))
+        #expect(annotations[0].color == HighlightPaintColor.fill(for: "blue"))
     }
 
     @Test("createHighlightFromAnchor creates multiple annotations for multi-line selection")
@@ -196,7 +196,7 @@ struct PDFHighlightIntegrationTests {
         )
 
         #expect(annotations.count == 1)
-        #expect(annotations[0].color == UIColor.yellow.withAlphaComponent(0.3))
+        #expect(annotations[0].color == HighlightPaintColor.fill(for: "yellow"))
     }
 
     // MARK: - PDFHighlightNotificationPayload
