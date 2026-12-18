@@ -20,7 +20,7 @@ struct TTSControlBar: View {
     let settingsStore: ReaderSettingsStore?
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 4) {
             // Play/Pause button
             Button {
                 switch ttsService.state {
@@ -35,6 +35,8 @@ struct TTSControlBar: View {
                 Image(systemName: ttsService.state == .speaking ? "pause.fill" : "play.fill")
                     .font(.title3)
             }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
             .accessibilityLabel(ttsService.state == .speaking ? "Pause" : "Resume")
             .accessibilityIdentifier("ttsPlayPauseButton")
 
@@ -45,6 +47,10 @@ struct TTSControlBar: View {
                 Image(systemName: "stop.fill")
                     .font(.title3)
             }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            // Stop resets the read-aloud place: keep it clear of Pause.
+            .padding(.horizontal, 12)
             .accessibilityLabel("Stop reading")
             .accessibilityIdentifier("ttsStopButton")
 
@@ -55,6 +61,8 @@ struct TTSControlBar: View {
                 Image(systemName: "person.wave.2")
                     .font(.title3)
             }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
             .accessibilityLabel("Voice")
             .accessibilityIdentifier("ttsVoiceButton")
 
@@ -78,7 +86,7 @@ struct TTSControlBar: View {
 
             // Speed slider
             Slider(value: $ttsService.rate, in: 0.0...TTSService.maxRate, step: 0.05)
-                .frame(width: 100)
+                .frame(minWidth: 60, maxWidth: 100)
                 .accessibilityLabel("Speech speed")
                 .accessibilityValue(Self.speedLabel(for: ttsService.rate))
                 .accessibilityIdentifier("ttsSpeedSlider")

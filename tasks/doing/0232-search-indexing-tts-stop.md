@@ -1,7 +1,7 @@
 ---
 id: 0232
 title: Search waits for indexing; read-aloud stops cleanly on close
-owner: claude-sonnet (coordinator t1b)
+owner: claude (worker 0232)
 depends-on: []
 branch: task/0232-search-indexing-tts-stop
 ---

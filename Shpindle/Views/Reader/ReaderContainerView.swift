@@ -563,6 +563,9 @@ struct ReaderContainerView: View {
             Text(bookmarkController?.failureMessage ?? "")
         }
         .onDisappear {
+            // Closing the book ends read-aloud: stop() also releases the
+            // playback session so other audio resumes (0232).
+            ttsService.stop()
             ttsService.attachRemote(nil)
             bookmarkController?.stop()
             #if DEBUG

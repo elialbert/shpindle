@@ -210,3 +210,47 @@ struct TTSMiscTests {
         }
     }
 }
+
+@Suite("TTS session on resume and close (0232)")
+@MainActor
+struct TTSResumeAndCloseSessionTests {
+    @Test func manualResumeAfterInterruptionReactivatesTheSession() {
+        let session = FakeSession()
+        let service = makeService(session: session)
+        service.startSpeaking(text: sampleText)
+        #expect(session.activeCalls == [true])
+        service.handleSessionEvent(.interruptionBegan)
+        // The interruption ends without asking us to resume.
+        service.handleSessionEvent(.interruptionEnded(shouldResume: false))
+        #expect(service.state == .paused)
+        service.resume()
+        #expect(service.state == .speaking)
+        #expect(session.activeCalls == [true, true])
+    }
+
+    @Test func stopOnReaderCloseReleasesTheSessionAndGoesIdle() {
+        var deactivations = 0
+        let service = TTSService(
+            preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() },
+            sessionDeactivator: { deactivations += 1 },
+            audioSession: FakeSession(), synthesizerFactory: { MockSpeechSynthesizer() })
+        _ = makeRemote(service)
+        service.startSpeaking(text: sampleText)
+        // What the reader's onDisappear does.
+        service.stop()
+        service.attachRemote(nil)
+        #expect(service.state == .idle)
+        #expect(deactivations == 1)
+        #expect(service.remote == nil)
+    }
+
+    @Test func stopWhenAlreadyIdleLeavesTheSessionAlone() {
+        var deactivations = 0
+        let service = TTSService(
+            preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() },
+            sessionDeactivator: { deactivations += 1 },
+            audioSession: FakeSession(), synthesizerFactory: { MockSpeechSynthesizer() })
+        service.stop()
+        #expect(deactivations == 0)
+    }
+}

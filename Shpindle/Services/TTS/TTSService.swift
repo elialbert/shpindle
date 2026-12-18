@@ -63,7 +63,6 @@ final class TTSService: NSObject {
             let wasInterrupted = pausedByInterruption
             pausedByInterruption = false
             guard wasInterrupted, shouldResume, state == .paused else { return }
-            configurePlaybackSession()
             resume()
         case .oldDeviceUnavailable:
             // Headphones out must never be auto-resumed, even if an interruption
@@ -612,6 +611,9 @@ final class TTSService: NSObject {
     func resume() {
         guard state == .paused else { return }
         pausedByInterruption = false
+        // A manual / lock-screen resume after an interruption that didn't ask
+        // us to resume: the session may be inactive (0232).
+        configurePlaybackSession()
         if chunkPendingOnResume {
             chunkPendingOnResume = false
             state = .speaking
