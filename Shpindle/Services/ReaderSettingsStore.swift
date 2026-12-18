@@ -43,7 +43,9 @@ final class ReaderSettingsStore {
     /// user-selectable. Persisted as the V2 rawValue; legacy values
     /// (`light` / `sepia` / `dark`) still decode via
     /// `ReaderThemeV2(legacyOrNew:)`.
-    var theme: ReaderThemeV2 { didSet { guard !suppressPersistence else { return }; defaults.set(theme.rawValue, forKey: Self.themeKey) } }
+    var theme: ReaderThemeV2 {
+        didSet { guard !suppressPersistence, !perBookOverrideActive else { return }; defaults.set(theme.rawValue, forKey: Self.themeKey) }
+    }
 
     private var storedEPUBTextBrightnessOffset: Double
 
@@ -90,7 +92,10 @@ final class ReaderSettingsStore {
         didSet { guard !suppressPersistence else { return }; defaults.set(keepScreenAwake.rawValue, forKey: Self.keepScreenAwakeKey) }
     }
     var typography: TypographySettings {
-        didSet { guard !suppressPersistence else { return }; if let data = try? JSONEncoder().encode(typography) { defaults.set(data, forKey: Self.typographyKey) } }
+        didSet {
+            guard !suppressPersistence, !perBookOverrideActive else { return }
+            if let data = try? JSONEncoder().encode(typography) { defaults.set(data, forKey: Self.typographyKey) }
+        }
     }
     var useCustomBackground: Bool { didSet { guard !suppressPersistence else { return }; defaults.set(useCustomBackground, forKey: Self.useCustomBackgroundKey) } }
     var backgroundOpacity: Double {
@@ -108,6 +113,18 @@ final class ReaderSettingsStore {
     /// When true, property mutations do NOT write to UserDefaults (bug #84 audit fix).
     /// Used by `applyResolvedSettings` to avoid leaking per-book overrides into global defaults.
     private var suppressPersistence = false
+    /// Task 0231: true while the open book has its own display settings
+    /// ("Custom settings for this book"). Theme and typography edits then
+    /// change this live store only (the panel saves them into the book's
+    /// override file) and never the global defaults, which other books, the
+    /// app colour scheme and the Shpindex prefs sync read. Every other
+    /// setting stays global on purpose (text brightness and the custom
+    /// background are device-local, layout/page turns/time left/margin
+    /// readouts are app-wide reading preferences); the panel's per-book
+    /// footer (`ReaderSettingsPanel.perBookFooter`) says so while the toggle
+    /// is on. Set and cleared by `PerBookSettingsStore`'s
+    /// `applyOnOpen` / `saveDisplaySnapshot` / `removeDisplayOverride`.
+    var perBookOverrideActive = false
     private let defaults: UserDefaults
 
     /// Feature #70: maps the stored unified `typography.fontSize` to a
@@ -211,6 +228,10 @@ final class ReaderSettingsStore {
         if let f = ReaderFontFamily(rawValue: resolved.fontName), f != typography.fontFamily {
             typography.fontFamily = f
         }
+        // Task 0231: the override stores CJK spacing as its letter spacing
+        // (0 when off), so a per-book CJK toggle survives reopen.
+        let cjkSpacing = resolved.letterSpacing > 0
+        if cjkSpacing != typography.cjkSpacing { typography.cjkSpacing = cjkSpacing }
     }
 
     #if canImport(UIKit)
