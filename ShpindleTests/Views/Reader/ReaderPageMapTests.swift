@@ -136,13 +136,6 @@ struct ReaderPageMapTests {
 
     // MARK: Task 0234
 
-    @Test func fractionJustShortOfAPageStartReadsThatPage() {
-        // Readium lands a hair before the position boundary after Go to page.
-        let map = ReaderPageMap.positions(fractions: [0, 0.25, 0.5, 0.75])
-        #expect(map.pageNumber(forFraction: 0.5 - 0.001) == 3)
-        #expect(map.pageNumber(forFraction: 0.5 - 0.04) == 2)
-    }
-
     @Test func printTitleUsesTheLastPagesLabelAsTheTotal() {
         let numeric = ReaderPageMap(entries: [
             .init(label: "i", fraction: 0), .init(label: "1", fraction: 0.2),

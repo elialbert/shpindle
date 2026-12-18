@@ -146,6 +146,51 @@ struct ReaderProgressSeekStateTests {
         #expect(state.previewProgress == nil)
     }
 
+    @Test func goToPageKeepsTheRequestedLabelUntilTheNextTurn() throws {
+        var state = ReaderProgressSeekState()
+        let release = state.handle(.released(0.50))
+        let request = try #require(release)
+        state.beginNavigation(request, targetHref: "c.xhtml", pinsLabel: true)
+        state.didStartJump(request)
+        state.didRelocate(href: "c.xhtml", progress: 0.49)
+        #expect(state.previewProgress == nil)
+        #expect(state.pinnedLabelFraction == 0.50)
+        state.didRelocate(href: "c.xhtml", progress: 0.49)  // Same landing again.
+        #expect(state.pinnedLabelFraction == 0.50)
+        state.didRelocate(href: "c.xhtml", progress: 0.52)  // User turned a page.
+        #expect(state.pinnedLabelFraction == nil)
+    }
+
+    @Test func scrubberReleaseAndNewDragDoNotPinOrKeepThePin() throws {
+        var state = ReaderProgressSeekState()
+        let scrub = try #require(state.handle(.released(0.30)))
+        state.beginNavigation(scrub, targetHref: "c.xhtml")
+        state.didStartJump(scrub)
+        state.didRelocate(href: "c.xhtml", progress: 0.31)
+        #expect(state.pinnedLabelFraction == nil)
+
+        let jump = try #require(state.handle(.released(0.50)))
+        state.beginNavigation(jump, targetHref: "c.xhtml", pinsLabel: true)
+        state.didStartJump(jump)
+        state.didRelocate(href: "c.xhtml", progress: 0.49)
+        #expect(state.pinnedLabelFraction == 0.50)
+        _ = state.handle(.dragged(0.6))
+        #expect(state.pinnedLabelFraction == nil)
+    }
+
+    @Test func goToPageLandingWithoutRelocationPinsAgainstCurrentProgress() throws {
+        var state = ReaderProgressSeekState()
+        let request = try #require(state.handle(.released(0.50)))
+        state.beginNavigation(request, targetHref: "c.xhtml", pinsLabel: true)
+        state.didStartJump(request)
+        state.didLandWithoutRelocation(request, progress: 0.49)
+        #expect(state.pinnedLabelFraction == 0.50)
+        state.noteProgress(0.49)
+        #expect(state.pinnedLabelFraction == 0.50)
+        state.noteProgress(0.47)
+        #expect(state.pinnedLabelFraction == nil)
+    }
+
     private static let spreadBook: [(href: String, page: String?)] = [
         ("cover.xhtml", "center"), ("p1.xhtml", "left"), ("p2.xhtml", "right"),
         ("p3.xhtml", "left"), ("p4.xhtml", "right"),

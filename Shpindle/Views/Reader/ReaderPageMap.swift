@@ -112,12 +112,9 @@ struct ReaderPageMap: Equatable, Codable, Sendable {
     // MARK: Lookup
 
     /// 1-based index of the last page starting at or before `fraction`.
-    /// Readium snaps a jump's column start slightly before the position
-    /// boundary, so a fraction within a fiftieth of a page short of a page's
-    /// start counts as that page (Go to page N must read N, not N-1).
     func pageNumber(forFraction fraction: Double) -> Int? {
         guard !entries.isEmpty else { return nil }
-        let target = min(max(fraction.isFinite ? fraction : 0, 0), 1) + 1e-9 + 0.02 / Double(entries.count)
+        let target = min(max(fraction.isFinite ? fraction : 0, 0), 1) + 1e-9
         var low = 0, high = entries.count  // first index with fraction > target
         while low < high {
             let mid = (low + high) / 2
