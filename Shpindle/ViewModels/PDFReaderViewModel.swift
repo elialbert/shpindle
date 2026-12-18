@@ -126,6 +126,13 @@ final class PDFReaderViewModel {
         self.needsPassword = false
     }
 
+    /// The full-screen error overlay shows for a load failure only. A rejected
+    /// password keeps `needsPassword` true and shows its message inline in the
+    /// prompt: an overlay would cover the field and trap the user.
+    var showsErrorOverlay: Bool {
+        errorMessage != nil && !isDocumentLoaded && !needsPassword
+    }
+
     /// Called when the document requires a password.
     func documentNeedsPassword() {
         needsPassword = true
