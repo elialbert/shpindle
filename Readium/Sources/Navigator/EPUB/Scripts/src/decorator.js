@@ -235,23 +235,32 @@ export function DecorationGroup(groupId, groupName) {
       .map((el) => ({ el, rect: el.getBoundingClientRect() }))
       .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left)
       .forEach(({ el, rect }) => {
-        let shift = 0;
-        for (let tries = 0; tries < badges.length; tries++) {
-          const top = rect.top + shift;
-          const bottom = rect.bottom + shift;
-          const hit = placed.some(
+        const collides = (shift) =>
+          placed.some(
             (p) =>
               rect.left < p.right - 0.5 &&
               rect.right > p.left + 0.5 &&
-              top < p.bottom - 0.5 &&
-              bottom > p.top + 0.5
+              rect.top + shift < p.bottom - 0.5 &&
+              rect.bottom + shift > p.top + 0.5
           );
-          if (!hit) {
-            break;
+        // Prefer stacking down the margin; when that would run past the bottom of
+        // the viewport, stack upward instead so every badge stays on the page.
+        const viewportHeight = window.innerHeight;
+        let shift = 0;
+        let found = !collides(0);
+        for (let n = 1; !found && n <= badges.length; n++) {
+          if (rect.bottom + n * step <= viewportHeight && !collides(n * step)) {
+            shift = n * step;
+            found = true;
           }
-          shift += step;
         }
-        if (shift > 0) {
+        for (let n = 1; !found && n <= badges.length; n++) {
+          if (rect.top - n * step >= 0 && !collides(-n * step)) {
+            shift = -n * step;
+            found = true;
+          }
+        }
+        if (shift !== 0) {
           el.style.translate = "0 " + shift + "px";
         }
         placed.push({
