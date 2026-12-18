@@ -49,8 +49,10 @@ extension ReaderContainerView {
     /// fall back to 0, the start of the book.
     @MainActor
     func startReadAloud(at anchor: TTSStartAnchor?) {
-        Task {
-            guard let bookText = await loadTTSBookText() else { return }
+        // One pending start at a time; closing the reader cancels it (0232).
+        ttsStartTask?.cancel()
+        ttsStartTask = Task {
+            guard let bookText = await loadTTSBookText(), !Task.isCancelled else { return }
             // Each candidate is tried in turn: one whose href doesn't resolve to
             // a spine with text falls through to the page on screen.
             var candidates: [TTSStartAnchor] = []
@@ -64,6 +66,7 @@ extension ReaderContainerView {
             }
             let offset = candidates.lazy.compactMap { TTSStartOffset.offset(for: $0, in: bookText) }.first
                 ?? currentLocator?.charOffsetUTF16 ?? 0
+            guard !Task.isCancelled else { return }
             #if DEBUG
             // Task 0133: a phone log shows what the page started with and what is read.
             let ns = bookText.text as NSString
