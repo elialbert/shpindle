@@ -583,37 +583,40 @@ struct PDFViewBridge: UIViewRepresentable {
                 return
             }
 
-            // Get selection pages and rects
-            let selectionPages = selection.selectionsByLine()
-            var allRects: [CGRect] = []
-            var firstPageIndex: Int?
+            // Get selection lines. A selection across a page break is anchored to the
+            // page it starts on only (task 0233): rects of the next page would be drawn
+            // at the wrong place on it.
+            var lines: [PDFAnnotationBridge.SelectionLine] = []
             // Bounds of every selected line in window space, for menu placement.
             var windowBounds = CGRect.null
 
-            for lineSelection in selectionPages {
+            for lineSelection in selection.selectionsByLine() {
                 for page in lineSelection.pages {
-                    let pageIndex = document.index(for: page)
-                    if firstPageIndex == nil { firstPageIndex = pageIndex }
-                    let bounds = lineSelection.bounds(for: page)
-                    if bounds != .zero {
-                        allRects.append(bounds)
-                        windowBounds = windowBounds.union(
-                            pdfView.convert(pdfView.convert(bounds, from: page), to: nil)
-                        )
-                    }
+                    lines.append(PDFAnnotationBridge.SelectionLine(
+                        pageIndex: document.index(for: page),
+                        bounds: lineSelection.bounds(for: page),
+                        text: lineSelection.string ?? ""
+                    ))
                 }
             }
 
-            guard let pageIndex = firstPageIndex,
-                  let page = document.page(at: pageIndex),
-                  !allRects.isEmpty else {
+            guard let firstPage = PDFAnnotationBridge.firstPageLines(lines),
+                  let page = document.page(at: firstPage.pageIndex),
+                  !firstPage.rects.isEmpty else {
                 return
             }
+            for rect in firstPage.rects {
+                windowBounds = windowBounds.union(
+                    pdfView.convert(pdfView.convert(rect, from: page), to: nil)
+                )
+            }
+            let pageIndex = firstPage.pageIndex
+            let text = (firstPage.text?.isEmpty == false ? firstPage.text : nil) ?? selectedText
 
             let event = PDFAnnotationBridge.makeSelectionEvent(
-                selectedText: selectedText,
+                selectedText: text,
                 pageIndex: pageIndex,
-                viewRects: allRects,
+                viewRects: firstPage.rects,
                 pageBounds: page.bounds(for: .mediaBox),
                 sourceRect: windowBounds
             )

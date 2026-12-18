@@ -30,6 +30,7 @@ enum AnnotationExporter {
     ///   - bookTitle: Title of the book.
     ///   - bookAuthor: Author of the book (optional).
     ///   - chapterMap: Maps locator href to chapter title for grouping.
+    ///   - chapterResolver: Names the chapter of a locator (TOC lookup) when `chapterMap` has no entry.
     /// - Returns: An AnnotationExportPayload ready for formatting.
     static func buildPayload(
         highlights: [HighlightRecord],
@@ -37,12 +38,13 @@ enum AnnotationExporter {
         notes: [AnnotationRecord],
         bookTitle: String,
         bookAuthor: String?,
-        chapterMap: [String: String] = [:]
+        chapterMap: [String: String] = [:],
+        chapterResolver: (Locator) -> String? = { _ in nil }
     ) -> AnnotationExportPayload {
         var exported: [ExportedAnnotation] = []
 
         for h in highlights {
-            let chapter = h.locator.href.flatMap { chapterMap[$0] }
+            let chapter = h.locator.href.flatMap { chapterMap[$0] } ?? chapterResolver(h.locator)
             exported.append(ExportedAnnotation(
                 id: h.highlightId,
                 type: .highlight,
@@ -52,12 +54,14 @@ enum AnnotationExporter {
                 color: h.color,
                 title: nil,
                 createdAt: h.createdAt,
-                updatedAt: h.updatedAt
+                updatedAt: h.updatedAt,
+                page: h.locator.page.map { $0 + 1 },
+                progression: h.locator.totalProgression
             ))
         }
 
         for b in bookmarks {
-            let chapter = b.locator.href.flatMap { chapterMap[$0] }
+            let chapter = b.locator.href.flatMap { chapterMap[$0] } ?? chapterResolver(b.locator)
             exported.append(ExportedAnnotation(
                 id: b.bookmarkId,
                 type: .bookmark,
@@ -67,12 +71,14 @@ enum AnnotationExporter {
                 color: nil,
                 title: b.title,
                 createdAt: b.createdAt,
-                updatedAt: b.updatedAt
+                updatedAt: b.updatedAt,
+                page: b.locator.page.map { $0 + 1 },
+                progression: b.locator.totalProgression
             ))
         }
 
         for n in notes {
-            let chapter = n.locator.href.flatMap { chapterMap[$0] }
+            let chapter = n.locator.href.flatMap { chapterMap[$0] } ?? chapterResolver(n.locator)
             exported.append(ExportedAnnotation(
                 id: n.annotationId,
                 type: .note,
@@ -82,7 +88,9 @@ enum AnnotationExporter {
                 color: nil,
                 title: nil,
                 createdAt: n.createdAt,
-                updatedAt: n.updatedAt
+                updatedAt: n.updatedAt,
+                page: n.locator.page.map { $0 + 1 },
+                progression: n.locator.totalProgression
             ))
         }
 

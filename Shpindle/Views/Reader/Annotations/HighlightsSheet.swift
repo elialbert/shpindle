@@ -44,6 +44,9 @@ struct HighlightsSheet: View {
     /// Empty for books that ship no TOC; the card meta then degrades to
     /// the page (or nothing) per the design's graceful fallback.
     let tocEntries: [TOCEntry]
+    /// Task 0233: the book's title and author, for the export file (empty: the fingerprint key).
+    let bookTitle: String
+    let bookAuthor: String?
     /// Task 0166: the publication's reading order, so teammate rows merge in
     /// real spine order. Empty for PDF or before the book's spine is read.
     let spineHrefs: [String]
@@ -80,11 +83,15 @@ struct HighlightsSheet: View {
     @State var isShowingExportShare = false
     @State var exportedFileURL: URL?
     @State var exportMessage: String?
+    /// Task 0233: a warning alert is showing; its OK opens the share sheet.
+    @State var shareAfterExportAlert = false
 
     init(
         bookFingerprintKey: String,
         modelContainer: ModelContainer,
         tocEntries: [TOCEntry] = [],
+        bookTitle: String = "",
+        bookAuthor: String? = nil,
         spineHrefs: [String] = [],
         theme: ReaderThemeV2,
         initialFilter: HighlightsSheetFilter = .all,
@@ -102,6 +109,8 @@ struct HighlightsSheet: View {
         self.bookFingerprintKey = bookFingerprintKey
         self.modelContainer = modelContainer
         self.tocEntries = tocEntries
+        self.bookTitle = bookTitle
+        self.bookAuthor = bookAuthor
         self.spineHrefs = spineHrefs
         self.theme = theme
         self.onNavigate = onNavigate
@@ -159,7 +168,7 @@ struct HighlightsSheet: View {
                 set: { if !$0 { exportMessage = nil } }
             )
         ) {
-            Button("OK", role: .cancel) { exportMessage = nil }
+            Button("OK", role: .cancel) { exportAlertAcknowledged() }
         } message: {
             Text(exportMessage ?? "")
         }

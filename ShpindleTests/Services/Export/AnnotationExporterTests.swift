@@ -297,3 +297,59 @@ struct JSONExportFormatterTests {
         #expect(decoded == sparse)
     }
 }
+
+@Suite("AnnotationExporter position and chapter (task 0233)")
+struct AnnotationExporterPositionTests {
+
+    private func pdfHighlight(page: Int, totalProgression: Double?) -> HighlightRecord {
+        HighlightRecord(
+            highlightId: UUID(),
+            locator: Locator(
+                bookFingerprint: F.fp,
+                href: nil, progression: nil, totalProgression: totalProgression,
+                cfi: nil, page: page,
+                charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil
+            ),
+            anchor: nil, profileKey: "test-key", selectedText: "t", color: "yellow", note: nil,
+            createdAt: F.fixedDate, updatedAt: F.fixedDate
+        )
+    }
+
+    @Test func pageAndProgressionAreExported() {
+        let payload = AnnotationExporter.buildPayload(
+            highlights: [pdfHighlight(page: 4, totalProgression: 0.4)],
+            bookmarks: [], notes: [],
+            bookTitle: "Real Title", bookAuthor: "An Author"
+        )
+        #expect(payload.bookTitle == "Real Title")
+        #expect(payload.bookAuthor == "An Author")
+        #expect(payload.annotations[0].page == 5)
+        #expect(payload.annotations[0].progression == 0.4)
+    }
+
+    @Test func chapterResolverNamesTheChapterWhenTheMapHasNoEntry() {
+        let payload = AnnotationExporter.buildPayload(
+            highlights: [pdfHighlight(page: 7, totalProgression: nil)],
+            bookmarks: [], notes: [],
+            bookTitle: "T", bookAuthor: nil,
+            chapterResolver: { $0.page == 7 ? "Part Two" : nil }
+        )
+        #expect(payload.annotations[0].chapter == "Part Two")
+        #expect(payload.annotations[0].progression == nil)
+    }
+
+    @Test func filesWrittenBeforePageAndProgressionStillDecode() throws {
+        let old = """
+        {"bookTitle":"T","exportedAt":"2023-11-14T22:13:20Z","annotations":[
+        {"id":"\(UUID().uuidString)","type":"highlight","chapter":null,"selectedText":"x",
+        "note":null,"color":"yellow","title":null,
+        "createdAt":"2023-11-14T22:13:20Z","updatedAt":"2023-11-14T22:13:20Z"}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload = try decoder.decode(AnnotationExportPayload.self, from: Data(old.utf8))
+        #expect(payload.annotations[0].page == nil)
+        #expect(payload.annotations[0].progression == nil)
+    }
+}
