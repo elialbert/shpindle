@@ -164,6 +164,7 @@ extension PDFReaderContainerView {
         note: String?
     ) {
         let locator = viewModel.makeLocator(for: event.anchor)
+        let noteColor = LastHighlightColor.current()
 
         if let coordinator = highlightCoordinator {
             Task {
@@ -171,7 +172,7 @@ extension PDFReaderContainerView {
                     locator: locator,
                     anchor: event.anchor,
                     selectedText: event.selectedText,
-                    color: "yellow",
+                    color: noteColor,
                     note: note
                 )
             }
@@ -180,12 +181,12 @@ extension PDFReaderContainerView {
             Task {
                 try? await persistence.addHighlight(
                     locator: locator, anchor: event.anchor,
-                    selectedText: event.selectedText, color: "yellow",
+                    selectedText: event.selectedText, color: noteColor,
                     note: note, toBookWithKey: viewModel.bookFingerprintKey
                 )
             }
             pendingHighlightPayload = PDFHighlightNotificationPayload(
-                anchor: event.anchor, color: "yellow"
+                anchor: event.anchor, color: noteColor
             )
             pendingHighlightId += 1
         }

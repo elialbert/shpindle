@@ -140,6 +140,7 @@ final class HighlightCoordinator {
 
         do {
             try await persistence.updateHighlightColor(highlightId: highlightID, color: color)
+            LastHighlightColor.record(color)
         } catch let error as PersistenceError {
             if case .recordNotFound = error { return .notFound }
             return .failed

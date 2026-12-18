@@ -130,7 +130,7 @@ extension ReadiumEPUBHost {
                 locator: inputs.locator,
                 anchor: inputs.anchor,
                 selectedText: inputs.selectedText,
-                color: "yellow",
+                color: LastHighlightColor.current(),
                 note: note
             )
         }
