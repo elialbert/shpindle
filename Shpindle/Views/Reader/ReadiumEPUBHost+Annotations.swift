@@ -56,6 +56,10 @@ struct ReadiumAnnotationObservers: ViewModifier {
                     onCancel: onCancel
                 )
                 .lowLightDimmed(.overlay, isActive: isLowLight)
+                // A swipe-down must not silently drop a typed note; Cancel still works.
+                .interactiveDismissDisabled(
+                    !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
                 // Match the established AddNoteSheet mounts (TXT/MD + legacy EPUB).
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)

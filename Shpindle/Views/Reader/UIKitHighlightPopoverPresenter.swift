@@ -212,7 +212,9 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
         )
         let host = UIHostingController(rootView: card)
         host.modalPresentationStyle = .popover
-        host.preferredContentSize = Self.cardContentSize
+        host.preferredContentSize = Self.cardContentSize(
+            for: presenter.traitCollection, availableHeight: presenter.view.bounds.height
+        )
         host.view.backgroundColor = .clear
 
         guard let popover = host.popoverPresentationController else {
@@ -263,7 +265,13 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
     /// The anchored card's preferred content size. Width matches the design's
     /// `cardW` (320pt); height is a comfortable cap — the card's note body
     /// clamps inside `HighlightActionCardView`.
-    private static let cardContentSize = CGSize(width: 320, height: 380)
+    /// Task 0233: taller at accessibility text sizes (capped to the screen); the card
+    /// scrolls when its content still does not fit.
+    static func cardContentSize(for traits: UITraitCollection, availableHeight: CGFloat) -> CGSize {
+        let wanted: CGFloat = traits.preferredContentSizeCategory.isAccessibilityCategory ? 640 : 380
+        let cap = availableHeight > 0 ? max(380, availableHeight - 96) : wanted
+        return CGSize(width: 320, height: min(wanted, cap))
+    }
 }
 
 /// `UIPopoverPresentationControllerDelegate` keeping the popover anchored even

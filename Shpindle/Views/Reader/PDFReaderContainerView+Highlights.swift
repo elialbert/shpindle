@@ -65,7 +65,7 @@ extension PDFReaderContainerView {
         container: ModelContainer,
         color: String
     ) {
-        let locator = viewModel.makeCurrentLocator()
+        let locator = viewModel.makeLocator(for: event.anchor)
 
         if let coordinator = highlightCoordinator {
             Task {
@@ -136,16 +136,25 @@ extension PDFReaderContainerView {
                         handleHighlightWithNote(
                             event: event,
                             container: container,
-                            note: noteText.isEmpty ? nil : noteText
+                            note: Self.normalizedNote(noteText)
                         )
                         showNoteSheet = false
                     }
+                    .disabled(Self.normalizedNote(noteText) == nil)
                     .accessibilityIdentifier("pdfNoteSaveButton")
                 }
             }
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+        // A swipe-down must not silently drop a typed note; Cancel still works.
+        .interactiveDismissDisabled(Self.normalizedNote(noteText) != nil)
+    }
+
+    /// The note to store: trimmed, and nil when empty (a plain highlight).
+    static func normalizedNote(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Phase R4b: delegates to coordinator for highlight with note.
@@ -154,7 +163,7 @@ extension PDFReaderContainerView {
         container: ModelContainer,
         note: String?
     ) {
-        let locator = viewModel.makeCurrentLocator()
+        let locator = viewModel.makeLocator(for: event.anchor)
 
         if let coordinator = highlightCoordinator {
             Task {

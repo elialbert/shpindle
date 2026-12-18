@@ -47,7 +47,13 @@ struct HighlightActionCardView: View {
     // MARK: - Outer shells
 
     private var cardShell: some View {
-        cardContent
+        // Task 0233: at accessibility text sizes the content outgrows the popover's
+        // height; it then scrolls instead of being clipped. When it fits, nothing changes.
+        ViewThatFits(in: .vertical) {
+            cardContent
+            ScrollView { cardContent }
+                .scrollBounceBehavior(.basedOnSize)
+        }
             .frame(width: 320)
             .background(
                 RoundedRectangle(cornerRadius: 16)

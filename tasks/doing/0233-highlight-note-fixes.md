@@ -1,7 +1,7 @@
 ---
 id: 0233
 title: Highlight and note fixes (PDF page, lost notes, export, colours)
-owner: claude-sonnet (coordinator t1b)
+owner: claude (worker 0233)
 depends-on: []
 branch: task/0233-highlight-note-fixes
 ---

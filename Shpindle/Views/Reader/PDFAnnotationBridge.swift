@@ -103,24 +103,45 @@ enum PDFAnnotationBridge {
     // MARK: - Color Mapping
 
     /// Maps a color name string to a translucent UIColor for highlight annotations.
-    /// Defaults to yellow if the name is unrecognized.
+    /// The four picker names use the design swatches (same as EPUB/TXT painting) so a
+    /// PDF highlight matches the swatch the user tapped. Defaults to yellow if unrecognized.
     static func colorForName(_ name: String) -> UIColor {
-        switch name.lowercased() {
-        case "yellow":
-            return UIColor.yellow.withAlphaComponent(0.3)
-        case "blue":
-            return UIColor.blue.withAlphaComponent(0.3)
-        case "green":
-            return UIColor.green.withAlphaComponent(0.3)
-        case "pink":
-            return UIColor.systemPink.withAlphaComponent(0.3)
+        let lowered = name.lowercased()
+        switch lowered {
         case "orange":
             return UIColor.orange.withAlphaComponent(0.3)
         case "purple":
             return UIColor.purple.withAlphaComponent(0.3)
         default:
-            return UIColor.yellow.withAlphaComponent(0.3)
+            return HighlightPaintColor.fill(for: lowered)
         }
+    }
+
+    // MARK: - Cross-page selections
+
+    /// One line of a PDFKit selection: the page it sits on, its bounds in that page's
+    /// space, and its text.
+    struct SelectionLine: Equatable {
+        let pageIndex: Int
+        let bounds: CGRect
+        let text: String
+    }
+
+    /// Keeps only the lines on the page the selection starts on. Rects are anchored to
+    /// one page and scaled by that page's bounds, so lines of a later page would be
+    /// painted on the wrong place of the first page. Returns nil when no line has
+    /// usable bounds. `text` is nil when nothing was dropped (use the selection's own).
+    static func firstPageLines(
+        _ lines: [SelectionLine]
+    ) -> (pageIndex: Int, rects: [CGRect], text: String?)? {
+        guard let first = lines.first(where: { $0.bounds != .zero }) else { return nil }
+        let kept = lines.filter { $0.pageIndex == first.pageIndex }
+        let rects = kept.map(\.bounds).filter { $0 != .zero }
+        let dropped = kept.count != lines.count
+        let text = dropped
+            ? kept.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            : nil
+        return (first.pageIndex, rects, text)
     }
 
     // MARK: - Selection Event Construction
