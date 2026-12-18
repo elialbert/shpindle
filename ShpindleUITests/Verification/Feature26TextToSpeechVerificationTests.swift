@@ -348,4 +348,28 @@ final class Feature26TextToSpeechVerificationTests: XCTestCase {
         runTTSLifecycle(seed: .epubFixture, formatName: "EPUB")
     }
 
+    /// 0232: a sheet over the reader (a full-screen cover in landscape) fires the
+    /// reader's onDisappear; read-aloud must keep going while the book stays open.
+    func test_verify_0232_sheet_over_reader_in_landscape_keeps_reading() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(seed: .epubFixture)
+        XCTAssertTrue(openSeededBook(in: app), "the seeded book should open")
+        XCTAssertTrue(startReadAloud(in: app), "read aloud should start")
+        XCTAssertTrue(pauseAffordance(in: app).waitForExistence(timeout: 8))
+
+        ensureChromeVisible(in: app)
+        let searchButton = app.buttons[AccessibilityID.readerSearchButton]
+        XCTAssertTrue(searchButton.waitForHittable(timeout: 10), "Search button should be hittable")
+        searchButton.tap()
+        let cancel = app.buttons[AccessibilityID.searchCancelButton]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "search sheet should open")
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForDisappearance(timeout: 8), "search sheet should close")
+
+        XCTAssertTrue(
+            pauseAffordance(in: app).waitForExistence(timeout: 8),
+            "read aloud must still be speaking after a sheet came and went")
+    }
+
 }

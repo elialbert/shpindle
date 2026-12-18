@@ -158,6 +158,9 @@ final class ReaderSearchCoordinator {
         }
 
         if !alreadyIndexed {
+            // Until the rows land, a search would find nothing: the sheet shows
+            // "Indexing book…" and holds the query.
+            searchViewModel?.setIndexing(true)
             // Defer indexing to background (WI-F05)
             let coordinator = BackgroundIndexingCoordinator(
                 searchService: service
@@ -168,8 +171,10 @@ final class ReaderSearchCoordinator {
                 fingerprint: fingerprint,
                 format: format
             )
-            // Re-trigger search if user typed a query while indexing
-            searchViewModel?.retriggerIfNeeded()
+            await coordinator.waitUntilIdle()
+            // Indexing finished (or failed): clearing the flag re-runs the
+            // query the user typed meanwhile.
+            searchViewModel?.setIndexing(false)
         }
     }
 

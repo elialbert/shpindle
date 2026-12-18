@@ -97,6 +97,8 @@ struct ReaderContainerView: View {
     @State var tocDidLoad = false
     /// TTS service for read-aloud feature (WI-B03).
     @State var ttsService = TTSService()
+    /// The pending read-aloud start (text still loading); cancelled on close (0232).
+    @State var ttsStartTask: Task<Void, Never>?
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
     /// Task 0223: the chapter fraction on screen (EPUB), for the Annotations split.
@@ -559,8 +561,13 @@ struct ReaderContainerView: View {
         } message: {
             Text(bookmarkController?.failureMessage ?? "")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .readerPopped)) { _ in
+            ttsStartTask?.cancel()
+            ttsStartTask = nil
+        }
         .onDisappear {
-            ttsService.attachRemote(nil)
+            // Not read-aloud teardown: onDisappear also fires when a full-screen
+            // sheet covers the reader. TTSService ends on `.readerPopped` (0232).
             bookmarkController?.stop()
             #if DEBUG
             debugBridgeSearchTask?.cancel()
