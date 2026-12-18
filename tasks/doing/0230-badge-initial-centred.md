@@ -1,7 +1,7 @@
 ---
 id: 0230
 title: Centre the initial inside teammate badges
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: []
 branch: task/0230-badge-initial-centred
 ---
