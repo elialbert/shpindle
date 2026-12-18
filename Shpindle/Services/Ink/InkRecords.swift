@@ -212,6 +212,29 @@ struct TeamInkChangeBatch: Sendable {
     let events: [TeamInkChangeEvent]
     let cursor: String
     let headRev: Int64
+    /// New teammate highlights and notes the page announced (task 0236). They are never
+    /// stored (the reader fetches those per book); they only feed the update center.
+    var noteSignals: [TeamNoteSignal] = []
+    /// Teammate display names by lowercased user id, for the update-center wording.
+    var memberNames: [String: String] = [:]
+    /// True for an incremental pull after the first team sync; the first pull, a snapshot
+    /// or a recovery baselines silently (task 0236).
+    var recordsUpdates = false
+}
+
+/// One new teammate highlight or note seen in the team feed (task 0236).
+struct TeamNoteSignal: Sendable, Equatable {
+    enum Kind: String, Sendable { case highlight, note }
+
+    /// Lowercased server user id of the author.
+    let userId: String
+    let bookId: String
+    let kind: Kind
+    /// The annotation as a `team/annotations` wire row (id, user_id, kind, locator, note...),
+    /// kept so the update row can list it behind the spoiler split. Nil when oversized.
+    var row: Data? = nil
+    /// The annotation's server id; an id announced once is never announced again.
+    var annotationId: String? = nil
 }
 
 /// Protocol for actor-isolated ink annotation persistence and sync storage.

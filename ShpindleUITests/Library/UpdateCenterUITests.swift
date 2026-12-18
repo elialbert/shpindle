@@ -1,5 +1,5 @@
 // Purpose: Task 0219 simulator check. Seeds the inbox (`--seed-update-center`) and drives the
-// bell, badge, list, Mark all read, a missing-book tap and the three Settings toggles.
+// bell, badge, list, Mark all read, a missing-book tap and the four Settings toggles.
 //
 // @coordinates-with: TestSeeder+UpdateCenter.swift, UpdateCenterView.swift, SettingsView.swift
 
@@ -39,6 +39,49 @@ final class UpdateCenterUITests: XCTestCase {
         XCTAssertEqual(app.buttons["updatesBellButton"].label, "Updates")
     }
 
+    /// Task 0236: the seeded teammate row is listed and opens its book.
+    func testTeammateRowHidesAheadNotesUntilShown() {
+        let app = launch(dark: false)
+        app.buttons["updatesBellButton"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara added 3 notes'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        func text(_ part: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        }
+        XCTAssertTrue(text("A passage you have read").waitForExistence(timeout: 10), "read notes show their text")
+        XCTAssertTrue(app.descendants(matching: .any)["annotationsYouAreHere"].exists)
+        let toggle = app.buttons["annotationsAheadToggle"]
+        XCTAssertTrue(toggle.exists)
+        XCTAssertFalse(text("The butler did it").exists, "an ahead note's text is not built while hidden")
+        attach("7-team-row-hidden")
+        toggle.tap()
+        XCTAssertTrue(text("The butler did it").waitForExistence(timeout: 5))
+        attach("8-team-row-shown")
+        // Closing and opening the row hides the ahead note again.
+        row.tap()
+        row.tap()
+        XCTAssertTrue(app.buttons["annotationsAheadToggle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(text("The butler did it").exists)
+    }
+
+    func testTeammateRowOffersTheBook() {
+        let app = launch(dark: false)
+        app.buttons["updatesBellButton"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara added 3 notes'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let open = app.buttons["updatesOpenBookButton"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        // The seeded placeholder book has no real pages, so the check is that the sheet hands over
+        // to the reader (the real open-at-own-place path is the same `.book` destination).
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: open)
+        waitForExpectations(timeout: 15)
+        XCTAssertFalse(app.buttons["updatesBellButton"].isHittable, "the reader replaced the library")
+    }
+
     /// Task 0234: a "new shared book" entry with no local copy opens the Shpindex library
     /// (here the sign-in flow, signed out), not a "was removed from this device" alert.
     func testTappingANewSharedBookOpensTheSharedLibraryNotARemovedAlert() {
@@ -75,14 +118,15 @@ final class UpdateCenterUITests: XCTestCase {
         let shared = app.switches["updatesSharedBooksToggle"]
         let devices = app.switches["updatesMyDevicesToggle"]
         let problems = app.switches["updatesSyncProblemsToggle"]
-        for toggle in [shared, devices, problems] {
+        let teammates = app.switches["updatesTeammatesToggle"]
+        for toggle in [shared, devices, teammates, problems] {
             var swipes = 0
             while !toggle.exists && swipes < 6 { app.swipeUp(); swipes += 1 }
             XCTAssertTrue(toggle.exists)
             XCTAssertEqual(toggle.value as? String, "1", "on by default")
         }
         attach("6-settings-toggles")
-        for toggle in [shared, devices, problems] {
+        for toggle in [shared, devices, teammates, problems] {
             flip(toggle)
             XCTAssertEqual(toggle.value as? String, "0")
             flip(toggle)

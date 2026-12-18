@@ -58,6 +58,10 @@ struct ShpindexFixtureServer: ShpindexHTTPTransport {
             await coordinator.signIn(server: "https://fixture.invalid", username: "demo", password: "demo")
             // A simulator reused across runs may hold another account's ink state.
             await coordinator.confirmInkReset()
+            // The account change above wipes the update inbox; a seeded inbox is laid again after it.
+            if ProcessInfo.processInfo.arguments.contains(TestSeeder.updateCenterArgument) {
+                await TestSeeder.seedUpdateCenter(persistence: store)
+            }
         }
         return coordinator
     }

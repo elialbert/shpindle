@@ -134,6 +134,11 @@ extension PersistenceActor {
 
         try context.save()
         postAnnotationsDidChange()
+        // After the pull commits; recording can never fail the sync (task 0236).
+        if batch.recordsUpdates {
+            let drafts = teamNoteDrafts(batch.noteSignals, names: batch.memberNames)
+            if !drafts.isEmpty { recordUpdates(drafts) }
+        }
     }
 
     // MARK: - Atomic Teammate Snapshot Replacement (§7.4)

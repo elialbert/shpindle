@@ -88,6 +88,79 @@ extension PersistenceActor {
         return drafts
     }
 
+    /// One draft per book that got new teammate highlights or notes (task 0236).
+    /// Books this device lacks are dropped later by `recordUpdates`.
+    func teamNoteDrafts(_ signals: [TeamNoteSignal], names: [String: String]) -> [UpdateDraft] {
+        guard UpdateCategory.teammates.isEnabled(), !signals.isEmpty else { return [] }
+        var order: [String] = []
+        var byBook: [String: [TeamNoteSignal]] = [:]
+        for signal in signals {
+            if byBook[signal.bookId] == nil { order.append(signal.bookId) }
+            byBook[signal.bookId, default: []].append(signal)
+        }
+        rememberTeamNotes(byBook, names: names)
+        var drafts: [UpdateDraft] = []
+        for bookId in order {
+            // Only ids never announced: an edit of a just-announced note is not news.
+            let all = byBook[bookId] ?? []
+            let fresh = TeamUpdateNoteStore.standard.claimUnannounced(all.compactMap(\.annotationId), bookId: bookId)
+            let news = all.filter { $0.annotationId.map(fresh.contains) ?? true }
+            guard !news.isEmpty else { continue }
+            drafts.append(UpdateDraft(
+                kind: .teamAnnotations, bookServerId: bookId,
+                detail: Self.teamNoteDetail(news, names: names),
+                noteIds: news.compactMap(\.annotationId)
+            ))
+        }
+        return drafts
+    }
+
+    /// Keeps the notes behind each row (what the expanded row lists) in the side store,
+    /// parsed the way the reader parses them. The store holds only what the list needs.
+    private func rememberTeamNotes(_ byBook: [String: [TeamNoteSignal]], names: [String: String]) {
+        let context = ModelContext(modelContainer)
+        let synced = (try? context.fetch(FetchDescriptor<ShpindexSyncedBook>())) ?? []
+        let keyByBook = Dictionary(
+            synced.compactMap { row in row.fingerprintKey.map { (row.bookId, $0) } }, uniquingKeysWith: { first, _ in first })
+        for (bookId, signals) in byBook {
+            guard let key = keyByBook[bookId], let fingerprint = DocumentFingerprint(canonicalKey: key) else { continue }
+            let rows = signals.compactMap { $0.row.flatMap { try? JSONSerialization.jsonObject(with: $0) } }
+            guard !rows.isEmpty,
+                  let body = try? JSONSerialization.data(withJSONObject: ["annotations": rows]),
+                  let parsed = ShpindexTeamWire.annotations(from: body, fingerprintIsPDF: fingerprint.format == .pdf)
+            else { continue }
+            TeamUpdateNoteStore.standard.append(parsed.items, names: names, bookId: bookId)
+        }
+    }
+
+    /// "Sara added a note", "Sara and Ben added 3 notes and highlights".
+    /// Names come from `/v1/team`; a teammate it does not know is "A teammate".
+    static func teamNoteDetail(_ signals: [TeamNoteSignal], names: [String: String]) -> String {
+        var who: [String] = []
+        var unnamed = false
+        for signal in signals {
+            if let name = names[signal.userId] {
+                if !who.contains(name) { who.append(name) }
+            } else { unnamed = true }
+        }
+        let subject: String
+        switch (who.count, unnamed) {
+        case (0, _): subject = "A teammate"
+        case (1, false): subject = who[0]
+        case (2, false): subject = "\(who[0]) and \(who[1])"
+        default:
+            let others = who.count - 1 + (unnamed ? 1 : 0)
+            subject = "\(who[0]) and \(others) other\(others == 1 ? "" : "s")"
+        }
+        let count = signals.count
+        if count == 1 {
+            return signals[0].kind == .note ? "\(subject) added a note" : "\(subject) highlighted a passage"
+        }
+        if signals.allSatisfy({ $0.kind == .note }) { return "\(subject) added \(count) notes" }
+        if signals.allSatisfy({ $0.kind == .highlight }) { return "\(subject) highlighted \(count) passages" }
+        return "\(subject) added \(count) notes and highlights"
+    }
+
     private func localBookTitle(fingerprintKey: String, in context: ModelContext) -> String? {
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.fingerprintKey == fingerprintKey })
         descriptor.fetchLimit = 1
@@ -120,6 +193,9 @@ extension PersistenceActor {
                     && ($0.readAt == nil || draft.kind == .syncProblem)
             }) {
                 match.detail = draft.detail
+                if let bookId = draft.bookServerId {
+                    TeamUpdateNoteStore.standard.attach(draft.noteIds, entryId: match.entryId.uuidString, bookId: bookId)
+                }
                 match.title = title
                 match.fingerprintKey = fingerprint ?? match.fingerprintKey
                 if draft.kind != .syncProblem { match.createdAt = now }
@@ -130,6 +206,9 @@ extension PersistenceActor {
                 )
                 context.insert(entry)
                 existing.append(entry)
+                if let bookId = draft.bookServerId {
+                    TeamUpdateNoteStore.standard.attach(draft.noteIds, entryId: entry.entryId.uuidString, bookId: bookId)
+                }
             }
             changed = true
         }
@@ -186,7 +265,8 @@ extension PersistenceActor {
                 guard let kind = UpdateEntryKind(rawValue: row.kind) else { return nil }
                 return UpdateEntryRecord(
                     id: row.entryId, kind: kind, fingerprintKey: row.fingerprintKey, title: row.title,
-                    detail: row.detail, createdAt: row.createdAt, isRead: row.readAt != nil
+                    detail: row.detail, createdAt: row.createdAt, isRead: row.readAt != nil,
+                    bookServerId: row.bookServerId
                 )
             }
     }
@@ -214,6 +294,7 @@ extension PersistenceActor {
 
     /// Sign-out: another account must never see this one's entries.
     func deleteAllUpdateEntries() {
+        TeamUpdateNoteStore.standard.clearAll()
         let context = ModelContext(modelContainer)
         guard let rows = try? context.fetch(FetchDescriptor<UpdateEntry>()), !rows.isEmpty else { return }
         rows.forEach(context.delete)

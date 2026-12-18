@@ -62,10 +62,16 @@ final class UpdateCenter {
         // Optimistic, then durable; the store notification reloads the truth.
         entries = entries.map { UpdateEntryRecord(
             id: $0.id, kind: $0.kind, fingerprintKey: $0.fingerprintKey, title: $0.title,
-            detail: $0.detail, createdAt: $0.createdAt, isRead: true
+            detail: $0.detail, createdAt: $0.createdAt, isRead: true,
+            bookServerId: $0.bookServerId
         ) }
         unreadCount = 0
         Task { [store] in await store.markAllUpdatesRead() }
+    }
+
+    /// The saved reading position on this device (task 0236: splits a teammate row's notes).
+    func savedPosition(fingerprintKey: String) async -> Locator? {
+        try? await store.loadPosition(bookFingerprintKey: fingerprintKey)
     }
 
     func markRead(_ id: UUID) {

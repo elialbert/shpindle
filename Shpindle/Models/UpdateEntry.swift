@@ -17,19 +17,22 @@ enum UpdateEntryKind: String, Sendable, CaseIterable {
     case positionMoved
     case highlightsMoved
     case syncProblem
+    /// Task 0236: teammates added highlights or notes to a book on this device.
+    case teamAnnotations
 
     var category: UpdateCategory {
         switch self {
         case .sharedBook: .sharedBooks
         case .positionMoved, .highlightsMoved: .myDevices
         case .syncProblem: .syncProblems
+        case .teamAnnotations: .teammates
         }
     }
 }
 
 /// What a Settings toggle switches on or off.
 enum UpdateCategory: String, Sendable, CaseIterable {
-    case sharedBooks, myDevices, syncProblems
+    case sharedBooks, myDevices, syncProblems, teammates
 
     var defaultsKey: String { "updateCenter.\(rawValue)" }
 
@@ -73,6 +76,8 @@ struct UpdateEntryRecord: Sendable, Identifiable, Equatable {
     let detail: String
     let createdAt: Date
     let isRead: Bool
+    /// The server book id (task 0236: finds the notes behind a teammate row).
+    var bookServerId: String? = nil
 }
 
 /// What a pull or sync failure noticed, before dedupe and title lookup.
@@ -82,6 +87,8 @@ struct UpdateDraft: Sendable, Equatable {
     var fingerprintKey: String?
     var title: String?
     let detail: String
+    /// Task 0236: the teammate annotation ids this draft announces (tied to the row it lands in).
+    var noteIds: [String] = []
 }
 
 extension Notification.Name {

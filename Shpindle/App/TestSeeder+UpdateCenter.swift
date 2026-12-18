@@ -18,14 +18,45 @@ extension TestSeeder {
 }
 
 extension PersistenceActor {
+    /// Three teammate notes behind the "Sara added 3 notes" row, and a 40% reading position,
+    /// so the row shows two read notes, "You are here" and one hidden ahead note.
+    func seedTeamNotes(context: ModelContext, title: String) {
+        guard let book = (try? context.fetch(FetchDescriptor<Book>()))?.first else { return }
+        if book.readingPosition == nil {
+            let locator = Locator(
+                bookFingerprint: book.fingerprint, href: nil, progression: nil,
+                totalProgression: 0.4, cfi: nil, page: nil, charOffsetUTF16: nil,
+                charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil
+            )
+            let position = ReadingPosition(locator: locator, updatedAt: Date(), deviceId: "debug")
+            position.book = book
+            book.readingPosition = position
+            context.insert(position)
+        }
+        func note(_ id: String, _ quote: String, _ at: Double) -> TeammateAnnotation {
+            TeammateAnnotation(
+                id: id, userId: "u-sara", kind: .note, quote: quote, note: "Sara's thought on \(id)", href: "ch1.xhtml",
+                progression: at, totalProgression: at, page: nil, textBefore: nil, textAfter: nil)
+        }
+        TeamUpdateNoteStore.standard.append(
+            [note("n1", "An early passage", 0.1), note("n2", "A passage you have read", 0.3),
+             note("n3", "The butler did it", 0.8)],
+            names: ["u-sara": "Sara"], bookId: "debug-\(title)")
+    }
+
     /// Links to the first local book (if any) so one row opens a book; the rest point nowhere.
     func debugSeedUpdateEntries() {
         let context = ModelContext(modelContainer)
         let firstKey = (try? context.fetch(FetchDescriptor<Book>()))?.first?.fingerprintKey
         let firstTitle = (try? context.fetch(FetchDescriptor<Book>()))?.first?.title ?? "The Witch"
+        // Idempotent: the fixture sign-in wipes the inbox (account change) and re-seeds after it.
+        for old in (try? context.fetch(FetchDescriptor<UpdateEntry>())) ?? [] { context.delete(old) }
+        TeamUpdateNoteStore.standard.clearAll()
         let now = Date()
         let rows: [(UpdateEntryKind, String?, String, String, TimeInterval)] = [
             (.syncProblem, nil, "Sync problem", "3 changes waiting, server unreachable", 600),
+            (.teamAnnotations, firstKey, firstTitle, "Sara added 3 notes", 1_800),
             (.positionMoved, firstKey, firstTitle, "Position updated from Web", 3_600),
             (.sharedBook, firstKey, firstTitle, "New book in the shared library", 7_200),
             (.sharedBook, "debug-missing-fingerprint", "A book that was deleted",
@@ -33,12 +64,18 @@ extension PersistenceActor {
             (.highlightsMoved, nil, "Old highlights", "Highlights updated from iPad", 200_000),
         ]
         for (kind, key, title, detail, age) in rows {
-            context.insert(UpdateEntry(
+            let entry = UpdateEntry(
                 kind: kind, bookServerId: key == nil ? nil : "debug-\(title)", fingerprintKey: key,
                 title: title, detail: detail, createdAt: now.addingTimeInterval(-age)
-            ))
+            )
+            context.insert(entry)
+            if kind == .teamAnnotations, key != nil {
+                TeamUpdateNoteStore.standard.attach(["n1", "n2", "n3"], entryId: entry.entryId.uuidString, bookId: "debug-\(title)")
+            }
         }
-        try? context.save()
+        do { try context.save() } catch { print("seed-update-center: entries save failed: \(error)") }
+        seedTeamNotes(context: context, title: firstTitle)
+        do { try context.save() } catch { print("seed-update-center: position save failed: \(error)") }
         NotificationCenter.default.post(name: .updateCenterDidChange, object: nil)
     }
 }
