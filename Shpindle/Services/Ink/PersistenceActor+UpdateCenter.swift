@@ -88,6 +88,58 @@ extension PersistenceActor {
         return drafts
     }
 
+    /// One draft per book that got new teammate highlights, notes or replies (task 0236).
+    /// Books this device lacks are dropped later by `recordUpdates`.
+    func teamNoteDrafts(_ signals: [TeamNoteSignal], names: [String: String]) -> [UpdateDraft] {
+        guard UpdateCategory.teammates.isEnabled(), !signals.isEmpty else { return [] }
+        var order: [String] = []
+        var byBook: [String: [TeamNoteSignal]] = [:]
+        for signal in signals {
+            if byBook[signal.bookId] == nil { order.append(signal.bookId) }
+            byBook[signal.bookId, default: []].append(signal)
+        }
+        return order.map { bookId in
+            UpdateDraft(
+                kind: .teamAnnotations, bookServerId: bookId,
+                detail: Self.teamNoteDetail(byBook[bookId] ?? [], names: names)
+            )
+        }
+    }
+
+    /// "Sara added a note", "Sara and Ben added 3 notes and highlights",
+    /// "Sara replied to your highlight". Names come from `/v1/team`; a teammate it does
+    /// not know is "A teammate".
+    static func teamNoteDetail(_ signals: [TeamNoteSignal], names: [String: String]) -> String {
+        var who: [String] = []
+        var unnamed = false
+        for signal in signals {
+            if let name = names[signal.userId] {
+                if !who.contains(name) { who.append(name) }
+            } else { unnamed = true }
+        }
+        let subject: String
+        switch (who.count, unnamed) {
+        case (0, _): subject = "A teammate"
+        case (1, false): subject = who[0]
+        case (2, false): subject = "\(who[0]) and \(who[1])"
+        default:
+            let others = who.count - 1 + (unnamed ? 1 : 0)
+            subject = "\(who[0]) and \(others) other\(others == 1 ? "" : "s")"
+        }
+        let replies = signals.filter(\.isReply)
+        if replies.count == signals.count {
+            if signals.count == 1 { return "\(subject) replied\(replies[0].repliesToMe ? " to your highlight" : "")" }
+            return "\(subject) added \(signals.count) replies"
+        }
+        let count = signals.count
+        if count == 1 {
+            return signals[0].kind == .note ? "\(subject) added a note" : "\(subject) highlighted a passage"
+        }
+        if signals.allSatisfy({ $0.kind == .note }) { return "\(subject) added \(count) notes" }
+        if signals.allSatisfy({ $0.kind == .highlight }) { return "\(subject) highlighted \(count) passages" }
+        return "\(subject) added \(count) notes and highlights"
+    }
+
     private func localBookTitle(fingerprintKey: String, in context: ModelContext) -> String? {
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.fingerprintKey == fingerprintKey })
         descriptor.fetchLimit = 1

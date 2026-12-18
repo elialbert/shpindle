@@ -138,6 +138,7 @@ struct UpdateCenterView: View {
         case .positionMoved: "arrow.triangle.2.circlepath"
         case .highlightsMoved: "highlighter"
         case .syncProblem: "exclamationmark.triangle"
+        case .teamAnnotations: "text.bubble"
         }
     }
 

@@ -17,19 +17,22 @@ enum UpdateEntryKind: String, Sendable, CaseIterable {
     case positionMoved
     case highlightsMoved
     case syncProblem
+    /// Task 0236: teammates added highlights or notes (or replies) to a book on this device.
+    case teamAnnotations
 
     var category: UpdateCategory {
         switch self {
         case .sharedBook: .sharedBooks
         case .positionMoved, .highlightsMoved: .myDevices
         case .syncProblem: .syncProblems
+        case .teamAnnotations: .teammates
         }
     }
 }
 
 /// What a Settings toggle switches on or off.
 enum UpdateCategory: String, Sendable, CaseIterable {
-    case sharedBooks, myDevices, syncProblems
+    case sharedBooks, myDevices, syncProblems, teammates
 
     var defaultsKey: String { "updateCenter.\(rawValue)" }
 

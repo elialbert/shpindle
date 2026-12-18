@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(UpdateCategory.sharedBooks.defaultsKey) private var updatesSharedBooks = true
     @AppStorage(UpdateCategory.myDevices.defaultsKey) private var updatesMyDevices = true
     @AppStorage(UpdateCategory.syncProblems.defaultsKey) private var updatesSyncProblems = true
+    @AppStorage(UpdateCategory.teammates.defaultsKey) private var updatesTeammates = true
     /// Task 0110: UserDefaults-backed, like the reader's own store, so edits made
     /// here are what the Display sheet and the next opened book read.
     @State private var displayStore = ReaderSettingsStore()
@@ -114,12 +115,14 @@ struct SettingsView: View {
                 .accessibilityIdentifier("updatesSharedBooksToggle")
             Toggle("My devices", isOn: $updatesMyDevices)
                 .accessibilityIdentifier("updatesMyDevicesToggle")
+            Toggle("Teammates", isOn: $updatesTeammates)
+                .accessibilityIdentifier("updatesTeammatesToggle")
             Toggle("Sync problems", isOn: $updatesSyncProblems)
                 .accessibilityIdentifier("updatesSyncProblemsToggle")
         } header: {
             SettingsSectionHeader(theme: theme, title: "Updates")
         } footer: {
-            Text("Choose what the bell in the library lists: new books in the shared library, reading progress and highlights from your other devices, and sync problems.")
+            Text("Choose what the bell in the library lists: new books in the shared library, reading progress and highlights from your other devices, teammates' new notes and highlights, and sync problems.")
         }
         .listRowBackground(Color(theme.sheetCardSurfaceColor))
     }

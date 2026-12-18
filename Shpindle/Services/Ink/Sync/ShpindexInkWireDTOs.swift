@@ -540,4 +540,29 @@ struct ShpindexTeamChangeItem: Decodable, Sendable {
             return nil
         }
     }
+
+    /// Task 0236: a NEW teammate highlight or note (not ink or a bookmark, not a delete,
+    /// not the signed-in user's own row, not a later edit of an older row). An edit
+    /// shows as `updated_at` later than `created_at`. Nil for anything else.
+    func toNoteSignal(ownUserId: String?) -> TeamNoteSignal? {
+        guard type == "team_annotation", !deleted,
+              let data, case .object(let dict) = data,
+              case .string(let kindName) = dict["kind"], let kind = TeamNoteSignal.Kind(rawValue: kindName),
+              case .string(let bookId) = dict["book_id"], !bookId.isEmpty, bookId.utf8.count <= 128 else { return nil }
+        let author = userId.lowercased()
+        if let ownUserId, author == ownUserId.lowercased() { return nil }
+        func date(_ key: String) -> Date? {
+            if case .string(let text) = dict[key] { return ShpindexWireDate.parse(text) }
+            return nil
+        }
+        if let created = date("created_at"), let updated = date("updated_at"),
+           updated.timeIntervalSince(created) > 1 { return nil }
+        var isReply = false
+        var repliesToMe = false
+        if case .object(let reply) = dict["reply_to"], case .string(let target) = reply["user_id"] {
+            isReply = true
+            if let ownUserId { repliesToMe = target.lowercased() == ownUserId.lowercased() }
+        }
+        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind, isReply: isReply, repliesToMe: repliesToMe)
+    }
 }

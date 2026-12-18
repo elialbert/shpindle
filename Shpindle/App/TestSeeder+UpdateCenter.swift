@@ -26,6 +26,7 @@ extension PersistenceActor {
         let now = Date()
         let rows: [(UpdateEntryKind, String?, String, String, TimeInterval)] = [
             (.syncProblem, nil, "Sync problem", "3 changes waiting, server unreachable", 600),
+            (.teamAnnotations, firstKey, firstTitle, "Sara added 3 notes", 1_800),
             (.positionMoved, firstKey, firstTitle, "Position updated from Web", 3_600),
             (.sharedBook, firstKey, firstTitle, "New book in the shared library", 7_200),
             (.sharedBook, "debug-missing-fingerprint", "A book that was deleted",

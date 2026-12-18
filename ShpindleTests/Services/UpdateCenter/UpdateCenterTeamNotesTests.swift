@@ -1,0 +1,234 @@
+// Purpose: Task 0236. Teammates' new highlights, notes and replies reach the update center
+// from the team feed: who, how many, which books, and what stays silent (baseline,
+// own rows, deletes, edits, ink, bookmarks, books not on this device, category off).
+
+import Foundation
+import Testing
+@testable import Shpindle
+
+private actor TeamFeedTransport: ShpindexHTTPTransport {
+    private var pages: [String]
+    private let members: String?
+    init(pages: [String], members: String?) {
+        self.pages = pages
+        self.members = members
+    }
+
+    func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
+        switch request.url.path {
+        case "/v1/team/changes":
+            let body = pages.isEmpty ? UpdateCenterTeamNotesTests.page([]) : pages.removeFirst()
+            return ShpindexHTTPResponse(statusCode: 200, body: Data(body.utf8))
+        case "/v1/team":
+            guard let members else { return ShpindexHTTPResponse(statusCode: 500, body: Data()) }
+            return ShpindexHTTPResponse(statusCode: 200, body: Data(members.utf8))
+        default:
+            throw ShpindexSyncError.httpError(statusCode: 404, message: "unrouted")
+        }
+    }
+}
+
+@Suite("Update center: teammates' notes (task 0236)", .serialized)
+struct UpdateCenterTeamNotesTests {
+    private let baseURL = URL(string: "https://sync.example.test")!
+    private let serverBookId = "6f1c2a8e-0b7d-4f43-9a51-3c0de2b1a777"
+    private let sha = String(repeating: "c", count: 64)
+    private static let members = """
+    {"members":[{"id":"u-sara","username":"Sara","initial":"S","color_slot":1},
+                {"id":"u-ben","username":"Ben","initial":"B","color_slot":2},
+                {"id":"u-eli","username":"Eli","initial":"E","color_slot":3,"current":true}]}
+    """
+
+    private var fingerprint: DocumentFingerprint {
+        DocumentFingerprint(contentSHA256: sha, fileByteCount: 2048, format: .epub)
+    }
+
+    // MARK: - Fixtures
+
+    static func page(_ items: [String], cursor: String = "ts:1") -> String {
+        """
+        {"changes":[\(items.joined(separator: ","))],"cursor":"\(cursor)","has_more":false,"head_rev":1}
+        """
+    }
+
+    private func item(
+        user: String = "u-sara", kind: String = "highlight", book: String? = nil, deleted: Bool = false,
+        created: String = "2026-12-18T10:00:00Z", updated: String = "2026-12-18T10:00:00Z", replyTo: String? = nil
+    ) -> String {
+        let id = UUID().uuidString.lowercased()
+        let bookId = book ?? serverBookId
+        if deleted {
+            return #"{"type":"team_annotation","id":"\#(id)","user_id":"\#(user)","rev":9,"deleted":true,"data":{"book_id":"\#(bookId)","user_id":"\#(user)"}}"#
+        }
+        let reply = replyTo.map { #","reply_to":\#($0)"# } ?? ""
+        return """
+        {"type":"team_annotation","id":"\(id)","user_id":"\(user)","rev":9,"deleted":false,
+         "data":{"book_id":"\(bookId)","user_id":"\(user)","kind":"\(kind)",
+                 "locator":{"href":"ch1.xhtml","type":"application/xhtml+xml","text":{"highlight":"quoted text"}},
+                 "color":"yellow","note":"a thought","client_created_at":"\(created)",
+                 "created_at":"\(created)","updated_at":"\(updated)"\(reply)}}
+        """
+    }
+
+    private func makeClient(
+        _ pages: [String], persistence: PersistenceActor, members: String? = UpdateCenterTeamNotesTests.members,
+        ownUserId: String? = "u-eli"
+    ) -> ShpindexInkSyncClient {
+        ShpindexInkSyncClient(
+            baseURL: baseURL, bearerToken: "tok", transport: TeamFeedTransport(pages: pages, members: members),
+            store: persistence, ownUserId: ownUserId
+        )
+    }
+
+    /// A persistence holding the book (linked to the server id) and a team cursor already
+    /// stored, so the next team pull is not the first one.
+    private func makeTeamSyncedPersistence() async throws -> PersistenceActor {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        _ = try await PersistenceTestHelper.insertBook(persistence: persistence, title: "The Witch", sha: sha, byteCount: 2048)
+        #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
+        let json = """
+        {"id":"\(serverBookId)","rev":3,"title":"The Witch","authors":[],
+         "file":{"sha256":"\(sha)","size":2048,"fingerprint":"\(fingerprint.canonicalKey)"}}
+        """
+        let book = try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8))
+        try await persistence.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: "acct")
+        _ = try await makeClient([Self.page([])], persistence: persistence).pullTeamChanges()
+        return persistence
+    }
+
+    private func withTeammatesSwitch(_ value: Bool, _ body: () async throws -> Void) async rethrows {
+        let defaults = UserDefaults.standard
+        let old = defaults.object(forKey: UpdateCategory.teammates.defaultsKey)
+        defaults.set(value, forKey: UpdateCategory.teammates.defaultsKey)
+        defer { defaults.set(old, forKey: UpdateCategory.teammates.defaultsKey) }
+        try await body()
+    }
+
+    // MARK: - Recording
+
+    @Test("A teammate's new note on a book here becomes one entry that names them")
+    func newNoteNamesTheTeammate() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        _ = try await makeClient([Self.page([item(kind: "note")])], persistence: persistence).pullTeamChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.count == 1)
+        #expect(entries.first?.kind == .teamAnnotations)
+        #expect(entries.first?.title == "The Witch")
+        #expect(entries.first?.detail == "Sara added a note")
+        #expect(entries.first?.fingerprintKey == fingerprint.canonicalKey)
+        #expect(entries.first?.isRead == false)
+    }
+
+    @Test("A highlight reads as highlighting a passage")
+    func highlightWording() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        _ = try await makeClient([Self.page([item(kind: "highlight")])], persistence: persistence).pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara highlighted a passage"])
+    }
+
+    @Test("Several new annotations on one book make one row, counted")
+    func severalAnnotationsOneRow() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let page = Self.page([item(kind: "note"), item(kind: "note"), item(user: "u-ben", kind: "highlight")])
+        _ = try await makeClient([page], persistence: persistence).pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara and Ben added 3 notes and highlights"])
+    }
+
+    @Test("A later pull while the row is unread refreshes it instead of adding a second")
+    func repeatPullRefreshesUnreadRow() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let client = makeClient(
+            [Self.page([item(kind: "note")], cursor: "ts:2"), Self.page([item(kind: "note"), item(kind: "note")], cursor: "ts:3")],
+            persistence: persistence
+        )
+        _ = try await client.pullTeamChanges()
+        _ = try await client.pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara added 2 notes"])
+    }
+
+    @Test("A reply to your own highlight says so")
+    func replyToMe() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let reply = item(kind: "note", replyTo: #"{"user_id":"U-ELI","annotation_id":"\#(UUID().uuidString)"}"#)
+        _ = try await makeClient([Self.page([reply])], persistence: persistence).pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara replied to your highlight"])
+    }
+
+    @Test("A teammate the name list lacks, or a failed name fetch, reads as a teammate")
+    func unknownNameFallsBack() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        _ = try await makeClient([Self.page([item(kind: "note")])], persistence: persistence, members: nil).pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["A teammate added a note"])
+    }
+
+    // MARK: - Silence
+
+    @Test("Own rows, deletes, edits, bookmarks and books not on this device record nothing")
+    func leftOut() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let items = [
+            item(user: "U-ELI", kind: "note"),
+            item(deleted: true),
+            item(kind: "note", created: "2026-12-18T10:00:00Z", updated: "2026-12-18T10:05:00Z"),
+            item(kind: "bookmark"),
+            item(kind: "note", book: "00000000-0000-4000-8000-000000000000"),
+            #"{"type":"team_member","id":"u-sara","user_id":"u-sara","rev":10,"deleted":true,"data":{"user_id":"u-sara"}}"#,
+        ]
+        _ = try await makeClient([Self.page(items)], persistence: persistence).pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+    }
+
+    @Test("With the Teammates category off nothing is recorded")
+    func categoryOff() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        try await withTeammatesSwitch(false) {
+            _ = try await makeClient([Self.page([item(kind: "note")])], persistence: persistence).pullTeamChanges()
+        }
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+    }
+
+    @Test("The first team pull baselines silently, across pages, then later notes record")
+    func firstPullBaselines() async throws {
+        let persistence = try PersistenceTestHelper.makePersistence()
+        _ = try await PersistenceTestHelper.insertBook(persistence: persistence, title: "The Witch", sha: sha, byteCount: 2048)
+        #expect(try await persistence.prepareInkSyncAccount("acct", reset: false))
+        let json = """
+        {"id":"\(serverBookId)","rev":3,"title":"The Witch","authors":[],
+         "file":{"sha256":"\(sha)","size":2048,"fingerprint":"\(fingerprint.canonicalKey)"}}
+        """
+        let book = try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8))
+        try await persistence.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: "acct")
+
+        let firstPage = """
+        {"changes":[\(item(kind: "note"))],"cursor":"ts:1","has_more":true,"head_rev":1}
+        """
+        let client = makeClient(
+            [firstPage, Self.page([item(kind: "note")], cursor: "ts:2"), Self.page([item(kind: "note")], cursor: "ts:3")],
+            persistence: persistence
+        )
+        _ = try await client.pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+        _ = try await client.pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara added a note"])
+    }
+
+    // MARK: - Wording
+
+    @Test("Wording for several people, unnamed people and replies")
+    func wording() {
+        func signal(_ user: String, _ kind: TeamNoteSignal.Kind = .note, reply: Bool = false, toMe: Bool = false) -> TeamNoteSignal {
+            TeamNoteSignal(userId: user, bookId: "b", kind: kind, isReply: reply, repliesToMe: toMe)
+        }
+        let names = ["u-sara": "Sara", "u-ben": "Ben", "u-kim": "Kim"]
+        typealias P = PersistenceActor
+        #expect(P.teamNoteDetail([signal("u-sara", .highlight), signal("u-sara", .highlight)], names: names)
+            == "Sara highlighted 2 passages")
+        #expect(P.teamNoteDetail([signal("u-sara"), signal("u-ben"), signal("u-kim")], names: names)
+            == "Sara and 2 others added 3 notes")
+        #expect(P.teamNoteDetail([signal("u-sara"), signal("u-who")], names: names) == "Sara and 1 other added 2 notes")
+        #expect(P.teamNoteDetail([signal("u-who")], names: names) == "A teammate added a note")
+        #expect(P.teamNoteDetail([signal("u-sara", reply: true)], names: names) == "Sara replied")
+        #expect(P.teamNoteDetail([signal("u-sara", reply: true), signal("u-sara", reply: true)], names: names)
+            == "Sara added 2 replies")
+    }
+}
