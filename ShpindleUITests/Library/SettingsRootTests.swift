@@ -13,7 +13,15 @@ final class SettingsRootTests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Reading"].exists)
-        XCTAssertTrue(app.staticTexts["About"].exists)
+        // About sits near the bottom of a lazy list; the Updates toggles (task
+        // 0236 added Teammates) can push it below the fold, so scroll to it.
+        let about = app.staticTexts["About"]
+        var aboutSwipes = 0
+        while !about.waitForExistence(timeout: 2), aboutSwipes < 6 {
+            app.swipeUp()
+            aboutSwipes += 1
+        }
+        XCTAssertTrue(about.exists)
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Settings root"
