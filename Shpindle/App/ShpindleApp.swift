@@ -263,7 +263,7 @@ struct ShpindleApp: App {
             // Task 0218: a network change (Tailscale coming up) flushes buffered changes.
             shpindex.startNetworkMonitoring()
             libraryViewModel.willDeleteBook = { await deviceLibrary.recordLocalDelete(fingerprintKey: $0) }
-            libraryViewModel.removeDownloadHandler = { await deviceLibrary.removeDownload(fingerprintKey: $0) }
+            libraryViewModel.removeDownloadHandler = { await deviceLibrary.removeDownloadOutcome(fingerprintKey: $0) }
             libraryViewModel.downloadBookHandler = { await deviceLibrary.downloadBook(fingerprintKey: $0) }
             self.contentView = ContentView(viewModel: libraryViewModel)
             self.persistenceActor = persistence
@@ -274,11 +274,16 @@ struct ShpindleApp: App {
             self.bookImporterRef = importer
             // Feature #59 WI-2: route incoming file:// URLs from iOS Share
             // Sheet / "Open in Shpindle" to the just-constructed importer.
-            // The unknown-extension reporter is a no-op for now — a future
-            // iteration can wire a toast or alert presenter here.
+            // Unsupported types and failed imports show the library's error alert (task 0234).
             self.fileURLRouter = FileURLImportRouter(
                 bookImporter: importer,
-                importKindle: { await libraryViewModel.importFiles([$0]) }
+                importKindle: { await libraryViewModel.importFiles([$0]) },
+                reportUnknownExtension: { ext in
+                    libraryViewModel.setError(LibraryViewModel.unsupportedFileMessage(extension: ext))
+                },
+                reportImportFailure: { error in
+                    libraryViewModel.setError(ErrorMessageAuditor.sanitize(error))
+                }
             )
 
             #if DEBUG

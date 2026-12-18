@@ -169,4 +169,50 @@ struct FileURLImportRouterTests {
         let urls = await importer.importedURLs
         #expect(urls.contains(url), "Importer was called (it threw, but the call was made)")
     }
+
+    // MARK: - Failed imports are reported (task 0234)
+
+    @Test("A failed import is reported to the user")
+    func dispatch_importerThrows_reportsFailure() async throws {
+        let importer = MockBookImporter()
+        await importer.setDefaultError(NSError(domain: "Test", code: 1))
+        var reported: [any Error] = []
+        let router = FileURLImportRouter(
+            bookImporter: importer,
+            reportImportFailure: { reported.append($0) }
+        )
+
+        router.dispatch(fileURL(extension: "epub"))
+
+        for _ in 0..<50 where reported.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(reported.count == 1)
+    }
+
+    @Test("A successful import reports no failure")
+    func dispatch_importerSucceeds_reportsNothing() async throws {
+        let importer = MockBookImporter()
+        var reported: [any Error] = []
+        let router = FileURLImportRouter(
+            bookImporter: importer,
+            reportImportFailure: { reported.append($0) }
+        )
+        let url = fileURL(extension: "epub")
+
+        router.dispatch(url)
+
+        for _ in 0..<50 {
+            if await importer.importedURLs.contains(url) { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(reported.isEmpty)
+    }
+
+    @Test("The unsupported-file alert names the extension")
+    func unsupportedFileMessage_namesTheExtension() {
+        #expect(LibraryViewModel.unsupportedFileMessage(extension: "zip").contains(".zip"))
+        #expect(LibraryViewModel.unsupportedFileMessage(extension: "").contains("isn't supported"))
+    }
 }
