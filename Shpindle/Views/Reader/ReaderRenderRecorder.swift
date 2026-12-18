@@ -362,6 +362,7 @@ final class ReaderRenderRecorder: NSObject {
             let line: [String: Any] = [
                 "event": "teammates", "texts": covered, "badges": reply["badges"] as? [Bool] ?? [],
                 "badgesClear": reply["badgesClear"] as? [Bool] ?? [],
+                "badgesApart": reply["badgesApart"] as? Bool ?? true,
             ]
             let signature = Self.encode(line)
             guard signature != self.lastTeammates else { return }
@@ -448,6 +449,13 @@ final class ReaderRenderRecorder: NSObject {
             return r.width > 0 && r.left >= 0 && r.top >= 0
                 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
         });
+        // Task 0229: no two badges overlap each other.
+        var apart = badgeRects.every(function(a, i) {
+            return badgeRects.every(function(b, j) {
+                return i >= j || a.right <= b.left + 0.5 || a.left >= b.right - 0.5
+                    || a.bottom <= b.top + 0.5 || a.top >= b.bottom - 0.5;
+            });
+        });
         var boxes = containers.map(function(c) {
             return Array.prototype.map.call(c.querySelectorAll('*'), function(b) {
                 return b.getBoundingClientRect();
@@ -485,7 +493,7 @@ final class ReaderRenderRecorder: NSObject {
                 });
             }
         }
-        return {texts: out, badges: badges, badgesClear: clear};
+        return {texts: out, badges: badges, badgesClear: clear, badgesApart: apart};
     })();
     """
 

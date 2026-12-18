@@ -131,11 +131,28 @@ final class PDFTeammateAnnotationRenderer {
     private func drawReplyBadges(
         _ authors: [AnnotationThreadAuthor], after base: CGRect, slot: Int, on page: PDFPage
     ) -> [PDFAnnotation] {
-        authors.enumerated().map { index, author in
-            let frame = base.offsetBy(dx: 0, dy: -CGFloat(slot + index) * (base.height + 2))
-            let badge = makeBadge(author.initial, hex: TeammateColor.hex(forSlot: author.colorSlot), frame: frame)
+        let frames = Self.replyFrames(
+            base: base, slot: slot, count: authors.count, pageBounds: page.bounds(for: .cropBox))
+        return authors.enumerated().map { index, author in
+            let badge = makeBadge(author.initial, hex: TeammateColor.hex(forSlot: author.colorSlot), frame: frames[index])
             page.addAnnotation(badge)
             return badge
+        }
+    }
+
+    /// Task 0229: frames for `count` reply badges starting `slot` places from `base`.
+    /// They stack down the margin (PDF y is up); when the stack would run past the
+    /// page's bottom edge it stacks upward from the root instead, so no reply is
+    /// clipped off the page. Each frame is also clamped inside the page.
+    nonisolated static func replyFrames(base: CGRect, slot: Int, count: Int, pageBounds: CGRect) -> [CGRect] {
+        guard count > 0 else { return [] }
+        let step = base.height + 2
+        let lowest = base.minY - CGFloat(slot + count - 1) * step
+        let direction: CGFloat = lowest >= pageBounds.minY ? -1 : 1
+        return (0..<count).map { index in
+            var frame = base.offsetBy(dx: 0, dy: direction * CGFloat(slot + index) * step)
+            frame.origin.y = min(max(frame.minY, pageBounds.minY), pageBounds.maxY - frame.height)
+            return frame
         }
     }
 

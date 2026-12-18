@@ -26,6 +26,20 @@ struct PDFTeammateAnnotationRendererTests {
               member: sara)
     }
 
+    @Test("replyFrames keeps every reply badge on the page, stacking upward near the bottom")
+    func replyFrames_stayInsidePage() {
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let near = CGRect(x: 10, y: 20, width: 14, height: 12)
+        let bottom = PDFTeammateAnnotationRenderer.replyFrames(base: near, slot: 1, count: 3, pageBounds: page)
+        #expect(bottom.count == 3)
+        #expect(bottom.allSatisfy { page.contains($0) })
+        #expect(Set(bottom.map(\.minY)).count == 3, "badges do not overlap each other")
+        #expect(bottom.allSatisfy { !$0.intersects(near) }, "nor the root badge")
+        let mid = CGRect(x: 10, y: 400, width: 14, height: 12)
+        let roomy = PDFTeammateAnnotationRenderer.replyFrames(base: mid, slot: 1, count: 3, pageBounds: page)
+        #expect(roomy.map(\.minY) == [386, 372, 358], "with room they stack down the margin as before")
+    }
+
     @Test func drawsOnItsPageAndClearsWhenEmptied() throws {
         let (view, renderer) = try fixture()
         let page = try #require(view.document?.page(at: 0))

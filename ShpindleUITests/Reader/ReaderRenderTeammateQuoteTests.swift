@@ -65,6 +65,24 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
         shot("04-badges-in-margin")
     }
 
+    /// Task 0229: two separate highlights on one line put their badges at the same
+    /// margin spot; they are moved apart so each stays visible and tappable.
+    func testBadgesOfSeparateHighlightsOnOneLineDoNotOverlap() throws {
+        launchEnvironment["SHPINDLE_RENDER_TEAMMATES"] = "1"
+        extraLaunchArguments = ["--render-book=inline", "--render-teammate-quotes", "--render-teammate-same-line"]
+        launch(position: "inline")
+        openBook()
+
+        let probe = waitForEvents(after: 0, "four badges drawn apart") { lines in
+            let last = lines.last { $0.event == "teammates" }
+            return last?.badges?.count == 4 && last?.badgesApart == true
+        }
+        let last = probe.last { $0.event == "teammates" }
+        XCTAssertEqual(last?.badgesClear, [true, true, true, true], "still in the margin, clear of text")
+        XCTAssertEqual(last?.badges, [true, true, true, true], "every badge is the top-most thing at its spot")
+        shot("05-same-line-badges")
+    }
+
     /// Task 0164: the teammate's highlight sits exactly under yours. Its badge is
     /// still the top-most thing at its spot, and a tap on the shared text lists both.
     func testFullyCoveredTeammateShowsBothInOverlapPopover() throws {

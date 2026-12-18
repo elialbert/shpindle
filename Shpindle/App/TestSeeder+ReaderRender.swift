@@ -111,6 +111,11 @@ extension TestSeeder {
         if ProcessInfo.processInfo.arguments.contains("--render-teammate-first-line") {
             quotes.append(.init(id: "inline-3", quote: "Inline Markup"))
         }
+        // Task 0229: two separate words on the page's first line (the heading).
+        if ProcessInfo.processInfo.arguments.contains("--render-teammate-same-line") {
+            quotes.append(.init(id: "inline-4", quote: "Inline"))
+            quotes.append(.init(id: "inline-5", quote: "Markup"))
+        }
         return quotes
     }
 
