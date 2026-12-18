@@ -200,6 +200,29 @@ struct EPUBMetadataExtractorTests {
         }
     }
 
+    @Test("extractMetadata — an explicit title of Untitled is kept")
+    func extractMetadata_explicitUntitledIsKept() async throws {
+        let opf = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title>Untitled</dc:title>
+          </metadata>
+          <manifest>
+            <item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine><itemref idref="ch1"/></spine>
+        </package>
+        """
+        let built = try Self.createMinimalEPUB(opfXML: opf)
+        let named = built.deletingLastPathComponent().appendingPathComponent("Some File \(UUID()).epub")
+        try FileManager.default.moveItem(at: built, to: named)
+        defer { try? FileManager.default.removeItem(at: named) }
+
+        let metadata = try await EPUBMetadataExtractor().extractMetadata(from: named)
+        #expect(metadata.title == "Untitled")
+    }
+
     @Test("extractMetadata — falls back to filename on parse error")
     func extractMetadata_fallbackOnError() async throws {
         // Create a file that's not a valid ZIP

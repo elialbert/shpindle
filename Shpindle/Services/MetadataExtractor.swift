@@ -70,12 +70,12 @@ extension MetadataExtractor {
 struct EPUBMetadataExtractor: MetadataExtractor {
 
     func extractMetadata(from fileURL: URL) async throws -> BookMetadata {
-        guard let (metadata, _) = try? await Self.parseEPUBMetadata(from: fileURL) else {
+        guard let (metadata, _, hasTitle) = try? await Self.parseEPUBMetadata(from: fileURL) else {
             return .fromFilename(fileURL)
         }
-        // A missing or blank dc:title comes back as the parser's placeholder:
-        // name the book after its file instead.
-        if metadata.title == EPUBParser.untitledPlaceholder {
+        // A missing or blank dc:title: name the book after its file instead. An explicit
+        // title (even a literal "Untitled") is kept.
+        if !hasTitle {
             return .fromFilename(fileURL, author: metadata.author)
         }
         return BookMetadata(
@@ -86,7 +86,7 @@ struct EPUBMetadataExtractor: MetadataExtractor {
     }
 
     func extractCoverImage(from fileURL: URL) async -> UIImage? {
-        guard let (metadata, opfDirPath) = try? await Self.parseEPUBMetadata(from: fileURL),
+        guard let (metadata, opfDirPath, _) = try? await Self.parseEPUBMetadata(from: fileURL),
               let coverHref = metadata.coverImageHref,
               let zip = try? ZIPReader(fileURL: fileURL) else {
             return nil
@@ -117,7 +117,7 @@ struct EPUBMetadataExtractor: MetadataExtractor {
 
     /// Parses container.xml and OPF from an EPUB ZIP archive.
     /// Returns the parsed EPUBMetadata and the OPF directory path within the archive.
-    private static func parseEPUBMetadata(from fileURL: URL) async throws -> (EPUBMetadata, String) {
+    private static func parseEPUBMetadata(from fileURL: URL) async throws -> (EPUBMetadata, String, Bool) {
         let zip = try ZIPReader(fileURL: fileURL)
 
         // Extract container.xml data
@@ -135,7 +135,7 @@ struct EPUBMetadataExtractor: MetadataExtractor {
         let result = try EPUBParser.parseOPF(opfData)
 
         let opfDirPath = (opfRelPath as NSString).deletingLastPathComponent
-        return (result.metadata, opfDirPath)
+        return (result.metadata, opfDirPath, result.hasTitle)
     }
 
     /// Resolves a cover image href relative to the OPF directory within the archive.
