@@ -424,6 +424,16 @@ struct PDFAnnotationBridgeTests {
         #expect(result?.text == "end of page last line")
     }
 
+    @Test("firstPageLines keeps a space between lines without trailing whitespace")
+    func firstPageLinesKeepsLineBoundaries() {
+        let lines = [
+            PDFAnnotationBridge.SelectionLine(pageIndex: 1, bounds: CGRect(x: 1, y: 2, width: 3, height: 4), text: "last word"),
+            PDFAnnotationBridge.SelectionLine(pageIndex: 1, bounds: CGRect(x: 1, y: 9, width: 3, height: 4), text: "next line\n"),
+            PDFAnnotationBridge.SelectionLine(pageIndex: 2, bounds: CGRect(x: 1, y: 9, width: 3, height: 4), text: "other"),
+        ]
+        #expect(PDFAnnotationBridge.firstPageLines(lines)?.text == "last word next line")
+    }
+
     @Test("firstPageLines leaves the text alone when one page holds the selection")
     func firstPageLinesSinglePage() {
         let lines = [

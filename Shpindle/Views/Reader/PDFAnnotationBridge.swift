@@ -139,7 +139,9 @@ enum PDFAnnotationBridge {
         let rects = kept.map(\.bounds).filter { $0 != .zero }
         let dropped = kept.count != lines.count
         let text = dropped
-            ? kept.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            ? kept.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
             : nil
         return (first.pageIndex, rects, text)
     }
