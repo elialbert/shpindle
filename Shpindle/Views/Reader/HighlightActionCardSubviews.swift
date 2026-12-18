@@ -120,6 +120,9 @@ struct HighlightPopoverExcerpt: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("highlightPopoverExcerpt")
             }
+            // Task 0233: the accent bar is flexible; without this it stretched to the popover's
+            // spare height and left a tall empty quote area under a one-line excerpt.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(EdgeInsets(top: 0, leading: 14, bottom: 10, trailing: 14))
         }
     }

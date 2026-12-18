@@ -63,7 +63,6 @@ final class TTSService: NSObject {
             let wasInterrupted = pausedByInterruption
             pausedByInterruption = false
             guard wasInterrupted, shouldResume, state == .paused else { return }
-            configurePlaybackSession()
             resume()
         case .oldDeviceUnavailable:
             // Headphones out must never be auto-resumed, even if an interruption
@@ -207,6 +206,22 @@ final class TTSService: NSObject {
             self.scheduleRateApply()
         }
     }
+    /// The reader this service belongs to has really closed (not just covered by
+    /// a sheet): stop speaking, release the session and the lock-screen remote,
+    /// remove the observers, and refuse later starts (0232).
+    func readerClosed() {
+        isClosed = true
+        stop()
+        attachRemote(nil)
+        if let rateObserver { NotificationCenter.default.removeObserver(rateObserver) }
+        rateObserver = nil
+        if let closeObserver { closeCenter?.removeObserver(closeObserver) }
+        closeObserver = nil
+    }
+    /// Set by `readerClosed()`; a start that was still loading must not narrate.
+    private(set) var isClosed = false
+    @ObservationIgnored private var closeObserver: NSObjectProtocol?
+    @ObservationIgnored private var closeCenter: NotificationCenter?
     @ObservationIgnored private var rateObserver: NSObjectProtocol?
     /// The saved speed last seen, so unrelated defaults writes are ignored.
     @ObservationIgnored private var observedRate: Float = 0.5
@@ -429,6 +444,10 @@ final class TTSService: NSObject {
         synthesizer.delegateTarget = self
         observedRate = savedRateSnapshot()
         observeSavedRate(.default)
+        closeCenter = notificationCenter
+        closeObserver = notificationCenter.addMainActorObserver(forName: .readerPopped) { [weak self] in
+            self?.readerClosed()
+        }
         sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
             self?.handleSessionEvent(event)
         }
@@ -592,6 +611,7 @@ final class TTSService: NSObject {
 
     /// Starts a user-requested read-aloud session at `fromOffset` of `text`.
     func startReading(text: String, fromOffset: Int) {
+        guard !isClosed else { return }
         isReadAloudBarCollapsed = false
         startSpeaking(text: text, fromOffset: fromOffset)
         guard state == .speaking else { return }
@@ -612,6 +632,9 @@ final class TTSService: NSObject {
     func resume() {
         guard state == .paused else { return }
         pausedByInterruption = false
+        // A manual / lock-screen resume after an interruption that didn't ask
+        // us to resume: the session may be inactive (0232).
+        configurePlaybackSession()
         if chunkPendingOnResume {
             chunkPendingOnResume = false
             state = .speaking
@@ -739,4 +762,11 @@ private final class PreviewDelegate: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         Task { @MainActor in self.onDone?() }
     }
+}
+
+extension Notification.Name {
+    /// Posted by the library when the pushed reader is popped (the book really
+    /// closed). Not tied to the reader's onDisappear, which also fires when a
+    /// full-screen sheet covers it (0232).
+    static let readerPopped = Notification.Name("shpindle.readerPopped")
 }

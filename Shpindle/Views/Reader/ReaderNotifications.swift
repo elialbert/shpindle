@@ -179,7 +179,9 @@ struct TextSelectionInfo: Equatable, Sendable {
 /// `"green"` / `"blue"`).
 @MainActor
 func resolveHighlightColor(from notification: Notification) -> String {
-    (notification.userInfo?["color"] as? String) ?? "yellow"
+    guard let color = notification.userInfo?["color"] as? String else { return "yellow" }
+    LastHighlightColor.record(color)  // Task 0233: a picked colour becomes the Note default
+    return color
 }
 
 /// Cross-format selection event for the annotation pipeline.

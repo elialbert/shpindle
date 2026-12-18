@@ -116,12 +116,22 @@ private struct MeasuredChip: View {
 struct TeammateOnPageChips: View {
     let members: [TeamMember]
 
+    /// VoiceOver label: names the teammate ("Sara is on this page"); a count
+    /// for several or when no name is known.
+    static func label(for members: [TeamMember]) -> String {
+        if members.count == 1 {
+            if let name = members[0].username, !name.isEmpty { return "\(name) is on this page" }
+            return "1 teammate is on this page"
+        }
+        return "\(members.count) teammates are on this page"
+    }
+
     var body: some View {
         HStack(spacing: 3) {
             ForEach(members) { TeammateChip(text: $0.initial, colorSlot: $0.colorSlot, size: 15) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Teammate on this page")
+        .accessibilityLabel(Self.label(for: members))
         .accessibilityIdentifier("teammateOnPageChips")
     }
 }

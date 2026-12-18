@@ -174,6 +174,7 @@ struct LibraryView: View {
                 }
                 // Reset chrome visibility when returning from reader (bug #72)
                 if newPath.isEmpty {
+                    NotificationCenter.default.post(name: .readerPopped, object: nil)
                     isPushingReader = false
                     isRestoringOpenBook = false
                     endRestorePicture()

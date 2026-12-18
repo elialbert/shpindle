@@ -61,8 +61,9 @@ extension HighlightsSheet {
             highlights: highlights,
             bookmarks: bookmarks,
             notes: notes,
-            bookTitle: bookFingerprintKey,
-            bookAuthor: nil
+            bookTitle: bookTitle.isEmpty ? bookFingerprintKey : bookTitle,
+            bookAuthor: bookAuthor,
+            chapterResolver: { chapterTitle(for: $0) }
         )
 
         let data: Data
@@ -84,9 +85,25 @@ extension HighlightsSheet {
 
         exportedFileURL = tempURL
         if !fetchErrors.isEmpty {
+            // Alert first; its OK opens the share sheet (presenting both at once drops one).
+            shareAfterExportAlert = true
             exportMessage = "Exported with warnings: skipped \(fetchErrors.joined(separator: ", ")) (fetch failed)."
+        } else {
+            isShowingExportShare = true
         }
-        isShowingExportShare = true
+    }
+
+    /// OK on the export alert: opens the share sheet a warning alert was holding back.
+    @MainActor
+    func exportAlertAcknowledged() {
+        exportMessage = nil
+        guard shareAfterExportAlert else { return }
+        shareAfterExportAlert = false
+        // Let the alert finish dismissing before presenting the sheet.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            isShowingExportShare = true
+        }
     }
 
     // MARK: - Import (UI deferred to needs-design #963)
