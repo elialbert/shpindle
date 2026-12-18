@@ -422,17 +422,14 @@ struct ReaderContainerView: View {
         // Per-book settings + TOC prep deferred to avoid contending with the
         // format host's file-open .task.
         .task {
-            // Per-book settings (bug #84) — fast file read, do first
-            let perBook = PerBookSettingsStore.settings(
-                for: book.fingerprintKey,
+            // Per-book settings (bug #84) — fast file read, do first.
+            // Task 0231: also marks the store per-book so edits stay out of
+            // the global defaults.
+            PerBookSettingsStore.applyOnOpen(
+                to: settingsStore,
+                fingerprintKey: book.fingerprintKey,
                 baseURL: Self.perBookSettingsBaseURL
             )
-            if perBook != nil {
-                let resolved = PerBookSettingsStore.resolve(
-                    perBook: perBook, global: settingsStore
-                )
-                settingsStore.applyResolvedSettings(resolved)
-            }
             // Feature #62: build the TOC eagerly on reader load — for
             // TXT it feeds the chapter progress bar (bug #31), and for
             // every format it gets `tocEntries` populated before the

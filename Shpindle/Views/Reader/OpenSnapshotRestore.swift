@@ -40,6 +40,7 @@ struct OpenSnapshotRestorePicture {
     /// naming why) when it must not be shown.
     static func lookUp(
         book: String?, store: OpenSnapshotStore = .shared, defaults: UserDefaults = .standard,
+        perBookBaseURL: URL? = nil,
         screenBrightness: Double = ScreenBrightness.shared.level
     ) -> OpenSnapshotRestorePicture? {
         guard let book else { return nil }
@@ -57,7 +58,12 @@ struct OpenSnapshotRestorePicture {
             OpenSnapshotModel.log.notice("restore cover: the page moved since the picture")
             return nil
         }
-        let expected = launchKey(like: stored.key, defaults: defaults, screenBrightness: screenBrightness)
+        // Task 0231: a book with its own display settings was pictured with
+        // them, not with the global defaults.
+        let perBook = PerBookSettingsStore.settings(
+            for: book, baseURL: perBookBaseURL ?? ReaderContainerView.perBookSettingsBaseURL)
+        let expected = launchKey(
+            like: stored.key, defaults: defaults, perBook: perBook, screenBrightness: screenBrightness)
         let fields = expected.mismatchedFields(against: stored.key)
         guard fields.isEmpty else {
             OpenSnapshotModel.log.notice("restore cover: snapshot miss: \(fields.joined(separator: ","), privacy: .public)")
@@ -69,16 +75,28 @@ struct OpenSnapshotRestorePicture {
     }
 
     /// The stored key with what the launch knows put in: the reader's theme and
-    /// typography as saved, and the low-light step now. Position, size, scale and
-    /// size class are the stored ones (the reader checks those).
+    /// typography as saved (the book's own display settings over the global
+    /// ones, as `ReaderSettingsStore.applyResolvedSettings` lays them), and the
+    /// low-light step now. Position, size, scale and size class are the stored
+    /// ones (the reader checks those).
     static func launchKey(
-        like stored: OpenSnapshotKey, defaults: UserDefaults, screenBrightness: Double
+        like stored: OpenSnapshotKey, defaults: UserDefaults, perBook: PerBookSettingsOverride? = nil,
+        screenBrightness: Double
     ) -> OpenSnapshotKey {
-        let theme = ReaderThemeV2(legacyOrNew: defaults.string(forKey: ReaderSettingsStore.themeKey))
+        var theme = ReaderThemeV2(legacyOrNew: defaults.string(forKey: ReaderSettingsStore.themeKey))
         var typography = TypographySettings()
         if let data = defaults.data(forKey: ReaderSettingsStore.typographyKey), data.count < 4_096,
            let saved = try? JSONDecoder().decode(TypographySettings.self, from: data) {
             typography = saved
+        }
+        if let perBook, perBook.hasDisplayOverride {
+            if let bookTheme = ReaderThemeV2(recognized: perBook.themeName) { theme = bookTheme }
+            if let size = perBook.fontSize { typography.fontSize = size }
+            if let spacing = perBook.lineSpacing { typography.lineSpacing = spacing }
+            if let name = perBook.fontName, let family = ReaderFontFamily(rawValue: name) {
+                typography.fontFamily = family
+            }
+            if let letterSpacing = perBook.letterSpacing { typography.cjkSpacing = letterSpacing > 0 }
         }
         return OpenSnapshotKey(
             book: stored.book, href: stored.href, progression: Double(stored.progression) / 10_000,
