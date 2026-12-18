@@ -1,8 +1,9 @@
 ---
 id: 0236
 title: Update center shows teammates' new notes and highlights on shared books
-status: ready
-owner: TBD
+owner: claude (worker 0236)
+depends-on: []
+branch: task/0236-update-center-team-notes
 ---
 
 # 0236 Update center shows teammates' new notes and highlights
