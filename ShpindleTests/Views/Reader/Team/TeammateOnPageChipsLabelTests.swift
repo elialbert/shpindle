@@ -5,6 +5,7 @@ import Testing
 @testable import Shpindle
 
 @Suite("TeammateOnPageChips label (task 0235)")
+@MainActor
 struct TeammateOnPageChipsLabelTests {
     private let sara = TeamMember(id: "a", initial: "S", colorSlot: 1, username: "Sara")
     private let nameless = TeamMember(id: "b", initial: "T", colorSlot: 2)
