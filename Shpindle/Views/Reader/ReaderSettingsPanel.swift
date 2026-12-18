@@ -724,10 +724,20 @@ struct ReaderSettingsPanel: View {
                     if newValue { savePerBookSnapshot() } else { deletePerBookOverride() }
                 }
         } footer: {
-            sectionFooter(isPerBookEnabled
-                ? "Font, spacing, and theme changes apply only to this book."
-                : "All books share the same settings.")
+            sectionFooter(Self.perBookFooter(enabled: isPerBookEnabled))
         }
+    }
+
+    /// Task 0231: the per-book toggle's footer. While on it names exactly the
+    /// settings the book's override holds (theme and typography: see
+    /// `PerBookSettingsStore.saveDisplaySnapshot`) and says the rest of the
+    /// panel (text brightness, custom background, layout, page turns, time
+    /// left, margin readouts) stays shared by all books.
+    static func perBookFooter(enabled: Bool) -> String {
+        enabled
+            ? "Theme, font size, line spacing, typeface and CJK spacing apply only to this book. "
+                + "Text brightness, background, layout, page turns and readouts apply to all books."
+            : "All books share the same settings."
     }
 
     private func loadPerBookState() {

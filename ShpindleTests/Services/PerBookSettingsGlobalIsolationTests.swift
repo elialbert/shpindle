@@ -168,6 +168,43 @@ struct PerBookSettingsGlobalIsolationTests {
         #expect(storeA.perBookOverrideActive == false)
     }
 
+    /// Prereview P1 decision: the settings the override doesn't hold are
+    /// app-wide on purpose, so changing them with custom settings on changes
+    /// them for every book, and turning custom settings off keeps them.
+    @Test func appWideSettingsStayAppWideWhileCustomSettingsAreOn() throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let storeA = open(keyA, fixture)
+        PerBookSettingsStore.saveDisplaySnapshot(of: storeA, fingerprintKey: keyA, baseURL: fixture.dir)
+        storeA.showMarginPercent = false
+        storeA.epubLayout = .paged
+        storeA.epubTextBrightnessOffset = 0.2
+
+        let storeB = open(keyB, fixture)
+        #expect(storeB.showMarginPercent == false)
+        #expect(storeB.epubLayout == .paged)
+        #expect(abs(storeB.epubTextBrightnessOffset - 0.2) < 0.0001)
+
+        PerBookSettingsStore.removeDisplayOverride(from: storeA, fingerprintKey: keyA, baseURL: fixture.dir)
+        #expect(storeA.showMarginPercent == false)
+        #expect(storeA.epubLayout == .paged)
+    }
+
+    /// The panel tells the user which settings are this book's and that the
+    /// rest are shared, naming every app-wide setting the panel shows.
+    @Test func perBookFooterNamesWhatIsPerBookAndWhatIsShared() {
+        let on = ReaderSettingsPanel.perBookFooter(enabled: true)
+        for perBook in ["Theme", "font size", "line spacing", "typeface", "CJK spacing"] {
+            #expect(on.contains(perBook), "per-book: \(perBook)")
+        }
+        #expect(on.contains("only to this book"))
+        for shared in ["Text brightness", "background", "layout", "page turns", "readouts"] {
+            #expect(on.contains(shared), "shared: \(shared)")
+        }
+        #expect(on.contains("all books"))
+        #expect(ReaderSettingsPanel.perBookFooter(enabled: false) == "All books share the same settings.")
+    }
+
     #if canImport(UIKit)
     /// The cold-launch restore picture of a book with custom settings was taken
     /// with them; the launch must expect them too, not the globals.

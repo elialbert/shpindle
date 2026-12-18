@@ -118,7 +118,11 @@ final class ReaderSettingsStore {
     /// change this live store only (the panel saves them into the book's
     /// override file) and never the global defaults, which other books, the
     /// app colour scheme and the Shpindex prefs sync read. Every other
-    /// setting stays global. Set and cleared by `PerBookSettingsStore`'s
+    /// setting stays global on purpose (text brightness and the custom
+    /// background are device-local, layout/page turns/time left/margin
+    /// readouts are app-wide reading preferences); the panel's per-book
+    /// footer (`ReaderSettingsPanel.perBookFooter`) says so while the toggle
+    /// is on. Set and cleared by `PerBookSettingsStore`'s
     /// `applyOnOpen` / `saveDisplaySnapshot` / `removeDisplayOverride`.
     var perBookOverrideActive = false
     private let defaults: UserDefaults
