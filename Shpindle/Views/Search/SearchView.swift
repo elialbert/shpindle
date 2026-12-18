@@ -105,8 +105,11 @@ struct SearchView: View {
             isSearching: viewModel.isSearching,
             resultsEmpty: viewModel.results.isEmpty,
             noResultsFound: viewModel.noResultsFound,
-            query: viewModel.query
+            query: viewModel.query,
+            isIndexing: viewModel.isIndexing
         ) {
+        case .indexing:
+            indexingView
         case .loading:
             loadingView
         case .noResults:
@@ -130,6 +133,8 @@ struct SearchView: View {
 
     /// The four mutually-exclusive content states the sheet body shows.
     enum SearchContentState: Equatable {
+        /// The book's index is still being built; the query waits for it.
+        case indexing
         /// First search in flight, nothing to show yet.
         case loading
         /// A non-empty query produced no matches.
@@ -150,8 +155,13 @@ struct SearchView: View {
         isSearching: Bool,
         resultsEmpty: Bool,
         noResultsFound: Bool,
-        query: String
+        query: String,
+        isIndexing: Bool = false
     ) -> SearchContentState {
+        if isIndexing && resultsEmpty
+            && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .indexing
+        }
         if isSearching && resultsEmpty {
             return .loading
         }
@@ -210,6 +220,20 @@ struct SearchView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("loadMoreButton")
+    }
+
+    private var indexingView: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            ProgressView()
+            Text("Indexing book\u{2026}")
+                .font(.subheadline)
+                .foregroundStyle(Color(theme.subColor))
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("searchIndexingView")
     }
 
     private var loadingView: some View {

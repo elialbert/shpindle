@@ -42,7 +42,22 @@ final class SearchViewModel {
 
     /// Whether no results were found for a non-empty query.
     var noResultsFound: Bool {
-        !query.isEmpty && results.isEmpty && !isSearching && errorMessage == nil && hasSearched
+        !query.isEmpty && results.isEmpty && !isSearching && !isIndexing
+            && errorMessage == nil && hasSearched
+    }
+
+    /// Whether the book's search index is still being built. While true,
+    /// searches are held back (they would find "nothing" in a half-built
+    /// index) and the sheet shows "Indexing book…". Set by
+    /// `ReaderSearchCoordinator`; clearing it re-runs the current query.
+    private(set) var isIndexing = false
+
+    /// Marks the index build started/finished. When it finishes, the current
+    /// query (if any) runs without the user retyping.
+    func setIndexing(_ indexing: Bool) {
+        guard isIndexing != indexing else { return }
+        isIndexing = indexing
+        if !indexing { retriggerIfNeeded() }
     }
 
     // MARK: - Private
@@ -170,6 +185,10 @@ final class SearchViewModel {
             return
         }
 
+        // A new, different query: until its results land, "No results" for
+        // the previous query would be wrong.
+        hasSearched = false
+
         // Debounced search
         searchTask = Task { [weak self, debounceInterval, sleep] in
             do {
@@ -182,16 +201,17 @@ final class SearchViewModel {
     }
 
     private func resetAndSearch() async {
+        // Keep the previous results on screen until this search replaces them
+        // (a stale search that returns early must not leave an empty list).
         currentPage = 0
-        results = []
-        resultsQuery = nil
-        hasMore = false
         await performSearch(appendResults: false)
     }
 
     private func performSearch(appendResults: Bool) async {
         let currentQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !currentQuery.isEmpty else { return }
+        // Index still building: hold the search; `setIndexing(false)` re-runs it.
+        guard !isIndexing else { return }
 
         isSearching = true
         errorMessage = nil
