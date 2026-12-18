@@ -15,6 +15,17 @@
 import XCTest
 
 final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
+    private func shot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir + "/0229-\(name).png"))
+    }
+
     private func squashed(_ text: String) -> String {
         text.filter { !$0.isWhitespace && $0 != "\u{00AD}" }
     }
@@ -35,6 +46,41 @@ final class ReaderRenderTeammateQuoteTests: ReaderRenderTestCase {
                 && lines.last { $0.event == "teammates" }?.texts?.allSatisfy { !$0.isEmpty } == true
         }.last { $0.event == "teammates" }
         XCTAssertEqual(line?.texts, expected, "the highlights cover exactly the quoted text")
+    }
+
+    /// Task 0229: badges sit in the left page margin, level with the highlight's first
+    /// line: none over text, none clipped by the page edge, whether the highlight
+    /// starts mid-line (the lighthouse quote) or on the page's first line (the heading).
+    func testBadgesSitInTheMarginClearOfTextAndInsideThePage() throws {
+        launchEnvironment["SHPINDLE_RENDER_TEAMMATES"] = "1"
+        extraLaunchArguments = ["--render-book=inline", "--render-teammate-quotes", "--render-teammate-first-line"]
+        launch(position: "inline")
+        openBook()
+
+        let probe = waitForEvents(after: 0, "three badges to be placed") { lines in
+            lines.last { $0.event == "teammates" }?.badgesClear?.count == 3
+        }
+        XCTAssertEqual(probe.last { $0.event == "teammates" }?.badgesClear, [true, true, true],
+                       "every badge is inside the page and covers no text")
+        shot("04-badges-in-margin")
+    }
+
+    /// Task 0229: two separate highlights on one line put their badges at the same
+    /// margin spot; they are moved apart so each stays visible and tappable.
+    func testBadgesOfSeparateHighlightsOnOneLineDoNotOverlap() throws {
+        launchEnvironment["SHPINDLE_RENDER_TEAMMATES"] = "1"
+        extraLaunchArguments = ["--render-book=inline", "--render-teammate-quotes", "--render-teammate-same-line"]
+        launch(position: "inline")
+        openBook()
+
+        let probe = waitForEvents(after: 0, "four badges drawn apart") { lines in
+            let last = lines.last { $0.event == "teammates" }
+            return last?.badges?.count == 4 && last?.badgesApart == true
+        }
+        let last = probe.last { $0.event == "teammates" }
+        XCTAssertEqual(last?.badgesClear, [true, true, true, true], "still in the margin, clear of text")
+        XCTAssertEqual(last?.badges, [true, true, true, true], "every badge is the top-most thing at its spot")
+        shot("05-same-line-badges")
     }
 
     /// Task 0164: the teammate's highlight sits exactly under yours. Its badge is

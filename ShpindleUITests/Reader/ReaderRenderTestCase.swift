@@ -63,6 +63,10 @@ struct RenderEvent: Decodable, Equatable {
     let texts: [String]?
     /// A `teammates` line's flags: is each teammate badge the top-most thing at its centre (task 0164).
     let badges: [Bool]?
+    /// A `teammates` line's flags: is each badge inside the viewport and clear of all text (task 0229).
+    let badgesClear: [Bool]?
+    /// A `teammates` line's flag: no two badges overlap (task 0229).
+    let badgesApart: Bool?
     /// A `lowLight` line's computed colour of the page's first link (task 0152).
     let linkColor: String?
     /// A `lowLight` line's filter brightness of the page's first image (1 = none).

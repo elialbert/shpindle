@@ -525,11 +525,12 @@ struct ReadiumDecorationHighlightAdapterTests {
         #expect(slots["c"] == nil)
     }
 
-    @Test func badgeMarkup_slotShiftsBadgeSideways() {
+    @Test func badgeMarkup_slotMovesBadgeDownTheMargin() {
         let shifted = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true, slot: 2))
-        #expect(shifted.contains("left:29px;"))
+        #expect(shifted.contains("margin-top:32px;"))
+        #expect(!shifted.contains("left:"))
         let plain = ReadiumTeammateBadge.markup(for: .init(initial: "S", hex: 0xAA00FF, activable: true))
-        #expect(!plain.contains("left:"))
+        #expect(!plain.contains("margin-top"))
     }
 
     @Test func quotesOverlap_cases() {

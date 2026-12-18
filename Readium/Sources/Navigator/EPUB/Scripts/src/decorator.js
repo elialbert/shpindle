@@ -146,6 +146,7 @@ export function DecorationGroup(groupId, groupName) {
     let item = { id, decoration, range };
     items.push(item);
     layout(item);
+    requestBadgeSeparation();
   }
 
   /**
@@ -190,6 +191,85 @@ export function DecorationGroup(groupId, groupName) {
   function requestLayout() {
     clearContainer();
     items.forEach((item) => layout(item));
+    requestBadgeSeparation();
+  }
+
+  let separationPending = false;
+
+  /**
+   * Schedules {@link separateBadges} once the group container is in the DOM
+   * (it is attached in a requestAnimationFrame by requireContainer).
+   */
+  function requestBadgeSeparation() {
+    if (separationPending) {
+      return;
+    }
+    separationPending = true;
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        separationPending = false;
+        separateBadges();
+      });
+    });
+  }
+
+  /**
+   * Moves margin badges (`.vr-tm-badge`) that would cover each other down the margin,
+   * so badges of separate highlights on one line all stay visible and tappable.
+   * Idempotent: earlier shifts are cleared before measuring.
+   */
+  function separateBadges() {
+    if (!container || !container.isConnected) {
+      return;
+    }
+    const badges = Array.from(container.querySelectorAll(".vr-tm-badge"));
+    if (badges.length < 2) {
+      return;
+    }
+    badges.forEach((b) => {
+      b.style.translate = "";
+    });
+    const step = 16;
+    const placed = [];
+    badges
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left)
+      .forEach(({ el, rect }) => {
+        const collides = (shift) =>
+          placed.some(
+            (p) =>
+              rect.left < p.right - 0.5 &&
+              rect.right > p.left + 0.5 &&
+              rect.top + shift < p.bottom - 0.5 &&
+              rect.bottom + shift > p.top + 0.5
+          );
+        // Prefer stacking down the margin; when that would run past the bottom of
+        // the viewport, stack upward instead so every badge stays on the page.
+        const viewportHeight = window.innerHeight;
+        let shift = 0;
+        let found = !collides(0);
+        for (let n = 1; !found && n <= badges.length; n++) {
+          if (rect.bottom + n * step <= viewportHeight && !collides(n * step)) {
+            shift = n * step;
+            found = true;
+          }
+        }
+        for (let n = 1; !found && n <= badges.length; n++) {
+          if (rect.top - n * step >= 0 && !collides(-n * step)) {
+            shift = -n * step;
+            found = true;
+          }
+        }
+        if (shift !== 0) {
+          el.style.translate = "0 " + shift + "px";
+        }
+        placed.push({
+          left: rect.left,
+          right: rect.right,
+          top: rect.top + shift,
+          bottom: rect.bottom + shift,
+        });
+      });
   }
 
   /**
