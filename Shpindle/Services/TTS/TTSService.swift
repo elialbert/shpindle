@@ -194,7 +194,7 @@ final class TTSService: NSObject {
     private func observeSavedRate(_ center: NotificationCenter) {
         // Never `queue: .main`: that makes every off-main defaults write wait
         // for the main thread (task 0163).
-        rateObserver = center.addMainActorObserver(
+        rateObserver = ObserverToken(center: center, token: center.addMainActorObserver(
             forName: UserDefaults.didChangeNotification
         ) { [weak self] in
             guard let self else { return }
@@ -204,9 +204,17 @@ final class TTSService: NSObject {
             guard saved != self.observedRate else { return }
             self.observedRate = saved
             self.scheduleRateApply()
-        }
+        })
     }
-    @ObservationIgnored private var rateObserver: NSObjectProtocol?
+    /// Removes the defaults observer when the service is released (nonisolated
+    /// deinit of the box; the service itself can't have one under Swift 6).
+    private final class ObserverToken: @unchecked Sendable {
+        let center: NotificationCenter
+        let token: NSObjectProtocol
+        init(center: NotificationCenter, token: NSObjectProtocol) { self.center = center; self.token = token }
+        deinit { center.removeObserver(token) }
+    }
+    @ObservationIgnored private var rateObserver: ObserverToken?
     /// The saved speed last seen, so unrelated defaults writes are ignored.
     @ObservationIgnored private var observedRate: Float = 0.5
     private func savedRateSnapshot() -> Float { preferences.rate.map(Self.clampRate) ?? _rate }

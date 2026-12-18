@@ -34,9 +34,9 @@ struct TTSControlBar: View {
             } label: {
                 Image(systemName: ttsService.state == .speaking ? "pause.fill" : "play.fill")
                     .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
             .accessibilityLabel(ttsService.state == .speaking ? "Pause" : "Resume")
             .accessibilityIdentifier("ttsPlayPauseButton")
 
@@ -46,9 +46,9 @@ struct TTSControlBar: View {
             } label: {
                 Image(systemName: "stop.fill")
                     .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
             // Stop resets the read-aloud place: keep it clear of Pause.
             .padding(.horizontal, 12)
             .accessibilityLabel("Stop reading")
@@ -60,9 +60,9 @@ struct TTSControlBar: View {
             } label: {
                 Image(systemName: "person.wave.2")
                     .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
             .accessibilityLabel("Voice")
             .accessibilityIdentifier("ttsVoiceButton")
 

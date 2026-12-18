@@ -97,6 +97,8 @@ struct ReaderContainerView: View {
     @State var tocDidLoad = false
     /// TTS service for read-aloud feature (WI-B03).
     @State var ttsService = TTSService()
+    /// The pending read-aloud start (text still loading); cancelled on close (0232).
+    @State var ttsStartTask: Task<Void, Never>?
     /// Current reading position for TOC scroll-to-current.
     @State var currentLocator: Locator?
     /// Task 0223: the chapter fraction on screen (EPUB), for the Annotations split.
@@ -565,6 +567,8 @@ struct ReaderContainerView: View {
         .onDisappear {
             // Closing the book ends read-aloud: stop() also releases the
             // playback session so other audio resumes (0232).
+            ttsStartTask?.cancel()
+            ttsStartTask = nil
             ttsService.stop()
             ttsService.attachRemote(nil)
             bookmarkController?.stop()
