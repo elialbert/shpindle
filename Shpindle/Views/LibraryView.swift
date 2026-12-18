@@ -29,6 +29,7 @@ struct LibraryView: View {
     @State var isShowingImporter = false
     @State private var isShowingSettings = false
     @State private var isShowingShpindexLibrary = false
+    @State private var openSharedLibraryAfterUpdates = false
     @State private var isShowingUpdates = false
     /// Feature #60 WI-9: raw search text. Empty unless the search bar
     /// is open and the user has typed. `LibraryContainerModel` trims it.
@@ -226,7 +227,14 @@ struct LibraryView: View {
                 isShowingSettings: $isShowingSettings,
                 coverPickCoordinator: coverPickCoordinator
             ))
-            .sheet(isPresented: $isShowingUpdates) {
+            .sheet(isPresented: $isShowingUpdates, onDismiss: {
+                // Present the Shpindex sheet only once the updates sheet is gone: two sheets
+                // changed in one transaction can drop the second.
+                if openSharedLibraryAfterUpdates {
+                    openSharedLibraryAfterUpdates = false
+                    isShowingShpindexLibrary = true
+                }
+            }) {
                 if let updateCenter {
                     UpdateCenterView(
                         center: updateCenter,
@@ -236,8 +244,8 @@ struct LibraryView: View {
                             tapBook(book)
                         },
                         onOpenSharedLibrary: {
+                            openSharedLibraryAfterUpdates = true
                             isShowingUpdates = false
-                            isShowingShpindexLibrary = true
                         }
                     )
                 }
@@ -308,7 +316,13 @@ struct LibraryView: View {
                         .padding(.bottom, 12)
                 }
 
-                scrollableBody
+                if displayedBooks.isEmpty {
+                    // A query with no match: say so instead of a blank page (task 0234).
+                    ContentUnavailableView.search(text: searchQuery)
+                        .accessibilityIdentifier("librarySearchNoResults")
+                } else {
+                    scrollableBody
+                }
             }
         }
     }
