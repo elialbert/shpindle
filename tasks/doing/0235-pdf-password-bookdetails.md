@@ -1,9 +1,9 @@
 ---
 id: 0235
 title: PDF password retry, Book Details and team a11y fixes
-owner:
+owner: claude-sonnet (coordinator t1b)
 depends-on: []
-branch:
+branch: task/0235-pdf-password-bookdetails
 ---
 
 # 0235 PDF password retry, Book Details and team a11y fixes
