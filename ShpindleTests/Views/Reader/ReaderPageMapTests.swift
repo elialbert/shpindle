@@ -85,7 +85,7 @@ struct ReaderPageMapTests {
         ], usesPrintLabels: true)
         #expect(map.resolve(input: "XII") == .jump(0.1))
         #expect(map.resolve(input: "2") == .jump(0.3))
-        #expect(map.title(forFraction: 0.15) == "Page xii of 4")
+        #expect(map.title(forFraction: 0.15) == "Page xii of 2")
         if case .invalid = map.resolve(input: "7") {} else { Issue.record("expected invalid") }
     }
 
@@ -132,5 +132,26 @@ struct ReaderPageMapTests {
         let map = ReaderPageMap.positions(fractions: [0, 0.5])
         let decoded = try JSONDecoder().decode(ReaderPageMap.self, from: JSONEncoder().encode(map))
         #expect(decoded == map)
+    }
+
+    // MARK: Task 0234
+
+    @Test func fractionJustShortOfAPageStartReadsThatPage() {
+        // Readium lands a hair before the position boundary after Go to page.
+        let map = ReaderPageMap.positions(fractions: [0, 0.25, 0.5, 0.75])
+        #expect(map.pageNumber(forFraction: 0.5 - 0.001) == 3)
+        #expect(map.pageNumber(forFraction: 0.5 - 0.04) == 2)
+    }
+
+    @Test func printTitleUsesTheLastPagesLabelAsTheTotal() {
+        let numeric = ReaderPageMap(entries: [
+            .init(label: "i", fraction: 0), .init(label: "1", fraction: 0.2),
+            .init(label: "300", fraction: 0.9),
+        ], usesPrintLabels: true)
+        #expect(numeric.title(forFraction: 0.3) == "Page 1 of 300")
+        let roman = ReaderPageMap(entries: [
+            .init(label: "i", fraction: 0), .init(label: "ii", fraction: 0.5),
+        ], usesPrintLabels: true)
+        #expect(roman.title(forFraction: 0.6) == "Page ii")
     }
 }

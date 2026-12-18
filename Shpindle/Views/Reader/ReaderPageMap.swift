@@ -112,9 +112,12 @@ struct ReaderPageMap: Equatable, Codable, Sendable {
     // MARK: Lookup
 
     /// 1-based index of the last page starting at or before `fraction`.
+    /// Readium snaps a jump's column start slightly before the position
+    /// boundary, so a fraction within a fiftieth of a page short of a page's
+    /// start counts as that page (Go to page N must read N, not N-1).
     func pageNumber(forFraction fraction: Double) -> Int? {
         guard !entries.isEmpty else { return nil }
-        let target = min(max(fraction.isFinite ? fraction : 0, 0), 1) + 1e-9
+        let target = min(max(fraction.isFinite ? fraction : 0, 0), 1) + 1e-9 + 0.02 / Double(entries.count)
         var low = 0, high = entries.count  // first index with fraction > target
         while low < high {
             let mid = (low + high) / 2
@@ -129,7 +132,13 @@ struct ReaderPageMap: Equatable, Codable, Sendable {
 
     /// "Page 123 of 456", or nil while no map is available.
     func title(forFraction fraction: Double) -> String? {
-        label(forFraction: fraction).map { "Page \($0) of \(count)" }
+        label(forFraction: fraction).map { label in
+            // Print page lists number pages their own way: the total is the
+            // last page's label, and is dropped when that isn't a number.
+            guard usesPrintLabels else { return "Page \(label) of \(count)" }
+            if let last = entries.last?.label, Int(last) != nil { return "Page \(label) of \(last)" }
+            return "Page \(label)"
+        }
     }
 
     /// Hint for the Go to page field, e.g. "1–456".
