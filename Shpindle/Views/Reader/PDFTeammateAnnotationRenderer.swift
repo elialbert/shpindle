@@ -157,7 +157,7 @@ final class PDFTeammateAnnotationRenderer {
     }
 
     private func makeBadge(_ initial: String, hex: UInt32, frame: CGRect) -> PDFAnnotation {
-        let badge = PDFAnnotation(bounds: frame, forType: .freeText, withProperties: nil)
+        let badge = PDFTeammateBadgeAnnotation(bounds: frame, forType: .freeText, withProperties: nil)
         badge.contents = initial
         badge.font = .systemFont(ofSize: 8, weight: .semibold)
         badge.fontColor = .white
@@ -356,3 +356,29 @@ private extension UIColor {
     }
 }
 #endif
+
+
+/// Task 0230: a `.freeText` annotation draws its text from the top of its frame, so the initial
+/// sat high. This draws the fill and the initial itself, centred on the glyph's own height.
+/// Type, bounds and contents are unchanged, so hit-testing and tests see the same annotation.
+final class PDFTeammateBadgeAnnotation: PDFAnnotation {
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        guard let initial = contents, !initial.isEmpty else { return super.draw(with: box, in: context) }
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        context.saveGState()
+        defer { context.restoreGState() }
+        color.setFill()
+        context.fill(bounds)
+        let font = self.font ?? UIFont.systemFont(ofSize: 8, weight: .semibold)
+        let text = NSAttributedString(
+            string: initial, attributes: [.font: font, .foregroundColor: fontColor ?? UIColor.white])
+        let size = text.size()
+        // The page context is y-up; flip locally so UIKit text draws upright.
+        context.translateBy(x: bounds.minX, y: bounds.maxY)
+        context.scaleBy(x: 1, y: -1)
+        // Centre the cap-height box (what the eye reads as the letter) rather than the line box.
+        let top = (bounds.height - font.capHeight) / 2 - (font.ascender - font.capHeight)
+        text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: top))
+    }
+}

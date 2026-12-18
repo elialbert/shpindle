@@ -82,7 +82,8 @@ enum ReadiumTeammateBadge {
             .vr-tm-badge { position: absolute; left: 5px; top: 2px; top: max(0px, calc(0.5lh - 7px));
                 min-width: 14px; height: 14px; z-index: 2147483000;
                 padding: 0 3px; box-sizing: border-box; border-radius: 7px; color: #fff;
-                font: 600 9px/14px -apple-system, sans-serif; text-align: center;
+                display: flex; align-items: center; justify-content: center;
+                font: 600 9px/12px -apple-system, sans-serif; text-align: center;
                 border: 1px solid rgba(255,255,255,.85); }
             """)
     }

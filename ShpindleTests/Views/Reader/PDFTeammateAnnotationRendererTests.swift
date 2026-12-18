@@ -124,6 +124,27 @@ struct PDFTeammateAnnotationRendererTests {
         try #require(image.pngData()).write(to: URL(fileURLWithPath: dir + "/0229-pdf-badges.png"))
     }
 
+    /// Task 0230: the initial's ink is centred in the badge, not sitting at the top or bottom.
+    @Test func badgeInitial_isCentredVertically() throws {
+        let side = 40
+        let badge = PDFTeammateBadgeAnnotation(
+            bounds: CGRect(x: 0, y: 0, width: side, height: side), forType: .freeText, withProperties: nil)
+        badge.contents = "E"
+        badge.font = .systemFont(ofSize: 24, weight: .semibold)
+        badge.fontColor = .white
+        badge.color = .black
+        let space = CGColorSpaceCreateDeviceRGB()
+        let ctx = try #require(CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        badge.draw(with: .cropBox, in: ctx)
+        let data = try #require(ctx.data).assumingMemoryBound(to: UInt8.self)
+        var rows: [Int] = []
+        for y in 0..<side where (0..<side).contains(where: { data[(y * side + $0) * 4] > 128 }) { rows.append(y) }
+        let first = try #require(rows.first), last = try #require(rows.last)
+        #expect(abs((first + last + 1) - side) <= 2, "ink spans rows \(first)...\(last) of \(side)")
+    }
+
     @Test func badgeFrame_isLevelWithTheLineAndClampedInsideThePage() {
         let page = CGRect(x: 0, y: 0, width: 400, height: 600)
         let mid = PDFTeammateAnnotationRenderer.badgeFrame(
