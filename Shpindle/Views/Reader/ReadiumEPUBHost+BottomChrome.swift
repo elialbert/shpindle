@@ -97,6 +97,13 @@ struct ReaderProgressSeekState {
     /// the newer jump's lookup has finished; only reports after this jump
     /// started can be its own.
     private var jumpStarted = false
+    private var navigatingPinsLabel = false
+    /// Task 0234: after a Go to page landing, the page label keeps the
+    /// requested fraction (Readium reports the visible column's start, which
+    /// can read as the previous page) until the reader turns a page or scrubs.
+    private(set) var pinnedLabelFraction: Double?
+    private var pinnedAnchor: Double?
+    private var pinnedAwaitingAnchor = false
 
     var previewProgress: Double? { dragProgress ?? pending?.fraction }
 
@@ -104,9 +111,12 @@ struct ReaderProgressSeekState {
         switch event {
         case .dragged(let fraction):
             dragProgress = fraction
+            if fraction != nil { clearPin() }
             return nil
         case .released(let fraction):
             dragProgress = nil
+            clearPin()
+            navigatingPinsLabel = false
             let request = Request(fraction: fraction)
             pending = request
             navigating = nil
@@ -125,10 +135,11 @@ struct ReaderProgressSeekState {
     /// it, a relocation must show the target to end the hold.
     mutating func beginNavigation(
         _ request: Request, targetHref: String? = nil, targetProgression: Double? = nil,
-        alsoHrefs: [String] = []
+        alsoHrefs: [String] = [], pinsLabel: Bool = false
     ) {
         if pending == request {
             navigating = request
+            navigatingPinsLabel = pinsLabel
             navigatingHrefs = Set(([targetHref].compactMap { $0 }) + alsoHrefs)
             target = targetHref.flatMap { href in targetProgression.map { (href, $0) } }
             jumpStarted = false
@@ -151,7 +162,10 @@ struct ReaderProgressSeekState {
     /// range tells that stale report from this jump's landing. A relocation
     /// that is not this jump's landing is ignored; the seek task's fallback
     /// still clears the hold if no matching relocation ever arrives.
-    mutating func didRelocate(href: String? = nil, visible: [String: ClosedRange<Double>]? = nil) {
+    mutating func didRelocate(
+        href: String? = nil, visible: [String: ClosedRange<Double>]? = nil, progress: Double? = nil
+    ) {
+        noteProgress(progress)
         guard let navigating, jumpStarted else { return }
         if let href, !navigatingHrefs.isEmpty, !navigatingHrefs.contains(href) { return }
         if let visible, let target {
@@ -160,7 +174,39 @@ struct ReaderProgressSeekState {
                   range.lowerBound - slack <= target.progression,
                   target.progression <= range.upperBound + slack else { return }
         }
+        pinLabel(for: navigating, anchor: progress)
         finish(navigating)
+    }
+
+    /// The jump's landing relocation arrived with nothing to match (the 2 s
+    /// fallback): pin against whatever position is current.
+    mutating func didLandWithoutRelocation(_ request: Request, progress: Double) {
+        guard pending == request else { return }
+        pinLabel(for: request, anchor: progress)
+    }
+
+    private mutating func pinLabel(for request: Request, anchor: Double?) {
+        guard navigatingPinsLabel, pending == request else { return }
+        pinnedLabelFraction = request.fraction
+        pinnedAnchor = anchor
+        pinnedAwaitingAnchor = anchor == nil
+    }
+
+    /// Any relocation to a different position than the landing is a user turn.
+    mutating func noteProgress(_ progress: Double?) {
+        guard pinnedLabelFraction != nil, let progress else { return }
+        if pinnedAwaitingAnchor || pinnedAnchor == nil {
+            pinnedAnchor = progress
+            pinnedAwaitingAnchor = false
+        } else if let anchor = pinnedAnchor, abs(progress - anchor) > 1e-6 {
+            clearPin()
+        }
+    }
+
+    private mutating func clearPin() {
+        pinnedLabelFraction = nil
+        pinnedAnchor = nil
+        pinnedAwaitingAnchor = false
     }
 
     mutating func finish(_ request: Request) {
@@ -201,7 +247,8 @@ struct ReadiumBottomChromeOverlay: View {
         let labels = ReadiumBottomChromeSeek.labels(preview ?? readingProgress)
         let chapter = preview == nil ? chapterTitle : nil
         let pageMap = pageMap
-        let pageTitle = pageMap?.title(forFraction: preview ?? readingProgress)
+        let pageTitle = pageMap?.title(
+            forFraction: preview ?? seek.state.pinnedLabelFraction ?? readingProgress)
         let leadingBase = pageTitle ?? labels.read
         let loading = preview == nil && !hasReadingLocation
         let leadingLabel = loading
@@ -292,7 +339,8 @@ extension ReadiumEPUBHost {
         if readout != timeLeft { timeLeft = readout }
         teamPresence.noteLocation(href: locator.href.string)
         progressSeek.state.didRelocate(
-            href: locator.href.string, visible: navCommander.visibleProgressions?())
+            href: locator.href.string, visible: navCommander.visibleProgressions?(),
+            progress: readingProgress)
     }
 
     /// Hold the release target through lookup and navigation. Any rejection or
@@ -330,7 +378,7 @@ extension ReadiumEPUBHost {
                 isRTL: [.rtl, .btt].contains(publication.metadata.readingProgression))
             progressSeek.state.beginNavigation(
                 request, targetHref: target.href.string, targetProgression: target.locations.progression,
-                alsoHrefs: spread.map { [$0] } ?? [])
+                alsoHrefs: spread.map { [$0] } ?? [], pinsLabel: source == .goToPage)
             let seek = progressSeek
             guard await navCommander.seek(to: target, source: source, performance: trace, willGo: {
                 seek.state.didStartJump(request)
@@ -342,6 +390,7 @@ extension ReadiumEPUBHost {
             } catch {
                 return  // Cancellation also restores the real position via defer.
             }
+            seek.state.didLandWithoutRelocation(request, progress: readingProgress)
         }
     }
 }

@@ -21,6 +21,18 @@ struct ShpindexAccountTests {
         #expect(fixture.transport.paths.last == "/v1/auth/logout")
     }
 
+    @Test func signOutWithTheServerUnreachableLeavesNoErrorUnderTheSignInForm() async {
+        let fixture = AccountFixture()
+        await fixture.signIn()
+        fixture.transport.logoutFails = true
+
+        await fixture.coordinator.signOut()
+
+        #expect(fixture.coordinator.account == nil)
+        #expect(fixture.tokens.values.isEmpty)
+        #expect(fixture.coordinator.lastError == nil)
+    }
+
     @Test func loginBodyEncodesEveryField() async throws {
         let fixture = AccountFixture()
         await fixture.signIn()
@@ -436,6 +448,8 @@ final class AccountTransport: ShpindexHTTPTransport {
     var syncErrorCode: String? = "invalid_token"
     var token = "secret-token"
     var reusedToken: String?
+    /// Makes the logout request fail like an unreachable server.
+    var logoutFails = false
     var newDeviceID = "2d732d1f-14aa-49ce-a7cd-e541ed450358"
     var username = "reader"
     var userID = "c809b3b2-637d-499b-aa53-fa9d61a11214"
@@ -443,6 +457,7 @@ final class AccountTransport: ShpindexHTTPTransport {
 
     func send(_ request: ShpindexHTTPRequest) async throws -> ShpindexHTTPResponse {
         requests.append(request)
+        if logoutFails, request.url.path == "/v1/auth/logout" { throw URLError(.notConnectedToInternet) }
         if request.url.path.hasPrefix("/v1/books"), let library { return try library(request) }
         let body: String
         switch request.url.path {

@@ -190,43 +190,49 @@ final class ShpindexDeviceLibrary {
     /// Returns false when nothing was removed (open book, not linked, copy differs from the server's).
     @discardableResult
     func removeDownload(fingerprintKey key: String) async -> Bool {
-        guard !isBookOpen(key), removingDownloads.insert(key).inserted else { return false }
+        await removeDownloadOutcome(fingerprintKey: key) == .removed
+    }
+
+    /// Why a manual "Remove download" did or didn't happen, so the library can say so (task 0234).
+    func removeDownloadOutcome(fingerprintKey key: String) async -> RemoveDownloadOutcome {
+        guard !isBookOpen(key) else { return .bookOpen }
+        guard removingDownloads.insert(key).inserted else { return .failed }
         defer { removingDownloads.remove(key) }
         guard let holdings = try? await store.shpindexDeviceLibraryHoldings(),
-              let holding = holdings.values.first(where: { $0.fingerprintKey == key && $0.isPresent }) else { return false }
+              let holding = holdings.values.first(where: { $0.fingerprintKey == key && $0.isPresent }) else { return .failed }
         // Same safety check as an eviction (§21.6): unsynced reading data keeps the file.
         for id in (try? await store.shpindexBookIDs(fingerprintKey: key)) ?? [holding.bookID] {
             guard let unsynced = try? await store.shpindexBookHasUnsyncedData(bookID: id, fingerprintKey: key), !unsynced else {
                 Self.logger.notice("Device library: remove download skipped, unsynced changes")
-                return false
+                return .unsyncedChanges
             }
         }
         // The intent is saved before anything changes locally (§21.2).
         guard await queueEvictions(fingerprintKey: key) else {
             Self.logger.error("Device library: remove download aborted, intent not saved")
-            return false
+            return .failed
         }
         do {
             try await store.setBookFileState(fingerprintKey: key, newState: .remoteOnly)
             // A reader may have opened, or a pin been queued, while the state was written: keep the file.
             if isBookOpen(key) || hasQueuedPin(bookID: holding.bookID) {
                 try await store.setBookFileState(fingerprintKey: key, newState: .local)
-                return false
+                return isBookOpen(key) ? .bookOpen : .failed
             }
             do { try FileManager.default.removeItem(at: holding.fileURL) } catch {
                 if FileManager.default.fileExists(atPath: holding.fileURL.path) {
                     try await store.setBookFileState(fingerprintKey: key, newState: .local)
-                    return false
+                    return .failed
                 }
             }
         } catch {
             Self.logger.error("Device library: remove download failed")
-            return false
+            return .failed
         }
         OpenSnapshotStore.shared.remove(book: key)
         NotificationCenter.default.post(name: .bookDidImport, object: nil)
         Self.logger.notice("Device library: removed download of \(holding.bookID, privacy: .public)")
-        return true
+        return .removed
     }
 
     /// Task 0218: manual pin/evict actions not yet sent (the Settings status line).
@@ -304,4 +310,15 @@ final class ShpindexDeviceLibrary {
         let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage
     }
+}
+
+/// The result of a manual "Remove download" (task 0234).
+enum RemoveDownloadOutcome: Equatable, Sendable {
+    case removed
+    /// The book is open (or opened while the file state changed).
+    case bookOpen
+    /// Reading changes (position, highlights, notes) haven't reached the server yet.
+    case unsyncedChanges
+    /// Not linked, not downloaded, or the removal itself failed.
+    case failed
 }

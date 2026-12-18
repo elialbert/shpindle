@@ -180,6 +180,7 @@ final class ShpindexBookUploader {
         var linkedAny = false
         do {
             try await sweep(key, session: session)
+            try await pruneRefused(key, session: session)
             // Each entry gets at most one attempt per pass, so a queue file that
             // cannot be saved can never spin this loop.
             var tried = Set<String>()
@@ -214,6 +215,20 @@ final class ShpindexBookUploader {
             mine.forEach { state.enqueue($0) }
             state.backfilled = true
         }
+    }
+
+    /// Drops refused entries whose book is gone (deleted, or linked another way), so the
+    /// "couldn't upload" count in Settings clears itself.
+    private func pruneRefused(_ key: String, session: UUID) async throws {
+        let refused = (load(key)?.entries ?? []).filter(\.failed).map(\.fingerprintKey)
+        var gone: [String] = []
+        for fingerprintKey in refused {
+            let candidate = try await store.shpindexUploadCandidate(fingerprintKey)
+            if candidate == nil || candidate?.source == .shpindex { gone.append(fingerprintKey) }
+        }
+        try sync?.checkLibrarySession(session)
+        guard !gone.isEmpty else { return }
+        mutate(key) { state in gone.forEach { state.remove($0) } }
     }
 
     private func upload(

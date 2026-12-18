@@ -69,6 +69,31 @@ final class LibraryPopulatedTests: XCTestCase {
 
     }
 
+    /// A query that matches nothing says so instead of showing a blank page (task 0234).
+    func testSearchWithNoMatchesShowsNoResultsState() {
+        let toggle = app.buttons[AccessibilityID.librarySearchToggleButton]
+        XCTAssertTrue(toggle.waitForHittable(timeout: 5))
+        toggle.tap()
+        let field = app.textFields["librarySearchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("zzqxnomatch")
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(identifier: "librarySearchNoResults").firstMatch
+                .waitForExistence(timeout: 5),
+            "No-results state should appear"
+        )
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = "library-search-no-results"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = ProcessInfo.processInfo.environment["UPDATES_SHOT_DIR"] {
+            try? shot.pngRepresentation.write(
+                to: URL(fileURLWithPath: dir).appendingPathComponent("library-search-no-results.png"))
+        }
+    }
+
     /// Verifies the More menu exposes Import Books and List/Grid View.
     func testMoreMenuExposesSecondaryActions() {
         openLibraryMoreMenu(in: app)

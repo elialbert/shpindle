@@ -143,7 +143,7 @@ extension LibraryView {
             format: book.format,
             isFileMissing: !book.fileState.isReadable
         ))
-        .accessibilityHint("Double tap to open")
+        .accessibilityHint(book.isReadable ? "Double tap to open" : "Double tap to download and open")
     }
 
     /// Whether the Continue-reading rail should render — used by

@@ -391,6 +391,9 @@ final class ShpindexSyncCoordinator {
             try await tokens.delete(for: account.tokenKey)
             defaults.set(account.displayName, forKey: Self.signedOutAccountNameKey)
             self.account = nil
+            // Signed out on this phone: a failed server logout is no longer worth showing
+            // under the sign-in form.
+            lastError = nil
             clearRestoreIds()
             prefs?.accountDidSignOut()
             await readingStats?.setAccount(nil)

@@ -23,7 +23,7 @@ struct LibraryBookItem: Sendable, Identifiable, Equatable, Hashable {
     /// Projected from `ReadingPosition.locator.totalProgression`
     /// (feature #60 WI-8). Drives the grid-card progress strip /
     /// finished checkmark and the list-row progress ring.
-    let progressFraction: Double?
+    var progressFraction: Double?
 
     /// Indexing-produced total page count (`Book.totalPageCount`). `nil`
     /// for books not yet indexed, or reflowable formats without a fixed

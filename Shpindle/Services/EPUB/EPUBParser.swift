@@ -320,11 +320,16 @@ actor EPUBParser: EPUBParserProtocol {
 
     struct OPFResult {
         let metadata: EPUBMetadata
+        /// False when the OPF has no (or a blank) dc:title and `metadata.title` is the placeholder.
+        let hasTitle: Bool
         /// Manifest href of the EPUB 3 nav document (properties="nav"), if any.
         let navHref: String?
         /// Manifest href of the EPUB 2 NCX file (spine toc attribute → manifest), if any.
         let ncxHref: String?
     }
+
+    /// Title shown when the OPF has no (or a blank) dc:title; `OPFResult.hasTitle` tells the cases apart.
+    static let untitledPlaceholder = "Untitled"
 
     static func parseOPF(_ data: Data) throws -> OPFResult {
         let delegate = OPFXMLDelegate()
@@ -335,7 +340,7 @@ actor EPUBParser: EPUBParserProtocol {
             throw EPUBParserError.parsingFailed("OPF: \(errorDesc)")
         }
 
-        let title = delegate.title ?? "Untitled"
+        let title = delegate.title ?? untitledPlaceholder
         let author = delegate.author
 
         // Build spine items from spine references + manifest. The "Section N"
@@ -398,7 +403,7 @@ actor EPUBParser: EPUBParserProtocol {
             ncxHref = nil
         }
 
-        return OPFResult(metadata: metadata, navHref: navHref, ncxHref: ncxHref)
+        return OPFResult(metadata: metadata, hasTitle: delegate.title != nil, navHref: navHref, ncxHref: ncxHref)
     }
 }
 

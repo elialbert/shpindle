@@ -73,10 +73,17 @@ import Foundation
         #expect(!reloaded.showMarginClock)
     }
 
-    @Test(arguments: [(0.0, "0%"), (0.004, "0%"), (0.005, "1%"), (0.426, "43%"), (1.0, "100%"),
+    @Test(arguments: [(0.0, "0%"), (0.004, "0%"), (0.005, "0%"), (0.426, "42%"), (0.996, "99%"), (1.0, "100%"),
                       (-0.5, "0%"), (1.7, "100%"), (Double.nan, "0%")])
     func percentFormatting(input: Double, expected: String) {
         #expect(ReaderMarginInfo.percentText(input) == expected)
+    }
+
+    @Test func scrubberAdjustStepsOnePageOrOnePercent() {
+        #expect(abs(ReaderScrubber.adjustedProgress(0.5, steps: 11, forward: true) - 0.6) < 1e-9)
+        #expect(ReaderScrubber.adjustedProgress(0, steps: 11, forward: false) == 0)
+        #expect(ReaderScrubber.adjustedProgress(1, steps: nil, forward: true) == 1)
+        #expect(abs(ReaderScrubber.adjustedProgress(0.5, steps: nil, forward: true) - 0.51) < 1e-9)
     }
 
     @Test func percentReadoutIsLoadingUntilLocationKnown() {
