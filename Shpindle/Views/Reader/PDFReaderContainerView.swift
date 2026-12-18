@@ -163,7 +163,9 @@ struct PDFReaderContainerView: View {
                 loadingOverlay
             }
 
-            if let errorMessage = viewModel.errorMessage, !viewModel.isDocumentLoaded {
+            // Not while the password prompt is up: it shows the message inline, and
+            // a full-screen overlay would cover the field (a wrong password trapped the user).
+            if viewModel.showsErrorOverlay, let errorMessage = viewModel.errorMessage {
                 errorOverlay(message: errorMessage)
             }
         }

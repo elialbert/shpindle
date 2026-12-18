@@ -30,6 +30,7 @@
 
 #if canImport(UIKit)
 import SwiftUI
+import PDFKit
 
 /// The reader Book Details half-sheet — stacked layout.
 struct BookDetailsSheet: View {
@@ -56,7 +57,15 @@ struct BookDetailsSheet: View {
 
     /// Display projection of the book — a cheap pure struct (WI-1).
     /// `internal` so `+Actions.swift` can read `fingerprintFull`.
-    var viewModel: BookDetailsViewModel { BookDetailsViewModel(book: book) }
+    /// Reads `coverVersion` so a cover swap recomputes `hasCover` (the labels).
+    var viewModel: BookDetailsViewModel {
+        _ = coverPickCoordinator.coverVersion
+        return BookDetailsViewModel(book: book, pageCount: pdfPageCount)
+    }
+
+    /// A PDF's page count, read from the file when the sheet opens (the book
+    /// record has none). Nil until read, and for other formats.
+    @State private var pdfPageCount: Int?
 
     // MARK: - Composed rows (testing surface)
 
@@ -121,6 +130,14 @@ struct BookDetailsSheet: View {
         }
         .accessibilityIdentifier("bookDetailsSheet")
         .coverPicker(coverPickCoordinator)
+        .task(id: book.fingerprintKey) {
+            guard book.format.lowercased() == "pdf" else { return }
+            let url = book.resolvedFileURL
+            let count = await Task.detached(priority: .utility) {
+                PDFDocument(url: url)?.pageCount ?? 0
+            }.value
+            if count > 0 { pdfPageCount = count }
+        }
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(book: book)
         }
@@ -149,7 +166,7 @@ struct BookDetailsSheet: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     /// The 120×180 cover with the cover-swap affordance. Reads

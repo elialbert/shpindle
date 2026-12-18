@@ -277,6 +277,25 @@ struct PDFReaderViewModelPasswordTests {
         #expect(vm.needsPassword == true)
         #expect(vm.errorMessage != nil)
     }
+
+    @Test("a rejected password shows no full-screen error overlay (the prompt stays usable)")
+    func rejectedPasswordShowsNoErrorOverlay() async {
+        let (vm, _) = makeViewModel()
+        vm.documentNeedsPassword()
+
+        vm.passwordRejected()
+
+        #expect(vm.showsErrorOverlay == false)
+    }
+
+    @Test("a load failure still shows the error overlay")
+    func loadFailureShowsErrorOverlay() async {
+        let (vm, _) = makeViewModel()
+
+        vm.documentDidFailToLoad(error: "Could not open")
+
+        #expect(vm.showsErrorOverlay == true)
+    }
 }
 
 // MARK: - Edge Cases

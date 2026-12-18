@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import UIKit
 @testable import Shpindle
 
 @Suite("BookDetailsViewModel")
@@ -50,8 +51,37 @@ struct BookDetailsViewModelTests {
         #expect(BookDetailsViewModel(book: makeItem(author: nil)).author == "Unknown Author")
     }
 
-    @Test func hasCoverFalseWhenNoCoverPath() {
-        #expect(BookDetailsViewModel(book: makeItem(coverImagePath: nil)).hasCover == false)
+    private func emptyCoverDirectory() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("bookdetails-covers-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    @Test func hasCoverFalseWhenNoCoverPathAndNoStoredCover() {
+        let vm = BookDetailsViewModel(
+            book: makeItem(coverImagePath: nil), coverBaseDirectory: emptyCoverDirectory())
+        #expect(vm.hasCover == false)
+    }
+
+    @Test func hasCoverTrueForAStoredCoverWithNoCoverPath() throws {
+        let dir = emptyCoverDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let item = makeItem(coverImagePath: nil)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        try CustomCoverStore.saveCover(image, for: item.fingerprintKey, baseDirectory: dir)
+
+        #expect(BookDetailsViewModel(book: item, coverBaseDirectory: dir).hasCover == true)
+
+        try CustomCoverStore.removeCover(for: item.fingerprintKey, baseDirectory: dir)
+        #expect(BookDetailsViewModel(book: item, coverBaseDirectory: dir).hasCover == false)
+    }
+
+    @Test func pageCountFromTheFileFillsInWhenTheRecordHasNone() {
+        let vm = BookDetailsViewModel(book: makeItem(totalPageCount: nil), pageCount: 42)
+        #expect(vm.pagesDisplay == "42")
+        #expect(BookDetailsViewModel(book: makeItem(totalPageCount: nil), pageCount: 0).pagesDisplay == nil)
     }
 
     @Test(arguments: [

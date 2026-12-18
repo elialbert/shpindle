@@ -82,8 +82,8 @@ struct ReadingStatusPicker: View {
 
     private var datesLine: String? {
         var parts: [String] = []
-        if let started = info.startedAt { parts.append("Started \(started)") }
-        if let finished = info.finishedAt { parts.append("Finished \(finished)") }
+        if let started = info.startedAt { parts.append("Started \(ReadingStatusDate.display(started))") }
+        if let finished = info.finishedAt { parts.append("Finished \(ReadingStatusDate.display(finished))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
