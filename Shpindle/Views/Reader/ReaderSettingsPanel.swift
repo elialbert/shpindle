@@ -732,35 +732,27 @@ struct ReaderSettingsPanel: View {
 
     private func loadPerBookState() {
         guard let key = bookFingerprintKey, let baseURL = perBookBaseURL else { return }
-        isPerBookEnabled = PerBookSettingsStore.settings(for: key, baseURL: baseURL) != nil
+        // Task 0231: a file holding only the bottom chrome's readout choice
+        // is not "custom settings".
+        isPerBookEnabled = PerBookSettingsStore.settings(for: key, baseURL: baseURL)?.hasDisplayOverride ?? false
     }
 
+    /// Task 0231: also marks the live store per-book, so its theme and
+    /// typography edits stay out of the global defaults.
     private func savePerBookSnapshot() {
         guard let key = bookFingerprintKey, let baseURL = perBookBaseURL else { return }
-        // `readingMode` is intentionally omitted (feature #54 removed the
-        // picker); the `PerBookSettingsOverride.readingMode` field is
-        // removed entirely in WI-5.
-        let override = PerBookSettingsOverride(
-            fontSize: store.typography.fontSize,
-            fontName: store.typography.fontFamily.rawValue,
-            lineSpacing: store.typography.lineSpacing,
-            letterSpacing: store.typography.cjkSpacing ? store.typography.fontSize * 0.05 : 0,
-            themeName: store.theme.rawValue
-        )
-        try? PerBookSettingsStore.save(override, for: key, baseURL: baseURL)
+        PerBookSettingsStore.saveDisplaySnapshot(of: store, fingerprintKey: key, baseURL: baseURL)
     }
 
     private func deletePerBookOverride() {
         guard let key = bookFingerprintKey, let baseURL = perBookBaseURL else { return }
-        PerBookSettingsStore.delete(for: key, baseURL: baseURL)
         // A pending size belongs to the override just removed.
         fontSizeDraft.discard()
         lineSpacingDraft.discard()
-        // Bug #147: re-resolve from globals so the live reader reflects
-        // the new state immediately. Without this, the live store keeps
-        // whatever values were applied while the override was active
-        // until the user closes and reopens the reader.
-        store.reconcileFromDefaults()
+        // Bug #147 / task 0231: drops the override and re-resolves the live
+        // store from the global defaults (which the override never touched),
+        // so the reader shows them at once.
+        PerBookSettingsStore.removeDisplayOverride(from: store, fingerprintKey: key, baseURL: baseURL)
     }
 
     private func syncPerBookIfEnabled() {

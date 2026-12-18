@@ -45,6 +45,13 @@ struct PerBookSettingsOverride: Codable, Sendable, Equatable {
         self.letterSpacing = letterSpacing
         self.themeName = themeName
     }
+
+    /// Task 0231: true when the file holds display settings, i.e. the panel's
+    /// "Custom settings for this book" is on. A file the bottom chrome wrote
+    /// for `metricsReadout` alone is not a display override.
+    var hasDisplayOverride: Bool {
+        fontSize != nil || fontName != nil || lineSpacing != nil || letterSpacing != nil || themeName != nil
+    }
 }
 
 // MARK: - Resolved Settings
@@ -140,5 +147,57 @@ enum PerBookSettingsStore {
         let safeName = fingerprintKey.replacingOccurrences(of: ":", with: "_")
         let fileName = safeName.isEmpty ? "_empty_key" : safeName
         return baseURL.appendingPathComponent("\(fileName).json")
+    }
+}
+
+// MARK: - Live store (task 0231)
+
+/// Keeps a book's display override and the reader's live `ReaderSettingsStore`
+/// in step, so per-book edits never reach the global defaults.
+extension PerBookSettingsStore {
+    /// Reader open: applies the book's display override (if any) to the live
+    /// store and marks the store per-book. Returns whether the book has one.
+    @MainActor
+    @discardableResult
+    static func applyOnOpen(to store: ReaderSettingsStore, fingerprintKey: String, baseURL: URL) -> Bool {
+        guard let perBook = settings(for: fingerprintKey, baseURL: baseURL), perBook.hasDisplayOverride else {
+            return false
+        }
+        store.perBookOverrideActive = true
+        store.applyResolvedSettings(resolve(perBook: perBook, global: store))
+        return true
+    }
+
+    /// "Custom settings for this book" turned on, or a display setting changed
+    /// while it is on: marks the store per-book and saves its display settings
+    /// as the book's override, keeping the file's other fields (`metricsReadout`).
+    @MainActor
+    static func saveDisplaySnapshot(of store: ReaderSettingsStore, fingerprintKey: String, baseURL: URL) {
+        store.perBookOverrideActive = true
+        let typography = store.typography
+        let themeName = store.theme.rawValue
+        try? update(for: fingerprintKey, baseURL: baseURL) {
+            $0.fontSize = typography.fontSize
+            $0.fontName = typography.fontFamily.rawValue
+            $0.lineSpacing = typography.lineSpacing
+            $0.letterSpacing = typography.cjkSpacing ? typography.fontSize * 0.05 : 0
+            $0.themeName = themeName
+        }
+    }
+
+    /// "Custom settings for this book" turned off: drops the book's display
+    /// settings (a `metricsReadout` choice stays) and puts the global defaults,
+    /// untouched while the override was on, back in the live store.
+    @MainActor
+    static func removeDisplayOverride(from store: ReaderSettingsStore, fingerprintKey: String, baseURL: URL) {
+        store.perBookOverrideActive = false
+        if let readout = settings(for: fingerprintKey, baseURL: baseURL)?.metricsReadout {
+            var kept = PerBookSettingsOverride()
+            kept.metricsReadout = readout
+            try? save(kept, for: fingerprintKey, baseURL: baseURL)
+        } else {
+            delete(for: fingerprintKey, baseURL: baseURL)
+        }
+        store.reconcileFromDefaults()
     }
 }

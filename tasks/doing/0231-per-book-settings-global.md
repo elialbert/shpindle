@@ -1,7 +1,7 @@
 ---
 id: 0231
 title: Per-book reader settings stop leaking into the global defaults
-owner: claude-opus (coordinator t1b)
+owner: claude (worker 0231)
 depends-on: []
 branch: task/0231-per-book-settings-global
 ---
