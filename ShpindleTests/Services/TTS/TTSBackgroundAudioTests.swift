@@ -236,12 +236,33 @@ struct TTSResumeAndCloseSessionTests {
             audioSession: FakeSession(), synthesizerFactory: { MockSpeechSynthesizer() })
         _ = makeRemote(service)
         service.startSpeaking(text: sampleText)
-        // What the reader's onDisappear does.
-        service.stop()
-        service.attachRemote(nil)
+        service.readerClosed()
         #expect(service.state == .idle)
         #expect(deactivations == 1)
         #expect(service.remote == nil)
+    }
+
+    @Test func readerPoppedNotificationStopsAndBlocksLaterStarts() {
+        var deactivations = 0
+        let center = NotificationCenter()
+        let service = TTSService(
+            preferences: .ephemeral(), previewSynthesizerFactory: { MockSpeechSynthesizer() },
+            sessionDeactivator: { deactivations += 1 },
+            audioSession: FakeSession(), notificationCenter: center,
+            synthesizerFactory: { MockSpeechSynthesizer() })
+        service.startSpeaking(text: sampleText)
+        center.post(name: .readerPopped, object: nil)
+        #expect(service.state == .idle)
+        #expect(deactivations == 1)
+        service.startReading(text: sampleText, fromOffset: 0)
+        #expect(service.state == .idle)
+    }
+
+    @Test func viewDisappearingAloneDoesNotStop() {
+        // A sheet over the reader fires onDisappear only; nothing is posted.
+        let service = makeService(session: FakeSession())
+        service.startSpeaking(text: sampleText)
+        #expect(service.state == .speaking)
     }
 
     @Test func stopWhenAlreadyIdleLeavesTheSessionAlone() {

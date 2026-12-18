@@ -561,13 +561,13 @@ struct ReaderContainerView: View {
         } message: {
             Text(bookmarkController?.failureMessage ?? "")
         }
-        .onDisappear {
-            // Closing the book ends read-aloud: stop() also releases the
-            // playback session so other audio resumes (0232).
+        .onReceive(NotificationCenter.default.publisher(for: .readerPopped)) { _ in
             ttsStartTask?.cancel()
             ttsStartTask = nil
-            ttsService.stop()
-            ttsService.attachRemote(nil)
+        }
+        .onDisappear {
+            // Not read-aloud teardown: onDisappear also fires when a full-screen
+            // sheet covers the reader. TTSService ends on `.readerPopped` (0232).
             bookmarkController?.stop()
             #if DEBUG
             debugBridgeSearchTask?.cancel()

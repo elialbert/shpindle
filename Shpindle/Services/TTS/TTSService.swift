@@ -194,7 +194,7 @@ final class TTSService: NSObject {
     private func observeSavedRate(_ center: NotificationCenter) {
         // Never `queue: .main`: that makes every off-main defaults write wait
         // for the main thread (task 0163).
-        rateObserver = ObserverToken(center: center, token: center.addMainActorObserver(
+        rateObserver = center.addMainActorObserver(
             forName: UserDefaults.didChangeNotification
         ) { [weak self] in
             guard let self else { return }
@@ -204,17 +204,25 @@ final class TTSService: NSObject {
             guard saved != self.observedRate else { return }
             self.observedRate = saved
             self.scheduleRateApply()
-        })
+        }
     }
-    /// Removes the defaults observer when the service is released (nonisolated
-    /// deinit of the box; the service itself can't have one under Swift 6).
-    private final class ObserverToken: @unchecked Sendable {
-        let center: NotificationCenter
-        let token: NSObjectProtocol
-        init(center: NotificationCenter, token: NSObjectProtocol) { self.center = center; self.token = token }
-        deinit { center.removeObserver(token) }
+    /// The reader this service belongs to has really closed (not just covered by
+    /// a sheet): stop speaking, release the session and the lock-screen remote,
+    /// remove the observers, and refuse later starts (0232).
+    func readerClosed() {
+        isClosed = true
+        stop()
+        attachRemote(nil)
+        if let rateObserver { NotificationCenter.default.removeObserver(rateObserver) }
+        rateObserver = nil
+        if let closeObserver { closeCenter?.removeObserver(closeObserver) }
+        closeObserver = nil
     }
-    @ObservationIgnored private var rateObserver: ObserverToken?
+    /// Set by `readerClosed()`; a start that was still loading must not narrate.
+    private(set) var isClosed = false
+    @ObservationIgnored private var closeObserver: NSObjectProtocol?
+    @ObservationIgnored private var closeCenter: NotificationCenter?
+    @ObservationIgnored private var rateObserver: NSObjectProtocol?
     /// The saved speed last seen, so unrelated defaults writes are ignored.
     @ObservationIgnored private var observedRate: Float = 0.5
     private func savedRateSnapshot() -> Float { preferences.rate.map(Self.clampRate) ?? _rate }
@@ -436,6 +444,10 @@ final class TTSService: NSObject {
         synthesizer.delegateTarget = self
         observedRate = savedRateSnapshot()
         observeSavedRate(.default)
+        closeCenter = notificationCenter
+        closeObserver = notificationCenter.addMainActorObserver(forName: .readerPopped) { [weak self] in
+            self?.readerClosed()
+        }
         sessionObserver = TTSSessionObserver(center: notificationCenter) { [weak self] event in
             self?.handleSessionEvent(event)
         }
@@ -599,6 +611,7 @@ final class TTSService: NSObject {
 
     /// Starts a user-requested read-aloud session at `fromOffset` of `text`.
     func startReading(text: String, fromOffset: Int) {
+        guard !isClosed else { return }
         isReadAloudBarCollapsed = false
         startSpeaking(text: text, fromOffset: fromOffset)
         guard state == .speaking else { return }
@@ -749,4 +762,11 @@ private final class PreviewDelegate: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         Task { @MainActor in self.onDone?() }
     }
+}
+
+extension Notification.Name {
+    /// Posted by the library when the pushed reader is popped (the book really
+    /// closed). Not tied to the reader's onDisappear, which also fires when a
+    /// full-screen sheet covers it (0232).
+    static let readerPopped = Notification.Name("shpindle.readerPopped")
 }
