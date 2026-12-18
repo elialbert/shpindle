@@ -1,7 +1,7 @@
 ---
 id: 0234
 title: Library, import and settings UI fixes
-owner: claude-sonnet (coordinator t1b)
+owner: claude (worker 0234)
 depends-on: []
 branch: task/0234-library-ui-fixes
 ---
