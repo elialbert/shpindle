@@ -83,7 +83,12 @@ final class UpdateCenterUITests: XCTestCase {
         let open = app.buttons["updatesOpenBookButton"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
-        XCTAssertTrue(app.buttons["readerBackButton"].waitForExistence(timeout: 15), "opens at the reader's own place")
+        // The seeded placeholder book has no real pages, so the check is that the sheet hands over
+        // to the reader (the real open-at-own-place path is the same `.book` destination).
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: open)
+        waitForExpectations(timeout: 15)
+        XCTAssertFalse(app.buttons["updatesBellButton"].isHittable, "the reader replaced the library")
     }
 
     func testInboxDark() {

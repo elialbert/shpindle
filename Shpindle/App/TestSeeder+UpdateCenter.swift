@@ -50,6 +50,9 @@ extension PersistenceActor {
         let context = ModelContext(modelContainer)
         let firstKey = (try? context.fetch(FetchDescriptor<Book>()))?.first?.fingerprintKey
         let firstTitle = (try? context.fetch(FetchDescriptor<Book>()))?.first?.title ?? "The Witch"
+        // Idempotent: the fixture sign-in wipes the inbox (account change) and re-seeds after it.
+        for old in (try? context.fetch(FetchDescriptor<UpdateEntry>())) ?? [] { context.delete(old) }
+        TeamUpdateNoteStore.standard.clearAll()
         let now = Date()
         let rows: [(UpdateEntryKind, String?, String, String, TimeInterval)] = [
             (.syncProblem, nil, "Sync problem", "3 changes waiting, server unreachable", 600),
@@ -70,8 +73,9 @@ extension PersistenceActor {
                 TeamUpdateNoteStore.standard.attach(["n1", "n2", "n3"], entryId: entry.entryId.uuidString, bookId: "debug-\(title)")
             }
         }
+        do { try context.save() } catch { print("seed-update-center: entries save failed: \(error)") }
         seedTeamNotes(context: context, title: firstTitle)
-        try? context.save()
+        do { try context.save() } catch { print("seed-update-center: position save failed: \(error)") }
         NotificationCenter.default.post(name: .updateCenterDidChange, object: nil)
     }
 }
