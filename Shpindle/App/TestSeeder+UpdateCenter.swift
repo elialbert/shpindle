@@ -18,6 +18,33 @@ extension TestSeeder {
 }
 
 extension PersistenceActor {
+    /// Three teammate notes behind the "Sara added 3 notes" row, and a 40% reading position,
+    /// so the row shows two read notes, "You are here" and one hidden ahead note.
+    func seedTeamNotes(context: ModelContext, title: String) {
+        guard let book = (try? context.fetch(FetchDescriptor<Book>()))?.first else { return }
+        if book.readingPosition == nil {
+            let locator = Locator(
+                bookFingerprint: book.fingerprint, href: nil, progression: nil,
+                totalProgression: 0.4, cfi: nil, page: nil, charOffsetUTF16: nil,
+                charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil
+            )
+            let position = ReadingPosition(locator: locator, updatedAt: Date(), deviceId: "debug")
+            position.book = book
+            book.readingPosition = position
+            context.insert(position)
+        }
+        func note(_ id: String, _ quote: String, _ at: Double) -> TeammateAnnotation {
+            TeammateAnnotation(
+                id: id, userId: "u-sara", kind: .note, quote: quote, note: "Sara's thought on \(id)", href: "ch1.xhtml",
+                progression: at, totalProgression: at, page: nil, textBefore: nil, textAfter: nil)
+        }
+        TeamUpdateNoteStore.standard.append(
+            [note("n1", "An early passage", 0.1), note("n2", "A passage you have read", 0.3),
+             note("n3", "The butler did it", 0.8)],
+            names: ["u-sara": "Sara"], bookId: "debug-\(title)")
+    }
+
     /// Links to the first local book (if any) so one row opens a book; the rest point nowhere.
     func debugSeedUpdateEntries() {
         let context = ModelContext(modelContainer)
@@ -39,6 +66,7 @@ extension PersistenceActor {
                 title: title, detail: detail, createdAt: now.addingTimeInterval(-age)
             ))
         }
+        seedTeamNotes(context: context, title: firstTitle)
         try? context.save()
         NotificationCenter.default.post(name: .updateCenterDidChange, object: nil)
     }

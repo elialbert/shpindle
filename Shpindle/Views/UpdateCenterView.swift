@@ -19,6 +19,8 @@ struct UpdateCenterView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var missing: UpdateEntryRecord?
+    /// The teammate row showing its notes (task 0236); closes when another opens.
+    @State private var expanded: UUID?
 
     var body: some View {
         NavigationStack {
@@ -68,12 +70,19 @@ struct UpdateCenterView: View {
             ForEach(Self.groupedByDay(center.entries), id: \.day) { group in
                 Section(Self.dayTitle(group.day)) {
                     ForEach(group.entries) { entry in
-                        Button { tap(entry) } label: { row(entry) }
-                            .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel(Self.accessibilityLabel(for: entry))
-                            .accessibilityHint(entry.fingerprintKey == nil ? "" : "Opens the book")
-                            .accessibilityIdentifier("updateRow")
+                        VStack(alignment: .leading, spacing: 10) {
+                            Button { tap(entry) } label: { row(entry) }
+                                .buttonStyle(.plain)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel(Self.accessibilityLabel(for: entry))
+                                .accessibilityHint(Self.hint(for: entry))
+                                .accessibilityIdentifier("updateRow")
+                            if expands(entry), expanded == entry.id {
+                                UpdateCenterTeamNotes(
+                                    entry: entry, book: localBook(entry), center: center,
+                                    onOpenBook: { open(entry) })
+                            }
+                        }
                     }
                 }
             }
@@ -107,7 +116,25 @@ struct UpdateCenterView: View {
         .contentShape(Rectangle())
     }
 
+    private func localBook(_ entry: UpdateEntryRecord) -> LibraryBookItem? {
+        entry.fingerprintKey.flatMap { key in books.first { $0.fingerprintKey == key } }
+    }
+
+    /// A teammate row with a book here opens its notes first (task 0236); the notes offer the book.
+    private func expands(_ entry: UpdateEntryRecord) -> Bool {
+        entry.kind == .teamAnnotations && localBook(entry) != nil
+    }
+
     private func tap(_ entry: UpdateEntryRecord) {
+        if expands(entry) {
+            center.markRead(entry.id)
+            expanded = expanded == entry.id ? nil : entry.id
+            return
+        }
+        open(entry)
+    }
+
+    private func open(_ entry: UpdateEntryRecord) {
         center.markRead(entry.id)
         let key = entry.fingerprintKey
         switch Self.tapDestination(for: entry, hasLocalBook: key.map { key in books.contains { $0.fingerprintKey == key } } ?? false) {
@@ -140,6 +167,11 @@ struct UpdateCenterView: View {
         case .syncProblem: "exclamationmark.triangle"
         case .teamAnnotations: "text.bubble"
         }
+    }
+
+    static func hint(for entry: UpdateEntryRecord) -> String {
+        if entry.kind == .teamAnnotations { return "Shows the new notes" }
+        return entry.fingerprintKey == nil ? "" : "Opens the book"
     }
 
     /// The row's own timestamp already says when a sync problem began, so the detail stays as stored.

@@ -76,6 +76,8 @@ struct UpdateEntryRecord: Sendable, Identifiable, Equatable {
     let detail: String
     let createdAt: Date
     let isRead: Bool
+    /// The server book id (task 0236: finds the notes behind a teammate row).
+    var bookServerId: String? = nil
 }
 
 /// What a pull or sync failure noticed, before dedupe and title lookup.

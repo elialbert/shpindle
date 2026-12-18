@@ -49,14 +49,41 @@ final class UpdateCenterUITests: XCTestCase {
     }
 
     /// Task 0236: the seeded teammate row is listed and opens its book.
-    func testTeammateRowOpensTheBook() {
+    func testTeammateRowHidesAheadNotesUntilShown() {
         let app = launch(dark: false)
         app.buttons["updatesBellButton"].tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara added 3 notes'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        attach("7-team-row")
         row.tap()
-        XCTAssertTrue(app.buttons["readerBackButton"].waitForExistence(timeout: 15), "tapping the row opens the book")
+        func text(_ part: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        }
+        XCTAssertTrue(text("A passage you have read").waitForExistence(timeout: 10), "read notes show their text")
+        XCTAssertTrue(app.descendants(matching: .any)["annotationsYouAreHere"].exists)
+        let toggle = app.buttons["annotationsAheadToggle"]
+        XCTAssertTrue(toggle.exists)
+        XCTAssertFalse(text("The butler did it").exists, "an ahead note's text is not built while hidden")
+        attach("7-team-row-hidden")
+        toggle.tap()
+        XCTAssertTrue(text("The butler did it").waitForExistence(timeout: 5))
+        attach("8-team-row-shown")
+        // Closing and opening the row hides the ahead note again.
+        row.tap()
+        row.tap()
+        XCTAssertTrue(app.buttons["annotationsAheadToggle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(text("The butler did it").exists)
+    }
+
+    func testTeammateRowOffersTheBook() {
+        let app = launch(dark: false)
+        app.buttons["updatesBellButton"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara added 3 notes'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let open = app.buttons["updatesOpenBookButton"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        XCTAssertTrue(app.buttons["readerBackButton"].waitForExistence(timeout: 15), "opens at the reader's own place")
     }
 
     func testInboxDark() {

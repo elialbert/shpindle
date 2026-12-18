@@ -98,11 +98,30 @@ extension PersistenceActor {
             if byBook[signal.bookId] == nil { order.append(signal.bookId) }
             byBook[signal.bookId, default: []].append(signal)
         }
+        rememberTeamNotes(byBook, names: names)
         return order.map { bookId in
             UpdateDraft(
                 kind: .teamAnnotations, bookServerId: bookId,
                 detail: Self.teamNoteDetail(byBook[bookId] ?? [], names: names)
             )
+        }
+    }
+
+    /// Keeps the notes behind each row (what the expanded row lists) in the side store,
+    /// parsed the way the reader parses them. The store holds only what the list needs.
+    private func rememberTeamNotes(_ byBook: [String: [TeamNoteSignal]], names: [String: String]) {
+        let context = ModelContext(modelContainer)
+        let synced = (try? context.fetch(FetchDescriptor<ShpindexSyncedBook>())) ?? []
+        let keyByBook = Dictionary(
+            synced.compactMap { row in row.fingerprintKey.map { (row.bookId, $0) } }, uniquingKeysWith: { first, _ in first })
+        for (bookId, signals) in byBook {
+            guard let key = keyByBook[bookId], let fingerprint = DocumentFingerprint(canonicalKey: key) else { continue }
+            let rows = signals.compactMap { $0.row.flatMap { try? JSONSerialization.jsonObject(with: $0) } }
+            guard !rows.isEmpty,
+                  let body = try? JSONSerialization.data(withJSONObject: ["annotations": rows]),
+                  let parsed = ShpindexTeamWire.annotations(from: body, fingerprintIsPDF: fingerprint.format == .pdf)
+            else { continue }
+            TeamUpdateNoteStore.standard.append(parsed.items, names: names, bookId: bookId)
         }
     }
 
@@ -232,7 +251,8 @@ extension PersistenceActor {
                 guard let kind = UpdateEntryKind(rawValue: row.kind) else { return nil }
                 return UpdateEntryRecord(
                     id: row.entryId, kind: kind, fingerprintKey: row.fingerprintKey, title: row.title,
-                    detail: row.detail, createdAt: row.createdAt, isRead: row.readAt != nil
+                    detail: row.detail, createdAt: row.createdAt, isRead: row.readAt != nil,
+                    bookServerId: row.bookServerId
                 )
             }
     }
@@ -260,6 +280,7 @@ extension PersistenceActor {
 
     /// Sign-out: another account must never see this one's entries.
     func deleteAllUpdateEntries() {
+        TeamUpdateNoteStore.standard.clearAll()
         let context = ModelContext(modelContainer)
         guard let rows = try? context.fetch(FetchDescriptor<UpdateEntry>()), !rows.isEmpty else { return }
         rows.forEach(context.delete)

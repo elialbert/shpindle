@@ -566,6 +566,17 @@ struct ShpindexTeamChangeItem: Decodable, Sendable {
               created > mark.addingTimeInterval(-slack) else { return nil }
         let author = userId.lowercased()
         if let ownUserId, author == ownUserId.lowercased() { return nil }
-        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind)
+        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind, row: wireRow(dict, author: author))
+    }
+
+    /// The row in `team/annotations` wire shape, so the update list can parse it with
+    /// `ShpindexTeamWire.annotations`. Nil when it would be oversized.
+    private func wireRow(_ dict: [String: ShpindexJSONValue], author: String) -> Data? {
+        var row = dict
+        row["id"] = .string(id)
+        row["user_id"] = .string(author)
+        guard let data = try? JSONEncoder().encode(ShpindexJSONValue.object(row)),
+              data.count <= 32 * 1024 else { return nil }
+        return data
     }
 }

@@ -256,4 +256,66 @@ struct UpdateCenterTeamNotesTests {
         #expect(P.teamNoteDetail([signal("u-sara"), signal("u-who")], names: names) == "Sara and 1 other added 2 notes")
         #expect(P.teamNoteDetail([signal("u-who")], names: names) == "A teammate added a note")
     }
+
+    // MARK: - Spoiler split (addendum)
+
+    private func note(_ id: String, href: String? = "ch2.xhtml", progression: Double? = nil, total: Double? = nil, page: Int? = nil)
+        -> TeammateAnnotation {
+        TeammateAnnotation(
+            id: id, userId: "u-sara", kind: .note, quote: "q\(id)", note: nil, href: href, progression: progression,
+            totalProgression: total, page: page, textBefore: nil, textAfter: nil)
+    }
+
+    private func position(href: String? = nil, progression: Double? = nil, total: Double? = nil, page: Int? = nil) -> Locator {
+        Locator(
+            bookFingerprint: fingerprint, href: href, progression: progression, totalProgression: total, cfi: nil,
+            page: page, charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+    }
+
+    @Test("EPUB notes split by spine chapter then place in the chapter")
+    func epubSplit() {
+        let spine = ["ch1.xhtml", "ch2.xhtml", "ch3.xhtml"]
+        let notes = [
+            note("early", href: "ch1.xhtml", progression: 0.9), note("here", progression: 0.2),
+            note("later", progression: 0.6), note("nextChapter", href: "ch3.xhtml", progression: 0.0),
+        ]
+        let result = TeamUpdateNotesSplit.make(notes, position: position(href: "ch2.xhtml", progression: 0.4), spineHrefs: spine)
+        #expect(result.hasPosition)
+        #expect(Set(result.read.map(\.id)) == ["early", "here"])
+        #expect(Set(result.ahead.map(\.id)) == ["later", "nextChapter"])
+    }
+
+    @Test("PDF notes split by page; the page you are on is read")
+    func pdfSplit() {
+        let notes = [note("p1", href: nil, page: 1), note("p4", href: nil, page: 4), note("p5", href: nil, page: 5)]
+        let result = TeamUpdateNotesSplit.make(notes, position: position(page: 4), spineHrefs: [])
+        #expect(Set(result.read.map(\.id)) == ["p1", "p4"])
+        #expect(result.ahead.map(\.id) == ["p5"])
+    }
+
+    @Test("Without a spine the book-wide fraction decides")
+    func totalProgressionFallback() {
+        let notes = [note("a", total: 0.1), note("b", total: 0.7)]
+        let result = TeamUpdateNotesSplit.make(notes, position: position(total: 0.4), spineHrefs: [])
+        #expect(result.read.map(\.id) == ["a"])
+        #expect(result.ahead.map(\.id) == ["b"])
+    }
+
+    @Test("No saved place: everything is read and nothing is hidden")
+    func noPositionAllRead() {
+        let notes = [note("a", total: 0.1), note("b", total: 0.9)]
+        let result = TeamUpdateNotesSplit.make(notes, position: nil, spineHrefs: [])
+        #expect(!result.hasPosition)
+        #expect(result.read.count == 2 && result.ahead.isEmpty)
+    }
+
+    @Test("A recorded note keeps its text for the expanded row, parsed like the reader parses it")
+    func recordedNoteIsStored() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        _ = try await makeClient([Self.page([item(kind: "note")])], persistence: persistence).pullTeamChanges()
+        let stored = TeamUpdateNoteStore.standard.load(bookId: serverBookId)
+        #expect(stored?.annotations.contains { $0.quote == "quoted text" && $0.note == "a thought" && $0.href == "ch1.xhtml" } == true)
+        #expect(stored?.names["u-sara"] == "Sara")
+    }
 }

@@ -230,6 +230,9 @@ struct TeamNoteSignal: Sendable, Equatable {
     let userId: String
     let bookId: String
     let kind: Kind
+    /// The annotation as a `team/annotations` wire row (id, user_id, kind, locator, note...),
+    /// kept so the update row can list it behind the spoiler split. Nil when oversized.
+    var row: Data? = nil
 }
 
 /// Protocol for actor-isolated ink annotation persistence and sync storage.
