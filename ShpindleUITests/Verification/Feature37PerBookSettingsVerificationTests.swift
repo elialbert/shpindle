@@ -201,6 +201,75 @@ final class Feature37PerBookSettingsVerificationTests: XCTestCase {
         settingsHelper.closeReaderSettings()
     }
 
+    private func attachScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Scrolls the Display panel back up until the theme swatch is hittable.
+    private func revealThemeSwatch(_ name: String, in panel: XCUIElement) -> XCUIElement {
+        let swatch = app.buttons["\(name) theme"]
+        for _ in 0..<10 where !(swatch.exists && swatch.isHittable) {
+            panel.swipeDown()
+        }
+        return swatch
+    }
+
+    /// Task 0231: a theme picked with "Custom settings for this book" on stays
+    /// that book's: the second book opens with the global theme, the first
+    /// reopens with its own, and turning the toggle off brings the global
+    /// theme back at once. Drives the real Display panel controls.
+    func test_verify_task_0231_perbook_theme_stays_out_of_the_global_theme() throws {
+        // Book A: custom settings on, then Sepia (the global theme is Dark).
+        openFirstBook()
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should load")
+        let panel = settingsHelper.openReaderSettings()
+        XCTAssertFalse(revealThemeSwatch("Sepia", in: panel).isSelected, "global theme is not Sepia")
+        let toggle = revealPerBookToggle(in: panel)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "per-book toggle")
+        XCTAssertEqual(toggle.value as? String, "0")
+        tapPerBookToggle(toggle)
+        XCTAssertEqual(toggle.value as? String, "1", "custom settings on")
+        let sepia = revealThemeSwatch("Sepia", in: panel)
+        XCTAssertTrue(sepia.isHittable, "Sepia swatch")
+        sepia.tap()
+        XCTAssertTrue(sepia.isSelected, "book A is Sepia")
+        settingsHelper.closeReaderSettings()
+        goBackToLibrary()
+
+        // Book B: the global theme, and no custom settings.
+        let secondCard = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'bookCard_'")
+        ).element(boundBy: 1)
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 5), "second book")
+        secondCard.tap()
+        XCTAssertTrue(showReaderHUD(in: app), "Second book should load")
+        let panelB = settingsHelper.openReaderSettings()
+        XCTAssertFalse(revealThemeSwatch("Sepia", in: panelB).isSelected, "book B must not get A's theme")
+        XCTAssertTrue(revealThemeSwatch("Dark", in: panelB).isSelected, "book B shows the global theme")
+        attachScreenshot("0231-book-B-global-theme")
+        settingsHelper.closeReaderSettings()
+        goBackToLibrary()
+
+        // Book A again: its own theme; custom settings off → the global theme.
+        tapFirstBook(in: app)
+        XCTAssertTrue(showReaderHUD(in: app), "Reader should reload")
+        let panelA = settingsHelper.openReaderSettings()
+        XCTAssertTrue(revealThemeSwatch("Sepia", in: panelA).isSelected, "book A reopens Sepia")
+        attachScreenshot("0231-book-A-reopened-own-theme")
+        let toggleA = revealPerBookToggle(in: panelA)
+        XCTAssertEqual(toggleA.value as? String, "1", "custom settings still on")
+        tapPerBookToggle(toggleA)
+        // The sheet re-themes (Sepia → Dark) and rebuilds its list, so find
+        // the toggle again.
+        XCTAssertEqual(revealPerBookToggle(in: panelA).value as? String, "0", "custom settings off")
+        XCTAssertTrue(revealThemeSwatch("Dark", in: panelA).isSelected, "off brings the global theme back")
+        attachScreenshot("0231-book-A-custom-off-global-theme")
+        settingsHelper.closeReaderSettings()
+    }
+
     /// Verifies that per-book settings persist when the same book is reopened:
     /// open book A → enable per-book → back → reopen book A
     /// → settings panel → per-book toggle still ON.
