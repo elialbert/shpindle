@@ -29,6 +29,9 @@ struct HighlightActionCardView: View {
     let onAction: (HighlightPopoverAction) -> Void
     let onDraftChange: (String) -> Void
     let onDismiss: () -> Void
+    /// Task 0233: tallest the anchored card may be (the presenter passes the screen height
+    /// minus margins); taller content scrolls.
+    var maxCardHeight: CGFloat = 640
 
     var body: some View {
         // Task 0157: the card is presented by UIKit (popover / sheet), outside
@@ -54,6 +57,7 @@ struct HighlightActionCardView: View {
             ScrollView { cardContent }
                 .scrollBounceBehavior(.basedOnSize)
         }
+            .frame(maxHeight: maxCardHeight)
             .frame(width: 320)
             .background(
                 RoundedRectangle(cornerRadius: 16)

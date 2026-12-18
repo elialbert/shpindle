@@ -53,6 +53,7 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
     private var phase: Phase = .idle
     /// The hosting controller of the presented card. Weak — the presenting
     /// view-controller hierarchy retains it while presented.
+    private var presentedMaxHeight: CGFloat = 640
     private weak var presentedHost: UIHostingController<HighlightActionCardView>?
     /// The `content.id` of the live card — `presentCard` for the same id is
     /// an `updateCard`.
@@ -145,7 +146,8 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
             noteDraft: noteDraft, pressedColor: pressedColor,
             onAction: callbacks.onAction,
             onDraftChange: callbacks.onDraftChange,
-            onDismiss: callbacks.onDismiss
+            onDismiss: callbacks.onDismiss,
+            maxCardHeight: presentedMaxHeight
         )
     }
 
@@ -208,13 +210,14 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
             noteDraft: request.noteDraft, pressedColor: request.pressedColor,
             onAction: request.onAction,
             onDraftChange: request.onDraftChange,
-            onDismiss: request.onDismiss
+            onDismiss: request.onDismiss,
+            maxCardHeight: Self.maxCardHeight(availableHeight: presenter.view.bounds.height)
         )
+        presentedMaxHeight = Self.maxCardHeight(availableHeight: presenter.view.bounds.height)
         let host = UIHostingController(rootView: card)
         host.modalPresentationStyle = .popover
-        host.preferredContentSize = Self.cardContentSize(
-            for: presenter.traitCollection, availableHeight: presenter.view.bounds.height
-        )
+        // Task 0233: the popover is as tall as the card (up to the cap), not a fixed box.
+        host.sizingOptions = [.preferredContentSize]
         host.view.backgroundColor = .clear
 
         guard let popover = host.popoverPresentationController else {
@@ -262,15 +265,10 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
         }
     }
 
-    /// The anchored card's preferred content size. Width matches the design's
-    /// `cardW` (320pt); height is a comfortable cap — the card's note body
-    /// clamps inside `HighlightActionCardView`.
-    /// Task 0233: taller at accessibility text sizes (capped to the screen); the card
-    /// scrolls when its content still does not fit.
-    static func cardContentSize(for traits: UITraitCollection, availableHeight: CGFloat) -> CGSize {
-        let wanted: CGFloat = traits.preferredContentSizeCategory.isAccessibilityCategory ? 640 : 380
-        let cap = availableHeight > 0 ? max(380, availableHeight - 96) : wanted
-        return CGSize(width: 320, height: min(wanted, cap))
+    /// Task 0233: the anchored card is as tall as its content, up to the screen height
+    /// minus margins (floor 380); taller content scrolls inside the card.
+    static func maxCardHeight(availableHeight: CGFloat) -> CGFloat {
+        availableHeight > 0 ? max(380, availableHeight - 96) : 640
     }
 }
 
