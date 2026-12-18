@@ -88,7 +88,7 @@ extension PersistenceActor {
         return drafts
     }
 
-    /// One draft per book that got new teammate highlights, notes or replies (task 0236).
+    /// One draft per book that got new teammate highlights or notes (task 0236).
     /// Books this device lacks are dropped later by `recordUpdates`.
     func teamNoteDrafts(_ signals: [TeamNoteSignal], names: [String: String]) -> [UpdateDraft] {
         guard UpdateCategory.teammates.isEnabled(), !signals.isEmpty else { return [] }
@@ -106,9 +106,8 @@ extension PersistenceActor {
         }
     }
 
-    /// "Sara added a note", "Sara and Ben added 3 notes and highlights",
-    /// "Sara replied to your highlight". Names come from `/v1/team`; a teammate it does
-    /// not know is "A teammate".
+    /// "Sara added a note", "Sara and Ben added 3 notes and highlights".
+    /// Names come from `/v1/team`; a teammate it does not know is "A teammate".
     static func teamNoteDetail(_ signals: [TeamNoteSignal], names: [String: String]) -> String {
         var who: [String] = []
         var unnamed = false
@@ -125,11 +124,6 @@ extension PersistenceActor {
         default:
             let others = who.count - 1 + (unnamed ? 1 : 0)
             subject = "\(who[0]) and \(others) other\(others == 1 ? "" : "s")"
-        }
-        let replies = signals.filter(\.isReply)
-        if replies.count == signals.count {
-            if signals.count == 1 { return "\(subject) replied\(replies[0].repliesToMe ? " to your highlight" : "")" }
-            return "\(subject) added \(signals.count) replies"
         }
         let count = signals.count
         if count == 1 {

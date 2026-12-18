@@ -541,28 +541,31 @@ struct ShpindexTeamChangeItem: Decodable, Sendable {
         }
     }
 
-    /// Task 0236: a NEW teammate highlight or note (not ink or a bookmark, not a delete,
-    /// not the signed-in user's own row, not a later edit of an older row). An edit
-    /// shows as `updated_at` later than `created_at`. Nil for anything else.
-    func toNoteSignal(ownUserId: String?) -> TeamNoteSignal? {
-        guard type == "team_annotation", !deleted,
-              let data, case .object(let dict) = data,
-              case .string(let kindName) = dict["kind"], let kind = TeamNoteSignal.Kind(rawValue: kindName),
-              case .string(let bookId) = dict["book_id"], !bookId.isEmpty, bookId.utf8.count <= 128 else { return nil }
-        let author = userId.lowercased()
-        if let ownUserId, author == ownUserId.lowercased() { return nil }
-        func date(_ key: String) -> Date? {
+    /// Server time of a live teammate annotation row: the later of `created_at` and `updated_at`.
+    /// Feeds the high-water mark that decides what is new (task 0236).
+    var annotationServerTime: Date? {
+        guard type == "team_annotation", !deleted, let data, case .object(let dict) = data else { return nil }
+        let times = ["created_at", "updated_at"].compactMap { key -> Date? in
             if case .string(let text) = dict[key] { return ShpindexWireDate.parse(text) }
             return nil
         }
-        if let created = date("created_at"), let updated = date("updated_at"),
-           updated.timeIntervalSince(created) > 1 { return nil }
-        var isReply = false
-        var repliesToMe = false
-        if case .object(let reply) = dict["reply_to"], case .string(let target) = reply["user_id"] {
-            isReply = true
-            if let ownUserId { repliesToMe = target.lowercased() == ownUserId.lowercased() }
-        }
-        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind, isReply: isReply, repliesToMe: repliesToMe)
+        return times.max()
+    }
+
+    /// Task 0236: a NEW teammate highlight or note (not ink or a bookmark, not a delete, not
+    /// the signed-in user's own row). New means created after the previous pull's high-water
+    /// mark (less `slack`, since `created_at` and `updated_at` come from different server
+    /// clocks); an edit of an older row has an old `created_at`. The feed only sends a row's
+    /// current state, so a row created and edited between two pulls is still new.
+    func toNoteSignal(ownUserId: String?, since mark: Date, slack: TimeInterval = 5) -> TeamNoteSignal? {
+        guard type == "team_annotation", !deleted,
+              let data, case .object(let dict) = data,
+              case .string(let kindName) = dict["kind"], let kind = TeamNoteSignal.Kind(rawValue: kindName),
+              case .string(let bookId) = dict["book_id"], !bookId.isEmpty, bookId.utf8.count <= 128,
+              case .string(let createdText) = dict["created_at"], let created = ShpindexWireDate.parse(createdText),
+              created > mark.addingTimeInterval(-slack) else { return nil }
+        let author = userId.lowercased()
+        if let ownUserId, author == ownUserId.lowercased() { return nil }
+        return TeamNoteSignal(userId: author, bookId: bookId, kind: kind)
     }
 }

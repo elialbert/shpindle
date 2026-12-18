@@ -222,7 +222,7 @@ struct TeamInkChangeBatch: Sendable {
     var recordsUpdates = false
 }
 
-/// One new teammate highlight, note or reply seen in the team feed (task 0236).
+/// One new teammate highlight or note seen in the team feed (task 0236).
 struct TeamNoteSignal: Sendable, Equatable {
     enum Kind: String, Sendable { case highlight, note }
 
@@ -230,10 +230,6 @@ struct TeamNoteSignal: Sendable, Equatable {
     let userId: String
     let bookId: String
     let kind: Kind
-    /// The annotation answers another one.
-    let isReply: Bool
-    /// The annotation answers one of the signed-in user's own.
-    let repliesToMe: Bool
 }
 
 /// Protocol for actor-isolated ink annotation persistence and sync storage.

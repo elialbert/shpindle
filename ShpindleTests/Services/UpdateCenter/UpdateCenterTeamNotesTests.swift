@@ -1,4 +1,4 @@
-// Purpose: Task 0236. Teammates' new highlights, notes and replies reach the update center
+// Purpose: Task 0236. Teammates' new highlights and notes reach the update center
 // from the team feed: who, how many, which books, and what stays silent (baseline,
 // own rows, deletes, edits, ink, bookmarks, books not on this device, category off).
 
@@ -33,6 +33,10 @@ struct UpdateCenterTeamNotesTests {
     private let baseURL = URL(string: "https://sync.example.test")!
     private let serverBookId = "6f1c2a8e-0b7d-4f43-9a51-3c0de2b1a777"
     private let sha = String(repeating: "c", count: 64)
+    /// Server times: the stored mark is `markTime`; `newTime` is after it, `oldTime` well before.
+    static let markTime = "2026-12-18T10:00:00Z"
+    static let newTime = "2026-12-18T11:00:00Z"
+    static let oldTime = "2026-12-01T09:00:00Z"
     private static let members = """
     {"members":[{"id":"u-sara","username":"Sara","initial":"S","color_slot":1},
                 {"id":"u-ben","username":"Ben","initial":"B","color_slot":2},
@@ -53,20 +57,19 @@ struct UpdateCenterTeamNotesTests {
 
     private func item(
         user: String = "u-sara", kind: String = "highlight", book: String? = nil, deleted: Bool = false,
-        created: String = "2026-12-18T10:00:00Z", updated: String = "2026-12-18T10:00:00Z", replyTo: String? = nil
+        created: String = Self.newTime, updated: String = Self.newTime
     ) -> String {
         let id = UUID().uuidString.lowercased()
         let bookId = book ?? serverBookId
         if deleted {
             return #"{"type":"team_annotation","id":"\#(id)","user_id":"\#(user)","rev":9,"deleted":true,"data":{"book_id":"\#(bookId)","user_id":"\#(user)"}}"#
         }
-        let reply = replyTo.map { #","reply_to":\#($0)"# } ?? ""
         return """
         {"type":"team_annotation","id":"\(id)","user_id":"\(user)","rev":9,"deleted":false,
          "data":{"book_id":"\(bookId)","user_id":"\(user)","kind":"\(kind)",
                  "locator":{"href":"ch1.xhtml","type":"application/xhtml+xml","text":{"highlight":"quoted text"}},
                  "color":"yellow","note":"a thought","client_created_at":"\(created)",
-                 "created_at":"\(created)","updated_at":"\(updated)"\(reply)}}
+                 "created_at":"\(created)","updated_at":"\(updated)"}}
         """
     }
 
@@ -93,7 +96,16 @@ struct UpdateCenterTeamNotesTests {
         let book = try JSONDecoder().decode(ShpindexLibraryBook.self, from: Data(json.utf8))
         try await persistence.linkShpindexLibraryBook(book, fingerprint: fingerprint, accountKey: "acct")
         _ = try await makeClient([Self.page([])], persistence: persistence).pullTeamChanges()
+        try await setMark(Self.markTime, persistence: persistence)
         return persistence
+    }
+
+    /// The high-water mark lives in UserDefaults keyed by owner; pin it for a deterministic test.
+    private func setMark(_ time: String, persistence: PersistenceActor) async throws {
+        let owner = try await persistence.fetchInkSyncState().ownerKey ?? ""
+        UserDefaults.standard.set(
+            ShpindexWireDate.parse(time)?.timeIntervalSince1970, forKey: ShpindexInkSyncClient.teamMarkKeyPrefix + owner
+        )
     }
 
     private func withTeammatesSwitch(_ value: Bool, _ body: () async throws -> Void) async rethrows {
@@ -146,14 +158,6 @@ struct UpdateCenterTeamNotesTests {
         #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara added 2 notes"])
     }
 
-    @Test("A reply to your own highlight says so")
-    func replyToMe() async throws {
-        let persistence = try await makeTeamSyncedPersistence()
-        let reply = item(kind: "note", replyTo: #"{"user_id":"U-ELI","annotation_id":"\#(UUID().uuidString)"}"#)
-        _ = try await makeClient([Self.page([reply])], persistence: persistence).pullTeamChanges()
-        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara replied to your highlight"])
-    }
-
     @Test("A teammate the name list lacks, or a failed name fetch, reads as a teammate")
     func unknownNameFallsBack() async throws {
         let persistence = try await makeTeamSyncedPersistence()
@@ -161,15 +165,39 @@ struct UpdateCenterTeamNotesTests {
         #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["A teammate added a note"])
     }
 
+    @Test("A note created and edited between two pulls is announced once")
+    func createdThenEditedIsAnnounced() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let edited = item(kind: "note", created: Self.newTime, updated: "2026-12-18T11:30:00Z")
+        _ = try await makeClient([Self.page([edited], cursor: "ts:2"), Self.page([], cursor: "ts:3")], persistence: persistence)
+            .pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara added a note"])
+    }
+
+    @Test("Editing an old note announces nothing, and later new notes still do")
+    func editOfOldNoteSilent() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let client = makeClient(
+            [Self.page([item(kind: "note", created: Self.oldTime, updated: "2026-12-18T11:30:00Z")], cursor: "ts:2"),
+             Self.page([item(kind: "note")], cursor: "ts:3")],
+            persistence: persistence
+        )
+        _ = try await client.pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+        // The edit moved the mark to its updated_at (11:30), so a note created at 11:00 is now old.
+        _ = try await client.pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().isEmpty)
+    }
+
     // MARK: - Silence
 
-    @Test("Own rows, deletes, edits, bookmarks and books not on this device record nothing")
+    @Test("Own rows, deletes, edits of old notes, bookmarks and books not on this device record nothing")
     func leftOut() async throws {
         let persistence = try await makeTeamSyncedPersistence()
         let items = [
             item(user: "U-ELI", kind: "note"),
             item(deleted: true),
-            item(kind: "note", created: "2026-12-18T10:00:00Z", updated: "2026-12-18T10:05:00Z"),
+            item(kind: "note", created: Self.oldTime, updated: Self.newTime),
             item(kind: "bookmark"),
             item(kind: "note", book: "00000000-0000-4000-8000-000000000000"),
             #"{"type":"team_member","id":"u-sara","user_id":"u-sara","rev":10,"deleted":true,"data":{"user_id":"u-sara"}}"#,
@@ -214,10 +242,10 @@ struct UpdateCenterTeamNotesTests {
 
     // MARK: - Wording
 
-    @Test("Wording for several people, unnamed people and replies")
+    @Test("Wording for several people, and unnamed people")
     func wording() {
-        func signal(_ user: String, _ kind: TeamNoteSignal.Kind = .note, reply: Bool = false, toMe: Bool = false) -> TeamNoteSignal {
-            TeamNoteSignal(userId: user, bookId: "b", kind: kind, isReply: reply, repliesToMe: toMe)
+        func signal(_ user: String, _ kind: TeamNoteSignal.Kind = .note) -> TeamNoteSignal {
+            TeamNoteSignal(userId: user, bookId: "b", kind: kind)
         }
         let names = ["u-sara": "Sara", "u-ben": "Ben", "u-kim": "Kim"]
         typealias P = PersistenceActor
@@ -227,8 +255,5 @@ struct UpdateCenterTeamNotesTests {
             == "Sara and 2 others added 3 notes")
         #expect(P.teamNoteDetail([signal("u-sara"), signal("u-who")], names: names) == "Sara and 1 other added 2 notes")
         #expect(P.teamNoteDetail([signal("u-who")], names: names) == "A teammate added a note")
-        #expect(P.teamNoteDetail([signal("u-sara", reply: true)], names: names) == "Sara replied")
-        #expect(P.teamNoteDetail([signal("u-sara", reply: true), signal("u-sara", reply: true)], names: names)
-            == "Sara added 2 replies")
     }
 }

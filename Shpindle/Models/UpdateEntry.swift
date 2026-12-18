@@ -17,7 +17,7 @@ enum UpdateEntryKind: String, Sendable, CaseIterable {
     case positionMoved
     case highlightsMoved
     case syncProblem
-    /// Task 0236: teammates added highlights or notes (or replies) to a book on this device.
+    /// Task 0236: teammates added highlights or notes to a book on this device.
     case teamAnnotations
 
     var category: UpdateCategory {

@@ -562,6 +562,11 @@ actor ShpindexInkSyncClient {
         let owner = state.ownerKey ?? ""
         if cursor == nil { UserDefaults.standard.set(owner, forKey: flagKey) }
         let isBaseline = UserDefaults.standard.string(forKey: flagKey) == owner
+        // The newest server time seen in earlier pulls. What was created after it is new; with
+        // no mark yet (first pull, or an app update) this pull only sets it.
+        let markKey = Self.teamMarkKeyPrefix + owner
+        let startMark = (UserDefaults.standard.object(forKey: markKey) as? Double).map(Date.init(timeIntervalSince1970:))
+        var newestSeen = startMark
 
         while true {
             let response: ShpindexTeamChangesResponse
@@ -583,23 +588,35 @@ actor ShpindexInkSyncClient {
                 cursor: response.cursor,
                 headRev: response.headRev
             )
-            if !isBaseline, UpdateCategory.teammates.isEnabled() {
-                batch.noteSignals = response.changes.compactMap { $0.toNoteSignal(ownUserId: ownUserId) }
+            if !isBaseline, let startMark, UpdateCategory.teammates.isEnabled() {
+                batch.noteSignals = response.changes.compactMap {
+                    $0.toNoteSignal(ownUserId: ownUserId, since: startMark)
+                }
                 if !batch.noteSignals.isEmpty {
                     batch.recordsUpdates = true
                     batch.memberNames = await fetchTeamMemberNames()
                 }
             }
             try await store.applyIncrementalTeamPull(batch)
+            if let pageNewest = response.changes.compactMap(\.annotationServerTime).max() {
+                newestSeen = max(newestSeen ?? pageNewest, pageNewest)
+            }
+            if let newestSeen { UserDefaults.standard.set(newestSeen.timeIntervalSince1970, forKey: markKey) }
             cursor = response.cursor
             if !response.hasMore {
                 break
             }
         }
+        // A feed with no annotations yet leaves no mark; start one from this device's clock
+        // (a minute back) so the first teammate note is not swallowed as "the baseline".
+        if newestSeen == nil {
+            UserDefaults.standard.set(Date().addingTimeInterval(-60).timeIntervalSince1970, forKey: markKey)
+        }
         UserDefaults.standard.removeObject(forKey: flagKey)
         return summary
     }
 
+    static let teamMarkKeyPrefix = "vreader.updateCenter.teamAnnotationMark."
     static let teamBaselineIncompleteKey = "vreader.updateCenter.teamBaselineIncomplete"
 
     /// Teammate names for the update-center wording (`GET /v1/team`). Best effort: any
