@@ -68,6 +68,16 @@ that case.
 - ReaderScrubber.swift: no VoiceOver adjustable action. Add
   `.accessibilityAdjustableAction` stepping one page-map entry (or 1%).
 
+## 7. Added 2026-12-18 (third audit pass)
+- Offline sign-out shows a red "Couldn't reach the sync server" under the
+  sign-in form after sign-out worked: ShpindexSyncCoordinator.swift ~383-406
+  (logout catch sets lastError; success block never clears it), shown at
+  ShpindexAccountView.swift ~22-25. Clear lastError once signed out locally.
+- EPUB with no/blank dc:title imports as "Untitled": EPUBParser.swift ~338,
+  MetadataExtractor.swift ~73-77 (filename fallback only when parsing throws).
+  Treat missing/blank title as absent and use the filename-derived title.
+- Tests for both.
+
 ## Done when
 - Tests for 1, 3, 4, 6 (page label after goToPage, print-label total, margin
   percent, scrubber adjust) and the stale-progress reload.
