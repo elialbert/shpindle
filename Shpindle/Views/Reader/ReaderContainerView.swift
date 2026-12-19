@@ -230,6 +230,10 @@ struct ReaderContainerView: View {
             Color(settingsStore.theme.backgroundColor).ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
+        // Task 0237: the note keyboard (a sheet or the highlight card editing a
+        // note) floats over the page. Insetting the page for it repaginated the
+        // chapter and moved the highlight out of sight.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .edgeBrightnessGesture(isEnabled: !isDrawModeActive && !showMorePopover,
                                lowLight: settingsStore.theme.supportsLowLight)
         }
