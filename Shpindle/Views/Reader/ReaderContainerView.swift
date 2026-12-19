@@ -805,6 +805,11 @@ struct ReaderContainerView: View {
                 },
                 bookmarks: bookmarkController
             )
+            // Task 0237: the note keyboard (a sheet or the highlight card editing a
+            // note) floats over the page. Insetting the page for it repaginated the
+            // chapter and moved the highlight out of sight. (PDF does the same in
+            // PDFReaderContainerView, leaving its password prompt keyboard-aware.)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         case .pdfKit:
             PDFReaderHost(
                 fileURL: resolvedFileURL,

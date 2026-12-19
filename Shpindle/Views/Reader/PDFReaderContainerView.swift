@@ -152,6 +152,9 @@ struct PDFReaderContainerView: View {
             // dim with the page, so they keep their contrast against it.
             .lowLightDimmed(.overlay, isActive: (settingsStore?.theme ?? .default).supportsLowLight)
             .padding(.bottom, ReaderMarginInfo.pageBottomMargin)
+            // Task 0237: the note keyboard floats over the page, but not over the
+            // password prompt below, whose field must stay above it.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             // Overlays on top of the bridge — separate ZStack siblings so
             // `pdfReaderContainer` does not propagate onto their own
             // identifiers (Bug #214).
@@ -176,6 +179,7 @@ struct PDFReaderContainerView: View {
                     bottomChromeTop = $0
                 }
                 .readerChromeVisible(isBottomChromeShown)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         // Feature #64 WI-7: a tap on a persisted PDF highlight annotation
         // opens the unified cross-format highlight-action popover (color /
