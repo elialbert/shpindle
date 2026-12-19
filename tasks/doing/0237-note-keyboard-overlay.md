@@ -1,7 +1,7 @@
 ---
 id: 0237
 title: Note keyboard floats over the page instead of reflowing it
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0237)
 depends-on: []
 branch: task/0237-note-keyboard-overlay
 ---
