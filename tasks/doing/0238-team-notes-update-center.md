@@ -1,7 +1,7 @@
 ---
 id: 0238
 title: Teammates' new notes never reach the update center
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0238)
 depends-on: []
 branch: task/0238-team-notes-update-center
 ---
