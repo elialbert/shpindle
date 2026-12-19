@@ -65,6 +65,9 @@ actor ShpindexInkSyncClient {
     let ownDeviceId: String?
     /// The signed-in user (task 0222: a book you added yourself is not news).
     let ownUserId: String?
+    /// When this account last finished a sync on this device, before this client existed
+    /// (task 0238): the team high-water mark's fallback after an update from a build without one.
+    let previousSyncAt: Date?
     let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
@@ -78,8 +81,10 @@ actor ShpindexInkSyncClient {
         prefs: ShpindexPrefsSync? = nil,
         readingStats: ReadingStatsStore? = nil,
         ownDeviceId: String? = nil,
-        ownUserId: String? = nil
+        ownUserId: String? = nil,
+        previousSyncAt: Date? = nil
     ) {
+        self.previousSyncAt = previousSyncAt
         self.ownDeviceId = ownDeviceId
         self.ownUserId = ownUserId
         self.prefs = prefs
@@ -562,11 +567,22 @@ actor ShpindexInkSyncClient {
         let owner = state.ownerKey ?? ""
         if cursor == nil { UserDefaults.standard.set(owner, forKey: flagKey) }
         let isBaseline = UserDefaults.standard.string(forKey: flagKey) == owner
-        // The newest server time seen in earlier pulls. What was created after it is new; with
-        // no mark yet (first pull, or an app update) this pull only sets it.
+        // The newest server time seen in earlier pulls. What was created after it is new.
         let markKey = Self.teamMarkKeyPrefix + owner
-        let startMark = (UserDefaults.standard.object(forKey: markKey) as? Double).map(Date.init(timeIntervalSince1970:))
+        var startMark = (UserDefaults.standard.object(forKey: markKey) as? Double).map(Date.init(timeIntervalSince1970:))
+        var markSource = startMark == nil ? "none" : "stored"
+        // Task 0238: an established feed with no mark is the first pull after updating from a
+        // build without one. That pull carries every teammate note made since this device last
+        // synced, so the last sync (less a clock-skew margin) is the mark. Without a last sync
+        // this pull only sets the mark, as before.
+        if startMark == nil, !isBaseline, let previousSyncAt {
+            startMark = previousSyncAt.addingTimeInterval(-Self.previousSyncSkew)
+            markSource = "lastSync"
+        }
         var newestSeen = startMark
+        let teammatesOn = UpdateCategory.teammates.isEnabled()
+        var annotationRows = 0
+        var signalCount = 0
 
         while true {
             let response: ShpindexTeamChangesResponse
@@ -588,10 +604,12 @@ actor ShpindexInkSyncClient {
                 cursor: response.cursor,
                 headRev: response.headRev
             )
-            if !isBaseline, let startMark, UpdateCategory.teammates.isEnabled() {
+            annotationRows += response.changes.count(where: { $0.annotationServerTime != nil })
+            if !isBaseline, let startMark, teammatesOn {
                 batch.noteSignals = response.changes.compactMap {
                     $0.toNoteSignal(ownUserId: ownUserId, since: startMark)
                 }
+                signalCount += batch.noteSignals.count
                 if !batch.noteSignals.isEmpty {
                     batch.recordsUpdates = true
                     batch.memberNames = await fetchTeamMemberNames()
@@ -613,9 +631,18 @@ actor ShpindexInkSyncClient {
             UserDefaults.standard.set(Date().addingTimeInterval(-60).timeIntervalSince1970, forKey: markKey)
         }
         UserDefaults.standard.removeObject(forKey: flagKey)
+        // Task 0238: one line per pull (uploaded with diagnostics), so a teammate note that
+        // never reaches the update center shows which gate held it: baseline, no mark,
+        // category off, or nothing newer than the mark.
+        let silentBecause = isBaseline ? "baseline" : startMark == nil ? "noMark" : !teammatesOn ? "categoryOff" : "-"
+        logger.notice(
+            "Team pull: pages \(summary.pagesFetched, privacy: .public), annotation rows \(annotationRows, privacy: .public), new \(signalCount, privacy: .public), mark \(markSource, privacy: .public) \(startMark.map(ShpindexWireDate.format) ?? "-", privacy: .public), silent \(silentBecause, privacy: .public)"
+        )
         return summary
     }
 
+    /// Margin for the device clock (last sync) against the server clock (`created_at`).
+    static let previousSyncSkew: TimeInterval = 300
     static let teamMarkKeyPrefix = "vreader.updateCenter.teamAnnotationMark."
     static let teamBaselineIncompleteKey = "vreader.updateCenter.teamBaselineIncomplete"
 

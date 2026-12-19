@@ -15,8 +15,13 @@
 import Foundation
 import UIKit
 import SwiftData
+import os
 
 extension PersistenceActor {
+    /// Task 0238: why a teammate note did or did not become an update row (uploaded with
+    /// diagnostics). Counts and server ids only, never note text.
+    private static let teamNotesLogger = Logger(subsystem: "com.elialbert.shpindle", category: "UpdateCenter")
+
     static let updateEntryCap = 200
     static let updateEntryMaxAge: TimeInterval = 30 * 24 * 60 * 60
 
@@ -105,6 +110,9 @@ extension PersistenceActor {
             let all = byBook[bookId] ?? []
             let fresh = TeamUpdateNoteStore.standard.claimUnannounced(all.compactMap(\.annotationId), bookId: bookId)
             let news = all.filter { $0.annotationId.map(fresh.contains) ?? true }
+            Self.teamNotesLogger.notice(
+                "Team notes: book \(bookId, privacy: .public), new \(all.count, privacy: .public), already announced \(all.count - news.count, privacy: .public)"
+            )
             guard !news.isEmpty else { continue }
             drafts.append(UpdateDraft(
                 kind: .teamAnnotations, bookServerId: bookId,
@@ -184,7 +192,15 @@ extension PersistenceActor {
             let fingerprint = draft.fingerprintKey ?? draft.bookServerId.flatMap { fingerprintByServerId[$0] }
             var localTitle: String?
             if let fingerprint { localTitle = localBookTitle(fingerprintKey: fingerprint, in: context) }
-            if draft.kind != .sharedBook, draft.kind != .syncProblem, localTitle == nil { continue }
+            if draft.kind != .sharedBook, draft.kind != .syncProblem, localTitle == nil {
+                if draft.kind == .teamAnnotations {
+                    let reason = fingerprint == nil ? "book not linked here" : "linked book not in the library"
+                    Self.teamNotesLogger.notice(
+                        "Team notes dropped: book \(draft.bookServerId ?? "-", privacy: .public), \(reason, privacy: .public)"
+                    )
+                }
+                continue
+            }
             let title = draft.title ?? localTitle ?? "A new book"
             if let match = existing.first(where: {
                 $0.kind == draft.kind.rawValue && $0.bookServerId == draft.bookServerId

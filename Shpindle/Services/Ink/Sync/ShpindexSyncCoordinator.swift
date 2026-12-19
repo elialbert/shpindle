@@ -26,7 +26,7 @@ final class ShpindexSyncCoordinator {
     }
     private static let devicesKey = "shpindex.devicesByAccount"
     private static let reLoginKey = "shpindex.requiresSignIn"
-    private static let lastSyncKey = "shpindex.lastSync"
+    static let lastSyncKey = "shpindex.lastSync"
     private static let signedOutAccountNameKey = "shpindex.signedOutAccountName"
     /// Task 0218: when the current run of failed syncs began, and how many attempts it has
     /// had. Kept across launches so the line logged on recovery covers days away.
@@ -137,7 +137,8 @@ final class ShpindexSyncCoordinator {
         self.init(defaults: defaults, tokens: tokens, transport: transport, makeSync: { url, token in
             let client = ShpindexInkSyncClient(
                 baseURL: url, bearerToken: token, transport: transport, store: store, prefs: prefs,
-                readingStats: readingStats, ownDeviceId: Self.storedDeviceID(in: defaults), ownUserId: Self.storedUserID(in: defaults)
+                readingStats: readingStats, ownDeviceId: Self.storedDeviceID(in: defaults), ownUserId: Self.storedUserID(in: defaults),
+                previousSyncAt: defaults.object(forKey: Self.lastSyncKey) as? Date
             )
             return { _ = try await client.syncAll() }
         }, prepareAccount: { key, reset in
