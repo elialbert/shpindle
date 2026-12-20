@@ -457,6 +457,8 @@ struct PDFViewBridge: UIViewRepresentable {
                scrollView.isDragging || scrollView.isZooming || scrollView.isDecelerating {
                 linkTracker.gestureBegan()
                 viewModel?.readerMovedPage()
+                // PDFKit's own scrolling: a swipe, its speed is not read.
+                PositionTrace.noteIntent(.swipe(forward: pageIndex >= (viewModel?.currentPageIndex ?? 0), velocity: 0))
             }
             if let link = linkTracker.pageChanged(to: pageIndex, at: CACurrentMediaTime()) {
                 NotificationCenter.default.post(name: .readerPDFLinkFollowed, object: link)
@@ -690,6 +692,9 @@ struct PDFViewBridge: UIViewRepresentable {
             // In Scroll layout (or nil), the router collapses to
             // `.readerContentTapped` — the legacy chrome-toggle behavior.
             if let pdfView {
+                if pdfView.bounds.width > 0, pdfView.bounds.height > 0 {
+                    PositionTrace.noteTouch(x: location.x / pdfView.bounds.width, y: location.y / pdfView.bounds.height)
+                }
                 ReaderTapZoneRouter.dispatch(
                     x: location.x,
                     totalWidth: pdfView.bounds.width,

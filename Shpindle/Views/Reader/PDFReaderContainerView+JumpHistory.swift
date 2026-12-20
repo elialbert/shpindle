@@ -347,7 +347,9 @@ extension PDFReaderContainerView {
         jumpHistory.noteNavigation()
         jumpHistory.recordJump(from: origin, to: page, source: source)
         restoredPage = PDFPageRequest(page: page)
+        PositionTrace.noteIntent(.programmatic(String(describing: source)))
         viewModel.navigate(to: page)
+        PositionTrace.clearIntent()
     }
 
     /// A tap-zone page turn (`turn` moves `navigator`). Returns the page

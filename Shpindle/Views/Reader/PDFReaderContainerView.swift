@@ -223,9 +223,10 @@ struct PDFReaderContainerView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:
+                viewModel.traceSnapshot("background")
                 backgroundSaving()
             case .active:
-                break
+                viewModel.traceSnapshot("foreground")
             @unknown default:
                 break
             }
@@ -345,6 +346,7 @@ struct PDFReaderContainerView: View {
 
     /// Leaving the PDF: closes the view model; task 0159: history writes land first.
     private func closeSaving() {
+        viewModel.traceSnapshot("close")
         // Task 0159: an open still in flight must not install now. Task 0160:
         // jumps made during it are saved once its saved place is read.
         // Task 0165: the position save joins the reopen barrier too.
@@ -414,6 +416,7 @@ struct PDFReaderContainerView: View {
             openRevealDeadlineTask = nil
             revealOpenedPDF(records: loadedRecords)
             isRestoringOnOpen = false
+            viewModel.traceSnapshot("open")
             // Task 0205: the footprint with the PDF on screen.
             ReaderMemoryMarks.resetTurns()
             ReaderMemoryMarks.record(.readerOpen)
@@ -446,7 +449,9 @@ struct PDFReaderContainerView: View {
         let savedPage = opening.position.locator?.page.map { min(max($0, 0), maxPage) }
         let readerMoved = jumpHistory.readerMoved(
             earlyRevealPage: earlyRevealPage, currentPage: viewModel.currentPageIndex)
+        PositionTrace.noteIntent(.programmatic("restore"))
         let opened = viewModel.restorePosition(from: opening.position.locator, readerMoved: readerMoved)
+        PositionTrace.clearIntent()
         if let opened {
             restoredPage = PDFPageRequest(page: opened)
             pageNavigator.syncCurrentPage(opened, totalPages: viewModel.totalPages)
