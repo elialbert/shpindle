@@ -1,9 +1,9 @@
 ---
 id: 0243
 title: Reading-time estimate deep dive: a solid, cheap time-left algorithm
-owner:
+owner: claude (coordinator t1b)
 depends-on: []
-branch:
+branch: task/0243-reading-time-estimate
 ---
 
 # 0243 Reading-time estimate deep dive
