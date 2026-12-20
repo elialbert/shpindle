@@ -538,6 +538,8 @@ struct ReaderContainerView: View {
         // comes back; a launch reopens it only once it has survived loading
         // (below) or the app reached the background with it open (ShpindleApp).
         .onAppear {
+            // Task 0240: keyboard show/hide is logged while a reader is up.
+            NoteKeyboardTelemetry.readerAppeared()
             let restore = OpenBookRestore()
             restore.markOpening(book.fingerprintKey)
             if UIApplication.shared.applicationState == .background { restore.markSurvived(book.fingerprintKey) }
@@ -569,6 +571,7 @@ struct ReaderContainerView: View {
             // Not read-aloud teardown: onDisappear also fires when a full-screen
             // sheet covers the reader. TTSService ends on `.readerPopped` (0232).
             bookmarkController?.stop()
+            NoteKeyboardTelemetry.readerDisappeared()
             #if DEBUG
             debugBridgeSearchTask?.cancel()
             debugBridgeSearchTask = nil
