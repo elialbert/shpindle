@@ -32,6 +32,11 @@ struct PositionTraceState {
     /// The place a reopen was asked to restore, until the reveal line has said it.
     var restoring: ReadiumShared.Locator?
     var wasBackgrounded = false
+    /// Changes with every `positionTraceBegin`/close: a task from an earlier session must not write.
+    var session = UUID()
+    /// Open/restore/foreground snapshots waiting for the page to land, by id.
+    var landings: [UUID: Landing] = [:]
+    var landingTasks: [UUID: Task<Void, Never>] = [:]
     /// The last location Readium reported, restore and relayout included: where the page is.
     var reported: ReadiumShared.Locator?
     /// Between `attach` and `detach`: a reveal during teardown says nothing.
@@ -39,6 +44,15 @@ struct PositionTraceState {
     /// Tests: stands in for the page's words, and shortens the wait for the page to settle.
     var wordsOverride: (@MainActor () async -> String?)?
     var settleDelay: Duration = .milliseconds(600)
+
+    /// Where a reveal or foreground put the reader. The location follows Readium's report of
+    /// the landing until the first input; after that the words are not trusted.
+    struct Landing {
+        let event: String
+        let saved: ReadiumShared.Locator?
+        var location: ReadiumShared.Locator?
+        let inputs: Int
+    }
 
     struct Pending {
         let source: PositionTrace.Source
@@ -64,6 +78,7 @@ extension ReadiumReaderCoordinator {
 
     func positionTraceBegin(restoring: ReadiumShared.Locator?) {
         positionTraceEndObserving()
+        positionTrace.landingTasks.values.forEach { $0.cancel() }
         positionTrace = PositionTraceState()
         positionTrace.isActive = true
         positionTrace.restoring = restoring
@@ -93,8 +108,10 @@ extension ReadiumReaderCoordinator {
 
     func positionTraceClose() {
         positionTraceFlushPending()
+        positionTraceFlushLandings()
         positionTraceLeaving("close")
         positionTrace.settle?.cancel()
+        positionTrace.landingTasks.values.forEach { $0.cancel() }
         positionTraceEndObserving()
         positionTrace = PositionTraceState()
     }
@@ -114,15 +131,7 @@ extension ReadiumReaderCoordinator {
         guard positionTrace.isActive, positionTrace.wasBackgrounded, !isPageCovered,
               restoreTarget == nil else { return }
         positionTrace.wasBackgrounded = false
-        Task { @MainActor [weak self] in
-            guard let self, positionTrace.isActive else { return }
-            // Readium reports the restored spot a beat after the reveal.
-            try? await Task.sleep(for: positionTrace.settleDelay)
-            guard positionTrace.isActive else { return }
-            let spot = await positionTraceSettledSpot()
-            positionTrace.shown = spot
-            PositionTrace.emit(PositionTrace.snapshotLine(event: "foreground", book: fingerprintKey, spot: spot))
-        }
+        positionTraceLand(event: "foreground", saved: nil)
     }
 
     /// The page is uncovered: where the open or restore landed.
@@ -130,23 +139,48 @@ extension ReadiumReaderCoordinator {
         guard positionTrace.isActive else { return }
         let saved = positionTrace.restoring
         positionTrace.restoring = nil
-        Task { @MainActor [weak self] in
-            guard let self, positionTrace.isActive else { return }
-            // Readium reports the restored spot a beat after the reveal.
+        positionTraceLand(event: saved == nil ? "open" : "restore", saved: saved)
+    }
+
+    /// Takes the landing now, lets Readium's report of it arrive (it comes a beat after the
+    /// reveal), then reads the words, unless an input came first.
+    private func positionTraceLand(event: String, saved: ReadiumShared.Locator?) {
+        let id = UUID()
+        let session = positionTrace.session
+        positionTrace.landings[id] = .init(
+            event: event, saved: saved,
+            location: positionTrace.reported ?? boundNavigator?.currentLocation ?? lastDeliveredLocation,
+            inputs: PositionTrace.inputCount)
+        positionTrace.landingTasks[id] = Task { @MainActor [weak self] in
+            guard let self else { return }
             try? await Task.sleep(for: positionTrace.settleDelay)
-            guard positionTrace.isActive else { return }
-            let spot = await positionTraceSettledSpot()
-            // A turn that settled meanwhile is the newer truth.
-            if positionTrace.pending == nil { positionTrace.shown = spot }
-            PositionTrace.emit(PositionTrace.snapshotLine(
-                event: saved == nil ? "open" : "restore", book: fingerprintKey, spot: spot,
-                saved: saved.map { positionSpot(of: $0) }))
+            guard !Task.isCancelled, positionTrace.session == session, positionTrace.isActive,
+                  let landing = positionTrace.landings[id] else { return }
+            let words = landing.inputs == PositionTrace.inputCount ? await positionTraceWords() : nil
+            // The probe awaited: the reader may have closed or reopened meanwhile.
+            guard !Task.isCancelled, positionTrace.session == session, positionTrace.isActive,
+                  let landed = positionTrace.landings[id] else { return }
+            let trusted = landed.inputs == PositionTrace.inputCount
+            positionTraceEmit(landed, id: id, top: trusted ? words : "-")
         }
     }
 
-    private func positionTraceSettledSpot() async -> PositionTrace.Spot {
-        let location = positionTrace.reported ?? boundNavigator?.currentLocation ?? lastDeliveredLocation
-        return positionSpot(of: location, top: await positionTraceWords())
+    private func positionTraceEmit(_ landing: PositionTraceState.Landing, id: UUID, top: String?) {
+        positionTrace.landings[id] = nil
+        positionTrace.landingTasks[id] = nil
+        let spot = positionSpot(of: landing.location, top: top)
+        // A turn that settled meanwhile is the newer truth.
+        if positionTrace.pending == nil, positionTrace.shown == nil || landing.inputs == PositionTrace.inputCount {
+            positionTrace.shown = spot
+        }
+        PositionTrace.emit(PositionTrace.snapshotLine(
+            event: landing.event, book: fingerprintKey, spot: spot,
+            saved: landing.saved.map { positionSpot(of: $0) }))
+    }
+
+    /// Closing: landings still waiting are written now, words unknown.
+    private func positionTraceFlushLandings() {
+        for (id, landing) in positionTrace.landings { positionTraceEmit(landing, id: id, top: "-") }
     }
 
     /// The words at the top of the page now, or nil (no page, or the probe ran over its limit).
@@ -168,6 +202,9 @@ extension ReadiumReaderCoordinator {
     /// Readium reported a location. Cheap: no JS here.
     func positionTraceRelocated(_ locator: ReadiumShared.Locator) {
         positionTrace.reported = locator
+        for (id, landing) in positionTrace.landings where landing.inputs == PositionTrace.inputCount {
+            positionTrace.landings[id]?.location = locator
+        }
         guard restoreTarget == nil, !isRelayoutRestore, hasRevealedPage else { return }
         let to = positionSpot(of: locator)
         let from = positionTrace.pending?.to ?? positionTrace.shown
@@ -181,12 +218,14 @@ extension ReadiumReaderCoordinator {
         positionTrace.pending = .init(source: source, from: previous, to: to, app: PositionTrace.appState(),
                                          inputs: PositionTrace.inputCount)
         positionTrace.settle?.cancel()
+        let session = positionTrace.session
         positionTrace.settle = Task { @MainActor [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: positionTrace.settleDelay)
-            guard !Task.isCancelled, positionTrace.isActive else { return }
+            guard !Task.isCancelled, positionTrace.session == session, positionTrace.isActive else { return }
             let top = await positionTraceWords()
-            guard !Task.isCancelled, positionTrace.isActive, positionTrace.pending != nil else { return }
+            guard !Task.isCancelled, positionTrace.session == session, positionTrace.isActive,
+                  positionTrace.pending != nil else { return }
             // Another input since this turn: the page may be moving again, so say so.
             let moved = positionTrace.pending?.inputs != PositionTrace.inputCount
             positionTrace.pending?.to.top = moved ? "-" : top

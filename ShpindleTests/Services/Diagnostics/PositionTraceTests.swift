@@ -159,6 +159,30 @@ struct PositionTraceTests {
         #expect(orphan.contains("src=prog-pageTurnDriver"))
     }
 
+    @Test func openSnapshotKeepsTheLandingWhenAnInputFollows() async {
+        let (coordinator, lines) = fixture()
+        defer { coordinator.positionTraceClose() }
+        coordinator.positionTrace.settleDelay = .milliseconds(100)
+        coordinator.positionTraceRelocated(locator(0.25, total: 0.12))
+        coordinator.positionTraceRevealed()
+        PositionTrace.noteTap(forward: true)
+        coordinator.positionTraceRelocated(locator(0.4, total: 0.2))
+        let line = await lines.line { $0.hasPrefix("snap ev=open") }
+        #expect(line.contains("prog=0.250000"))
+        #expect(line.contains("top=\"-\""))
+    }
+
+    @Test func closingBeforeTheLandingSettlesWritesItOnceAndNothingAfter() async {
+        let (coordinator, lines) = fixture()
+        coordinator.positionTrace.settleDelay = .seconds(30)
+        coordinator.positionTraceRelocated(locator(0.25, total: 0.12))
+        coordinator.positionTraceRevealed()
+        coordinator.positionTraceClose()
+        #expect(lines.all.filter { $0.hasPrefix("snap ev=open") }.count == 1)
+        #expect(coordinator.positionTrace.landings.isEmpty)
+        #expect(coordinator.positionTrace.landingTasks.isEmpty)
+    }
+
     @Test func sameLocationAgainIsNotATurn() {
         let (coordinator, lines) = fixture()
         defer { coordinator.positionTraceClose() }

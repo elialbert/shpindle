@@ -441,6 +441,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     /// override it.
     func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {
         pageTurns?.noteExternalNavigation()
+        PositionTrace.noteIntent(.programmatic("voiceOver"))
     }
 
     nonisolated func navigator(_ navigator: Navigator, presentError error: NavigatorError) {

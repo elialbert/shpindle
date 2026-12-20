@@ -401,6 +401,7 @@ extension ReadiumReaderCoordinator {
                 } navigate: { target in
                     guard self?.boundNavigator === navigator else { return false }
                     self?.bumpBridgeGeneration()
+                    PositionTrace.noteIntent(.programmatic(direction == .back ? "historyBack" : "historyForward"))
                     return await navigator.go(to: target, options: NavigatorGoOptions(animated: true))
                 }
             }
