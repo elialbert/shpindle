@@ -73,8 +73,6 @@ final class SelectionDragPager {
         recognizer.onEnded = { [weak self] in self?.touchEnded() }
     }
 
-    var isDragging: Bool { paging.isActive }
-
     /// Watches touches on `window`: the app's own window-level recognizers
     /// see the same stream, and a recognizer there is never in the way of the
     /// web view's or the pagination's own.
