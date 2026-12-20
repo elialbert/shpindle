@@ -108,11 +108,7 @@ extension PDFReaderContainerView {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal)
                 }
-                TextEditor(text: $noteText)
-                    .frame(minHeight: 100)
-                    .padding(.horizontal)
-                    .autoFocusNoteField($pdfNoteFocused)
-                    .accessibilityIdentifier("pdfNoteTextEditor")
+                PDFNoteTextEditor(text: $noteText)
                 Spacer()
             }
             .padding(.top)
@@ -208,5 +204,21 @@ extension PDFReaderContainerView {
         // Your highlights drawn or redrawn later (the open's restore, an import, a
         // late arrival, a delete): fold replies into their roots again.
         own.onChange = { [weak teammates] in teammates?.refresh() }
+    }
+}
+
+/// The PDF note sheet's field. Task 0240: it owns its focus state. Held by the reader
+/// container (outside the sheet's presentation), the focus never reached the field, so the
+/// keyboard waited for a tap instead of coming up with the sheet (task 0176's auto-focus).
+private struct PDFNoteTextEditor: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextEditor(text: $text)
+            .frame(minHeight: 100)
+            .padding(.horizontal)
+            .autoFocusNoteField($focused, editor: "pdfNote")
+            .accessibilityIdentifier("pdfNoteTextEditor")
     }
 }

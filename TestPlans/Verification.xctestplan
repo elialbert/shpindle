@@ -45,7 +45,10 @@
         "Task0101PositionOfferTests\/testGoMovesToOfferedChapterAndIsNotAskedAgain()",
         "Task0159JumpHistoryTests\/testSearchAndHighlightJumpsGoBackAndSurviveReopen()",
         "Task0159PDFLinkHistoryTests\/testNativePDFLinkRecordsBack()",
-        "Task0160PDFLinkDragTests\/testDragFromLinkRecordsNoBack()"
+        "Task0160PDFLinkDragTests\/testDragFromLinkRecordsNoBack()",
+        "Task0240NoteKeyboardLoopTests\/test_noteFromCard_midPageHighlight_keyboardStaysAndSaves()",
+        "Task0240NoteKeyboardLoopTests\/test_noteFromHighlightsSheetEdit_keyboardStaysAndSaves()",
+        "Task0240NoteKeyboardLoopTests\/test_noteFromSelectionMenu_keyboardStaysAndSaves()"
       ],
       "target" : {
         "containerPath" : "container:Shpindle.xcodeproj",

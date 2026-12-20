@@ -70,6 +70,8 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
     /// The LATEST present request stashed while the pipeline is busy.
     private var pendingRequest: CardRequest?
     private var pendingDismissCompletions: [@MainActor () -> Void] = []
+    /// Task 0240: the live card's mode, to spot the switch into note editing.
+    private var presentedMode: HighlightPopoverMode = .reading
 
     // MARK: - HighlightPopoverPresenting
 
@@ -140,7 +142,25 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
               let host = presentedHost,
               let callbacks = liveCallbacks,
               let theme = liveTheme else { return }
+        let startsEditing = mode == .editing && presentedMode != .editing
+        if startsEditing, let popover = host.popoverPresentationController,
+           popover.arrowDirection == .up, let view = popover.sourceView {
+            let request = CardRequest(
+                content: content, theme: theme, mode: mode, noteDraft: noteDraft,
+                pressedColor: pressedColor, view: view, onAction: callbacks.onAction,
+                onDraftChange: callbacks.onDraftChange, onDismiss: callbacks.onDismiss
+            )
+            if editingArrowDirections(for: request) == .down {
+                // Task 0240: the note field would open under the keyboard, and UIKit never
+                // moves a shown popover to the other side, so show it again above the
+                // passage (before the field takes focus, so no keyboard is lost).
+                pendingRequest = request
+                beginDismiss(animated: false)
+                return
+            }
+        }
         presentedContentID = content.id
+        presentedMode = mode
         host.rootView = HighlightActionCardView(
             content: content, theme: theme, mode: mode, form: .card,
             noteDraft: noteDraft, pressedColor: pressedColor,
@@ -167,7 +187,7 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
 
     // MARK: - Pipeline
 
-    private func beginDismiss() {
+    private func beginDismiss(animated: Bool = true) {
         guard let host = presentedHost else {
             phase = .idle
             drainPipeline()
@@ -179,7 +199,7 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
         liveCallbacks = nil
         liveTheme = nil
         popoverDelegate = nil
-        host.dismiss(animated: true) { [weak self] in
+        host.dismiss(animated: animated) { [weak self] in
             self?.phase = .idle
             self?.drainPipeline()
         }
@@ -214,6 +234,7 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
             maxCardHeight: Self.maxCardHeight(availableHeight: presenter.view.bounds.height)
         )
         presentedMaxHeight = Self.maxCardHeight(availableHeight: presenter.view.bounds.height)
+        Self.trackKeyboard()
         let host = UIHostingController(rootView: card)
         host.modalPresentationStyle = .popover
         // Task 0233: the popover is as tall as the card (up to the cap), not a fixed box.
@@ -227,7 +248,9 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
         }
         popover.sourceView = request.view
         popover.sourceRect = request.content.sourceRect
-        popover.permittedArrowDirections = [.up, .down]
+        // Task 0240: an editing card goes where its note field clears the keyboard.
+        popover.permittedArrowDirections = request.mode == .editing
+            ? editingArrowDirections(for: request) : Self.restingArrowDirections
         popover.backgroundColor = .clear
 
         let delegate = HighlightPopoverDelegate(onDismiss: { [weak self] in
@@ -247,6 +270,7 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
 
         presentedHost = host
         presentedContentID = request.content.id
+        presentedMode = request.mode
         liveCallbacks = (request.onAction, request.onDraftChange, request.onDismiss)
         liveTheme = request.theme
         popoverDelegate = delegate
@@ -269,6 +293,68 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
     /// minus margins (floor 380); taller content scrolls inside the card.
     static func maxCardHeight(availableHeight: CGFloat) -> CGFloat {
         availableHeight > 0 ? max(380, availableHeight - 96) : 640
+    }
+
+    // MARK: - Note editing above the keyboard (task 0240)
+
+    static let restingArrowDirections: UIPopoverArrowDirection = [.up, .down]
+    /// The popover's arrow plus the gap UIKit keeps around it.
+    static let popoverChrome: CGFloat = 24
+    /// Height of the last on-screen keyboard (window points); `nil` until one has shown.
+    /// A hardware keyboard reports only its small accessory bar, so the card then stays put.
+    private(set) static var lastKeyboardHeight: CGFloat?
+    private static var keyboardTracker: NSObjectProtocol?
+
+    private static func trackKeyboard() {
+        guard keyboardTracker == nil else { return }
+        keyboardTracker = NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardWillShowNotification, object: nil, queue: nil
+        ) { note in
+            guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  end.height > 0 else { return }
+            // UIKit posts keyboard notifications on the main thread.
+            MainActor.assumeIsolated { lastKeyboardHeight = end.height }
+        }
+    }
+
+    /// Keyboard height to plan for before it shows: the last one seen, else a portrait
+    /// iPhone keyboard with its suggestion bar (about 38-40% of the screen) rounded up.
+    static func expectedKeyboardHeight(windowHeight: CGFloat) -> CGFloat {
+        lastKeyboardHeight ?? windowHeight * 0.42
+    }
+
+    /// Where `request`'s editing card should open: `.down` (above the passage) when its
+    /// note field would not clear the keyboard below it, else either side.
+    private func editingArrowDirections(for request: CardRequest) -> UIPopoverArrowDirection {
+        guard let window = request.view.window else { return Self.restingArrowDirections }
+        let probe = UIHostingController(rootView: HighlightActionCardView(
+            content: request.content, theme: request.theme, mode: .editing, form: .card,
+            noteDraft: request.noteDraft, pressedColor: request.pressedColor,
+            onAction: { _ in }, onDraftChange: { _ in }, onDismiss: {},
+            maxCardHeight: presentedMaxHeight
+        ))
+        let cardHeight = probe.sizeThatFits(
+            in: CGSize(width: 320, height: presentedMaxHeight)
+        ).height
+        return Self.editingArrowDirections(
+            source: request.view.convert(request.content.sourceRect, to: window),
+            keyboardTop: window.bounds.height
+                - Self.expectedKeyboardHeight(windowHeight: window.bounds.height),
+            safeTop: window.safeAreaInsets.top,
+            cardHeight: cardHeight
+        )
+    }
+
+    /// An editing card stays free to open on either side when it fits between the passage
+    /// and the keyboard's top (window space); otherwise it goes above the passage (arrow
+    /// down) when there is more room there.
+    static func editingArrowDirections(
+        source: CGRect, keyboardTop: CGFloat, safeTop: CGFloat, cardHeight: CGFloat
+    ) -> UIPopoverArrowDirection {
+        let below = keyboardTop - source.maxY - popoverChrome
+        let above = source.minY - safeTop - popoverChrome
+        if below >= cardHeight || above <= below { return restingArrowDirections }
+        return .down
     }
 }
 

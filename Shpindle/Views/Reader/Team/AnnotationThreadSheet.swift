@@ -136,6 +136,9 @@ struct AnnotationThreadView: View {
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 18).fill(Color.primary.opacity(0.06)))
                     .focused($fieldFocused)
+                    .onChange(of: fieldFocused) { _, focused in
+                        NoteKeyboardTelemetry.noteFocus(focused, editor: "threadReply")
+                    }
                     .accessibilityLabel(model.editing == nil ? replyPrompt : "Edit your reply")
                     .accessibilityIdentifier("annotationThreadReplyField")
                 Button {
