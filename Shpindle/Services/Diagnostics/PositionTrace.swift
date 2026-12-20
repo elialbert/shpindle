@@ -107,7 +107,12 @@ enum PositionTrace {
         noteIntent(.tap(forward: forward, x: point?.x, y: point?.y))
     }
 
+    /// Counts producer inputs; a turn whose count moved before its words were read has a page
+    /// that may already be moving again, so its words are not trusted.
+    private(set) static var inputCount = 0
+
     static func noteIntent(_ source: Source) {
+        inputCount += 1
         intent = (source, now())
     }
 
@@ -135,14 +140,26 @@ enum PositionTrace {
 
     /// Up to four app-code frames, as `Symbol<Symbol`. Only the unknown path pays for it.
     static func stackTag() -> String {
-        let frames = Thread.callStackSymbols.dropFirst(2).compactMap { frame -> String? in
+        typealias Demangle = @convention(c) (UnsafePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<Int>?, UInt32) -> UnsafeMutablePointer<CChar>?
+        let demangle: Demangle? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "swift_demangle")
+            .map { unsafeBitCast($0, to: Demangle.self) }
+        var out: [String] = []
+        for frame in Thread.callStackSymbols {
             let parts = frame.split(separator: " ", omittingEmptySubsequences: true)
-            guard parts.count >= 4 else { return nil }
-            let name = String(parts[3])
-            guard !name.hasPrefix("0x") else { return nil }
-            return String(name.prefix(48))
+            guard parts.count >= 4 else { continue }
+            var name = String(parts[3])
+            guard !name.hasPrefix("0x") else { continue }
+            if let demangle, let raw = demangle(name, name.utf8.count, nil, nil, 0) {
+                name = String(cString: raw)
+                free(raw)
+            }
+            if name.contains("PositionTrace") || name.contains("positionTrace") { continue }
+            if let paren = name.firstIndex(of: "(") { name = String(name[..<paren]) }
+            name = name.replacingOccurrences(of: "Shpindle.", with: "")
+            out.append(String(name.prefix(40)))
+            if out.count == 4 { break }
         }
-        return frames.prefix(4).joined(separator: "<")
+        return out.joined(separator: "<")
     }
 
     // MARK: - Formatting

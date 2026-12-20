@@ -32,17 +32,21 @@ struct PositionTraceState {
     /// The place a reopen was asked to restore, until the reveal line has said it.
     var restoring: ReadiumShared.Locator?
     var wasBackgrounded = false
+    /// The last location Readium reported, restore and relayout included: where the page is.
+    var reported: ReadiumShared.Locator?
     /// Between `attach` and `detach`: a reveal during teardown says nothing.
     var isActive = false
     /// Tests: stands in for the page's words, and shortens the wait for the page to settle.
     var wordsOverride: (@MainActor () async -> String?)?
-    var settleDelay: Duration = .milliseconds(250)
+    var settleDelay: Duration = .milliseconds(600)
 
     struct Pending {
         let source: PositionTrace.Source
         let from: PositionTrace.Spot?
         var to: PositionTrace.Spot
         let app: String
+        /// `PositionTrace.inputCount` when the turn arrived.
+        var inputs = 0
     }
 }
 
@@ -112,6 +116,9 @@ extension ReadiumReaderCoordinator {
         positionTrace.wasBackgrounded = false
         Task { @MainActor [weak self] in
             guard let self, positionTrace.isActive else { return }
+            // Readium reports the restored spot a beat after the reveal.
+            try? await Task.sleep(for: positionTrace.settleDelay)
+            guard positionTrace.isActive else { return }
             let spot = await positionTraceSettledSpot()
             positionTrace.shown = spot
             PositionTrace.emit(PositionTrace.snapshotLine(event: "foreground", book: fingerprintKey, spot: spot))
@@ -125,6 +132,9 @@ extension ReadiumReaderCoordinator {
         positionTrace.restoring = nil
         Task { @MainActor [weak self] in
             guard let self, positionTrace.isActive else { return }
+            // Readium reports the restored spot a beat after the reveal.
+            try? await Task.sleep(for: positionTrace.settleDelay)
+            guard positionTrace.isActive else { return }
             let spot = await positionTraceSettledSpot()
             // A turn that settled meanwhile is the newer truth.
             if positionTrace.pending == nil { positionTrace.shown = spot }
@@ -135,7 +145,7 @@ extension ReadiumReaderCoordinator {
     }
 
     private func positionTraceSettledSpot() async -> PositionTrace.Spot {
-        let location = boundNavigator?.currentLocation ?? lastDeliveredLocation
+        let location = positionTrace.reported ?? boundNavigator?.currentLocation ?? lastDeliveredLocation
         return positionSpot(of: location, top: await positionTraceWords())
     }
 
@@ -157,6 +167,7 @@ extension ReadiumReaderCoordinator {
 
     /// Readium reported a location. Cheap: no JS here.
     func positionTraceRelocated(_ locator: ReadiumShared.Locator) {
+        positionTrace.reported = locator
         guard restoreTarget == nil, !isRelayoutRestore, hasRevealedPage else { return }
         let to = positionSpot(of: locator)
         let from = positionTrace.pending?.to ?? positionTrace.shown
@@ -167,7 +178,8 @@ extension ReadiumReaderCoordinator {
         var previous = from
         previous?.top = positionTrace.shown?.href == from?.href && positionTrace.shown?.progression == from?.progression
             ? positionTrace.shown?.top : nil
-        positionTrace.pending = .init(source: source, from: previous, to: to, app: PositionTrace.appState())
+        positionTrace.pending = .init(source: source, from: previous, to: to, app: PositionTrace.appState(),
+                                         inputs: PositionTrace.inputCount)
         positionTrace.settle?.cancel()
         positionTrace.settle = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -175,7 +187,9 @@ extension ReadiumReaderCoordinator {
             guard !Task.isCancelled, positionTrace.isActive else { return }
             let top = await positionTraceWords()
             guard !Task.isCancelled, positionTrace.isActive, positionTrace.pending != nil else { return }
-            positionTrace.pending?.to.top = top
+            // Another input since this turn: the page may be moving again, so say so.
+            let moved = positionTrace.pending?.inputs != PositionTrace.inputCount
+            positionTrace.pending?.to.top = moved ? "-" : top
             positionTraceFlushPending(settled: true)
         }
     }
@@ -186,6 +200,11 @@ extension ReadiumReaderCoordinator {
         positionTrace.pending = nil
         positionTrace.settle?.cancel()
         positionTrace.shown = pending.to
+        // Same words under an unnamed source is relayout drift, not a turn.
+        // An unnamed move with nothing before it is the book settling after open.
+        if case .unknown = pending.source, pending.from == nil { return }
+        if case .unknown = pending.source, let a = pending.to.top, a != "?", a != "-",
+           a == pending.from?.top { return }
         PositionTrace.emit(PositionTrace.turnLine(
             source: pending.source, book: fingerprintKey, from: pending.from, to: pending.to,
             settled: settled, app: pending.app))

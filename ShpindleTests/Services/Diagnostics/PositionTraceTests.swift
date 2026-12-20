@@ -109,6 +109,30 @@ struct PositionTraceTests {
         #expect(first.contains("to.top=\"-\""))
     }
 
+    @Test func unnamedDriftWithTheSameWordsOnTopIsNotATurn() async {
+        let (coordinator, lines) = fixture(words: "Call me Ishmael. Some years ago never mind")
+        defer { coordinator.positionTraceClose() }
+        coordinator.positionTraceRelocated(locator(0.19, total: 0.09))
+        while coordinator.positionTrace.pending != nil { await Task.yield() }
+        PositionTrace.noteTap(forward: true)
+        coordinator.positionTraceRelocated(locator(0.3, total: 0.15))
+        let line = await lines.line { $0.hasPrefix("turn ") }
+        #expect(line.contains("src=tap-next"))
+        #expect(lines.all.count == 1)
+    }
+
+    @Test func inputAfterTheTurnMakesItsWordsUntrusted() async {
+        let (coordinator, lines) = fixture()
+        defer { coordinator.positionTraceClose() }
+        coordinator.positionTrace.settleDelay = .milliseconds(100)
+        PositionTrace.noteTap(forward: true)
+        coordinator.positionTraceRelocated(locator(0.3, total: 0.15))
+        PositionTrace.noteIntent(.swipe(forward: false, velocity: 300))
+        let line = await lines.line { $0.hasPrefix("turn ") }
+        #expect(line.contains("src=tap-next"))
+        #expect(line.contains("to.top=\"-\""))
+    }
+
     @Test func sameLocationAgainIsNotATurn() {
         let (coordinator, lines) = fixture()
         defer { coordinator.positionTraceClose() }
