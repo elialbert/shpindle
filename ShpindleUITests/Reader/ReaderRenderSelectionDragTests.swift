@@ -20,7 +20,8 @@ final class ReaderRenderSelectionDragTests: ReaderRenderTestCase {
     /// A selection made on the first or last word of a line and dragged toward
     /// the screen edge, short of the margin zone, never moves the page. Then a
     /// drag into the right margin turns one page, and back across the page
-    /// holds it there.
+    /// holds it there. Last, a selection whose finger lifts in the margin
+    /// right after a turn is highlighted onto the new page.
     func testEdgeWordsNeverTurnAndTheRightMarginTurnsOnceThenHolds() throws {
         launch(position: "plain")
         openBook()
@@ -57,6 +58,26 @@ final class ReaderRenderSelectionDragTests: ReaderRenderTestCase {
         assertWholePages(after, from: start.page, to: start.page + 1, "right margin and back")
         XCTAssertTrue(yellow.waitForExistence(timeout: 10), "the selection card after the drag")
         XCTAssertEqual(try currentPage().page, start.page + 1, "still one page on")
+        dismissSelection()
+
+        // Review r2: a finger that lifts in the margin right after a turn,
+        // without moving, still takes the selection onto the new page.
+        let page = try currentPage()
+        mark = events().count
+        XCTAssertTrue(
+            TouchPath(at: CGPoint(x: screen.width / 2, y: screen.height * 0.75)).hold(1.2)
+                .move(to: CGPoint(x: screen.width - 3, y: screen.height * 0.4), over: 0.4).hold(0.85)
+                .perform(),
+            "touch path"
+        )
+        let lifted = waitForPage(page.page + 1, after: mark, "the turn before the lift")
+        assertWholePages(lifted, from: page.page, to: page.page + 1, "lift right after a turn")
+        XCTAssertTrue(yellow.waitForHittable(timeout: 10), "the selection card after the lift")
+        mark = events().count
+        yellow.tap()
+        waitForEvents(after: mark, "the highlight reaching the page the turn showed") {
+            $0.last { $0.event == "decorations" }.map { ($0.visible ?? 0) > 0 } == true
+        }
     }
 
     /// The left margin turns back one page; back onto the page holds it. Then a

@@ -18,7 +18,8 @@ import UIKit
 ///   WebKit scrolls by another path than the gated autoscroll);
 /// - `SelectionDragPaging` says when the finger has dwelt in a margin zone,
 ///   and the pager turns one whole page with the same instant `scrollBy` as a
-///   tap turn. At the first or last page of the chapter nothing turns (a
+///   tap turn, then carries the selection to the finger on the new page, so
+///   a finger that lifts right after a turn never leaves it on the page before. At the first or last page of the chapter nothing turns (a
 ///   selection cannot leave its chapter's web view).
 ///
 /// It ends when the finger lifts, the selection goes, the reader swipes, or
@@ -32,8 +33,9 @@ final class SelectionDragPager {
     private weak var scrollView: UIScrollView?
     /// Paginated, loaded and shown.
     private let isEnabled: @MainActor () -> Bool
-    /// Moves the page by this many points (negative: to the left).
-    private let scrollBy: @MainActor (CGFloat) -> Void
+    /// Moves the page by this many points (negative: to the left), then
+    /// extends the selection to the finger (in the host view).
+    private let turnPage: @MainActor (_ delta: CGFloat, _ finger: CGPoint) -> Void
     private let sleep: Sleep
     private let now: () -> TimeInterval
 
@@ -56,14 +58,14 @@ final class SelectionDragPager {
         scrollView: UIScrollView,
         settings: SelectionDragPaging.Settings = .init(),
         isEnabled: @escaping @MainActor () -> Bool,
-        scrollBy: @escaping @MainActor (CGFloat) -> Void,
+        turnPage: @escaping @MainActor (_ delta: CGFloat, _ finger: CGPoint) -> Void,
         sleep: @escaping Sleep = { try await Task.sleep(nanoseconds: UInt64(max(0, $0) * 1_000_000_000)) },
         now: @escaping () -> TimeInterval = { CACurrentMediaTime() }
     ) {
         self.hostView = hostView
         self.scrollView = scrollView
         self.isEnabled = isEnabled
-        self.scrollBy = scrollBy
+        self.turnPage = turnPage
         self.sleep = sleep
         self.now = now
         paging = SelectionDragPaging(settings: settings)
@@ -214,7 +216,7 @@ final class SelectionDragPager {
     }
 
     private func turn(toward edge: SelectionDragPaging.Edge) {
-        guard let scrollView, let held = heldOffsetX else { return }
+        guard let scrollView, let held = heldOffsetX, let finger else { return }
         let width = scrollView.bounds.width
         guard width > 0 else { return }
         let delta = edge == .left ? -width : width
@@ -222,7 +224,7 @@ final class SelectionDragPager {
         // The first or last page of the chapter: nowhere to turn to.
         guard target >= 0, target < scrollView.contentSize.width - 0.5 else { return }
         heldOffsetX = target
-        scrollBy(delta)
+        turnPage(delta, finger)
     }
 
     private func schedule(at due: TimeInterval) {
