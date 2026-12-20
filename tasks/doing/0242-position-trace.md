@@ -1,9 +1,9 @@
 ---
 id: 0242
 title: Position telemetry: page + top words on close/open, and every page turn with its source
-owner:
+owner: claude (coordinator t1b)
 depends-on: []
-branch:
+branch: task/0242-position-trace
 ---
 
 # 0242 Position telemetry for stray page turns
