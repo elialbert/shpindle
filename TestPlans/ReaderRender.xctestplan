@@ -43,6 +43,7 @@
         "ReaderRenderReopenTests",
         "ReaderRenderReplyThreadTests",
         "ReaderRenderRotationTests",
+        "ReaderRenderSelectionDragTests",
         "ReaderRenderSnapshotTests",
         "ReaderRenderTeammateQuoteTests"
       ],

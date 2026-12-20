@@ -570,6 +570,7 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private func selectionDidChange(_ body: Any) {
         if body is NSNull {
             focusedResource = nil
+            selectionStateDidChange(hasSelection: false)
             delegate?.spreadView(self, selectionDidChange: nil, frame: .zero)
             return
         }
@@ -582,6 +583,7 @@ class EPUBSpreadView: UIView, Loggable, PageView {
             var frame = CGRect(json: selection["rect"])
         else {
             focusedResource = nil
+            selectionStateDidChange(hasSelection: false)
             delegate?.spreadView(self, selectionDidChange: nil, frame: .zero)
             log(.warning, "Invalid body for selectionDidChange: \(body)")
             return
@@ -589,8 +591,13 @@ class EPUBSpreadView: UIView, Loggable, PageView {
 
         focusedResource = viewModel.readingOrder.firstIndexWithHREF(href)
         frame.origin = convertPointToNavigatorSpace(frame.origin)
+        selectionStateDidChange(hasSelection: true)
         delegate?.spreadView(self, selectionDidChange: text, frame: frame)
     }
+
+    /// Shpindle 0239: the page script reported a selection, or none. To
+    /// override in subclasses.
+    func selectionStateDidChange(hasSelection: Bool) {}
 
     /// Update webview style to userSettings.
     /// To override in subclasses.
@@ -1106,6 +1113,8 @@ extension EPUBSpreadView: OutgoingPageView, LoadStatePageView {
 
     func willStayAsOutgoingPage() {
         disableJSMessages()
+        // Shpindle 0239: no selection messages reach it any more.
+        selectionStateDidChange(hasSelection: false)
         activityIndicatorView?.stopAnimating()
     }
 

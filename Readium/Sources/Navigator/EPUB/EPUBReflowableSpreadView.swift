@@ -44,6 +44,71 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         return " window.__vrAnchor && window.__vrAnchor.current();"
     }
 
+    /// Shpindle 0239: turns the page while a selection is dragged, in place of
+    /// WebKit's autoscroll (gated off in `setupWebView` while paginated).
+    private lazy var selectionDragPager = SelectionDragPager(
+        hostView: self,
+        scrollView: scrollView,
+        isEnabled: { [weak self] in
+            guard let self else { return false }
+            return !self.viewModel.scroll && self.isSpreadLoaded && self.isSpreadShown
+        },
+        turnPage: { [weak self] delta, finger in
+            guard let self else { return }
+            let point = self.convert(finger, to: self.webView)
+            self.webView.callAsyncJavaScript(
+                Self.selectionDragTurnScript,
+                arguments: ["dx": Double(delta), "x": Double(point.x), "y": Double(point.y)],
+                in: nil, in: .page
+            )
+        }
+    )
+
+    /// Shpindle 0239: one dwell turn of a selection drag. The same instant
+    /// scroll as a tap turn (see `go(to:options:)`), then the selection is
+    /// carried to the text under the finger on the new page, so a finger
+    /// lifted right after a turn never leaves it ending on the page before.
+    /// (On the iOS 27.2 simulator WebKit already re-places it after the scroll;
+    /// this keeps the result from depending on that.) The finger sits in the margin, so the
+    /// point steps inward until it is over text (the end of that line, or its
+    /// start in the left margin). The end of the selection the point lies
+    /// beyond moves; a point inside the selection changes nothing. A caret
+    /// inside a word is moved to the word's edge, as a word selection would.
+    /// Arguments: `dx` (points), `x`, `y` (the finger, viewport points).
+    static let selectionDragTurnScript = """
+    \(unstick)
+    window.scrollBy({ left: dx, behavior: 'instant' });
+    var sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !document.caretRangeFromPoint) { return 0; }
+    var width = window.innerWidth, height = window.innerHeight;
+    var py = Math.min(Math.max(y, 1), height - 1);
+    var step = x > width / 2 ? -6 : 6;
+    var px = Math.min(Math.max(x, 1), width - 1);
+    var caret = null;
+    for (var i = 0; i < 60 && px > 0 && px < width; i++, px += step) {
+        var r = document.caretRangeFromPoint(px, py);
+        if (r && r.startContainer.nodeType === Node.TEXT_NODE && r.startContainer.data.trim().length > 0) {
+            caret = r;
+            break;
+        }
+    }
+    if (!caret) { return 0; }
+    var range = sel.getRangeAt(0);
+    var node = caret.startContainer, offset = caret.startOffset;
+    var order = range.comparePoint(node, offset);
+    if (order === 0) { return 0; }
+    var word = /[\\p{L}\\p{N}]/u;
+    var text = node.data;
+    while (order > 0 && offset < text.length && offset > 0 && word.test(text[offset - 1]) && word.test(text[offset])) { offset++; }
+    while (order < 0 && offset > 0 && offset < text.length && word.test(text[offset - 1]) && word.test(text[offset])) { offset--; }
+    if (order > 0) {
+        sel.setBaseAndExtent(range.startContainer, range.startOffset, node, offset);
+    } else {
+        sel.setBaseAndExtent(range.endContainer, range.endOffset, node, offset);
+    }
+    return order;
+    """
+
     required init(
         viewModel: EPUBNavigatorViewModel,
         spread: EPUBSpread,
@@ -67,6 +132,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         super.clear()
 
         scrollDidEnd()
+        selectionDragPager.detach()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        selectionDragPager.attach(to: window)
+    }
+
+    override func selectionStateDidChange(hasSelection: Bool) {
+        selectionDragPager.selectionDidChange(hasSelection: hasSelection)
     }
 
     override func setupWebView() {
@@ -79,6 +154,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         scrollView.alwaysBounceHorizontal = false
 
         scrollView.isPagingEnabled = !viewModel.scroll
+
+        // Shpindle 0239: WebKit's selection autoscroll slid paginated pages by
+        // a few points at a time; the selection drag pager turns them instead.
+        SelectionAutoscrollGate.install(on: webView, policy: .init { [weak self] in
+            self?.viewModel.scroll ?? true
+        })
 
         webView.translatesAutoresizingMaskIntoConstraints = false
         topConstraint = webView.topAnchor.constraint(equalTo: topAnchor)
@@ -323,6 +404,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     /// being sticky (the location reported once it stops sticks the new one).
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         super.scrollViewWillBeginDragging(scrollView)
+        selectionDragPager.scrollViewWillBeginDragging()
         guard isSpreadLoaded else { return }
         webView.evaluateJavaScript(Self.unstick)
     }
@@ -335,6 +417,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     #endif
 
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
+        selectionDragPager.pageWillMoveForReader()
         guard !viewModel.scroll else {
             return await super.go(to: direction, options: options)
         }
@@ -409,6 +492,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         }
 
         moveCount &+= 1
+        selectionDragPager.pageWillMoveForReader()
         switch location {
         case let .locator(locator):
             await go(to: locator, animated: animated)
@@ -644,6 +728,8 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     // MARK: - UIScrollViewDelegate
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // Shpindle 0239: during a selection drag the page stays on its boundary.
+        selectionDragPager.scrollViewDidScroll(scrollView)
         super.scrollViewDidScroll(scrollView)
         setNeedsNotifyPagesDidChange()
     }
