@@ -1,9 +1,9 @@
 ---
 id: 0239
 title: Page-turning while dragging a selection — delay, deeper margin zone, snap back and stay
-owner:
+owner: claude (coordinator t1b)
 depends-on: []
-branch:
+branch: task/0239-selection-drag-paging
 ---
 
 # 0239 Page-turning while dragging a selection
