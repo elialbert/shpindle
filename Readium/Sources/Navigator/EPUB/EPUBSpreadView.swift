@@ -1113,6 +1113,8 @@ extension EPUBSpreadView: OutgoingPageView, LoadStatePageView {
 
     func willStayAsOutgoingPage() {
         disableJSMessages()
+        // Shpindle 0239: no selection messages reach it any more.
+        selectionStateDidChange(hasSelection: false)
         activityIndicatorView?.stopAnimating()
     }
 

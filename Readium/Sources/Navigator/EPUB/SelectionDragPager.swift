@@ -44,8 +44,9 @@ final class SelectionDragPager {
     private var hasSelection = false
     /// The reader's page moved for another reason during this touch.
     private var isSuspendedUntilLift = false
-    /// The page boundary held during a drag.
+    /// The page boundary held during a drag, and the page width it is for.
     private(set) var heldOffsetX: CGFloat?
+    private var heldWidth: CGFloat = 0
     private var isClamping = false
     private var timer: Task<Void, Never>?
     private var timerDue: TimeInterval?
@@ -67,15 +68,16 @@ final class SelectionDragPager {
         self.now = now
         paging = SelectionDragPaging(settings: settings)
 
-        recognizer.onBegan = { [weak self] point in self?.touchBegan(atWindowPoint: point) ?? false }
+        recognizer.onBegan = { [weak self] touch in self?.touchBegan(touch) ?? false }
         recognizer.onMoved = { [weak self] point in self?.touchMoved(toWindowPoint: point) }
         recognizer.onEnded = { [weak self] in self?.touchEnded() }
     }
 
     var isDragging: Bool { paging.isActive }
 
-    /// Watches touches on `window` (the selection handles are WebKit's, so a
-    /// recognizer on the window is the one place that sees all of them).
+    /// Watches touches on `window`: the app's own window-level recognizers
+    /// see the same stream, and a recognizer there is never in the way of the
+    /// web view's or the pagination's own.
     func attach(to window: UIWindow?) {
         if recognizer.view === window { return }
         recognizer.view?.removeGestureRecognizer(recognizer)
@@ -113,6 +115,12 @@ final class SelectionDragPager {
         guard paging.isActive, !isClamping, let held = heldOffsetX,
               abs(scrollView.contentOffset.x - held) > 0.5
         else { return }
+        guard scrollView.bounds.width == heldWidth else {
+            // A new page width (rotation, split view): the held offset is no
+            // longer a page boundary; let the relayout place the page.
+            pageWillMoveForReader()
+            return
+        }
         isClamping = true
         scrollView.contentOffset.x = held
         isClamping = false
@@ -120,11 +128,13 @@ final class SelectionDragPager {
 
     // MARK: - Touches
 
-    private func touchBegan(atWindowPoint point: CGPoint) -> Bool {
+    private func touchBegan(_ touch: UITouch) -> Bool {
+        // Only touches on this spread's own views: its text and WebKit's
+        // selection handles, not the chrome, the ink canvas or a neighbour.
         guard finger == nil, let hostView, hostView.window != nil, !hostView.isHidden,
-              hostView.isUserInteractionEnabled
+              hostView.isUserInteractionEnabled, touch.view?.isDescendant(of: hostView) == true
         else { return false }
-        let local = hostView.convert(point, from: nil)
+        let local = touch.location(in: hostView)
         guard hostView.bounds.contains(local) else { return false }
         finger = local
         isSuspendedUntilLift = false
@@ -167,6 +177,7 @@ final class SelectionDragPager {
         guard let hostView, let scrollView, let finger, scrollView.bounds.width > 0 else { return }
         let held = Self.boundary(near: scrollView.contentOffset.x, in: scrollView)
         heldOffsetX = held
+        heldWidth = scrollView.bounds.width
         if abs(scrollView.contentOffset.x - held) > 0.5 {
             // Never a half page: settle on the nearest boundary.
             isClamping = true
@@ -249,8 +260,8 @@ final class SelectionDragPager {
 /// Reports one finger's moves without ever claiming, delaying or cancelling a
 /// touch (the app's `TouchActivityRecognizer` does the same for the menu).
 final class SelectionDragTouchRecognizer: UIGestureRecognizer {
-    /// Window point; returns whether to follow this touch.
-    var onBegan: ((CGPoint) -> Bool)?
+    /// Returns whether to follow this touch.
+    var onBegan: ((UITouch) -> Bool)?
     var onMoved: ((CGPoint) -> Void)?
     var onEnded: (() -> Void)?
     private var tracked: UITouch?
@@ -267,7 +278,7 @@ final class SelectionDragTouchRecognizer: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard tracked == nil, touches.count == 1, let touch = touches.first,
-              onBegan?(touch.location(in: nil)) == true
+              onBegan?(touch) == true
         else { return }
         tracked = touch
     }

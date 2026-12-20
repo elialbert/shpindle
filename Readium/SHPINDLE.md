@@ -174,6 +174,24 @@ behavioural edits in the commit message; this file does not need a changelog.
   was then stuck, reported and saved (the ReaderRender gate's "opened at chapter1 page 1/18").
   Animated jumps, page turns and scroll mode still stick on the next location.
 
+- Task 0239, selection-drag paging (paginated reflowable spreads only):
+  - WebKit's text-selection autoscroll (UIKit asks `WKContentView` `startAutoscroll:` /
+    `autoscrollToPoint:`; the web process then scrolls the main frame every 50 ms) slid a paginated
+    chapter a few points at a time as soon as a selection came near the text edge.
+    `SelectionAutoscrollGate` replaces those two private methods once (Objective-C runtime) and asks
+    a per-web-view policy (associated object on the content view); a view without one autoscrolls
+    as before. `EPUBReflowableSpreadView.setupWebView` refuses autoscroll unless in scroll mode. If
+    a later iOS renames the methods the gate replaces nothing and the clamp below still holds the page.
+  - `SelectionDragPager` (one per reflowable spread; a passive recognizer on the window, touches
+    on the spread's own views only): while a finger is down with a selection and the scroll view is
+    not being swiped, the page is held on its boundary (`scrollViewDidScroll` puts back any other
+    scroll) and `SelectionDragPaging` (pure, unit tested) turns one whole page (the tap turn's
+    instant `scrollBy`) after a 0.5 s dwell in the outer 16 pt of either edge, again every 0.7 s
+    while the finger stays, and nothing once it leaves the zone. No turn past the chapter's first
+    or last page. Ends on lift, swipe, selection gone, a page-width change, or a reader move
+    (`go(to:)`, which suspends it until the finger lifts). `EPUBSpreadView.selectionStateDidChange`
+    is the subclass hook for selection messages (an outgoing page reports none).
+
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
