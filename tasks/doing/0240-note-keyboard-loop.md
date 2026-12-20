@@ -1,7 +1,7 @@
 ---
 id: 0240
 title: Note editor keyboard never appears; dialog bottom bounces (regression, likely 0237)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0240)
 depends-on: []
 branch: task/0240-note-keyboard-loop
 ---
