@@ -44,6 +44,23 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         return " window.__vrAnchor && window.__vrAnchor.current();"
     }
 
+    /// Shpindle 0239: turns the page while a selection is dragged, in place of
+    /// WebKit's autoscroll (gated off in `setupWebView` while paginated).
+    private lazy var selectionDragPager = SelectionDragPager(
+        hostView: self,
+        scrollView: scrollView,
+        isEnabled: { [weak self] in
+            guard let self else { return false }
+            return !self.viewModel.scroll && self.isSpreadLoaded && self.isSpreadShown
+        },
+        scrollBy: { [weak self] delta in
+            // The same instant scroll as a tap turn (see `go(to:options:)`).
+            self?.webView.evaluateJavaScript(
+                "\(Self.unstick) window.scrollBy({ left: \(delta), behavior: 'instant' });"
+            )
+        }
+    )
+
     required init(
         viewModel: EPUBNavigatorViewModel,
         spread: EPUBSpread,
@@ -67,6 +84,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         super.clear()
 
         scrollDidEnd()
+        selectionDragPager.detach()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        selectionDragPager.attach(to: window)
+    }
+
+    override func selectionStateDidChange(hasSelection: Bool) {
+        selectionDragPager.selectionDidChange(hasSelection: hasSelection)
     }
 
     override func setupWebView() {
@@ -79,6 +106,12 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         scrollView.alwaysBounceHorizontal = false
 
         scrollView.isPagingEnabled = !viewModel.scroll
+
+        // Shpindle 0239: WebKit's selection autoscroll slid paginated pages by
+        // a few points at a time; the selection drag pager turns them instead.
+        SelectionAutoscrollGate.install(on: webView, policy: .init { [weak self] in
+            self?.viewModel.scroll ?? true
+        })
 
         webView.translatesAutoresizingMaskIntoConstraints = false
         topConstraint = webView.topAnchor.constraint(equalTo: topAnchor)
@@ -323,6 +356,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     /// being sticky (the location reported once it stops sticks the new one).
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         super.scrollViewWillBeginDragging(scrollView)
+        selectionDragPager.scrollViewWillBeginDragging()
         guard isSpreadLoaded else { return }
         webView.evaluateJavaScript(Self.unstick)
     }
@@ -335,6 +369,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     #endif
 
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
+        selectionDragPager.pageWillMoveForReader()
         guard !viewModel.scroll else {
             return await super.go(to: direction, options: options)
         }
@@ -409,6 +444,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         }
 
         moveCount &+= 1
+        selectionDragPager.pageWillMoveForReader()
         switch location {
         case let .locator(locator):
             await go(to: locator, animated: animated)
@@ -644,6 +680,8 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     // MARK: - UIScrollViewDelegate
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // Shpindle 0239: during a selection drag the page stays on its boundary.
+        selectionDragPager.scrollViewDidScroll(scrollView)
         super.scrollViewDidScroll(scrollView)
         setNeedsNotifyPagesDidChange()
     }
