@@ -300,9 +300,15 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
     static let restingArrowDirections: UIPopoverArrowDirection = [.up, .down]
     /// The popover's arrow plus the gap UIKit keeps around it.
     static let popoverChrome: CGFloat = 24
-    /// Height of the last on-screen keyboard (window points); `nil` until one has shown.
+    /// Height of the last on-screen keyboard (window points) per window height (task 0241: a
+    /// rotated or resized window has another keyboard), absent until one has shown there.
     /// A hardware keyboard reports only its small accessory bar, so the card then stays put.
-    private(set) static var lastKeyboardHeight: CGFloat?
+    private(set) static var keyboardHeights: [Int: CGFloat] = [:]
+
+    static func recordKeyboard(height: CGFloat, windowHeight: CGFloat) {
+        guard height > 0 else { return }
+        keyboardHeights[Int(windowHeight.rounded())] = height
+    }
     private static var keyboardTracker: NSObjectProtocol?
 
     private static func trackKeyboard() {
@@ -313,14 +319,14 @@ final class UIKitHighlightPopoverPresenter: NSObject, HighlightPopoverPresenting
             guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
                   end.height > 0 else { return }
             // UIKit posts keyboard notifications on the main thread.
-            MainActor.assumeIsolated { lastKeyboardHeight = end.height }
+            MainActor.assumeIsolated { recordKeyboard(height: end.height, windowHeight: end.maxY) }
         }
     }
 
-    /// Keyboard height to plan for before it shows: the last one seen, else a portrait
+    /// Keyboard height to plan for before it shows: the last one seen at this window height, else a portrait
     /// iPhone keyboard with its suggestion bar (about 38-40% of the screen) rounded up.
     static func expectedKeyboardHeight(windowHeight: CGFloat) -> CGFloat {
-        lastKeyboardHeight ?? windowHeight * 0.42
+        keyboardHeights[Int(windowHeight.rounded())] ?? windowHeight * 0.42
     }
 
     /// Where `request`'s editing card should open: `.down` (above the passage) when its

@@ -31,6 +31,7 @@ struct AddNoteSheet: View {
                     .autoFocusNoteField($noteFocused, editor: "addNote")
                     .accessibilityIdentifier("addNoteTextEditor")
             }
+            .noteKeyboardClearance()
             .navigationTitle("Add Note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

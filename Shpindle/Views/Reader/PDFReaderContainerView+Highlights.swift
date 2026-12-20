@@ -109,9 +109,9 @@ extension PDFReaderContainerView {
                         .padding(.horizontal)
                 }
                 PDFNoteTextEditor(text: $noteText)
-                Spacer()
             }
             .padding(.top)
+            .noteKeyboardClearance()
             .navigationTitle("Add Note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -216,7 +216,7 @@ private struct PDFNoteTextEditor: View {
 
     var body: some View {
         TextEditor(text: $text)
-            .frame(minHeight: 100)
+            .frame(minHeight: 100, maxHeight: .infinity)
             .padding(.horizontal)
             .autoFocusNoteField($focused, editor: "pdfNote")
             .accessibilityIdentifier("pdfNoteTextEditor")
