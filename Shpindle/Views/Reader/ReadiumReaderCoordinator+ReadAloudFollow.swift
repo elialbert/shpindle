@@ -151,6 +151,7 @@ extension ReadiumReaderCoordinator {
         guard let navigator = boundNavigator, navCommander?.linkHistory.isNavigating != true,
               restoreTarget == nil, isCurrent() else { return false }
         pageTurns?.noteExternalNavigation()
+        PositionTrace.noteIntent(.programmatic("readAloud"))
         let turned = await navigator.goForward(options: NavigatorGoOptions(animated: true))
         if turned { await probeDisplayedPageAfterTurn() }
         return turned

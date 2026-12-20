@@ -249,6 +249,7 @@ extension ReadiumReaderCoordinator {
         let correct: @MainActor () async -> Bool = { [weak self] in
             guard let self, stillHere() else { return false }
             bumpBridgeGeneration()
+            PositionTrace.noteIntent(.programmatic("bookmarkCorrection"))
             return await navigator.go(to: corrected, options: NavigatorGoOptions(animated: false))
         }
         // Turns the reader queued while the text was being found would be

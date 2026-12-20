@@ -157,6 +157,8 @@ final class ReadiumReaderCoordinator: NSObject {
     var lastDeliveredLocation: ReadiumShared.Locator?
     /// False until the first reveal: only the opening page waits for its highlights.
     var hasRevealedPage = false
+    /// Task 0242: what the position trace remembers (see `+PositionTrace`).
+    var positionTrace = PositionTraceState()
     var widthObservation: NSKeyValueObservation?
     /// Task 0173: shows the ink again after a width change (see `+Restore`).
     var inkRevealTask: Task<Void, Never>?
@@ -270,6 +272,7 @@ final class ReadiumReaderCoordinator: NSObject {
         ReaderRenderRecorder.start(self)
         reopenDiagnosticsBegin(restoring: restoring)
         #endif
+        positionTraceBegin(restoring: restoring)
         observeReaderTaps(on: navigator)
         observeRotationForLineFit()
         refitOnWidthChange(of: navigator)
@@ -358,6 +361,7 @@ final class ReadiumReaderCoordinator: NSObject {
 
     func detach() {
         webFrameProbeID = nil
+        positionTraceClose()
         #if DEBUG
         ReaderRenderRecorder.stop(self)
         reopenDiagnosticsClose()
@@ -437,6 +441,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
     /// override it.
     func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {
         pageTurns?.noteExternalNavigation()
+        PositionTrace.noteIntent(.programmatic("voiceOver"))
     }
 
     nonisolated func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
@@ -528,6 +533,7 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         // screen. The page label and ink follow the new layout's progression;
         // the view model saves (and syncs) only a new anchor, so a relayout
         // writes nothing (`ReadiumEPUBReaderViewModel.save`).
+        positionTraceRelocated(locator)
         if restoreTarget == nil {
             deliver(locator)
             scheduleEndOfBookCheck(for: locator)

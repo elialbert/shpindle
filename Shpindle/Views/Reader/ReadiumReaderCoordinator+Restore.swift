@@ -71,6 +71,7 @@ extension ReadiumReaderCoordinator {
         revealFallbackTask = nil
         boundNavigator?.view.layer.mask = nil
         ReaderOpenTrace.mark("reveal")
+        positionTraceRevealed()
         #if DEBUG
         reopenDiagnosticsRevealed()
         #endif

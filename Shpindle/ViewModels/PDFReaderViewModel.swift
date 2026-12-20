@@ -253,8 +253,10 @@ final class PDFReaderViewModel {
             guard clamped != currentPageIndex else { return nil }
             isOpenPositionSettled = true
         }
+        let previousPage = currentPageIndex
         currentPageIndex = clamped
         lifecycle.schedulePositionSave(locator: makeCurrentLocator())
+        if clamped != previousPage { tracePageTurn(from: previousPage) }
         return nil
     }
 
@@ -266,6 +268,26 @@ final class PDFReaderViewModel {
         isOpenPositionSettled = true
         heldPlacement = nil
         pageDidChange(to: pageIndex)
+    }
+
+    // MARK: - Position trace (task 0242)
+
+    /// Where the reader is, for a trace line.
+    func traceSpot(page: Int? = nil) -> PositionTrace.Spot {
+        PositionTrace.Spot(
+            totalProgression: totalProgression, page: (page ?? currentPageIndex) + 1, pageCount: totalPages)
+    }
+
+    private func tracePageTurn(from previousPage: Int) {
+        var from = traceSpot(page: previousPage)
+        from.totalProgression = totalPages > 0 ? Double(previousPage) / Double(max(totalPages - 1, 1)) : nil
+        PositionTrace.emit(PositionTrace.turnLine(
+            source: PositionTrace.takeSource(), book: bookFingerprintKey, from: from, to: traceSpot(), settled: true))
+    }
+
+    func traceSnapshot(_ event: String) {
+        guard isDocumentLoaded, totalPages > 0 else { return }
+        PositionTrace.emit(PositionTrace.snapshotLine(event: event, book: bookFingerprintKey, spot: traceSpot()))
     }
 
     // MARK: - Locator Construction (internal for testing)
