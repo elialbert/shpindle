@@ -143,6 +143,7 @@ struct HighlightActionCardView: View {
         HighlightNoteDraftEditor(
             initialDraft: noteDraft,
             theme: theme,
+            fillsHeight: form == .sheet,
             onDraftChange: onDraftChange,
             onCancel: { onAction(.cancelEdit) },
             onSave: { onAction(.saveNote($0)) }
@@ -254,6 +255,8 @@ struct HighlightActionCardView: View {
 /// highlight swap (R1-6).
 struct HighlightNoteDraftEditor: View {
     let theme: ReaderThemeV2
+    /// Task 0241: in the bottom sheet the box takes all the height down to the keyboard.
+    let fillsHeight: Bool
     let onDraftChange: (String) -> Void
     let onCancel: () -> Void
     let onSave: (String) -> Void
@@ -263,11 +266,13 @@ struct HighlightNoteDraftEditor: View {
     init(
         initialDraft: String,
         theme: ReaderThemeV2,
+        fillsHeight: Bool = false,
         onDraftChange: @escaping (String) -> Void,
         onCancel: @escaping () -> Void,
         onSave: @escaping (String) -> Void
     ) {
         self.theme = theme
+        self.fillsHeight = fillsHeight
         self.onDraftChange = onDraftChange
         self.onCancel = onCancel
         self.onSave = onSave
@@ -280,7 +285,7 @@ struct HighlightNoteDraftEditor: View {
                 .font(Font(ReaderTypography.body(for: .sourceSerif4, size: 14)))
                 .foregroundColor(Color(theme.inkColor))
                 .scrollContentBackground(.hidden)
-                .frame(minHeight: 84, maxHeight: 132)
+                .frame(minHeight: 84, maxHeight: fillsHeight ? .infinity : 132)
                 .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
                 .background(
                     RoundedRectangle(cornerRadius: 10)

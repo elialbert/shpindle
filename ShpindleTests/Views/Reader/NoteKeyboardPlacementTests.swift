@@ -39,13 +39,16 @@ struct NoteKeyboardPlacementTests {
         #expect(directions(sourceY: 480, cardHeight: 500) == .down)
     }
 
-    @Test func theKeyboardIsPlannedFromTheLastOneSeenElseAPortraitEstimate() {
-        let expected = UIKitHighlightPopoverPresenter.expectedKeyboardHeight(windowHeight: 1000)
-        if let last = UIKitHighlightPopoverPresenter.lastKeyboardHeight {
-            #expect(expected == last)
-        } else {
-            #expect(expected == 420)
-        }
+    @Test func theKeyboardIsPlannedFromTheLastOneSeenAtThatWindowHeightElseAPortraitEstimate() {
+        typealias P = UIKitHighlightPopoverPresenter
+        #expect(P.expectedKeyboardHeight(windowHeight: 1000) == 420)
+        P.recordKeyboard(height: 300, windowHeight: 1000)
+        #expect(P.expectedKeyboardHeight(windowHeight: 1000) == 300)
+        // Another window height (rotation, Split View) does not reuse it.
+        #expect(P.expectedKeyboardHeight(windowHeight: 500) == 210)
+        // A zero-height report (keyboard gone) is ignored.
+        P.recordKeyboard(height: 0, windowHeight: 1000)
+        #expect(P.expectedKeyboardHeight(windowHeight: 1000) == 300)
     }
 }
 

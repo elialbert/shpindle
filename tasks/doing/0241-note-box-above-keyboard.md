@@ -1,7 +1,7 @@
 ---
 id: 0241
 title: New-note text box ends right above the keyboard instead of under it
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0241)
 depends-on: []
 branch: task/0241-note-box-above-keyboard
 ---

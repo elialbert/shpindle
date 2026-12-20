@@ -35,3 +35,11 @@ extension View {
         modifier(NoteFieldAutoFocus(focus: focus, editor: editor))
     }
 }
+
+// MARK: - Task 0241: the note box ends right above the keyboard
+
+extension View {
+    /// A note sheet's box fills the sheet down to the keyboard (a sheet's safe area already
+    /// stops at the keyboard, so no overlap maths is needed) and keeps a small gap above it.
+    func noteKeyboardClearance() -> some View { padding(.bottom, 8) }
+}
