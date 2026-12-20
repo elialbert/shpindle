@@ -179,10 +179,12 @@ extension ReadiumReaderCoordinator {
     static let turnFrameTimeout: TimeInterval = 0.05
 
     func goToNextPage() {
+        PositionTrace.noteUnnamedTurn()
         pageTurns?.turn(.forward)
     }
 
     func goToPreviousPage() {
+        PositionTrace.noteUnnamedTurn()
         pageTurns?.turn(.backward)
     }
 
@@ -262,6 +264,7 @@ extension ReadiumReaderCoordinator {
             guard pan.state == .ended, PageTurnDriver.commitsDrag(
                 distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
             ) else { return }
+            PositionTrace.noteIntent(.swipe(forward: swipedLeft != rtl, velocity: abs(velocity)))
             pageTurns.turn(swipedLeft != rtl ? .forward : .backward, swipe: true)
             return
         }
@@ -271,15 +274,19 @@ extension ReadiumReaderCoordinator {
             pageTurnPanSign = PageTurnAnimator.slideSign(direction, rightToLeft: rtl)
             // Task 0206: no first-responder hand-off (0057's swipe workaround): Readium no
             // longer switches interaction off for an instant move, so the web view keeps it.
+            PositionTrace.noteIntent(.swipe(forward: direction == .forward, velocity: abs(velocity)))
             pageTurns.beginDrag(direction)
             pageTurns.updateDrag(translationX: distance)
         case .changed:
             pageTurns.updateDrag(translationX: distance)
         case .ended:
             pageTurns.updateDrag(translationX: distance)
-            pageTurns.endDrag(commit: PageTurnDriver.commitsDrag(
-                distance: distance, velocity: velocity, slideSign: pageTurnPanSign))
+            let commits = PageTurnDriver.commitsDrag(
+                distance: distance, velocity: velocity, slideSign: pageTurnPanSign)
+            if !commits { PositionTrace.noteIntent(.swipeBackout) }
+            pageTurns.endDrag(commit: commits)
         case .cancelled, .failed:
+            PositionTrace.noteIntent(.swipeBackout)
             pageTurns.endDrag(commit: false)
         default:
             break
@@ -332,6 +339,7 @@ extension ReadiumReaderCoordinator {
             guard let history = navCommander?.linkHistory else {
                 // Task 0133: a queued read-aloud catch-up may have gone stale.
                 guard shouldGo?() ?? true else { return false }
+                PositionTrace.noteIntent(.programmatic(String(describing: source)))
                 trace.mark("readiumStart")
                 bumpBridgeGeneration()
                 willGo?()
@@ -345,6 +353,7 @@ extension ReadiumReaderCoordinator {
             ) { [weak self] in
                 guard let self, boundNavigator === navigator, !Task.isCancelled,
                       shouldGo?() ?? true else { return false }
+                PositionTrace.noteIntent(.programmatic(String(describing: source)))
                 trace.mark("readiumStart")
                 bumpBridgeGeneration()
                 willGo?()

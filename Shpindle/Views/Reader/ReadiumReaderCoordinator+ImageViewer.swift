@@ -36,6 +36,10 @@ extension ReadiumReaderCoordinator {
               // Task 0228: not while a sheet is over the page or sliding away.
               ReaderPresentationGate.coveringController(of: navigator.view) == nil else { return false }
 
+        let bounds = navigator.view.bounds
+        if bounds.width > 0, bounds.height > 0 {
+            PositionTrace.noteTouch(x: event.location.x / bounds.width, y: event.location.y / bounds.height)
+        }
         let imageTarget = event.targetElement.flatMap {
             $0.content is ImageContentElement || $0.content is SVGContentElement ? $0 : nil
         }

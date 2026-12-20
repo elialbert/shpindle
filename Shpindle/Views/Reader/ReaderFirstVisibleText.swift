@@ -1,4 +1,4 @@
-// Purpose: DEBUG-only probe for the text at the top of the page on screen
+// Purpose: Probe for the text at the top of the page on screen
 // (task 0127). A page index only says which column is shown. When the chapter
 // paginates differently, the same index holds different text, so reopen
 // checks compare this text, not the index.
@@ -13,9 +13,10 @@
 //   when it overlaps 0..<innerWidth.
 // - Whitespace is collapsed and the result capped at `length` characters.
 //
-// @coordinates-with: ReaderRenderRecorder.swift, ReaderReopenDiagnostics.swift
+// Task 0242: also in release builds, for PositionTrace (top words of the page).
+//
+// @coordinates-with: ReaderRenderRecorder.swift, ReaderReopenDiagnostics.swift, PositionTrace.swift
 
-#if DEBUG
 import Foundation
 
 enum ReaderFirstVisibleText {
@@ -82,4 +83,3 @@ enum ReaderFirstVisibleText {
     })()
     """
 }
-#endif

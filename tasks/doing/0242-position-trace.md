@@ -1,7 +1,7 @@
 ---
 id: 0242
 title: Position telemetry: page + top words on close/open, and every page turn with its source
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0242)
 depends-on: []
 branch: task/0242-position-trace
 ---

@@ -149,8 +149,10 @@ enum ReaderTapZoneRouter {
         guard !isSuppressed() else { return }
         switch resolved {
         case .previousPage:
+            PositionTrace.noteTap(forward: false)
             NotificationCenter.default.post(name: .readerPreviousPage, object: nil)
         case .nextPage:
+            PositionTrace.noteTap(forward: true)
             NotificationCenter.default.post(name: .readerNextPage, object: nil)
         case .toggleChrome:
             NotificationCenter.default.post(

@@ -55,6 +55,8 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         },
         turnPage: { [weak self] delta, finger in
             guard let self else { return }
+            // Shpindle 0242: the app names this turn in its position trace.
+            NotificationCenter.default.post(name: Notification.Name("ShpindleReadiumSelectionDragTurn"), object: nil)
             let point = self.convert(finger, to: self.webView)
             self.webView.callAsyncJavaScript(
                 Self.selectionDragTurnScript,
