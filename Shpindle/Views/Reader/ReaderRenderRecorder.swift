@@ -240,6 +240,9 @@ final class ReaderRenderRecorder: NSObject {
             line["href"] = webView.url?.lastPathComponent ?? ""
             line["page"] = Int((abs(scroll.contentOffset.x) / width).rounded())
             line["pages"] = max(1, Int((scroll.contentSize.width / width).rounded()))
+            // Task 0239: points off the page boundary (0 on a page; a slide shows here).
+            let offPage = abs(scroll.contentOffset.x) - CGFloat(line["page"] as? Int ?? 0) * width
+            line["slide"] = (offPage * 10).rounded() / 10
             // Paged layout must not scroll vertically at all: even 1/3 pt makes
             // the scroll view claim vertical drags (task 0060).
             let overflow = scroll.contentSize.height - webView.bounds.height

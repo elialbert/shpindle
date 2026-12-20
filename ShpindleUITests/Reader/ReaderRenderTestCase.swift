@@ -31,6 +31,8 @@ struct RenderEvent: Decodable, Equatable {
     let href: String?
     let page: Int?
     let pages: Int?
+    /// Task 0239: a `page` line's points off the page boundary (0 when on a page).
+    let slide: Double?
     /// Points by which the page's content is taller than the web view.
     let overflow: Double?
     let ink: [Ink]?
