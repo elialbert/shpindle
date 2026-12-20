@@ -179,12 +179,12 @@ extension ReadiumReaderCoordinator {
     static let turnFrameTimeout: TimeInterval = 0.05
 
     func goToNextPage() {
-        PositionTrace.noteUnnamedTurn()
+        PositionTrace.noteCommandTurn()
         pageTurns?.turn(.forward)
     }
 
     func goToPreviousPage() {
-        PositionTrace.noteUnnamedTurn()
+        PositionTrace.noteCommandTurn()
         pageTurns?.turn(.backward)
     }
 
@@ -203,6 +203,7 @@ extension ReadiumReaderCoordinator {
                 // Instant underneath; `PageTurnDriver` supplies the animation.
                 let trace = pageTurns?.navigationPerformance
                 let originalURL = Self.pageWebView(in: navigator.view)?.url
+                PositionTrace.refreshIntentForDriverTurn()
                 trace?.mark("readiumStart")
                 let options = NavigatorGoOptions(animated: false)
                 navCommander?.speedTracker.turnStarted()

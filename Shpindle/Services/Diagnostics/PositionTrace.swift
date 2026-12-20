@@ -131,11 +131,22 @@ enum PositionTrace {
         return .unknown(stack: unknownStack())
     }
 
-    /// A page turn nobody named: leave `unknown` with where it came from. Only when no
-    /// producer left an intent just before (a few ms ago).
-    static func noteUnnamedTurn() {
+    /// A page-turn command (`.readerNextPage` / `.readerPreviousPage`, from the tap overlay,
+    /// a hardware key, the debug bridge) with no producer intent just before: someone asked
+    /// for it, so it is `prog-pageCommand`, not `unknown`. Skipped when a producer named it.
+    static func noteCommandTurn() {
         guard !hasIntent(within: 0.25) else { return }
-        noteIntent(.unknown(stack: stackTag()))
+        noteIntent(.programmatic("pageCommand"))
+    }
+
+    /// The turn driver is about to move the page: keep a producer's intent alive (a slow
+    /// swipe can outlive `intentLifetime`), or name the turn when nothing did.
+    static func refreshIntentForDriverTurn() {
+        if let current = intent, now() - current.at < intentLifetime {
+            intent = (current.source, now())
+        } else {
+            noteIntent(.programmatic("pageTurnDriver"))
+        }
     }
 
     /// Up to four app-code frames, as `Symbol<Symbol`. Only the unknown path pays for it.

@@ -133,6 +133,32 @@ struct PositionTraceTests {
         #expect(line.contains("to.top=\"-\""))
     }
 
+    @Test func pageCommandWithoutProducerIsNamedNotUnknown() async {
+        let (coordinator, lines) = fixture()
+        defer { coordinator.positionTraceClose() }
+        PositionTrace.noteCommandTurn()
+        PositionTrace.refreshIntentForDriverTurn()
+        coordinator.positionTraceRelocated(locator(0.3, total: 0.15))
+        let line = await lines.line { $0.hasPrefix("turn ") }
+        #expect(line.contains("src=prog-pageCommand"))
+    }
+
+    @Test func driverTurnKeepsTheProducersIntentAndNamesAnOrphan() async {
+        let (coordinator, lines) = fixture()
+        defer { coordinator.positionTraceClose() }
+        PositionTrace.noteIntent(.swipe(forward: true, velocity: 300))
+        PositionTrace.noteCommandTurn()
+        PositionTrace.refreshIntentForDriverTurn()
+        coordinator.positionTraceRelocated(locator(0.3, total: 0.15))
+        let swipe = await lines.line { $0.hasPrefix("turn ") }
+        #expect(swipe.contains("src=swipe-forward v=300"))
+        PositionTrace.clearIntent()
+        PositionTrace.refreshIntentForDriverTurn()
+        coordinator.positionTraceRelocated(locator(0.5, total: 0.25))
+        let orphan = await lines.line { $0.contains("to.prog=0.500000") }
+        #expect(orphan.contains("src=prog-pageTurnDriver"))
+    }
+
     @Test func sameLocationAgainIsNotATurn() {
         let (coordinator, lines) = fixture()
         defer { coordinator.positionTraceClose() }
