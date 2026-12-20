@@ -10,11 +10,16 @@ import SwiftUI
 
 private struct NoteFieldAutoFocus: ViewModifier {
     var focus: FocusState<Bool>.Binding
+    /// Task 0240: names the field in the focus telemetry line.
+    let editor: String
     static let settleDelay: Duration = .milliseconds(350)
 
     func body(content: Content) -> some View {
         content
             .focused(focus)
+            .onChange(of: focus.wrappedValue) { _, focused in
+                NoteKeyboardTelemetry.noteFocus(focused, editor: editor)
+            }
             .task {
                 try? await Task.sleep(for: Self.settleDelay)
                 guard !Task.isCancelled else { return }
@@ -24,8 +29,9 @@ private struct NoteFieldAutoFocus: ViewModifier {
 }
 
 extension View {
-    /// Focuses this field (raising the keyboard) shortly after it appears.
-    func autoFocusNoteField(_ focus: FocusState<Bool>.Binding) -> some View {
-        modifier(NoteFieldAutoFocus(focus: focus))
+    /// Focuses this field (raising the keyboard) shortly after it appears, and logs its
+    /// focus changes as `editor` (task 0240).
+    func autoFocusNoteField(_ focus: FocusState<Bool>.Binding, editor: String) -> some View {
+        modifier(NoteFieldAutoFocus(focus: focus, editor: editor))
     }
 }

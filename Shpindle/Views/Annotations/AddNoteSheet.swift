@@ -28,7 +28,7 @@ struct AddNoteSheet: View {
 
                 TextEditor(text: $noteText)
                     .padding(.horizontal, 12)
-                    .autoFocusNoteField($noteFocused)
+                    .autoFocusNoteField($noteFocused, editor: "addNote")
                     .accessibilityIdentifier("addNoteTextEditor")
             }
             .navigationTitle("Add Note")

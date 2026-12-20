@@ -52,10 +52,21 @@ struct HighlightActionCardView: View {
     private var cardShell: some View {
         // Task 0233: at accessibility text sizes the content outgrows the popover's
         // height; it then scrolls instead of being clipped. When it fits, nothing changes.
-        ViewThatFits(in: .vertical) {
-            cardContent
-            ScrollView { cardContent }
-                .scrollBounceBehavior(.basedOnSize)
+        // Task 0240: never while a note is edited. The keyboard shrinks the popover, the
+        // fit check then swapped in the ScrollView copy, which rebuilt the note field and
+        // dropped its focus; the keyboard left, the card grew back, the field refocused, and
+        // round again (the card bounced and the keyboard never stayed). The presenter moves
+        // an editing card to where it fits instead.
+        Group {
+            if mode == .editing {
+                cardContent
+            } else {
+                ViewThatFits(in: .vertical) {
+                    cardContent
+                    ScrollView { cardContent }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
+            }
         }
             .frame(maxHeight: maxCardHeight)
             .frame(width: 320)
@@ -281,7 +292,7 @@ struct HighlightNoteDraftEditor: View {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(Color(theme.accentColor).opacity(0.27), lineWidth: 1)
                 )
-                .autoFocusNoteField($noteFocused)
+                .autoFocusNoteField($noteFocused, editor: "card")
                 .accessibilityIdentifier("highlightPopoverNoteEditor")
                 .onChange(of: draftText) { _, newValue in
                     onDraftChange(newValue)

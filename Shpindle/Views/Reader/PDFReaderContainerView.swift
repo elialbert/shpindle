@@ -87,7 +87,6 @@ struct PDFReaderContainerView: View {
     @State var highlightCoordinator: HighlightCoordinator?
     /// Text input for the note being added.
     @State var noteText = ""
-    @FocusState var pdfNoteFocused: Bool
     /// Temporary search highlight text quote for navigating to search results (bug #43).
     /// Set when receiving .readerNavigateToLocator with textQuote, cleared after display.
     @State private var searchHighlightText: String?
