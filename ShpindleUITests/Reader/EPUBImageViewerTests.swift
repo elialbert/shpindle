@@ -53,7 +53,7 @@ final class EPUBImageViewerTests: XCTestCase {
         let app = openFixture()
         let webView = app.webViews.firstMatch
         let chrome = app.buttons[AccessibilityID.readerBackButton]
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).tap()
         XCTAssertTrue(chrome.waitForDisappearance(timeout: 5))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
         XCTAssertTrue(chrome.waitForHittable(timeout: 5))

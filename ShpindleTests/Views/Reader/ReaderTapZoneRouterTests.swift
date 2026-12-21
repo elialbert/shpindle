@@ -288,3 +288,46 @@ final class ReaderTapZoneRouterTests: XCTestCase {
             "past the deadline, tap grammar resumes")
     }
 }
+
+// Task 0244: edge strip (grip rejection).
+@MainActor
+final class ReaderTapZoneRouterEdgeTests: XCTestCase {
+    func test_deadEdge_boundaries() {
+        let w: CGFloat = 400
+        XCTAssertEqual(ReaderTapZoneRouter.deadEdge(x: 0, totalWidth: w), .left)
+        XCTAssertEqual(ReaderTapZoneRouter.deadEdge(x: 9.9, totalWidth: w), .left)
+        XCTAssertNil(ReaderTapZoneRouter.deadEdge(x: 10, totalWidth: w))
+        XCTAssertNil(ReaderTapZoneRouter.deadEdge(x: 200, totalWidth: w))
+        XCTAssertNil(ReaderTapZoneRouter.deadEdge(x: 390, totalWidth: w))
+        XCTAssertEqual(ReaderTapZoneRouter.deadEdge(x: 390.1, totalWidth: w), .right)
+        XCTAssertEqual(ReaderTapZoneRouter.deadEdge(x: 400, totalWidth: w), .right)
+        XCTAssertNil(ReaderTapZoneRouter.deadEdge(x: 5, totalWidth: 0))
+    }
+
+    func test_swallowedTap_logsTapIgnored_andOutsideTapDoesNot() {
+        var lines: [String] = []
+        PositionTrace.sink = { lines.append($0) }
+        defer { PositionTrace.sink = nil }
+        XCTAssertTrue(ReaderTapZoneRouter.swallowsEdgeTap(x: 2, y: 100, totalWidth: 400, totalHeight: 800))
+        XCTAssertEqual(lines, ["tap-ignored edge=left x=0.005 y=0.125"])
+        lines.removeAll()
+        XCTAssertTrue(ReaderTapZoneRouter.swallowsEdgeTap(x: 399, y: 800, totalWidth: 400, totalHeight: 800))
+        XCTAssertTrue(lines.first?.hasPrefix("tap-ignored edge=right") == true)
+        lines.removeAll()
+        XCTAssertFalse(ReaderTapZoneRouter.swallowsEdgeTap(x: 30, y: 100, totalWidth: 400, totalHeight: 800))
+        XCTAssertTrue(lines.isEmpty)
+    }
+
+    func test_edgeTapPostsNothing_swipeUnaffected() {
+        // The swallow decision is made before dispatch, so a swallowed tap never reaches the
+        // notification posts; swipes never go through the tap router at all.
+        let posted = expectation(description: "no turn")
+        posted.isInverted = true
+        let t = NotificationCenter.default.addObserver(forName: .readerPreviousPage, object: nil, queue: nil) { _ in posted.fulfill() }
+        defer { NotificationCenter.default.removeObserver(t) }
+        if !ReaderTapZoneRouter.swallowsEdgeTap(x: 0, y: 10, totalWidth: 400, totalHeight: 800) {
+            ReaderTapZoneRouter.dispatch(x: 0, totalWidth: 400, layout: .paged)
+        }
+        wait(for: [posted], timeout: 0.2)
+    }
+}

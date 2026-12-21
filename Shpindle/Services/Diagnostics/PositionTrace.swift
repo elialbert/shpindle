@@ -12,6 +12,7 @@
 //   turn src=<source> [x=<0..1> y=<0..1> | v=<pt/s> | stack=<tag>] book=<8> fmt=<epub|pdf>
 //        from.href=.. from.prog=.. from.total=.. from.top=".." to.href=.. to.prog=.. to.total=..
 //        to.top=".." app=<state>   (PDF: from.page=.. to.page=..)
+//   tap-ignored edge=<left|right> x=<0..1> y=<0..1>   (0244: edge-strip tap swallowed, no turn)
 // Sources: tap-next, tap-prev, swipe-forward, swipe-backward, swipe-backout, selection-drag,
 // prog-<contents|link|scrubber|goToPage|search|annotation|bookmark|sync|readAloud|restore|other>,
 // unknown (with `stack=`).
@@ -98,6 +99,15 @@ enum PositionTrace {
     static func noteTouch(x: Double, y: Double) {
         guard x.isFinite, y.isFinite else { return }
         touch = (x, y, now())
+    }
+
+    /// Task 0244: a tap in the edge strip was swallowed (no turn, no chrome toggle).
+    /// Line: `tap-ignored edge=<left|right> x=<0..1> y=<0..1>`.
+    static func noteTapIgnored(edge: String, x: Double, y: Double) {
+        #if DEBUG
+        ReaderRenderRecorder.tapIgnored(edge: edge)
+        #endif
+        emit(String(format: "tap-ignored edge=%@ x=%.3f y=%.3f", edge, min(max(x, 0), 1), min(max(y, 0), 1)))
     }
 
     /// The tap router turned a page: the tap's own touch point, if it was just seen.

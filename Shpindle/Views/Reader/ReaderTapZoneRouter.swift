@@ -46,6 +46,7 @@
 
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Pure helper + dispatcher that turns a tap at (x, totalWidth) into a
 /// `TapAction` and, optionally, the matching `NotificationCenter` post.
@@ -87,6 +88,46 @@ enum ReaderTapZoneRouter {
         if candidate > dismissGraceDeadline {
             dismissGraceDeadline = candidate
         }
+    }
+
+    /// Task 0244: a tap whose touch point is closer than this (pt) to the left or right edge of
+    /// the surface is a gripping thumb or palm, not a page turn. One place to tune it.
+    static let edgeDeadZone: CGFloat = 10
+
+    enum Edge: String, Equatable { case left, right }
+
+    /// The edge a tap at `x` falls in (strictly inside `edgeDeadZone` of it), nil elsewhere.
+    static func deadEdge(x: CGFloat, totalWidth: CGFloat) -> Edge? {
+        guard x.isFinite, totalWidth.isFinite, totalWidth > 0 else { return nil }
+        if x < edgeDeadZone { return .left }
+        if x > totalWidth - edgeDeadZone { return .right }
+        return nil
+    }
+
+    /// True (and logs `tap-ignored`) when the tap is swallowed by an edge strip.
+    /// `x`/`y` are in the surface's coordinates; `totalHeight` scales the logged y.
+    @MainActor
+    static func swallowsEdgeTap(x: CGFloat, y: CGFloat, totalWidth: CGFloat, totalHeight: CGFloat) -> Bool {
+        guard let edge = deadEdge(x: x, totalWidth: totalWidth) else { return false }
+        PositionTrace.noteTapIgnored(
+            edge: edge.rawValue, x: Double(x / totalWidth),
+            y: totalHeight > 0 ? Double(y / totalHeight) : 0)
+        return true
+    }
+
+    /// As above for a tap at `point` in `view`'s coordinates, measured against the WINDOW's
+    /// edges (the reader view can sit inside horizontal safe areas in landscape).
+    @MainActor
+    static func swallowsEdgeTap(at point: CGPoint, in view: UIView) -> Bool {
+        guard let window = view.window else {
+            return swallowsEdgeTap(
+                x: point.x - view.bounds.minX, y: point.y - view.bounds.minY,
+                totalWidth: view.bounds.width, totalHeight: view.bounds.height)
+        }
+        let inWindow = view.convert(point, to: window)
+        return swallowsEdgeTap(
+            x: inWindow.x - window.bounds.minX, y: inWindow.y - window.bounds.minY,
+            totalWidth: window.bounds.width, totalHeight: window.bounds.height)
     }
 
     /// Resolves a tap at `x` on a surface of width `totalWidth` to a

@@ -692,6 +692,8 @@ struct PDFViewBridge: UIViewRepresentable {
             // In Scroll layout (or nil), the router collapses to
             // `.readerContentTapped` — the legacy chrome-toggle behavior.
             if let pdfView {
+                // Task 0244: a tap in the edge strip is a grip, not a turn or a chrome toggle.
+                if ReaderTapZoneRouter.swallowsEdgeTap(at: location, in: pdfView) { return }
                 if pdfView.bounds.width > 0, pdfView.bounds.height > 0 {
                     PositionTrace.noteTouch(x: location.x / pdfView.bounds.width, y: location.y / pdfView.bounds.height)
                 }

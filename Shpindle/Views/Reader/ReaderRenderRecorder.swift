@@ -98,6 +98,11 @@ final class ReaderRenderRecorder: NSObject {
         appendWithoutReader(["event": "library"])
     }
 
+    /// Task 0244: a tap in the edge strip was swallowed (`name` = the edge).
+    static func tapIgnored(edge: String) {
+        appendLine(["event": "tapIgnored", "name": edge])
+    }
+
     /// Task 0214: what a cold restore's first frame showed: the picture of the
     /// page that was left, or the plain theme colour.
     static func restoreCover(picture: Bool) {
