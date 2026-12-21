@@ -1,9 +1,9 @@
 ---
 id: 0244
 title: Ignore page-turn taps in a thin strip at the left and right screen edges (grip rejection)
-owner:
+owner: claude (coordinator t1b)
 depends-on: []
-branch:
+branch: task/0244-edge-tap-deadzone
 ---
 
 # 0244 Edge no-touch strip for tap-to-turn
