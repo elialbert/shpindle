@@ -1,7 +1,8 @@
 // Purpose: Task 0236 — what a teammate row expands to: the new notes and highlights, split
 // against this device's saved place in the book exactly as the Annotations sheet does
 // (task 0223, `AnnotationReadingSplit`): read ones show their text, then "You are here",
-// then the ones ahead of you behind a toggle. Ahead rows are not built while hidden, so
+// then the ones ahead of you behind a toggle. The marker shows only when notes lie on both
+// sides of the reader (a row wholly behind or wholly ahead has nothing to split). Ahead rows are not built while hidden, so
 // their text is neither drawn nor in the accessibility tree; the toggle starts hidden each
 // time the row is expanded. With no saved place everything counts as read and no marker shows.
 //
@@ -55,23 +56,22 @@ struct UpdateCenterTeamNotes: View {
         VStack(alignment: .leading, spacing: 10) {
             if let loaded {
                 ForEach(loaded.split.read) { noteRow($0, loaded) }
-                if loaded.split.hasPosition {
-                    youAreHereMarker
-                    if !loaded.split.ahead.isEmpty {
-                        aheadToggle(count: loaded.split.ahead.count)
-                        if showAhead {
-                            ForEach(loaded.split.ahead) { note in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("AHEAD")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .tracking(0.8)
-                                        .foregroundStyle(Color.accentColor)
-                                        .accessibilityLabel("Ahead of you")
-                                    noteRow(note, loaded).opacity(0.62)
-                                }
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("annotationsAheadRow")
+                if loaded.split.hasPosition, !loaded.split.ahead.isEmpty {
+                    // The marker only says something where it splits the row (task 0246).
+                    if !loaded.split.read.isEmpty { youAreHereMarker }
+                    aheadToggle(count: loaded.split.ahead.count)
+                    if showAhead {
+                        ForEach(loaded.split.ahead) { note in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("AHEAD")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(Color.accentColor)
+                                    .accessibilityLabel("Ahead of you")
+                                noteRow(note, loaded).opacity(0.62)
                             }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("annotationsAheadRow")
                         }
                     }
                 }

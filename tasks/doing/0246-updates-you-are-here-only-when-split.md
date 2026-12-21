@@ -1,7 +1,7 @@
 ---
 id: 0246
 title: Updates: show "You are here" only where it splits a row
-owner: claude (coordinator t1b)
+owner: claude (worker 0246)
 depends-on: []
 branch: task/0246-updates-you-are-here-only-when-split
 ---
