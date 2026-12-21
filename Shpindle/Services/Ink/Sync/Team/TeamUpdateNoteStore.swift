@@ -11,6 +11,13 @@
 
 import Foundation
 
+/// Task 0245: one teammate's run of notes in one book, by the notes' own created times.
+struct TeamSessionSpan: Sendable, Equatable, Codable {
+    let userId: String
+    let first: Date
+    let last: Date
+}
+
 struct TeamUpdateNoteStore: Sendable {
     struct Entry: Codable, Sendable, Equatable {
         var annotations: [TeammateAnnotation]
@@ -25,6 +32,11 @@ struct TeamUpdateNoteStore: Sendable {
         struct List: Codable, Sendable, Equatable {
             var entryId: String
             var ids: [String]
+            /// Task 0245: the writing session behind the row: one teammate, and the span of
+            /// the notes' own created times. Nil on rows made before sessions existed.
+            var userId: String? = nil
+            var first: Date? = nil
+            var last: Date? = nil
         }
 
         init(annotations: [TeammateAnnotation], names: [String: String]) {
@@ -106,17 +118,44 @@ struct TeamUpdateNoteStore: Sendable {
 
     /// Ties announced notes to an update row. The same unread row keeps growing; a row made
     /// after the last was read starts a fresh list.
-    func attach(_ ids: [String], entryId: String, bookId: String) {
+    func attach(_ ids: [String], entryId: String, bookId: String, session: TeamSessionSpan? = nil) {
         guard !ids.isEmpty else { return }
         var entry = load(bookId: bookId) ?? Entry(annotations: [], names: [:])
         if let index = entry.lists.firstIndex(where: { $0.entryId == entryId }) {
             let known = Set(entry.lists[index].ids)
             entry.lists[index].ids += ids.filter { !known.contains($0) }
+            if let session {
+                entry.lists[index].userId = session.userId
+                entry.lists[index].first = min(entry.lists[index].first ?? session.first, session.first)
+                entry.lists[index].last = max(entry.lists[index].last ?? session.last, session.last)
+            }
         } else {
-            entry.lists.append(Entry.List(entryId: entryId, ids: ids))
+            entry.lists.append(Entry.List(
+                entryId: entryId, ids: ids, userId: session?.userId, first: session?.first, last: session?.last))
             if entry.lists.count > Self.maxLists { entry.lists = Array(entry.lists.suffix(Self.maxLists)) }
         }
         save(entry, bookId: bookId)
+    }
+
+    /// The writing session behind a row (nil for a row made before sessions, or a lost cache).
+    func session(bookId: String, entryId: String) -> TeamSessionSpan? {
+        guard let list = load(bookId: bookId)?.lists.first(where: { $0.entryId == entryId }),
+              let user = list.userId, let first = list.first, let last = list.last else { return nil }
+        return TeamSessionSpan(userId: user, first: first, last: last)
+    }
+
+    /// What a row's header says: who, how many, what kind, and when (task 0245).
+    func summary(bookId: String, entryId: String) -> TeamSessionSummary? {
+        guard let entry = load(bookId: bookId),
+              let list = entry.lists.first(where: { $0.entryId == entryId }),
+              let user = list.userId, let first = list.first, let last = list.last else { return nil }
+        let ids = Set(list.ids)
+        let notes = entry.annotations.filter { ids.contains($0.id) }
+        return TeamSessionSummary(
+            userName: entry.names[user], count: list.ids.count,
+            noteCount: notes.filter { $0.kind == .note }.count,
+            highlightCount: notes.filter { $0.kind == .highlight }.count,
+            first: first, last: last)
     }
 
     /// Only the notes tied to this update row.

@@ -63,7 +63,7 @@ final class UpdateCenter {
         entries = entries.map { UpdateEntryRecord(
             id: $0.id, kind: $0.kind, fingerprintKey: $0.fingerprintKey, title: $0.title,
             detail: $0.detail, createdAt: $0.createdAt, isRead: true,
-            bookServerId: $0.bookServerId
+            bookServerId: $0.bookServerId, team: $0.team
         ) }
         unreadCount = 0
         Task { [store] in await store.markAllUpdatesRead() }

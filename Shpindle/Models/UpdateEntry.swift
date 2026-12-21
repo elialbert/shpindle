@@ -78,6 +78,8 @@ struct UpdateEntryRecord: Sendable, Identifiable, Equatable {
     let isRead: Bool
     /// The server book id (task 0236: finds the notes behind a teammate row).
     var bookServerId: String? = nil
+    /// Task 0245: for a teammate row, who wrote how many notes and when (nil on older rows).
+    var team: TeamSessionSummary? = nil
 }
 
 /// What a pull or sync failure noticed, before dedupe and title lookup.
@@ -89,6 +91,9 @@ struct UpdateDraft: Sendable, Equatable {
     let detail: String
     /// Task 0236: the teammate annotation ids this draft announces (tied to the row it lands in).
     var noteIds: [String] = []
+    /// Task 0245: the writing session this draft is part of (teammate rows only). The row's
+    /// `createdAt` is the session's last note time, not the arrival time.
+    var session: TeamSessionSpan? = nil
 }
 
 extension Notification.Name {
