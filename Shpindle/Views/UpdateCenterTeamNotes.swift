@@ -39,6 +39,8 @@ struct UpdateCenterTeamNotes: View {
     let book: LibraryBookItem?
     let center: UpdateCenter
     let onOpenBook: () -> Void
+    /// Task 0245: a tap on one note opens the book at it with its card.
+    var onOpenNote: (TeammateAnnotation) -> Void = { _ in }
 
     private struct Loaded {
         let split: TeamUpdateNotesSplit.Result
@@ -84,21 +86,27 @@ struct UpdateCenterTeamNotes: View {
 
     private func noteRow(_ note: TeammateAnnotation, _ loaded: Loaded) -> some View {
         let who = loaded.names[note.userId.lowercased()] ?? "A teammate"
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(note.kind == .note ? "\(who) · note" : "\(who) · highlight")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text("\u{201C}\(note.quote)\u{201D}")
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-            if let text = note.note {
-                Text(text).font(.subheadline).foregroundStyle(.primary)
+        return Button { onOpenNote(note) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(note.kind == .note ? "\(who) · note" : "\(who) · highlight")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("\u{201C}\(note.quote)\u{201D}")
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                if let text = note.note {
+                    Text(text).font(.subheadline).foregroundStyle(.primary)
+                }
+                if let chapter = loaded.chapters[note.id] {
+                    Text(chapter).font(.caption).foregroundStyle(.secondary)
+                }
             }
-            if let chapter = loaded.chapters[note.id] {
-                Text(chapter).font(.caption).foregroundStyle(.secondary)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the book at this note")
         .accessibilityIdentifier("updatesTeamNote")
     }
 
@@ -182,5 +190,37 @@ struct UpdateCenterTeamNotes: View {
         let safeName = book.fingerprintKey.replacingOccurrences(of: ":", with: "_")
         let ext = BookFormat(rawValue: book.format.lowercased())?.fileExtensions.first ?? book.format.lowercased()
         return directory.appendingPathComponent(safeName).appendingPathExtension(ext)
+    }
+}
+
+/// Task 0245: the chapter titles of a session row's notes, in reading order, for its header.
+/// EPUB only (the TOC is the source); the book's TOC is built once and kept for the process.
+@MainActor
+enum TeamRowChapters {
+    private struct BookTOC { let spine: [String]; let entries: [TOCEntry] }
+    private static var cache: [String: BookTOC] = [:]
+
+    static func titles(for entry: UpdateEntryRecord, book: LibraryBookItem) async -> [String]? {
+        guard let bookId = entry.bookServerId, let key = entry.fingerprintKey,
+              let fingerprint = DocumentFingerprint(canonicalKey: key), fingerprint.format == .epub,
+              let stored = TeamUpdateNoteStore.standard.load(bookId: bookId, entryId: entry.id.uuidString),
+              !stored.annotations.isEmpty else { return nil }
+        let toc: BookTOC
+        if let cached = cache[key] {
+            toc = cached
+        } else {
+            let built = await ReaderTOCFactory.buildTOCDetailed(
+                format: book.format.lowercased(), fileURL: UpdateCenterTeamNotes.fileURL(for: book),
+                fingerprint: fingerprint)
+            toc = BookTOC(spine: built.spineHrefs, entries: built.entries)
+            if !toc.entries.isEmpty { cache[key] = toc }
+        }
+        let ordered = stored.annotations.sorted { ($0.totalProgression ?? 2, $0.id) < ($1.totalProgression ?? 2, $1.id) }
+        return ordered.compactMap { note in
+            Locator.validated(
+                bookFingerprint: fingerprint, href: note.href, progression: note.progression,
+                totalProgression: note.totalProgression, page: note.page)
+                .flatMap { ShpindexPositionOfferPrompt.chapterTitle(for: $0, entries: toc.entries, spineHrefs: toc.spine) }
+        }
     }
 }

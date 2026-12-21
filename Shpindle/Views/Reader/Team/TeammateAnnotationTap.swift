@@ -50,6 +50,7 @@ struct TeammateAnnotationsPainter: ViewModifier {
             .annotationThreadPresenter(
                 controller: controller, bookKey: bookKey, isLowLight: isLowLight, pdfAnchor: pdfAnchor)
             .annotationOverlapPresenter(controller: controller, isLowLight: isLowLight)
+            .teammateAnnotationLinkOpener(controller: controller, bookKey: bookKey)
     }
 
     private var renderSet: TeammateRenderSet {

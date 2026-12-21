@@ -39,10 +39,24 @@ extension PersistenceActor {
                 id: id, userId: "u-sara", kind: .note, quote: quote, note: "Sara's thought on \(id)", href: "ch1.xhtml",
                 progression: at, totalProgression: at, page: nil, textBefore: nil, textAfter: nil)
         }
-        TeamUpdateNoteStore.standard.append(
-            [note("n1", "An early passage", 0.1), note("n2", "A passage you have read", 0.3),
-             note("n3", "The butler did it", 0.8)],
-            names: ["u-sara": "Sara"], bookId: "debug-\(title)")
+        var notes = [note("n1", "An early passage", 0.1), note("n2", "A passage you have read", 0.3),
+                     note("n3", "The butler did it", 0.8)]
+        // Task 0245: with the teammate-quote harness the reader paints these same notes, so a
+        // tap in the Updates list can open the real EPUB at one and present its card.
+        if ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes") {
+            notes = renderNotes()
+        }
+        TeamUpdateNoteStore.standard.append(notes, names: ["u-sara": "Sara"], bookId: "debug-\(title)")
+    }
+
+    /// The reader harness's teammate quotes, as stored notes by the same teammate.
+    private func renderNotes() -> [TeammateAnnotation] {
+        TestSeeder.renderTeammateQuotes.map {
+            TeammateAnnotation(
+                id: $0.id, userId: "u-sara", kind: .highlight, quote: $0.quote, note: nil,
+                href: "OEBPS/chapter1.xhtml", progression: nil, totalProgression: nil, page: nil,
+                textBefore: $0.before, textAfter: $0.after)
+        }
     }
 
     /// Links to the first local book (if any) so one row opens a book; the rest point nowhere.
@@ -70,7 +84,13 @@ extension PersistenceActor {
             )
             context.insert(entry)
             if kind == .teamAnnotations, key != nil {
-                TeamUpdateNoteStore.standard.attach(["n1", "n2", "n3"], entryId: entry.entryId.uuidString, bookId: "debug-\(title)")
+                let ids = ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes")
+                    ? TestSeeder.renderTeammateQuotes.map(\.id) : ["n1", "n2", "n3"]
+                // One writing session ending at the row's time (task 0245).
+                let span = TeamSessionSpan(
+                    userId: "u-sara", first: entry.createdAt.addingTimeInterval(-20 * 60), last: entry.createdAt)
+                TeamUpdateNoteStore.standard.attach(
+                    ids, entryId: entry.entryId.uuidString, bookId: "debug-\(title)", session: span)
             }
         }
         do { try context.save() } catch { print("seed-update-center: entries save failed: \(error)") }

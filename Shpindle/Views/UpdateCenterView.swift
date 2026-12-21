@@ -15,12 +15,16 @@ struct UpdateCenterView: View {
     let center: UpdateCenter
     let books: [LibraryBookItem]
     let onOpenBook: (LibraryBookItem) -> Void
+    /// Task 0245: a tap on one teammate note opens its book at that note with the card.
+    var onOpenAnnotation: (LibraryBookItem, TeammateAnnotation) -> Void = { _, _ in }
     let onOpenSharedLibrary: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var missing: UpdateEntryRecord?
     /// The teammate row showing its notes (task 0236); closes when another opens.
     @State private var expanded: UUID?
+    /// Task 0245: chapter titles of a teammate row's notes, for its header's second line.
+    @State private var chapterRanges: [UUID: String] = [:]
 
     var body: some View {
         NavigationStack {
@@ -71,13 +75,15 @@ struct UpdateCenterView: View {
                             Button { tap(entry) } label: { row(entry) }
                                 .buttonStyle(.plain)
                                 .accessibilityElement(children: .combine)
-                                .accessibilityLabel(Self.accessibilityLabel(for: entry))
+                                .accessibilityLabel(Self.accessibilityLabel(for: entry, chapters: chapterRanges[entry.id]))
                                 .accessibilityHint(Self.hint(for: entry))
                                 .accessibilityIdentifier("updateRow")
+                                .task(id: entry.id) { await loadChapters(entry) }
                             if expands(entry), expanded == entry.id {
                                 UpdateCenterTeamNotes(
                                     entry: entry, book: localBook(entry), center: center,
-                                    onOpenBook: { open(entry) })
+                                    onOpenBook: { open(entry) },
+                                    onOpenNote: { note in openNote(note, in: entry) })
                             }
                         }
                     }
@@ -94,15 +100,17 @@ struct UpdateCenterView: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title)
+                Text(Self.title(for: entry))
                     .font(.body.weight(entry.isRead ? .regular : .semibold))
                     .foregroundStyle(.primary)
-                Text(Self.detail(for: entry))
+                Text(Self.subtitle(for: entry, chapters: chapterRanges[entry.id]))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(entry.createdAt, style: .time)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if entry.team == nil {
+                    Text(entry.createdAt, style: .time)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
             if !entry.isRead {
@@ -129,6 +137,23 @@ struct UpdateCenterView: View {
             return
         }
         open(entry)
+    }
+
+    /// A tap on one note: mark the row read and hand book and note up. A book that left the
+    /// library gets the same notice as the row's other taps.
+    private func openNote(_ note: TeammateAnnotation, in entry: UpdateEntryRecord) {
+        center.markRead(entry.id)
+        guard let book = localBook(entry) else { missing = entry; return }
+        onOpenAnnotation(book, note)
+    }
+
+    /// Loads the chapter range of a session row (EPUB: from the TOC; other formats show none).
+    private func loadChapters(_ entry: UpdateEntryRecord) async {
+        guard entry.kind == .teamAnnotations, entry.team != nil, chapterRanges[entry.id] == nil,
+              let book = localBook(entry),
+              let titles = await TeamRowChapters.titles(for: entry, book: book),
+              let range = TeamSessionHeader.chapterRange(titles) else { return }
+        chapterRanges[entry.id] = range
     }
 
     private func open(_ entry: UpdateEntryRecord) {
@@ -169,6 +194,18 @@ struct UpdateCenterView: View {
         }
     }
 
+    /// A teammate session's header says who, how many and where (task 0245); other rows keep their title.
+    static func title(for entry: UpdateEntryRecord) -> String {
+        guard entry.kind == .teamAnnotations, let team = entry.team else { return entry.title }
+        return TeamSessionHeader.title(team, book: entry.title)
+    }
+
+    /// A session's second line is its chapters and time span; other rows show their stored detail.
+    static func subtitle(for entry: UpdateEntryRecord, chapters: String?) -> String {
+        guard entry.kind == .teamAnnotations, let team = entry.team else { return detail(for: entry) }
+        return TeamSessionHeader.subtitle(team, chapters: chapters)
+    }
+
     static func hint(for entry: UpdateEntryRecord) -> String {
         if entry.kind == .teamAnnotations { return "Shows the new notes" }
         return entry.fingerprintKey == nil ? "" : "Opens the book"
@@ -177,8 +214,11 @@ struct UpdateCenterView: View {
     /// The row's own timestamp already says when a sync problem began, so the detail stays as stored.
     static func detail(for entry: UpdateEntryRecord) -> String { entry.detail }
 
-    static func accessibilityLabel(for entry: UpdateEntryRecord) -> String {
-        "\(entry.isRead ? "" : "Unread. ")\(entry.title). \(detail(for: entry)). "
+    static func accessibilityLabel(for entry: UpdateEntryRecord, chapters: String? = nil) -> String {
+        if entry.kind == .teamAnnotations, entry.team != nil {
+            return "\(entry.isRead ? "" : "Unread. ")\(title(for: entry)). \(subtitle(for: entry, chapters: chapters))"
+        }
+        return "\(entry.isRead ? "" : "Unread. ")\(entry.title). \(detail(for: entry)). "
             + entry.createdAt.formatted(date: .abbreviated, time: .shortened)
     }
 
