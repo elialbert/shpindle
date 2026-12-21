@@ -1,7 +1,7 @@
 ---
 id: 0249
 title: Page jumps forward one page as the app goes inactive (regression in 4.0.20?)
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0249)
 depends-on: []
 branch: task/0249-forward-turn-on-inactive
 ---
