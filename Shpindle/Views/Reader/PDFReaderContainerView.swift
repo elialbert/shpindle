@@ -210,14 +210,22 @@ struct PDFReaderContainerView: View {
         // Task 0247: a visit from an Updates note saves nothing until it becomes reading.
         .readerVisitEvents(bookKey: viewModel.bookFingerprintKey) { [viewModel] event in
             switch event {
-            case .start: viewModel.isVisiting = true
-            case .promoted: viewModel.visitBecameReading()
+            case .start:
+                viewModel.isVisiting = true
+                jumpHistory.isPaused = true
+            case .promoted:
+                viewModel.visitBecameReading()
+                jumpHistory.noteLocation(viewModel.currentPageIndex)
+                jumpHistory.isPaused = false
             default: break
             }
         }
         .task {
             // Task 0247: opened for an Updates note: a visit until it becomes reading.
-            if ReaderVisit.shared.isVisiting(viewModel.bookFingerprintKey) { viewModel.isVisiting = true }
+            if ReaderVisit.shared.isVisiting(viewModel.bookFingerprintKey) {
+                viewModel.isVisiting = true
+                jumpHistory.isPaused = true
+            }
             // Task 0195: the EPUB reader's idle web views are no use here.
             ReaderWebViewPrewarm.pdfReaderOpened()
             viewModel.beginLoading()

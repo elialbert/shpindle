@@ -232,7 +232,13 @@ extension ReaderContainerView {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     showMorePopover.toggle()
                 }
-            }
+            },
+            onBackToUpdates: ReaderVisit.shared.showsBackPill(book.fingerprintKey)
+                ? { [key = book.fingerprintKey] in
+                    ReaderVisit.shared.backToUpdates(forBook: key)
+                    dismiss()
+                }
+                : nil
         )
     }
 

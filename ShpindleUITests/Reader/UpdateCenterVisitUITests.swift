@@ -64,7 +64,16 @@ final class UpdateCenterVisitUITests: ReaderRenderTestCase {
         let back = app.buttons["readerVisitBackButton"]
         XCTAssertTrue(back.waitForHittable(timeout: 10), "the Back to Updates pill")
         XCTAssertEqual(back.label, "Back to Updates")
+        // HUD hidden: in the strip below the readout, clear of the page's text.
+        XCTAssertGreaterThan(back.frame.minY, screen.height * 0.9, "the pill sits below the text")
         shot("1-visit-pill")
+        // PR #256 review: with the chrome up the button is in the top bar, level with Library.
+        XCTAssertTrue(showReaderHUD(in: app, at: blankOffset()), "HUD")
+        let library = app.buttons[AccessibilityID.readerBackButton]
+        XCTAssertTrue(back.waitForHittable(timeout: 10), "Back to Updates in the top chrome")
+        XCTAssertLessThan(abs(back.frame.midY - library.frame.midY), 8, "in the chrome bar, not under it")
+        XCTAssertEqual(app.buttons.matching(identifier: "readerVisitBackButton").count, 1, "one button at a time")
+        shot("1b-visit-chrome")
         back.tap()
         let show = app.buttons["updatesConversationShowInBook"]
         XCTAssertTrue(show.waitForExistence(timeout: 20), "the Updates sheet is back, on the note's conversation")

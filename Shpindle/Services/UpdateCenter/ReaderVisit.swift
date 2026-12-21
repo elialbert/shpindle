@@ -132,11 +132,12 @@ final class ReaderVisit {
     }
 
     /// A position the reader reported. Returns true when it made the visit reading: it left the
-    /// note's chapter, or it is the `promoteAfterTurns`th page turn since landing.
+    /// note's EPUB chapter, or it is the `promoteAfterTurns`th page turn since landing (a PDF has
+    /// no chapters: every page change is a turn).
     @discardableResult
     func notePosition(_ locator: Locator, forBook bookKey: String) -> Bool {
         guard var visit = active, visit.bookKey == bookKey, visit.landed, !visit.leavingForUpdates else { return false }
-        if let reference = visit.anchor ?? visit.lastPlace, !Self.sameChapter(locator, reference) {
+        if let reference = visit.anchor ?? visit.lastPlace, Self.leftChapter(locator, reference) {
             finish(visit, .promoted)
             return true
         }
@@ -192,6 +193,13 @@ final class ReaderVisit {
     }
 
     // MARK: - Places
+
+    /// An EPUB place in another chapter than `reference`. Never for a PDF page (PR #256 review:
+    /// a PDF page change is a turn, not leaving a chapter).
+    nonisolated static func leftChapter(_ place: Locator, _ reference: Locator) -> Bool {
+        guard place.page == nil, reference.page == nil else { return false }
+        return !sameChapter(place, reference)
+    }
 
     /// Same chapter (EPUB) or same page (PDF).
     nonisolated static func sameChapter(_ a: Locator, _ b: Locator) -> Bool {

@@ -126,6 +126,24 @@ struct ReaderVisitTests {
         #expect(h.events == [.start])
     }
 
+    @Test("PR #256 review: a PDF visit promotes on its third page turn, not its first (pages are not chapters)")
+    func pdfTurnThreshold() {
+        let h = Harness()
+        let link = TeammateAnnotationLink(fingerprintKey: key, note: TeammateAnnotation(
+            id: "p1", userId: "u-sara", kind: .note, quote: "q", note: nil, href: nil,
+            progression: nil, totalProgression: nil, page: 5, textBefore: nil, textAfter: nil))
+        h.visit.start(link)
+        h.visit.landed(at: place(nil, page: 5), forBook: key)
+        #expect(!h.visit.notePosition(place(nil, page: 5), forBook: key), "the note's page again")
+        #expect(!h.visit.notePosition(place(nil, page: 6), forBook: key), "one turn")
+        #expect(!h.visit.notePosition(place(nil, page: 9), forBook: key), "a jump far away is a turn too")
+        #expect(h.visit.isActive(key))
+        #expect(h.visit.notePosition(place(nil, page: 10), forBook: key), "the third turn")
+        #expect(h.events == [.start, .promoted])
+        #expect(!ReaderVisit.leftChapter(place(nil, page: 1), place(nil, page: 5)))
+        #expect(ReaderVisit.leftChapter(place("OEBPS/ch3.xhtml"), place("OEBPS/ch2.xhtml")))
+    }
+
     @Test("PDF pages: a page change is a turn; any other page counts as leaving the chapter only by page")
     func pdfPages() {
         #expect(ReaderVisit.samePage(place(nil, page: 3), place(nil, page: 3)))
@@ -161,6 +179,60 @@ struct ReaderVisitTests {
             source: .tap(forward: true, x: 0.9, y: 0.5), book: key, from: nil, to: PositionTrace.Spot(), settled: true,
             app: "active", visit: false)
         #expect(plain.hasSuffix("app=active"))
+    }
+}
+
+// MARK: - PDF jump history (PR #256 review)
+
+@MainActor
+@Suite("A PDF visit writes no jump history (task 0247)", .serialized)
+struct ReaderVisitPDFHistoryTests {
+    private func tempStore() -> ReaderJumpHistoryStore {
+        ReaderJumpHistoryStore(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReaderVisitPDFHistory-\(UUID().uuidString)", isDirectory: true))
+    }
+
+    @Test("Paused: install, the note's jump, background and close leave the saved history; Forward survives")
+    func pausedVisitKeepsHistory() async {
+        let store = tempStore()
+        let saved = ReaderJumpHistoryRecord(back: ["1"], forward: ["9"], last: "4")
+        store.save(saved, key: "visit")
+        let history = PDFJumpHistory()
+        history.isPaused = true
+        let session = history.beginSession(key: "visit", store: store) { PDFOpening(record: saved, position: .init(locator: nil)) }
+        // An early jump (the note's) before install would be an early save: not while paused.
+        history.recordJump(from: nil, to: 30, source: .annotation)
+        #expect(history.flush() == nil)
+        history.install(saved, key: "visit", openingAt: 4, openedFromSync: false, location: 30,
+                        session: session, store: store)
+        history.recordJump(from: 30, to: 40, source: .annotation)
+        history.noteLocation(41)
+        _ = history.flush()
+        _ = history.endSession()
+        await store.flushed()
+        let record = await store.load(key: "visit")
+        #expect(record?.back == ["1"])
+        #expect(record?.forward == ["9"])
+        #expect(record?.last == "4")
+    }
+
+    @Test("Promoted: unpausing writes the stacks and the page then")
+    func promotedVisitWrites() async {
+        let store = tempStore()
+        let history = PDFJumpHistory()
+        history.isPaused = true
+        let session = history.beginSession(key: "promoted", store: store) { PDFOpening() }
+        history.install(nil, key: "promoted", openingAt: 4, openedFromSync: false, location: 4,
+                        session: session, store: store)
+        history.recordJump(from: 4, to: 30, source: .annotation)
+        history.noteLocation(33)
+        await store.flushed()
+        #expect(await store.load(key: "promoted") == nil)
+        history.isPaused = false
+        await store.flushed()
+        let record = await store.load(key: "promoted")
+        #expect(record?.back == ["4"])
+        #expect(record?.last == "33")
     }
 }
 
