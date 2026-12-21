@@ -46,6 +46,7 @@
 
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Pure helper + dispatcher that turns a tap at (x, totalWidth) into a
 /// `TapAction` and, optionally, the matching `NotificationCenter` post.
@@ -112,6 +113,21 @@ enum ReaderTapZoneRouter {
             edge: edge.rawValue, x: Double(x / totalWidth),
             y: totalHeight > 0 ? Double(y / totalHeight) : 0)
         return true
+    }
+
+    /// As above for a tap at `point` in `view`'s coordinates, measured against the WINDOW's
+    /// edges (the reader view can sit inside horizontal safe areas in landscape).
+    @MainActor
+    static func swallowsEdgeTap(at point: CGPoint, in view: UIView) -> Bool {
+        guard let window = view.window else {
+            return swallowsEdgeTap(
+                x: point.x - view.bounds.minX, y: point.y - view.bounds.minY,
+                totalWidth: view.bounds.width, totalHeight: view.bounds.height)
+        }
+        let inWindow = view.convert(point, to: window)
+        return swallowsEdgeTap(
+            x: inWindow.x - window.bounds.minX, y: inWindow.y - window.bounds.minY,
+            totalWidth: window.bounds.width, totalHeight: window.bounds.height)
     }
 
     /// Resolves a tap at `x` on a surface of width `totalWidth` to a

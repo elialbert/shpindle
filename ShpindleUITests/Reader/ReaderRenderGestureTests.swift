@@ -45,8 +45,19 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         openBook()
         turnForward("to have a page behind")
         let from = try currentPage()
-        point(2, screen.height / 2).tap()
-        point(screen.width - 2, screen.height / 2).tap()
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        for (edge, x) in [("left", 2.0), ("right", screen.width - 2)] {
+            let before = events().filter { $0.event == "tapIgnored" }.count
+            let mark = events().count
+            point(x, screen.height / 2).tap()
+            // The recorded ignored-tap event says the tap was handled; then nothing moved.
+            waitForEvents(after: 0, "the \(edge) edge tap is ignored") {
+                $0.filter { $0.event == "tapIgnored" }.count > before
+            }
+            let after = events().dropFirst(mark)
+            XCTAssertTrue(after.compactMap(\.shownPage).allSatisfy { $0.page == from.page }, "\(edge) edge tap turned the page")
+            XCTAssertFalse(back.exists && back.isHittable, "\(edge) edge tap showed the HUD")
+        }
         // Nothing moved: the next tap in from the edge is the first turn, back one page.
         let mark = events().count
         point(30, screen.height / 2).tap()

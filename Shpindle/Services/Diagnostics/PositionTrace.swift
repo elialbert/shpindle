@@ -104,6 +104,9 @@ enum PositionTrace {
     /// Task 0244: a tap in the edge strip was swallowed (no turn, no chrome toggle).
     /// Line: `tap-ignored edge=<left|right> x=<0..1> y=<0..1>`.
     static func noteTapIgnored(edge: String, x: Double, y: Double) {
+        #if DEBUG
+        ReaderRenderRecorder.tapIgnored(edge: edge)
+        #endif
         emit(String(format: "tap-ignored edge=%@ x=%.3f y=%.3f", edge, min(max(x, 0), 1), min(max(y, 0), 1)))
     }
 
