@@ -229,3 +229,17 @@ struct TimeLeftDisplayTests {
         #expect(TimeLeftFormatter.compact(seconds: seconds) == expected)
     }
 }
+
+@Suite("ReadingPace log sample (0243)")
+struct ReadingPaceLogSampleTests {
+    @Test func lastSampleDescribesOnlyThisTurn() {
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
+        let t0 = ReadingPaceTests.t0, book = ReadingPaceTests.book
+        e.observe(progress: 0.1, at: t0, bookChars: book, isPageTurn: false)
+        e.observe(progress: 0.1015, at: t0 + 60, bookChars: book, isPageTurn: true)
+        #expect(e.lastSample?.seconds == 60)
+        // A backward turn never reaches the gates: no stale page in the log.
+        e.observe(progress: 0.1, at: t0 + 70, bookChars: book, isPageTurn: true)
+        #expect(e.lastSample == nil)
+    }
+}

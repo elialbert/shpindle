@@ -169,6 +169,7 @@ struct ReadingSpeedEstimator: Equatable, Sendable {
     mutating func observe(
         progress: Double, at now: Date, bookChars: Double, isPageTurn: Bool
     ) -> Outcome {
+        lastSample = nil
         guard progress.isFinite else { return .invalidProgress }
         let progress = min(max(progress, 0), 1)
         let hasLength = bookChars.isFinite && bookChars > 0
