@@ -4,14 +4,19 @@
 // Everything is a no-op while the "Show time left" setting is off.
 //
 // Task 0120: shows "Estimating pace…" until there is a figure; the figure
-// appears after two page turns and then refreshes every second accepted
-// sample (a jump still updates it at once, because progress changed). The
-// gate no longer depends on the stored EPUB layout. DEBUG builds log every
-// turn mark and sample under the `TimeLeft` category.
+// appears after two page turns. The gate no longer depends on the stored EPUB
+// layout. DEBUG builds log every turn mark and sample under `TimeLeft`.
+//
+// Task 0243: the estimator keeps a book pace and a global pace (shrinkage,
+// robust updates, adaptive idle cut). The figure is recomputed on every
+// relocation and goes through `TimeLeftDisplay`, which counts down at once
+// but holds small rises while reading forward (0120 held the speed for two
+// samples instead). The `TimeLeft` log line carries the estimator's inputs
+// and outputs.
 //
 // @coordinates-with: ReadingSpeedEstimator.swift, ReadingSpeedStore.swift,
 //   ReadiumEPUBHost+BottomChrome.swift, ReadiumEPUBHost+Navigation.swift,
-//   ReadiumEPUBHost+PageMap.swift
+//   ReadiumEPUBHost+PageMap.swift, ShpindleTests/Services/ReadingTimeReplay.swift
 
 import Foundation
 import OSLog
@@ -42,15 +47,10 @@ final class ReadingSpeedTracker {
     static let charsPerPosition = 1_024.0
     /// How long after a successful turn a relocation still counts as its landing.
     static let turnLandingWindow: TimeInterval = 1.5
-    /// Task 0120: accepted samples between refreshes of the shown figure.
-    static let refreshEverySamples = 2
 
     private(set) var isEnabled = false
-    private var estimator = ReadingSpeedEstimator(seed: nil)
+    private var estimator = ReadingSpeedEstimator(global: nil, book: nil)
     private var store = ReadingSpeedStore()
-    /// Task 0114: this book session's blend base for the global default,
-    /// taken at the first save so the session blends into it once.
-    private var session: ReadingSpeedStore.Session?
     private var bookKey: String?
     private var bookChars = 0.0
     /// When the last successful page turn returned. Readium reports the new
@@ -59,10 +59,8 @@ final class ReadingSpeedTracker {
     private var pendingTurnAt: Date?
     private var turnInFlight = false
     private var seeded = false
-    /// The speed behind the shown figure; it moves every `refreshEverySamples`.
-    private var shownSpeed: Double?
-    private var samplesSinceRefresh = 0
-    private var shown: TimeLeftReadout?
+    /// Task 0243: what the reader is shown (counts down, holds small rises).
+    private var display = TimeLeftDisplay()
     /// The progress of the last relocation, to tell a re-report from a move.
     private var lastProgress: Double?
 
@@ -70,9 +68,8 @@ final class ReadingSpeedTracker {
         guard self.bookKey != bookKey else { return }
         self.bookKey = bookKey
         self.store = store
-        session = nil
         seeded = false
-        shown = nil
+        display.reset()
         lastProgress = nil
     }
 
@@ -80,7 +77,7 @@ final class ReadingSpeedTracker {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
         Self.log("enabled=\(enabled)")
-        if !enabled { clearTurn(); estimator.interrupt(); shown = nil; lastProgress = nil }
+        if !enabled { clearTurn(); estimator.interrupt(); display.reset(); lastProgress = nil }
     }
 
     func setBookPositions(_ count: Int) {
@@ -131,31 +128,38 @@ final class ReadingSpeedTracker {
         lastProgress = progress
         let outcome = estimator.observe(
             progress: progress, at: now, bookChars: bookChars, isPageTurn: isTurn)
-        var refreshed = false
         if outcome == .sampled {
-            if let stored = estimator.stored {
-                let session = session ?? store.beginSession()
-                self.session = session
-                store.save(stored, forBook: bookKey, session: session)
-            }
-            samplesSinceRefresh += 1
-            if shownSpeed == nil || samplesSinceRefresh >= Self.refreshEverySamples,
-               let speed = estimator.trustedSpeed {
-                shownSpeed = speed
-                samplesSinceRefresh = 0
-                refreshed = true
-            }
+            store.save(global: estimator.global, book: estimator.book, forBook: bookKey)
         }
-        Self.log("""
+        // A page turn or a re-report of the same page holds a small rise;
+        // anything else (a jump, the opening page) shows the new figure.
+        let value = readout(progress: progress, holdRises: isTurn || samePlace)
+        Self.log(Self.describe(
+            outcome: outcome, isTurn: isTurn, landing: landing, progress: progress,
+            estimator: estimator, shown: display.seconds))
+        return value
+    }
+
+    /// One `TimeLeft` line with the estimator's inputs and outputs (0243).
+    private static func describe(
+        outcome: ReadingSpeedEstimator.Outcome, isTurn: Bool, landing: String, progress: Double,
+        estimator: ReadingSpeedEstimator, shown: TimeInterval?
+    ) -> String {
+        func pace(_ p: StoredReadingSpeed?) -> String {
+            p.map { String(format: "%.0f/%d/%.2f", $0.charsPerMinute, $0.samples, $0.spread ?? -1) } ?? "-"
+        }
+        var page = "-"
+        if isTurn, let s = estimator.lastSample {
+            page = String(format: "%.1fs/%.0fch/%.0fcpm/cut%.0fs", s.seconds, s.chars, s.charsPerMinute, s.idleCut)
+        }
+        let speed = estimator.trustedSpeed.map { String(format: "%.0f", $0) } ?? "-"
+        let left = shown.map { String(format: "%.0f", $0) } ?? "-"
+        return """
             sample \(outcome == .sampled ? "accepted" : "rejected") reason=\(outcome.rawValue) \
             turn=\(isTurn) landing=\(landing) progress=\(String(format: "%.5f", progress)) \
-            samples=\(estimator.samples) refreshed=\(refreshed)
-            """)
-        // A page turn keeps the figure until it is due a refresh, so it does
-        // not jitter, and so does a re-report of the same page (no turn mark).
-        // Anything else (a jump, the opening page) moved progress.
-        if !refreshed, isTurn || samePlace, let shown, !shown.isEstimating { return shown }
-        return readout(progress: progress)
+            page=\(page) book=\(pace(estimator.book)) global=\(pace(estimator.global)) \
+            speed=\(speed) shownSeconds=\(left) samples=\(estimator.samples)
+            """
     }
 
     /// Less than one character apart (or exactly equal while the length is unknown).
@@ -166,9 +170,8 @@ final class ReadingSpeedTracker {
 
     private func seedIfNeeded(_ bookKey: String) {
         guard !seeded else { return }
-        estimator = ReadingSpeedEstimator(seed: store.seed(forBook: bookKey))
-        shownSpeed = estimator.trustedSpeed
-        samplesSinceRefresh = 0
+        estimator = ReadingSpeedEstimator(global: store.global(), book: store.book(bookKey))
+        display.reset()
         seeded = true
     }
 
@@ -177,14 +180,18 @@ final class ReadingSpeedTracker {
     func readout(progress: Double) -> TimeLeftReadout? {
         guard isEnabled, let bookKey else { return nil }
         seedIfNeeded(bookKey)
-        let value = shownSpeed
-            .flatMap { ReadingSpeedEstimator.timeLeft(progress: progress, bookChars: bookChars, speed: $0) }
-            .map { TimeLeftReadout(
-                compact: TimeLeftFormatter.compact(seconds: $0),
-                spoken: TimeLeftFormatter.spoken(seconds: $0)) }
-            ?? .estimating
-        shown = value
-        return value
+        return readout(progress: progress, holdRises: false)
+    }
+
+    private func readout(progress: Double, holdRises: Bool) -> TimeLeftReadout {
+        guard let left = estimator.timeLeft(progress: progress, bookChars: bookChars) else {
+            display.reset()
+            return .estimating
+        }
+        let seconds = display.update(left, holdRises: holdRises)
+        return TimeLeftReadout(
+            compact: TimeLeftFormatter.compact(seconds: seconds),
+            spoken: TimeLeftFormatter.spoken(seconds: seconds))
     }
 
     static func log(_ message: @autoclosure () -> String) {

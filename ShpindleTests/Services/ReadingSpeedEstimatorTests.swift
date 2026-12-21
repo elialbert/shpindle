@@ -29,17 +29,20 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func steadyReadingConvergesToTheTrueSpeed() throws {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         let end = Self.read(&e, pages: 12, every: 60)  // 1 500 chars / min
+        // The measured pace is the page speed; the figure's pace is within 1 %
+        // (task 0243: it is scaled down by the pages' spread).
+        #expect(abs(try #require(e.book?.charsPerMinute) - 1_500) < 1)
         let speed = try #require(e.charsPerMinute)
-        #expect(abs(speed - 1_500) < 1)
+        #expect(abs(speed - 1_500) / 1_500 < 0.01)
         let left = try #require(e.timeLeft(progress: end, bookChars: Self.book))
-        // (1 - progress) * 600 000 / 1 500 minutes
-        #expect(abs(left - (1 - end) * Self.book / 1_500 * 60) < 1)
+        // (1 - progress) * 600 000 / speed minutes
+        #expect(abs(left - (1 - end) * Self.book / speed * 60) < 1)
     }
 
     @Test func idleGapIsIgnored() throws {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         var p = Self.read(&e, pages: 8, every: 60)
         let before = try #require(e.charsPerMinute)
         let samples = e.samples
@@ -51,7 +54,7 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func jumpIsIgnoredAndReanchors() throws {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         var p = Self.read(&e, pages: 8, every: 60)
         let before = try #require(e.charsPerMinute)
         let samples = e.samples
@@ -63,11 +66,11 @@ struct ReadingSpeedEstimatorTests {
         // The next real turn measures from the landing, not from before the jump.
         e.observe(progress: p + Self.page, at: Self.t0 + 8 * 60 + 90, bookChars: Self.book, isPageTurn: true)
         #expect(e.samples == samples + 1)
-        #expect(abs(try #require(e.charsPerMinute) - before) < 1)
+        #expect(abs(try #require(e.charsPerMinute) - before) / before < 0.005)
     }
 
     @Test func hugeForwardDeltaOnATurnIsIgnored() {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         Self.read(&e, pages: 6, every: 60)
         let samples = e.samples
         e.observe(progress: 0.9, at: Self.t0 + 6 * 60 + 60, bookChars: Self.book, isPageTurn: true)
@@ -75,7 +78,7 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func backwardMovesAndSkimsAreIgnored() throws {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         var p = Self.read(&e, pages: 8, every: 60)
         let before = try #require(e.charsPerMinute)
         let samples = e.samples
@@ -94,18 +97,18 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func duplicateRelocationDoesNotResetTheClock() throws {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         var p = 0.1
         e.observe(progress: p, at: Self.t0, bookChars: Self.book, isPageTurn: true)
         // Same position reported again 40 s in (not a turn).
         e.observe(progress: p, at: Self.t0 + 40, bookChars: Self.book, isPageTurn: false)
         p += Self.page
         e.observe(progress: p, at: Self.t0 + 60, bookChars: Self.book, isPageTurn: true)
-        #expect(abs(try #require(e.charsPerMinute) - 1_500) < 1)
+        #expect(abs(try #require(e.book?.charsPerMinute) - 1_500) < 1)
     }
 
     @Test func interruptDropsTheAnchor() {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         var p = Self.read(&e, pages: 6, every: 60)
         let samples = e.samples
         e.interrupt()  // app went to background
@@ -115,7 +118,7 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func coldStartShowsNothingUntilEnoughData() throws {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         #expect(e.timeLeft(progress: 0.1, bookChars: Self.book) == nil)
         var p = 0.1
         e.observe(progress: p, at: Self.t0, bookChars: Self.book, isPageTurn: true)
@@ -132,7 +135,7 @@ struct ReadingSpeedEstimatorTests {
 
     /// Task 0120: a figure after two page turns, not five.
     @Test func figureAppearsAfterTwoTurns() {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         var p = 0.1
         e.observe(progress: p, at: Self.t0, bookChars: Self.book, isPageTurn: false)
         p += Self.page
@@ -147,7 +150,7 @@ struct ReadingSpeedEstimatorTests {
     /// relocation. That relocation must still start the clock, or the first
     /// turn is spent only anchoring.
     @Test func pageShownBeforeTheBookLengthIsKnownStillAnchors() {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         e.observe(progress: 0.1, at: Self.t0, bookChars: 0, isPageTurn: false)
         let outcome = e.observe(
             progress: 0.1 + Self.page, at: Self.t0 + 60, bookChars: Self.book, isPageTurn: true)
@@ -156,7 +159,7 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func rejectedTurnsSayWhy() {
-        var e = ReadingSpeedEstimator(seed: nil)
+        var e = ReadingSpeedEstimator(global: nil, book: nil)
         #expect(e.observe(progress: 0.1, at: Self.t0, bookChars: Self.book, isPageTurn: true) == .noAnchor)
         #expect(e.observe(progress: 0.1 + Self.page, at: Self.t0 + 1, bookChars: Self.book,
                           isPageTurn: true) == .tooFast)
@@ -173,7 +176,7 @@ struct ReadingSpeedEstimatorTests {
     }
 
     @Test func noEstimateWithoutBookLength() {
-        let e = ReadingSpeedEstimator(seed: StoredReadingSpeed(charsPerMinute: 1_500, samples: 50))
+        let e = ReadingSpeedEstimator(global: StoredReadingSpeed(charsPerMinute: 1_500, samples: 50), book: nil)
         #expect(e.timeLeft(progress: 0.1, bookChars: 0) == nil)
     }
 }
@@ -187,74 +190,33 @@ struct ReadingSpeedStoreTests {
         return ReadingSpeedStore(defaults: defaults)
     }
 
-    @Test func nothingStoredMeansNoSeed() {
-        #expect(Self.makeStore().seed(forBook: "a") == nil)
+    @Test func nothingStoredMeansNoPace() {
+        let store = Self.makeStore()
+        #expect(store.global() == nil)
+        #expect(store.book("a") == nil)
     }
 
-    @Test func perBookSpeedIsPersistedAndRestored() {
+    @Test func perBookAndGlobalPacesArePersistedAndRestored() {
         let store = Self.makeStore()
-        store.save(StoredReadingSpeed(charsPerMinute: 1_200, samples: 9), forBook: "a")
-        store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 9), forBook: "b")
-        #expect(store.seed(forBook: "a") == StoredReadingSpeed(charsPerMinute: 1_200, samples: 9))
-        #expect(store.seed(forBook: "b") == StoredReadingSpeed(charsPerMinute: 2_000, samples: 9))
+        let a = StoredReadingSpeed(charsPerMinute: 1_200, samples: 9, spread: 0.2)
+        let b = StoredReadingSpeed(charsPerMinute: 2_000, samples: 9, spread: 0.4)
+        let g = StoredReadingSpeed(charsPerMinute: 1_600, samples: 18, spread: 0.3)
+        store.save(global: g, book: a, forBook: "a")
+        store.save(global: g, book: b, forBook: "b")
+        #expect(store.book("a") == a)
+        #expect(store.book("b") == b)
+        #expect(store.global() == g)
+        #expect(store.book("never-read") == nil)
     }
 
-    @Test func newBookStartsFromTheGlobalDefault() throws {
+    @Test func newBookStartsFromTheGlobalPace() throws {
         let store = Self.makeStore()
-        store.save(StoredReadingSpeed(charsPerMinute: 1_200, samples: 20), forBook: "a")
-        let seed = try #require(store.seed(forBook: "fresh"))
-        #expect(abs(seed.charsPerMinute - 1_200) < 1)
-        // A seeded fresh book shows an estimate straight away.
-        let e = ReadingSpeedEstimator(seed: seed)
+        store.save(global: StoredReadingSpeed(charsPerMinute: 1_200, samples: 20), book: nil, forBook: "a")
+        let e = ReadingSpeedEstimator(global: store.global(), book: store.book("fresh"))
+        // A fresh book shows an estimate straight away, at about the global pace.
+        let speed = try #require(e.trustedSpeed)
+        #expect(speed > 1_100 && speed <= 1_200)
         #expect(e.timeLeft(progress: 0.0, bookChars: 600_000) != nil)
-    }
-
-    @Test func globalDefaultBlendsAcrossBooks() throws {
-        let store = Self.makeStore()
-        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
-        store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 20), forBook: "b")
-        let g = try #require(store.seed(forBook: "c")).charsPerMinute
-        #expect(g > 1_000 && g < 2_000)
-    }
-
-    private func global(_ store: ReadingSpeedStore) throws -> Double {
-        try #require(store.seed(forBook: "never-read")).charsPerMinute
-    }
-
-    /// Task 0114: a session blends into the global default once, however many
-    /// pages it counts, so one long session cannot swamp it.
-    @Test func oneSessionBlendsIntoTheGlobalOnce() throws {
-        let store = Self.makeStore()
-        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
-        let session = store.beginSession()
-        for _ in 0..<50 {
-            store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 40), forBook: "b", session: session)
-        }
-        #expect(abs(try global(store) - 1_100) < 0.001)  // 0.9 × 1 000 + 0.1 × 2 000
-        #expect(store.seed(forBook: "b")?.charsPerMinute == 2_000)  // the book keeps its own
-    }
-
-    /// Within a session the book's latest speed is what blends in.
-    @Test func sessionBlendsTheLatestBookSpeed() throws {
-        let store = Self.makeStore()
-        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
-        let session = store.beginSession()
-        store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 21), forBook: "b", session: session)
-        store.save(StoredReadingSpeed(charsPerMinute: 3_000, samples: 22), forBook: "b", session: session)
-        #expect(abs(try global(store) - 1_200) < 0.001)
-    }
-
-    /// Each session counts once: two sessions blend twice.
-    @Test func eachSessionBlendsOnce() throws {
-        let store = Self.makeStore()
-        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "a")
-        for _ in 0..<2 {
-            let session = store.beginSession()
-            for _ in 0..<10 {
-                store.save(StoredReadingSpeed(charsPerMinute: 2_000, samples: 30), forBook: "b", session: session)
-            }
-        }
-        #expect(abs(try global(store) - 1_190) < 0.001)  // 1 100, then 0.9 × 1 100 + 200
     }
 
     @Test func corruptOrImplausibleValuesAreDropped() {
@@ -262,9 +224,14 @@ struct ReadingSpeedStoreTests {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set(Data("not json".utf8), forKey: "readerSpeed.book.a")
         let store = ReadingSpeedStore(defaults: defaults)
-        #expect(store.seed(forBook: "a") == nil)
-        store.save(StoredReadingSpeed(charsPerMinute: .nan, samples: 5), forBook: "a")
-        #expect(store.seed(forBook: "a") == nil)
+        #expect(store.book("a") == nil)
+        store.save(global: StoredReadingSpeed(charsPerMinute: .nan, samples: 5), book: nil, forBook: "a")
+        store.save(global: nil, book: StoredReadingSpeed(charsPerMinute: 1_000, samples: 5, spread: .infinity),
+                   forBook: "a")
+        #expect(store.global() == nil)
+        #expect(store.book("a") == nil)
+        defaults.set(Data(repeating: 0x20, count: 4_096), forKey: ReadingSpeedStore.globalKey)
+        #expect(store.global() == nil)
     }
 }
 
@@ -438,7 +405,8 @@ struct ReadingSpeedTrackerTests {
     @Test func storedSpeedShowsAFigureStraightAway() {
         let defaults = UserDefaults(suiteName: "RST-\(UUID().uuidString)")!
         let store = ReadingSpeedStore(defaults: defaults)
-        store.save(StoredReadingSpeed(charsPerMinute: 1_500, samples: 2), forBook: "other")
+        store.save(global: StoredReadingSpeed(charsPerMinute: 1_500, samples: 2),
+                   book: StoredReadingSpeed(charsPerMinute: 1_500, samples: 2), forBook: "other")
         let tracker = ReadingSpeedTracker()
         tracker.configure(bookKey: "book", store: store)
         tracker.setBookPositions(100)
@@ -446,73 +414,74 @@ struct ReadingSpeedTrackerTests {
         #expect(tracker.relocated(progress: 0, now: t0)?.isEstimating == false)
     }
 
-    /// Task 0114: a long session in one book (fast reader, slow global)
-    /// moves the global default by one blend step, not toward the book.
-    @Test func longSessionMovesTheGlobalDefaultOnce() throws {
-        let defaults = UserDefaults(suiteName: "RST-\(UUID().uuidString)")!
-        let store = ReadingSpeedStore(defaults: defaults)
-        store.save(StoredReadingSpeed(charsPerMinute: 1_000, samples: 20), forBook: "other")
-        func session(_ key: String) throws -> Double {
-            let tracker = ReadingSpeedTracker()
-            tracker.configure(bookKey: key, store: store)
-            tracker.setBookPositions(10_000)
-            tracker.setEnabled(true)
-            let page = 0.0001  // 1 024 chars per 10 s: 6 144 per minute
-            _ = tracker.relocated(progress: 0.1, now: t0)
-            for i in 1...40 {
-                _ = turn(tracker, to: 0.1 + Double(i) * page, at: t0.addingTimeInterval(Double(i) * 10))
-            }
-            return try #require(store.seed(forBook: key)).charsPerMinute
-        }
-        let book = try session("book")
-        #expect(book > 6_000)  // the book itself converged
-        let global = try #require(store.seed(forBook: "never-read")).charsPerMinute
-        #expect(abs(global - (0.9 * 1_000 + 0.1 * book)) < 0.001)
-        // A second session (reopening the book) blends once more.
-        let again = try session("book")
-        let second = try #require(store.seed(forBook: "never-read")).charsPerMinute
-        #expect(abs(second - (0.9 * global + 0.1 * again)) < 0.001)
-    }
-
-    /// The figure is recomputed after every second accepted sample, not on
-    /// every page, so it does not jitter.
-    @Test func figureRefreshesEverySecondSample() throws {
+    /// Task 0243: the figure follows the estimate on every page, counting
+    /// down at once, and a slow page does not push it up.
+    @Test func figureCountsDownAndHoldsASmallRise() throws {
         let tracker = ReadingSpeedTracker()
         let defaults = UserDefaults(suiteName: "RST-\(UUID().uuidString)")!
         tracker.configure(bookKey: "book", store: ReadingSpeedStore(defaults: defaults))
-        tracker.setBookPositions(10_000)  // long book: minutes, not seconds, left
+        tracker.setBookPositions(1_000)  // 1 024 000 chars
         tracker.setEnabled(true)
-        let page = 0.0001  // 1 024 chars
-        _ = tracker.relocated(progress: 0.1, now: t0)
-        _ = turn(tracker, to: 0.1 + page, at: t0.addingTimeInterval(10))
-        let first = try #require(turn(tracker, to: 0.1 + 2 * page, at: t0.addingTimeInterval(20)))
-        #expect(!first.isEstimating)
-        // Much slower now: the next page alone does not move the figure.
-        let third = turn(tracker, to: 0.1 + 3 * page, at: t0.addingTimeInterval(80))
-        #expect(third == first)
-        // The second sample since the last refresh does.
-        let fourth = try #require(turn(tracker, to: 0.1 + 4 * page, at: t0.addingTimeInterval(140)))
-        #expect(fourth != first)
-        // And a page after that holds again.
-        let fifth = turn(tracker, to: 0.1 + 5 * page, at: t0.addingTimeInterval(200))
-        #expect(fifth == fourth)
+        let page = 0.001  // 1 024 chars
+        var clock = t0
+        _ = tracker.relocated(progress: 0.5, now: clock)
+        var shown: [Int] = []
+        for i in 1...12 {
+            clock += 40
+            let r = try #require(turn(tracker, to: 0.5 + Double(i) * page, at: clock))
+            if i >= 2 { shown.append(minutes(r)) }
+        }
+        // Steady pages: the figure never goes up.
+        #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 >= $1 })
+        let before = shown.last ?? 0
+        // One page much slower (but not idle) nudges the pace; the figure does not rise.
+        clock += 100
+        let slow = try #require(turn(tracker, to: 0.5 + 13 * page, at: clock))
+        #expect(minutes(slow) <= before)
+    }
+
+    private func minutes(_ r: TimeLeftReadout) -> Int {
+        // "6h 40m left" -> 400
+        let parts = r.compact.replacingOccurrences(of: " left", with: "").split(separator: " ")
+        return parts.reduce(0) { total, part in
+            if part.hasSuffix("h") { return total + (Int(part.dropLast()) ?? 0) * 60 }
+            return total + (Int(part.dropLast()) ?? 0)
+        }
     }
 
     /// PR124 review: Readium can report the page again with no turn mark. The
-    /// held figure must survive it until the next refresh is due.
-    @Test func duplicateRelocationKeepsTheHeldFigure() throws {
+    /// figure must not move for it.
+    @Test func duplicateRelocationKeepsTheFigure() throws {
         let tracker = makeTracker()  // 102 400 chars; a page here is 1 024 chars
         _ = tracker.relocated(progress: 0, now: t0)
-        // One page a minute: each page is one minute of the figure.
         _ = turn(tracker, to: 0.01, at: t0.addingTimeInterval(60))
         let held = try #require(turn(tracker, to: 0.02, at: t0.addingTimeInterval(120)))
         #expect(!held.isEstimating)
-        #expect(turn(tracker, to: 0.03, at: t0.addingTimeInterval(180)) == held)
-        // Same page reported again, no turn in flight.
-        #expect(tracker.relocated(progress: 0.03, now: t0.addingTimeInterval(200)) == held)
-        // The second sample since the refresh moves it.
-        let next = try #require(turn(tracker, to: 0.04, at: t0.addingTimeInterval(240)))
-        #expect(next != held)
+        #expect(tracker.relocated(progress: 0.02, now: t0.addingTimeInterval(200)) == held)
+    }
+
+    /// Task 0243: every accepted page saves both paces, so the next book (or
+    /// the next launch) starts from them.
+    @Test func pagesSaveTheBookAndGlobalPaces() throws {
+        let defaults = UserDefaults(suiteName: "RST-\(UUID().uuidString)")!
+        let store = ReadingSpeedStore(defaults: defaults)
+        let tracker = ReadingSpeedTracker()
+        tracker.configure(bookKey: "book", store: store)
+        tracker.setBookPositions(100)
+        tracker.setEnabled(true)
+        _ = tracker.relocated(progress: 0, now: t0)
+        for i in 1...5 { _ = turn(tracker, to: Double(i) / 100, at: t0.addingTimeInterval(Double(i) * 60)) }
+        // 1 024 chars a minute (the first page has the 0.3 s landing on top).
+        let book = try #require(store.book("book"))
+        let global = try #require(store.global())
+        #expect(book.samples == 5 && global.samples == 5)
+        #expect(abs(book.charsPerMinute - 1_024) < 5)
+        // A tracker on another book starts with a figure.
+        let other = ReadingSpeedTracker()
+        other.configure(bookKey: "other", store: store)
+        other.setBookPositions(100)
+        other.setEnabled(true)
+        #expect(other.relocated(progress: 0, now: t0)?.isEstimating == false)
     }
 
     @Test func aJumpUpdatesTheFigureAtOnce() throws {
