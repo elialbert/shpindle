@@ -14,6 +14,7 @@
 // @coordinates-with: UpdateCenterView.swift, UpdateCenterTeamNotes.swift, UpdateConversation.swift,
 //   AnnotationPageIndex.swift, AnnotationThreadSheet.swift, AnnotationThreadModel.swift
 
+import Combine
 import SwiftUI
 
 /// What a tap on a note in an expanded Updates row pushes.
@@ -63,8 +64,10 @@ struct UpdateConversationView: View {
             .onAppear { center.markRead(entry.id) }
             .task { await loadThread() }
             .task(id: route) { await loadPlace() }
-            // Your highlights changed (a reply saved here, or by sync): re-read them.
-            .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)) { _ in
+            // Your highlights changed (a reply saved here, or by sync): re-read them. Posted from
+            // the persistence actor, so delivery hops to main before touching the model.
+            .onReceive(NotificationCenter.default.publisher(for: .readerAnnotationsDidChange)
+                .receive(on: DispatchQueue.main)) { _ in
                 Task { await model?.reload() }
             }
             .accessibilityIdentifier("updatesConversation")
