@@ -34,10 +34,14 @@ extension PersistenceActor {
             book.readingPosition = position
             context.insert(position)
         }
+        // Server-shaped (UUID) ids, so the Updates conversation can reply to them (task 0248).
         func note(_ id: String, _ quote: String, _ at: Double) -> TeammateAnnotation {
             TeammateAnnotation(
-                id: id, userId: "u-sara", kind: .note, quote: quote, note: "Sara's thought on \(id)", href: "ch1.xhtml",
-                progression: at, totalProgression: at, page: nil, textBefore: nil, textAfter: nil)
+                id: Self.seedNoteId(id), userId: Self.seedSaraId, kind: .note, quote: quote,
+                note: "Sara's thought on \(id)", href: "ch1.xhtml",
+                progression: at, totalProgression: at, page: nil,
+                textBefore: "The night was long. Nobody slept. And then,", textAfter: "said the inspector. The room went quiet.",
+                createdAt: Date().addingTimeInterval(-3_600))
         }
         var notes = [note("n1", "An early passage", 0.1), note("n2", "A passage you have read", 0.3),
                      note("n3", "The butler did it", 0.8)]
@@ -50,17 +54,24 @@ extension PersistenceActor {
         if ProcessInfo.processInfo.arguments.contains("--render-teammate-quotes") {
             notes = renderNotes()
         }
-        TeamUpdateNoteStore.standard.append(notes, names: ["u-sara": "Sara"], bookId: "debug-\(title)")
+        TeamUpdateNoteStore.standard.append(notes, names: [Self.seedSaraId: "Sara"], bookId: "debug-\(title)")
     }
 
     /// The reader harness's teammate quotes, as stored notes by the same teammate.
     private func renderNotes() -> [TeammateAnnotation] {
         TestSeeder.renderTeammateQuotes.map {
             TeammateAnnotation(
-                id: $0.id, userId: "u-sara", kind: .highlight, quote: $0.quote, note: nil,
+                id: $0.id, userId: Self.seedSaraId, kind: .highlight, quote: $0.quote, note: nil,
                 href: "OEBPS/chapter1.xhtml", progression: TestSeeder.renderTeammateProgression, totalProgression: nil, page: nil,
                 textBefore: $0.before, textAfter: $0.after)
         }
+    }
+
+    static let seedSaraId = "5a5a5a5a-0000-4000-8000-0000000000a1"
+
+    /// "n3" -> a UUID ending in 3 (seed ids stay readable in this file).
+    static func seedNoteId(_ short: String) -> String {
+        "5a5a5a5a-0000-4000-8000-" + String(repeating: "0", count: 12 - short.dropFirst().count) + short.dropFirst()
     }
 
     /// Links to the first local book (if any) so one row opens a book; the rest point nowhere.
@@ -93,10 +104,10 @@ extension PersistenceActor {
             context.insert(entry)
             if kind == .teamAnnotations, key != nil {
                 let ids = render ? TestSeeder.renderTeammateQuotes.map(\.id)
-                    : (detail.contains("2 notes") ? ["n4", "n5"] : ["n1", "n2", "n3"])
+                    : (detail.contains("2 notes") ? ["n4", "n5"] : ["n1", "n2", "n3"]).map(Self.seedNoteId)
                 // One writing session ending at the row's time (task 0245).
                 let span = TeamSessionSpan(
-                    userId: "u-sara", first: entry.createdAt.addingTimeInterval(-20 * 60), last: entry.createdAt)
+                    userId: Self.seedSaraId, first: entry.createdAt.addingTimeInterval(-20 * 60), last: entry.createdAt)
                 TeamUpdateNoteStore.standard.attach(
                     ids, entryId: entry.entryId.uuidString, bookId: "debug-\(title)", session: span)
             }

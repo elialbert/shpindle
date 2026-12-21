@@ -1,7 +1,7 @@
 ---
 id: 0248
 title: Updates conversation view - thread, context, page number and reply inline
-owner: claude (coordinator t1b)
+owner: claude (worker vreader-0248)
 depends-on: []
 branch: task/0248-updates-conversation-view
 ---

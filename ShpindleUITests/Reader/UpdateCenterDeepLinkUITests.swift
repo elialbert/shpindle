@@ -1,5 +1,5 @@
-// Purpose: Task 0245. Tapping a teammate's note inside an expanded Updates row opens the real
-// EPUB with that annotation's card open. Cold path: from the library through the Updates sheet.
+// Purpose: Task 0245. Tapping a teammate's note inside an expanded Updates row, then "Show in
+// Book" in its conversation (task 0248), opens the real EPUB with that annotation's card open. Cold path: from the library through the Updates sheet.
 // Already-open path: a link filed while the book is on screen (DEBUG `--update-link-while-open`).
 //
 // Key decisions:
@@ -34,6 +34,13 @@ final class UpdateCenterDeepLinkUITests: ReaderRenderTestCase {
         }
     }
 
+    /// Task 0248: a note opens its conversation inside Updates; "Show in Book" takes the deep link.
+    private func showInBook() {
+        let show = app.buttons["updatesConversationShowInBook"]
+        XCTAssertTrue(show.waitForHittable(timeout: 10), "the conversation offers the book")
+        show.tap()
+    }
+
     func testTappingANoteOpensTheBookWithItsCard() {
         configure()
         launch(position: "appendix")
@@ -47,6 +54,7 @@ final class UpdateCenterDeepLinkUITests: ReaderRenderTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 10), "a tappable note")
         shot("1-update-center-expanded")
         note.tap()
+        showInBook()
         let card = app.descendants(matching: .any)["annotationThread"]
         XCTAssertTrue(card.waitForExistence(timeout: 30), "the note card opens over the book")
         XCTAssertFalse(app.buttons["updatesBellButton"].isHittable, "the reader replaced the library")
@@ -68,6 +76,7 @@ final class UpdateCenterDeepLinkUITests: ReaderRenderTestCase {
         let note = app.buttons.matching(identifier: "updatesTeamNote").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "a tappable note")
         note.tap()
+        showInBook()
         let card = app.descendants(matching: .any)["annotationThread"]
         XCTAssertTrue(card.waitForExistence(timeout: 45), "the note card opens")
         let shown = events().compactMap(\.shownPage)

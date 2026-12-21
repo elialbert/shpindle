@@ -15,12 +15,19 @@ struct AnnotationThreadView: View {
     /// Saves the draft; true when it was saved.
     let onSend: @MainActor () async -> Bool
     let onDelete: (UUID) -> Void
+    /// Task 0248: what the Updates conversation puts above the thread (book, chapter, page).
+    var header: AnyView? = nil
+    /// Task 0248: the sentence or two around the quote, de-emphasised either side of it.
+    var context: AnnotationQuoteContext? = nil
+    /// Task 0248: each entry says when it was written (the Updates conversation).
+    var showsTimes = false
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let header { header }
                     if let head = thread.head { headCard(head) }
                     ForEach(thread.tail) { item in
                         Divider().padding(.leading, 16)
@@ -50,9 +57,10 @@ struct AnnotationThreadView: View {
                 Text("\(item.author.possessive) highlight").font(.subheadline.weight(.semibold)).lineLimit(1)
                     .accessibilityIdentifier("teammateAnnotationTitle")
                 Spacer(minLength: 0)
+                if showsTimes, let time = item.createdAt { timeText(time) }
             }
-            Text(item.quote).font(.body)
-                .accessibilityLabel("Highlighted text: \(item.quote)")
+            quoteText(item.quote)
+                .accessibilityLabel(quoteAccessibilityLabel(item.quote))
                 .accessibilityIdentifier("teammateAnnotationQuote")
             if thread.root == nil {
                 Text("The highlight this answers is no longer shared.")
@@ -79,11 +87,14 @@ struct AnnotationThreadView: View {
             TeammateChip(text: item.author.initial, colorSlot: item.author.colorSlot, size: 20)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.author.label).font(.footnote.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.author.label).font(.footnote.weight(.semibold)).lineLimit(1)
+                    if showsTimes, let time = item.createdAt { timeText(time) }
+                }
                 Text(item.note ?? "").font(.callout).multilineTextAlignment(.leading)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Reply from \(item.author.label): \(item.note ?? "")")
+            .accessibilityLabel("Reply from \(item.author.label): \(item.note ?? "")" + spokenTime(item.createdAt))
             Spacer(minLength: 0)
             if case .own(let id) = item.source { ownActions(id) }
         }
@@ -91,6 +102,42 @@ struct AnnotationThreadView: View {
         .background(model.editing.map { .own($0) } == item.source ? Color.accentColor.opacity(0.08) : .clear)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("annotationThreadReply-\(item.id)")
+    }
+
+    /// The quote, with its surrounding sentences in secondary colour when known.
+    private func quoteText(_ quote: String) -> Text {
+        guard let context else { return Text(quote).font(.body) }
+        var text = Text("")
+        if let before = context.before { text = text + Text(before + " ").foregroundStyle(.secondary) }
+        text = text + Text(quote).foregroundStyle(.primary)
+        if let after = context.after { text = text + Text(" " + after).foregroundStyle(.secondary) }
+        return text.font(.body)
+    }
+
+    private func quoteAccessibilityLabel(_ quote: String) -> String {
+        guard let context else { return "Highlighted text: \(quote)" }
+        let around = [context.before, quote, context.after].compactMap { $0 }.joined(separator: " ")
+        return "Highlighted text: \(quote). In context: \(around)"
+    }
+
+    private func timeText(_ date: Date) -> some View {
+        // Read in place on the head card; a reply row speaks it in its own label.
+        Text(Self.timeLabel(date)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+
+    private func spokenTime(_ date: Date?) -> String {
+        guard showsTimes, let date else { return "" }
+        return ", \(Self.timeLabel(date))"
+    }
+
+    /// "Today 9:41", "Yesterday 18:02", else "12 Dec, 9:41".
+    static func timeLabel(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return "Today \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Yesterday \(time)"
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func ownActions(_ id: UUID) -> some View {

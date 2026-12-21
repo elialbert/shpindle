@@ -6,6 +6,8 @@
 // their text is neither drawn nor in the accessibility tree; the toggle starts hidden each
 // time the row is expanded. With no saved place everything counts as read and no marker shows.
 //
+// Task 0248: a tap on a note opens its conversation inside Updates (UpdateConversationView).
+//
 // The strings and accessibility ids match the Annotations sheet's. The sheet's own views
 // are tied to its reader theme and state, so this list draws the same parts with system styling.
 //
@@ -40,8 +42,8 @@ struct UpdateCenterTeamNotes: View {
     let book: LibraryBookItem?
     let center: UpdateCenter
     let onOpenBook: () -> Void
-    /// Task 0245: a tap on one note opens the book at it with its card.
-    var onOpenNote: (TeammateAnnotation) -> Void = { _ in }
+    /// Task 0248: a tap on one note opens its conversation (true: the note is ahead of you).
+    var onOpenNote: (TeammateAnnotation, Bool) -> Void = { _, _ in }
 
     private struct Loaded {
         let split: TeamUpdateNotesSplit.Result
@@ -68,7 +70,7 @@ struct UpdateCenterTeamNotes: View {
                                     .tracking(0.8)
                                     .foregroundStyle(Color.accentColor)
                                     .accessibilityLabel("Ahead of you")
-                                noteRow(note, loaded).opacity(0.62)
+                                noteRow(note, loaded, isAhead: true).opacity(0.62)
                             }
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("annotationsAheadRow")
@@ -84,9 +86,9 @@ struct UpdateCenterTeamNotes: View {
         .task { await load() }
     }
 
-    private func noteRow(_ note: TeammateAnnotation, _ loaded: Loaded) -> some View {
+    private func noteRow(_ note: TeammateAnnotation, _ loaded: Loaded, isAhead: Bool = false) -> some View {
         let who = loaded.names[note.userId.lowercased()] ?? "A teammate"
-        return Button { onOpenNote(note) } label: {
+        return Button { onOpenNote(note, isAhead) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.kind == .note ? "\(who) · note" : "\(who) · highlight")
                     .font(.caption.weight(.semibold))
@@ -106,7 +108,7 @@ struct UpdateCenterTeamNotes: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the book at this note")
+        .accessibilityHint("Opens the conversation")
         .accessibilityIdentifier("updatesTeamNote")
     }
 
