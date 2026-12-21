@@ -138,6 +138,27 @@ struct TeamNoteSessionsTests {
         #expect(center.take(forBook: key, now: at(5)) == nil, "expired")
     }
 
+    @Test("A jump has landed only when the reader reports the annotation's chapter or page")
+    func landingMatch() throws {
+        let fp = DocumentFingerprint(contentSHA256: String(repeating: "b", count: 64), fileByteCount: 10, format: .epub)
+        func locator(href: String? = nil, page: Int? = nil) -> Locator {
+            Locator(
+                bookFingerprint: fp, href: href, progression: nil, totalProgression: nil, cfi: nil, page: page,
+                charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+                textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+        }
+        let target = locator(href: "OEBPS/ch2.xhtml#p4")
+        let landed = TeammateAnnotationLinkOpener.landed(on:at:)
+        #expect(!landed(target, locator(href: "OEBPS/ch1.xhtml")), "the saved page is not the note")
+        #expect(!landed(target, locator(href: nil)))
+        #expect(landed(target, locator(href: "OEBPS/ch2.xhtml")))
+        #expect(landed(target, locator(href: "/OEBPS/ch2.xhtml#top")), "slashes and fragments are ignored")
+        #expect(landed(locator(href: "ch2.xhtml"), locator(href: "OEBPS/ch2.xhtml")), "a path suffix on a boundary matches")
+        #expect(!landed(locator(href: "h2.xhtml"), locator(href: "OEBPS/ch2.xhtml")), "not a partial name")
+        #expect(landed(locator(page: 7), locator(page: 7)))
+        #expect(!landed(locator(page: 7), locator(page: 0)))
+    }
+
     // MARK: - Migration
 
     @Test("Rows made before sessions are re-split by the notes' own times, once, keeping read state")

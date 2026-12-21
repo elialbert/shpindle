@@ -322,6 +322,19 @@ struct UpdateCenterTeamNotesTests {
         #expect(sections.first?.day == Calendar.current.startOfDay(for: ShpindexWireDate.parse(at(12)) ?? Date()))
     }
 
+    @Test("Sessions and the 30-day prune follow the server created_at, not a note written offline long ago")
+    @MainActor func serverTimeDrivesRowAndPrune() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let old = "2026-10-01T09:00:00Z"
+        let offline = noteItem(0).replacingOccurrences(
+            of: #""client_created_at":"\#(at(0))""#, with: #""client_created_at":"\#(old)""#)
+        #expect(offline.contains(old))
+        _ = try await makeClient([Self.page([offline])], persistence: persistence).pullTeamChanges()
+        let row = try #require(await persistence.fetchUpdateEntries().first)
+        #expect(row.createdAt == ShpindexWireDate.parse(at(0)))
+        #expect(row.team?.last == ShpindexWireDate.parse(at(0)))
+    }
+
     // MARK: - Silence
 
     @Test("Own rows, deletes, edits of old notes, bookmarks and books not on this device record nothing")

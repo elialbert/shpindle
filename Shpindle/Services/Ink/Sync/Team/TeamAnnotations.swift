@@ -33,6 +33,9 @@ struct TeammateAnnotation: Sendable, Equatable, Identifiable, Codable {
     var replyTo: AnnotationReplyTo? = nil
     /// `client_created_at`, else `created_at`: orders a thread's replies.
     var createdAt: Date? = nil
+    /// Task 0245: the server's `created_at` (client time only if the row has none). Update-center
+    /// sessions and the 30-day prune use this; a note written offline keeps an old `createdAt`.
+    var serverCreatedAt: Date? = nil
     /// The highlight colour name, copied onto a reply.
     var color: String? = nil
 }
@@ -150,6 +153,8 @@ extension ShpindexTeamWire {
             replyTo: AnnotationReplyTo(wire: row["reply_to"]),
             createdAt: ShpindexWireDate.parse(row["client_created_at"] as? String)
                 ?? ShpindexWireDate.parse(row["created_at"] as? String),
+            serverCreatedAt: ShpindexWireDate.parse(row["created_at"] as? String)
+                ?? ShpindexWireDate.parse(row["client_created_at"] as? String),
             color: clipped(row["color"], 32).flatMap { $0.isEmpty ? nil : $0 })
     }
 }

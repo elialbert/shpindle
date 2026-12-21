@@ -159,7 +159,7 @@ extension PersistenceActor {
                   let parsed = ShpindexTeamWire.annotations(from: body, fingerprintIsPDF: fingerprint.format == .pdf)
             else { continue }
             TeamUpdateNoteStore.standard.append(parsed.items, names: names, bookId: bookId)
-            for item in parsed.items { if let date = item.createdAt { times[bookId, default: [:]][item.id] = date } }
+            for item in parsed.items { if let date = item.serverCreatedAt ?? item.createdAt { times[bookId, default: [:]][item.id] = date } }
         }
         return times
     }
@@ -351,7 +351,7 @@ extension PersistenceActor {
                   store.session(bookId: bookId, entryId: row.entryId.uuidString) == nil,
                   let stored = store.load(bookId: bookId, entryId: row.entryId.uuidString),
                   !stored.annotations.isEmpty else { continue }
-            func created(_ note: TeammateAnnotation) -> Date { note.createdAt ?? row.createdAt }
+            func created(_ note: TeammateAnnotation) -> Date { note.serverCreatedAt ?? note.createdAt ?? row.createdAt }
             var users: [String] = []
             for note in stored.annotations where !users.contains(note.userId) { users.append(note.userId) }
             for user in users {
