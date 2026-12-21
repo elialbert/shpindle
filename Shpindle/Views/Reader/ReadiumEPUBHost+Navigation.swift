@@ -260,11 +260,15 @@ extension ReadiumReaderCoordinator {
         let velocity = pan.velocity(in: pan.view).x
         let rtl = navigator.presentation.readingProgression == .rtl
         // Reduce Motion: no finger-following slide, just a cross-fade on release.
-        if UIAccessibility.isReduceMotionEnabled {
+        // Task 0249: a drag that set off up or down the page is judged on release too: it is a
+        // page turn only if it went more sideways than up or down overall.
+        if UIAccessibility.isReduceMotionEnabled || pageTurnPanBeganVertical {
             let swipedLeft = distance < 0
-            guard pan.state == .ended, PageTurnDriver.commitsDrag(
-                distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
-            ) else { return }
+            guard pan.state == .ended,
+                  !pageTurnPanBeganVertical || abs(distance) > abs(pan.translation(in: pan.view).y),
+                  PageTurnDriver.commitsDrag(
+                      distance: distance, velocity: velocity, slideSign: swipedLeft ? -1 : 1
+                  ) else { return }
             PositionTrace.noteIntent(.swipe(forward: swipedLeft != rtl, velocity: abs(velocity)))
             pageTurns.turn(swipedLeft != rtl ? .forward : .backward, swipe: true)
             return
@@ -432,20 +436,49 @@ extension ReadiumReaderCoordinator: UIGestureRecognizerDelegate {
               let navigator = boundNavigator, !navigator.presentation.scroll else { return false }
         let velocity = pan.velocity(in: pan.view)
         let horizontal = abs(velocity.x) > abs(velocity.y)
+        // Declining a drag hands it to the web view's own paging, which turns the page on any
+        // sideways drift and names no source. So a drag that is not a page turn is held here
+        // and turns nothing, instead of being declined.
         // Task 0228: a sheet sliding away (the note sheet's Save) lets touches through to
-        // the page. Such a drag is not a page turn. Declining it would hand it to the web
-        // view's own paging, which turns the page all the same, so hold it and drop it.
-        // Checked before the selection: Save is still clearing the note's selection.
+        // the page. Checked before the selection: Save is still clearing the note's selection.
         if let cover = ReaderPresentationGate.coveringController(of: navigator.view) {
             if horizontal {
                 log.notice(
                     "page-turn swipe ignored: \(String(describing: type(of: cover)), privacy: .public) over the reader, dismissing=\(cover.isBeingDismissed, privacy: .public)")
             }
-            pageTurnPanSwallowed = horizontal
-            return horizontal
+            pageTurnPanSwallowed = true
+            return true
         }
+        // With text selected the web view keeps the drag (a selection handle, or its own
+        // paging, which clears the selection). A sideways one is named for the trace.
+        guard navigator.currentSelection == nil else {
+            pageTurnPanSwallowed = false
+            if horizontal {
+                let rtl = navigator.presentation.readingProgression == .rtl
+                PositionTrace.noteIntent(.swipe(forward: (velocity.x < 0) != rtl, velocity: abs(velocity.x)))
+            }
+            return false
+        }
+        // A zoomed fixed-layout page pans up and down in its own scroll view.
+        if !horizontal, isZoomedFixedLayout(navigator) {
+            pageTurnPanSwallowed = false
+            return false
+        }
+        // Task 0249: a swipe up the page (a missed home swipe, a thumb on its way to the lock
+        // button) leans over as it goes; it turned the page just as the app went inactive.
+        // It is judged by its whole path when the finger lifts (`handlePageTurnPan`).
         pageTurnPanSwallowed = false
-        return horizontal && navigator.currentSelection == nil
+        pageTurnPanBeganVertical = !horizontal
+        return true
+    }
+
+    /// PR #257 review: the fixed-layout page on screen is zoomed past its fit. A reflowable
+    /// page never counts: declining its up/down drags is what turned pages (task 0249).
+    private func isZoomedFixedLayout(_ navigator: EPUBNavigatorViewController) -> Bool {
+        guard navigator.publication.metadata.layout == .fixed,
+              let scrollView = Self.pageWebView(in: navigator.view)?.scrollView else { return false }
+        // The margin absorbs rounding of the page's fit scale.
+        return scrollView.zoomScale > scrollView.minimumZoomScale + 0.01
     }
 
     func gestureRecognizer(
