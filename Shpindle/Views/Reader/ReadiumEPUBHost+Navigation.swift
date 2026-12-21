@@ -459,12 +459,26 @@ extension ReadiumReaderCoordinator: UIGestureRecognizerDelegate {
             }
             return false
         }
+        // A zoomed fixed-layout page pans up and down in its own scroll view.
+        if !horizontal, isZoomedFixedLayout(navigator) {
+            pageTurnPanSwallowed = false
+            return false
+        }
         // Task 0249: a swipe up the page (a missed home swipe, a thumb on its way to the lock
         // button) leans over as it goes; it turned the page just as the app went inactive.
         // It is judged by its whole path when the finger lifts (`handlePageTurnPan`).
         pageTurnPanSwallowed = false
         pageTurnPanBeganVertical = !horizontal
         return true
+    }
+
+    /// PR #257 review: the fixed-layout page on screen is zoomed past its fit. A reflowable
+    /// page never counts: declining its up/down drags is what turned pages (task 0249).
+    private func isZoomedFixedLayout(_ navigator: EPUBNavigatorViewController) -> Bool {
+        guard navigator.publication.metadata.layout == .fixed,
+              let scrollView = Self.pageWebView(in: navigator.view)?.scrollView else { return false }
+        // The margin absorbs rounding of the page's fit scale.
+        return scrollView.zoomScale > scrollView.minimumZoomScale + 0.01
     }
 
     func gestureRecognizer(

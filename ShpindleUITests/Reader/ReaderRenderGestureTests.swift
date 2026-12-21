@@ -141,13 +141,14 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         }
     }
 
-    /// The drag runs straight up or down: a sideways one is taken over by the
-    /// page's pan, which cancels the touch before it can lift over the target.
+    /// The drag runs straight up or down, so it turns no page. Since task 0249 the page's pan
+    /// takes it like a sideways one, which cancels the web view's touch before the finger lifts
+    /// over the target; the reader must respond afterwards all the same.
     private func exerciseGestures(on target: String, aim: [Double], dragFrom: [Double]? = nil) {
         let spot = point(aim[0], aim[1])
         let start = dragFrom ?? [aim[0], aim[1] + 60]
 
-        // Drags first: they lift over the target, which a link tap would leave.
+        // Drags first: a tap on a link target would leave the page.
         point(start[0], start[1]).press(forDuration: 0.05, thenDragTo: spot)
         assertReaderResponds(after: "a drag that lifted over the \(target)", andTurnsBack: false)
 

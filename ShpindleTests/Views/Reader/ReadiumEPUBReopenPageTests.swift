@@ -283,6 +283,35 @@ final class ReadiumEPUBReopenPageTests: ReadiumEPUBReopenPageTestCase {
         reader.close()
     }
 
+    /// PR #257 review: a zoomed fixed-layout page keeps its up/down panning; at its fit scale
+    /// the reader holds such drags (task 0249).
+    func testZoomedFixedLayoutPageKeepsItsVerticalPan() async throws {
+        let publication = try await open(try fixedLayoutBook(pages: 4))
+        let reader = try await Reader(
+            defaults: defaults, publication: publication, size: CGSize(width: 402, height: 688),
+            initialLocation: locator(publication.readingOrder[2], progression: 0), settle: false)
+        defer { reader.close() }
+        try await reader.waitUntil("the restore to finish") {
+            !reader.locators.isEmpty && !reader.isCovered
+        }
+        let pan = VelocityPan()
+        reader.coordinator.pageTurnPan = pan
+        func claims(_ velocity: CGPoint) -> Bool {
+            pan.fixedVelocity = velocity
+            return reader.coordinator.gestureRecognizerShouldBegin(pan)
+        }
+        let up = CGPoint(x: -100, y: -900), sideways = CGPoint(x: -900, y: -100)
+        let scrollView = try XCTUnwrap(
+            ReadiumReaderCoordinator.pageWebView(in: reader.navigator.view)).scrollView
+
+        XCTAssertTrue(claims(up), "at its fit scale")
+
+        scrollView.setZoomScale(scrollView.minimumZoomScale * 2, animated: false)
+        XCTAssertGreaterThan(scrollView.zoomScale, scrollView.minimumZoomScale * 1.5, "zoomed in")
+        XCTAssertFalse(claims(up), "zoomed in, the page pans")
+        XCTAssertTrue(claims(sideways), "zoomed in, a sideways swipe still turns the page")
+    }
+
     func testClosingBeforeTheRestoreEndsPassesNothingOn() async throws {
         let publication = try await openFixture()
         let saved = locator(publication.readingOrder[0], progression: 0.5)
@@ -294,6 +323,12 @@ final class ReadiumEPUBReopenPageTests: ReadiumEPUBReopenPageTestCase {
         reader.close()
         XCTAssertEqual(reader.locators.count, 0)
     }
+}
+
+/// A pan that reports a set velocity.
+private final class VelocityPan: UIPanGestureRecognizer {
+    var fixedVelocity = CGPoint.zero
+    override func velocity(in view: UIView?) -> CGPoint { fixedVelocity }
 }
 
 /// Only the saved page shows while a remembered line fit is checked or corrected.
@@ -1222,8 +1257,8 @@ private final class Reader {
     }
 
     private let window: UIWindow
-    private let navigator: EPUBNavigatorViewController
-    private let coordinator: ReadiumReaderCoordinator
+    fileprivate let navigator: EPUBNavigatorViewController
+    fileprivate let coordinator: ReadiumReaderCoordinator
     private let box = Box()
     private var recorder: FrameRecorder?
 
