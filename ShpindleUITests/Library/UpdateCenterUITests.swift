@@ -65,6 +65,21 @@ final class UpdateCenterUITests: XCTestCase {
         XCTAssertFalse(text("The butler did it").exists)
     }
 
+    /// Task 0246: a sitting whose notes are all behind the reader has nothing to split: no marker,
+    /// no ahead toggle, just the notes and "Open book".
+    func testTeammateRowWhollyBehindTheReaderShowsNoMarker() {
+        let app = launch(dark: false)
+        app.buttons["updatesBellButton"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara · 2 notes'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'A very early line'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["updatesOpenBookButton"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["annotationsYouAreHere"].exists)
+        XCTAssertFalse(app.buttons["annotationsAheadToggle"].exists)
+    }
+
     func testTeammateRowOffersTheBook() {
         let app = launch(dark: false)
         app.buttons["updatesBellButton"].tap()
