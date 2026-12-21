@@ -1,3 +1,11 @@
+---
+id: 0246
+title: Updates: show "You are here" only where it splits a row
+owner: claude (coordinator t1b)
+depends-on: []
+branch: task/0246-updates-you-are-here-only-when-split
+---
+
 # 0246 — Updates: show "You are here" only where it actually splits a row
 
 ## Why
