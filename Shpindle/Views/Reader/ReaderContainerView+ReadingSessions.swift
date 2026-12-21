@@ -11,6 +11,9 @@
 //   (progressions are where a page starts), or the reader's own "last screen"
 //   signal (a short or single-position EPUB); a PDF ends on its last page, exactly. `ReadingEndDetector` decides once
 //   per reading; the store only ever moves none/want/reading to finished.
+// - Task 0247: a book visited from an Updates note is not reading: no session, no
+//   first-open status, no finish at the end. A visit that becomes reading opens the
+//   session then; a visit starting in the open book closes the one in progress.
 //
 // @coordinates-with: ReaderContainerView.swift, ReadingSessionRecorder.swift,
 //   ReadingStatsStore.swift, ReadiumReaderCoordinator+EndOfBook.swift
@@ -138,6 +141,8 @@ struct ReadingSessionTracking: ViewModifier {
     /// late event (even for the same book) is not taken for this one's.
     let token: UUID
     @Environment(\.readingSessions) private var recorder
+    /// Task 0247: this reader is visiting from an Updates note.
+    @State private var visiting = false
 
     /// Queued behind the first-open write; never replaces a status the user chose.
     private func finishBook() {
@@ -146,39 +151,58 @@ struct ReadingSessionTracking: ViewModifier {
         Task { await recorder.finishAtEnd(fingerprintKey: key) }
     }
 
+    /// The session starts where the reader is.
+    private func openSession() {
+        recorder?.readerOpened(
+            fingerprintKey: fingerprintKey,
+            hasRealPages: BookFormat(rawValue: format.lowercased()) == .pdf,
+            token: token
+        )
+        if let locator = currentLocator, locator.bookFingerprint.canonicalKey == fingerprintKey {
+            recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
+        }
+        recorder?.readAloudChanged(active: isSpeaking, token: token)
+    }
+
     func body(content: Content) -> some View {
         content
             .onAppear {
-                recorder?.readerOpened(
-                    fingerprintKey: fingerprintKey,
-                    hasRealPages: BookFormat(rawValue: format.lowercased()) == .pdf,
-                    token: token
-                )
-                if let locator = currentLocator, locator.bookFingerprint.canonicalKey == fingerprintKey {
-                    recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
+                visiting = ReaderVisit.shared.isVisiting(fingerprintKey)
+                if !visiting { openSession() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .readerVisitDidChange)) { notification in
+                guard notification.object as? String == fingerprintKey else { return }
+                switch notification.readerVisitEvent {
+                case .start where !visiting:
+                    visiting = true
+                    recorder?.readerClosed(token: token)
+                case .promoted where visiting:
+                    visiting = false
+                    openSession()
+                default:
+                    break
                 }
-                recorder?.readAloudChanged(active: isSpeaking, token: token)
             }
             .onDisappear { recorder?.readerClosed(token: token) }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { notification in
                 // The bus is app-wide: a replaced reader's late relocation names another book.
-                guard notification.readerToken == token, let locator = notification.object as? Locator,
+                guard !visiting, notification.readerToken == token, let locator = notification.object as? Locator,
                       locator.bookFingerprint.canonicalKey == fingerprintKey else { return }
                 recorder?.readerPosition(totalProgression: locator.totalProgression, page: locator.page, token: token)
                 if detector.positionChanged(locator.totalProgression, page: locator.page) { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerReachedEnd)) { notification in
-                guard notification.readerToken == token else { return }
+                guard !visiting, notification.readerToken == token else { return }
                 let isLast = (notification.userInfo?[ReaderEventSource.isLastScreenKey] as? Bool) ?? true
                 if detector.endScreenChecked(isLast: isLast) { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPageMapDidChange)) { notification in
                 guard notification.readerToken == token else { return }
                 let isPDF = BookFormat(rawValue: format.lowercased()) == .pdf
-                if detector.pageMapChanged(notification.object as? ReaderPageMap, isPDF: isPDF) { finishBook() }
+                if detector.pageMapChanged(notification.object as? ReaderPageMap, isPDF: isPDF), !visiting { finishBook() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerContentTapped)) { notification in
-                guard notification.readerToken == token else { return }
+                guard !visiting, notification.readerToken == token else { return }
                 recorder?.readerActivity(token: token)
             }
             .onChange(of: isSpeaking) { _, speaking in

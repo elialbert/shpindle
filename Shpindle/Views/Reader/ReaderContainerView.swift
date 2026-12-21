@@ -183,6 +183,11 @@ struct ReaderContainerView: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .zIndex(1)
 
+            // Task 0247: a book visited from an Updates note offers the way back: under the top
+            // chrome when that is up, else in the bottom-leading corner below the readout (the
+            // home-indicator strip), the one place over the page that holds no text.
+            visitPill(safeArea: outerGeometry.safeAreaInsets, hudUp: isChromeVisible && !isDrawModeActive)
+
             // TTS control bar at the bottom (WI-B03)
             // Review r2/r3: tucked away (not stopped) while the spoken line is
             // under it, even with the chrome up; back after the next page turn

@@ -12,6 +12,9 @@
 //   turn src=<source> [x=<0..1> y=<0..1> | v=<pt/s> | stack=<tag>] book=<8> fmt=<epub|pdf>
 //        from.href=.. from.prog=.. from.total=.. from.top=".." to.href=.. to.prog=.. to.total=..
 //        to.top=".." app=<state>   (PDF: from.page=.. to.page=..)
+//   (0247) lines made while a book is visited from an Updates note end with ` visit=1`;
+//   snap ev=visit-start|visit-end carry the place saved before the visit (visit-end adds
+//   end=<back|close|promoted> turns=<n>).
 //   tap-ignored edge=<left|right> x=<0..1> y=<0..1>   (0244: edge-strip tap swallowed, no turn)
 // Sources: tap-next, tap-prev, swipe-forward, swipe-backward, swipe-backout, selection-drag,
 // prog-<contents|link|scrubber|goToPage|search|annotation|bookmark|sync|readAloud|restore|other>,
@@ -225,7 +228,11 @@ enum PositionTrace {
             + "\(prefix)top=\(quoted(spot.top, missing: missingTop))"
     }
 
-    static func snapshotLine(event: String, book: String, spot: Spot, saved: Spot? = nil) -> String {
+    static func snapshotLine(
+        event: String, book: String, spot: Spot, saved: Spot? = nil,
+        visit: Bool? = nil
+    ) -> String {
+        let visit = visit ?? ReaderVisit.shared.isActive(book)
         let format = spot.page != nil ? "pdf" : "epub"
         var line = "snap ev=\(event) book=\(shortBook(book)) fmt=\(format) "
         if spot.page != nil {
@@ -237,10 +244,14 @@ enum PositionTrace {
         if let saved {
             line += " saved.prog=\(number(saved.progression)) saved.total=\(number(saved.totalProgression))"
         }
-        return line + " app=\(appState())"
+        return line + " app=\(appState())" + (visit ? " visit=1" : "")
     }
 
-    static func turnLine(source: Source, book: String, from: Spot?, to: Spot, settled: Bool, app: String? = nil) -> String {
+    static func turnLine(
+        source: Source, book: String, from: Spot?, to: Spot, settled: Bool, app: String? = nil,
+        visit: Bool? = nil
+    ) -> String {
+        let visit = visit ?? ReaderVisit.shared.isActive(book)
         let format = to.page != nil ? "pdf" : "epub"
         let from = from ?? Spot()
         var line = "turn \(source.fields) book=\(shortBook(book)) fmt=\(format) "
@@ -251,6 +262,6 @@ enum PositionTrace {
             line += spotFields(from, prefix: "from.") + " "
             line += spotFields(to, prefix: "to.", missingTop: settled ? "?" : "-")
         }
-        return line + " app=\(app ?? appState())"
+        return line + " app=\(app ?? appState())" + (visit ? " visit=1" : "")
     }
 }

@@ -16,7 +16,10 @@ struct UpdateCenterView: View {
     let books: [LibraryBookItem]
     let onOpenBook: (LibraryBookItem) -> Void
     /// Task 0245: a tap on one teammate note opens its book at that note with the card.
-    var onOpenAnnotation: (LibraryBookItem, TeammateAnnotation) -> Void = { _, _ in }
+    /// Task 0247: the row's id comes along, so Back to Updates can reopen the sheet on it.
+    var onOpenAnnotation: (LibraryBookItem, TeammateAnnotation, UUID) -> Void = { _, _, _ in }
+    /// Task 0247: the row to open expanded and scroll to (Back to Updates).
+    var focusEntry: UUID?
     let onOpenSharedLibrary: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +70,7 @@ struct UpdateCenterView: View {
     }
 
     private var list: some View {
+        ScrollViewReader { proxy in
         List {
             ForEach(Self.groupedByDay(center.entries), id: \.day) { group in
                 Section(Self.dayTitle(group.day)) {
@@ -91,6 +95,13 @@ struct UpdateCenterView: View {
             }
         }
         .accessibilityIdentifier("updatesList")
+        .onAppear {
+            // Task 0247: back from a visit, the row the note was opened from is open and in view.
+            guard let focusEntry, center.entries.contains(where: { $0.id == focusEntry }) else { return }
+            expanded = focusEntry
+            proxy.scrollTo(focusEntry, anchor: .top)
+        }
+        }
     }
 
     private func row(_ entry: UpdateEntryRecord) -> some View {
@@ -144,7 +155,7 @@ struct UpdateCenterView: View {
     private func openNote(_ note: TeammateAnnotation, in entry: UpdateEntryRecord) {
         center.markRead(entry.id)
         guard let book = localBook(entry) else { missing = entry; return }
-        onOpenAnnotation(book, note)
+        onOpenAnnotation(book, note, entry.id)
     }
 
     /// Loads the chapter range of a session row (EPUB: from the TOC; other formats show none).

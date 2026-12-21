@@ -174,7 +174,8 @@ extension ReadiumEPUBHost {
                 bookmarks?.pageDidChange()
                 // Feature #85 WI-1: record the freshest engine-neutral position
                 // for the next host to read on a mode toggle / reopen.
-                if let neutral = ReadiumEPUBReaderViewModel.makeShpindleLocator(
+                // Task 0247: not while visiting from an Updates note (not where the reader is reading).
+                if viewModel?.isVisiting != true, let neutral = ReadiumEPUBReaderViewModel.makeShpindleLocator(
                     from: locator, fingerprintKey: fingerprint.canonicalKey,
                     fingerprint: fingerprint, originalFormat: fingerprint.format
                 )?.legacyLocator {
@@ -245,6 +246,10 @@ extension ReadiumEPUBHost {
             guard InkDrawModeGestureGate.allowsPageTurnTap(isDrawModeActive: isDrawModeActive) else { return }
             navCommander.previousPage()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .readerVisitDidChange)) { notification in
+            guard notification.object as? String == fingerprint.canonicalKey else { return }
+            visitChanged(notification.readerVisitEvent)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .readerNavigateToLocator)) { notification in
             // Task 0159: every source but read aloud and restore records Back.
             let source = ReaderNavigationIntent.source(from: notification.userInfo)
@@ -301,6 +306,8 @@ extension ReadiumEPUBHost {
             deviceId: ReaderContainerView.deviceId
         )
         viewModel = vm
+        // Task 0247: opened for an Updates note: a visit until it becomes reading.
+        vm.isVisiting = ReaderVisit.shared.isVisiting(fingerprint.canonicalKey)
         // Task 0145: only a host with a view model can flush on background, so only
         // then does the app-level flush stand down.
         shpindexSync?.registerBackgroundFlusher(flusherId, owner: vm)
@@ -336,6 +343,9 @@ extension ReadiumEPUBHost {
             restoredLocator = envelope
             // Task 0181: the restore's own report of it is not a new place.
             vm.noteRestoredPlace(envelope)
+            if vm.isVisiting {
+                ReaderVisit.shared.noteSavedPlace(Self.visitSpot(envelope), forBook: fingerprint.canonicalKey)
+            }
             snapshotModel.leaving = { [self] in captureOpenSnapshot() }
             snapshotModel.prepare { [self] size in
                 snapshotKey(for: envelope, size: size)
@@ -427,6 +437,42 @@ extension ReadiumEPUBHost {
         @unknown default:
             break
         }
+    }
+
+    /// Task 0247: a visit started in the open book (a link while it is on screen) stops its
+    /// saves; a visit that became reading saves the place on screen. The end of a visit
+    /// (back, close) changes nothing here: the reader is going away and must not save.
+    func visitChanged(_ event: ReaderVisit.Event?) {
+        guard let viewModel else { return }
+        switch event {
+        case .start:
+            viewModel.isVisiting = true
+            navCommander.historyPersister?.isPaused = true
+            ReaderVisit.shared.noteSavedPlace(Self.visitSpot(viewModel.savedPlace), forBook: fingerprint.canonicalKey)
+        case .promoted:
+            viewModel.visitBecameReading()
+            if let place = lastKnownReadiumLocator {
+                viewModel.save(readiumLocator: place)
+                if let neutral = ReadiumEPUBReaderViewModel.makeShpindleLocator(
+                    from: place, fingerprintKey: fingerprint.canonicalKey,
+                    fingerprint: fingerprint, originalFormat: fingerprint.format)?.legacyLocator {
+                    ReaderPositionHandoff.shared.record(neutral, forKey: fingerprint.canonicalKey)
+                }
+                navCommander.historyPersister?.noteLocation(place)
+            }
+            navCommander.historyPersister?.isPaused = false
+            navCommander.historyPersister?.flush()
+        case .back, .close, nil:
+            break
+        }
+    }
+
+    /// A Readium place as a PositionTrace spot (task 0247's visit lines).
+    static func visitSpot(_ locator: ReadiumShared.Locator?) -> PositionTrace.Spot? {
+        guard let locator else { return nil }
+        return PositionTrace.Spot(
+            href: locator.href.string, progression: locator.locations.progression,
+            totalProgression: locator.locations.totalProgression, position: locator.locations.position)
     }
 
     func onHostDisappear() {

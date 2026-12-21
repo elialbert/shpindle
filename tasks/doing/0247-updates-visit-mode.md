@@ -1,7 +1,7 @@
 ---
 id: 0247
 title: Note links from Updates are a visit - saved place doesn't move; "Back to Updates" returns you
-owner: claude (coordinator t1b)
+owner: claude worker vreader-0247 (Opus 5.5)
 depends-on: []
 branch: task/0247-updates-visit-mode
 ---
