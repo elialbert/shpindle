@@ -28,6 +28,8 @@ struct UpdateCenterView: View {
     @State private var expanded: UUID?
     /// Task 0245: chapter titles of a teammate row's notes, for its header's second line.
     @State private var chapterRanges: [UUID: String] = [:]
+    /// Task 0248: the conversation pushed over the list (Back keeps the list where it was).
+    @State private var conversation: UpdateConversationRoute?
 
     var body: some View {
         NavigationStack {
@@ -43,6 +45,7 @@ struct UpdateCenterView: View {
                     list
                 }
             }
+            .navigationDestination(item: $conversation) { route in conversationView(route) }
             .navigationTitle("Updates")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -87,7 +90,9 @@ struct UpdateCenterView: View {
                                 UpdateCenterTeamNotes(
                                     entry: entry, book: localBook(entry), center: center,
                                     onOpenBook: { open(entry) },
-                                    onOpenNote: { note in openNote(note, in: entry) })
+                                    onOpenNote: { note, isAhead in
+                                        showConversation(note, in: entry, isAhead: isAhead)
+                                    })
                             }
                         }
                     }
@@ -150,12 +155,32 @@ struct UpdateCenterView: View {
         open(entry)
     }
 
-    /// A tap on one note: mark the row read and hand book and note up. A book that left the
+    /// "Show in Book" from a conversation: mark the row read and hand book and note up. A book that left the
     /// library gets the same notice as the row's other taps.
     private func openNote(_ note: TeammateAnnotation, in entry: UpdateEntryRecord) {
         center.markRead(entry.id)
         guard let book = localBook(entry) else { missing = entry; return }
         onOpenAnnotation(book, note, entry.id)
+    }
+
+    /// Task 0248: a tap on one note opens its conversation; the row counts as read.
+    private func showConversation(_ note: TeammateAnnotation, in entry: UpdateEntryRecord, isAhead: Bool) {
+        center.markRead(entry.id)
+        guard localBook(entry) != nil else { missing = entry; return }
+        conversation = UpdateConversationRoute(entryId: entry.id, note: note, isAhead: isAhead)
+    }
+
+    @ViewBuilder
+    private func conversationView(_ route: UpdateConversationRoute) -> some View {
+        if let entry = center.entries.first(where: { $0.id == route.entryId }), let book = localBook(entry) {
+            UpdateConversationView(
+                route: route, entry: entry, book: book, center: center,
+                onShowInBook: { openNote(route.note, in: entry) })
+        } else {
+            ContentUnavailableView("Conversation unavailable", systemImage: "text.bubble",
+                                   description: Text("This book or update is no longer here."))
+                .accessibilityIdentifier("updatesConversationGone")
+        }
     }
 
     /// Loads the chapter range of a session row (EPUB: from the TOC; other formats show none).
