@@ -37,6 +37,10 @@ extension ReadiumReaderCoordinator {
               ReaderPresentationGate.coveringController(of: navigator.view) == nil else { return false }
 
         let bounds = navigator.view.bounds
+        // Task 0244: a tap in the edge strip is a grip, not a turn or a chrome toggle.
+        if ReaderTapZoneRouter.swallowsEdgeTap(
+            x: event.location.x - bounds.minX, y: event.location.y - bounds.minY,
+            totalWidth: bounds.width, totalHeight: bounds.height) { return false }
         if bounds.width > 0, bounds.height > 0 {
             PositionTrace.noteTouch(x: event.location.x / bounds.width, y: event.location.y / bounds.height)
         }

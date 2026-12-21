@@ -89,6 +89,31 @@ enum ReaderTapZoneRouter {
         }
     }
 
+    /// Task 0244: a tap whose touch point is closer than this (pt) to the left or right edge of
+    /// the surface is a gripping thumb or palm, not a page turn. One place to tune it.
+    static let edgeDeadZone: CGFloat = 10
+
+    enum Edge: String, Equatable { case left, right }
+
+    /// The edge a tap at `x` falls in (strictly inside `edgeDeadZone` of it), nil elsewhere.
+    static func deadEdge(x: CGFloat, totalWidth: CGFloat) -> Edge? {
+        guard x.isFinite, totalWidth.isFinite, totalWidth > 0 else { return nil }
+        if x < edgeDeadZone { return .left }
+        if x > totalWidth - edgeDeadZone { return .right }
+        return nil
+    }
+
+    /// True (and logs `tap-ignored`) when the tap is swallowed by an edge strip.
+    /// `x`/`y` are in the surface's coordinates; `totalHeight` scales the logged y.
+    @MainActor
+    static func swallowsEdgeTap(x: CGFloat, y: CGFloat, totalWidth: CGFloat, totalHeight: CGFloat) -> Bool {
+        guard let edge = deadEdge(x: x, totalWidth: totalWidth) else { return false }
+        PositionTrace.noteTapIgnored(
+            edge: edge.rawValue, x: Double(x / totalWidth),
+            y: totalHeight > 0 ? Double(y / totalHeight) : 0)
+        return true
+    }
+
     /// Resolves a tap at `x` on a surface of width `totalWidth` to a
     /// `TapAction`, gated by the layout preference.
     ///

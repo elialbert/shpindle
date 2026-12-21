@@ -1,7 +1,7 @@
 ---
 id: 0244
 title: Ignore page-turn taps in a thin strip at the left and right screen edges (grip rejection)
-owner: claude (coordinator t1b)
+owner: claude (worker 0244)
 depends-on: []
 branch: task/0244-edge-tap-deadzone
 ---

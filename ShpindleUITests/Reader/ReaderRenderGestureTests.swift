@@ -38,6 +38,23 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         exerciseGestures(on: "link", aim: try XCTUnwrap(touchPoints()?.link))
     }
 
+    /// Task 0244: a tap within 10 pt of the screen edge is a grip and turns nothing;
+    /// a tap 30 pt in turns the page.
+    func testTapInTheEdgeStripDoesNotTurnThePage() throws {
+        launch(position: "plain")
+        openBook()
+        turnForward("to have a page behind")
+        let from = try currentPage()
+        point(2, screen.height / 2).tap()
+        point(screen.width - 2, screen.height / 2).tap()
+        // Nothing moved: the next tap in from the edge is the first turn, back one page.
+        let mark = events().count
+        point(30, screen.height / 2).tap()
+        waitForEvents(after: mark, "a tap 30 pt in turns the page back", timeout: 30) {
+            $0.compactMap(\.shownPage).last.map { $0.page == from.page - 1 } == true
+        }
+    }
+
     /// Task 0060. WebKit gives a link the click of a finger just beside it,
     /// while the page reports a plain touch there: that tap used to turn the
     /// page and follow the link. The fixture link reaches into both edge zones.
