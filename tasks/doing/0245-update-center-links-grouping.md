@@ -1,9 +1,9 @@
 ---
 id: 0245
 title: Update center teammate notes: tap opens the page with the note open; group by when the teammate wrote them
-owner:
+owner: claude (coordinator t1b)
 depends-on: []
-branch:
+branch: task/0245-update-center-links-grouping
 ---
 
 # 0245 Update center: deep links + clearer grouping
