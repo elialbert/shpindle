@@ -54,7 +54,7 @@ extension PersistenceActor {
         TestSeeder.renderTeammateQuotes.map {
             TeammateAnnotation(
                 id: $0.id, userId: "u-sara", kind: .highlight, quote: $0.quote, note: nil,
-                href: "OEBPS/chapter1.xhtml", progression: nil, totalProgression: nil, page: nil,
+                href: "OEBPS/chapter1.xhtml", progression: TestSeeder.renderTeammateProgression, totalProgression: nil, page: nil,
                 textBefore: $0.before, textAfter: $0.after)
         }
     }

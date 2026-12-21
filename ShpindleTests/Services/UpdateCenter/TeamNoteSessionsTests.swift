@@ -148,13 +148,26 @@ struct TeamNoteSessionsTests {
                 textQuote: nil, textContextBefore: nil, textContextAfter: nil)
         }
         let target = locator(href: "OEBPS/ch2.xhtml#p4")
-        let landed = TeammateAnnotationLinkOpener.landed(on:at:)
+        let landed: (Locator, Locator) -> Bool = { TeammateAnnotationLinkOpener.landed(on: $0, at: $1) }
         #expect(!landed(target, locator(href: "OEBPS/ch1.xhtml")), "the saved page is not the note")
         #expect(!landed(target, locator(href: nil)))
         #expect(landed(target, locator(href: "OEBPS/ch2.xhtml")))
         #expect(landed(target, locator(href: "/OEBPS/ch2.xhtml#top")), "slashes and fragments are ignored")
         #expect(landed(locator(href: "ch2.xhtml"), locator(href: "OEBPS/ch2.xhtml")), "a path suffix on a boundary matches")
         #expect(!landed(locator(href: "h2.xhtml"), locator(href: "OEBPS/ch2.xhtml")), "not a partial name")
+        // Within a chapter: the annotation's progression must be on or next to the page shown.
+        let aimed = Locator(
+            bookFingerprint: fp, href: "ch2.xhtml", progression: 0.1, totalProgression: nil, cfi: nil, page: nil,
+            charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+        let late = Locator(
+            bookFingerprint: fp, href: "ch2.xhtml", progression: 0.85, totalProgression: nil, cfi: nil, page: nil,
+            charOffsetUTF16: nil, charRangeStartUTF16: nil, charRangeEndUTF16: nil,
+            textQuote: nil, textContextBefore: nil, textContextAfter: nil)
+        #expect(!TeammateAnnotationLinkOpener.landed(on: aimed, at: late, visible: 0.8...0.9), "saved page, same chapter")
+        #expect(!TeammateAnnotationLinkOpener.landed(on: aimed, at: late), "saved page, no range")
+        #expect(TeammateAnnotationLinkOpener.landed(on: aimed, at: aimed, visible: 0.08...0.14))
+        #expect(TeammateAnnotationLinkOpener.landed(on: aimed, at: late, visible: 0.0...1.0), "whole chapter on screen")
         #expect(landed(locator(page: 7), locator(page: 7)))
         #expect(!landed(locator(page: 7), locator(page: 0)))
     }

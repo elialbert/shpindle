@@ -20,7 +20,16 @@ import OSLog
 @MainActor final class PositionLog {
     private(set) var count = 0
     private(set) var last: Locator?
-    func record(_ locator: Locator) { count += 1; last = locator }
+    private(set) var visible: ClosedRange<Double>?
+    func record(_ locator: Locator, visible: ClosedRange<Double>?) { count += 1; last = locator; self.visible = visible }
+
+    var showsWholeChapter: Bool { (visible?.lowerBound ?? 1) <= 0.01 && (visible?.upperBound ?? 0) >= 0.99 }
+
+    /// The latest position is on `target` within the chapter (see `TeammateAnnotationLinkOpener.landed`).
+    func matches(_ target: Locator) -> Bool {
+        guard let last else { return false }
+        return TeammateAnnotationLinkOpener.landed(on: target, at: last, visible: visible)
+    }
 }
 
 struct TeammateAnnotationLinkOpener: ViewModifier {
@@ -49,7 +58,7 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
                 #endif
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { note in
-                if let locator = note.object as? Locator { positions.record(locator) }
+                if let locator = note.object as? Locator { positions.record(locator, visible: note.visibleRange) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .teammateAnnotationLinkRequested)) { note in
                 guard note.object as? String == bookKey else { return }
@@ -96,18 +105,26 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
         if let target = link.locator {
             let deadline = ContinuousClock.now + navigationTimeout
             while !Task.isCancelled, !landed, ContinuousClock.now < deadline {
+                // Round 2 (PR 253): the saved-position broadcast is not evidence of a jump. The
+                // navigator is attached once it has reported a position (`ready`); only a jump
+                // posted after that can have been accepted, and only a position at or after that
+                // post, that matches the annotation within the chapter, counts as its landing.
+                let ready = positions.count > 0
                 let before = positions.count
+                #if DEBUG
+                ReaderRenderRecorder.deepLink("post", "ready=\(ready) count=\(before) last=\(positions.last?.href ?? "-")@\(positions.last?.progression ?? -1) visible=\(String(describing: positions.visible)) want=\(target.progression ?? -1)")
+                #endif
                 NotificationCenter.default.post(
                     name: .readerNavigateToLocator, object: target,
                     userInfo: ReaderNavigationIntent.userInfo(.annotation))
+                guard ready else { try? await Task.sleep(for: retryInterval); continue }
                 landed = await wait(retryInterval) {
-                    positions.count > before && positions.last.map { Self.landed(on: target, at: $0) } == true
+                    positions.count > before && positions.matches(target)
                 }
-                // Readium does not re-report an unchanged place, so a jump within the page already
-                // shown makes no event. A post made after the navigator reported a position
-                // (`before > 0`: it is attached and accepts jumps) that leaves the reader on the
-                // target has landed. With no position yet the post may have been dropped: retry.
-                if !landed, before > 0, let last = positions.last, Self.landed(on: target, at: last) { landed = true }
+                // Readium does not re-report an unchanged place, and an earlier post may already have
+                // been accepted: after a post made while ready, a reader verifiably on the
+                // annotation's place (chapter, and page when it has a progression) has landed.
+                if !landed, positions.matches(target) { landed = true }
             }
         }
         guard !Task.isCancelled else { return }
@@ -130,14 +147,23 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
             "deep link book=\(bookKey, privacy: .public) annotation=\(link.annotationId, privacy: .public) found=\(found) located=\(link.locator != nil) landed=\(landed) cardPresented=\(found) cold=\(cold)")
     }
 
-    /// True when the reader's reported `position` is on the page `target` names: the same PDF page,
-    /// or the same EPUB chapter (fragment and leading slashes ignored; a path suffix on a
-    /// component boundary matches, as Readium and the wire can differ in prefix).
-    nonisolated static func landed(on target: Locator, at position: Locator) -> Bool {
+    /// True when the reader's reported `position` is on the place `target` names: the same PDF page,
+    /// or the same EPUB chapter (fragment and leading slashes ignored; a path suffix on a component
+    /// boundary matches) AND, when the annotation has a progression, within one page of it (inside
+    /// the visible range, or within its width of it). Without a progression the chapter is all
+    /// there is to compare, unless the visible range is the whole chapter.
+    nonisolated static func landed(on target: Locator, at position: Locator, visible: ClosedRange<Double>? = nil) -> Bool {
         if let page = target.page { return position.page == page }
         guard let want = target.href.map(Self.chapterPath), let have = position.href.map(Self.chapterPath),
-              !want.isEmpty, !have.isEmpty else { return false }
-        return want == have || have.hasSuffix("/" + want) || want.hasSuffix("/" + have)
+              !want.isEmpty, !have.isEmpty,
+              want == have || have.hasSuffix("/" + want) || want.hasSuffix("/" + have) else { return false }
+        guard let wanted = target.progression else { return true }
+        if let visible {
+            let page = max(visible.upperBound - visible.lowerBound, 0.02)
+            return wanted >= visible.lowerBound - page && wanted <= visible.upperBound + page
+        }
+        guard let have = position.progression else { return false }
+        return abs(have - wanted) <= 0.05
     }
 
     nonisolated private static func chapterPath(_ href: String) -> String {

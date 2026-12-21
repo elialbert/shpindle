@@ -54,6 +54,34 @@ final class UpdateCenterDeepLinkUITests: ReaderRenderTestCase {
         shot("2-deep-link-card")
     }
 
+    /// Round 2 review: saved and target places are different pages of the SAME chapter, so the
+    /// saved-position broadcast (right chapter, wrong page) must not count as the landing.
+    func testColdLinkWithinTheSameChapterLandsOnTheNotesPage() {
+        configure(extra: ["--render-teammate-progression=0.1"])
+        launch(position: "plain")
+        let bell = app.buttons["updatesBellButton"]
+        XCTAssertTrue(bell.waitForHittable(timeout: 30))
+        bell.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara ·'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the teammate row")
+        row.tap()
+        let note = app.buttons.matching(identifier: "updatesTeamNote").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "a tappable note")
+        note.tap()
+        let card = app.descendants(matching: .any)["annotationThread"]
+        XCTAssertTrue(card.waitForExistence(timeout: 45), "the note card opens")
+        let shown = events().compactMap(\.shownPage)
+        let landed = shown.last
+        XCTAssertEqual(landed?.href, "chapter1.xhtml")
+        XCTAssertTrue((landed?.pages ?? 0) > 3, "the chapter has several pages")
+        // The book is saved at 0.85 of this chapter and the note is at 0.1 (its second page): the
+        // card must be up over that page, not over the chapter's first page or the saved one.
+        let ratio = Double(landed?.page ?? 99) / Double(max(landed?.pages ?? 1, 1))
+        XCTAssertGreaterThanOrEqual(landed?.page ?? 0, 1, "the reader moved off the chapter's first page to the note")
+        XCTAssertLessThan(ratio, 0.3, "the reader is on the note's page, not the saved one, when the card is up")
+        shot("4-same-chapter-card")
+    }
+
     func testALinkFiledWhileTheBookIsOpenPresentsTheCard() {
         configure(extra: ["--update-link-while-open=inline-2"])
         launch(position: "appendix")
