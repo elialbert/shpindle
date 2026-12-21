@@ -66,6 +66,23 @@ final class ReaderRenderLeaveAppTests: ReaderRenderTestCase {
         }
     }
 
+    /// A sideways swipe whose first points go up the page is one too, whole path considered.
+    func testSidewaysSwipeThatSetsOffUpwardsStillTurnsThePage() throws {
+        launch(position: "highlight")
+        openBook()
+        let start = try currentPage()
+        let mark = events().count
+        let w = screen.width, h = screen.height
+        XCTAssertTrue(
+            TouchPath(at: CGPoint(x: w * 0.85, y: h * 0.6))
+                .move(to: CGPoint(x: w * 0.83, y: h * 0.56), over: 0.05)
+                .move(to: CGPoint(x: w * 0.2, y: h * 0.52), over: 0.2).perform(),
+            "touch synthesis")
+        waitForEvents(after: mark, "a swipe that set off upwards to turn the page", timeout: 30) {
+            $0.compactMap(\.shownPage).last.map { $0.page == start.page + 1 } == true
+        }
+    }
+
     // MARK: - Helpers
 
     /// Up the page from its lower right (or left), straight at first, then leaning over by
