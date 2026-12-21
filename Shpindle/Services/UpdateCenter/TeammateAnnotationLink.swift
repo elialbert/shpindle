@@ -23,13 +23,16 @@ struct TeammateAnnotationLink: Sendable {
     /// Where the annotation sits; nil when the row's coordinates cannot be placed.
     let locator: Locator?
     let requestedAt: Date
+    /// Task 0247: the Updates row the note was tapped in, for Back to Updates.
+    let entryId: UUID?
 
     /// Builds the link for a stored teammate note. The locator is the one the Annotations sheet's
     /// jump uses for a teammate's annotation.
-    init(fingerprintKey: String, note: TeammateAnnotation, requestedAt: Date = Date()) {
+    init(fingerprintKey: String, note: TeammateAnnotation, entryId: UUID? = nil, requestedAt: Date = Date()) {
         self.fingerprintKey = fingerprintKey
         self.annotationId = note.id
         self.requestedAt = requestedAt
+        self.entryId = entryId
         self.locator = DocumentFingerprint(canonicalKey: fingerprintKey).flatMap {
             Locator.validated(
                 bookFingerprint: $0, href: note.href, progression: note.progression,
@@ -60,6 +63,12 @@ final class TeammateAnnotationLinkCenter {
         guard link.fingerprintKey == key else { return nil }
         pending = nil
         return link
+    }
+
+    /// Task 0247: an unexpired link for this book waits to be taken (not removed).
+    func hasPending(forBook key: String, now: Date = Date()) -> Bool {
+        guard let link = pending, link.fingerprintKey == key else { return false }
+        return now.timeIntervalSince(link.requestedAt) <= Self.lifetime
     }
 
     func clear() { pending = nil }

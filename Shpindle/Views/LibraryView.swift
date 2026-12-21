@@ -31,6 +31,10 @@ struct LibraryView: View {
     @State private var isShowingShpindexLibrary = false
     @State private var openSharedLibraryAfterUpdates = false
     @State private var isShowingUpdates = false
+    /// Task 0247: the Updates row to reopen on after Back to Updates.
+    @State private var updatesFocus: UUID?
+    /// Task 0247: the conversation the visited note was shown from.
+    @State private var updatesConversation: UpdateConversationRoute?
     /// Feature #60 WI-9: raw search text. Empty unless the search bar
     /// is open and the user has typed. `LibraryContainerModel` trims it.
     @State private var searchQuery: String = ""
@@ -181,6 +185,12 @@ struct LibraryView: View {
                     readerClosedMarkPending = true
                     OpenBookRestore().clear()
                     prewarmRefillRequest += 1
+                    // Task 0247: Back to Updates closed the visited book; the sheet comes back.
+                    if let reopen = ReaderVisit.shared.takeReopenRequest() {
+                        updatesFocus = reopen.entryId
+                        if updatesConversation?.entryId != reopen.entryId { updatesConversation = nil }
+                        isShowingUpdates = true
+                    }
                 }
             }
             .onChange(of: isShowingShpindexLibrary) { _, showing in
@@ -229,6 +239,7 @@ struct LibraryView: View {
                 coverPickCoordinator: coverPickCoordinator
             ))
             .sheet(isPresented: $isShowingUpdates, onDismiss: {
+                updatesFocus = nil
                 // Present the Shpindex sheet only once the updates sheet is gone: two sheets
                 // changed in one transaction can drop the second.
                 if openSharedLibraryAfterUpdates {
@@ -244,13 +255,17 @@ struct LibraryView: View {
                             isShowingUpdates = false
                             tapBook(book)
                         },
-                        onOpenAnnotation: { book, note in
-                            // The reader takes this when it appears (task 0245).
+                        onOpenAnnotation: { book, route in
+                            // The reader takes this when it appears (task 0245) and visits the
+                            // note (task 0247).
                             TeammateAnnotationLinkCenter.shared.request(
-                                TeammateAnnotationLink(fingerprintKey: book.fingerprintKey, note: note))
+                                TeammateAnnotationLink(fingerprintKey: book.fingerprintKey, note: route.note, entryId: route.entryId))
+                            updatesConversation = route
                             isShowingUpdates = false
                             tapBook(book)
                         },
+                        focusEntry: updatesFocus,
+                        focusConversation: updatesConversation,
                         onOpenSharedLibrary: {
                             openSharedLibraryAfterUpdates = true
                             isShowingUpdates = false

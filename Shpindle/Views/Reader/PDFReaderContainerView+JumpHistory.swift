@@ -69,6 +69,15 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// Task 0160: every navigation the reader made (jump, Back/Forward, page
     /// turn, followed link). An open never moves a reader who navigated.
     @ObservationIgnored private(set) var navigations = 0
+    /// Task 0247: the book is visited from an Updates note: nothing is written (installed history,
+    /// early jumps, the place) until the visit becomes reading, when the stacks and place are
+    /// written as they are then. A close or background meanwhile leaves the saved history as it was.
+    @ObservationIgnored var isPaused = false {
+        didSet {
+            persister?.isPaused = isPaused
+            if oldValue, !isPaused { _ = flush() }
+        }
+    }
 
     /// Task 0160: saves of jumps made before install, per book. A later open
     /// of the book reads its history only after they land. Task 0165: and
@@ -151,6 +160,7 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
         let persister = ReaderJumpHistoryPersister<Int>(
             key: key, store: store, history: history, encode: { String($0) })
         if let place = location ?? early.location ?? page { persister.noteLocation(place) }
+        persister.isPaused = isPaused
         persister.flush()
         self.persister = persister
     }
@@ -237,7 +247,7 @@ final class PDFJumpHistory: ReaderHistoryNavigating {
     /// history, once the open's load is done. Skipped if the open installs
     /// first (its own save has them). Saves of one book land in order.
     private func saveEarlyJumps() -> Task<Void, Never>? {
-        guard !installed, !closed, let opening, !earlyJumps.isEmpty else { return nil }
+        guard !installed, !closed, !isPaused, let opening, !earlyJumps.isEmpty else { return nil }
         let prior = Self.pendingSaves[opening.key]
         let task = Task { [self] in
             await prior?.value

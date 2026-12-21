@@ -80,6 +80,10 @@ final class ReadiumEPUBReaderViewModel {
     /// Task 0203: bumped whenever a place is reported or a write starts, so a
     /// failed write can tell whether anything newer came after it.
     private var placeGeneration: UInt64 = 0
+    /// Task 0247: the book is visited from an Updates note: reported places are not saved
+    /// (nor synced). The host sets it on open and on a visit's start, and clears it only when
+    /// the visit becomes reading; a place still pending from before the visit is flushed as usual.
+    var isVisiting = false
 
     /// WI-5 init kept for the render-only seam (and the existing WI-5 unit
     /// tests). Position persistence is inert when `persistence` is nil — the VM
@@ -169,9 +173,9 @@ final class ReadiumEPUBReaderViewModel {
                 LiveReaderObjects.track(publication, as: "epubPublication")
                 #endif
                 log.info("ReadiumEPUB opened: \(publication.metadata.title ?? "untitled", privacy: .private)")
-                if let positionStore = persistence as? any ReadingPositionPersisting {
-                    try? await positionStore.updateLastOpened(bookFingerprintKey: fingerprint.canonicalKey, date: Date())
-                }
+                // Task 0247: a visit from an Updates note does not move the book up the
+                // recently-opened order; it does once the visit becomes reading.
+                if !isVisiting { await updateLastOpened() }
             }
         }
     }
@@ -300,7 +304,7 @@ final class ReadiumEPUBReaderViewModel {
     /// persists after `positionSaveDebounceNs`. Inert when persistence is nil
     /// (render-only WI-5 init) or the VM is closed.
     func save(readiumLocator: ReadiumShared.Locator) {
-        guard persistence != nil, !isClosed else { return }
+        guard persistence != nil, !isClosed, !isVisiting else { return }
         // Task 0173: the same chapter and content anchor as the place last
         // saved (or restored) is a relayout of it (fonts, a line fit, a
         // rotation), not the reader moving: not saved, so not synced either.
@@ -340,6 +344,23 @@ final class ReadiumEPUBReaderViewModel {
         lastSavedPlace = locator
         persistedPlace = locator
     }
+
+    /// Task 0247: the visit became reading: places save from now on, and the book counts as
+    /// opened now (an open while visiting left its last-opened date alone).
+    func visitBecameReading() {
+        guard isVisiting else { return }
+        isVisiting = false
+        if case .ready = state { Task { await updateLastOpened() } }
+    }
+
+    private func updateLastOpened() async {
+        if let positionStore = persistence as? any ReadingPositionPersisting {
+            try? await positionStore.updateLastOpened(bookFingerprintKey: fingerprint.canonicalKey, date: Date())
+        }
+    }
+
+    /// Task 0247: the place saved on disk (or being written), for the visit's trace lines.
+    var savedPlace: ReadiumShared.Locator? { lastSavedPlace ?? persistedPlace }
 
     /// Loads the saved position and maps it back to a Readium `Locator` for the
     /// host to pass as the navigator's `initialLocation`. Returns nil when there

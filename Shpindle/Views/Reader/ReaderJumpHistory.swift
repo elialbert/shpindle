@@ -210,6 +210,9 @@ final class ReaderJumpHistoryPersister<Place: ReaderHistoryPlace> {
     private let encode: (Place) -> String?
     private(set) var history: ReaderJumpHistory<Place>
     private var location: Place?
+    /// Task 0247: while the book is visited from an Updates note nothing is written; the
+    /// stacks and place are kept and written on the next flush after it is unpaused.
+    var isPaused = false
 
     init(
         key: String, store: ReaderJumpHistoryStore, history: ReaderJumpHistory<Place> = .init(),
@@ -230,6 +233,7 @@ final class ReaderJumpHistoryPersister<Place: ReaderHistoryPlace> {
     func noteLocation(_ place: Place) { location = place }
 
     func flush() {
+        guard !isPaused else { return }
         store.save(ReaderJumpHistoryRecord(
             back: history.back.compactMap(encode),
             forward: history.forward.compactMap(encode),

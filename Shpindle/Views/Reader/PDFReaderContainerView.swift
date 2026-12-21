@@ -207,7 +207,25 @@ struct PDFReaderContainerView: View {
                 teammateRenderer.refresh()
             }
         }
+        // Task 0247: a visit from an Updates note saves nothing until it becomes reading.
+        .readerVisitEvents(bookKey: viewModel.bookFingerprintKey) { [viewModel] event in
+            switch event {
+            case .start:
+                viewModel.isVisiting = true
+                jumpHistory.isPaused = true
+            case .promoted:
+                viewModel.visitBecameReading()
+                jumpHistory.noteLocation(viewModel.currentPageIndex)
+                jumpHistory.isPaused = false
+            default: break
+            }
+        }
         .task {
+            // Task 0247: opened for an Updates note: a visit until it becomes reading.
+            if ReaderVisit.shared.isVisiting(viewModel.bookFingerprintKey) {
+                viewModel.isVisiting = true
+                jumpHistory.isPaused = true
+            }
             // Task 0195: the EPUB reader's idle web views are no use here.
             ReaderWebViewPrewarm.pdfReaderOpened()
             viewModel.beginLoading()
@@ -452,6 +470,10 @@ struct PDFReaderContainerView: View {
         PositionTrace.noteIntent(.programmatic("restore"))
         let opened = viewModel.restorePosition(from: opening.position.locator, readerMoved: readerMoved)
         PositionTrace.clearIntent()
+        if viewModel.isVisiting, let page = opening.position.locator?.page {
+            ReaderVisit.shared.noteSavedPlace(
+                PositionTrace.Spot(page: page + 1, pageCount: viewModel.totalPages), forBook: viewModel.bookFingerprintKey)
+        }
         if let opened {
             restoredPage = PDFPageRequest(page: opened)
             pageNavigator.syncCurrentPage(opened, totalPages: viewModel.totalPages)

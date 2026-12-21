@@ -45,6 +45,12 @@ final class PDFReaderViewModel {
     /// page first. Until then the opening page is a placeholder and must not
     /// be saved over the real position.
     private(set) var isOpenPositionSettled = false
+    /// Task 0247: the book is visited from an Updates note: page changes are not saved (nor
+    /// synced), and closing or backgrounding writes only a place scheduled before the visit.
+    /// The container sets it on open and on a visit's start; `visitBecameReading` clears it.
+    @ObservationIgnored var isVisiting = false
+    /// Task 0247: the last place handed to the position service (what a visit leaves on disk).
+    @ObservationIgnored private var lastScheduledLocator: Locator?
 
     /// Task 0165 (item 4): the page the open placed, held against PDFKit's
     /// own layout. PDFKit can report its first page (0) after the placement,
@@ -204,6 +210,8 @@ final class PDFReaderViewModel {
 
     /// Updates the lastOpenedAt timestamp for this book.
     func updateLastOpened() async {
+        // Task 0247: not for a visit from an Updates note (see `visitBecameReading`).
+        guard !isVisiting else { return }
         await lifecycle.updateLastOpened()
     }
 
@@ -215,15 +223,34 @@ final class PDFReaderViewModel {
 
     /// Closes the reader and flushes its position.
     func close() async {
-        let locator = isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil
-        await lifecycle.close(locator: locator)
+        await lifecycle.close(locator: flushLocator)
     }
 
     /// Called when the app moves to background while reader is open.
     /// Awaits the position save to guarantee it completes before iOS suspends.
     func onBackground() async {
-        let locator = isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil
-        await lifecycle.onBackground(locator: locator)
+        await lifecycle.onBackground(locator: flushLocator)
+    }
+
+    /// The place a close or background writes: the page on screen, or while visiting the place
+    /// scheduled before the visit (nil if none: the saved place stays as it is).
+    private var flushLocator: Locator? {
+        if isVisiting { return lastScheduledLocator }
+        return isDocumentLoaded && isOpenPositionSettled ? makeCurrentLocator() : nil
+    }
+
+    /// Task 0247: the visit became reading: the page on screen saves from now on.
+    func visitBecameReading() {
+        guard isVisiting else { return }
+        isVisiting = false
+        guard isDocumentLoaded, totalPages > 0, isOpenPositionSettled else { return }
+        Task { await lifecycle.updateLastOpened() }
+        schedulePositionSave(makeCurrentLocator())
+    }
+
+    private func schedulePositionSave(_ locator: Locator) {
+        lastScheduledLocator = locator
+        lifecycle.schedulePositionSave(locator: locator)
     }
 
     // MARK: - Page Changes (called by bridge)
@@ -255,7 +282,7 @@ final class PDFReaderViewModel {
         }
         let previousPage = currentPageIndex
         currentPageIndex = clamped
-        lifecycle.schedulePositionSave(locator: makeCurrentLocator())
+        if !isVisiting { schedulePositionSave(makeCurrentLocator()) }
         if clamped != previousPage { tracePageTurn(from: previousPage) }
         return nil
     }

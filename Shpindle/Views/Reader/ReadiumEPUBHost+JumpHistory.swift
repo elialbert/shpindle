@@ -42,6 +42,8 @@ extension ReadiumEPUBHost {
         router.load(history)
         router.onChange = { [weak persister] in persister?.historyChanged($0) }
         navCommander.historyPersister = persister
+        // Task 0247: a visit from an Updates note writes no history until it becomes reading.
+        persister.isPaused = viewModel?.isVisiting == true
         // Saves the place it opened at and any sync entry added on open, so a
         // force-quit before the next jump keeps both.
         persister.flush()

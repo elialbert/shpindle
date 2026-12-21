@@ -9,6 +9,9 @@
 // - The card is posted only when the annotation is among the live teammate annotations (the
 //   presenter shows nothing otherwise); the wait for the presence poll is bounded.
 // - One run at a time, cancelled when the reader disappears, so a stale link never acts late.
+// - Task 0247: taking a link starts a visit (`ReaderVisit`); this reports the landing and every
+//   position after it (page turns can make the visit reading), and ends the visit when the
+//   reader goes away.
 //
 // @coordinates-with: TeammateAnnotationLink.swift, TeammateAnnotationTap.swift, AnnotationThreadSheet.swift
 
@@ -48,6 +51,8 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
     @State private var debugTask: Task<Void, Never>?
     #endif
     @AppStorage(TeamPresenceController.enabledKey) private var presenceEnabled = true
+    /// Task 0247: the visit a taken link starts.
+    var visit: ReaderVisit = .shared
 
     func body(content: Content) -> some View {
         content
@@ -58,7 +63,12 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
                 #endif
             }
             .onReceive(NotificationCenter.default.publisher(for: .readerPositionDidChange)) { note in
-                if let locator = note.object as? Locator { positions.record(locator, visible: note.visibleRange) }
+                guard let locator = note.object as? Locator else { return }
+                positions.record(locator, visible: note.visibleRange)
+                // Task 0247: the bus is app-wide; only this book's places count as its turns.
+                if locator.bookFingerprint.canonicalKey == bookKey {
+                    visit.notePosition(locator, forBook: bookKey)
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .teammateAnnotationLinkRequested)) { note in
                 guard note.object as? String == bookKey else { return }
@@ -66,6 +76,7 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
             }
             .onDisappear {
                 run?.cancel(); run = nil
+                visit.readerClosed(forBook: bookKey)
                 #if DEBUG
                 debugTask?.cancel(); debugTask = nil
                 #endif
@@ -94,6 +105,7 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
 
     private func start(cold: Bool) {
         guard let link = TeammateAnnotationLinkCenter.shared.take(forBook: bookKey) else { return }
+        visit.start(link)
         run?.cancel()
         run = Task { await open(link, cold: cold) }
     }
@@ -128,6 +140,9 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
             }
         }
         guard !Task.isCancelled else { return }
+        // Task 0247: page turns away from here can make the visit reading (also when the jump
+        // never landed: the reader is wherever it is, and moving on from there is reading).
+        visit.landed(at: positions.last, forBook: bookKey)
         var found = false
         if landed {
             found = await wait(presenceTimeout) {
@@ -166,7 +181,7 @@ struct TeammateAnnotationLinkOpener: ViewModifier {
         return abs(have - wanted) <= 0.05
     }
 
-    nonisolated private static func chapterPath(_ href: String) -> String {
+    nonisolated static func chapterPath(_ href: String) -> String {
         var path = href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? href
         while path.hasPrefix("/") { path.removeFirst() }
         return path

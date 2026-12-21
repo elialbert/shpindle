@@ -75,6 +75,9 @@ struct ReaderTopChrome: View {
     let onSearch: () -> Void
     let onBookmark: () -> Void
     let onMore: () -> Void
+    /// Task 0247: set while the book is visited from an Updates note: "Back to Updates" takes the
+    /// title's place in the bar (never over the page's text).
+    var onBackToUpdates: (() -> Void)?
 
     init(
         theme: ReaderThemeV2,
@@ -85,7 +88,8 @@ struct ReaderTopChrome: View {
         onBack: @escaping () -> Void,
         onSearch: @escaping () -> Void,
         onBookmark: @escaping () -> Void,
-        onMore: @escaping () -> Void
+        onMore: @escaping () -> Void,
+        onBackToUpdates: (() -> Void)? = nil
     ) {
         self.theme = theme
         self.topSafeArea = topSafeArea
@@ -96,6 +100,7 @@ struct ReaderTopChrome: View {
         self.onSearch = onSearch
         self.onBookmark = onBookmark
         self.onMore = onMore
+        self.onBackToUpdates = onBackToUpdates
     }
 
     var body: some View {
@@ -106,8 +111,14 @@ struct ReaderTopChrome: View {
 
             HStack(spacing: 0) {
                 backButton
-                titleLabel
-                    .frame(maxWidth: .infinity)
+                Group {
+                    if let onBackToUpdates {
+                        ReaderVisitBackButton(theme: theme, action: onBackToUpdates)
+                    } else {
+                        titleLabel
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 trailingButtons
             }
             .padding(.horizontal, 14)

@@ -37,7 +37,8 @@ extension ReadiumEPUBHost {
 
     /// Keeps a picture of the page being left, for the next open.
     func captureOpenSnapshot() {
-        guard let locator = lastKnownReadiumLocator,
+        // Task 0247: a visited page is not the place the next open shows.
+        guard viewModel?.isVisiting != true, let locator = lastKnownReadiumLocator,
               let key = snapshotKey(for: locator, size: snapshotModel.size) else { return }
         snapshotModel.captureNow(key: key)
     }
