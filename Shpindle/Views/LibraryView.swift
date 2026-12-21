@@ -244,6 +244,13 @@ struct LibraryView: View {
                             isShowingUpdates = false
                             tapBook(book)
                         },
+                        onOpenAnnotation: { book, note in
+                            // The reader takes this when it appears (task 0245).
+                            TeammateAnnotationLinkCenter.shared.request(
+                                TeammateAnnotationLink(fingerprintKey: book.fingerprintKey, note: note))
+                            isShowingUpdates = false
+                            tapBook(book)
+                        },
                         onOpenSharedLibrary: {
                             openSharedLibraryAfterUpdates = true
                             isShowingUpdates = false

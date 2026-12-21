@@ -43,7 +43,7 @@ final class UpdateCenterUITests: XCTestCase {
     func testTeammateRowHidesAheadNotesUntilShown() {
         let app = launch(dark: false)
         app.buttons["updatesBellButton"].tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara added 3 notes'")).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara · 3 notes'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         func text(_ part: String) -> XCUIElement {
@@ -68,7 +68,7 @@ final class UpdateCenterUITests: XCTestCase {
     func testTeammateRowOffersTheBook() {
         let app = launch(dark: false)
         app.buttons["updatesBellButton"].tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara added 3 notes'")).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sara · 3 notes'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         let open = app.buttons["updatesOpenBookButton"]

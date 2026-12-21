@@ -139,12 +139,14 @@ struct UpdateCenterTeamNotesTests {
         #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara highlighted a passage"])
     }
 
-    @Test("Several new annotations on one book make one row, counted")
-    func severalAnnotationsOneRow() async throws {
+    @Test("Several new annotations on one book make one row per teammate, counted")
+    func severalAnnotationsOneRowPerTeammate() async throws {
         let persistence = try await makeTeamSyncedPersistence()
         let page = Self.page([item(kind: "note"), item(kind: "note"), item(user: "u-ben", kind: "highlight")])
         _ = try await makeClient([page], persistence: persistence).pullTeamChanges()
-        #expect(await persistence.fetchUpdateEntries().map(\.detail) == ["Sara and Ben added 3 notes and highlights"])
+        let details = await persistence.fetchUpdateEntries().map(\.detail)
+        #expect(Set(details) == ["Sara added 2 notes", "Ben highlighted a passage"])
+        #expect(details.count == 2)
     }
 
     @Test("A later pull while the row is unread refreshes it instead of adding a second")
@@ -237,7 +239,7 @@ struct UpdateCenterTeamNotesTests {
         let second = "aaaaaaaa-0000-4000-8000-00000000000d"
         let client = makeClient(
             [Self.page([item(kind: "note", id: first)], cursor: "ts:2"),
-             Self.page([item(kind: "note", created: "2026-12-18T12:00:00Z", updated: "2026-12-18T12:00:00Z", id: second)], cursor: "ts:3")],
+             Self.page([item(kind: "note", created: "2026-12-18T11:20:00Z", updated: "2026-12-18T11:20:00Z", id: second)], cursor: "ts:3")],
             persistence: persistence
         )
         _ = try await client.pullTeamChanges()
@@ -245,6 +247,92 @@ struct UpdateCenterTeamNotesTests {
         let row = try #require(await persistence.fetchUpdateEntries().first?.id)
         #expect(Set(TeamUpdateNoteStore.standard.load(bookId: serverBookId, entryId: row.uuidString)?.annotations.map(\.id) ?? [])
             == [first, second])
+    }
+
+    // MARK: - Writing sessions (task 0245)
+
+    private func at(_ minutes: Int) -> String {
+        // Minutes after 11:00 on the 18th, as a server time.
+        let total = 11 * 60 + minutes
+        return String(format: "2026-12-18T%02d:%02d:00Z", total / 60, total % 60)
+    }
+
+    private func noteItem(_ minutes: Int, user: String = "u-sara", book: String? = nil, id: String = UUID().uuidString.lowercased()) -> String {
+        item(user: user, kind: "note", book: book, created: at(minutes), updated: at(minutes), id: id)
+    }
+
+    @Test("A gap over 45 minutes inside one pull starts a second row; 45 exactly does not")
+    func gapSplitsSessions() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        // 0, 45 (joins: gap == 45 min), 100 (new: gap 55 min).
+        _ = try await makeClient([Self.page([noteItem(0), noteItem(45), noteItem(100)])], persistence: persistence).pullTeamChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.count == 2)
+        #expect(entries.map { $0.team?.count ?? 0 }.sorted() == [1, 2])
+    }
+
+    @Test("A note from a later pull within 45 minutes joins the row, which moves up and is unread again")
+    func laterPullJoinsSession() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let client = makeClient(
+            [Self.page([noteItem(0), noteItem(10)], cursor: "ts:2"), Self.page([noteItem(40)], cursor: "ts:3")],
+            persistence: persistence)
+        _ = try await client.pullTeamChanges()
+        let row = try #require(await persistence.fetchUpdateEntries().first)
+        await persistence.markUpdateRead(id: row.id)
+        _ = try await client.pullTeamChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.count == 1, "the later note continues the session")
+        #expect(entries.first?.id == row.id)
+        #expect(entries.first?.isRead == false, "new notes make the row unread again")
+        #expect(entries.first?.team?.count == 3)
+        #expect(entries.first?.createdAt == ShpindexWireDate.parse(at(40)), "ordered by the newest note's own time")
+    }
+
+    @Test("A note after a longer silence from a later pull makes a new row")
+    func laterPullAfterGapIsNewRow() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let client = makeClient(
+            [Self.page([noteItem(0)], cursor: "ts:2"), Self.page([noteItem(50)], cursor: "ts:3")], persistence: persistence)
+        _ = try await client.pullTeamChanges()
+        _ = try await client.pullTeamChanges()
+        #expect(await persistence.fetchUpdateEntries().count == 2)
+    }
+
+    @Test("Two teammates writing at once are two rows")
+    func twoTeammatesTwoRows() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        _ = try await makeClient(
+            [Self.page([noteItem(0), noteItem(5, user: "u-ben")])], persistence: persistence).pullTeamChanges()
+        let entries = await persistence.fetchUpdateEntries()
+        #expect(entries.count == 2)
+        #expect(Set(entries.compactMap { $0.team?.userName }) == ["Sara", "Ben"])
+    }
+
+    @Test("The row's time and day come from the note's own created time, not from when it arrived")
+    @MainActor func rowTimeIsCreatedAt() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        _ = try await makeClient([Self.page([noteItem(0), noteItem(12)])], persistence: persistence).pullTeamChanges()
+        let row = try #require(await persistence.fetchUpdateEntries().first)
+        #expect(row.createdAt == ShpindexWireDate.parse(at(12)))
+        #expect(row.team?.first == ShpindexWireDate.parse(at(0)))
+        #expect(row.team?.last == ShpindexWireDate.parse(at(12)))
+        let sections = UpdateCenterView.groupedByDay([row])
+        #expect(sections.count == 1)
+        #expect(sections.first?.day == Calendar.current.startOfDay(for: ShpindexWireDate.parse(at(12)) ?? Date()))
+    }
+
+    @Test("Sessions and the 30-day prune follow the server created_at, not a note written offline long ago")
+    @MainActor func serverTimeDrivesRowAndPrune() async throws {
+        let persistence = try await makeTeamSyncedPersistence()
+        let old = "2026-10-01T09:00:00Z"
+        let offline = noteItem(0).replacingOccurrences(
+            of: #""client_created_at":"\#(at(0))""#, with: #""client_created_at":"\#(old)""#)
+        #expect(offline.contains(old))
+        _ = try await makeClient([Self.page([offline])], persistence: persistence).pullTeamChanges()
+        let row = try #require(await persistence.fetchUpdateEntries().first)
+        #expect(row.createdAt == ShpindexWireDate.parse(at(0)))
+        #expect(row.team?.last == ShpindexWireDate.parse(at(0)))
     }
 
     // MARK: - Silence

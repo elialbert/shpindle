@@ -116,6 +116,11 @@ final class ReaderRenderRecorder: NSObject {
         appendLine(["event": "chrome", "name": visible ? "shown" : "hidden"])
     }
 
+    /// Task 0245: a step of the teammate-note deep link (posted, position seen, landed).
+    static func deepLink(_ step: String, _ detail: String) {
+        appendLine(["event": "deepLink", "name": step, "detail": detail])
+    }
+
     /// Task 0214: a picture of the page is on disk (written with or without a reader).
     static func snapshotSaved() {
         appendLine(["event": "snapshotSaved"])

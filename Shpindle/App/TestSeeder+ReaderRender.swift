@@ -107,6 +107,14 @@ extension TestSeeder {
             .init(id: "inline-1", quote: "The lighthouse keeper counts the tidemarks each evening"),
             .init(id: "inline-2", quote: "checks the rope and the lantern before dusk"),
         ]
+        // Task 0245: with a place in the chapter, the quotes are paragraphs of the default book's
+        // long chapter (about its second page), so the navigator can find them.
+        if renderTeammateProgression != nil {
+            quotes = [
+                .init(id: "inline-1", quote: "Para 020. The keeper counts tide 020 and writes it down."),
+                .init(id: "inline-2", quote: "Para 021. The keeper counts tide 021 and writes it down."),
+            ]
+        }
         // Task 0229: the heading is the first line of the page.
         if ProcessInfo.processInfo.arguments.contains("--render-teammate-first-line") {
             quotes.append(.init(id: "inline-3", quote: "Inline Markup"))
@@ -117,6 +125,13 @@ extension TestSeeder {
             quotes.append(.init(id: "inline-5", quote: "Markup"))
         }
         return quotes
+    }
+
+    /// Task 0245: `--render-teammate-progression=<0..1>` gives the harness quotes a place in the
+    /// chapter, so a link can aim at a page of the chapter other than the one the book is saved on.
+    static var renderTeammateProgression: Double? {
+        ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--render-teammate-progression=") }
+            .flatMap { Double($0.dropFirst("--render-teammate-progression=".count)) }
     }
 
     struct RenderTeammateQuote {
