@@ -17,9 +17,12 @@ struct UpdateCenterView: View {
     let onOpenBook: (LibraryBookItem) -> Void
     /// Task 0245: a tap on one teammate note opens its book at that note with the card.
     /// Task 0247: the row's id comes along, so Back to Updates can reopen the sheet on it.
-    var onOpenAnnotation: (LibraryBookItem, TeammateAnnotation, UUID) -> Void = { _, _, _ in }
+    /// The route names the row and note (task 0248's conversation); Back to Updates reopens it.
+    var onOpenAnnotation: (LibraryBookItem, UpdateConversationRoute) -> Void = { _, _ in }
     /// Task 0247: the row to open expanded and scroll to (Back to Updates).
     var focusEntry: UUID?
+    /// Task 0247: the conversation "Show in Book" left from, shown again on Back to Updates.
+    var focusConversation: UpdateConversationRoute?
     let onOpenSharedLibrary: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -105,6 +108,9 @@ struct UpdateCenterView: View {
             guard let focusEntry, center.entries.contains(where: { $0.id == focusEntry }) else { return }
             expanded = focusEntry
             proxy.scrollTo(focusEntry, anchor: .top)
+            if let focusConversation, focusConversation.entryId == focusEntry, conversation == nil {
+                conversation = focusConversation
+            }
         }
         }
     }
@@ -157,10 +163,10 @@ struct UpdateCenterView: View {
 
     /// "Show in Book" from a conversation: mark the row read and hand book and note up. A book that left the
     /// library gets the same notice as the row's other taps.
-    private func openNote(_ note: TeammateAnnotation, in entry: UpdateEntryRecord) {
+    private func openNote(_ route: UpdateConversationRoute, in entry: UpdateEntryRecord) {
         center.markRead(entry.id)
         guard let book = localBook(entry) else { missing = entry; return }
-        onOpenAnnotation(book, note, entry.id)
+        onOpenAnnotation(book, route)
     }
 
     /// Task 0248: a tap on one note opens its conversation; the row counts as read.
@@ -175,7 +181,7 @@ struct UpdateCenterView: View {
         if let entry = center.entries.first(where: { $0.id == route.entryId }), let book = localBook(entry) {
             UpdateConversationView(
                 route: route, entry: entry, book: book, center: center,
-                onShowInBook: { openNote(route.note, in: entry) })
+                onShowInBook: { openNote(route, in: entry) })
         } else {
             ContentUnavailableView("Conversation unavailable", systemImage: "text.bubble",
                                    description: Text("This book or update is no longer here."))

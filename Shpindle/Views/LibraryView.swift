@@ -33,6 +33,8 @@ struct LibraryView: View {
     @State private var isShowingUpdates = false
     /// Task 0247: the Updates row to reopen on after Back to Updates.
     @State private var updatesFocus: UUID?
+    /// Task 0247: the conversation the visited note was shown from.
+    @State private var updatesConversation: UpdateConversationRoute?
     /// Feature #60 WI-9: raw search text. Empty unless the search bar
     /// is open and the user has typed. `LibraryContainerModel` trims it.
     @State private var searchQuery: String = ""
@@ -186,6 +188,7 @@ struct LibraryView: View {
                     // Task 0247: Back to Updates closed the visited book; the sheet comes back.
                     if let reopen = ReaderVisit.shared.takeReopenRequest() {
                         updatesFocus = reopen.entryId
+                        if updatesConversation?.entryId != reopen.entryId { updatesConversation = nil }
                         isShowingUpdates = true
                     }
                 }
@@ -252,15 +255,17 @@ struct LibraryView: View {
                             isShowingUpdates = false
                             tapBook(book)
                         },
-                        onOpenAnnotation: { book, note, entryId in
+                        onOpenAnnotation: { book, route in
                             // The reader takes this when it appears (task 0245) and visits the
                             // note (task 0247).
                             TeammateAnnotationLinkCenter.shared.request(
-                                TeammateAnnotationLink(fingerprintKey: book.fingerprintKey, note: note, entryId: entryId))
+                                TeammateAnnotationLink(fingerprintKey: book.fingerprintKey, note: route.note, entryId: route.entryId))
+                            updatesConversation = route
                             isShowingUpdates = false
                             tapBook(book)
                         },
                         focusEntry: updatesFocus,
+                        focusConversation: updatesConversation,
                         onOpenSharedLibrary: {
                             openSharedLibraryAfterUpdates = true
                             isShowingUpdates = false

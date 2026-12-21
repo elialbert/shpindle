@@ -26,8 +26,8 @@ final class UpdateCenterVisitUITests: ReaderRenderTestCase {
         add(attachment)
     }
 
-    /// Opens the Updates sheet, expands the teammate row and taps its first note; waits for the
-    /// card over the note's page, then puts the card away.
+    /// Opens the Updates sheet, expands the teammate row, taps its first note and "Show in Book"
+    /// in its conversation; waits for the card over the note's page, then puts the card away.
     private func visitANote(file: StaticString = #filePath, line: UInt = #line) {
         let bell = app.buttons["updatesBellButton"]
         XCTAssertTrue(bell.waitForHittable(timeout: 30), "the Updates bell", file: file, line: line)
@@ -38,6 +38,10 @@ final class UpdateCenterVisitUITests: ReaderRenderTestCase {
         let note = app.buttons.matching(identifier: "updatesTeamNote").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "a tappable note", file: file, line: line)
         note.tap()
+        // Task 0248: the note opens its conversation in Updates; Show in Book is the way in.
+        let show = app.buttons["updatesConversationShowInBook"]
+        XCTAssertTrue(show.waitForHittable(timeout: 10), "the conversation offers the book", file: file, line: line)
+        show.tap()
         let card = app.descendants(matching: .any)["annotationThread"]
         XCTAssertTrue(card.waitForExistence(timeout: 30), "the note card opens over the book", file: file, line: line)
         waitForEvents(after: 0, "the visit lands on the note's chapter", timeout: 30, file: file, line: line) {
@@ -62,9 +66,12 @@ final class UpdateCenterVisitUITests: ReaderRenderTestCase {
         XCTAssertEqual(back.label, "Back to Updates")
         shot("1-visit-pill")
         back.tap()
-        let note = app.buttons.matching(identifier: "updatesTeamNote").firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 20), "the Updates sheet is back, its row open")
+        let show = app.buttons["updatesConversationShowInBook"]
+        XCTAssertTrue(show.waitForExistence(timeout: 20), "the Updates sheet is back, on the note's conversation")
         shot("2-back-in-updates")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let note = app.buttons.matching(identifier: "updatesTeamNote").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "under it, the row the note came from is open")
         app.buttons["updatesDoneButton"].tap()
         XCTAssertTrue(app.buttons["updatesBellButton"].waitForHittable(timeout: 15), "the sheet closed")
         XCTAssertEqual(reopenedChapter(), "appendix.xhtml", "the book opens at the place saved before the visit")
