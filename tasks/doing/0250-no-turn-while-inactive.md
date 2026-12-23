@@ -1,7 +1,7 @@
 ---
 id: 0250
 title: Ignore tap-to-turn taps that land while the app is not active
-owner: unassigned
+owner: claude (worker vreader-0250) (coordinator t1b)
 depends-on: []
 branch: task/0250-no-turn-while-inactive
 ---
