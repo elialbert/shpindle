@@ -1,9 +1,9 @@
 ---
 id: 0251
 title: Paragraph indents back by default, keep the book's section gaps, no blank page at chapter end
-owner: TBD
+owner: claude (coordinator t1b)
 depends-on: []
-branch: TBD
+branch: task/0251-paragraph-indents-blank-page
 ---
 
 # 0251 Paragraph indents back, section gaps kept, no blank trailing page
