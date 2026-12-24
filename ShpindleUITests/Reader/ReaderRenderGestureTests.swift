@@ -66,6 +66,40 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         }
     }
 
+    /// Task 0250: a tap delivered while the app is not active neither turns the page nor
+    /// shows the HUD; after returning to the app, taps turn pages again. The app is made
+    /// to report `.inactive` until it has been backgrounded (`installInactiveTapHook`).
+    func testTapWhileInactiveDoesNothingAndTurnsAgainAfterReturning() throws {
+        extraLaunchArguments = ["--taps-inactive-until-backgrounded"]
+        launch(position: "plain")
+        openBook()
+        let from = try currentPage()
+        let back = app.buttons[AccessibilityID.readerBackButton]
+        for (name, x) in [("next", screen.width - 30), ("centre", screen.width / 2)] {
+            let before = events().filter { $0.event == "tapIgnored" }.count
+            let mark = events().count
+            point(x, screen.height / 2).tap()
+            waitForEvents(after: 0, "the \(name) tap is ignored") {
+                $0.filter { $0.event == "tapIgnored" }.count > before
+            }
+            let after = events().dropFirst(mark)
+            XCTAssertTrue(after.compactMap(\.shownPage).allSatisfy { $0.page == from.page }, "\(name) tap turned the page")
+            XCTAssertFalse(back.exists && back.isHittable, "\(name) tap showed the HUD")
+        }
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 30))
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+
+        // Nothing moved: this is the first turn, forward one page.
+        let mark = events().count
+        point(screen.width - 30, screen.height / 2).tap()
+        waitForEvents(after: mark, "a tap turns the page once active again", timeout: 30) {
+            $0.compactMap(\.shownPage).last.map { $0.page == from.page + 1 } == true
+        }
+    }
+
     /// Task 0060. WebKit gives a link the click of a finger just beside it,
     /// while the page reports a plain touch there: that tap used to turn the
     /// page and follow the link. The fixture link reaches into both edge zones.
