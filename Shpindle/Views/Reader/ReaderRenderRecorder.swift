@@ -98,7 +98,7 @@ final class ReaderRenderRecorder: NSObject {
         appendWithoutReader(["event": "library"])
     }
 
-    /// Tasks 0244, 0250: a tap was swallowed (`name` = the edge, or `inactive`).
+    /// Tasks 0244, 0250: a tap was swallowed (`name` = `edge=<side>` or `reason=inactive`).
     static func tapIgnored(_ name: String) {
         appendLine(["event": "tapIgnored", "name": name])
     }

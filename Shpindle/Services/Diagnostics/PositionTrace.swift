@@ -110,21 +110,22 @@ enum PositionTrace {
         case edge(String)
         /// 0250: delivered while the app was not active.
         case inactive
+
+        var field: String {
+            switch self {
+            case let .edge(edge): "edge=\(edge)"
+            case .inactive: "reason=inactive"
+            }
+        }
     }
 
     /// A tap was swallowed (no turn, no chrome toggle).
     /// Line: `tap-ignored <edge=left|edge=right|reason=inactive> x=<0..1> y=<0..1>`.
     static func noteTapIgnored(_ why: TapIgnoredReason, x: Double, y: Double) {
-        let field: String
-        let name: String
-        switch why {
-        case let .edge(edge): (field, name) = ("edge=\(edge)", edge)
-        case .inactive: (field, name) = ("reason=inactive", "inactive")
-        }
         #if DEBUG
-        ReaderRenderRecorder.tapIgnored(name)
+        ReaderRenderRecorder.tapIgnored(why.field)
         #endif
-        emit(String(format: "tap-ignored %@ x=%.3f y=%.3f", field, min(max(x, 0), 1), min(max(y, 0), 1)))
+        emit(String(format: "tap-ignored %@ x=%.3f y=%.3f", why.field, min(max(x, 0), 1), min(max(y, 0), 1)))
     }
 
     /// The tap router turned a page: the tap's own touch point, if it was just seen.
