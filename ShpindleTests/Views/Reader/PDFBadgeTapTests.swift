@@ -133,6 +133,21 @@ struct PDFBadgeTapTests {
         try #require(fixture.team.badgeMap["t1"]?.bounds)
     }
 
+    // Task 0250: the bridge's own tap path, with the app no longer active.
+    @Test func aPageTapWhileTheAppIsNotActiveDoesNothing() throws {
+        let fixture = try makeFixture(ownOnFirstLine: false)
+        defer { fixture.window.isHidden = true }
+        let realState = ReaderTapZoneRouter.appState
+        defer { ReaderTapZoneRouter.appState = realState }
+        fixture.coordinator.pagedLayout = .paged
+        let blank = CGPoint(x: 20, y: 30) // no text, highlight or badge there
+
+        ReaderTapZoneRouter.appState = { .inactive }
+        #expect(tap(fixture, atPagePoint: blank) == [])
+        ReaderTapZoneRouter.appState = { .active }
+        #expect(tap(fixture, atPagePoint: blank) == [.content])
+    }
+
     @Test func badgeOverFullySharedTextOpensTheTeammatesCard() throws {
         let fixture = try makeFixture(ownOnFirstLine: false)
         defer { fixture.window.isHidden = true }

@@ -21,6 +21,7 @@
 
 import XCTest
 import Foundation
+import UIKit
 @testable import Shpindle
 
 @MainActor
@@ -292,6 +293,17 @@ final class ReaderTapZoneRouterTests: XCTestCase {
 // Task 0244: edge strip (grip rejection).
 @MainActor
 final class ReaderTapZoneRouterEdgeTests: XCTestCase {
+    private var realState: (@MainActor () -> UIApplication.State)!
+
+    override func setUp() async throws {
+        realState = ReaderTapZoneRouter.appState
+        ReaderTapZoneRouter.appState = { .active }
+    }
+
+    override func tearDown() async throws {
+        ReaderTapZoneRouter.appState = realState
+    }
+
     func test_deadEdge_boundaries() {
         let w: CGFloat = 400
         XCTAssertEqual(ReaderTapZoneRouter.deadEdge(x: 0, totalWidth: w), .left)
@@ -308,13 +320,13 @@ final class ReaderTapZoneRouterEdgeTests: XCTestCase {
         var lines: [String] = []
         PositionTrace.sink = { lines.append($0) }
         defer { PositionTrace.sink = nil }
-        XCTAssertTrue(ReaderTapZoneRouter.swallowsEdgeTap(x: 2, y: 100, totalWidth: 400, totalHeight: 800))
+        XCTAssertTrue(ReaderTapZoneRouter.swallowsTap(x: 2, y: 100, totalWidth: 400, totalHeight: 800))
         XCTAssertEqual(lines, ["tap-ignored edge=left x=0.005 y=0.125"])
         lines.removeAll()
-        XCTAssertTrue(ReaderTapZoneRouter.swallowsEdgeTap(x: 399, y: 800, totalWidth: 400, totalHeight: 800))
+        XCTAssertTrue(ReaderTapZoneRouter.swallowsTap(x: 399, y: 800, totalWidth: 400, totalHeight: 800))
         XCTAssertTrue(lines.first?.hasPrefix("tap-ignored edge=right") == true)
         lines.removeAll()
-        XCTAssertFalse(ReaderTapZoneRouter.swallowsEdgeTap(x: 30, y: 100, totalWidth: 400, totalHeight: 800))
+        XCTAssertFalse(ReaderTapZoneRouter.swallowsTap(x: 30, y: 100, totalWidth: 400, totalHeight: 800))
         XCTAssertTrue(lines.isEmpty)
     }
 
@@ -325,9 +337,66 @@ final class ReaderTapZoneRouterEdgeTests: XCTestCase {
         posted.isInverted = true
         let t = NotificationCenter.default.addObserver(forName: .readerPreviousPage, object: nil, queue: nil) { _ in posted.fulfill() }
         defer { NotificationCenter.default.removeObserver(t) }
-        if !ReaderTapZoneRouter.swallowsEdgeTap(x: 0, y: 10, totalWidth: 400, totalHeight: 800) {
+        if !ReaderTapZoneRouter.swallowsTap(x: 0, y: 10, totalWidth: 400, totalHeight: 800) {
             ReaderTapZoneRouter.dispatch(x: 0, totalWidth: 400, layout: .paged)
         }
         wait(for: [posted], timeout: 0.2)
+    }
+}
+
+// Task 0250: a touch delivered after the app resigned active (lock, home swipe, a system
+// panel) is not a page turn.
+@MainActor
+final class ReaderTapZoneRouterInactiveTests: XCTestCase {
+    private var realState: (@MainActor () -> UIApplication.State)!
+    private var lines: [String] = []
+
+    override func setUp() async throws {
+        realState = ReaderTapZoneRouter.appState
+        PositionTrace.sink = { [unowned self] in lines.append($0) }
+    }
+
+    override func tearDown() async throws {
+        ReaderTapZoneRouter.appState = realState
+        PositionTrace.sink = nil
+    }
+
+    /// What the bridges do with a tap; returns the notifications it posted.
+    private func tap(x: CGFloat) -> [Notification.Name] {
+        nonisolated(unsafe) var posted: [Notification.Name] = []
+        let tokens = [Notification.Name.readerNextPage, .readerPreviousPage, .readerContentTapped].map {
+            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: nil) { posted.append($0.name) }
+        }
+        defer { tokens.forEach(NotificationCenter.default.removeObserver) }
+        if !ReaderTapZoneRouter.swallowsTap(x: x, y: 600, totalWidth: 400, totalHeight: 800) {
+            ReaderTapZoneRouter.dispatch(x: x, totalWidth: 400, layout: .paged)
+        }
+        return posted
+    }
+
+    func test_active_tapsTurnAndToggle() {
+        ReaderTapZoneRouter.appState = { .active }
+        XCTAssertEqual(tap(x: 14), [.readerPreviousPage])
+        XCTAssertEqual(tap(x: 200), [.readerContentTapped])
+        XCTAssertEqual(tap(x: 380), [.readerNextPage])
+        XCTAssertFalse(lines.contains { $0.hasPrefix("tap-ignored") })
+    }
+
+    func test_inactiveOrBackground_noTurnNoChromeToggle_andLogged() {
+        for state in [UIApplication.State.inactive, .background] {
+            ReaderTapZoneRouter.appState = { state }
+            for x: CGFloat in [14, 200, 380] {
+                lines.removeAll()
+                XCTAssertEqual(tap(x: x), [], "x=\(x)")
+                XCTAssertEqual(lines, [String(format: "tap-ignored reason=inactive x=%.3f y=0.750", x / 400)])
+            }
+        }
+    }
+
+    func test_backToActive_tapsTurnAgain() {
+        ReaderTapZoneRouter.appState = { .inactive }
+        XCTAssertEqual(tap(x: 380), [])
+        ReaderTapZoneRouter.appState = { .active }
+        XCTAssertEqual(tap(x: 380), [.readerNextPage])
     }
 }

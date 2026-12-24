@@ -38,6 +38,10 @@
 //   unit tests can exercise the routing decision without a notification
 //   round-trip (the dispatch overload covers the wiring path).
 //
+// - Task 0250: the bridges ask `swallowsTap` right before dispatching, after any
+//   await, so a tap delivered once the app is no longer active does nothing. Only
+//   taps: swipes, keys, VoiceOver and programmatic moves never go through it.
+//
 // @coordinates-with: TapZoneConfig.swift, ReaderNotifications.swift,
 //                    EPUBLayoutPreference.swift, TapZoneOverlay.swift
 //                    (kept dormant for legacy compat — its TapZoneDispatcher
@@ -104,13 +108,45 @@ enum ReaderTapZoneRouter {
         return nil
     }
 
-    /// True (and logs `tap-ignored`) when the tap is swallowed by an edge strip.
+    /// Task 0250: the one read of the app's state for taps (tests replace it). A touch
+    /// can be delivered after the app resigned active (lock, home swipe, a system panel);
+    /// acting on it moves the saved place as the user leaves.
+    @MainActor static var appState: @MainActor () -> UIApplication.State = {
+        UIApplication.shared.applicationState
+    }
+
+    #if DEBUG
+    /// Task 0250, UI tests: XCUITest cannot touch an app that really is inactive (the
+    /// system panel takes the touch), so with this argument taps see `.inactive` until
+    /// the app has been to the background once, then the real state.
+    static let inactiveUntilBackgroundedArgument = "--taps-inactive-until-backgrounded"
+
+    @MainActor
+    static func installInactiveTapHook(arguments: [String]) {
+        guard arguments.contains(inactiveUntilBackgroundedArgument) else { return }
+        let real = appState
+        appState = { .inactive }
+        _ = NotificationCenter.default.addMainActorObserver(
+            forName: UIApplication.didEnterBackgroundNotification
+        ) { appState = real }
+    }
+    #endif
+
+    /// True (and logs `tap-ignored`) when the tap must do nothing: the app is not active,
+    /// or the tap is in an edge strip. Ask at the moment the tap would act.
     /// `x`/`y` are in the surface's coordinates; `totalHeight` scales the logged y.
     @MainActor
-    static func swallowsEdgeTap(x: CGFloat, y: CGFloat, totalWidth: CGFloat, totalHeight: CGFloat) -> Bool {
-        guard let edge = deadEdge(x: x, totalWidth: totalWidth) else { return false }
+    static func swallowsTap(x: CGFloat, y: CGFloat, totalWidth: CGFloat, totalHeight: CGFloat) -> Bool {
+        let why: PositionTrace.TapIgnoredReason
+        if appState() != .active {
+            why = .inactive
+        } else if let edge = deadEdge(x: x, totalWidth: totalWidth) {
+            why = .edge(edge.rawValue)
+        } else {
+            return false
+        }
         PositionTrace.noteTapIgnored(
-            edge: edge.rawValue, x: Double(x / totalWidth),
+            why, x: totalWidth > 0 ? Double(x / totalWidth) : 0,
             y: totalHeight > 0 ? Double(y / totalHeight) : 0)
         return true
     }
@@ -118,14 +154,14 @@ enum ReaderTapZoneRouter {
     /// As above for a tap at `point` in `view`'s coordinates, measured against the WINDOW's
     /// edges (the reader view can sit inside horizontal safe areas in landscape).
     @MainActor
-    static func swallowsEdgeTap(at point: CGPoint, in view: UIView) -> Bool {
+    static func swallowsTap(at point: CGPoint, in view: UIView) -> Bool {
         guard let window = view.window else {
-            return swallowsEdgeTap(
+            return swallowsTap(
                 x: point.x - view.bounds.minX, y: point.y - view.bounds.minY,
                 totalWidth: view.bounds.width, totalHeight: view.bounds.height)
         }
         let inWindow = view.convert(point, to: window)
-        return swallowsEdgeTap(
+        return swallowsTap(
             x: inWindow.x - window.bounds.minX, y: inWindow.y - window.bounds.minY,
             totalWidth: window.bounds.width, totalHeight: window.bounds.height)
     }

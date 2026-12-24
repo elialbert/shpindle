@@ -59,6 +59,7 @@ struct ShpindleApp: App {
         if ReaderPerformance.isBenchmarking { MainRunLoopTrace.start() }
         let config = TestLaunchConfig.parse(ProcessInfo.processInfo.arguments)
         self.testConfig = config
+        ReaderTapZoneRouter.installInactiveTapHook(arguments: ProcessInfo.processInfo.arguments)
 
         // --seed-corrupt-db: simulate database init failure for error screen tests
         if config.seedCorruptDB {
