@@ -16,11 +16,11 @@ Eli (2026-12-24), reading *The Devils* (Abercrombie), book sha 4ab4dee3…:
 ## Do
 1. **Confirm the blank page first.** Reproduce on the sim with a fixture that ends a resource with a paragraph whose last line falls at the page bottom (or a JS probe comparing the last element's bottom with `scrollWidth/innerWidth`). Write the failing test before the fix. If the cause is not the trailing margin, fix the real cause and say so in the report.
 2. Fix it so the last element(s) in a resource never create an extra empty page (e.g. an injected rule zeroing the trailing margin of the body's last descendants, in `ReadiumReaderCoordinator+Transparency.swift` `setupUserScripts` next to `shpindle-heading-align`), without clipping real content.
-3. **Paragraph indents default on (non-CJK):** restore a first-line indent (about the book's 1.2em; pick a value in 1.2–1.5rem) and reduce the app's paragraph spacing to small or none (owner-may-flip, record the values). The first paragraph after a heading has no indent (`h1+p … h6+p { text-indent:0 }` or equivalent). CJK defaults unchanged.
-4. **Keep the publisher's section gaps:** a paragraph whose book CSS gives it a top margin (e.g. `flush_left` margin-top:1em) must show that gap on the phone. If Readium's paragraphSpacing `!important` is what flattens it, stop setting paragraphSpacing (nil) so publisher margins show, or otherwise ensure larger publisher margins win. Check a book without such classes still looks right (indents only).
+3. **The book's own CSS decides (changed 2026-12-24, Eli: "i want this to work for every book. so we probably just need to use the styles the book has? mostly?").** `paragraphIndent` and `paragraphSpacing` are nil for every book, so indents, gaps and section breaks (e.g. `flush_left` margin-top:1em) are the publisher's. No app-chosen indent, no `h1+p` rule. CJK defaults unchanged.
+4. **Fallback for books with no cue:** where ordinary body paragraphs compute to zero text-indent AND zero vertical margin, add a small paragraph gap so paragraphs stay distinguishable. Readium CSS must not flatten publisher margins or indents.
 5. Telemetry not needed.
 
 ## Done when
 - A failing-then-passing test for the trailing blank page (ReaderRender or similar), and the existing render tests pass.
-- Tests on a fixture: ordinary paragraphs have a non-zero first-line indent; the paragraph after a heading has none; a `margin-top:1em` section-break paragraph keeps a visible gap larger than ordinary paragraph spacing.
-- Fast plan + ReaderRender pass. Report lists the chosen indent/spacing values (owner-may-flip) and a phone check (The Devils ch. 59 end, a POV change in a chapter).
+- Tests on fixtures: an indented book keeps its indents and shows its `margin-top:1em` section breaks; a margin-spaced book with no indent keeps its margins; a book with no paragraph cue gets the small fallback gap. The blank-page fix holds when the last paragraph has its own bottom margin.
+- Fast plan + ReaderRender pass. Report lists the fallback gap value (owner-may-flip) and a phone check (The Devils ch. 59 end, a POV change in a chapter).
