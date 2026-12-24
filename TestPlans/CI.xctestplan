@@ -53,6 +53,7 @@
         "ReadiumInstantTurnResponderTests",
         "ReadiumLoadMoveReplayTests",
         "ReadiumLocationOrderTests",
+        "ReadiumParagraphLayoutTests",
         "ReadiumPrewarmedOpenTests",
         "ReadiumProgressionMoveHoldTests",
         "RealDebugBridgeContextTests"

@@ -87,10 +87,10 @@ struct ReadiumEPUBPreferencesMappingTests {
         #expect(ReadiumReaderCoordinator.requiresLayoutRefit(from: dark, to: larger))
     }
 
-    @Test func defaultProseUsesParagraphSpacingAndNormalTracking() {
+    @Test func defaultProseKeepsTheBooksParagraphsAndNormalTracking() {
         let p = prefs()
-        #expect(p.paragraphSpacing == 0.5)
-        #expect(p.paragraphIndent == 0)
+        #expect(p.paragraphSpacing == nil)
+        #expect(p.paragraphIndent == nil)
         #expect(p.letterSpacing == nil)
         #expect(p.wordSpacing == 0)
     }
