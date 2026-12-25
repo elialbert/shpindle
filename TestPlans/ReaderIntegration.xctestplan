@@ -43,7 +43,8 @@
         "ReadiumLocationOrderTests",
         "ReadiumParagraphLayoutTests",
         "ReadiumPrewarmedOpenTests",
-        "ReadiumProgressionMoveHoldTests"
+        "ReadiumProgressionMoveHoldTests",
+        "ReadiumTurnRevertTests"
       ],
       "target" : {
         "containerPath" : "container:Shpindle.xcodeproj",
