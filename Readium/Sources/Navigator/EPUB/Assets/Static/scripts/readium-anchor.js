@@ -483,6 +483,15 @@
         if (layoutKey(L) === held.key && L.page !== held.page) sticky = null;
     }, { passive: true });
 
+    // The page on screen, and the one `progression` is in this layout (the
+    // same page when there is nothing to compare).
+    function pages(progression) {
+        const L = layout();
+        const page = Number.isFinite(L.page) ? L.page : 0;
+        if (typeof progression !== "number" || L.scroll || !(L.width > 0)) return { page, expectedPage: page };
+        return { page, expectedPage: Math.round(progression * L.scrollWidth / L.width) };
+    }
+
     // Tells the navigator where the anchor is now (its DEBUG invariant).
     function report(reason, anchor) {
         const handler = window.webkit && window.webkit.messageHandlers
@@ -552,14 +561,22 @@
         // sticky one (put back on screen if a relayout is still pending), else
         // the first visible character, which then sticks. `moved`: the page
         // had to be put back, so a progression read before this call is stale.
-        current() {
+        //
+        // `progression` (optional): the one the anchor is to be reported with.
+        // The scroll can jump back to an older page for a moment after a burst
+        // of turns, so a new anchor sticks only when it was read on that
+        // progression's page. The caller compares `page` with `expectedPage`.
+        // `held`: the anchor was already sticky, so its page was checked then.
+        current(progression) {
             if (sticky) {
                 const r = place(sticky);
-                return { anchor: sticky, moved: !!(r && r.moved) };
+                return Object.assign({ anchor: sticky, moved: !!(r && r.moved), held: true }, pages(progression));
             }
             const a = capture();
-            if (a) { sticky = a; hold(); }
-            return a && { anchor: a, moved: false };
+            if (!a) return null;
+            const p = pages(progression);
+            if (p.page === p.expectedPage) { sticky = a; hold(); }
+            return Object.assign({ anchor: a, moved: false, held: false }, p);
         },
         // After layout has settled: the sticky anchor placed and checked.
         async settled() {

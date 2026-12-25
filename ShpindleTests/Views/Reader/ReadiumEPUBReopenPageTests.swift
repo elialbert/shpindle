@@ -288,22 +288,24 @@ final class ReadiumEPUBReopenPageTests: ReadiumEPUBReopenPageTestCase {
         defer { PositionTrace.sink = nil }
 
         let first = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: nil)
-        first.jumpBack(toPage: 1, from: 40, duringReads: jumpedReads)
         await first.turnForward(40)
+        first.jumpBack(toPage: 1, duringReads: jumpedReads)
         let left = try await first.settledPage()
         XCTAssertGreaterThan(first.jumpBacks, 0, "no jump-back was forced; the test shows nothing")
-        XCTAssertEqual(left.index, 40)
+        // Not always page 40: WebKit's own jump-back can undo some of the turns.
+        XCTAssertGreaterThan(left.index, 1)
+        XCTAssertEqual(left.index, first.jumpedFrom)
         let saved = try XCTUnwrap(first.locators.last)
         XCTAssertEqual(
             try XCTUnwrap(saved.locations.progression), Double(left.index) / Double(left.count), accuracy: 0.002)
-        for delivered in first.locators where (delivered.locations.progression ?? 0) > 0.4 {
+        for delivered in first.locators where (delivered.locations.progression ?? 0) > 0 {
             guard let anchor = ContentAnchor(locator: delivered) else { continue }
             let page = try await first.page(of: anchor)
             XCTAssertEqual(page, left.index, "delivered anchor \(anchor.offset) of another page")
         }
         if savesAnchor { XCTAssertNotNil(ContentAnchor(locator: saved), "the anchor was not read again") }
         XCTAssertFalse(lines.isEmpty, "no mismatch was traced")
-        XCTAssertEqual(Set(lines), ["anchor-mismatch anchorPage=2 page=41"])
+        XCTAssertEqual(Set(lines), ["anchor-mismatch anchorPage=2 page=\(left.index + 1)"])
         first.close()
 
         let reader = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: saved)
@@ -1655,10 +1657,13 @@ private final class Reader {
     /// Task 0252: anchor reads during which the scroll was jumped back.
     private(set) var jumpBacks = 0
 
-    /// In the first location update on page `page` (0-based), scrolls the web
+    /// The page (0-based) it was jumped back from.
+    private(set) var jumpedFrom: Int?
+
+    /// In the next location update past page `other` (0-based), scrolls the web
     /// page back to `other` before each of the first `reads` anchor reads, and
-    /// to `page` again before the next read or when the update is computed.
-    func jumpBack(toPage other: Int, from page: Int, duringReads reads: Int) {
+    /// to its page again before the next read or when the update is computed.
+    func jumpBack(toPage other: Int, duringReads reads: Int) {
         var isDone = false
         func scroll(to page: Int) async {
             _ = await navigator.evaluateJavaScript(
@@ -1668,8 +1673,10 @@ private final class Reader {
             guard let self, !isDone else { return }
             if self.jumpBacks == 0 {
                 let shown = await self.navigator.evaluateJavaScript("Math.round(window.scrollX / window.innerWidth)")
-                guard case let .success(value) = shown, (value as? NSNumber)?.intValue == page else { return }
+                guard case let .success(value) = shown, let page = (value as? NSNumber)?.intValue, page > other else { return }
+                self.jumpedFrom = page
             }
+            guard let page = self.jumpedFrom else { return }
             if self.jumpBacks < reads {
                 self.jumpBacks += 1
                 await scroll(to: other)
@@ -1678,7 +1685,7 @@ private final class Reader {
             }
         }
         navigator.didComputeLocation = { [weak self] _, _ in
-            guard let self, self.jumpBacks > 0, !isDone else { return }
+            guard let self, self.jumpBacks > 0, !isDone, let page = self.jumpedFrom else { return }
             isDone = true
             Task { await scroll(to: page) }
         }
