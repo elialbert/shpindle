@@ -60,10 +60,6 @@ Re-run once before blaming your change. Add a line when a test fails and passes
 on rerun with no code change; delete it when fixed. Format: test, symptom, last seen.
 - `ShpindexDeviceLibraryTests.tapDownloadFailureAfterImportRestoresRemoteOnly`:
   failed once under load (~86) in parallel Fast. Last seen: 0163 (2026-12).
-- `ReadiumEPUBReopenPageTests.testFontSizeChangeKeepsThePlaceNotThePageNumber`:
-  failed once, passed on rerun. Runs in ReaderIntegration now (0171), not Fast.
-  Last seen: 0251, "font 20.0: showed 40/87" (19 pages off) once at low load; then passed 3/3 alone
-  and in a full ReaderIntegration run (2026-12-24).
 - `Task0010ReadiumSelectionMenuTests.test_highlightColorTap_persistsHighlight_acrossReopen`:
   fails only in the parallel Verification plan. Last seen: 0163 (2026-12).
 - `ReaderRenderReadAloudTests.testFollowAlongLandsOnTheSpokenTextWithUnevenLayout`: "Failed to
