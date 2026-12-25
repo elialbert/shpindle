@@ -1,9 +1,9 @@
 ---
 id: 0253
 title: Detect and repair page turns and rotations that WebKit reverts
-owner: TBD
+owner: claude (coordinator t1b)
 depends-on: []
-branch: TBD
+branch: task/0253-repair-reverted-turns
 ---
 
 # 0253 Repair reverted turns; make the reader gate reliable
