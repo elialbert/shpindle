@@ -194,7 +194,7 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
 
         spot.press(forDuration: 1.3)
         waitForHighlightCard(target)
-        assertReaderResponds(after: "a long press on the \(target)")
+        assertReaderResponds(after: "a long press on the \(target)", clearOf: aim)
 
         spot.tap()
         waitForHighlightCard(target)
@@ -208,21 +208,29 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         _ = app.buttons["highlightPopoverClose"].waitForExistence(timeout: 5)
     }
 
-    private func assertReaderResponds(after gesture: String, andTurnsBack: Bool = true) {
+    /// `clearOf`: where a long press may have selected a word. A tap on the selected word
+    /// leaves the selection up, so tap below it (its menu is above).
+    private func assertReaderResponds(
+        after gesture: String, andTurnsBack: Bool = true, clearOf selected: [Double]? = nil
+    ) {
         closeHighlightCard()
         let back = app.buttons[AccessibilityID.readerBackButton]
-        blankPoint().tap()
+        var spot = blankPoint()
+        if let selected, abs(spot.screenPoint.y - selected[1]) < 40 {
+            spot = point(selected[0], selected[1] + 150)
+        }
+        spot.tap()
         // One tap is enough unless the gesture left a text selection to
         // dismiss first.
         // Existence, not hittability: asking the latter of a HUD still sliding in
         // can fail the test.
         if !back.waitForExistence(timeout: 3) {
             XCTAssertTrue(
-                showReaderHUD(in: app, at: offset(of: blankPoint()), timeout: 20),
+                showReaderHUD(in: app, at: offset(of: spot), timeout: 20),
                 "a tap should show the HUD after \(gesture)"
             )
         }
-        blankPoint().tap()
+        spot.tap()
         XCTAssertTrue(
             back.waitForDisappearance(timeout: 10),
             "a tap should hide the HUD after \(gesture)"
