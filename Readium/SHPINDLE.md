@@ -210,6 +210,7 @@ behavioural edits in the commit message; this file does not need a changelog.
     `unstick()` (every turn, jump and drag) forgets it; a live selection, another layout and scroll
     mode are left alone. The held content anchor outranks it: when `place()` moves the page, that is
     the landed page from then on (else the two fight, e.g. over images arriving in a chapter's start).
+    After the second repair both are let go, so the anchor does not restart the fight.
   - Instant turns are made by `__vrAnchor.turn(dx)`, which counts from the landed page when an older
     one is up and decides the chapter's edge (false: go to the next resource). Animated turns
     (read aloud) and pages without the script keep upstream's `scrollBy`, unguarded.

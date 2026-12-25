@@ -305,6 +305,42 @@ struct ContentAnchorScriptTests {
         #expect(try await pageAfter("__vrAnchor.unstick();") == 2)
     }
 
+    /// Task 0253: a progression read on the page WebKit put back is stale once
+    /// `current` has undone that; one read on the landed page is not.
+    @Test func currentSaysWhetherItsRepairMadeTheProgressionStale() async throws {
+        let webView = try await load(paragraphs(120))
+        func moved(progressionOfPage page: Int) async throws -> [Int]? {
+            try await call(webView, """
+                __vrAnchor.unstick();
+                window.scrollTo({ left: 5 * innerWidth, behavior: "instant" });
+                __vrAnchor.turn(390);
+                window.scrollTo({ left: 2 * innerWidth, behavior: "instant" });
+                const c = __vrAnchor.current(\(page) * innerWidth / document.scrollingElement.scrollWidth);
+                return [c.moved ? 1 : 0, c.page];
+                """) as? [Int]
+        }
+        #expect(try await moved(progressionOfPage: 2) == [1, 6])
+        #expect(try await moved(progressionOfPage: 6) == [0, 6])
+    }
+
+    /// Task 0253: a page change while text is selected is the reader's; it is
+    /// not undone when the selection goes away either.
+    @Test func aPageMovedWithASelectionIsKeptAfterIt() async throws {
+        let webView = try await load(paragraphs(120))
+        let page = try await call(webView, """
+            window.scrollTo({ left: 5 * innerWidth, behavior: "instant" });
+            __vrAnchor.turn(390);
+            const selection = document.getSelection();
+            selection.selectAllChildren(document.querySelector("p"));
+            window.scrollTo({ left: 2 * innerWidth, behavior: "instant" });
+            window.dispatchEvent(new Event("scroll"));
+            selection.removeAllRanges();
+            window.dispatchEvent(new Event("scroll"));
+            return Math.round(scrollX / innerWidth);
+            """) as? Int
+        #expect(page == 2)
+    }
+
     /// A web view that draws nothing gets no animation frames: the settle
     /// must still end (Readium waits on it before showing a chapter).
     @Test func settleEndsWithoutAnimationFrames() async throws {

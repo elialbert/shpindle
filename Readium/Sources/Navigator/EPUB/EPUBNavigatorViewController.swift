@@ -53,6 +53,7 @@ public extension EPUBNavigatorDelegate {
 public struct PageRevertRepair: Equatable, Sendable {
     /// What had moved the page last: a turn or jump, a width change, or
     /// another relayout (a font size, the line fit, a spread just loaded).
+    /// `turn` too when that was over a second ago (a held anchor's page).
     public enum Source: String, Sendable { case turn, rotate, reflow }
 
     public let from: Int

@@ -470,20 +470,32 @@
         const L = layout();
         const before = held;
         const sameLayout = layoutKey(L) === before.key;
+        const samePage = r.page === before.page;
+        // What put the page there: a landing still guarded, else unknown
+        // ("turn"); content moving inside the layout is a reflow.
+        const src = !samePage ? "reflow" : isGuarded() ? landed.src : "turn";
         r.moved = r.page !== L.page;
         if (r.moved) {
             relayouts.moved++;
             scrollToPage(r.page, L);
             // Same layout, same anchor page, another page on screen: not a
             // relayout's doing, an older offset was put back.
-            if (sameLayout && r.page === before.page) reportRepair(L.page, r.page, landed ? landed.src : "turn");
+            if (sameLayout && samePage) reportRepair(L.page, r.page, src);
         }
         hold();
         // The anchor has the last word: also when content moved inside the same
         // layout (an image arriving), the page it is on now is the landed one.
         if (!sameLayout) land(L.width !== before.width && before.key ? "rotate" : "reflow");
-        else if (r.moved) land(landed ? landed.src : "reflow");
+        else if (r.moved) land(src);
         return r;
+    }
+
+    // Places the sticky anchor again. A revert of the landed page is repaired
+    // first, on that budget: once it is spent, `repair` lets go of the anchor
+    // too, or placing it would start the fight over. Null without an anchor.
+    function placeSticky() {
+        repair();
+        return sticky && place(sticky);
     }
 
     // ----- Landed page (task 0253) ---------------------------------------------
@@ -495,7 +507,8 @@
     // relayout landed on is kept for a moment, and a scroll away from it with
     // nobody asking is undone. Every deliberate move (`unstick`: a drag, a
     // turn, a jump) forgets it first, a selection is left alone, another layout
-    // is the relayout code's, and after MAX_REPAIRS the page stays put.
+    // is the relayout code's, and after MAX_REPAIRS the page stays put: the
+    // sticky anchor is dropped with it, and the next report sticks a new one.
     const LANDED_MS = 1000;
     const MAX_REPAIRS = 2;
     let landed = null; // { page, key, src, until, repairs }
@@ -509,9 +522,11 @@
         landed = { page: L.page, key, src, until: performance.now() + LANDED_MS, repairs: again ? landed.repairs : 0 };
     }
 
+    function isGuarded() { return !!landed && performance.now() <= landed.until; }
+
     // Whether the page on screen is an older one put back over the landed one.
     function isReverted(L) {
-        if (!landed || L.scroll || performance.now() > landed.until) return false;
+        if (!isGuarded() || L.scroll) return false;
         if (layoutKey(L) !== landed.key || L.page === landed.page) return false;
         const selection = document.getSelection();
         return !selection || selection.isCollapsed;
@@ -526,7 +541,7 @@
     function repair() {
         const L = layout();
         if (!isReverted(L)) return false;
-        if (landed.repairs >= MAX_REPAIRS) { landed = null; return false; }
+        if (landed.repairs >= MAX_REPAIRS) { landed = null; sticky = null; return false; }
         landed.repairs++;
         scrollToPage(landed.page, L);
         reportRepair(L.page, landed.page, landed.src);
@@ -555,13 +570,16 @@
     // A move made by WebKit itself, such as autoscroll while a selection
     // handle is dragged to the page edge, comes with no turn or drag to
     // unstick the anchor: a page change while text is selected, in the
-    // layout the anchor was held in, is the reader moving.
+    // layout the anchor was held in, is the reader moving. The landed page is
+    // forgotten too, or it would come back when the selection is cleared.
     window.addEventListener("scroll", () => {
-        if (!sticky) return;
+        if (!sticky && !landed) return;
         const selection = document.getSelection();
         if (!selection || selection.isCollapsed) return;
         const L = layout();
-        if (layoutKey(L) === held.key && L.page !== held.page) sticky = null;
+        const key = layoutKey(L);
+        if (sticky && key === held.key && L.page !== held.page) sticky = null;
+        if (landed && key === landed.key && L.page !== landed.page) landed = null;
     }, { passive: true });
 
     // The page on screen, and the one `progression` is in this layout (the
@@ -590,13 +608,13 @@
     function onRelayout() {
         if (!sticky) return;
         relayouts.count++;
-        place(sticky);
+        placeSticky();
         if (pendingFrame) return;
         pendingFrame = requestAnimationFrame(() => {
             pendingFrame = requestAnimationFrame(() => {
                 pendingFrame = 0;
                 if (!sticky) return;
-                place(sticky);
+                placeSticky();
                 report("relayout", sticky);
             });
         });
@@ -649,24 +667,27 @@
         // progression's page. The caller compares `page` with `expectedPage`.
         // `held`: the anchor was already sticky, so its page was checked then.
         current(progression) {
+            // Never the anchor of a page put back over the landed one. After
+            // a repair, a progression of another page is the reverted one's.
+            const repaired = repair();
             if (sticky) {
                 const r = place(sticky);
-                return Object.assign({ anchor: sticky, moved: !!(r && r.moved), held: true }, pages(progression));
+                const p = pages(progression);
+                const moved = !!(r && r.moved) || (repaired && p.page !== p.expectedPage);
+                return Object.assign({ anchor: sticky, moved, held: true }, p);
             }
-            // Never the anchor of a page put back over the landed one.
-            repair();
             const a = capture();
             if (!a) return null;
             const p = pages(progression);
+            const moved = repaired && p.page !== p.expectedPage;
             if (p.page === p.expectedPage) { sticky = a; hold(); }
-            return Object.assign({ anchor: a, moved: false, held: false }, p);
+            return Object.assign({ anchor: a, moved, held: false }, p);
         },
         // After layout has settled: the sticky anchor placed and checked.
         async settled() {
             await settle();
-            if (!sticky) return null;
-            place(sticky);
-            return check(sticky);
+            placeSticky();
+            return sticky ? check(sticky) : null;
         },
         stick(anchor) { sticky = anchor; hold(); },
         unstick() { sticky = null; landed = null; },

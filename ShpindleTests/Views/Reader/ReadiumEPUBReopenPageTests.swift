@@ -1318,14 +1318,13 @@ final class ReadiumTurnRevertTests: ReadiumEPUBReopenPageTestCase {
     func testARotationThatIsRevertedComesBack() async throws {
         let reader = try await openReader()
         defer { reader.close() }
-        let mark = reader.locators.count
+        // By the page itself: on a busy host the test could come too late.
+        await reader.scrollBackAfterResize(to: 1)
         reader.resize(to: CGSize(width: 390, height: driftingHeights[0]))
-        try await reader.waitUntil("the new layout to be reported") { reader.locators.count > mark }
-        let page = reader.nativePage
+        let page = try await reader.settledPage().index
         XCTAssertGreaterThan(page, 2)
-        reader.putScrollBack(toPage: 1)
         try await assertShownAndReported(reader, page: page)
-        XCTAssertEqual(repairs.last, "turn-revert-repaired from=2 to=\(page + 1) src=rotate")
+        XCTAssertTrue(repairs.contains("turn-revert-repaired from=2 to=\(page + 1) src=rotate"), "\(repairs)")
     }
 
     func testAFontSizeChangeThatIsRevertedComesBack() async throws {
@@ -1381,6 +1380,59 @@ final class ReadiumTurnRevertTests: ReadiumEPUBReopenPageTestCase {
         reader.putScrollBack(toPage: 3)
         try await assertShownAndReported(reader, page: 3)
         XCTAssertEqual(repairs.count, 2, "\(repairs)")
+    }
+
+    /// The same once the page's content anchor is held: it must not go on where
+    /// the repairs gave up. The anchor puts the page back once (too late for
+    /// the landed page), then come the two repairs.
+    func testRepairsAreBoundedWhileAnAnchorIsHeld() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.scrollBackOnEveryScroll(to: 3)
+        reader.putScrollBack(toPage: 3)
+        try await assertShownAndReported(reader, page: 3)
+        XCTAssertEqual(repairs.count, 3, "\(repairs)")
+    }
+
+    /// And right after a rotation, where the anchor is held from the start.
+    func testRepairsAreBoundedAfterARotation() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        let mark = reader.locators.count
+        reader.resize(to: CGSize(width: 390, height: driftingHeights[0]))
+        try await reader.waitUntil("the new layout to be reported") { reader.locators.count > mark }
+        await reader.landAgain()
+        repairs = []
+        await reader.scrollBackOnEveryScroll(to: 1)
+        reader.putScrollBack(toPage: 1)
+        try await assertShownAndReported(reader, page: 1)
+        XCTAssertEqual(repairs.count, 2, "\(repairs)")
+    }
+
+    /// A page put back long after a rotation is not blamed on the rotation.
+    func testALateRevertIsNotTracedAsTheRotation() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        reader.resize(to: CGSize(width: 390, height: driftingHeights[0]))
+        let page = try await reader.settledPage().index
+        repairs = []
+        reader.putScrollBack(toPage: 1)
+        try await assertShownAndReported(reader, page: page)
+        XCTAssertEqual(repairs, ["turn-revert-repaired from=2 to=\(page + 1) src=turn"])
+    }
+
+    /// Back on the page last reported, the progression says nothing moved; the
+    /// location is still read again.
+    func testARepairToTheReportedPageIsReadAgain() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        var reads = 0
+        reader.onLocationComputed { reads += 1 }
+        await reader.landAgain()
+        reader.putScrollBack(toPage: 3)
+        try await assertShownAndReported(reader, page: 5)
+        XCTAssertEqual(repairs.count, 1, "\(repairs)")
+        XCTAssertGreaterThan(reads, 0)
     }
 }
 
@@ -1846,6 +1898,14 @@ private final class Reader {
             "window.scrollTo({ left: \(page) * window.innerWidth, behavior: 'instant' }); 1")
     }
 
+    /// The same, a moment after the next resize has been laid out.
+    func scrollBackAfterResize(to page: Int) async {
+        _ = await navigator.evaluateJavaScript("""
+            window.addEventListener('resize', () => setTimeout(() =>
+                window.scrollTo({ left: \(page) * window.innerWidth, behavior: 'instant' }), 150), { once: true }); 1
+            """)
+    }
+
     /// A WebKit that insists: each scroll away from `page` is put back there.
     func scrollBackOnEveryScroll(to page: Int) async {
         _ = await navigator.evaluateJavaScript("""
@@ -1855,6 +1915,15 @@ private final class Reader {
                 }
             })); 1
             """)
+    }
+
+    /// The page on screen counts as just landed on, however slow the host was.
+    func landAgain() async {
+        _ = await navigator.evaluateJavaScript("window.__vrAnchor.landed(); 1")
+    }
+
+    func onLocationComputed(_ body: @escaping () -> Void) {
+        navigator.didComputeLocation = { _, _ in body() }
     }
 
     /// The finger starts moving the page.
