@@ -192,6 +192,15 @@ behavioural edits in the commit message; this file does not need a changelog.
     (`go(to:)`, which suspends it until the finger lifts). `EPUBSpreadView.selectionStateDidChange`
     is the subclass hook for selection messages (an outgoing page reports none).
 
+- Task 0252, an anchor only from the reported page: after a burst of turns the web view's scroll can
+  jump back to an older page for a moment, between a location's progression and its content anchor.
+  `__vrAnchor.current(progression)` returns the page it read and the progression's page, and holds a
+  new anchor only when they are the same. `computeCurrentLocationAndViewport` drops a mismatched one,
+  tells the delegate (`didDiscardContentAnchorOnPage`) and reads again after 16 and 32 ms; then the
+  location goes without an anchor. An anchor already held was checked when it was taken and is on
+  screen, so there the progression is the stale one and is read again from the page. A navigator that
+  is no longer idle after a retry keeps the last location and schedules a regular update.
+
 ## Third-party packages (still pinned SPM remotes)
 CryptoSwift, Zip, DifferenceKit, ReadiumFuzi, ReadiumZIPFoundation, SwiftSoup (Navigator only). Versions are
 resolved in `Shpindle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.

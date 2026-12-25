@@ -377,19 +377,39 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
 
     /// The anchor of the page on screen, for a reported location: the sticky
     /// one while the reader has not moved, else the first visible character.
-    /// `moved`: the page had to be put back on the anchor's page just now.
-    func currentContentAnchor() async -> (anchor: ContentAnchor, moved: Bool)? {
+    /// Shpindle 0252: `progression` is the one it will be reported with. A new
+    /// anchor read on another page does not become sticky.
+    func currentContentAnchor(progression: Double?) async -> CurrentContentAnchor? {
         guard !viewModel.scroll, isSpreadLoaded else { return nil }
         guard
             case let .success(value) = await evaluateScript(
-                "window.__vrAnchor ? window.__vrAnchor.current() : null"
+                "window.__vrAnchor ? window.__vrAnchor.current(\(progression.map { "\($0)" } ?? "")) : null"
             ),
             let fields = value as? [String: Any],
             let anchor = ContentAnchor(json: fields["anchor"])
         else {
             return nil
         }
-        return (anchor, fields["moved"] as? Bool ?? false)
+        let page = (fields["page"] as? NSNumber)?.intValue ?? 0
+        return CurrentContentAnchor(
+            anchor: anchor,
+            moved: fields["moved"] as? Bool ?? false,
+            isHeld: fields["held"] as? Bool ?? false,
+            page: page,
+            expectedPage: (fields["expectedPage"] as? NSNumber)?.intValue ?? page
+        )
+    }
+
+    struct CurrentContentAnchor {
+        let anchor: ContentAnchor
+        /// The page had to be put back on the anchor's page just now.
+        let moved: Bool
+        /// The anchor was already sticky before this read.
+        let isHeld: Bool
+        /// The page (0-based) the anchor was read on, and the page of the
+        /// progression passed in (Shpindle 0252).
+        let page: Int
+        let expectedPage: Int
     }
 
     /// After layout settles: the sticky anchor put back on screen and checked.

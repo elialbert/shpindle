@@ -17,6 +17,9 @@
 //   end=<back|close|promoted> turns=<n>).
 //   tap-ignored edge=<left|right> x=<0..1> y=<0..1>   (0244: edge-strip tap swallowed, no turn)
 //   tap-ignored reason=inactive x=<0..1> y=<0..1>     (0250: tap while the app was not active)
+//   anchor-mismatch anchorPage=<n> page=<n>   (0252: a content anchor read on another page than
+//   the location's was dropped; pages of the chapter, 1-based. One line per read: up to three
+//   for one location.)
 // Sources: tap-next, tap-prev, swipe-forward, swipe-backward, swipe-backout, selection-drag,
 // prog-<contents|link|scrubber|goToPage|search|annotation|bookmark|sync|readAloud|restore|other>,
 // unknown (with `stack=`).
@@ -126,6 +129,11 @@ enum PositionTrace {
         ReaderRenderRecorder.tapIgnored(why.field)
         #endif
         emit(String(format: "tap-ignored %@ x=%.3f y=%.3f", why.field, min(max(x, 0), 1), min(max(y, 0), 1)))
+    }
+
+    /// Task 0252: a content anchor was read on another page (0-based) than its location's.
+    static func noteAnchorMismatch(anchorPage: Int, page: Int) {
+        emit("anchor-mismatch anchorPage=\(anchorPage + 1) page=\(page + 1)")
     }
 
     /// The tap router turned a page: the tap's own touch point, if it was just seen.

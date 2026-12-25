@@ -508,6 +508,13 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         #endif
     }
 
+    /// Task 0252: an anchor read on another page than the location's was dropped.
+    func navigator(
+        _ navigator: EPUBNavigatorViewController, didDiscardContentAnchorOnPage anchorPage: Int, expectedPage: Int
+    ) {
+        PositionTrace.noteAnchorMismatch(anchorPage: anchorPage, page: expectedPage)
+    }
+
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else { return }
