@@ -1,9 +1,9 @@
 ---
 id: 0252
 title: Never save a content anchor from a different page than the saved progression
-owner: TBD
+owner: claude (coordinator t1b)
 depends-on: []
-branch: TBD
+branch: task/0252-anchor-matches-page
 ---
 
 # 0252 Saved anchor must match the saved page
