@@ -1,12 +1,12 @@
 ---
 id: 0251
-title: Paragraph indents back by default, keep the book's section gaps, no blank page at chapter end
+title: The book's own paragraph styles, a fallback gap where it has none, no blank page at chapter end
 owner: claude (coordinator t1b)
 depends-on: []
 branch: task/0251-paragraph-indents-blank-page
 ---
 
-# 0251 Paragraph indents back, section gaps kept, no blank trailing page
+# 0251 The book's own paragraph styles, no blank trailing page
 
 ## Why
 Eli (2026-12-24), reading *The Devils* (Abercrombie), book sha 4ab4dee3…:
