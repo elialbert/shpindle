@@ -217,7 +217,7 @@ final class ReaderRenderGestureTests: ReaderRenderTestCase {
         let back = app.buttons[AccessibilityID.readerBackButton]
         var spot = blankPoint()
         if let selected, abs(spot.screenPoint.y - selected[1]) < 40 {
-            spot = point(selected[0], selected[1] + 150)
+            spot = point(spot.screenPoint.x, min(selected[1] + 150, screen.height - 120))
         }
         spot.tap()
         // One tap is enough unless the gesture left a text selection to
