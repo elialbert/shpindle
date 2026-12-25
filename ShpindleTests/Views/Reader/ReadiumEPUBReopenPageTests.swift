@@ -564,7 +564,9 @@ final class ReadiumEPUBReopenTypographyTests: ReadiumEPUBReopenPageTestCase {
                 reader.locators.count > turnMark
             }
             let turned = try XCTUnwrap(reader.locators.last?.locations.progression)
-            XCTAssertGreaterThan(turned, place, "font \(fontSize): the turn was not saved")
+            // Against the page turned from: it may start a page before `place` (allowed above).
+            let turnedFrom = Double(after.index) / Double(after.count)
+            XCTAssertGreaterThan(turned, turnedFrom + 0.5 / Double(after.count), "font \(fontSize): the turn was not saved")
         }
     }
 

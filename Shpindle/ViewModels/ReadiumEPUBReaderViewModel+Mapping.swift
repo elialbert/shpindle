@@ -147,9 +147,10 @@ extension ReadiumEPUBReaderViewModel {
             letterSpacing: isCJKContent && typography.cjkSpacing ? 0.1 : nil,
             lineHeight: Double(typography.lineSpacing),
             pageMargins: defaultPageMargins,
-            // CJK layouts use their own paragraph cues, including vertical indents.
-            paragraphIndent: isCJKContent ? nil : 0,
-            paragraphSpacing: isCJKContent ? nil : 0.5,
+            // Task 0251: nil, so the book's own indents, gaps and section breaks
+            // show. Readium's overrides are `!important` on every `p`.
+            paragraphIndent: nil,
+            paragraphSpacing: nil,
             publisherStyles: false,
             // Task 0001: EPUB is paged-only. If scrolling returns it will be
             // this Readium preference, not the removed custom WebView engine.

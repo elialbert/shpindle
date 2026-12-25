@@ -137,6 +137,20 @@ extension ReadiumReaderCoordinator {
             """,
             injectionTime: .atDocumentEnd, forMainFrameOnly: false
         ))
+        // Task 0251: a gap where the book gives paragraphs no cue (CJK books keep
+        // their own treatment), then no blank page after the last line. In this
+        // order: the second removes a margin the first reads.
+        if navigator.publication.metadata.layout != .fixed {
+            var sources = [Self.chapterEndJS]
+            if !ReadiumEPUBReaderViewModel.isCJKLanguage(navigator.publication.metadata.languages.first) {
+                sources.insert(Self.paragraphGapJS, at: 0)
+            }
+            for source in sources {
+                userContentController.addUserScript(WKUserScript(
+                    source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true
+                ))
+            }
+        }
         // Task 0152: low-light links / images, with the values in force now.
         lowLight.install(in: userContentController)
         // Limit consecutive hyphenated lines in justified prose.
