@@ -44,17 +44,65 @@ final class ReadiumParagraphLayoutTests: XCTestCase {
             """)
     }
 
-    /// Neither an ornament drawn by CSS nor a note after the text is collapsed.
-    func testOrnamentAndNoteAfterTheTextKeepTheirSize() async throws {
-        let host = try await Host(chapter: Self.novelEnd + """
-            <div id="ornament" style="padding:12px;background:#888"></div>
-            <aside id="note" hidden="hidden" style="display:block">1. A note.<br/>Its second line.</aside>
+    /// Ornaments drawn by CSS and notes after the text keep their size, whatever
+    /// they hold; only what draws nothing and has no height of its own collapses.
+    func testOnlyWhatDrawsNothingAfterTheTextCollapses() async throws {
+        let kept = [
+            "<div id=\"image\" style=\"background-image:linear-gradient(red,blue)\">&#160;</div>",
+            "<div id=\"border\" style=\"border-top:1px solid\">&#160;</div>",
+            "<div id=\"pseudo\" class=\"fleuron\">&#160;</div>",
+            "<div id=\"nested\"><p class=\"fleuron\"><br/></p></div>",
+            "<div id=\"height\" style=\"height:30px\">&#160;</div>",
+            "<aside id=\"note\" hidden=\"hidden\" style=\"display:block\">1. A note.<br/>Line two.</aside>",
+            """
+            <aside id="media" hidden="hidden" style="display:block">&#160;<svg xmlns="http://www.w3.org/2000/svg" \
+            width="40" height="40"><rect width="40" height="40"/></svg></aside>
+            """,
+        ]
+        // Readium's theme makes every background color transparent, so "color" is invisible.
+        let blank = [
+            "<div id=\"color\" style=\"padding:12px;background:#888\"></div>",
+            "<p id=\"nbsp\" class=\"flush_left\">&#160;</p>",
+            "<div id=\"clearfix\" class=\"clearfix\"><br/></div>",
+            "<div id=\"break\" style=\"break-before:page;padding:9px\"></div>",
+        ]
+        let host = try await Host(chapter: Self.novelEnd + (kept + blank).joined(), size: portrait)
+        defer { host.close() }
+        let keptIDs = ["image", "border", "pseudo", "nested", "height", "note", "media"]
+        let blankIDs = ["color", "nbsp", "clearfix", "break"]
+        for id in keptIDs {
+            let height = try await host.height(id)
+            XCTAssertGreaterThan(height, 15, id)
+        }
+        for id in blankIDs {
+            let height = try await host.height(id)
+            XCTAssertEqual(height, 0, id)
+        }
+    }
+
+    /// A picture box whose height is all bottom padding keeps it.
+    func testTrailingAspectRatioBoxKeepsItsHeight() async throws {
+        let host = try await Host(chapter: """
+            <p class="indented">Before.</p><div id="outer" style="padding-bottom:20px">\
+            <div id="box" style="position:relative;height:0;padding-bottom:50%">\
+            <svg style="position:absolute;top:0;left:0;width:100%;height:100%" xmlns="http://www.w3.org/2000/svg">\
+            <rect width="50" height="50"/></svg></div></div>
             """, size: portrait)
         defer { host.close() }
-        let heights = try await host.numbers(
-            "['ornament','note'].map(i=>document.getElementById(i).getBoundingClientRect().height)")
-        XCTAssertEqual(heights[0], 24, accuracy: 0.5)
-        XCTAssertGreaterThan(heights[1], 30)
+        let box = try await host.height("box")
+        let outer = try await host.height("outer")
+        XCTAssertGreaterThan(box, 100)
+        XCTAssertEqual(outer, box, accuracy: 0.5, "the wrapper's own padding is dropped")
+    }
+
+    /// Neither script is installed for fixed-layout books.
+    func testFixedLayoutBookGetsNeitherScript() async throws {
+        let fixed = try await Host.installedScripts(fixedLayout: true)
+        let reflowable = try await Host.installedScripts(fixedLayout: false)
+        let ours = [ReadiumReaderCoordinator.paragraphGapJS, ReadiumReaderCoordinator.chapterEndJS]
+        XCTAssertEqual(reflowable.filter(ours.contains), ours, "gap first: the other removes a margin it reads")
+        XCTAssertEqual(fixed.filter(ours.contains), [])
+        XCTAssertFalse(fixed.isEmpty)
     }
 
     /// A place saved on the old blank page (its anchor is the chapter's trailing
@@ -123,6 +171,54 @@ final class ReadiumParagraphLayoutTests: XCTestCase {
         let gap = try await host.gap("a", "b")
         XCTAssertEqual(indent, 0)
         XCTAssertEqual(gap, em, accuracy: 0.5)
+    }
+
+    /// The space may all be below each paragraph, the chapter's last one included.
+    func testBookSpacedBelowItsParagraphsGetsNoFallbackGap() async throws {
+        let host = try await Host(chapter: """
+            <p class="below" id="a">One.</p><p class="below" id="b">Two.</p>
+            """, size: portrait)
+        defer { host.close() }
+        let em = try await host.style("a", "fontSize")
+        let gap = try await host.gap("a", "b")
+        XCTAssertEqual(gap, 0.25 * em, accuracy: 0.5)
+    }
+
+    /// The last paragraph's own bottom margin separates it from nothing.
+    func testBottomMarginOnTheLastParagraphIsNoCue() async throws {
+        let host = try await Host(chapter: """
+            <p class="flush_left_nsb" id="a">One.</p>
+            <p class="flush_left_nsb" id="b" style="margin-bottom:1em">Two.</p>
+            """, size: portrait)
+        defer { host.close() }
+        let em = try await host.style("a", "fontSize")
+        let gap = try await host.gap("a", "b")
+        XCTAssertEqual(gap, ReadiumReaderCoordinator.paragraphFallbackGap * em, accuracy: 0.5)
+    }
+
+    /// Past the first 60 pairs a markup is measured once, and a section break seen
+    /// only there still keeps its own space.
+    func testLongChapterGetsTheGapThroughoutAndMeasuresFewParagraphs() async throws {
+        let plain = "<p class=\"flush_left_nsb\">x</p>"
+        let host = try await Host(chapter: String(repeating: plain, count: 400) + """
+            <p class="flush_left_nsb" id="a">One.</p><p class="flush_left_nsb" id="b">Two.</p>
+            <p class="flush_left" id="scene">Elsewhere.</p>
+            """, size: portrait)
+        defer { host.close() }
+        let em = try await host.style("a", "fontSize")
+        let ordinary = try await host.gap("a", "b")
+        let section = try await host.gap("b", "scene")
+        XCTAssertEqual(ordinary, ReadiumReaderCoordinator.paragraphFallbackGap * em, accuracy: 0.5)
+        XCTAssertEqual(section, em, accuracy: 0.5)
+        let measured = try await host.numbers("""
+            (()=>{document.getElementById('shpindle-paragraph-gap').remove();
+            const real=window.getComputedStyle;let count=0;
+            window.getComputedStyle=function(){count++;return real.apply(window,arguments)};
+            try{\(ReadiumReaderCoordinator.paragraphGapJS)}finally{window.getComputedStyle=real}
+            return [count]})()
+            """)[0]
+        XCTAssertGreaterThan(measured, 0)
+        XCTAssertLessThan(measured, 70)
     }
 
     /// No indent and no margins: a small gap, and a section break stays larger.
@@ -226,6 +322,9 @@ private final class Host {
         p.flush_left_nsb{margin:0;text-indent:0}
         p.closing{margin:0 0 1em 0;text-indent:1.2em}
         p.spaced{margin:1em 0;text-indent:0}
+        p.below{margin:0 0 0.25em 0;text-indent:0}
+        .fleuron::before{content:"\\2766"}
+        .clearfix::after{content:"";display:table;clear:both}
         div.wrap{margin-bottom:2em;padding-bottom:1em;break-after:page}
         """
 
@@ -304,6 +403,26 @@ private final class Host {
         try await numbers("[parseFloat(getComputedStyle(document.getElementById('\(id)')).\(property))]")[0]
     }
 
+    func height(_ id: String) async throws -> Double {
+        try await numbers("[document.getElementById('\(id)').getBoundingClientRect().height]")[0]
+    }
+
+    /// The scripts the coordinator installs for a book, in order.
+    static func installedScripts(fixedLayout: Bool) async throws -> [String] {
+        let url = try book(chapter: "<p>One.</p>", css: nil, language: "en", fixedLayout: fixedLayout)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let viewModel = ReadiumEPUBReaderViewModel(fileURL: url)
+        await viewModel.open()
+        guard case let .ready(publication) = viewModel.state else { throw CocoaError(.fileReadCorruptFile) }
+        let coordinator = ReadiumReaderCoordinator(
+            fingerprintKey: "task0251", readerToken: UUID(), onLocationChange: { _ in },
+            highlightAdapter: ReadiumDecorationHighlightAdapter())
+        let navigator = try EPUBNavigatorViewController(publication: publication, initialLocation: nil)
+        let controller = WKUserContentController()
+        coordinator.navigator(navigator, setupUserScripts: controller)
+        return controller.userScripts.map(\.source)
+    }
+
     /// The space between two paragraphs' boxes.
     func gap(_ above: String, _ below: String) async throws -> Double {
         try await numbers("""
@@ -323,7 +442,7 @@ private final class Host {
         try? FileManager.default.removeItem(at: url)
     }
 
-    private static func book(chapter: String, css: String?, language: String) throws -> URL {
+    private static func book(chapter: String, css: String?, language: String, fixedLayout: Bool = false) throws -> URL {
         let link = css == nil ? "" : "<link rel=\"stylesheet\" type=\"text/css\" href=\"book.css\"/>"
         var entries: [ZIPWriter.Entry] = [
             .init(name: "mimetype", data: Data("application/epub+zip".utf8)),
@@ -339,6 +458,7 @@ private final class Host {
               <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
                 <dc:identifier id="id">task0251-paragraphs</dc:identifier>
                 <dc:title>Paragraphs</dc:title><dc:language>\(language)</dc:language>
+                \(fixedLayout ? "<meta property=\"rendition:layout\">pre-paginated</meta>" : "")
               </metadata>
               <manifest>
                 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
