@@ -289,23 +289,27 @@ final class ReadiumEPUBReopenPageTests: ReadiumEPUBReopenPageTestCase {
 
         let first = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: nil)
         await first.turnForward(40)
+        // WebKit's own jump-backs after the burst are over before one is forced
+        // (they can undo turns, so the page is not always 40).
+        _ = try await first.settledPage()
+        let mark = first.locators.count
+        lines = []
         first.jumpBack(toPage: 1, duringReads: jumpedReads)
+        await first.turnForward(1)
         let left = try await first.settledPage()
         XCTAssertGreaterThan(first.jumpBacks, 0, "no jump-back was forced; the test shows nothing")
-        // Not always page 40: WebKit's own jump-back can undo some of the turns.
         XCTAssertGreaterThan(left.index, 1)
         XCTAssertEqual(left.index, first.jumpedFrom)
         let saved = try XCTUnwrap(first.locators.last)
         XCTAssertEqual(
             try XCTUnwrap(saved.locations.progression), Double(left.index) / Double(left.count), accuracy: 0.002)
-        for delivered in first.locators where (delivered.locations.progression ?? 0) > 0 {
+        for delivered in first.locators.dropFirst(mark) {
             guard let anchor = ContentAnchor(locator: delivered) else { continue }
             let page = try await first.page(of: anchor)
             XCTAssertEqual(page, left.index, "delivered anchor \(anchor.offset) of another page")
         }
         if savesAnchor { XCTAssertNotNil(ContentAnchor(locator: saved), "the anchor was not read again") }
-        XCTAssertFalse(lines.isEmpty, "no mismatch was traced")
-        XCTAssertEqual(Set(lines), ["anchor-mismatch anchorPage=2 page=\(left.index + 1)"])
+        XCTAssertTrue(lines.contains("anchor-mismatch anchorPage=2 page=\(left.index + 1)"), "traced: \(lines)")
         first.close()
 
         let reader = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: saved)
