@@ -24,7 +24,7 @@ extension ReadiumReaderCoordinator {
     nonisolated static var chapterEndCSS: String {
         let root = ":root[style*=\"--USER__view\"] "
         return root + "[data-shpindle-end]{margin-block-end:0 !important;break-after:auto !important;}"
-            + root + "[data-shpindle-end]:not(td,th){padding-block-end:0 !important;}"
+            + root + "[data-shpindle-end=\"last\"]:not(td,th){padding-block-end:0 !important;}"
             + root + "[data-shpindle-blank]{block-size:0 !important;min-block-size:0 !important;"
             + "margin-block:0 !important;padding-block:0 !important;border-block-width:0 !important;"
             + "overflow:hidden !important;break-before:auto !important;break-after:auto !important;}"
@@ -32,7 +32,9 @@ extension ReadiumReaderCoordinator {
     }
 
     /// Marks what ends the chapter: the last text or picture and its ancestors
-    /// (`end`), and blank lines after it (`blank`). Never throws.
+    /// (`end="last"`), and what follows: blank lines (`blank`) collapse; anything
+    /// else (`end="after"`: hidden notes, an ornament drawn by CSS) keeps its
+    /// size and only loses its bottom margin. Never throws.
     nonisolated static var chapterEndJS: String {
         """
         (function(){try{var id='shpindle-chapter-end',b=document.body;if(!b||document.getElementById(id))return;
@@ -47,11 +49,11 @@ extension ReadiumReaderCoordinator {
         while(n&&n!==b&&!content(n))n=w.previousNode();
         if(!n||n===b)return;
         for(;n&&n!==b;n=n.parentNode){
-          if(n.nodeType===1)n.setAttribute('data-shpindle-end','');
+          if(n.nodeType===1)n.setAttribute('data-shpindle-end','last');
           for(var s=n.nextElementSibling;s;s=s.nextElementSibling){
             if(/^(td|th|tr|tbody|tfoot)$/i.test(s.localName))continue;
-            var blank=s.localName==='br'||s.querySelector('br')||/\\u00a0/.test(s.textContent);
-            s.setAttribute(blank?'data-shpindle-blank':'data-shpindle-end','');}}
+            var blank=!/\\S/.test(s.textContent)&&(s.localName==='br'||s.querySelector('br')||/\\u00a0/.test(s.textContent));
+            if(blank)s.setAttribute('data-shpindle-blank','');else s.setAttribute('data-shpindle-end','after');}}
         var el=document.createElement('style');el.id=id;el.textContent='\(chapterEndCSS)';
         document.documentElement.appendChild(el);}catch(x){}})();
         """

@@ -44,6 +44,19 @@ final class ReadiumParagraphLayoutTests: XCTestCase {
             """)
     }
 
+    /// Neither an ornament drawn by CSS nor a note after the text is collapsed.
+    func testOrnamentAndNoteAfterTheTextKeepTheirSize() async throws {
+        let host = try await Host(chapter: Self.novelEnd + """
+            <div id="ornament" style="padding:12px;background:#888"></div>
+            <aside id="note" hidden="hidden" style="display:block">1. A note.<br/>Its second line.</aside>
+            """, size: portrait)
+        defer { host.close() }
+        let heights = try await host.numbers(
+            "['ornament','note'].map(i=>document.getElementById(i).getBoundingClientRect().height)")
+        XCTAssertEqual(heights[0], 24, accuracy: 0.5)
+        XCTAssertGreaterThan(heights[1], 30)
+    }
+
     /// A place saved on the old blank page (its anchor is the chapter's trailing
     /// whitespace, which draws nothing) reopens on the last page of text.
     func testPlaceSavedOnTheOldBlankPageOpensOnTheLastPage() async throws {
