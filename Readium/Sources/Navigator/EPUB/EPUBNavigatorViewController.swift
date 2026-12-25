@@ -27,6 +27,10 @@ import WebKit
     /// progression it was to be reported with, and dropped. Pages are 0-based.
     func navigator(_ navigator: EPUBNavigatorViewController, didDiscardContentAnchorOnPage anchorPage: Int, expectedPage: Int)
 
+    /// Shpindle 0253: after a turn, jump or relayout WebKit put an older scroll
+    /// offset back, and the page script returned to the page landed on.
+    func navigator(_ navigator: EPUBNavigatorViewController, didRepairRevert repair: PageRevertRepair)
+
     /// Shpindle 0196: VoiceOver asked for a page turn (`accessibilityScroll`).
     /// Called before the navigation starts, so a delegate can tell its own
     /// pending corrections that the reader moved.
@@ -40,7 +44,20 @@ public extension EPUBNavigatorDelegate {
 
     func navigator(_ navigator: EPUBNavigatorViewController, didDiscardContentAnchorOnPage anchorPage: Int, expectedPage: Int) {}
 
+    func navigator(_ navigator: EPUBNavigatorViewController, didRepairRevert repair: PageRevertRepair) {}
+
     func navigatorWillAccessibilityScroll(_ navigator: EPUBNavigatorViewController) {}
+}
+
+/// Shpindle 0253: one page put back. Pages are 0-based, within the chapter.
+public struct PageRevertRepair: Equatable, Sendable {
+    /// What had moved the page last: a turn or jump, a width change, or
+    /// another relayout (a font size, the line fit, a spread just loaded).
+    public enum Source: String, Sendable { case turn, rotate, reflow }
+
+    public let from: Int
+    public let to: Int
+    public let source: Source
 }
 
 public typealias EPUBContentInsets = (top: CGFloat, bottom: CGFloat)
@@ -1553,6 +1570,11 @@ extension EPUBNavigatorViewController: EPUBSpreadViewDelegate {
     func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck) {
         guard paginationView?.currentView == spreadView else { return }
         delegate?.navigator(self, didCheckContentAnchor: check)
+    }
+
+    func spreadView(_ spreadView: EPUBSpreadView, didRepairRevert repair: PageRevertRepair) {
+        guard paginationView?.currentView == spreadView else { return }
+        delegate?.navigator(self, didRepairRevert: repair)
     }
 }
 

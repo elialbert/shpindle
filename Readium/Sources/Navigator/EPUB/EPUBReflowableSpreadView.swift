@@ -41,7 +41,8 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         guard !animated, !viewModel.scroll else {
             return ""
         }
-        return " window.__vrAnchor && window.__vrAnchor.current();"
+        // Shpindle 0253: and WebKit putting the older offset back is undone.
+        return " window.__vrAnchor && (window.__vrAnchor.landed(), window.__vrAnchor.current());"
     }
 
     /// Shpindle 0239: turns the page while a selection is dragged, in place of
@@ -438,6 +439,20 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
     #endif
 
+    /// Shpindle 0253: the page script put back a page WebKit had replaced with
+    /// an older one.
+    private func revertDidRepair(_ body: Any) {
+        guard
+            let fields = body as? [String: Any],
+            let from = (fields["from"] as? NSNumber)?.intValue,
+            let to = (fields["to"] as? NSNumber)?.intValue,
+            let source = (fields["src"] as? String).flatMap(PageRevertRepair.Source.init(rawValue:))
+        else {
+            return
+        }
+        delegate?.spreadView(self, didRepairRevert: PageRevertRepair(from: from, to: to, source: source))
+    }
+
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
         selectionDragPager.pageWillMoveForReader()
         guard !viewModel.scroll else {
@@ -456,7 +471,21 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         guard scrollView.bounds.width > 0 else { return false }
         let offsetX = scrollView.bounds.width * factor
         let targetX = round((scrollView.contentOffset.x + offsetX) / offsetX) * offsetX
-        guard 0 ..< scrollView.contentSize.width ~= targetX else {
+        let hasTargetPage = 0 ..< scrollView.contentSize.width ~= targetX
+
+        // Shpindle 0253: an instant turn is made and counted by the page script.
+        // WebKit can put an older offset back over a turn (or not have passed
+        // the last one on to the scroll view yet), so this view's own offset
+        // may be neither the page the reader is on nor tell the chapter's edge.
+        // The script also undoes such a revert once the turn has landed.
+        if !options.animated, isSpreadLoaded, scrollView.contentSize.width > 0,
+           case let .success(value) = await evaluateScript("window.__vrAnchor ? window.__vrAnchor.turn(\(offsetX)) : null"),
+           let turned = value as? Bool
+        {
+            return turned
+        }
+
+        guard hasTargetPage else {
             return false
         }
 
@@ -726,6 +755,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     override func registerJSMessages() {
         super.registerJSMessages()
         registerJSMessage(named: "progressionChanged") { [weak self] in self?.progressionDidChange($0) }
+        registerJSMessage(named: "turnRevertRepaired") { [weak self] in self?.revertDidRepair($0) }
         // Shpindle 0181: the anchor checks feed a DEBUG invariant only. The page
         // script measures and posts them only while this handler exists, so a
         // release build does none of that work on a restore or relayout.

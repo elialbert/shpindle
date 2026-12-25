@@ -1311,7 +1311,8 @@ final class ReadiumTurnRevertTests: ReadiumEPUBReopenPageTestCase {
         await reader.scrollPage(to: 3)
         await reader.turnForward(1)
         try await assertShownAndReported(reader, page: 7)
-        XCTAssertEqual(repairs, ["turn-revert-repaired from=4 to=7 src=turn"])
+        // WebKit may put an old offset back once more after this; also repaired.
+        XCTAssertEqual(repairs.first, "turn-revert-repaired from=4 to=7 src=turn")
     }
 
     func testARotationThatIsRevertedComesBack() async throws {
@@ -1332,12 +1333,17 @@ final class ReadiumTurnRevertTests: ReadiumEPUBReopenPageTestCase {
         defer { reader.close() }
         let count = try await reader.settledPage().count
         reader.changeFontSize(28)
-        try await reader.waitUntil("the new font size to be laid out") { reader.nativePageCount > count }
-        let page = reader.nativePage
+        // Past the line fit, whose own relayout would put the page back anyway.
+        try await reader.waitUntil("the new font size to be laid out") {
+            reader.nativePageCount > count && reader.restoreFinished && !reader.isCovered
+        }
+        await reader.lineFitSettled()
+        // The fit's inset relays the chapter out a moment later.
+        let page = try await reader.settledPage(polls: 1).index
+        XCTAssertGreaterThan(page, 5)
         reader.putScrollBack(toPage: 1)
         let shown = try await reader.settledPage()
-        XCTAssertGreaterThanOrEqual(shown.index, page)
-        XCTAssertGreaterThan(shown.index, 5)
+        XCTAssertEqual(shown.index, page)
         XCTAssertTrue(repairs.contains { $0.hasPrefix("turn-revert-repaired from=2 ") && $0.hasSuffix(" src=reflow") },
                       "traced: \(repairs)")
     }
@@ -1395,11 +1401,14 @@ class ReadiumTurnRevertStressCase: ReadiumEPUBReopenPageTestCase {
         PositionTrace.sink = { if $0.hasPrefix("turn-revert-repaired") { repairs += 1 } }
         defer { PositionTrace.sink = nil }
         var off: [String] = []
+        // Bursts during which a frame drew an earlier page than the one before.
+        var flashes = 0
         for run in 1...runs {
             let reader = try await Reader(
                 defaults: defaults, publication: publication, size: size, initialLocation: nil)
             try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
             await reader.recordScrolls()
+            let mark = reader.frames.count
             await reader.turnForward(40)
             let page = try await reader.settledPage(polls: 5)
             let reported = reader.locators.last?.locations.progression.map { Int(($0 * Double(page.count)).rounded()) }
@@ -1407,9 +1416,11 @@ class ReadiumTurnRevertStressCase: ReadiumEPUBReopenPageTestCase {
                 off.append("run \(run): page \(page.index), reported \(reported ?? -1), "
                     + "native \(reader.nativePage), scrolls \(await reader.recordedScrolls())")
             }
+            let drawn = reader.frames.dropFirst(mark).compactMap { $0.shown?.index }
+            if zip(drawn, drawn.dropFirst()).contains(where: { $1 < $0 }) { flashes += 1 }
             reader.close()
         }
-        print("TURN-STRESS runs=\(runs) off=\(off.count) repairs=\(repairs)")
+        print("TURN-STRESS runs=\(runs) off=\(off.count) repairs=\(repairs) flashes=\(flashes)")
         for line in off { print("TURN-STRESS \(line)") }
         XCTAssertTrue(off.isEmpty, "\(off.count) of \(runs) bursts ended off target")
     }

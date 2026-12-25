@@ -13,6 +13,9 @@
 // insets, rotation) puts its page back on screen. Every move (a turn, a drag, a
 // jump) unsticks it first, and the next reported location sticks the new one.
 //
+// It also guards the page a turn, a jump or a relayout landed on (task 0253,
+// "Landed page" below): WebKit can put an older scroll offset back.
+//
 // Everything is on `window.__vrAnchor`; it is plain DOM work.
 (() => {
     if (window.__vrAnchor) return;
@@ -453,11 +456,11 @@
     const relayouts = { count: 0, moved: 0 };
 
     // The layout and page the sticky anchor was last held on.
-    let held = { key: "", page: -1 };
+    let held = { key: "", width: 0, page: -1 };
     function layoutKey(L) { return L.width + ":" + L.height + ":" + L.scrollWidth + ":" + L.scrollHeight; }
     function hold() {
         const L = layout();
-        held = { key: layoutKey(L), page: L.page };
+        held = { key: layoutKey(L), width: L.width, page: L.page };
     }
 
     // Scrolls to the anchor's page if another one is on screen.
@@ -465,10 +468,85 @@
         const r = resolve(anchor);
         if (!r) return null;
         const L = layout();
+        const before = held;
+        const sameLayout = layoutKey(L) === before.key;
         r.moved = r.page !== L.page;
-        if (r.moved) { relayouts.moved++; scrollToPage(r.page, L); }
+        if (r.moved) {
+            relayouts.moved++;
+            scrollToPage(r.page, L);
+            // Same layout, same anchor page, another page on screen: not a
+            // relayout's doing, an older offset was put back.
+            if (sameLayout && r.page === before.page) reportRepair(L.page, r.page, landed ? landed.src : "turn");
+        }
         hold();
+        if (!sameLayout) land(L.width !== before.width && before.key ? "rotate" : "reflow");
         return r;
+    }
+
+    // ----- Landed page (task 0253) ---------------------------------------------
+
+    // WebKit's UI and web processes each keep the scroll offset. After a move
+    // made by script, an older offset still on its way from the UI process can
+    // be applied over it: the page jumps back, and since the page is where it
+    // was before the move, nothing is reported. So the page a turn, jump or
+    // relayout landed on is kept for a moment, and a scroll away from it with
+    // nobody asking is undone. Every deliberate move (`unstick`: a drag, a
+    // turn, a jump) forgets it first, a selection is left alone, another layout
+    // is the relayout code's, and after MAX_REPAIRS the page stays put.
+    const LANDED_MS = 1000;
+    const MAX_REPAIRS = 2;
+    let landed = null; // { page, key, src, until, repairs }
+
+    // Keeps the page now on screen. `src`: turn, rotate or reflow.
+    function land(src) {
+        const L = layout();
+        if (L.scroll || !(L.width > 0)) { landed = null; return; }
+        const key = layoutKey(L);
+        const again = landed && landed.key === key && landed.page === L.page;
+        landed = { page: L.page, key, src, until: performance.now() + LANDED_MS, repairs: again ? landed.repairs : 0 };
+    }
+
+    // Whether the page on screen is an older one put back over the landed one.
+    function isReverted(L) {
+        if (!landed || L.scroll || performance.now() > landed.until) return false;
+        if (layoutKey(L) !== landed.key || L.page === landed.page) return false;
+        const selection = document.getSelection();
+        return !selection || selection.isCollapsed;
+    }
+
+    function reportRepair(from, to, src) {
+        const handler = window.webkit && window.webkit.messageHandlers
+            && window.webkit.messageHandlers.turnRevertRepaired;
+        if (handler) handler.postMessage({ from, to, src });
+    }
+
+    function repair() {
+        const L = layout();
+        if (!isReverted(L)) return false;
+        if (landed.repairs >= MAX_REPAIRS) { landed = null; return false; }
+        landed.repairs++;
+        scrollToPage(landed.page, L);
+        reportRepair(L.page, landed.page, landed.src);
+        return true;
+    }
+
+    window.addEventListener("scroll", repair, { passive: true });
+
+    // An instant turn by one screen, `dx` > 0 to the right, counted from the
+    // landed page when an older one was put back over it. False at the
+    // chapter's edge (nothing moves), null when there is no layout to turn in.
+    function turn(dx) {
+        const L = layout();
+        if (L.scroll || !(L.width > 0)) return null;
+        const wasReverted = isReverted(L);
+        const from = wasReverted ? landed.page : L.page;
+        const to = from + ((dx > 0) === L.rtl ? -1 : 1);
+        if (to < 0 || to >= L.pageCount) return false;
+        if (wasReverted) reportRepair(L.page, from, landed.src);
+        sticky = null;
+        scrollToPage(to, L);
+        land("turn");
+        return true;
     }
 
     // A move made by WebKit itself, such as autoscroll while a selection
@@ -572,6 +650,8 @@
                 const r = place(sticky);
                 return Object.assign({ anchor: sticky, moved: !!(r && r.moved), held: true }, pages(progression));
             }
+            // Never the anchor of a page put back over the landed one.
+            repair();
             const a = capture();
             if (!a) return null;
             const p = pages(progression);
@@ -586,7 +666,10 @@
             return check(sticky);
         },
         stick(anchor) { sticky = anchor; hold(); },
-        unstick() { sticky = null; },
+        unstick() { sticky = null; landed = null; },
+        turn,
+        // A jump's instant scroll has just landed.
+        landed() { land("turn"); },
         get sticky() { return sticky; },
         stats() { return Object.assign({}, stats, { relayouts: relayouts.count, relayoutMoves: relayouts.moved }); },
         // Test seams: forget the index, as a fresh chapter load would; the text.

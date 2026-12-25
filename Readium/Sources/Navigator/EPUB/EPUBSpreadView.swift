@@ -43,6 +43,9 @@ protocol EPUBSpreadViewDelegate: AnyObject {
 
     /// Shpindle 0173: where a content anchor is after a restore or relayout.
     func spreadView(_ spreadView: EPUBSpreadView, didCheckContentAnchor check: ContentAnchorCheck)
+
+    /// Shpindle 0253: WebKit had put an older page back; it was undone.
+    func spreadView(_ spreadView: EPUBSpreadView, didRepairRevert repair: PageRevertRepair)
 }
 
 #if DEBUG
