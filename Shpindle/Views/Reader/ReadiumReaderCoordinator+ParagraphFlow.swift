@@ -1,8 +1,8 @@
 // Purpose: Task 0251 — two page scripts for reflowable chapters. The book's own
 // CSS decides paragraph indents and gaps; these only step in where that fails.
 //
-// - Chapter end: WebKit gives a bottom margin (or padding, forced break, blank
-//   spacer) that does not fit below the last line a column of its own, a blank
+// - Chapter end: WebKit gives a bottom margin (or padding, or forced break) that
+//   does not fit below the last line a column of its own, a blank
 //   page. The space after the last content is dropped. The elements are marked
 //   once, on load: later additions to `body` (highlight containers) would defeat
 //   a `:last-child` rule.
@@ -40,83 +40,82 @@ extension ReadiumReaderCoordinator {
         let root = ":root[style*=\"--USER__view\"] "
         return root + "[data-shpindle-end]{margin-block-end:0 !important;break-after:auto !important;}"
             + root + "[data-shpindle-end=\"last\"]:not(td,th){padding-block-end:0 !important;}"
-            + root + "[data-shpindle-end=\"space\"]{break-before:auto !important;}"
-            + root + "[data-shpindle-blank]{block-size:0 !important;min-block-size:0 !important;"
-            + "margin-block:0 !important;padding-block:0 !important;border-block-width:0 !important;"
-            + "overflow:hidden !important;break-before:auto !important;break-after:auto !important;}"
-            + root + "br[data-shpindle-blank]{display:none !important;}"
+            + root + ":is([data-shpindle-blank],[data-shpindle-blank] *){margin-block:0 !important;"
+            + "padding-block:0 !important;break-before:auto !important;break-after:auto !important;}"
     }
 
-    /// Marks what ends the chapter and what follows it. All of it loses its bottom
-    /// margin and forced break; beyond that:
-    /// - `end="last"`: the last text or picture and its ancestors lose their bottom
-    ///   padding, except (`"ratio"`) a box whose only height is that padding.
-    /// - `blank`: what follows and draws nothing collapses.
-    /// - `end="space"`: the same, but the book gave it a height, which stays.
-    /// - `end="after"`: a note, a picture or an ornament drawn by CSS stays as it is.
+    /// Finds the last thing the chapter shows (text, a picture, or an ornament
+    /// drawn by CSS) and drops the space below it. Sizes are never set.
+    /// - `end`: that thing and its ancestors lose their bottom margin and forced
+    ///   break, and (`"last"`) their bottom padding. Padding stays (`"box"`) on a
+    ///   picture or ornament itself and on a box whose only height is padding.
+    /// - `blank`: an element after it, with no text or media, loses its margins,
+    ///   padding and breaks. A line it holds (`&nbsp;`, `<br>`) stays.
+    /// Vertical text is left alone.
     nonisolated static var chapterEndJS: String {
         onChapterLoad(id: "shpindle-chapter-end", """
         var b=document.body,skip='script,style,template,link,#readium-virtual-page',
           media='img,svg,picture,image,video,audio,object,embed,iframe,canvas,hr,math,input,button,select,textarea';
-        function content(n){
-          if(n.nodeType===3){if(!/\\S/.test(n.data))return false;}
-          else if(n.nodeType!==1||!n.matches(media))return false;
-          return !(n.nodeType===1?n:n.parentElement).closest('[hidden],'+skip);}
+        if([root,b].some(function(e){return getComputedStyle(e).writingMode!=='horizontal-tb'}))return;
+        function rendered(e){
+          if(e.getClientRects().length)return true;
+          for(;e;e=e.parentElement)if(getComputedStyle(e).display==='none')return false;
+          return true;}
+        // Readium's themes make every background color transparent, but not over a
+        // photo background: ask the book's own rules.
+        function colored(e){
+          function set(v){return !!v&&!/^(transparent|initial|inherit|unset|none)$/.test(v)}
+          return set(e.style&&e.style.backgroundColor)||Array.from(document.styleSheets).some(function(sheet){
+            try{return Array.from(sheet.cssRules).some(function(r){
+              return r.selectorText&&set(r.style.backgroundColor)&&e.matches(r.selectorText)})}catch(x){return false}});}
         function boxDraws(c){return c.backgroundImage!=='none'||c.boxShadow!=='none'
           ||!/^(transparent|rgba\\(.*, 0\\))$/.test(c.backgroundColor)
           ||['Top','Right','Bottom','Left'].some(function(k){return parseFloat(c['border'+k+'Width'])>0});}
         function draws(e){var c=getComputedStyle(e);
-          if(c.display==='none')return false;
           return boxDraws(c)||(c.display==='list-item'&&(c.listStyleType!=='none'||c.listStyleImage!=='none'))
             ||['::before','::after'].some(function(k){var g=getComputedStyle(e,k);
               return g.content!=='none'&&g.content!=='normal'&&g.display!=='none'
-                &&(!/^"\\s*"$/.test(g.content)||boxDraws(g));});}
-        function sized(e){var m=e.computedStyleMap&&e.computedStyleMap(),h=m&&m.get('height');
-          return !!h&&String(h)!=='auto'||parseFloat(getComputedStyle(e).minHeight)>0;}
-        function kind(e){
-          if(/\\S/.test(e.textContent)||e.matches('[hidden],'+media)||e.querySelector('[hidden],'+media))return 'after';
-          var all=[e].concat(Array.from(e.querySelectorAll('*')));
-          return all.some(draws)?'after':all.some(sized)?'space':'blank';}
-        function ratio(e){var c=getComputedStyle(e),p=parseFloat(c.paddingBottom);
+                &&(!/^"\\s*"$/.test(g.content)||boxDraws(g));})||colored(e);}
+        function content(n){
+          var text=n.nodeType===3,e=text?n.parentElement:n;
+          if(text?!/\\S/.test(n.data):n.nodeType!==1)return false;
+          return !e.closest(skip)&&rendered(e)&&(text||e.matches(media)||draws(e));}
+        function padded(e){var c=getComputedStyle(e),p=parseFloat(c.paddingBottom);
           return p>0&&c.display!=='inline'&&e.clientHeight-p-parseFloat(c.paddingTop)<1;}
         var n=b;while(n.lastChild)n=n.lastChild;
         var w=document.createTreeWalker(b,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);w.currentNode=n;
         while(n&&n!==b&&!content(n))n=w.previousNode();
         if(!n||n===b)return;
-        for(;n&&n!==b;n=n.parentNode){
-          if(n.nodeType===1)n.setAttribute('data-shpindle-end',ratio(n)?'ratio':'last');
+        for(var end=n;n&&n!==b;n=n.parentNode){
+          if(n.nodeType===1)n.setAttribute('data-shpindle-end',n===end||padded(n)?'box':'last');
           for(var s=n.nextElementSibling;s;s=s.nextElementSibling){
-            if(/^(td|th|tr|tbody|tfoot)$/i.test(s.localName)||s.matches(skip))continue;
-            var k=kind(s);
-            if(k==='blank')s.setAttribute('data-shpindle-blank','');else s.setAttribute('data-shpindle-end',k);}}
+            if(/^(td|th|tr|tbody|tfoot)$/i.test(s.localName)||s.matches(skip+','+media)
+              ||s.querySelector(media)||/\\S/.test(s.textContent))continue;
+            s.setAttribute('data-shpindle-blank','');}}
         styles('\(chapterEndCSS)');
         """)
     }
 
     /// Install before `chapterEndJS`, which removes a margin this one reads.
     /// The space between two paragraphs is the bottom of the first and the top of
-    /// the second. The first 60 pairs are measured and decide; past them, only the
-    /// first pair with a given markup (classes, inline styles, ancestors) is.
+    /// the second. A long chapter is judged by 60 pairs spread over it first, so
+    /// only one that seems to have no cue has every paragraph measured.
     nonisolated static var paragraphGapJS: String {
         onChapterLoad(id: "shpindle-paragraph-gap", """
-        var all=document.querySelectorAll('p + p'),pairs=0,plain=[],known=new Map(),chains=new Map(),last=null;
-        function name(e){return e.localName+'|'+(e.getAttribute('class')||'')+'|'+(e.getAttribute('style')||'');}
-        function chain(e){if(!e||e===root)return '';var k=chains.get(e);
-          if(k===undefined){k=chain(e.parentElement)+'>'+name(e);chains.set(e,k);}return k;}
-        function read(p){return {p:p,text:/\\S/.test(p.textContent),name:name(p),css:null};}
-        function some(r,keys){r.css=r.css||getComputedStyle(r.p);
-          return keys.some(function(k){return parseFloat(r.css[k])});}
-        for(var i=0;i<all.length;i++){
-          var p=all[i],before=p.previousElementSibling,own=read(p),prev=last&&last.p===before?last:read(before);last=own;
-          if(!own.text||!prev.text)continue;
-          var key=chain(p.parentElement)+'>'+prev.name+'+'+own.name,isPlain=known.get(key);pairs++;
-          if(pairs<=60||isPlain===undefined){
-            isPlain=!some(own,['textIndent','marginBlockStart','paddingBlockStart'])
-              &&!some(prev,['marginBlockEnd','paddingBlockEnd']);
-            known.set(key,isPlain);}
-          if(isPlain)plain.push(p);
-          if(pairs===60&&plain.length*2<=pairs)return;}
-        if(pairs<60&&plain.length*2<=pairs)return;
+        var all=Array.from(document.querySelectorAll('p + p')),measured=new Map(),plain;
+        function some(p,keys){var c=measured.get(p);if(!c){c=getComputedStyle(p);measured.set(p,c);}
+          return keys.some(function(k){return parseFloat(c[k])});}
+        function mostlyPlain(list){var pairs=0;plain=[];
+          list.forEach(function(p){var before=p.previousElementSibling;
+            if(!/\\S/.test(p.textContent)||!/\\S/.test(before.textContent))return;
+            pairs++;
+            if(!some(p,['textIndent','marginBlockStart','paddingBlockStart'])
+              &&!some(before,['marginBlockEnd','paddingBlockEnd']))plain.push(p);});
+          return plain.length*2>pairs;}
+        if(all.length>60){var sample=[];
+          for(var i=0;i<60;i++)sample.push(all[Math.floor(i*all.length/60)]);
+          if(!mostlyPlain(sample))return;}
+        if(!mostlyPlain(all))return;
         plain.forEach(function(p){p.setAttribute('data-shpindle-gap','')});
         styles('[data-shpindle-gap]{margin-block-start:\(paragraphFallbackGap)em !important;}');
         """)
