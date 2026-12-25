@@ -451,7 +451,16 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return
         }
         delegate?.spreadView(self, didRepairRevert: PageRevertRepair(from: from, to: to, source: source))
+        // The progression may now be the one before the revert, which reads as
+        // "nothing moved" even if that page was never reported (at an open,
+        // the host would wait for its first location for ever).
+        mustNotifyPages = true
+        setNeedsNotifyPagesDidChange()
     }
+
+    /// Shpindle 0253: tell the delegate once the scrolling has ended, even if
+    /// the progression is back to what it was.
+    private var mustNotifyPages = false
 
     override func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
         selectionDragPager.pageWillMoveForReader()
@@ -741,9 +750,10 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
     }
 
     @objc private func notifyPagesDidChange() {
-        guard previousProgression != progression else {
+        guard (mustNotifyPages && progression != nil) || previousProgression != progression else {
             return
         }
+        mustNotifyPages = false
         previousProgression = nil
 
         scrollDidEnd()

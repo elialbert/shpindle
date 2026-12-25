@@ -37,6 +37,51 @@ final class ReadiumLoadMoveReplayTests: XCTestCase {
         }
     }
 
+    /// Task 0253: WebKit puts another page over the first one while the book
+    /// opens, and the page script returns to it. The progression is then what
+    /// it was, but no location has been reported yet: one must be, or the
+    /// host waits for it with the page covered.
+    func testAPageRevertedAndRepairedDuringTheLoadIsStillReported() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(
+            forResource: "long-chapter", withExtension: "epub", subdirectory: "DebugFixtures"))
+        let viewModel = ReadiumEPUBReaderViewModel(fileURL: url)
+        await viewModel.open()
+        guard case let .ready(publication) = viewModel.state else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let chapter = try XCTUnwrap(publication.readingOrder.first)
+        var pageAfter: Int?
+        EPUBReflowableSpreadView.willCompleteMove = { spread in
+            guard pageAfter == nil, spread.spread.first.link.href == chapter.href else { return }
+            pageAfter = -1
+            // The first page's progression is posted, then another page's, then
+            // the first one's again.
+            let value = try? await spread.webView.callAsyncJavaScript("""
+                await window.__vrAnchor.settle();
+                window.dispatchEvent(new Event("scroll"));
+                await window.__vrAnchor.settle();
+                window.scrollTo({ left: window.innerWidth, behavior: "instant" });
+                await window.__vrAnchor.settle();
+                return Math.round(window.scrollX / window.innerWidth);
+                """, arguments: [:], in: nil, contentWorld: .page)
+            pageAfter = (value as? NSNumber)?.intValue
+        }
+
+        let navigator = try EPUBNavigatorViewController(
+            publication: publication, initialLocation: nil,
+            config: .init(
+                preferences: ReadiumEPUBReaderViewModel.epubPreferences(
+                    theme: .paper, typography: TypographySettings(), calibratedFontSizePt: 20),
+                editingActions: [],
+                fontFamilyDeclarations: ReadiumEPUBReaderViewModel.bundledFontFamilyDeclarations()))
+        let window = try Self.show(navigator)
+        defer { Self.close(navigator, window) }
+
+        try await waitUntil("a location") { navigator.currentLocation != nil }
+        XCTAssertEqual(pageAfter, 0, "the page was not put back")
+        XCTAssertEqual(navigator.currentLocation?.locations.progression ?? -1, 0, accuracy: 0.001)
+    }
+
     private func assertAJumpDuringTheLoadWins(
         at install: (@escaping (EPUBReflowableSpreadView) async -> Void) -> Void
     ) async throws {

@@ -479,7 +479,10 @@
             if (sameLayout && r.page === before.page) reportRepair(L.page, r.page, landed ? landed.src : "turn");
         }
         hold();
+        // The anchor has the last word: also when content moved inside the same
+        // layout (an image arriving), the page it is on now is the landed one.
         if (!sameLayout) land(L.width !== before.width && before.key ? "rotate" : "reflow");
+        else if (r.moved) land(landed ? landed.src : "reflow");
         return r;
     }
 

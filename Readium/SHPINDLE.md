@@ -208,7 +208,8 @@ behavioural edits in the commit message; this file does not need a changelog.
   - `readium-anchor.js` keeps the page an instant turn, a jump or a relayout landed on for 1 s. A
     scroll away from it that nobody asked for is undone inside the scroll event, at most twice.
     `unstick()` (every turn, jump and drag) forgets it; a live selection, another layout and scroll
-    mode are left alone.
+    mode are left alone. The held content anchor outranks it: when `place()` moves the page, that is
+    the landed page from then on (else the two fight, e.g. over images arriving in a chapter's start).
   - Instant turns are made by `__vrAnchor.turn(dx)`, which counts from the landed page when an older
     one is up and decides the chapter's edge (false: go to the next resource). Animated turns
     (read aloud) and pages without the script keep upstream's `scrollBy`, unguarded.
