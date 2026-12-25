@@ -6,7 +6,7 @@
 import XCTest
 import UIKit
 import WebKit
-import ReadiumNavigator
+@_spi(ShpindleTesting) import ReadiumNavigator
 import ReadiumShared
 @testable import Shpindle
 
@@ -264,6 +264,52 @@ final class ReadiumEPUBReopenPageTests: ReadiumEPUBReopenPageTestCase {
         let page = try await reader.settledPage()
         XCTAssertEqual(page.index, left.index + 1)
         reader.close()
+    }
+
+    /// Task 0252: after a burst of turns the web view's scroll can jump back to
+    /// an older page for a moment. Here it does so between a location's
+    /// progression and its anchor, and is over by the next read: the location
+    /// carries the anchor of the page shown.
+    func testAScrollJumpBackDuringTheAnchorReadStillSavesThePageShown() async throws {
+        try await assertAJumpBackSavesThePageShown(jumpedReads: 1, savesAnchor: true)
+    }
+
+    /// Task 0252: the jump-back outlasts every retry. The location is saved
+    /// without an anchor rather than with the other page's.
+    func testAScrollJumpBackThatOutlastsTheRetriesNeverSavesTheOtherPage() async throws {
+        try await assertAJumpBackSavesThePageShown(jumpedReads: .max, savesAnchor: false)
+    }
+
+    private func assertAJumpBackSavesThePageShown(jumpedReads: Int, savesAnchor: Bool) async throws {
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        var lines: [String] = []
+        PositionTrace.sink = { if $0.hasPrefix("anchor-mismatch") { lines.append($0) } }
+        defer { PositionTrace.sink = nil }
+
+        let first = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: nil)
+        first.jumpBack(toPage: 1, from: 40, duringReads: jumpedReads)
+        await first.turnForward(40)
+        let left = try await first.settledPage()
+        XCTAssertGreaterThan(first.jumpBacks, 0, "no jump-back was forced; the test shows nothing")
+        XCTAssertEqual(left.index, 40)
+        let saved = try XCTUnwrap(first.locators.last)
+        XCTAssertEqual(
+            try XCTUnwrap(saved.locations.progression), Double(left.index) / Double(left.count), accuracy: 0.002)
+        for delivered in first.locators where (delivered.locations.progression ?? 0) > 0.4 {
+            guard let anchor = ContentAnchor(locator: delivered) else { continue }
+            let page = try await first.page(of: anchor)
+            XCTAssertEqual(page, left.index, "delivered anchor \(anchor.offset) of another page")
+        }
+        if savesAnchor { XCTAssertNotNil(ContentAnchor(locator: saved), "the anchor was not read again") }
+        XCTAssertFalse(lines.isEmpty, "no mismatch was traced")
+        XCTAssertEqual(Set(lines), ["anchor-mismatch anchorPage=2 page=41"])
+        first.close()
+
+        let reader = try await Reader(defaults: defaults, publication: publication, size: size, initialLocation: saved)
+        let page = try await reader.settledPage()
+        reader.close()
+        XCTAssertEqual(page.index, left.index, "reopened on another page")
     }
 
     /// Task 0056: the page probe returns nothing for fixed layout.
@@ -1606,7 +1652,51 @@ private final class Reader {
         return try XCTUnwrap(last, "the page never rendered")
     }
 
+    /// Task 0252: anchor reads during which the scroll was jumped back.
+    private(set) var jumpBacks = 0
+
+    /// In the first location update on page `page` (0-based), scrolls the web
+    /// page back to `other` before each of the first `reads` anchor reads, and
+    /// to `page` again before the next read or when the update is computed.
+    func jumpBack(toPage other: Int, from page: Int, duringReads reads: Int) {
+        var isDone = false
+        func scroll(to page: Int) async {
+            _ = await navigator.evaluateJavaScript(
+                "window.scrollTo({ left: \(page) * window.innerWidth, behavior: 'instant' }); 1")
+        }
+        navigator.willReadContentAnchor = { [weak self] _ in
+            guard let self, !isDone else { return }
+            if self.jumpBacks == 0 {
+                let shown = await self.navigator.evaluateJavaScript("Math.round(window.scrollX / window.innerWidth)")
+                guard case let .success(value) = shown, (value as? NSNumber)?.intValue == page else { return }
+            }
+            if self.jumpBacks < reads {
+                self.jumpBacks += 1
+                await scroll(to: other)
+            } else {
+                await scroll(to: page)
+            }
+        }
+        navigator.didComputeLocation = { [weak self] _, _ in
+            guard let self, self.jumpBacks > 0, !isDone else { return }
+            isDone = true
+            Task { await scroll(to: page) }
+        }
+    }
+
+    /// The page (0-based) `anchor` is on in the live layout.
+    func page(of anchor: ContentAnchor) async throws -> Int {
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: anchor.json), as: UTF8.self)
+        let result = await navigator.evaluateJavaScript("window.__vrAnchor.resolve(\(json)).page")
+        guard case let .success(value) = result, let page = value as? NSNumber else {
+            throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "anchor page: \(result)"])
+        }
+        return page.intValue
+    }
+
     func close() {
+        navigator.willReadContentAnchor = nil
+        navigator.didComputeLocation = nil
         recorder?.stop()
         coordinator.detach()
         navigator.willMove(toParent: nil)

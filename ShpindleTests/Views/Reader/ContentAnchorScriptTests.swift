@@ -229,6 +229,35 @@ struct ContentAnchorScriptTests {
         #expect(turned.offset > first.offset)
     }
 
+    /// Task 0252: a new anchor sticks only when it was read on the page of the
+    /// progression it is reported with.
+    @Test func anchorOfAnotherPageThanTheProgressionDoesNotStick() async throws {
+        let webView = try await load(paragraphs(120))
+        let count = try #require(try await call(webView,
+            "return Math.round(document.scrollingElement.scrollWidth / innerWidth)") as? Int)
+        try await scroll(webView, toPage: 2)
+        let other = try #require(try await call(webView,
+            "return __vrAnchor.current(p)", arguments: ["p": 5.0 / Double(count)]) as? [String: Any])
+        #expect(other["page"] as? Int == 2)
+        #expect(other["expectedPage"] as? Int == 5)
+        #expect(try await call(webView, "return __vrAnchor.sticky === null") as? Bool == true)
+
+        let same = try #require(try await call(webView,
+            "return __vrAnchor.current(p)", arguments: ["p": 2.0 / Double(count)]) as? [String: Any])
+        #expect(same["page"] as? Int == 2)
+        #expect(same["expectedPage"] as? Int == 2)
+        #expect(try await call(webView, "return __vrAnchor.sticky !== null") as? Bool == true)
+
+        // Already held, so it was read on its page: a progression from before
+        // a relayout does not end it.
+        let held = try #require(try await call(webView,
+            "return __vrAnchor.current(p)", arguments: ["p": 5.0 / Double(count)]) as? [String: Any])
+        #expect(held["held"] as? Bool == true)
+        #expect(held["expectedPage"] as? Int == 5)
+        #expect(ContentAnchor(json: held["anchor"]) == ContentAnchor(json: same["anchor"]))
+        #expect(try await call(webView, "return __vrAnchor.sticky !== null") as? Bool == true)
+    }
+
     /// A web view that draws nothing gets no animation frames: the settle
     /// must still end (Readium waits on it before showing a chapter).
     @Test func settleEndsWithoutAnimationFrames() async throws {
