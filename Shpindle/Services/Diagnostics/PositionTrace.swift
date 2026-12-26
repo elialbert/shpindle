@@ -20,6 +20,9 @@
 //   anchor-mismatch anchorPage=<n> page=<n>   (0252: a content anchor read on another page than
 //   the location's was dropped; pages of the chapter, 1-based. One line per read: up to three
 //   for one location.)
+//   turn-revert-repaired from=<n> to=<n> src=<turn|rotate|reflow>   (0253: WebKit put an older
+//   scroll offset back after a turn or jump, a width change or another relayout, and the page
+//   was returned to `to`; pages of the chapter, 1-based.)
 // Sources: tap-next, tap-prev, swipe-forward, swipe-backward, swipe-backout, selection-drag,
 // prog-<contents|link|scrubber|goToPage|search|annotation|bookmark|sync|readAloud|restore|other>,
 // unknown (with `stack=`).
@@ -134,6 +137,11 @@ enum PositionTrace {
     /// Task 0252: a content anchor was read on another page (0-based) than its location's.
     static func noteAnchorMismatch(anchorPage: Int, page: Int) {
         emit("anchor-mismatch anchorPage=\(anchorPage + 1) page=\(page + 1)")
+    }
+
+    /// Task 0253: the page (0-based) an older scroll offset had replaced was put back.
+    static func noteRevertRepaired(from: Int, to: Int, source: String) {
+        emit("turn-revert-repaired from=\(from + 1) to=\(to + 1) src=\(source)")
     }
 
     /// The tap router turned a page: the tap's own touch point, if it was just seen.

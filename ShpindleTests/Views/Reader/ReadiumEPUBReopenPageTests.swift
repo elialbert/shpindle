@@ -1247,6 +1247,245 @@ private struct Frame {
     let hasInk: Bool
 }
 
+/// Task 0253: WebKit can put an older scroll offset back after a page turn, a
+/// rotation or a reflow. Each test forces that by moving the scroll view (what
+/// a stale offset from the UI process does) and expects the page to come back.
+final class ReadiumTurnRevertTests: ReadiumEPUBReopenPageTestCase {
+    private var repairs: [String] = []
+
+    override func setUp() async throws {
+        repairs = []
+        PositionTrace.sink = { [weak self] in
+            if $0.hasPrefix("turn-revert-repaired") { self?.repairs.append($0) }
+        }
+    }
+
+    override func tearDown() async throws {
+        PositionTrace.sink = nil
+        try await super.tearDown()
+    }
+
+    private func openReader(turns: Int = 5) async throws -> Reader {
+        let publication = try await openFixture()
+        let reader = try await Reader(
+            defaults: defaults, publication: publication,
+            size: CGSize(width: 402, height: driftingHeights[0]), initialLocation: nil)
+        try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+        for turn in 0..<turns {
+            await reader.turnForward(1)
+            try await reader.waitUntil("turn \(turn + 1) to be drawn") { reader.nativePage == turn + 1 }
+        }
+        _ = try await reader.settledPage()
+        repairs = []
+        return reader
+    }
+
+    private func assertShownAndReported(
+        _ reader: Reader, page: Int, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let shown = try await reader.settledPage()
+        XCTAssertEqual(shown.index, page, "page on screen", file: file, line: line)
+        XCTAssertEqual(reader.nativePage, page, "page drawn", file: file, line: line)
+        let progression = try XCTUnwrap(reader.locators.last?.locations.progression, file: file, line: line)
+        XCTAssertEqual(Int((progression * Double(shown.count)).rounded()), page, "page reported", file: file, line: line)
+    }
+
+    func testATurnThatIsRevertedComesBackAndIsReported() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.turnForward(1)
+        try await reader.waitUntil("the turn to be drawn") { reader.nativePage == 6 }
+        reader.putScrollBack(toPage: 5)
+        try await assertShownAndReported(reader, page: 6)
+        XCTAssertEqual(repairs, ["turn-revert-repaired from=6 to=7 src=turn"])
+    }
+
+    /// The next turn counts from the page the reader was on, not from the older
+    /// one WebKit put back.
+    func testATurnAfterARevertCountsFromThePageTurnedTo() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.turnForward(1)
+        try await reader.waitUntil("the turn to be drawn") { reader.nativePage == 6 }
+        // In one call with the turn: no scroll event comes in between.
+        await reader.scrollPage(to: 3)
+        await reader.turnForward(1)
+        try await assertShownAndReported(reader, page: 7)
+        // WebKit may put an old offset back once more after this; also repaired.
+        XCTAssertEqual(repairs.first, "turn-revert-repaired from=4 to=7 src=turn")
+    }
+
+    func testARotationThatIsRevertedComesBack() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        // By the page itself: on a busy host the test could come too late.
+        await reader.scrollBackAfterResize(to: 1)
+        reader.resize(to: CGSize(width: 390, height: driftingHeights[0]))
+        let page = try await reader.settledPage().index
+        XCTAssertGreaterThan(page, 2)
+        try await assertShownAndReported(reader, page: page)
+        XCTAssertTrue(repairs.contains("turn-revert-repaired from=2 to=\(page + 1) src=rotate"), "\(repairs)")
+    }
+
+    func testAFontSizeChangeThatIsRevertedComesBack() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        let count = try await reader.settledPage().count
+        reader.changeFontSize(28)
+        // Past the line fit, whose own relayout would put the page back anyway.
+        try await reader.waitUntil("the new font size to be laid out") {
+            reader.nativePageCount > count && reader.restoreFinished && !reader.isCovered
+        }
+        await reader.lineFitSettled()
+        // The fit's inset relays the chapter out a moment later.
+        let page = try await reader.settledPage(polls: 1).index
+        XCTAssertGreaterThan(page, 5)
+        reader.putScrollBack(toPage: 1)
+        let shown = try await reader.settledPage()
+        XCTAssertEqual(shown.index, page)
+        XCTAssertTrue(repairs.contains { $0.hasPrefix("turn-revert-repaired from=2 ") && $0.hasSuffix(" src=reflow") },
+                      "traced: \(repairs)")
+    }
+
+    /// The reader's own drag right after a turn wins.
+    func testADragAfterATurnIsNotUndone() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.turnForward(1)
+        try await reader.waitUntil("the turn to be drawn") { reader.nativePage == 6 }
+        reader.beginDrag()
+        reader.putScrollBack(toPage: 5)
+        try await assertShownAndReported(reader, page: 5)
+        XCTAssertEqual(repairs, [])
+    }
+
+    /// A turn back right after a turn forward is not taken for a revert.
+    func testANewerTurnIsNotUndone() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.turnForward(1)
+        await reader.turnBackward(2)
+        try await assertShownAndReported(reader, page: 4)
+        XCTAssertEqual(repairs, [])
+    }
+
+    /// WebKit putting the old offset back again and again is not fought for
+    /// ever: two repairs, then the page stays and is what gets reported.
+    func testRepairsAreBounded() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.turnForward(1)
+        try await reader.waitUntil("the turn to be drawn") { reader.nativePage == 6 }
+        await reader.scrollBackOnEveryScroll(to: 3)
+        reader.putScrollBack(toPage: 3)
+        try await assertShownAndReported(reader, page: 3)
+        XCTAssertEqual(repairs.count, 2, "\(repairs)")
+    }
+
+    /// The same once the page's content anchor is held: it must not go on where
+    /// the repairs gave up. The anchor puts the page back once (too late for
+    /// the landed page), then come the two repairs.
+    func testRepairsAreBoundedWhileAnAnchorIsHeld() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        await reader.scrollBackOnEveryScroll(to: 3)
+        reader.putScrollBack(toPage: 3)
+        try await assertShownAndReported(reader, page: 3)
+        XCTAssertEqual(repairs.count, 3, "\(repairs)")
+    }
+
+    /// And right after a rotation, where the anchor is held from the start.
+    func testRepairsAreBoundedAfterARotation() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        let mark = reader.locators.count
+        reader.resize(to: CGSize(width: 390, height: driftingHeights[0]))
+        try await reader.waitUntil("the new layout to be reported") { reader.locators.count > mark }
+        await reader.landAgain()
+        repairs = []
+        await reader.scrollBackOnEveryScroll(to: 1)
+        reader.putScrollBack(toPage: 1)
+        try await assertShownAndReported(reader, page: 1)
+        XCTAssertEqual(repairs.count, 2, "\(repairs)")
+    }
+
+    /// A page put back long after a rotation is not blamed on the rotation.
+    func testALateRevertIsNotTracedAsTheRotation() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        reader.resize(to: CGSize(width: 390, height: driftingHeights[0]))
+        let page = try await reader.settledPage().index
+        repairs = []
+        reader.putScrollBack(toPage: 1)
+        try await assertShownAndReported(reader, page: page)
+        XCTAssertEqual(repairs, ["turn-revert-repaired from=2 to=\(page + 1) src=turn"])
+    }
+
+    /// Back on the page last reported, the progression says nothing moved; the
+    /// location is still read again.
+    func testARepairToTheReportedPageIsReadAgain() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        var reads = 0
+        reader.onLocationComputed { reads += 1 }
+        await reader.landAgain()
+        reader.putScrollBack(toPage: 3)
+        try await assertShownAndReported(reader, page: 5)
+        XCTAssertEqual(repairs.count, 1, "\(repairs)")
+        XCTAssertGreaterThan(reads, 0)
+    }
+}
+
+/// Task 0253: 40 instant turns right after an open, many times over. WebKit can
+/// put an older scroll offset back during or after such a burst. Off unless
+/// `TURN_STRESS_RUNS` is set (`TEST_RUNNER_TURN_STRESS_RUNS` for xcodebuild):
+/// it measures a rate. Two classes, so two simulator clones can share the runs.
+@MainActor
+class ReadiumTurnRevertStressCase: ReadiumEPUBReopenPageTestCase {
+    fileprivate func runBursts() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let runs = environment["TURN_STRESS_RUNS"].flatMap(Int.init), runs > 0 else {
+            throw XCTSkip("set TURN_STRESS_RUNS to measure")
+        }
+        let publication = try await openFixture()
+        let size = CGSize(width: 402, height: driftingHeights[0])
+        var repairs = 0
+        PositionTrace.sink = { if $0.hasPrefix("turn-revert-repaired") { repairs += 1 } }
+        defer { PositionTrace.sink = nil }
+        var off: [String] = []
+        // Bursts during which a frame drew an earlier page than the one before.
+        var flashes = 0
+        for run in 1...runs {
+            let reader = try await Reader(
+                defaults: defaults, publication: publication, size: size, initialLocation: nil)
+            try await reader.waitUntil("the page to be uncovered") { !reader.isCovered }
+            await reader.recordScrolls()
+            let mark = reader.frames.count
+            await reader.turnForward(40)
+            let page = try await reader.settledPage(polls: 5)
+            let reported = reader.locators.last?.locations.progression.map { Int(($0 * Double(page.count)).rounded()) }
+            if page.index != 40 || reported != page.index || reader.nativePage != page.index {
+                off.append("run \(run): page \(page.index), reported \(reported ?? -1), "
+                    + "native \(reader.nativePage), scrolls \(await reader.recordedScrolls())")
+            }
+            let drawn = reader.frames.dropFirst(mark).compactMap { $0.shown?.index }
+            if zip(drawn, drawn.dropFirst()).contains(where: { $1 < $0 }) { flashes += 1 }
+            reader.close()
+        }
+        print("TURN-STRESS runs=\(runs) off=\(off.count) repairs=\(repairs) flashes=\(flashes)")
+        for line in off { print("TURN-STRESS \(line)") }
+        XCTAssertTrue(off.isEmpty, "\(off.count) of \(runs) bursts ended off target")
+    }
+}
+
+final class ReadiumTurnRevertStressATests: ReadiumTurnRevertStressCase {
+    func testBurstsEndOnTarget() async throws { try await runBursts() }
+}
+
+final class ReadiumTurnRevertStressBTests: ReadiumTurnRevertStressCase {
+    func testBurstsEndOnTarget() async throws { try await runBursts() }
+}
+
 /// Records the navigator once per display refresh, from native view state.
 @MainActor
 private final class FrameRecorder: NSObject {
@@ -1632,14 +1871,90 @@ private final class Reader {
         }
     }
 
+    /// Task 0253: every page a scroll event of the web page found from now on.
+    func recordScrolls() async {
+        _ = await navigator.evaluateJavaScript("""
+            (() => { const t0 = performance.now(); window.__scrolls = [];
+            window.addEventListener('scroll', () => window.__scrolls.push(
+                Math.round(performance.now() - t0) + ':' + Math.round(window.scrollX / window.innerWidth)));
+            return 1 })()
+            """)
+    }
+
+    func recordedScrolls() async -> String {
+        let result = await navigator.evaluateJavaScript("window.__scrolls.join(' ')")
+        return (try? result.get()) as? String ?? "?"
+    }
+
+    /// An older offset put back by the UI process, with no turn or drag.
+    func putScrollBack(toPage page: Int) {
+        guard let scroll else { return XCTFail("no page on screen") }
+        scroll.contentOffset = CGPoint(x: CGFloat(page) * scroll.bounds.width, y: 0)
+    }
+
+    /// The same, in the web page itself.
+    func scrollPage(to page: Int) async {
+        _ = await navigator.evaluateJavaScript(
+            "window.scrollTo({ left: \(page) * window.innerWidth, behavior: 'instant' }); 1")
+    }
+
+    /// The same, a moment after the next resize has been laid out.
+    func scrollBackAfterResize(to page: Int) async {
+        _ = await navigator.evaluateJavaScript("""
+            window.addEventListener('resize', () => setTimeout(() =>
+                window.scrollTo({ left: \(page) * window.innerWidth, behavior: 'instant' }), 150), { once: true }); 1
+            """)
+    }
+
+    /// A WebKit that insists: each scroll away from `page` is put back there.
+    func scrollBackOnEveryScroll(to page: Int) async {
+        _ = await navigator.evaluateJavaScript("""
+            window.addEventListener('scroll', () => requestAnimationFrame(() => {
+                if (Math.round(window.scrollX / window.innerWidth) !== \(page)) {
+                    window.scrollTo({ left: \(page) * window.innerWidth, behavior: 'instant' });
+                }
+            })); 1
+            """)
+    }
+
+    /// The page on screen counts as just landed on, however slow the host was.
+    func landAgain() async {
+        _ = await navigator.evaluateJavaScript("window.__vrAnchor.landed(); 1")
+    }
+
+    func onLocationComputed(_ body: @escaping () -> Void) {
+        navigator.didComputeLocation = { _, _ in body() }
+    }
+
+    /// The finger starts moving the page.
+    func beginDrag() {
+        guard let scroll else { return XCTFail("no page on screen") }
+        scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+    }
+
+    private var scroll: UIScrollView? {
+        ReadiumReaderCoordinator.pageWebView(in: navigator.view)?.scrollView
+    }
+
+    var nativePageCount: Int {
+        guard let scroll, scroll.bounds.width > 0 else { return 0 }
+        return Int((scroll.contentSize.width / scroll.bounds.width).rounded())
+    }
+
+    /// The page the scroll view (what is drawn) is on, as opposed to the web page's.
+    var nativePage: Int {
+        guard let scroll, scroll.bounds.width > 0 else { return -1 }
+        return Int((scroll.contentOffset.x / scroll.bounds.width).rounded())
+    }
+
     func turnForward(_ count: Int) async {
         for _ in 0..<count {
             _ = await navigator.goForward(options: NavigatorGoOptions(animated: false))
         }
     }
 
-    /// The column on screen, once it has held still for two seconds.
-    func settledPage() async throws -> Page {
+    /// The column on screen, once it has held still for two seconds (`polls` of 250 ms).
+    func settledPage(polls: Int = 8) async throws -> Page {
         var last: Page?
         var stable = 0
         for _ in 0..<120 {
@@ -1653,7 +1968,7 @@ private final class Reader {
             let page = Page(index: numbers[0].intValue, count: numbers[1].intValue, height: numbers[2].intValue)
             stable = page == last ? stable + 1 : 0
             last = page
-            if stable >= 8 { return page }
+            if stable >= polls { return page }
         }
         return try XCTUnwrap(last, "the page never rendered")
     }
@@ -1683,6 +1998,9 @@ private final class Reader {
             guard let page = self.jumpedFrom else { return }
             if self.jumpBacks < reads {
                 self.jumpBacks += 1
+                // Task 0253: the page script undoes a jump-back for a moment
+                // after a turn; this is one it no longer watches for.
+                _ = await self.navigator.evaluateJavaScript("window.__vrAnchor.unstick(); 1")
                 await scroll(to: other)
             } else {
                 await scroll(to: page)

@@ -515,6 +515,11 @@ extension ReadiumReaderCoordinator: EPUBNavigatorDelegate {
         PositionTrace.noteAnchorMismatch(anchorPage: anchorPage, page: expectedPage)
     }
 
+    /// Task 0253: a page WebKit had replaced with an older one is back.
+    func navigator(_ navigator: EPUBNavigatorViewController, didRepairRevert repair: PageRevertRepair) {
+        PositionTrace.noteRevertRepaired(from: repair.from, to: repair.to, source: repair.source.rawValue)
+    }
+
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         linkTapGuard.linkActivated()
         guard InkDrawModeGestureGate.allowsLinkTap(isDrawModeActive: isDrawModeActive) else { return }
