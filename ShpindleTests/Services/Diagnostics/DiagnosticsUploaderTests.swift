@@ -58,8 +58,12 @@ private struct StubLogs: DiagnosticsLogSource {
 /// A log that keeps entries in the order written, whatever their dates say.
 private final class OrderedLogs: DiagnosticsLogSource {
     private let entries = OSAllocatedUnfairLock(initialState: [DiagnosticsLogEntry]())
+    private let hidesMarkers = OSAllocatedUnfairLock(initialState: false)
     func write(_ entry: DiagnosticsLogEntry) { entries.withLock { $0.append(entry) } }
+    func hideMarkers(_ hide: Bool) { hidesMarkers.withLock { $0 = hide } }
+    func evict(where gone: @Sendable (DiagnosticsLogEntry) -> Bool) { entries.withLock { $0.removeAll(where: gone) } }
     func markBoundary(_ token: String) {
+        if hidesMarkers.withLock({ $0 }) { return }
         write(.init(date: Date(timeIntervalSince1970: 1_800_000_000), level: .notice,
                     category: OSLogDiagnosticsSource.boundaryCategory, message: token))
     }
@@ -382,6 +386,48 @@ extension DiagnosticsUploaderTests {
         await uploader.flush(.periodic)
         let texts = await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
         #expect(texts.map { String($0.split(separator: ")").last ?? "") } == [" a-sent 300", " b-first 1", " b-second 2"])
+    }
+
+    /// A full read that holds neither the marker nor anything read before may be all old.
+    @Test func aFullFetchWithoutTheCursorSendsNothing() async {
+        let f = Fixture()
+        let logs = OrderedLogs()
+        let uploader = uploader(f, logs: logs)
+        await uploader.flush(.foreground)
+        logs.hideMarkers(true)
+        for n in 1...DiagnosticsUploader.logFetchLimit { logs.write(entry(n, "a")) }
+        await uploader.accountChanged()
+        await uploader.flush(.accountChanged)
+        #expect(await f.server.posts.isEmpty)
+        logs.hideMarkers(false)
+        await uploader.flush(.periodic)          // still lost: marks again, sends nothing
+        #expect(await f.server.posts.isEmpty)
+        logs.write(entry(9_000, "b"))
+        await uploader.flush(.periodic)
+        #expect(await f.server.posts.flatMap(\.texts).map { $0.hasSuffix(" b 9000") } == [true])
+    }
+
+    @Test func theBoundaryStillHoldsAfterTheLinesReadSinceAreEvicted() async {
+        let f = Fixture()
+        let logs = OrderedLogs()
+        let uploader = uploader(f, logs: logs)
+        logs.write(entry(1, "a"))
+        await uploader.accountChanged()
+        logs.write(entry(2, "b"))
+        await uploader.flush(.accountChanged)
+        logs.evict { $0.message == "b 2" }
+        logs.write(entry(3, "b"))
+        await uploader.flush(.periodic)
+        let texts = await f.server.posts.flatMap(\.texts)
+        #expect(texts.map { String($0.suffix(3)) } == ["b 2", "b 3"])
+    }
+
+    private func uploader(_ f: Fixture, logs: OrderedLogs) -> DiagnosticsUploader {
+        let clock = f.clock
+        return DiagnosticsUploader(
+            credentials: { DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: "A") },
+            transport: f.server, defaults: f.defaults, perf: f.buffer, logSource: logs,
+            now: { clock.now }, appVersion: "1.0", build: "9")
     }
 
     @Test func retryAfterLongerThanAnHourIsHonoured() async {
@@ -1062,13 +1108,18 @@ struct DiagnosticsPreviousRunUploadTests {
     @Test func aReplayedLineStaysWithinTheServersLineLimit() async {
         let h = Harness()
         let dead = h.deadRun(1...1)
-        dead.append(.init(date: tailEntry(2).date, level: .info, category: "Test",
-                          message: String(repeating: "a\n", count: 3_000)))
+        let long = DiagnosticsLogEntry(date: tailEntry(2).date, level: .info, category: "Test",
+                                       message: String(repeating: "a\n", count: 3_000))
+        dead.append(long)
+        // Reserved but unanswered: it goes out through the replay queue, not `enqueue`.
+        dead.reserve(run: dead.runID, seq: 7, claims: [.init(
+            id: nil, date: long.date, text: DiagnosticsUploadFilter.text(for: long) ?? "")])
         dead.waitUntilWritten()
         let (_, uploader) = h.launch()
         await uploader.flush(.foreground)
         let lines = await h.sentLogLines()
-        #expect(lines.count == 3)
+        #expect(await h.f.server.posts.first?.seq == 7)
+        #expect(lines.contains { $0.utf8.count > 4_000 })
         #expect(lines.allSatisfy { $0.utf8.count <= DiagnosticsUploader.maxLineBytes })
     }
 

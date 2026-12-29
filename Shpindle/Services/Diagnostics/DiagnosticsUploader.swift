@@ -149,14 +149,13 @@ actor DiagnosticsUploader {
     private var lastSent: Date?
     private var lastSentLoaded = false
     /// How far into the log has been queued. In memory: the OS log read back is this process only.
-    private var logCursor = LogCursor.start
+    private var logCursor = LogCursor()
 
-    private enum LogCursor {
-        case start
-        /// Nothing before the marker with this token may be read.
-        case boundary(String)
+    private struct LogCursor {
+        /// The marker of the last account change: nothing before it may be read.
+        var boundary: String?
         /// The last entries queued, oldest first (more than one, as the store can evict).
-        case seen([DiagnosticsLogEntry])
+        var seen: [DiagnosticsLogEntry] = []
     }
     private static let seenLimit = 32
 
@@ -362,29 +361,24 @@ actor DiagnosticsUploader {
         enqueue(lines, kind: .perf)
     }
 
-    /// The entries after the cursor, in the log's own order, or nil when the cursor's place
-    /// is not in `entries` and older lines might be.
+    /// The entries after the cursor, in the log's own order, or nil when neither the last
+    /// entries read nor the boundary marker is in `entries`. A full fetch proves nothing (a
+    /// read cut short by its time budget holds the OLDEST lines), so that too sends nothing.
     private func unread(_ entries: [DiagnosticsLogEntry]) -> ArraySlice<DiagnosticsLogEntry>? {
-        let reached: Int?
-        switch logCursor {
-        case .start:
-            return entries[...]
-        case .boundary(let token):
-            reached = entries.lastIndex {
+        if logCursor.boundary == nil, logCursor.seen.isEmpty { return entries[...] }
+        let lastSeen = entries.lastIndex { logCursor.seen.contains($0) }
+        let marker = logCursor.boundary.flatMap { token in
+            entries.lastIndex {
                 $0.category == OSLogDiagnosticsSource.boundaryCategory && $0.message == token
             }
-        case .seen(let seen):
-            reached = entries.lastIndex { seen.contains($0) }
         }
-        if let reached { return entries[(reached + 1)...] }
-        // A full fetch that no longer holds it: newer lines pushed it out, so all are newer.
-        return entries.count >= Self.logFetchLimit ? entries[...] : nil
+        return [lastSeen, marker].compactMap { $0 }.max().map { entries[($0 + 1)...] }
     }
 
     private func markLogBoundary() {
         let token = UUID().uuidString
         logSource?.markBoundary(token)
-        logCursor = .boundary(token)
+        logCursor = LogCursor(boundary: token)
     }
 
     private func collectLogs() async {
@@ -398,9 +392,7 @@ actor DiagnosticsUploader {
             return
         }
         guard !fresh.isEmpty else { return }
-        var seen: [DiagnosticsLogEntry] = []
-        if case .seen(let earlier) = logCursor { seen = earlier }
-        logCursor = .seen((seen + fresh).suffix(Self.seenLimit))
+        logCursor.seen = (logCursor.seen + fresh).suffix(Self.seenLimit)
         enqueue(fresh.filter { $0.category != OSLogDiagnosticsSource.boundaryCategory }.compactMap { entry in
             DiagnosticsUploadFilter.text(for: entry).map {
                 Line(ts: Self.timestamp(entry.date), text: $0,
