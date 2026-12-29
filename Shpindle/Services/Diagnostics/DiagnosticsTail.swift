@@ -2,14 +2,19 @@
 // before a hang or force-kill can be uploaded by the next launch.
 //
 // Layout: one `run-<ms>-<pid>.tail` (append-only, one line per entry:
-// `<epoch>\t<L|D>\t<text>`) and `.json` (pid, account, clean exit, what was uploaded) per
-// process. `L` lines came from a `Logger` (the live upload may have sent them already);
+// `<id>\t<epoch>\t<L|D>\t<text>`) and `.json` (pid, account, clean exit, opt-out, the ids
+// uploaded and the batches posted but not answered) per process. `L` lines came from a `Logger` (the live upload may have sent them already);
 // `D` lines were written straight here (the hang watchdog) and are only sent from the file.
 //
 // Key decisions:
 // - Everything runs on one private utility queue: callers (main included) only enqueue, and
 //   the watchdog can write while the main thread is blocked. No fsync: a written page
 //   survives the process being killed.
+// - What was uploaded is tracked by line id, never by time: an account boundary marks every
+//   line written so far as gone, whatever the clock says, and a line is retired only when a
+//   batch that carried it is accepted.
+// - A batch's `batch_seq` and line ids are on disk before it is posted, so the next launch
+//   resends an unanswered one under the same number and the server can drop the duplicate.
 // - Lines are filtered and redacted (`DiagnosticsUploadFilter`) before they touch disk.
 // - Bounded by line count and bytes; the file is rewritten only when it overshoots by a quarter.
 //
@@ -21,6 +26,8 @@ import UIKit
 
 final class DiagnosticsTail: Sendable {
     struct Line: Sendable, Equatable {
+        /// Unique within its run; lines are never renumbered.
+        let id: Int
         let date: Date
         let direct: Bool
         let text: String
@@ -35,19 +42,38 @@ final class DiagnosticsTail: Sendable {
         /// The newest line written, sent or not.
         let lastDate: Date
         let unsent: [Line]
+        /// Batches that were posted without an answer; their lines are also in `unsent`.
+        let reserved: [Reservation]
+    }
+
+    /// The lines a posted batch carried.
+    struct Reservation: Codable, Sendable, Equatable {
+        let seq: Int
+        let ids: IndexSet
+    }
+
+    /// One line of a batch about to be posted: by id when it came from the file, else (a line
+    /// read back from the OS log) by its text and time.
+    struct Claim: Sendable {
+        let id: Int?
+        let date: Date
+        let text: String
     }
 
     private struct Meta: Codable {
         var pid: Int32
         var account: String?
         var cleanExit = false
-        var sentThrough: Double = 0
-        var directSentThrough: Double = 0
+        /// The server said no uploads while this run was writing: its file is never sent.
+        var optedOut = false
+        var sent = IndexSet()
+        var reserved: [Reservation] = []
     }
 
     private struct State {
         var handle: FileHandle?
         var meta: Meta
+        var nextID = 0
         var lines = 0
         var bytes = 0
     }
@@ -83,13 +109,13 @@ final class DiagnosticsTail: Sendable {
     func append(_ entry: DiagnosticsLogEntry) {
         queue.async { [self] in
             guard let text = DiagnosticsUploadFilter.text(for: entry) else { return }
-            write(.init(date: entry.date, direct: false, text: text))
+            write(date: entry.date, direct: false, text: text)
         }
     }
 
     /// A line that goes to the file only (not the OS log).
     func appendDirect(_ text: String, at date: Date = Date()) {
-        queue.async { [self] in write(.init(date: date, direct: true, text: text)) }
+        queue.async { [self] in write(date: date, direct: true, text: text) }
     }
 
     /// The account the lines from now on belong to.
@@ -118,37 +144,52 @@ final class DiagnosticsTail: Sendable {
         }
     }
 
-    /// Lines of `run` up to these dates have been uploaded (or given up on).
-    func markSent(run: String, through: Date?, directThrough: Date?) {
-        queue.async { [self] in
-            func advance(_ meta: inout Meta) {
-                if let through { meta.sentThrough = max(meta.sentThrough, through.timeIntervalSince1970) }
-                if let directThrough {
-                    meta.directSentThrough = max(meta.directSentThrough, directThrough.timeIntervalSince1970)
-                }
-            }
-            if run == runID {
-                updateMeta(advance)
-            } else if var meta = readMeta(run) {
-                advance(&meta)
-                writeMeta(meta, run)
-                if load(run)?.unsent.isEmpty ?? true { remove(run) }
-            }
+    /// Records, before it is posted, which lines of `run` batch `seq` carries. On disk when
+    /// this returns.
+    func reserve(run: String, seq: Int, claims: [Claim]) {
+        queue.sync {
+            guard var meta = run == runID ? state.withLockUnchecked({ $0.meta }) : readMeta(run) else { return }
+            let ids = match(claims, run: run, meta: meta)
+            guard !ids.isEmpty else { return }
+            meta.reserved.append(.init(seq: seq, ids: ids))
+            store(meta, run)
         }
     }
 
-    /// Nothing from earlier runs is to be sent (upload is off for the account, or it changed).
-    func discardPreviousRuns() {
-        queue.async { [self] in previousRunIDs().forEach(remove) }
+    /// The server accepted batch `seq`: its lines of `run` are done.
+    func acknowledge(run: String, seq: Int) {
+        queue.async { [self] in
+            guard var meta = run == runID ? state.withLockUnchecked({ $0.meta }) : readMeta(run) else { return }
+            for batch in meta.reserved where batch.seq == seq { meta.sent.formUnion(batch.ids) }
+            meta.reserved.removeAll { $0.seq == seq }
+            store(meta, run)
+            if run != runID, load(run)?.unsent.isEmpty ?? true { remove(run) }
+        }
     }
 
-    /// An account boundary: nothing written up to `date` is ever sent.
-    func discard(before date: Date) {
+    /// An earlier run that is not to be sent (another account's).
+    func discard(run: String) {
+        queue.async { [self] in remove(run) }
+    }
+
+    /// Upload is off for this account: earlier runs go, and this one is never sent.
+    func optOut() {
         queue.async { [self] in
             previousRunIDs().forEach(remove)
+            updateMeta { $0.optedOut = true }
+        }
+    }
+
+    /// An account boundary: nothing written before this call is ever sent. By position in
+    /// the file, so a changed clock cannot move lines across it.
+    func discardAll() {
+        queue.async { [self] in
+            previousRunIDs().forEach(remove)
+            let written = state.withLockUnchecked { $0.nextID }
             updateMeta {
-                $0.sentThrough = max($0.sentThrough, date.timeIntervalSince1970)
-                $0.directSentThrough = max($0.directSentThrough, date.timeIntervalSince1970)
+                $0.sent = IndexSet(integersIn: 0..<written)
+                $0.reserved = []
+                $0.optedOut = false
             }
         }
     }
@@ -196,6 +237,40 @@ final class DiagnosticsTail: Sendable {
         try? data.write(to: url(run, "json"), options: .atomic)
     }
 
+    private func store(_ meta: Meta, _ run: String) {
+        if run == runID { updateMeta { $0 = meta } } else { writeMeta(meta, run) }
+    }
+
+    private func match(_ claims: [Claim], run: String, meta: Meta) -> IndexSet {
+        guard let data = try? Data(contentsOf: url(run, "tail")) else { return [] }
+        var taken = meta.sent
+        for batch in meta.reserved { taken.formUnion(batch.ids) }
+        var ids = IndexSet()
+        var byText: [String: [Line]] = [:]
+        if claims.contains(where: { $0.id == nil }) {
+            for line in Self.decode(data) where !line.direct && !taken.contains(line.id) {
+                byText[line.text, default: []].append(line)
+            }
+        }
+        for claim in claims {
+            if let id = claim.id {
+                ids.insert(id)
+                continue
+            }
+            let text = Self.stored(claim.text)
+            // The same text within a second: the OS log stamps its copy a moment later.
+            guard let candidates = byText[text],
+                  let best = candidates.indices.min(by: {
+                      abs(candidates[$0].date.timeIntervalSince(claim.date))
+                          < abs(candidates[$1].date.timeIntervalSince(claim.date))
+                  }),
+                  abs(candidates[best].date.timeIntervalSince(claim.date)) <= 1 else { continue }
+            ids.insert(candidates[best].id)
+            byText[text]?.remove(at: best)
+        }
+        return ids
+    }
+
     private func updateMeta(_ change: (inout Meta) -> Void) {
         let meta = state.withLockUnchecked { state in
             change(&state.meta)
@@ -204,36 +279,40 @@ final class DiagnosticsTail: Sendable {
         writeMeta(meta, runID)
     }
 
-    private static func encode(_ line: Line) -> Data {
-        let text = DiagnosticsUploader.truncated(line.text, toBytes: DiagnosticsUploader.maxLineBytes)
+    /// A line's text as the file holds it.
+    private static func stored(_ text: String) -> String {
+        DiagnosticsUploader.truncated(text, toBytes: DiagnosticsUploader.maxLineBytes)
             .replacingOccurrences(of: "\n", with: "\\n")
-        return Data("\(line.date.timeIntervalSince1970)\t\(line.direct ? "D" : "L")\t\(text)\n".utf8)
+    }
+
+    private static func encode(_ line: Line) -> Data {
+        Data("\(line.id)\t\(line.date.timeIntervalSince1970)\t\(line.direct ? "D" : "L")\t\(stored(line.text))\n".utf8)
     }
 
     private static func decode(_ data: Data) -> [Line] {
         String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { row in
-            let parts = row.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            let parts = row.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false)
             // A line cut off by the kill has fewer parts.
-            guard parts.count == 3, let time = Double(parts[0]) else { return nil }
-            return Line(date: Date(timeIntervalSince1970: time), direct: parts[1] == "D", text: String(parts[2]))
+            guard parts.count == 4, let id = Int(parts[0]), let time = Double(parts[1]) else { return nil }
+            return Line(id: id, date: Date(timeIntervalSince1970: time), direct: parts[2] == "D", text: String(parts[3]))
         }
     }
 
     private func load(_ run: String) -> PreviousRun? {
-        guard let meta = readMeta(run), let data = try? Data(contentsOf: url(run, "tail")) else { return nil }
+        guard let meta = readMeta(run), !meta.optedOut,
+              let data = try? Data(contentsOf: url(run, "tail")) else { return nil }
         let lines = Self.decode(data)
         guard let last = lines.map(\.date).max() else { return nil }
-        let unsent = lines.filter {
-            $0.date.timeIntervalSince1970 > ($0.direct ? meta.directSentThrough : meta.sentThrough)
-        }
         return PreviousRun(id: run, pid: meta.pid, account: meta.account, cleanExit: meta.cleanExit,
-                           lastDate: last, unsent: unsent)
+                           lastDate: last, unsent: lines.filter { !meta.sent.contains($0.id) },
+                           reserved: meta.reserved)
     }
 
-    private func write(_ line: Line) {
-        let data = Self.encode(line)
+    private func write(date: Date, direct: Bool, text: String) {
         let overshoot = state.withLockUnchecked { state in
+            let data = Self.encode(.init(id: state.nextID, date: date, direct: direct, text: text))
             do { try state.handle?.write(contentsOf: data) } catch { return false }
+            state.nextID += 1
             state.lines += 1
             state.bytes += data.count
             return state.lines > maxLines + maxLines / 4 || state.bytes > maxBytes

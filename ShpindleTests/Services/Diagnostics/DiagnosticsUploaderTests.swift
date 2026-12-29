@@ -844,6 +844,11 @@ struct DiagnosticsPreviousRunUploadTests {
             return (tail, uploader)
         }
 
+        /// The message numbers in the log lines sent so far (headers left out).
+        func sentNumbers() async -> [String] {
+            await sentLogLines().filter { !$0.contains("previous-run") }.map { String($0.suffix(5)) }
+        }
+
         func sentLogLines() async -> [String] {
             await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
         }
@@ -872,7 +877,8 @@ struct DiagnosticsPreviousRunUploadTests {
     @Test func linesAlreadyUploadedLiveAreNotSentAgain() async {
         let h = Harness()
         let dead = h.deadRun(1...4)
-        dead.markSent(run: dead.runID, through: tailEntry(2).date, directThrough: nil)
+        dead.reserve(run: dead.runID, seq: 1, claims: [1, 2].map(claim))
+        dead.acknowledge(run: dead.runID, seq: 1)
         dead.waitUntilWritten()
         let (_, uploader) = h.launch()
         await uploader.flush(.foreground)
@@ -907,6 +913,133 @@ struct DiagnosticsPreviousRunUploadTests {
         #expect(await h.sentLogLines().isEmpty)
         #expect(tail.previousRuns().isEmpty)
     }
+
+    @Test func pageWordsFromPositionTraceNeverLeaveTheDevice() async {
+        let h = Harness()
+        let dead = h.deadRun(1...1)
+        let message = #"turn src=tap-next from.top="Call me Ishmael" to.top="Some years ago" app=active"#
+        dead.append(.init(date: tailEntry(2).date, level: .notice, category: "PositionTrace", message: message))
+        dead.append(.init(date: tailEntry(3).date, level: .notice, category: "PositionTrace",
+                          message: #"snap ev=open top="never mind how"#))
+        dead.waitUntilWritten()
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        let sent = await h.sentLogLines().joined(separator: "\n")
+        #expect(sent.contains(#"from.top="‹text›" to.top="‹text›" app=active"#))
+        #expect(sent.contains(#"snap ev=open top="‹text›""#))
+        for word in ["Ishmael", "years", "never mind"] { #expect(!sent.contains(word)) }
+    }
+
+    /// The clock was ahead while account A logged, then set back before B signed in.
+    @Test func theAccountBoundaryHoldsWhateverTheClockSays() async {
+        let h = Harness()
+        let dead = h.deadRun(1...3)
+        dead.append(.init(date: Date(timeIntervalSince1970: 9_000_000_000), level: .info, category: "Test", message: "msg A"))
+        dead.discardAll()
+        dead.append(tailEntry(4))
+        dead.waitUntilWritten()
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(await h.sentNumbers() == ["msg 4"])
+    }
+
+    @Test func aRunThatSawUploadOffIsNeverSentLater() async {
+        let h = Harness()
+        let dead = h.deadRun(1...2)
+        dead.optOut()
+        dead.append(tailEntry(3))
+        dead.waitUntilWritten()
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(await h.f.server.attempts == 0)
+        #expect(tail.previousRuns().isEmpty)
+    }
+
+    @Test func theFlagReadOffMarksTheCurrentRun() async {
+        let h = Harness()
+        await h.f.server.set(flag: false)
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        tail.append(tailEntry(1))
+        tail.waitUntilWritten()
+        let next = DiagnosticsTail(directory: h.directory, pid: 43, started: Date(timeIntervalSince1970: 3_000))
+        #expect(next.previousRuns().isEmpty)
+    }
+
+    @Test func aRetryOfAnEarlierRunAsksTheServerAgainFirst() async {
+        let h = Harness()
+        _ = h.deadRun(1...2)
+        await h.f.server.set(postStatuses: [500])
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        await h.f.server.set(flag: false)      // revoked, well inside the hour the answer is cached
+        h.f.clock.advance(120)
+        await uploader.flush(.periodic)
+        #expect(await h.f.server.meCalls == 2)
+        #expect(await h.f.server.attempts == 1)
+    }
+
+    /// The server took the batch and the process was killed before reading the answer: the
+    /// stub's 500 stands for the lost answer.
+    @Test func anUnansweredBatchIsResentUnderItsNumberAfterARelaunch() async throws {
+        let h = Harness()
+        _ = h.deadRun(1...2)
+        await h.f.server.set(postStatuses: [500])
+        let (first, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        let seq = try #require(first.previousRuns().first?.reserved.first?.seq)
+
+        let (_, again) = h.launch(pid: 43)
+        await again.flush(.foreground)
+        let posts = await h.f.server.posts.filter { $0.kind == "log" }
+        #expect(posts.map(\.seq) == [seq])
+        #expect(await h.sentNumbers() == ["msg 1", "msg 2"])
+    }
+
+    @Test func aLiveBatchKilledBeforeTheAnswerKeepsItsNumber() async {
+        let h = Harness()
+        let dead = h.deadRun(1...3)
+        dead.reserve(run: dead.runID, seq: 7, claims: [1, 2].map(claim))
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        let posts = await h.f.server.posts.filter { $0.kind == "log" }
+        #expect(posts.first?.seq == 7)
+        #expect(posts.first?.texts.dropFirst().map { String($0.suffix(5)) } == ["msg 1", "msg 2"])
+        #expect(posts.count == 2)
+        #expect(posts.last?.seq != 7)
+    }
+
+    @Test(arguments: [400, 413, 422])
+    func aRefusedBatchStaysInTheTail(status: Int) async {
+        let h = Harness()
+        _ = h.deadRun(1...2)
+        await h.f.server.set(postStatuses: [status])
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(tail.previousRuns().first?.unsent.count == 2)
+
+        let (_, again) = h.launch(pid: 43)
+        await again.flush(.foreground)
+        #expect(await h.sentNumbers() == ["msg 1", "msg 2"])
+    }
+
+    /// The live source returned only the newer of two lines (its read is capped).
+    @Test func acceptingANewerLineLeavesAnOlderUnsentOne() async {
+        let h = Harness()
+        let dead = h.deadRun(1...2)
+        dead.reserve(run: dead.runID, seq: 1, claims: [claim(2)])
+        dead.acknowledge(run: dead.runID, seq: 1)
+        dead.waitUntilWritten()
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(await h.sentNumbers() == ["msg 1"])
+    }
+}
+
+/// What the live upload claims for `tailEntry(n)`: the OS log's copy, stamped a moment later.
+private func claim(_ n: Int) -> DiagnosticsTail.Claim {
+    .init(id: nil, date: tailEntry(n).date.addingTimeInterval(0.001),
+          text: DiagnosticsUploadFilter.text(for: tailEntry(n)) ?? "")
 }
 
 private func tailEntry(_ n: Int) -> DiagnosticsLogEntry {
