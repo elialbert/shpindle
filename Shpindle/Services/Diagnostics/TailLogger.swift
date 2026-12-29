@@ -82,17 +82,19 @@ struct LogMessage: ExpressibleByStringInterpolation {
 }
 
 struct TailLogger: Sendable {
+    private let osLog: OSLog
     private let logger: Logger
     private let category: String
     private let tail: DiagnosticsTail?
 
     init(subsystem: String, category: String, tail: DiagnosticsTail? = .shared) {
-        logger = Logger(subsystem: subsystem, category: category)
+        osLog = OSLog(subsystem: subsystem, category: category)
+        logger = Logger(osLog)
         self.category = category
         self.tail = tail
     }
 
-    func isEnabled(type: OSLogType) -> Bool { OSLog.default.isEnabled(type: type) }
+    func isEnabled(type: OSLogType) -> Bool { osLog.isEnabled(type: type) }
 
     func trace(_ message: LogMessage) { emit(.debug, .debug, message) }
     func debug(_ message: LogMessage) { emit(.debug, .debug, message) }
@@ -106,8 +108,11 @@ struct TailLogger: Sendable {
 
     private func emit(_ type: OSLogType, _ level: DiagnosticsLevel, _ message: LogMessage) {
         let text = message.text
+        // Before os_log stamps its own entry: the upload watermark is in os_log's times, and
+        // the tail's copy of an uploaded line must not be later than it.
+        let date = Date()
         logger.log(level: type, "\(text, privacy: .public)")
         guard level != .debug else { return }
-        tail?.append(.init(date: Date(), level: level, category: category, message: text))
+        tail?.append(.init(date: date, level: level, category: category, message: text))
     }
 }

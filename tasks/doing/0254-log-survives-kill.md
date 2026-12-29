@@ -1,7 +1,7 @@
 ---
 id: 0254
 title: Keep the last minutes of app log through a force-kill
-owner: claude (coordinator t1b)
+owner: claude (sonnet worker, vreader-0254)
 depends-on: []
 branch: task/0254-log-survives-kill
 ---

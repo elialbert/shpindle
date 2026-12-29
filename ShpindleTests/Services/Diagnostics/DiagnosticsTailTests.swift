@@ -106,4 +106,21 @@ struct DiagnosticsTailTests {
         let line = try #require(tail(pid: 2).previousRuns().first?.unsent.first)
         #expect(line.text.hasSuffix("opened <private> page 12 shared Secret Title"))
     }
+
+    /// The watermark is in OSLog's clock and the tail has its own: a line uploaded from OSLog
+    /// must count as sent in the tail too.
+    @Test func linesReadFromTheOSLogCountAsSent() async throws {
+        let first = tail()
+        let category = "TailClock-\(UUID().uuidString.prefix(8))"
+        let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: category, tail: first)
+        let start = Date().addingTimeInterval(-1)
+        for n in 1...200 { logger.info("clock \(n)") }
+        first.waitUntilWritten()
+        let uploaded = try await OSLogDiagnosticsSource().recentEntries(since: start, limit: 100_000).filter { $0.category == category }
+        #expect(uploaded.count == 200)
+        first.markSent(run: first.runID, through: uploaded.map(\.date).max(), directThrough: nil)
+        first.waitUntilWritten()
+        let left = tail(pid: 2).previousRuns().first?.unsent.map(\.text) ?? []
+        #expect(left.isEmpty)
+    }
 }
