@@ -12,12 +12,12 @@
 import OSLog
 
 enum AppLogger {
-    static let reader = Logger(subsystem: "com.elialbert.shpindle", category: "reader")
-    static let epub = Logger(subsystem: "com.elialbert.shpindle", category: "epub")
-    static let pdf = Logger(subsystem: "com.elialbert.shpindle", category: "pdf")
-    static let search = Logger(subsystem: "com.elialbert.shpindle", category: "search")
-    static let importer = Logger(subsystem: "com.elialbert.shpindle", category: "importer")
-    static let persistence = Logger(subsystem: "com.elialbert.shpindle", category: "persistence")
-    static let tts = Logger(subsystem: "com.elialbert.shpindle", category: "tts")
-    static let general = Logger(subsystem: "com.elialbert.shpindle", category: "general")
+    static let reader = TailLogger(subsystem: "com.elialbert.shpindle", category: "reader")
+    static let epub = TailLogger(subsystem: "com.elialbert.shpindle", category: "epub")
+    static let pdf = TailLogger(subsystem: "com.elialbert.shpindle", category: "pdf")
+    static let search = TailLogger(subsystem: "com.elialbert.shpindle", category: "search")
+    static let importer = TailLogger(subsystem: "com.elialbert.shpindle", category: "importer")
+    static let persistence = TailLogger(subsystem: "com.elialbert.shpindle", category: "persistence")
+    static let tts = TailLogger(subsystem: "com.elialbert.shpindle", category: "tts")
+    static let general = TailLogger(subsystem: "com.elialbert.shpindle", category: "general")
 }

@@ -35,7 +35,7 @@ struct NoteKeyboardEventLimiter {
 
 @MainActor
 enum NoteKeyboardTelemetry {
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "NoteKeyboard")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "NoteKeyboard")
     private static var limiter = NoteKeyboardEventLimiter()
     private static var openReaders = 0
     private static var observers: [NSObjectProtocol] = []

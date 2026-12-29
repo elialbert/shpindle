@@ -52,7 +52,7 @@ final class BookImporter: BookImporting, Sendable {
     /// Metadata extractors by format.
     private let extractors: [BookFormat: any MetadataExtractor]
 
-    private static let log = Logger(subsystem: "com.elialbert.shpindle", category: "BookImporter")
+    private static let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "BookImporter")
 
     init(
         persistence: any BookPersisting,

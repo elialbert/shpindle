@@ -27,7 +27,7 @@ final class FileURLImportRouter {
     private let importKindle: ((URL) async -> Void)?
     private let reportUnknownExtension: @MainActor (String) -> Void
     private let reportImportFailure: @MainActor (any Error) -> Void
-    private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "FileURLImportRouter")
+    private let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "FileURLImportRouter")
 
     init(
         bookImporter: any BookImporting,

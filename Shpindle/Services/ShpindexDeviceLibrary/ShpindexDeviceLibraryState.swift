@@ -187,7 +187,7 @@ struct ShpindexDeviceLibraryState: Codable, Sendable, Equatable {
 
 /// Loads and saves `ShpindexDeviceLibraryState` for one account and device.
 struct ShpindexDeviceLibraryStateStore: Sendable {
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "DeviceLibrary")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "DeviceLibrary")
     let url: URL
 
     init(accountKey: String, deviceID: String, root: URL? = nil) throws {

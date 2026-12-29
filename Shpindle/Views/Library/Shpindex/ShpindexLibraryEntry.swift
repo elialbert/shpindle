@@ -17,7 +17,7 @@ enum ShpindexLibrarySheetRoute: Equatable {
 /// out) from the library nav bar. Owns `ShpindexLibraryModel` so queued downloads
 /// keep running after the sheet closes (including while reading).
 struct ShpindexLibrarySheetModifier: ViewModifier {
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexLibrary")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexLibrary")
     @Environment(\.shpindexSync) private var sync
     @Environment(\.bookImporter) private var importer
     @Environment(\.persistenceActor) private var store

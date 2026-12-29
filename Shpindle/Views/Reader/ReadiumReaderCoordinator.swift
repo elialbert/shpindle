@@ -25,7 +25,7 @@ final class ReadiumReaderCoordinator: NSObject {
     let readerToken: UUID
     // Not `private`/`fileprivate` so the WI-9a `+Navigation` extension's nav
     // methods can log a no-navigator dispatch.
-    let log = Logger(subsystem: "com.elialbert.shpindle", category: "ReadiumEPUB")
+    let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "ReadiumEPUB")
 
     /// Weak — the navigator is owned by the SwiftUI representable's controller
     /// lifecycle; the coordinator must not keep it alive past the host. Exposed

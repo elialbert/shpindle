@@ -68,7 +68,7 @@ actor ShpindexInkSyncClient {
     /// When this account last finished a sync on this device, before this client existed
     /// (task 0238): the team high-water mark's fallback after an update from a build without one.
     let previousSyncAt: Date?
-    let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
+    let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexInkSync")
 
     init(
         baseURL: URL,

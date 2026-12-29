@@ -126,7 +126,7 @@ final class ShpindexLibraryClient {
         let data: Data
     }
 
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexLibrary")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexLibrary")
 
     let sync: ShpindexSyncCoordinator
     let session: UUID

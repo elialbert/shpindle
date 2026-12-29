@@ -197,7 +197,7 @@ final class ReadingSpeedTracker {
     static func log(_ message: @autoclosure () -> String) {
         #if DEBUG
         let text = message()
-        Logger(subsystem: "com.elialbert.shpindle", category: "TimeLeft")
+        TailLogger(subsystem: "com.elialbert.shpindle", category: "TimeLeft")
             .notice("\(text, privacy: .public)")
         #endif
     }
