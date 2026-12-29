@@ -164,6 +164,17 @@ struct DiagnosticsTailTests {
         #expect(line.text.hasSuffix("opened <private> page 12 shared Secret Title"))
     }
 
+    /// The account boundary is a line in the OS log itself: it has to read back at once.
+    @Test func theBoundaryMarkerReadsBackFromTheOSLog() async throws {
+        let token = UUID().uuidString
+        let source = OSLogDiagnosticsSource()
+        source.markBoundary(token)
+        let entries = try await source.recentEntries(since: nil, limit: 100_000)
+        #expect(entries.contains {
+            $0.category == OSLogDiagnosticsSource.boundaryCategory && $0.message == token
+        })
+    }
+
     /// The watermark is in OSLog's clock and the tail has its own: a line uploaded from OSLog
     /// must count as sent in the tail too.
     @Test func linesReadFromTheOSLogCountAsSent() async throws {

@@ -15,4 +15,12 @@ protocol DiagnosticsLogSource: Sendable {
     /// Ordered oldest→newest. Throws on a source failure (the store treats a
     /// throw as "no entries available" — a normal runtime outcome, not a crash).
     func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry]
+
+    /// Writes `token` into the log itself, so a reader can tell what came before it by
+    /// position rather than by the wall clock.
+    func markBoundary(_ token: String)
+}
+
+extension DiagnosticsLogSource {
+    func markBoundary(_ token: String) {}
 }

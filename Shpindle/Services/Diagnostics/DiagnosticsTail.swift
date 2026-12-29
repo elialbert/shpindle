@@ -258,13 +258,12 @@ final class DiagnosticsTail: Sendable {
                 continue
             }
             let text = Self.stored(claim.text)
-            // The same text within a second: the OS log stamps its copy a moment later.
+            // The tail stamps a line just before the OS log does, so ours is the latest one not
+            // after the claim. A later one is a different line, even with the same text.
             guard let candidates = byText[text],
-                  let best = candidates.indices.min(by: {
-                      abs(candidates[$0].date.timeIntervalSince(claim.date))
-                          < abs(candidates[$1].date.timeIntervalSince(claim.date))
-                  }),
-                  abs(candidates[best].date.timeIntervalSince(claim.date)) <= 1 else { continue }
+                  let best = candidates.indices
+                      .filter({ (-0.001...1).contains(claim.date.timeIntervalSince(candidates[$0].date)) })
+                      .max(by: { candidates[$0].date < candidates[$1].date }) else { continue }
             ids.insert(candidates[best].id)
             byText[text]?.remove(at: best)
         }

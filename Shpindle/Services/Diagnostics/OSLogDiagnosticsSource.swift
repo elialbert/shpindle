@@ -31,6 +31,15 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
     /// Longest the blocking enumeration may run before returning what it has.
     static let enumerationBudget: TimeInterval = 8
 
+    /// Category of the account-boundary markers.
+    static let boundaryCategory = "DiagnosticsBoundary"
+
+    func markBoundary(_ token: String) {
+        // Notice level: the store keeps it at least as long as the lines around it.
+        Logger(subsystem: Self.subsystem, category: Self.boundaryCategory)
+            .notice("\(token, privacy: .public)")
+    }
+
     static func predicate() -> NSPredicate {
         NSPredicate(format: "subsystem IN %@", subsystems)
     }

@@ -16,8 +16,10 @@
 // - `accountChanged()` runs the moment the account changes, ahead of any queued flush: it
 //   bumps `generation` (a flush already awaiting the network then writes nothing back and
 //   sends nothing more), cancels running flushes, and sets the boundary — pending lines and
-//   undrained perf records are dropped and logs older than now are never read — so a new
-//   account gets nothing from before its sign-in.
+//   undrained perf records are dropped and a marker is written into the log; only lines after
+//   it are ever read — so a new account gets nothing from before its sign-in.
+// - The place reached in the log is a position (that marker, then the last entries read),
+//   never a wall-clock time: the phone's clock can be changed between accounts.
 // - Flushes chain: each waits for the one before it. Every flush removes itself from the
 //   live set when it ends; nothing depends on another suspended caller.
 // - Batches are bounded by their JSON-ESCAPED size (a line of quotes doubles), and a line is
@@ -146,8 +148,17 @@ actor DiagnosticsUploader {
     private var flushToken = 0
     private var lastSent: Date?
     private var lastSentLoaded = false
-    /// Newest log entry already queued. In memory: the OS log read back is this process only.
-    private var logCursor: Date?
+    /// How far into the log has been queued. In memory: the OS log read back is this process only.
+    private var logCursor = LogCursor.start
+
+    private enum LogCursor {
+        case start
+        /// Nothing before the marker with this token may be read.
+        case boundary(String)
+        /// The last entries queued, oldest first (more than one, as the store can evict).
+        case seen([DiagnosticsLogEntry])
+    }
+    private static let seenLimit = 32
 
     init(
         credentials: @escaping @Sendable () async -> DiagnosticsUploadSession?,
@@ -320,7 +331,8 @@ actor DiagnosticsUploader {
                               text: "previous-run tail pid=\(run.pid) lastTs=\(Self.timestamp(run.lastDate)) cleanExit=\(run.cleanExit)",
                               mark: .init(run: run.id))
             func wire(_ line: DiagnosticsTail.Line) -> Line {
-                Line(ts: Self.timestamp(line.date), text: line.text,
+                // The file's escaped newlines can push a line back over the server's limit.
+                Line(ts: Self.timestamp(line.date), text: Self.truncated(line.text, toBytes: Self.maxLineBytes),
                      mark: .init(run: run.id, id: line.id, date: line.date))
             }
             var reserved = IndexSet()
@@ -350,17 +362,46 @@ actor DiagnosticsUploader {
         enqueue(lines, kind: .perf)
     }
 
+    /// The entries after the cursor, in the log's own order, or nil when the cursor's place
+    /// is not in `entries` and older lines might be.
+    private func unread(_ entries: [DiagnosticsLogEntry]) -> ArraySlice<DiagnosticsLogEntry>? {
+        let reached: Int?
+        switch logCursor {
+        case .start:
+            return entries[...]
+        case .boundary(let token):
+            reached = entries.lastIndex {
+                $0.category == OSLogDiagnosticsSource.boundaryCategory && $0.message == token
+            }
+        case .seen(let seen):
+            reached = entries.lastIndex { seen.contains($0) }
+        }
+        if let reached { return entries[(reached + 1)...] }
+        // A full fetch that no longer holds it: newer lines pushed it out, so all are newer.
+        return entries.count >= Self.logFetchLimit ? entries[...] : nil
+    }
+
+    private func markLogBoundary() {
+        let token = UUID().uuidString
+        logSource?.markBoundary(token)
+        logCursor = .boundary(token)
+    }
+
     private func collectLogs() async {
         guard let logSource else { return }
-        let since = logCursor
         let started = generation
-        guard let entries = try? await logSource.recentEntries(since: since, limit: Self.logFetchLimit),
+        guard let entries = try? await logSource.recentEntries(since: nil, limit: Self.logFetchLimit),
               generation == started else { return }
-        let fresh = entries.filter { entry in since.map { entry.date > $0 } ?? true }
-            .sorted { $0.date < $1.date }
-        guard let newest = fresh.last else { return }
-        logCursor = newest.date
-        enqueue(fresh.compactMap { entry in
+        guard let fresh = unread(entries) else {
+            // The place reached is gone and we cannot tell old from new: start over from here.
+            markLogBoundary()
+            return
+        }
+        guard !fresh.isEmpty else { return }
+        var seen: [DiagnosticsLogEntry] = []
+        if case .seen(let earlier) = logCursor { seen = earlier }
+        logCursor = .seen((seen + fresh).suffix(Self.seenLimit))
+        enqueue(fresh.filter { $0.category != OSLogDiagnosticsSource.boundaryCategory }.compactMap { entry in
             DiagnosticsUploadFilter.text(for: entry).map {
                 Line(ts: Self.timestamp(entry.date), text: $0,
                      mark: tail.map { .init(run: $0.runID, date: entry.date) })
@@ -570,7 +611,7 @@ actor DiagnosticsUploader {
             lastSent = nil
             defaults.removeObject(forKey: Self.lastSentKey)
             _ = perf.drain()
-            logCursor = now()
+            markLogBoundary()
             tail?.discardAll()
         }
         if let new { tail?.setAccount(new) }

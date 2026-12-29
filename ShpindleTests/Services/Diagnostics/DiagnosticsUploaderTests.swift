@@ -55,6 +55,19 @@ private struct StubLogs: DiagnosticsLogSource {
     }
 }
 
+/// A log that keeps entries in the order written, whatever their dates say.
+private final class OrderedLogs: DiagnosticsLogSource {
+    private let entries = OSAllocatedUnfairLock(initialState: [DiagnosticsLogEntry]())
+    func write(_ entry: DiagnosticsLogEntry) { entries.withLock { $0.append(entry) } }
+    func markBoundary(_ token: String) {
+        write(.init(date: Date(timeIntervalSince1970: 1_800_000_000), level: .notice,
+                    category: OSLogDiagnosticsSource.boundaryCategory, message: token))
+    }
+    func recentEntries(since: Date?, limit: Int) async throws -> [DiagnosticsLogEntry] {
+        entries.withLock { Array($0.filter { entry in since.map { entry.date >= $0 } ?? true }.suffix(limit)) }
+    }
+}
+
 /// A log source that parks inside `recentEntries` until released.
 private actor GatedLogs: DiagnosticsLogSource {
     let entries: [DiagnosticsLogEntry]
@@ -346,6 +359,29 @@ extension DiagnosticsUploaderTests {
         #expect(posts.last?.kind == "perf")
         #expect(posts.last?.texts.count == 1)
         #expect(await f.server.posts.filter { $0.kind == "log" }.count == 1)   // nothing re-sent
+    }
+
+    /// A's lines were stamped by a clock five minutes fast, which was then set back.
+    @Test func linesBeforeTheBoundaryStayOutWhateverTheClockSaid() async {
+        let f = Fixture()
+        let logs = OrderedLogs()
+        let clock = f.clock
+        let key = OSAllocatedUnfairLock(initialState: "A")
+        let uploader = DiagnosticsUploader(
+            credentials: { DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: key.withLock { $0 }) },
+            transport: f.server, defaults: f.defaults, perf: f.buffer, logSource: logs,
+            now: { clock.now }, appVersion: "1.0", build: "9")
+        logs.write(entry(300, "a-sent"))
+        await uploader.flush(.foreground)
+        logs.write(entry(301, "a-unsent"))
+        await uploader.accountChanged()
+        key.withLock { $0 = "B" }
+        logs.write(entry(1, "b-first"))
+        await uploader.flush(.accountChanged)
+        logs.write(entry(2, "b-second"))
+        await uploader.flush(.periodic)
+        let texts = await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
+        #expect(texts.map { String($0.split(separator: ")").last ?? "") } == [" a-sent 300", " b-first 1", " b-second 2"])
     }
 
     @Test func retryAfterLongerThanAnHourIsHonoured() async {
@@ -1021,6 +1057,34 @@ struct DiagnosticsPreviousRunUploadTests {
         let (_, again) = h.launch(pid: 43)
         await again.flush(.foreground)
         #expect(await h.sentNumbers() == ["msg 1", "msg 2"])
+    }
+
+    @Test func aReplayedLineStaysWithinTheServersLineLimit() async {
+        let h = Harness()
+        let dead = h.deadRun(1...1)
+        dead.append(.init(date: tailEntry(2).date, level: .info, category: "Test",
+                          message: String(repeating: "a\n", count: 3_000)))
+        dead.waitUntilWritten()
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        let lines = await h.sentLogLines()
+        #expect(lines.count == 3)
+        #expect(lines.allSatisfy { $0.utf8.count <= DiagnosticsUploader.maxLineBytes })
+    }
+
+    /// The older copy of a text rolled out of the tail; accepting it must not retire the newer.
+    @Test func aLaterLineWithTheSameTextIsNotRetiredByTheEarlierOne() async {
+        let h = Harness()
+        let dead = h.deadRun(1...1)
+        let later = DiagnosticsLogEntry(date: tailEntry(2).date.addingTimeInterval(0.3), level: .info,
+                                        category: "Test", message: "msg 2")
+        dead.append(later)
+        dead.reserve(run: dead.runID, seq: 1, claims: [claim(1), claim(2)])
+        dead.acknowledge(run: dead.runID, seq: 1)
+        dead.waitUntilWritten()
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(await h.sentNumbers() == ["msg 2"])
     }
 
     /// The live source returned only the newer of two lines (its read is capped).
