@@ -20,7 +20,7 @@ final class SearchIndexCore: @unchecked Sendable {
     private var db: OpaquePointer?
     private let lock = OSAllocatedUnfairLock()
 
-    private static let logger = Logger(
+    private static let logger = TailLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "SearchIndexCore"
     )

@@ -38,7 +38,7 @@ final class ReadingSessionRecorder {
     private let now: Now
     private let sleep: DebounceSleep
     private let checkpointInterval: TimeInterval
-    private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
+    private let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
     private var idleTimer: Task<Void, Never>?
     private var lastCheckpoint: Date?
     private let writes: AsyncStream<Write>.Continuation
@@ -272,7 +272,7 @@ final class ReadingSessionRecorder {
             await store.saveCheckpoint(open, owner: owner)
         case .ended(let open, let closed, let background, let owner):
             if !(await store.sessionEnded(open, closed: closed, owner: owner)) {
-                Logger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
+                TailLogger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
                     .error("Reading session \(open.id.uuidString.lowercased(), privacy: .public) not saved yet; kept in memory, the store retries")
             }
             if background, closed != nil {

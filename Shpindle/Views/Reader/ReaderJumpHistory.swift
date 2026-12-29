@@ -178,7 +178,7 @@ struct ReaderJumpHistoryStore: Sendable {
                     at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try data.write(to: url, options: .atomic)
             } catch {
-                Logger(subsystem: "com.elialbert.shpindle", category: "JumpHistory")
+                TailLogger(subsystem: "com.elialbert.shpindle", category: "JumpHistory")
                     .error("Could not save jump history: \(error.localizedDescription, privacy: .public)")
             }
         }

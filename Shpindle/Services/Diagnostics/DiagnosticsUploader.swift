@@ -16,8 +16,10 @@
 // - `accountChanged()` runs the moment the account changes, ahead of any queued flush: it
 //   bumps `generation` (a flush already awaiting the network then writes nothing back and
 //   sends nothing more), cancels running flushes, and sets the boundary — pending lines and
-//   undrained perf records are dropped and logs older than now are never read — so a new
-//   account gets nothing from before its sign-in.
+//   undrained perf records are dropped and a marker is written into the log; only lines after
+//   it are ever read — so a new account gets nothing from before its sign-in.
+// - The place reached in the log is a position (that marker, then the last entries read),
+//   never a wall-clock time: the phone's clock can be changed between accounts.
 // - Flushes chain: each waits for the one before it. Every flush removes itself from the
 //   live set when it ends; nothing depends on another suspended caller.
 // - Batches are bounded by their JSON-ESCAPED size (a line of quotes doubles), and a line is
@@ -53,8 +55,11 @@ actor DiagnosticsUploader {
         let text: String
         /// Upper bound of this line's size in the encoded JSON body.
         let bytes: Int
+        /// Task 0254: the tail line to acknowledge once this one is sent.
+        let mark: TailMark?
 
-        init(ts: String, text: String) {
+        init(ts: String, text: String, mark: TailMark? = nil) {
+            self.mark = mark
             self.ts = ts
             self.text = text
             // `{"ts":"…","text":"…"},` is 22 bytes of structure.
@@ -76,6 +81,14 @@ actor DiagnosticsUploader {
         }
     }
 
+    struct TailMark: Sendable, Equatable {
+        let run: String
+        /// The tail line's id; nil for a line read from the OS log, matched by text and time.
+        var id: Int?
+        /// nil: a line with no copy in the tail (the previous-run header).
+        var date: Date?
+    }
+
     struct Batch: Sendable, Equatable {
         let seq: Int
         let lines: [Line]
@@ -91,10 +104,12 @@ actor DiagnosticsUploader {
     private struct KindState {
         var pending: [Line] = []
         var pendingBytes = 0
+        /// Batches an earlier process posted without an answer, to resend under their numbers.
+        var replay: [Batch] = []
         var inflight: Batch?
     }
 
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "DiagnosticsUpload")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "DiagnosticsUpload")
     static let deviceIDKey = "diagnostics.deviceID"
     static let lastSentKey = "diagnostics.lastSent"
     static func seqKey(_ kind: Kind) -> String { "diagnostics.seq.\(kind.rawValue)" }
@@ -104,6 +119,9 @@ actor DiagnosticsUploader {
     private let defaults: UserDefaults
     private let perf: PerformanceUploadBuffer
     private let logSource: DiagnosticsLogSource?
+    private let tail: DiagnosticsTail?
+    /// Earlier runs already queued (cleared with the pending lines).
+    private var queuedRuns: Set<String> = []
     private let now: @Sendable () -> Date
     private let appVersion: String
     private let build: String
@@ -130,8 +148,16 @@ actor DiagnosticsUploader {
     private var flushToken = 0
     private var lastSent: Date?
     private var lastSentLoaded = false
-    /// Newest log entry already queued. In memory: the OS log read back is this process only.
-    private var logCursor: Date?
+    /// How far into the log has been queued. In memory: the OS log read back is this process only.
+    private var logCursor = LogCursor()
+
+    private struct LogCursor {
+        /// The marker of the last account change: nothing before it may be read.
+        var boundary: String?
+        /// The last entries queued, oldest first (more than one, as the store can evict).
+        var seen: [DiagnosticsLogEntry] = []
+    }
+    private static let seenLimit = 32
 
     init(
         credentials: @escaping @Sendable () async -> DiagnosticsUploadSession?,
@@ -139,6 +165,7 @@ actor DiagnosticsUploader {
         defaults: UserDefaults = .standard,
         perf: PerformanceUploadBuffer,
         logSource: DiagnosticsLogSource? = OSLogDiagnosticsSource(),
+        tail: DiagnosticsTail? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         appVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
@@ -149,6 +176,7 @@ actor DiagnosticsUploader {
         self.defaults = defaults
         self.perf = perf
         self.logSource = logSource
+        self.tail = tail
         self.now = now
         self.appVersion = appVersion
         self.build = build
@@ -227,7 +255,9 @@ actor DiagnosticsUploader {
         let host = session.server.host() ?? session.server.absoluteString
 
         if now() < nextAttempt { return }
-        if flagCheckedAt.map({ now().timeIntervalSince($0) >= Self.flagRecheck }) ?? true {
+        let stale = flagCheckedAt.map { now().timeIntervalSince($0) >= Self.flagRecheck } ?? true
+        // An earlier run's lines are never posted on a cached answer: it may have been revoked.
+        if stale || tail?.previousRuns().isEmpty == false {
             // Samples taken before the flag is known are kept, bounded, until it says no.
             perf.setCapturing(true)
             do {
@@ -237,11 +267,13 @@ actor DiagnosticsUploader {
                 enabled = allowed
                 if !allowed {
                     clearPending()
+                    tail?.optOut()
                     perf.setCapturing(false)
                     await publish(host: nil)
                     return
                 }
-                succeeded()
+                // A forced re-read says nothing about posting: keep the backoff growing.
+                if stale { succeeded() }
             } catch {
                 guard generation == started else { return }
                 failed(error)
@@ -250,7 +282,9 @@ actor DiagnosticsUploader {
         }
         guard enabled else { return }
         await publish(host: host)
+        guard generation == started else { return }
 
+        collectPreviousRuns(account: session.accountKey)
         collectPerf()
         await collectLogs()
         guard generation == started else { return }
@@ -261,12 +295,14 @@ actor DiagnosticsUploader {
                     try await send(batch, kind: kind, session: session, sessionGeneration: started)
                     guard generation == started else { return }
                     states[kind]?.inflight = nil
+                    acknowledge(batch)
                     sentOK(at: now())
                     await publish(host: host)
                 } catch {
                     guard generation == started else { return }
                     if Self.isPermanentRejection(error) {
-                        Self.logger.error("Diagnostics batch dropped: \(error.shpindexLogSummary, privacy: .public)")
+                        // Not acknowledged: its tail lines stay for the next launch to offer again.
+                        Self.logger.error("Diagnostics batch \(batch.seq, privacy: .public) rejected, \(batch.lines.count, privacy: .public) lines dropped from this run's queue: \(error.shpindexLogSummary, privacy: .public)")
                         states[kind]?.inflight = nil
                         continue
                     }
@@ -279,6 +315,42 @@ actor DiagnosticsUploader {
 
     // MARK: - Collection
 
+    /// Task 0254: what an earlier process logged and never sent, with its original times,
+    /// behind one line that says whose it is. Only for the account those lines were written under.
+    private func collectPreviousRuns(account: String) {
+        guard let tail else { return }
+        for run in tail.previousRuns() where !queuedRuns.contains(run.id) {
+            guard run.account == account else {
+                tail.discard(run: run.id)
+                continue
+            }
+            queuedRuns.insert(run.id)
+            guard let first = run.unsent.first else { continue }
+            let header = Line(ts: Self.timestamp(first.date),
+                              text: "previous-run tail pid=\(run.pid) lastTs=\(Self.timestamp(run.lastDate)) cleanExit=\(run.cleanExit)",
+                              mark: .init(run: run.id))
+            func wire(_ line: DiagnosticsTail.Line) -> Line {
+                // The file's escaped newlines can push a line back over the server's limit.
+                Line(ts: Self.timestamp(line.date), text: Self.truncated(line.text, toBytes: Self.maxLineBytes),
+                     mark: .init(run: run.id, id: line.id, date: line.date))
+            }
+            var reserved = IndexSet()
+            for batch in run.reserved {
+                reserved.formUnion(batch.ids)
+                let lines = run.unsent.filter { batch.ids.contains($0.id) }.map(wire)
+                guard !lines.isEmpty else { continue }
+                states[.log]?.replay.append(
+                    Batch(seq: batch.seq, lines: (lines.count < Self.maxBatchLines ? [header] : []) + lines))
+            }
+            let rest = run.unsent.filter { !reserved.contains($0.id) }
+            if !rest.isEmpty { enqueue([header] + rest.map(wire), kind: .log) }
+        }
+    }
+
+    private func acknowledge(_ batch: Batch) {
+        for run in Set(batch.lines.compactMap { $0.mark?.run }) { tail?.acknowledge(run: run, seq: batch.seq) }
+    }
+
     private func collectPerf() {
         let records = perf.drain()
         guard !records.isEmpty else { return }
@@ -289,18 +361,43 @@ actor DiagnosticsUploader {
         enqueue(lines, kind: .perf)
     }
 
+    /// The entries after the cursor, in the log's own order, or nil when neither the last
+    /// entries read nor the boundary marker is in `entries`. A full fetch proves nothing (a
+    /// read cut short by its time budget holds the OLDEST lines), so that too sends nothing.
+    private func unread(_ entries: [DiagnosticsLogEntry]) -> ArraySlice<DiagnosticsLogEntry>? {
+        if logCursor.boundary == nil, logCursor.seen.isEmpty { return entries[...] }
+        let lastSeen = entries.lastIndex { logCursor.seen.contains($0) }
+        let marker = logCursor.boundary.flatMap { token in
+            entries.lastIndex {
+                $0.category == OSLogDiagnosticsSource.boundaryCategory && $0.message == token
+            }
+        }
+        return [lastSeen, marker].compactMap { $0 }.max().map { entries[($0 + 1)...] }
+    }
+
+    private func markLogBoundary() {
+        let token = UUID().uuidString
+        logSource?.markBoundary(token)
+        logCursor = LogCursor(boundary: token)
+    }
+
     private func collectLogs() async {
         guard let logSource else { return }
-        let since = logCursor
         let started = generation
-        guard let entries = try? await logSource.recentEntries(since: since, limit: Self.logFetchLimit),
+        guard let entries = try? await logSource.recentEntries(since: nil, limit: Self.logFetchLimit),
               generation == started else { return }
-        let fresh = entries.filter { entry in since.map { entry.date > $0 } ?? true }
-            .sorted { $0.date < $1.date }
-        guard let newest = fresh.last else { return }
-        logCursor = newest.date
-        enqueue(fresh.compactMap { entry in
-            DiagnosticsUploadFilter.text(for: entry).map { Line(ts: Self.timestamp(entry.date), text: $0) }
+        guard let fresh = unread(entries) else {
+            // The place reached is gone and we cannot tell old from new: start over from here.
+            markLogBoundary()
+            return
+        }
+        guard !fresh.isEmpty else { return }
+        logCursor.seen = (logCursor.seen + fresh).suffix(Self.seenLimit)
+        enqueue(fresh.filter { $0.category != OSLogDiagnosticsSource.boundaryCategory }.compactMap { entry in
+            DiagnosticsUploadFilter.text(for: entry).map {
+                Line(ts: Self.timestamp(entry.date), text: $0,
+                     mark: tail.map { .init(run: $0.runID, date: entry.date) })
+            }
         }, kind: .log)
     }
 
@@ -327,7 +424,7 @@ actor DiagnosticsUploader {
         var state = states[kind] ?? KindState()
         for line in lines {
             let trimmed = line.text.utf8.count > Self.maxLineBytes
-                ? Line(ts: line.ts, text: Self.truncated(line.text, toBytes: Self.maxLineBytes)) : line
+                ? Line(ts: line.ts, text: Self.truncated(line.text, toBytes: Self.maxLineBytes), mark: line.mark) : line
             state.pending.append(trimmed)
             state.pendingBytes += trimmed.bytes
         }
@@ -358,10 +455,20 @@ actor DiagnosticsUploader {
     private func nextBatch(_ kind: Kind) -> Batch? {
         guard var state = states[kind] else { return nil }
         if let inflight = state.inflight { return inflight }
+        if !state.replay.isEmpty {
+            let batch = state.replay.removeFirst()
+            state.inflight = batch
+            states[kind] = state
+            return batch
+        }
         guard !state.pending.isEmpty else { return nil }
+        // One earlier run per batch: its number is recorded with that run alone.
+        let earlier = { (line: Line) -> String? in line.mark.flatMap { $0.run == self.tail?.runID ? nil : $0.run } }
+        let source = earlier(state.pending[0])
         var taken = 0
         var bytes = 0
         for line in state.pending {
+            if earlier(line) != source { break }
             if taken >= Self.maxBatchLines || (taken > 0 && bytes + line.bytes > Self.maxBatchBytes) { break }
             bytes += line.bytes
             taken += 1
@@ -374,7 +481,20 @@ actor DiagnosticsUploader {
         let batch = Batch(seq: seq, lines: lines)
         state.inflight = batch
         states[kind] = state
+        reserve(batch)
         return batch
+    }
+
+    /// Before the POST: a process killed after the server took the batch must resend it
+    /// under the same number.
+    private func reserve(_ batch: Batch) {
+        guard let tail else { return }
+        var claims: [String: [DiagnosticsTail.Claim]] = [:]
+        for line in batch.lines {
+            guard let mark = line.mark, let date = mark.date else { continue }
+            claims[mark.run, default: []].append(.init(id: mark.id, date: date, text: line.text))
+        }
+        for (run, lines) in claims { tail.reserve(run: run, seq: batch.seq, claims: lines) }
     }
 
     // MARK: - Network
@@ -460,6 +580,7 @@ actor DiagnosticsUploader {
 
     private func clearPending() {
         states = Dictionary(uniqueKeysWithValues: Kind.allCases.map { ($0, KindState()) })
+        queuedRuns = []
     }
 
     /// The account the credentials now name (or none), seen at a flush.
@@ -482,8 +603,10 @@ actor DiagnosticsUploader {
             lastSent = nil
             defaults.removeObject(forKey: Self.lastSentKey)
             _ = perf.drain()
-            logCursor = now()
+            markLogBoundary()
+            tail?.discardAll()
         }
+        if let new { tail?.setAccount(new) }
         account = new
         enabled = false
         flagCheckedAt = nil
@@ -512,8 +635,9 @@ enum DiagnosticsUploadFilter {
     static let textPlaceholder = "‹text›"
 
     private static let scrubs: [NSRegularExpression] = [
-        // text="…" / was="…" (quoted, may span lines)
-        #"\b(text|was)="[^"]*""#,
+        // text="…" / was="…" / top="…" (PositionTrace's page words, also from.top and to.top);
+        // quoted, may span lines, and the closing quote may have been cut off.
+        #"\b(text|was|top)="[^"]*(?:"|\z)"#,
         // anchor=12/30 "…"
         #"(anchor=\d+/\d+ )"[^"]*""#,
     ].compactMap { try? NSRegularExpression(pattern: $0) }
@@ -521,12 +645,14 @@ enum DiagnosticsUploadFilter {
     /// The text of the line to upload for `entry`, or nil to leave it out.
     static func text(for entry: DiagnosticsLogEntry) -> String? {
         guard !excludedCategories.contains(entry.category.lowercased()) else { return nil }
-        var text = DiagnosticsLogStore.lineBody(entry)
+        // Before redaction, which could otherwise eat a field's closing quote.
+        var text = entry.message
         for (index, regex) in scrubs.enumerated() {
             let template = index == 0 ? "$1=\"\(textPlaceholder)\"" : "$1\"\(textPlaceholder)\""
             text = regex.stringByReplacingMatches(
                 in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
         }
-        return text
+        return DiagnosticsLogStore.lineBody(.init(
+            date: entry.date, level: entry.level, category: entry.category, message: text))
     }
 }

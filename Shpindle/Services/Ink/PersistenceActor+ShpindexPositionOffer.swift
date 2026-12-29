@@ -275,8 +275,8 @@ extension PersistenceActor {
 
     static let pdfPageCounts = PDFPageCountCache()
 
-    private var offerLogger: Logger {
-        Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")
+    private var offerLogger: TailLogger {
+        TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")
     }
 
     // MARK: - Local position helpers (EPUB and PDF)

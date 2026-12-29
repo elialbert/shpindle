@@ -12,7 +12,7 @@ import os
 /// All methods are static and run asynchronously.
 enum ReaderTOCFactory {
 
-    private static let logger = Logger(
+    private static let logger = TailLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "TOC"
     )

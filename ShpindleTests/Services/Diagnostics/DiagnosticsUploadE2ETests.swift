@@ -66,6 +66,34 @@ struct DiagnosticsUploadE2ETests {
         print("0188-e2e marker \(marker)")
     }
 
+    /// Task 0254: the server takes the lines of a run that died, with their original times.
+    @Test func previousRunTailIsAccepted() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("e2e-tail-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let marker = "0254-e2e-\(UUID().uuidString.prefix(8))"
+        let earlier = Date().addingTimeInterval(-600)
+        let dead = DiagnosticsTail(directory: directory, pid: 41, started: earlier)
+        dead.setAccount("e2e")
+        dead.append(.init(date: earlier, level: .info, category: "E2E", message: marker))
+        dead.appendDirect("main-hang start", at: earlier.addingTimeInterval(1))
+        dead.waitUntilWritten()
+
+        let transport = Recording()
+        let tail = DiagnosticsTail(directory: directory, pid: 42)
+        let server = Env.url!, token = Env.aToken!
+        let up = DiagnosticsUploader(
+            credentials: { DiagnosticsUploadSession(server: server, token: token, accountKey: "e2e") },
+            transport: transport, defaults: UserDefaults(suiteName: "DiagnosticsE2E.\(UUID().uuidString)")!,
+            perf: PerformanceUploadBuffer(), logSource: nil, tail: tail, appVersion: "e2e", build: "0")
+        await up.flush(.foreground)
+
+        let posts = await transport.calls.filter { $0.method == "POST" && $0.path == "/v1/diagnostics" }
+        #expect(posts.count == 1)
+        #expect(posts.allSatisfy { $0.status == 200 && $0.body.contains("\"duplicate\":false") })
+        #expect(tail.previousRuns().isEmpty)
+        print("0254-e2e marker \(marker)")
+    }
+
     @Test func userNotOnTheAllowListSendsNothing() async throws {
         let transport = Recording()
         let buffer = PerformanceUploadBuffer()

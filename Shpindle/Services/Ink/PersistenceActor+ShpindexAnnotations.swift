@@ -21,8 +21,8 @@ extension PersistenceActor: ShpindexAnnotationPersisting {
     /// One-shot: cleared with the dirty fields when the op is built. Never a field name.
     static let baseRevZeroMarker = "^0"
 
-    var annotationSyncLogger: Logger {
-        Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
+    var annotationSyncLogger: TailLogger {
+        TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
     }
 
     // MARK: - Enqueue (called inside the local mutation's context, before save)

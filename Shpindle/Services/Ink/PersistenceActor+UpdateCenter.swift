@@ -20,7 +20,7 @@ import os
 extension PersistenceActor {
     /// Task 0238: why a teammate note did or did not become an update row (uploaded with
     /// diagnostics). Counts and server ids only, never note text.
-    private static let teamNotesLogger = Logger(subsystem: "com.elialbert.shpindle", category: "UpdateCenter")
+    private static let teamNotesLogger = TailLogger(subsystem: "com.elialbert.shpindle", category: "UpdateCenter")
 
     static let updateEntryCap = 200
     static let updateEntryMaxAge: TimeInterval = 30 * 24 * 60 * 60

@@ -82,7 +82,7 @@ extension PersistenceActor: LibraryPersisting {
             do {
                 try FileManager.default.removeItem(at: shpindexFile)
             } catch {
-                Logger(subsystem: "com.elialbert.shpindle", category: "Library")
+                TailLogger(subsystem: "com.elialbert.shpindle", category: "Library")
                     .error("Could not remove the local Shpindex EPUB")
             }
         }

@@ -136,6 +136,13 @@ struct CopyLogsActionTests {
         #expect(kept.map(\.message) == ["m0", "m1", "m2", "m3"])
     }
 
+    @Test func knownAscendingOrderSurvivesAClockSetBack() {
+        let oldestFirst = [at("a", 300), at("b", 1), at("c", 2)]
+        let kept = OSLogDiagnosticsSource.collectNewest(
+            oldestFirst, limit: 2, since: nil, ascending: true, expired: { false })
+        #expect(kept.map(\.message) == ["b", "c"])
+    }
+
     @Test func singleEntryAndEmptyInput() {
         #expect(OSLogDiagnosticsSource.collectNewest(
             [DiagnosticsLogEntry](), limit: 3, since: nil, expired: { false }).isEmpty)

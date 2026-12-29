@@ -25,7 +25,7 @@ import UIKit
 import ReadiumShared
 
 struct ReaderReopenDiagnostics {
-    static let log = Logger(subsystem: "com.elialbert.shpindle", category: "reopen")
+    static let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "reopen")
     /// Steps of the open trace that say which restore path ran.
     static let pathMarks: Set<String> = ["snapshotShown", "matched", "restoreFallback"]
 

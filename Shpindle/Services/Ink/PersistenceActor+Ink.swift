@@ -12,7 +12,7 @@ import os
 
 extension PersistenceActor: InkPersisting {
 
-    private static let inkLogger = Logger(subsystem: "com.elialbert.shpindle", category: "InkPersistence")
+    private static let inkLogger = TailLogger(subsystem: "com.elialbert.shpindle", category: "InkPersistence")
 
     // MARK: - Caller Ink CRUD
 

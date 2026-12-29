@@ -284,7 +284,7 @@ final class TTSService: NSObject {
     private let previewSynthesizer: SpeechSynthesizing
     private let previewDelegate = PreviewDelegate()
     private var currentText: String?
-    private let log = Logger(subsystem: "com.elialbert.shpindle", category: "TTS")
+    private let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "TTS")
 
     static var deviceLanguageCode: String {
         TTSVoiceCatalog.languageCode(Locale.current.language.languageCode?.identifier ?? "en")

@@ -27,7 +27,7 @@ import os
 @MainActor
 @Observable
 final class OpenSnapshotModel {
-    static let log = Logger(subsystem: "com.elialbert.shpindle", category: "snapshot")
+    static let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "snapshot")
 
     private(set) var image: UIImage?
     /// Black over the picture: it was taken at a brighter low-light step (task 0214).

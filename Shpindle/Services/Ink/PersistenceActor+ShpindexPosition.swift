@@ -301,8 +301,8 @@ extension PersistenceActor: ShpindexPositionPersisting {
 
     // MARK: - Helpers
 
-    private var positionLogger: Logger {
-        Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync")
+    private var positionLogger: TailLogger {
+        TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync")
     }
 
     func positionState(

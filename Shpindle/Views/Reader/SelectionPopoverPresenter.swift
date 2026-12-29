@@ -189,7 +189,7 @@ enum SelectionPopoverOutsideTapPolicy {
 /// A reference type so updating it never re-renders the presenter.
 @MainActor
 final class SelectionMenuTrace {
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "SelectionMenu")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "SelectionMenu")
 
     private var timing: SelectionMenuTiming?
     private var performance: ReaderPerformance?

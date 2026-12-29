@@ -43,7 +43,7 @@ final class ShpindexSyncCoordinator {
     /// Idle time before a saved reading position is pushed (booksync §16.5: at least 5 s).
     static let positionPushDebounce: Duration = .seconds(5)
     nonisolated static let reLoginMessage = "Signed out. Please sign in again."
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAccount")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexAccount")
 
     private(set) var librarySession = UUID()
     var libraryAccount: ShpindexAccount? {

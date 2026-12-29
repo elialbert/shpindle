@@ -259,7 +259,7 @@ struct ShpindexEPUBContainerInfo: Sendable, Equatable {
         return result
     }
 
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexAnnotationSync")
 }
 
 // MARK: - Pulled rows (§7.2)

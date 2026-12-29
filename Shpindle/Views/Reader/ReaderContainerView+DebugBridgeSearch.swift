@@ -51,7 +51,7 @@ extension ReaderContainerView {
     /// present).
     @MainActor
     func handleDebugBridgeSearchCommand(query: String, index: Int?) {
-        let log = Logger(subsystem: "com.elialbert.shpindle", category: "DebugBridge")
+        let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "DebugBridge")
         log.info(
             "search observer: received query=\(query, privacy: .public) index=\(index.map(String.init) ?? "nil", privacy: .public)"
         )

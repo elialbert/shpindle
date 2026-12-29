@@ -79,7 +79,7 @@ extension PersistenceActor: ReadingPositionPersisting {
             queued = try enqueueShpindexPDFPosition(book: book, legacy: locator, in: context)
         } catch {
             queued = false
-            Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync").error(
+            TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync").error(
                 "Position push: could not queue PDF page, local save kept: \(String(describing: error), privacy: .public)"
             )
         }
@@ -156,7 +156,7 @@ extension PersistenceActor: ReadingPositionPersisting {
             )
         } catch {
             queued = false
-            Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync").error(
+            TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionSync").error(
                 "Position push: could not queue, local save kept: \(String(describing: error), privacy: .public)"
             )
         }

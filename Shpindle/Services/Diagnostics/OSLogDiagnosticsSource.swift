@@ -31,6 +31,15 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
     /// Longest the blocking enumeration may run before returning what it has.
     static let enumerationBudget: TimeInterval = 8
 
+    /// Category of the account-boundary markers.
+    static let boundaryCategory = "DiagnosticsBoundary"
+
+    func markBoundary(_ token: String) {
+        // Notice level: the store keeps it at least as long as the lines around it.
+        Logger(subsystem: Self.subsystem, category: Self.boundaryCategory)
+            .notice("\(token, privacy: .public)")
+    }
+
     static func predicate() -> NSPredicate {
         NSPredicate(format: "subsystem IN %@", subsystems)
     }
@@ -47,15 +56,17 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
     /// when `expired` turns true (the tail is already kept). Ascending keeps a
     /// trimmed sliding window, skips entries older than `since`, and stops when
     /// `expired` turns true.
+    /// Pass `ascending` when the order is known: a clock set back between the first two
+    /// entries would otherwise read as descending.
     static func collectNewest<S: Sequence>(
-        _ entries: S, limit: Int, since: Date?, expired: () -> Bool
+        _ entries: S, limit: Int, since: Date?, ascending known: Bool? = nil, expired: () -> Bool
     ) -> [DiagnosticsLogEntry] where S.Element == DiagnosticsLogEntry {
         guard limit > 0 else { return [] }
         var iterator = entries.makeIterator()
         guard let first = iterator.next() else { return [] }
         var pending = [first]
         if let second = iterator.next() { pending.append(second) }
-        let ascending = pending.count == 2 && pending[1].date > pending[0].date
+        let ascending = known ?? (pending.count == 2 && pending[1].date > pending[0].date)
 
         var out: [DiagnosticsLogEntry] = []
         func visit(_ entry: DiagnosticsLogEntry) -> Bool {   // false = stop
@@ -79,9 +90,9 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
         // Hop off any caller actor — the enumeration below is blocking.
         return try await Task.detached(priority: .utility) {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
-            // Newest first, so the time budget can only cost the OLDEST lines.
-            let entries = try store.getEntries(
-                with: .reverse, at: nil, matching: Self.predicate())
+            // Oldest first (`.reverse` is ignored for this scope), so a read cut short by
+            // the time budget is missing the NEWEST lines.
+            let entries = try store.getEntries(at: nil, matching: Self.predicate())
             let deadline = Date().addingTimeInterval(Self.enumerationBudget)
             let mapped = entries.lazy.compactMap { $0 as? OSLogEntryLog }.map {
                 DiagnosticsLogEntry(
@@ -89,7 +100,7 @@ struct OSLogDiagnosticsSource: DiagnosticsLogSource {
                     category: $0.category, message: $0.composedMessage)
             }
             return Self.collectNewest(
-                mapped, limit: limit, since: since, expired: { Date() > deadline })
+                mapped, limit: limit, since: since, ascending: true, expired: { Date() > deadline })
         }.value
     }
 }

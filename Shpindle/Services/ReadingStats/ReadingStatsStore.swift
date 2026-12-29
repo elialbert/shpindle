@@ -248,7 +248,7 @@ actor ReadingStatsStore {
 
     private let directory: URL?
     private let resolver: (any ReadingStatsBookResolving)?
-    private let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
+    private let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ReadingSessions")
     private var accountKey: String?
     private var state = State()
     private var loaded = false

@@ -56,7 +56,7 @@ final class ShpindexDeviceLibraryPass {
     private let stateStore: ShpindexDeviceLibraryStateStore
     private(set) var state: ShpindexDeviceLibraryState
     private var tally = Tally()
-    private var logger: Logger { ShpindexDeviceLibrary.logger }
+    private var logger: TailLogger { ShpindexDeviceLibrary.logger }
 
     init(
         library: ShpindexDeviceLibrary, sync: ShpindexSyncCoordinator, client: ShpindexLibraryClient,

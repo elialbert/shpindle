@@ -36,7 +36,7 @@ final class ReaderPerformance {
     }
 
     private static let signposter = OSSignposter(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ReaderPerformance")
     static let capacity = 200
     /// Task 0188: every finished sample also goes here while uploads may happen.
     nonisolated static let uploadBuffer = PerformanceUploadBuffer()

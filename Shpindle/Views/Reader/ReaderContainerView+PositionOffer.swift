@@ -79,7 +79,7 @@ extension ReaderContainerView {
                     name: .readerNavigateToLocator, object: offer.locator, userInfo: userInfo)
             }
             if !answered {
-                Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")
+                TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexPositionOffer")
                     .notice("Position offer rev \(offer.rev, privacy: .public): answer not stored")
             }
             positionOfferGate.endAnswer()

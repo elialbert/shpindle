@@ -91,7 +91,7 @@ final class ShpindexPrefsSync {
         case bookOpen
     }
 
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "ShpindexPrefs")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "ShpindexPrefs")
 
     private let prefsDefaults: UserDefaults
     private let stateDefaults: UserDefaults

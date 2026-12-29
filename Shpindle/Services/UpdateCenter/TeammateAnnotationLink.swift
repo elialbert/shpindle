@@ -73,5 +73,5 @@ final class TeammateAnnotationLinkCenter {
 
     func clear() { pending = nil }
 
-    static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "UpdateCenter")
+    static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "UpdateCenter")
 }

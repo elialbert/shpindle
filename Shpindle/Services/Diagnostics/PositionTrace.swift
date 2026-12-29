@@ -46,7 +46,7 @@ import UIKit
 
 @MainActor
 enum PositionTrace {
-    static let log = Logger(subsystem: "com.elialbert.shpindle", category: "PositionTrace")
+    static let log = TailLogger(subsystem: "com.elialbert.shpindle", category: "PositionTrace")
     /// Receives every line (tests). Lines always go to the log as well.
     static var sink: (@MainActor (String) -> Void)?
     /// Overridable in tests.
