@@ -10,11 +10,16 @@ extension ShpindexSyncCoordinator {
     /// account exists, so the first ones are not lost while the server flag is read.
     func attachDiagnostics(_ controller: DiagnosticsUploadController) {
         diagnostics = controller
+        // Task 0254: the lines from here on belong to the account signed in now.
+        let tail = DiagnosticsTail.shared
+        tail.setAccount(requiresSignIn ? nil : account?.tokenKey)
+        tail.monitorApp(watchdog: MainThreadWatchdog(tail: tail))
         let uploader = DiagnosticsUploader(
             credentials: { [weak self] in await self?.diagnosticsSession() },
             transport: transport,
             defaults: .standard,
             perf: ReaderPerformance.uploadBuffer,
+            tail: tail,
             onStatus: { [controller] status in await controller.report(status) }
         )
         controller.attach(uploader)

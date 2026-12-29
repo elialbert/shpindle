@@ -53,8 +53,11 @@ actor DiagnosticsUploader {
         let text: String
         /// Upper bound of this line's size in the encoded JSON body.
         let bytes: Int
+        /// Task 0254: the tail line to acknowledge once this one is sent.
+        let mark: TailMark?
 
-        init(ts: String, text: String) {
+        init(ts: String, text: String, mark: TailMark? = nil) {
+            self.mark = mark
             self.ts = ts
             self.text = text
             // `{"ts":"…","text":"…"},` is 22 bytes of structure.
@@ -76,6 +79,12 @@ actor DiagnosticsUploader {
         }
     }
 
+    struct TailMark: Sendable, Equatable {
+        let run: String
+        let date: Date
+        let direct: Bool
+    }
+
     struct Batch: Sendable, Equatable {
         let seq: Int
         let lines: [Line]
@@ -94,7 +103,7 @@ actor DiagnosticsUploader {
         var inflight: Batch?
     }
 
-    private static let logger = Logger(subsystem: "com.elialbert.shpindle", category: "DiagnosticsUpload")
+    private static let logger = TailLogger(subsystem: "com.elialbert.shpindle", category: "DiagnosticsUpload")
     static let deviceIDKey = "diagnostics.deviceID"
     static let lastSentKey = "diagnostics.lastSent"
     static func seqKey(_ kind: Kind) -> String { "diagnostics.seq.\(kind.rawValue)" }
@@ -104,6 +113,9 @@ actor DiagnosticsUploader {
     private let defaults: UserDefaults
     private let perf: PerformanceUploadBuffer
     private let logSource: DiagnosticsLogSource?
+    private let tail: DiagnosticsTail?
+    /// Earlier runs already queued (cleared with the pending lines).
+    private var queuedRuns: Set<String> = []
     private let now: @Sendable () -> Date
     private let appVersion: String
     private let build: String
@@ -139,6 +151,7 @@ actor DiagnosticsUploader {
         defaults: UserDefaults = .standard,
         perf: PerformanceUploadBuffer,
         logSource: DiagnosticsLogSource? = OSLogDiagnosticsSource(),
+        tail: DiagnosticsTail? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         appVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
@@ -149,6 +162,7 @@ actor DiagnosticsUploader {
         self.defaults = defaults
         self.perf = perf
         self.logSource = logSource
+        self.tail = tail
         self.now = now
         self.appVersion = appVersion
         self.build = build
@@ -237,6 +251,7 @@ actor DiagnosticsUploader {
                 enabled = allowed
                 if !allowed {
                     clearPending()
+                    tail?.discardPreviousRuns()
                     perf.setCapturing(false)
                     await publish(host: nil)
                     return
@@ -250,7 +265,9 @@ actor DiagnosticsUploader {
         }
         guard enabled else { return }
         await publish(host: host)
+        guard generation == started else { return }
 
+        collectPreviousRuns(account: session.accountKey)
         collectPerf()
         await collectLogs()
         guard generation == started else { return }
@@ -261,6 +278,7 @@ actor DiagnosticsUploader {
                     try await send(batch, kind: kind, session: session, sessionGeneration: started)
                     guard generation == started else { return }
                     states[kind]?.inflight = nil
+                    acknowledge(batch)
                     sentOK(at: now())
                     await publish(host: host)
                 } catch {
@@ -268,6 +286,7 @@ actor DiagnosticsUploader {
                     if Self.isPermanentRejection(error) {
                         Self.logger.error("Diagnostics batch dropped: \(error.shpindexLogSummary, privacy: .public)")
                         states[kind]?.inflight = nil
+                        acknowledge(batch)    // or the next launch would offer it again
                         continue
                     }
                     failed(error)
@@ -278,6 +297,36 @@ actor DiagnosticsUploader {
     }
 
     // MARK: - Collection
+
+    /// Task 0254: what an earlier process logged and never sent, with its original times,
+    /// behind one line that says whose it is. Only for the account those lines were written under.
+    private func collectPreviousRuns(account: String) {
+        guard let tail else { return }
+        for run in tail.previousRuns() where !queuedRuns.contains(run.id) {
+            guard run.account == account else {
+                tail.markSent(run: run.id, through: run.lastDate, directThrough: run.lastDate)
+                continue
+            }
+            queuedRuns.insert(run.id)
+            guard let first = run.unsent.first else { continue }
+            let header = Line(ts: Self.timestamp(first.date),
+                              text: "previous-run tail pid=\(run.pid) lastTs=\(Self.timestamp(run.lastDate)) cleanExit=\(run.cleanExit)")
+            enqueue([header] + run.unsent.map {
+                Line(ts: Self.timestamp($0.date), text: $0.text,
+                     mark: .init(run: run.id, date: $0.date, direct: $0.direct))
+            }, kind: .log)
+        }
+    }
+
+    private func acknowledge(_ batch: Batch) {
+        guard let tail else { return }
+        let marks = Dictionary(grouping: batch.lines.compactMap(\.mark), by: \.run)
+        for (run, sent) in marks {
+            tail.markSent(run: run,
+                          through: sent.filter { !$0.direct }.map(\.date).max(),
+                          directThrough: sent.filter(\.direct).map(\.date).max())
+        }
+    }
 
     private func collectPerf() {
         let records = perf.drain()
@@ -300,7 +349,10 @@ actor DiagnosticsUploader {
         guard let newest = fresh.last else { return }
         logCursor = newest.date
         enqueue(fresh.compactMap { entry in
-            DiagnosticsUploadFilter.text(for: entry).map { Line(ts: Self.timestamp(entry.date), text: $0) }
+            DiagnosticsUploadFilter.text(for: entry).map {
+                Line(ts: Self.timestamp(entry.date), text: $0,
+                     mark: tail.map { .init(run: $0.runID, date: entry.date, direct: false) })
+            }
         }, kind: .log)
     }
 
@@ -327,7 +379,7 @@ actor DiagnosticsUploader {
         var state = states[kind] ?? KindState()
         for line in lines {
             let trimmed = line.text.utf8.count > Self.maxLineBytes
-                ? Line(ts: line.ts, text: Self.truncated(line.text, toBytes: Self.maxLineBytes)) : line
+                ? Line(ts: line.ts, text: Self.truncated(line.text, toBytes: Self.maxLineBytes), mark: line.mark) : line
             state.pending.append(trimmed)
             state.pendingBytes += trimmed.bytes
         }
@@ -460,6 +512,7 @@ actor DiagnosticsUploader {
 
     private func clearPending() {
         states = Dictionary(uniqueKeysWithValues: Kind.allCases.map { ($0, KindState()) })
+        queuedRuns = []
     }
 
     /// The account the credentials now name (or none), seen at a flush.
@@ -483,7 +536,9 @@ actor DiagnosticsUploader {
             defaults.removeObject(forKey: Self.lastSentKey)
             _ = perf.drain()
             logCursor = now()
+            tail?.discard(before: now())
         }
+        if let new { tail?.setAccount(new) }
         account = new
         enabled = false
         flagCheckedAt = nil

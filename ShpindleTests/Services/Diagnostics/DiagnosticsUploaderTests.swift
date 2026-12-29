@@ -809,3 +809,107 @@ struct MetricKitUploadTests {
         #expect(await uploader.pendingCount(.crash) == before)
     }
 }
+
+/// The on-disk tail of the previous run, sent on the next launch.
+@Suite("DiagnosticsUploader previous-run tail")
+struct DiagnosticsPreviousRunUploadTests {
+    private static let account = "https://a.example\nuser"
+
+    private final class Harness {
+        let f = Fixture()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tail-upload-\(UUID().uuidString)")
+
+        deinit { try? FileManager.default.removeItem(at: directory) }
+
+        /// A run that logged `numbers` and then died (no clean exit).
+        func deadRun(_ numbers: ClosedRange<Int>, account: String? = account, pid: Int32 = 41) -> DiagnosticsTail {
+            let tail = DiagnosticsTail(directory: directory, pid: pid, started: Date(timeIntervalSince1970: 1_000))
+            tail.setAccount(account)
+            for n in numbers { tail.append(tailEntry(n)) }
+            tail.waitUntilWritten()
+            return tail
+        }
+
+        func launch(pid: Int32 = 42) -> (DiagnosticsTail, DiagnosticsUploader) {
+            let tail = DiagnosticsTail(directory: directory, pid: pid, started: Date(timeIntervalSince1970: 2_000))
+            tail.setAccount(account)
+            let clock = f.clock
+            let uploader = DiagnosticsUploader(
+                credentials: {
+                    DiagnosticsUploadSession(server: URL(string: "https://a.example")!, token: "t", accountKey: account)
+                },
+                transport: f.server, defaults: f.defaults, perf: f.buffer, logSource: StubLogs(entries: []),
+                tail: tail, now: { clock.now }, appVersion: "1.0", build: "9")
+            return (tail, uploader)
+        }
+
+        func sentLogLines() async -> [String] {
+            await f.server.posts.filter { $0.kind == "log" }.flatMap(\.texts)
+        }
+    }
+
+    @Test func unsentLinesOfTheDeadRunAreSentOnce() async throws {
+        let h = Harness()
+        _ = h.deadRun(1...3)
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        await uploader.flush(.periodic)
+
+        let lines = await h.sentLogLines()
+        #expect(lines.count == 4)
+        let header = try #require(lines.first)
+        #expect(header.contains("previous-run tail pid=41 lastTs="))
+        #expect(header.hasSuffix("cleanExit=false"))
+        #expect(lines.dropFirst().map { String($0.suffix(5)) } == ["msg 1", "msg 2", "msg 3"])
+        #expect(tail.previousRuns().isEmpty)
+
+        let (_, again) = h.launch(pid: 43)
+        await again.flush(.foreground)
+        #expect(await h.sentLogLines().count == 4)
+    }
+
+    @Test func linesAlreadyUploadedLiveAreNotSentAgain() async {
+        let h = Harness()
+        let dead = h.deadRun(1...4)
+        dead.markSent(run: dead.runID, through: tailEntry(2).date, directThrough: nil)
+        dead.waitUntilWritten()
+        let (_, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        let lines = await h.sentLogLines()
+        #expect(lines.dropFirst().map { String($0.suffix(5)) } == ["msg 3", "msg 4"])
+    }
+
+    @Test func aRejectedSendKeepsTheLinesForTheNextLaunch() async {
+        let h = Harness()
+        _ = h.deadRun(1...2)
+        await h.f.server.set(postStatuses: [500])
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(tail.previousRuns().first?.unsent.count == 2)
+    }
+
+    @Test func nothingIsSentWithUploadOffAndTheTailIsDropped() async {
+        let h = Harness()
+        _ = h.deadRun(1...3)
+        await h.f.server.set(flag: false)
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(await h.f.server.attempts == 0)
+        #expect(tail.previousRuns().isEmpty)
+    }
+
+    @Test func anotherAccountsTailIsDroppedUnsent() async {
+        let h = Harness()
+        _ = h.deadRun(1...3, account: "https://a.example\nsomeone-else")
+        let (tail, uploader) = h.launch()
+        await uploader.flush(.foreground)
+        #expect(await h.sentLogLines().isEmpty)
+        #expect(tail.previousRuns().isEmpty)
+    }
+}
+
+private func tailEntry(_ n: Int) -> DiagnosticsLogEntry {
+    DiagnosticsLogEntry(date: Date(timeIntervalSince1970: 1_000 + Double(n)), level: .info,
+                        category: "Test", message: "msg \(n)")
+}
