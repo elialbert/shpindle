@@ -18,7 +18,7 @@ import os
 /// Extracts searchable text from EPUB files via spine item iteration.
 struct EPUBTextExtractor: SearchTextExtractor {
 
-    private static let logger = Logger(
+    private static let logger = TailLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "EPUBTextExtractor"
     )

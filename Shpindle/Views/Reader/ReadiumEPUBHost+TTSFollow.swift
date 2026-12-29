@@ -47,7 +47,7 @@ import OSLog
 
 extension ReadiumEPUBHost {
 
-    private static let ttsFollowLog = Logger(
+    private static let ttsFollowLog = TailLogger(
         subsystem: "com.elialbert.shpindle", category: "ReadiumTTSFollow"
     )
 

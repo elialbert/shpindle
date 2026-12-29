@@ -15,7 +15,7 @@ final class ReaderSearchCoordinator {
     // nonisolated so the nonisolated `enqueueBookIndexing` (bug #183 fix)
     // can write log lines without crossing the MainActor boundary. `Logger`
     // is Sendable.
-    nonisolated private static let logger = Logger(
+    nonisolated private static let logger = TailLogger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.elialbert.shpindle",
         category: "Search"
     )
